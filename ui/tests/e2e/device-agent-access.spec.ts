@@ -1,5 +1,4 @@
-import type { Agent, Conversation, Device, Pairing } from "../../src/contracts";
-import type { AgentAssignments } from "../../src/engine/ops";
+import type { Agent, Conversation, Device, Me, Pairing } from "../../src/contracts";
 import { expect, KEYS, test } from "./fixtures";
 import { caller } from "./seed";
 
@@ -57,9 +56,7 @@ test("a paired device can only read, chat with or manage the agents assigned in 
     const call = caller(fresh.url, token);
     const { device_id: deviceId } = (await call("people.me", {}, workspace)) as { device_id: string };
     const device = async () =>
-      ((await fresh.call("devices.list")) as (Device & { agents?: Record<string, AgentAssignments> })[]).find(
-        (item) => item.id === deviceId,
-      );
+      ((await fresh.call("devices.list")) as Device[]).find((item) => item.id === deviceId);
 
     await member.goto(fresh.url + "/agents");
     const memberAgent = (a: Agent) => member.getByRole("link", { name: a.name, exact: true });
@@ -87,9 +84,9 @@ test("a paired device can only read, chat with or manage the agents assigned in 
       await assignments.getByRole("button", { name: "Save", exact: true }).click();
       await expect(assignments).toHaveCount(0);
     };
-    const checkGrants = async (grants: AgentAssignments) => {
+    const checkGrants = async (grants: NonNullable<Me["agents"]>) => {
       expect((await device())?.agents).toEqual({ [workspace]: grants });
-      const me = (await call("people.me", {}, workspace)) as { role: string; agents: AgentAssignments };
+      const me = (await call("people.me", {}, workspace)) as Me;
       expect(me.role).toBe("member");
       expect(me.agents).toEqual(grants);
       const visible = (await call("agents.list", {}, workspace)) as Agent[];

@@ -1,12 +1,9 @@
-import type { Conversation, Role } from "@/contracts";
+import type { AgentLevel, Conversation, Me, Role } from "@/contracts";
 import { type OpName, useOp } from "@/engine";
-import type { AgentAccessLevel, AgentAssignments } from "@/engine/ops";
-
-type Me = { role: Role; may?: string[]; workspaces?: string[]; agents?: AgentAssignments };
 
 function useMe(): Me | undefined {
   const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
-  return me.error ? undefined : (me.data as Me | undefined);
+  return me.error ? undefined : me.data;
 }
 
 /** What the person at this device may do (`people.me`). Undefined until the engine answers. */
@@ -54,13 +51,13 @@ export function useAgentAccess() {
 }
 
 const levels = { none: 0, view: 1, chat: 2, manage: 3 };
-const allows = (have: AgentAccessLevel, need: AgentAccessLevel) => levels[have] >= levels[need];
+const allows = (have: AgentLevel, need: AgentLevel) => levels[have] >= levels[need];
 
 /** The engine also counts the agents who previously participated in this chat. */
-export function useConversationAccess(chat?: Conversation & { agent_access?: AgentAccessLevel }) {
+export function useConversationAccess(chat?: Conversation) {
   const access = useAgentAccess();
   return (need: "chat" | "manage") =>
     chat !== undefined &&
     access(chat.agent_ids, need) &&
-    (chat.agent_access === undefined || allows(chat.agent_access, need));
+    (chat.agent_access == null || allows(chat.agent_access, need));
 }
