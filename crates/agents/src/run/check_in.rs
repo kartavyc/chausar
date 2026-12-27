@@ -14,10 +14,12 @@ pub(crate) enum Mode {
     Selected,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 pub(super) struct Saved {
     #[serde(flatten)]
     pub choice: Choice,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backups: Option<Vec<Choice>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_in: Option<Mode>,
     /// Client that returned a limit. The retry stays on this provider even if
@@ -86,7 +88,7 @@ pub(super) fn resolve(k: &Kernel, hub: &ProviderHub, run: &Run, a: &Agent) -> Re
         r.effort = want.effort;
     }
     let pick = Choice { provider_id: Some(r.provider_id.clone()), model: r.model.clone(), effort: r.effort };
-    let saved = Saved { choice: pick, check_in: Some(mode), limited: None, reopen: None, reset_at: None };
+    let saved = Saved { choice: pick, check_in: Some(mode), ..Default::default() };
     let check = |db: &Connection| hub.check_pick(db, ws, &saved.choice).map_err(|_| unavailable());
     if run.check_in.is_some() {
         k.db().read(check)?;

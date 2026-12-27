@@ -183,6 +183,18 @@ async fn the_approved_revision_is_checked_again_at_model_dispatch() {
     d.ok("approvals.answer", yes(&a)).await;
     let started = approval_done(&d, &a).await;
     let run = text(&started, "run_id");
+    let side = text(&started, "conversation_id");
+    assert_eq!(
+        d.call(
+            "conversations.choose_ai",
+            json!({"id":side, "choice":{"provider_id":PROVIDER,"model":"another-model"}})
+        )
+        .await
+        .unwrap_err()
+        .code,
+        Code::Conflict
+    );
+    assert_eq!(d.run(&run).await["choice"]["model"], MODEL);
     d.ok("conversations.update", json!({"id":main,"title":"Changed while waiting"})).await;
     drop(hold);
     let failed = d.until(&run, "failed").await;

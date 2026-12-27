@@ -16,6 +16,14 @@ export const modelScheduleHi = {
   "This chat is saved in the workspace. It starts with the agent’s settings and has its own AI choice and queue.":
     "यह चैट वर्कस्पेस में सहेजी जाती है। शुरुआत एजेंट की सेटिंग से होती है। इस चैट के लिए AI और संदेशों की कतार अलग हैं।",
   "AI for this side chat": "इस अलग चैट का AI",
+  "AI for this work chat": "इस काम की चैट का AI",
+  "These choices apply to future work in this chat. Existing replies keep their history.":
+    "ये विकल्प इस चैट में आगे के काम पर लागू होंगे। पुराने जवाबों का रिकॉर्ड बना रहेगा।",
+  "Following agent and workspace backups.": "एजेंट और वर्कस्पेस के वैकल्पिक खाते इस्तेमाल होंगे।",
+  "Choose backups for this chat": "इस चैट के लिए वैकल्पिक खाते चुनें",
+  "Already selected as the main AI.": "यह पहले से मुख्य AI के तौर पर चुना गया है।",
+  "No backups for this chat.": "इस चैट के लिए कोई वैकल्पिक खाता नहीं है।",
+  "Use agent and workspace backups": "एजेंट और वर्कस्पेस के वैकल्पिक खाते इस्तेमाल करें",
   "Only this side chat changes. The main chat and other side chats keep their AI and queues. The agent keeps its backup settings.":
     "सिर्फ़ इस अलग चैट का AI बदलेगा। मुख्य चैट और बाकी चैट के AI और कतारें पहले जैसे रहेंगे। एजेंट की बैकअप सेटिंग भी वही रहेगी।",
   "Recent AI replies": "AI के हाल के जवाब",

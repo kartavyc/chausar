@@ -14,13 +14,33 @@ struct ChooseAi {
     choice: Option<Choice>,
     /// Do not overwrite a different choice made in another window.
     previous: Option<Choice>,
+    /// An ordered list for this work chat. None follows the agent and workspace.
+    backups: Option<Vec<Choice>>,
+    /// The backup list seen when the owner opened the picker.
+    previous_backups: Option<Vec<Choice>>,
 }
 
-pub(crate) fn decode(raw: Option<String>) -> Result<Option<Choice>> {
-    Ok(raw.map(|s| serde_json::from_str(&s)).transpose()?)
+// Keep the existing on-disk shape when this chat inherits its backups.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Selection {
+    Local { choice: Option<Choice>, backups: Vec<Choice> },
+    Inherited(Choice),
 }
 
-pub(crate) fn selected(db: &Connection, ws: &str, chat: &str) -> Result<Option<Choice>> {
+pub(crate) fn decode(raw: Option<String>) -> Result<(Option<Choice>, Option<Vec<Choice>>)> {
+    Ok(match raw.map(|s| serde_json::from_str(&s)).transpose()? {
+        Some(Selection::Local { choice, backups }) => (choice, Some(backups)),
+        Some(Selection::Inherited(choice)) => (Some(choice), None),
+        None => (None, None),
+    })
+}
+
+pub(crate) fn selected(
+    db: &Connection,
+    ws: &str,
+    chat: &str,
+) -> Result<(Option<Choice>, Option<Vec<Choice>>)> {
     decode(db.query_row(
         "SELECT p.ai_choice FROM conversations c JOIN conversations p ON p.id=coalesce(c.channel_id,c.id) AND p.workspace_id=c.workspace_id WHERE c.id=? AND c.workspace_id=?",
         [chat, ws],
@@ -29,7 +49,11 @@ pub(crate) fn selected(db: &Connection, ws: &str, chat: &str) -> Result<Option<C
 }
 
 /// Only switch a session between requests. A provider can keep its previous model when resumed.
-fn apply(tx: &Tx, chat: &Conversation, choice: Option<&Choice>) -> Result<()> {
+fn apply(tx: &Tx, chat: &Conversation, choice: Option<Choice>, backups: Option<Vec<Choice>>) -> Result<()> {
+    let saved = match backups {
+        Some(backups) => Some(Selection::Local { choice, backups }),
+        None => choice.map(Selection::Inherited),
+    };
     for id in conversation::channel::children(tx, &chat.workspace_id, &chat.id)? {
         crate::session::drop_all(tx, &id, None, None)?;
         tx.emit(NewEvent::new(
@@ -43,7 +67,7 @@ fn apply(tx: &Tx, chat: &Conversation, choice: Option<&Choice>) -> Result<()> {
     crate::session::drop_all(tx, &chat.id, None, None)?;
     tx.execute(
         "UPDATE conversations SET ai_choice=?, next_ai=NULL, updated_at=? WHERE id=? AND workspace_id=?",
-        params![choice.map(serde_json::to_string).transpose()?, tx.now, chat.id, chat.workspace_id],
+        params![saved.as_ref().map(serde_json::to_string).transpose()?, tx.now, chat.id, chat.workspace_id],
     )?;
     tx.emit(NewEvent::new(&chat.workspace_id, "conversations", "updated", &chat.id, json!({})))?;
     Ok(())
@@ -55,7 +79,7 @@ pub(crate) fn when_idle(tx: &Tx, chat: &Conversation) -> Result<()> {
         && chat.queued == 0
     {
         // As with an immediate choice, the next run still resolves the account and checks access.
-        apply(tx, chat, next.choice.as_ref())?;
+        apply(tx, chat, next.choice.clone(), None)?;
     }
     Ok(())
 }
@@ -65,39 +89,65 @@ fn changed() -> Error {
         .recovery("Check the current choice and try again.")
 }
 
-fn validate(c: &Ctx, tx: &Tx, chat: &Conversation, choice: Option<&Choice>) -> Result<()> {
+fn editable_work(chat: &Conversation) -> bool {
+    chat.parent_id.is_none()
+        && chat.routine_run_id.is_none()
+        && chat.about.as_ref().is_some_and(|about| {
+            matches!((chat.origin.as_str(), about.kind.as_str()), ("task", "task") | ("agents", "teammate"))
+        })
+}
+
+fn validate_chat(chat: &Conversation, backups: Option<&[Choice]>) -> Result<()> {
     if chat.channel_id.is_some()
-        || chat.kind == ConversationKind::Work
         || chat.state == ConversationState::Archived
+        || (chat.kind == ConversationKind::Work && !editable_work(chat))
+        || (chat.kind != ConversationKind::Work && backups.is_some())
     {
         return Err(Error::invalid("Choose an AI in an open chat."));
     }
-    if let Some(pick) = choice {
+    Ok(())
+}
+
+fn validate_picks(
+    c: &Ctx,
+    tx: &Tx,
+    chat: &Conversation,
+    choice: Option<&Choice>,
+    backups: &[Choice],
+) -> Result<()> {
+    let mut seen = std::collections::HashSet::new();
+    for pick in choice.into_iter().chain(backups) {
         let hub = c.k.ext::<ProviderHub>().ok_or_else(|| Error::internal("missing provider hub"))?;
         hub.check_pick(tx, &chat.workspace_id, pick)?;
+        if !seen.insert(&pick.provider_id) {
+            return Err(Error::invalid("Choose each AI account only once."));
+        }
     }
     Ok(())
 }
 
 pub(crate) fn choose_now(c: &Ctx, tx: &Tx, chat: &Conversation, choice: Option<&Choice>) -> Result<()> {
-    validate(c, tx, chat, choice)?;
-    apply(tx, chat, choice)
+    validate_chat(chat, None)?;
+    validate_picks(c, tx, chat, choice, &[])?;
+    apply(tx, chat, choice.cloned(), None)
 }
 
 fn choose(c: Ctx, i: ChooseAi) -> Result<Conversation> {
     let ws = c.workspace()?;
     c.write(|tx| {
         let chat = conversation::in_workspace(tx, ws, &i.id)?;
-        if chat.choice == i.choice {
+        if chat.choice == i.choice && chat.ai_backups == i.backups {
             return Ok(chat);
         }
-        if chat.choice != i.previous || chat.next_ai.is_some() {
+        if chat.choice != i.previous || chat.ai_backups != i.previous_backups || chat.next_ai.is_some() {
             return Err(changed());
         }
         if !chat.active.is_empty() || chat.queued > 0 {
             return Err(Error::conflict("Finish or remove pending messages before switching AI."));
         }
-        choose_now(&c, tx, &chat, i.choice.as_ref())?;
+        validate_chat(&chat, i.backups.as_deref())?;
+        validate_picks(&c, tx, &chat, i.choice.as_ref(), i.backups.as_deref().unwrap_or_default())?;
+        apply(tx, &chat, i.choice, i.backups)?;
         conversation::get(tx, &i.id)
     })
 }
@@ -124,7 +174,13 @@ fn schedule(c: Ctx, i: ScheduleAi) -> Result<Conversation> {
         }
         // Choosing the current AI again cancels a pending change, including a pending reset.
         let next = i.next.filter(|n| n.choice != chat.choice);
-        validate(&c, tx, &chat, next.as_ref().and_then(|n| n.choice.as_ref()))?;
+        // Work chats wait for an idle point before the owner can review a new route.
+        // In particular, do not stage a change behind work that needs approval or is blocked.
+        if chat.kind == ConversationKind::Work {
+            return Err(Error::conflict("Finish or remove pending messages before switching AI."));
+        }
+        validate_chat(&chat, None)?;
+        validate_picks(&c, tx, &chat, next.as_ref().and_then(|n| n.choice.as_ref()), &[])?;
         tx.execute(
             "UPDATE conversations SET next_ai=?, updated_at=? WHERE id=? AND workspace_id=?",
             params![next.as_ref().map(serde_json::to_string).transpose()?, tx.now, i.id, ws],

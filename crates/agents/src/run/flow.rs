@@ -143,23 +143,26 @@ pub fn start(tx: &Tx, ws: &str, n: NewRun) -> Result<String> {
     let computer_blocked = hand.computer_blocked || parent.as_ref().is_some_and(|p| p.computer_blocked);
     let goal_by = n.goal.as_ref().map(|_| GoalBy { by: hand.by, first: None });
     // Never mix a chat's provider with a model or thinking level from a different profile.
-    // Delegated tasks and explicit run selections keep their own configuration.
-    let override_ai = if n.kind == RunKind::Chat && n.choice == Choice::default() {
-        crate::chat_ai::selected(tx, ws, &n.conversation_id)?
-    } else {
-        None
-    };
+    // New task attempts reuse their work chat's choice. Explicit selections and
+    // one-off asks keep their own configuration, including billed side work.
+    let (override_ai, backups) =
+        if matches!(n.kind, RunKind::Chat | RunKind::Task) && n.choice == Choice::default() {
+            crate::chat_ai::selected(tx, ws, &n.conversation_id)?
+        } else {
+            (None, None)
+        };
     let choice = override_ai.unwrap_or(Choice {
         provider_id: n.choice.provider_id.or(a.profile.provider_id),
         model: n.choice.model.or(a.profile.model),
         effort: n.choice.effort.or(a.profile.effort),
     });
+    let selection = super::check_in::Saved { choice, backups, ..Default::default() };
     tx.execute(
         "INSERT INTO runs(id,workspace_id,conversation_id,agent_id,parent_run_id,root_run_id,task_id,depth,kind,title,key,state,goal,budget,choice,autonomy,output_schema,tools,goal_by,actor,hands,created_at,updated_at,computer_blocked,channel_request_id,automatic_handoff,people)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'queued',?12,?13,?14,?15,?16,?17,?18,?19,?21,?20,?20,?22,?23,?24,?25)",
         params![
             id, ws, n.conversation_id, n.agent_id, parent.map(|p| p.id), root, n.task_id, depth, enum_str(&n.kind)?, n.title, n.key,
-            n.goal.map(|g| serde_json::to_string(&g)).transpose()?, serde_json::to_string(&n.budget.or(&a.profile.budget))?, serde_json::to_string(&choice)?,
+            n.goal.map(|g| serde_json::to_string(&g)).transpose()?, serde_json::to_string(&n.budget.or(&a.profile.budget))?, serde_json::to_string(&selection)?,
             enum_str(&level)?, n.output_schema.map(|s| s.to_string()), tools.map(|t| json!(t).to_string()), goal_by.map(|g| serde_json::to_string(&g)).transpose()?, serde_json::to_string(&n.actor)?, tx.now, json!(hands).to_string(), computer_blocked, n.channel_request_id, n.automatic_handoff, json!(people).to_string()
         ],
     )?;

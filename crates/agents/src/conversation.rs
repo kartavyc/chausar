@@ -128,6 +128,9 @@ pub struct Conversation {
     /// The owner's choice for replies in just this conversation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<chausar_providers::Choice>,
+    /// An ordered backup list for this work chat. Missing follows agent and workspace settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_backups: Option<Vec<chausar_providers::Choice>>,
     /// Applied once every run and queued message in this chat has finished.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_ai: Option<NextChatAi>,
@@ -185,6 +188,7 @@ fn load(c: &Connection, r: &Row) -> Result<Conversation> {
             Ok((r.get::<_, String>(0)?, Some(from)))
         })
         .optional()?.unwrap_or_default();
+    let (choice, ai_backups) = crate::chat_ai::decode(r.get("effective_ai")?)?;
     Ok(Conversation {
         channel_state: if channel_id.is_some() { Some(enum_col(r, "channel_state")?) } else { None },
         channel_quiet: r.get("quiet")?,
@@ -205,7 +209,8 @@ fn load(c: &Connection, r: &Row) -> Result<Conversation> {
         unread: r.get("unread")?,
         unread_from_agent: r.get("unread_from_agent")?,
         queued: r.get("queued")?,
-        choice: crate::chat_ai::decode(r.get("effective_ai")?)?,
+        choice,
+        ai_backups,
         next_ai: r.get::<_, Option<String>>("next_ai")?.map(|s| serde_json::from_str(&s)).transpose()?,
         last_at: r.get("last_at")?,
         origin: r.get("origin")?,
@@ -419,7 +424,7 @@ fn branch(tx: &Tx, ws: &str, i: ConversationBranch, device: Option<&ChatReader>)
     )?;
     // A real copy, so later edits to either side stay there.
     message::copy(tx, &old.id, &id, upto)?;
-    if old.choice.is_some() {
+    if old.kind != ConversationKind::Work && old.choice.is_some() {
         tx.execute(
             "UPDATE conversations SET ai_choice=(SELECT ai_choice FROM conversations WHERE id=?) WHERE id=?",
             params![old.id, id],

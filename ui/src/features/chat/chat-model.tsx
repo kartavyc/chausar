@@ -1,10 +1,19 @@
 import { ChevronDown, Clock3, Cpu } from "lucide-react";
 import { useState } from "react";
-import type { Choice, Effort, NextChatAi } from "@/contracts";
-import { type Agent, type Conversation, type Provider, useAction, useHas, useOp, usePatch } from "@/engine";
+import type { Choice, NextChatAi } from "@/contracts";
+import {
+  type Agent,
+  type Conversation,
+  type Provider,
+  useAction,
+  useHas,
+  useOp,
+  useOperations,
+  usePatch,
+} from "@/engine";
 import { backupRoute } from "@/features/ai/backups";
 import { CheckProgram } from "@/features/ai/check-program";
-import { ModelPick } from "@/features/ai/model-pick";
+import { ModelPick, effortWords } from "@/features/ai/model-pick";
 import { PlanChoice } from "@/features/ai/plan-choice";
 import { agentName } from "@/features/agents/names";
 import { t } from "@/i18n";
@@ -12,14 +21,11 @@ import { Button, Dialog, ErrorNote, Spinner } from "@/kit";
 import { useMay, useOwner } from "@/shell/role";
 import { Link } from "@/shell/router";
 import { ModelHistory } from "./chat-model-history";
+import { WorkChatBackups, usableBackups } from "./work-chat-backups";
 
-const effortWords: Record<Effort, string> = {
-  minimal: "Hardly any",
-  low: "A little",
-  medium: "Normal",
-  high: "A lot",
-  max: "As much as it can",
-};
+// Older engines return reply history for work chats without the work AI settings.
+type WorkChat = Conversation & { ai_backups?: Choice[] | null };
+
 const available = (p: Provider) => p.connected && p.state === "ready" && p.works_here !== false;
 const same = (a: Choice | null, b: Choice | null) =>
   (a?.provider_id ?? null) === (b?.provider_id ?? null) &&
@@ -28,6 +34,8 @@ const same = (a: Choice | null, b: Choice | null) =>
 // A pending reset to agent settings is different from no scheduled change.
 const sameNext = (a: NextChatAi | null, b: NextChatAi | null) =>
   Boolean(a) === Boolean(b) && same(a?.choice ?? null, b?.choice ?? null);
+const sameBackups = (a: Choice[] | null, b: Choice[] | null) =>
+  a === b || (a != null && b != null && a.length === b.length && a.every((pick, i) => same(pick, b[i]!)));
 
 /** The preference for the next reply. Never use this as evidence of which model replied. */
 function describe(want: Choice, usual: Choice | undefined, providers: Provider[], compact = false) {
@@ -55,7 +63,7 @@ function describe(want: Choice, usual: Choice | undefined, providers: Provider[]
 }
 
 type Props = {
-  conversation?: Conversation;
+  conversation?: WorkChat;
   team: Agent[];
   readOnly?: boolean;
   disabled?: boolean;
@@ -67,16 +75,29 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
   const owner = useOwner();
   const canList = useMay("providers.list");
   const canDefaults = useMay("providers.choices");
-  const supported = useHas("conversations.choose_ai");
+  const operations = useOperations();
+  const chooseOp = operations.data?.get("conversations.choose_ai");
+  const schema = chooseOp?.input_schema as { properties?: Record<string, unknown> } | undefined;
+  const work = c?.kind === "work";
+  const workEditor = Boolean(
+    work &&
+    schema?.properties?.backups &&
+    !c.parent_id &&
+    !c.routine_run_id &&
+    ((c.origin === "task" && c.about?.type === "task") ||
+      (c.origin === "agents" && c.about?.type === "teammate")),
+  );
   const providers = useOp("providers.list", {}, { enabled: canList });
   const choices = useOp("providers.choices", {}, { enabled: canDefaults, topics: ["providers"] });
-  const canSchedule = useHas("conversations.schedule_ai");
+  const canSchedule = useHas("conversations.schedule_ai") && !work;
   const [open, show] = useState(false);
   const [editingNext, editNext] = useState(false);
   const [openedBusy, setOpenedBusy] = useState(false);
   const [previousNext, rememberNext] = useState<NextChatAi | null>(null);
   const [previous, remember] = useState<Choice | null>(null);
   const [value, pick] = useState<Choice>({});
+  const [previousBackups, rememberBackups] = useState<Choice[] | null>(null);
+  const [backups, setBackups] = useState<Choice[] | null>(null);
   const save = useAction("conversations.choose_ai", { quiet: true });
   const schedule = useAction("conversations.schedule_ai", { quiet: true });
   const saving = save.isPending || schedule.isPending;
@@ -86,7 +107,9 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
   };
   const patch = usePatch();
   const list = providers.data ?? [];
-  if (c?.kind === "work") return <ModelHistory key={c.id} chat={c.id} list={list} work />;
+  if (work && (!workEditor || !owner || c.state === "archived"))
+    return <ModelHistory key={c.id} chat={c.id} list={list} work />;
+  const savedBackups = c?.ai_backups ?? null;
   const usual = choices.data?.default ?? list.find((p) => p.default && p.connected);
   const defaults: Choice | undefined = usual && "id" in usual ? { provider_id: usual.id } : usual;
   const selected = (c ? c.choice : choice) ?? null;
@@ -98,7 +121,7 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
   const next = c?.next_ai ?? null;
   const nextLabel = next?.choice ? describe(next.choice, defaults, list) : t("Agent settings");
   const locked = busy && !(canSchedule && editingNext);
-  const read = readOnly || !owner || !supported || (!c && !onChoose) || c?.state === "archived";
+  const read = readOnly || !owner || !chooseOp || (!c && !onChoose) || c?.state === "archived";
   const ready = list.filter(available).map((p) => {
     // For the workspace's chosen provider, its saved model overrides the catalogue default.
     if (p.id !== defaults?.provider_id || !defaults.model) return p;
@@ -110,11 +133,26 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
     !value.provider_id ||
     Boolean(provider && (!value.model || model) && (!value.effort || model?.efforts?.includes(value.effort)));
   const moved = openedBusy !== busy;
-  const stale = moved || !same(previous, selected) || !sameNext(previousNext, next);
+  const stale =
+    moved ||
+    !same(previous, selected) ||
+    !sameNext(previousNext, next) ||
+    !sameBackups(previousBackups, savedBackups);
   const chosen = value.provider_id ? value : null;
-  const changed = !same(previousNext ? (previousNext.choice ?? null) : previous, chosen);
+  const chosenPrimary = chosen?.provider_id ?? team[0]?.provider_id ?? defaults?.provider_id;
+  const changed =
+    !same(previousNext ? (previousNext.choice ?? null) : previous, chosen) ||
+    !sameBackups(previousBackups, backups);
   const cancelNext = busy && next && same(chosen, selected);
-  const canSave = !read && !locked && !disabled && !stale && changed && (valid || cancelNext) && !saving;
+  const canSave =
+    !read &&
+    !locked &&
+    !disabled &&
+    !stale &&
+    changed &&
+    (valid || cancelNext) &&
+    (backups == null || usableBackups(backups, ready, chosenPrimary)) &&
+    !saving;
   const updateNext = (target: NextChatAi | null) => {
     if (!c || !busy || read || !canSchedule || stale || disabled || saving) return;
     schedule.mutate(
@@ -149,20 +187,40 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
       updateNext(cancelNext ? null : { choice: chosen });
       return;
     }
-    save.mutate(
-      { id: c.id, choice: chosen, previous },
-      {
-        onSuccess: (updated) => {
-          patch("conversations.get", { id: c.id }, (cached) => ({ ...cached, choice: updated.choice }));
-          show(false);
-        },
+    const input = {
+      id: c.id,
+      choice: chosen,
+      previous,
+      ...(workEditor && { backups, previous_backups: previousBackups }),
+    };
+    save.mutate(input, {
+      onSuccess: (updated: WorkChat) => {
+        patch("conversations.get", { id: c.id }, (cached: WorkChat) => {
+          if (
+            cached.updated_at > updated.updated_at ||
+            !same(cached.choice ?? null, previous) ||
+            !sameBackups(cached.ai_backups ?? null, previousBackups)
+          )
+            return cached;
+          return {
+            ...cached,
+            choice: updated.choice,
+            ai_backups: updated.ai_backups,
+            updated_at: updated.updated_at,
+          };
+        });
+        show(false);
       },
-    );
+    });
   };
   // Keep the default qualifier in the full description and the dialog, while
   // leaving the resolved provider and model in view alongside workspace access.
   const short = c && team.length === 1 ? describe(selected ?? team[0]!, defaults, list, true) : current;
-  const title = c?.kind === "side" ? t("AI for this side chat") : t("AI for this chat");
+  const title = work
+    ? t("AI for this work chat")
+    : c?.kind === "side"
+      ? t("AI for this side chat")
+      : t("AI for this chat");
   const planned = next ? t("After the queue clears · {model}", { model: nextLabel }) : null;
   return (
     <>
@@ -176,6 +234,8 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
         onClick={() => {
           remember(selected);
           rememberNext(next);
+          rememberBackups(savedBackups);
+          setBackups(savedBackups);
           setOpenedBusy(busy);
           editNext(false);
           pick((next ? next.choice : selected) ?? {});
@@ -230,10 +290,11 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
               {owner &&
                 team.map((a) => {
                   const primary = selected?.provider_id ?? a.provider_id ?? defaults?.provider_id;
-                  const order = backupRoute(list, primary, [
-                    ...(a.fallbacks ?? []),
-                    ...(choices.data?.fallback ?? []),
-                  ]);
+                  const order = backupRoute(
+                    list,
+                    primary,
+                    savedBackups ?? [...(a.fallbacks ?? []), ...(choices.data?.fallback ?? [])],
+                  );
                   if (!a.wait_for_ai && !order) return null;
                   return (
                     <p key={a.id} className="mt-2 text-fg2 wrap-anywhere">
@@ -245,13 +306,15 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
                 })}
             </section>
             <p className="text-sm text-fg2">
-              {c?.kind === "side"
-                ? t(
-                    "Only this side chat changes. The main chat and other side chats keep their AI and queues. The agent keeps its backup settings.",
-                  )
-                : t(
-                    "This choice applies to every agent in this chat. Each agent keeps its backup settings. Replies show which model answered when available.",
-                  )}
+              {work
+                ? t("These choices apply to future work in this chat. Existing replies keep their history.")
+                : c?.kind === "side"
+                  ? t(
+                      "Only this side chat changes. The main chat and other side chats keep their AI and queues. The agent keeps its backup settings.",
+                    )
+                  : t(
+                      "This choice applies to every agent in this chat. Each agent keeps its backup settings. Replies show which model answered when available.",
+                    )}
             </p>
             {busy && canSchedule && (
               <section className="flex flex-col gap-2 rounded-md border border-line p-3 text-sm">
@@ -359,6 +422,18 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
                   </>
                 )}
               </>
+            )}
+            {workEditor && !read && !locked && !providers.isLoading && !providers.error && (
+              <WorkChatBackups
+                list={ready}
+                value={backups}
+                primary={chosenPrimary}
+                disabled={saving || stale || disabled}
+                onChange={(value) => {
+                  clearError();
+                  setBackups(value);
+                }}
+              />
             )}
             {!read && canList && !providers.error && <CheckProgram list={list} refresh={providers.refetch} />}
             {c && <ModelHistory chat={c.id} list={list} />}

@@ -53,7 +53,7 @@ pub(super) fn failed(
     let switchable = ProviderHub::worth_falling_back(&e);
     let pinned = run.check_in == Some(Mode::Selected) || run.limited.is_some();
     let other = if !pinned && switchable && !provider_activity && !a.profile.wait_for_ai {
-        fallback(k, hub, a, &tried, &e)?
+        fallback(k, hub, run, a, &tried, &e)?
     } else {
         None
     };
@@ -99,11 +99,17 @@ pub(super) fn failed(
         }
         let current = crate::agent::get(tx, &run.agent_id)?;
         if let Some(o) = &other
-            && !current.profile.wait_for_ai && current.profile.fallbacks == a.profile.fallbacks
-            && hub.still_backup(tx, &run.workspace_id, &current.profile.fallbacks, o)? {
+            && !current.profile.wait_for_ai
+            && backup_still_allowed(hub, tx, &now, a, &current, o)?
+        {
             let choice =
                 Choice { provider_id: Some(o.provider_id.clone()), model: o.model.clone(), effort: o.effort };
-            let saved = Saved { choice, check_in: run.check_in, limited: None, reopen: None, reset_at: None };
+            let saved = Saved {
+                choice,
+                backups: run.backups.clone(),
+                check_in: run.check_in,
+                ..Default::default()
+            };
             flow::set_json(tx, &run.id, "choice", &saved)?;
             flow::set_json(tx, &run.id, "tried", &tried)?;
             message::note(
@@ -123,6 +129,7 @@ pub(super) fn failed(
             now.limited = (e.code == Code::RateLimited).then(|| client.client_id.clone());
             let saved = Saved {
                 choice: now.choice.clone(),
+                backups: now.backups.clone(),
                 check_in: now.check_in,
                 limited: now.limited.clone(),
                 reopen: None, reset_at: now.limited.as_ref().and(reset_at),
@@ -179,15 +186,16 @@ pub(super) fn failed(
     live::signal(k, &r, None);
     Ok(())
 }
-/// The agent's own list first, then the owner's.
+/// Use the work chat's list when set. Otherwise try the agent's list, then the owner's.
 fn fallback(
     k: &Kernel,
     hub: &ProviderHub,
+    run: &Run,
     a: &Agent,
     tried: &[String],
     e: &Error,
 ) -> Result<Option<Resolved>> {
-    for c in &a.profile.fallbacks {
+    for c in run.backups.as_deref().unwrap_or(&a.profile.fallbacks) {
         if c.provider_id.as_ref().is_some_and(|p| !tried.contains(p))
             && k.db().read(|db| hub.check_pick(db, &a.workspace_id, c)).is_ok()
             && let Ok(r) = hub.resolve(k, &a.workspace_id, c)
@@ -195,5 +203,31 @@ fn fallback(
             return Ok(Some(r));
         }
     }
+    if run.backups.is_some() {
+        return Ok(None);
+    }
     hub.fallback(k, &a.workspace_id, tried, e)
+}
+
+fn backup_still_allowed(
+    hub: &ProviderHub,
+    tx: &chausar_kernel::Tx,
+    run: &Run,
+    prior: &Agent,
+    current: &Agent,
+    resolved: &Resolved,
+) -> Result<bool> {
+    let Some(local) = &run.backups else {
+        return Ok(current.profile.fallbacks == prior.profile.fallbacks
+            && hub.still_backup(tx, &run.workspace_id, &current.profile.fallbacks, resolved)?);
+    };
+    Ok(local.iter().any(|pick| {
+        pick.provider_id.as_ref() == Some(&resolved.provider_id)
+            && hub.check_pick(tx, &run.workspace_id, pick).is_ok()
+            && hub.resolve_in(tx, &run.workspace_id, pick).is_ok_and(|current| {
+                current.client_id == resolved.client_id
+                    && current.model == resolved.model
+                    && current.effort == resolved.effort
+            })
+    }))
 }

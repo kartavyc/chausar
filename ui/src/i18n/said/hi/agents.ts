@@ -76,6 +76,7 @@ export const hi: Words = {
   "Read a finished side result": "अलग चैट का पूरा नतीजा पढ़ें",
   "This result can only return to a main chat with the same readers.":
     "यह नतीजा उसी मुख्य चैट में भेजा जा सकता है जिसे यही लोग पढ़ सकते हैं।",
+  "Choose each AI account only once.": "हर AI खाता सिर्फ़ एक बार चुनें।",
   "The side chat must be open and idle to send a result back.":
     "नतीजा वापस भेजने के लिए अलग चैट खुली होनी चाहिए और उसमें कोई काम चल या रुका नहीं होना चाहिए।",
   "Only the owner can send a side result to the main chat.": "सिर्फ़ मालिक अलग चैट का नतीजा मुख्य चैट में भेज सकते हैं।",

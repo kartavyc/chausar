@@ -134,6 +134,8 @@ pub struct Run {
     /// What it was asked to run on. `tried` lists providers that failed on the way.
     pub choice: Choice,
     #[serde(skip)]
+    pub(crate) backups: Option<Vec<Choice>>,
+    #[serde(skip)]
     pub(crate) check_in: Option<check_in::Mode>,
     #[serde(skip)]
     pub(crate) limited: Option<String>,
@@ -212,6 +214,7 @@ fn load(r: &Row) -> rusqlite::Result<Run> {
         budget: json_col(r, "budget")?,
         used: json_col(r, "used")?,
         choice: saved.choice,
+        backups: saved.backups,
         check_in: saved.check_in,
         limited: saved.limited,
         reopen: saved.reopen,

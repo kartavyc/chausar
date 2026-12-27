@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import type { ChatJobs, Conversation, Provider, Run } from "../../src/contracts";
+import type { Conversation, Provider, Run } from "../../src/contracts";
 import { expect, KEYS, test, type Stage } from "./fixtures";
 import { listenLocal } from "./loopback";
 
@@ -213,26 +213,6 @@ test("a rate limit, a backup and a proven reply from the original provider stay 
     service.close();
     service.closeAllConnections();
   }
-});
-
-test("a delegated work chat shows its own reply history without a model editor", async ({ fresh, page }) => {
-  const ws = await fresh.workspace("Delivery");
-  const main = (await fresh.call("conversations.create", {}, ws)) as Conversation;
-  await fresh.call("conversations.choose_ai", { id: main.id, choice }, ws);
-  await fresh.call(
-    "tasks.create",
-    { title: "Proofread labels", agent_id: main.agent_ids[0], about: { type: "conversation", id: main.id } },
-    ws,
-  );
-  const jobs = async () => ((await fresh.call("tasks.chat_jobs", { id: main.id }, ws)) as ChatJobs).jobs;
-  await expect.poll(async () => (await jobs())[0]?.state).toBe("done");
-  const work = (await jobs())[0]!;
-  await fresh.open(page, "/chat/" + work.conversation_id, ws);
-  await page.getByRole("button", { name: "Recent AI replies" }).click();
-  const dialog = page.getByRole("dialog", { name: "Recent AI replies" });
-  await expect(dialog.getByRole("list")).toContainText("small-test-1");
-  await expect(dialog.getByRole("combobox")).toHaveCount(0);
-  expect((await chat(fresh, ws, main.id)).choice).toEqual(choice);
 });
 
 test("on a narrow Hindi screen a group starts a saved side chat for just the selected agent", async ({

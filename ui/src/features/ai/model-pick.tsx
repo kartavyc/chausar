@@ -5,7 +5,7 @@ import { Field, Select } from "@/kit";
 
 import { ArrangeModels, useModelList } from "./model-list";
 
-const efforts: Record<Effort, string> = {
+export const effortWords: Record<Effort, string> = {
   minimal: "Hardly any",
   low: "A little",
   medium: "Normal",
@@ -79,7 +79,7 @@ export function ModelPick({
             onChange={(v) => onChange({ ...value, effort: v === USUAL ? null : (v as Effort) })}
             options={[
               ...(keepEffort && value.effort ? [] : [{ value: USUAL, label: t("Its usual") }]),
-              ...thinks.map((e) => ({ value: e, label: t(efforts[e]) })),
+              ...thinks.map((e) => ({ value: e, label: t(effortWords[e]) })),
             ]}
           />
         </Field>
