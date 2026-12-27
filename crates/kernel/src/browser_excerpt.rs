@@ -31,4 +31,4 @@ pub trait Source: Send + Sync {
     async fn take(&self, c: &Ctx, run: &str, review: &str) -> Result<String>;
 }
 
-pub struct Delivery(pub Box<dyn Source>);
+pub struct Delivery(pub std::sync::Arc<dyn Source>);

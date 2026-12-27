@@ -222,7 +222,7 @@ impl Review {
 }
 
 #[async_trait::async_trait]
-impl Source for Arc<Sessions> {
+impl Source for Sessions {
     async fn take(&self, c: &Ctx, run: &str, key: &str) -> Result<String> {
         let review = {
             let mut reviews = self.reviews();
@@ -268,7 +268,7 @@ pub(super) fn start(k: &chausar_kernel::Kernel) -> Result<()> {
 pub(super) fn register(s: &mut Setup) {
     let state = Arc::new(Sessions::default());
     s.provide(state.clone());
-    s.provide(Arc::new(Delivery(Box::new(state))));
+    s.provide(Arc::new(Delivery(state)));
     admin::register(s);
     let o = &mut s.ops;
 
