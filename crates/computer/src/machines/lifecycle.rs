@@ -207,6 +207,28 @@ fn remember_error(job: &JobCtx, item: &Record) -> Result<()> {
     })
 }
 
+// Called with the backend gate held, using the inspected generation and the
+// foreground timestamp re-read in the transaction that will reserve the stop.
+fn idle_stop(now: i64, item: &Record, status: &Status) -> bool {
+    use super::idle::{BackgroundWork, Decision, IdlePolicy, IdleSnapshot, evaluate};
+    let policy = IdlePolicy::default();
+    let snapshot = IdleSnapshot {
+        metered: item.metering == super::Metering::Running,
+        running_since: item.running_since,
+        last_foreground_at: item.last_used_at,
+        awake_until: status.awake_until,
+        active_control_until: item.last_used_at.map(|at| at.saturating_add(policy.idle_ms)),
+        passive_view_until: (status.passive_view == Some(true)).then(|| now.saturating_add(CHECK_EVERY)),
+        executing: status.active_work == Some(true),
+        background: match (status.active_work, status.background_work) {
+            (_, Some(true)) => BackgroundWork::Active,
+            (None, _) => BackgroundWork::Unknown,
+            _ => BackgroundWork::Idle,
+        },
+    };
+    matches!(evaluate(now, policy, &snapshot), Decision::Stop(_))
+}
+
 async fn reconcile(job: &JobCtx, backend: &super::Backend, item: &Record) -> Result<()> {
     let target = item.target();
     let seen = backend.call(Request::Inspect { target: target.clone() }).await?.status(&target)?;
@@ -259,7 +281,9 @@ async fn reconcile(job: &JobCtx, backend: &super::Backend, item: &Record) -> Res
                 )?;
             }
             State::Starting => request_stop(tx, &current)?,
-            State::Running if status.phase != Phase::Running => request_stop(tx, &current)?,
+            State::Running if status.phase != Phase::Running || idle_stop(tx.now, &current, &status) => {
+                request_stop(tx, &current)?;
+            }
             State::Stopping => {
                 tx.advance::<Machine>(&item.id, Event::Stopped, None)?;
             }

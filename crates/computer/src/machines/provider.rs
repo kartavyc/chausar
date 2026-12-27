@@ -95,6 +95,11 @@ pub struct Status {
     pub disk_used_bytes: Option<i64>,
     pub disk_free_bytes: Option<i64>,
     pub active_work: Option<bool>,
+    /// Passive observers and background processes have separate bounded grace periods.
+    pub passive_view: Option<bool>,
+    pub background_work: Option<bool>,
+    /// A deliberate, time-limited keep-awake request, in Unix milliseconds.
+    pub awake_until: Option<i64>,
 }
 
 impl Status {

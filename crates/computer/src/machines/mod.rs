@@ -1,5 +1,6 @@
 //! Durable private and shared computers on an operator-configured remote provider.
 
+mod idle;
 mod lifecycle;
 mod operations;
 mod provider;

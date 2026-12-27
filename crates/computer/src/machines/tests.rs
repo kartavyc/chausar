@@ -24,6 +24,8 @@ struct Disk {
     generation: u64,
     attached: bool,
     running: bool,
+    active: bool,
+    watching: bool,
     files: BTreeMap<(String, String), String>,
 }
 
@@ -42,7 +44,10 @@ impl Disk {
                 disk_id: self.attached.then(|| target.disk_id()),
                 disk_used_bytes: self.attached.then_some(3),
                 disk_free_bytes: self.attached.then_some(7),
-                active_work: self.running.then_some(false),
+                active_work: self.running.then_some(self.active),
+                passive_view: Some(self.watching),
+                background_work: None,
+                awake_until: None,
             },
         }
     }
@@ -58,6 +63,10 @@ struct Remote {
 
 #[async_trait::async_trait]
 impl Provider for Remote {
+    fn metering(&self) -> super::Metering {
+        super::Metering::Running
+    }
+
     fn identity(&self) -> &str {
         "fixture"
     }
@@ -309,5 +318,63 @@ async fn missing_provider_leaves_inventory_usable_without_assigning_a_machine() 
         Code::Unavailable
     );
     assert!(owner.call(CURRENT, json!({"agent_id":A})).await.unwrap().is_null());
+    k.shutdown().await;
+}
+
+async fn wait_for_check(k: &Kernel, id: &str) {
+    testkit::eventually("next machine status check", || {
+        k.db()
+            .read(|db| {
+                Ok(db
+                    .prepare("SELECT 1 FROM jobs WHERE state='waiting' AND wait_for=? AND run_at>?")?
+                    .exists(params![format!("computer_machine:{id}"), k.now()])?)
+            })
+            .unwrap()
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_metered_machine_stops_after_idle_time_but_preserves_the_disk() {
+    let remote = Arc::new(Remote::default());
+    let k = fixture(Some(remote.clone()), Autonomy::Autonomous).await;
+    let id = assign(&k, A, "private").await;
+    ready(&k, &id, A).await;
+    wait_for_check(&k, &id).await;
+    k.clock().advance(9 * MINUTE);
+    let file = path(A, "own", "idle.txt");
+    testkit::owner(&k).call(WRITE, json!({"file":file,"text":"keep this","key":"first"})).await.unwrap();
+    k.clock().advance(MINUTE);
+    wait_for_check(&k, &id).await;
+    let ws = testkit::first_workspace(&k);
+    assert_eq!(k.db().read(|db| get(db, &ws, &id)).unwrap().state, State::Running);
+    k.clock().advance(9 * MINUTE);
+    wait_for(&k, &id, State::Stopped).await;
+    let record = k.db().read(|db| get(db, &ws, &id)).unwrap();
+    assert!(record.disk_seen);
+    assert_eq!(record.running_since, None);
+    ready(&k, &id, A).await;
+    assert_eq!(testkit::owner(&k).call(READ, file).await.unwrap()["text"], "keep this");
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_passive_view_has_a_limit_and_confirmed_execution_survives_it() {
+    let remote = Arc::new(Remote::default());
+    let k = fixture(Some(remote.clone()), Autonomy::Autonomous).await;
+    let id = assign(&k, A, "shared").await;
+    ready(&k, &id, A).await;
+    wait_for_check(&k, &id).await;
+    remote.disks.lock().unwrap().get_mut(&id).unwrap().watching = true;
+    k.clock().advance(119 * MINUTE);
+    wait_for_check(&k, &id).await;
+    remote.disks.lock().unwrap().get_mut(&id).unwrap().active = true;
+    k.clock().advance(MINUTE);
+    wait_for_check(&k, &id).await;
+    let ws = testkit::first_workspace(&k);
+    assert_eq!(k.db().read(|db| get(db, &ws, &id)).unwrap().state, State::Running);
+    remote.disks.lock().unwrap().get_mut(&id).unwrap().active = false;
+    k.clock().advance(MINUTE);
+    wait_for(&k, &id, State::Stopped).await;
     k.shutdown().await;
 }
