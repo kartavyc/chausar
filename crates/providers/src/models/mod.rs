@@ -338,17 +338,21 @@ impl Runtime for Api {
         events: mpsc::Sender<TurnEvent>,
         receipts: &mut Option<Steering>,
     ) -> Result<Ended> {
-        run::turn(self, req, events, run::RETRIES, receipts.insert(Steering::default())).await
+        run::turn(self, req, events, run::Mode::Normal, receipts.insert(Steering::default())).await
     }
 }
 
 #[async_trait]
 impl Backend for Api {
-    fn supports_temporary_answers(&self) -> bool {
-        true
+    async fn temporary_answer(
+        &self,
+        req: TurnRequest,
+        events: mpsc::Sender<TurnEvent>,
+    ) -> Option<Result<Ended>> {
+        Some(run::turn(self, req, events, run::Mode::OneRequest, &mut Steering::default()).await)
     }
     async fn answer_once(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
-        run::turn(self, req, events, 0, &mut Steering::default()).await
+        run::turn(self, req, events, run::Mode::NoRetry, &mut Steering::default()).await
     }
     async fn glance(&self) -> Health {
         let check = Fix::new(FixKind::CheckAgain, format!("Check {}", self.name));

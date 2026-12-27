@@ -308,8 +308,9 @@ pub(super) fn register(s: &mut Setup) {
         },
     );
     s.ops.add(
-        Op::read("meetings.review_ai", "Review which AI would draft from this meeting").ui_only(),
-        |c: Ctx, i: ById| async move { assist::review(&c, &i.id).await },
+        Op::new(Effect::Fetch, "meetings.review_ai", "Review which AI would draft from this meeting")
+            .ui_only(),
+        |c: Ctx, i: assist::MeetingAiRequest| async move { assist::review(&c, i).await },
     );
     s.ops.add(
         Op::write("meetings.draft_answer", "Draft an answer to a participant’s question")

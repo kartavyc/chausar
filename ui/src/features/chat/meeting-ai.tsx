@@ -1,37 +1,62 @@
 import { useState } from "react";
-import type { MeetingAi, MeetingAnswer, MeetingSummary, MeetingTranscript, MeetingUsage } from "@/contracts";
+import type {
+  MeetingAi,
+  MeetingAnswer,
+  MeetingLanguage,
+  MeetingSummary,
+  MeetingTranscript,
+  MeetingUsage,
+} from "@/contracts";
 import { useCall } from "@/engine";
 import { dollars } from "@/features/settings/usage-dates";
 import { language, t } from "@/i18n";
 import { Button, Checkbox, ErrorNote, Field, Textarea } from "@/kit";
 import { useRequest } from "./meeting-request";
 
-// One yes pays for one draft. The AI is named before any meeting words leave.
-function useConsent(id: string) {
+type Source = { line: string } | { pasted: string } | { summary: MeetingLanguage };
+type Review = MeetingAi & { words: string };
+
+/**
+ * One yes pays for one draft of exactly what was reviewed. `seen` is everything the review was made
+ * from: when any of it changes, the review and its yes are gone, also if it changes back.
+ */
+function useConsent(id: string, source: Source, seen: unknown[]) {
   const call = useCall();
-  const [ai, setAi] = useState<MeetingAi>();
+  const [reviewed, setReviewed] = useState<{ ai: Review; context: unknown[] }>();
   const [agreed, agree] = useState(false);
+  const [context, setContext] = useState(seen);
   const request = useRequest();
+  if (seen.some((value, i) => !Object.is(value, context[i]))) {
+    setContext(seen);
+    setReviewed(undefined);
+    agree(false);
+  }
+  // A review that was still on its way when something changed is for the old words.
+  const ai = reviewed?.context === context ? reviewed.ai : undefined;
   function review() {
     void request.run(async () => {
       agree(false);
-      setAi(await call("meetings.review_ai", { id }));
+      const input = { id, ...source };
+      const shown = await call("meetings.review_ai", input);
+      if (!("words" in shown) || typeof shown.words !== "string") {
+        throw new Error(t("The AI review did not include the meeting words."));
+      }
+      setReviewed({ ai: { ...shown, words: shown.words }, context });
     });
   }
-  /** Spends the yes, whatever happens next. */
+  /** Spends the review and its yes, whatever happens next. */
   function spend(work: (review: string) => Promise<void>) {
     if (!ai || !agreed) return;
     void request.run(async () => {
       agree(false);
       try {
         await work(ai.review);
-      } catch (e) {
-        setAi(undefined);
-        throw e;
+      } finally {
+        setReviewed(undefined);
       }
     });
   }
-  return { ...request, ai, agreed, agree, review, spend };
+  return { ...request, ai, agreed: !!ai && agreed, agree, review, spend };
 }
 
 function Consent({ consent }: { consent: ReturnType<typeof useConsent> }) {
@@ -47,6 +72,10 @@ function Consent({ consent }: { consent: ReturnType<typeof useConsent> }) {
       <p className="text-sm wrap-anywhere">
         {t("AI for this draft")} · {[ai.provider, ai.model].filter(Boolean).join(" · ")}
       </p>
+      <div role="group" aria-label={t("Meeting words to send")} className="rounded-md bg-wash p-2 text-sm">
+        <p className="font-medium text-fg2">{t("Meeting words to send")}</p>
+        <p className="max-h-48 overflow-auto whitespace-pre-wrap wrap-anywhere">{ai.words}</p>
+      </div>
       <Checkbox
         checked={agreed}
         disabled={busy}
@@ -79,18 +108,18 @@ export function AnswerDraft({
   use: (message: string) => void;
 }) {
   const call = useCall();
-  const consent = useConsent(id);
   const [line, choose] = useState<string>();
   const [pasted, paste] = useState("");
   const [draft, setDraft] = useState<MeetingAnswer>();
   const questions = transcript?.lines.filter((l) => l.ask) ?? [];
   const chosen = questions.find((l) => l.ask === line)?.ask;
   const question = pasted.trim();
+  const source = chosen ? { line: chosen } : { pasted: question };
+  const consent = useConsent(id, source, [id, participant, chosen, question, transcript]);
   function write() {
     if (!chosen && !question) return;
     setDraft(undefined);
     consent.spend(async (ai_review) => {
-      const source = chosen ? { line: chosen } : { pasted: question };
       setDraft(await call("meetings.draft_answer", { id, ai_review, confirm_cost: true, ...source }));
     });
   }
@@ -169,9 +198,18 @@ export function AnswerDraft({
 }
 
 /** Offered after the call. Adds to the private notes and never replaces what is there. */
-export function SummaryDraft({ id, add }: { id: string; add?: (text: string) => void }) {
+export function SummaryDraft({
+  id,
+  transcript,
+  add,
+}: {
+  id: string;
+  transcript: MeetingTranscript;
+  add?: (text: string) => void;
+}) {
   const call = useCall();
-  const consent = useConsent(id);
+  const written = language();
+  const consent = useConsent(id, { summary: written }, [id, written, transcript]);
   const [summary, setSummary] = useState<MeetingSummary>();
   const [added, mark] = useState(false);
   function write() {
@@ -180,7 +218,7 @@ export function SummaryDraft({ id, add }: { id: string; add?: (text: string) => 
         id,
         ai_review,
         confirm_cost: true,
-        language: language(),
+        language: written,
       });
       mark(false);
       setSummary(next);

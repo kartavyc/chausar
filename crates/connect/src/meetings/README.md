@@ -27,8 +27,10 @@ to an hour and each wait to five minutes. These limits do not quote or cap the b
 ## Drafts from the captions
 
 Both drafts are optional, owner only, and use the usual AI from **Settings, AI**. It must be a
-model API: a program with its own tools or sessions is refused. **Review AI and cost** names it.
-Each yes pays for one request. Tokens and any reported cost go to AI usage, and a failed request
+model API: a program with its own tools or sessions is refused. **Review AI and cost** names it
+and shows the meeting words it would receive. Each yes pays for one request with exactly those
+words, that visit, account, model and thinking level. A second click, a repeated request, a failure
+or any change needs a new review. Tokens and any reported cost go to AI usage, and a failed request
 is counted with unknown figures.
 
 - **Answer a participant.** While Chausar is in the call, choose a caption line that says
@@ -39,13 +41,17 @@ is counted with unknown figures.
   up to 48 KB of captions and says when that is not all. **Add to private notes** appends it below
   what is there. Nothing is saved until **Save private notes**. A failure changes neither.
 
-The model call is `agents.temporary_draft`, which keeps no run or prompt.
+The model call is `agents.temporary_draft`, which keeps no run or prompt. A review is a random
+reference to a hash in memory, removed when a draft first uses it. The words are not held: the draft
+reads the captions again and is refused if they differ. A restart forgets every open review.
 `meetings.draft_answer` and `meetings.summarize` fetch the captions themselves, so a line from one
 visit cannot be used in another. The meeting and AI are checked again after the model answers.
 Captions go to the model inside outside-text marks, without tools, saved notes or chat.
 
 Limits:
 
+- A change to the fetched transcript needs a new review. An answer sends only the selected
+  question and nearby lines, and a pasted question sends only the pasted text.
 - Spoken questions appear only once Recall offers a caption download. That this happens while a
   call is still running is not verified against the live service. If it does not, paste the
   question.

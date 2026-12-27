@@ -96,6 +96,8 @@ export const meetingHi = {
   "Download transcript": "लिखी हुई बातचीत डाउनलोड करें",
   "Review AI and cost": "AI और खर्च जाँचें",
   "AI for this draft": "इस मसौदे के लिए AI",
+  "Meeting words to send": "भेजे जाने वाले बैठक के शब्द",
+  "The AI review did not include the meeting words.": "AI की जाँच में बैठक के शब्द नहीं थे।",
   "Send these meeting words to this AI and approve its charge for one draft.":
     "बैठक के ये शब्द इस AI को भेजें और एक मसौदे का इसका शुल्क मंज़ूर करें।",
   "Estimated AI cost: {cost}": "AI का अनुमानित खर्च: {cost}",

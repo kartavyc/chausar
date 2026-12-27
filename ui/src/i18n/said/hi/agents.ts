@@ -657,8 +657,13 @@ export const hi: Words = {
   "That routine no longer exists.": "वह नियमित काम अब नहीं है।",
   "Only the owner can ask for a temporary draft.": "अस्थायी मसौदा सिर्फ़ मालिक माँग सकता है।",
   "Choose a model API as the usual AI in Settings, AI.": "सेटिंग्स, AI में किसी मॉडल API को अपना सामान्य AI चुनें।",
+  "Choose a model in Settings, AI.": "सेटिंग, AI में कोई मॉडल चुनें।",
+  "{name} has no model to use.": "{name} के पास इस्तेमाल करने को कोई मॉडल नहीं है।",
   "This business is paused.": "यह कारोबार रुका हुआ है।",
-  "The AI or its settings changed. Review it again.": "AI या उसकी सेटिंग बदल गई है। फिर से जाँचें।",
+  "The AI, its settings or the words to send changed. Review them again.":
+    "AI, उसकी सेटिंग या भेजे जाने वाले शब्द बदल गए हैं। फिर से जाँचें।",
+  "This AI review was already used or is no longer valid. Review it again.":
+    "AI की यह जाँच इस्तेमाल हो चुकी है या अब मान्य नहीं है। फिर से जाँचें।",
   "Use less text for one draft.": "एक मसौदे के लिए कम पाठ दें।",
   "The AI could not write a draft. Try again later.": "AI मसौदा नहीं बना सका। बाद में फिर कोशिश करें।",
   "Nothing was changed. A failed request may still be charged.":

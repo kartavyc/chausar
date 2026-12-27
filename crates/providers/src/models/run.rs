@@ -16,7 +16,7 @@ use tokio::sync::mpsc;
 
 /// Enough for long work, low enough to end a model that goes round in circles.
 const MAX_ROUNDS: usize = 100;
-pub const RETRIES: u32 = 3;
+const RETRIES: u32 = 3;
 const AT_ONCE: usize = 8;
 /// Longest tool result passed on, in characters. The rest stays available through the tool itself.
 const RESULT_LIMIT: usize = 100_000;
@@ -29,12 +29,19 @@ const NOTES: &str = "This conversation is close to the model's limit and will be
 yourself so you can carry on without it: the request and its constraints, what has been done and found (exact \
 names, ids, numbers and file paths), and what is left to do. Do not call tools. Write only the notes.";
 
-/// `retries` is how often a request may be repeated after trouble of the passing kind.
-pub async fn turn(
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
+    Normal,
+    NoRetry,
+    /// The owner approved only one request, even if the response asks us to send it again.
+    OneRequest,
+}
+
+pub(super) async fn turn(
     api: &Api,
     mut req: TurnRequest,
     events: mpsc::Sender<TurnEvent>,
-    retries: u32,
+    mode: Mode,
     receipts: &mut Steering,
 ) -> Result<Ended> {
     let wire = api.wire();
@@ -78,7 +85,7 @@ pub async fn turn(
         info,
     };
     let mut t =
-        Turn { api, wire, events, usage: Usage::default(), costed: true, asked: 0, model: None, retries };
+        Turn { api, wire, events, usage: Usage::default(), costed: true, asked: 0, model: None, mode };
     t.usage.context_window = ask.info.as_ref().and_then(|i| i.context_window);
     let cancel = req.cancel.clone();
     let mut corrected = false;
@@ -96,6 +103,9 @@ pub async fn turn(
             r = t.ask(&mut ask, req.output_schema.as_ref(), true) => r?,
             _ = cancel.cancelled() => return Err(fault::stopped()),
         };
+        if mode == Mode::OneRequest && (reply.stop == Stop::Paused || !reply.calls.is_empty()) {
+            return Err(fault::protocol(api.id(), api.name(), "A one-shot answer requested another turn."));
+        }
         // An ordinary answer can infer the name from the request. A selection
         // check needs the server itself to report the exact model that answered.
         if api.verify_model
@@ -145,7 +155,12 @@ pub async fn turn(
         }
 
         // An answer, unless more input arrived while it was being written.
-        let late = leftover_or_more(&mut req.steer, round < MAX_ROUNDS, receipts, &mut pending);
+        let late = leftover_or_more(
+            &mut req.steer,
+            mode != Mode::OneRequest && round < MAX_ROUNDS,
+            receipts,
+            &mut pending,
+        );
         if !late.is_empty() {
             t.say(&reply.texts, false).await;
             ask.talk.push(t.wire.user(&read(&late).await?));
@@ -153,6 +168,7 @@ pub async fn turn(
         }
         let data = req.output_schema.as_ref().map(|s| schema::answer(&last_text, s));
         if let Some(Err(why)) = &data
+            && mode != Mode::OneRequest
             && !corrected
             && round < MAX_ROUNDS
         {
@@ -215,7 +231,7 @@ struct Turn<'a> {
     /// Requests that produced a reply, to number the messages.
     asked: usize,
     model: Option<String>,
-    retries: u32,
+    mode: Mode,
 }
 
 impl Turn<'_> {
@@ -235,7 +251,7 @@ impl Turn<'_> {
                 }
                 Err(t) => t,
             };
-            if self.api.verify_model {
+            if self.mode == Mode::OneRequest || self.api.verify_model {
                 return Err(trouble.error);
             }
             if let Some(said) = &trouble.said
@@ -253,7 +269,7 @@ impl Turn<'_> {
                 }
                 continue;
             }
-            let Some(wait) = trouble.again.filter(|_| tries < self.retries) else {
+            let Some(wait) = trouble.again.filter(|_| self.mode == Mode::Normal && tries < RETRIES) else {
                 return Err(trouble.error);
             };
             let pause = wait.max(Duration::from_millis((400 << tries) + now().unsigned_abs() % 250));

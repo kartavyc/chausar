@@ -906,7 +906,6 @@ export const hi: Words = {
   "That question is not in this meeting’s captions. Refresh the transcript.":
     "यह सवाल इस बैठक के कैप्शन में नहीं है। लिखी हुई बातचीत फिर लाएँ।",
   "The AI did not return a usable draft.": "AI ने काम का मसौदा नहीं दिया।",
-  "The AI or meeting account changed. Review it again.": "AI या बैठक का खाता बदल गया है। फिर से जाँचें।",
   "The meeting changed. The draft was discarded.": "बैठक बदल गई है। मसौदा हटा दिया गया।",
   "There is no speech to summarize.": "सारांश के लिए कोई बातचीत नहीं है।",
 };

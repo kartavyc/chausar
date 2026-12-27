@@ -73,7 +73,6 @@ export const hi: Words = {
     "अपना इंटरनेट कनेक्शन जाँचें। अगर दूसरी साइटें खुलती हैं, तो दिक्कत {name} में है: बाद में फिर कोशिश करें।",
   "Choose Codex, Claude Code or a model by its key for this.":
     "इसके लिए Codex, Claude Code या कुंजी वाला कोई मॉडल चुनें।",
-  "Choose a model in Settings, AI.": "सेटिंग, AI में कोई मॉडल चुनें।",
   "Choose another model in Settings, AI.": "सेटिंग, AI में कोई और मॉडल चुनें।",
   "Choose the default AI provider": "डिफ़ॉल्ट AI प्रदाता चुनें",
   "Choose what to use when the default fails": "डिफ़ॉल्ट नाकाम हो तो क्या इस्तेमाल हो, यह चुनें",
@@ -174,7 +173,6 @@ export const hi: Words = {
   "{name} does not list its models.": "{name} अपने मॉडल की सूची नहीं देता।",
   "{name} has its own sign-in and takes no key or address here.":
     "{name} का अपना साइन-इन है और यहाँ कोई कुंजी या पता नहीं लेता।",
-  "{name} has no model to use.": "{name} के पास इस्तेमाल करने को कोई मॉडल नहीं है।",
   "{name} has no models yet.": "{name} के पास अभी कोई मॉडल नहीं है।",
   "{name} has reached its limit for now.": "{name} अभी अपनी सीमा तक पहुँच गया है।",
   "{name} has tools of its own that Chausar cannot control, so it may not work for {workspace} yet.":

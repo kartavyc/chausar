@@ -300,9 +300,7 @@ impl ProviderHub {
         }
         let events = tokio::sync::mpsc::channel(1).0;
         match entry.backend {
-            Some(backend) if backend.supports_temporary_answers() => {
-                Some(backend.answer_once(req, events).await)
-            }
+            Some(backend) => backend.temporary_answer(req, events).await,
             None if !self.managed => Some(r.runtime.turn(req, events).await),
             _ => None,
         }

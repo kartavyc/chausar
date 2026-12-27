@@ -71,7 +71,9 @@ export function PrivateNotes({
   return (
     <>
       {transcript && <Speakers transcript={transcript} visit={visit} mark={append} />}
-      {visit.terminal && !!transcript?.lines.length && <SummaryDraft id={visit.id} add={append} />}
+      {visit.terminal && !!transcript?.lines.length && (
+        <SummaryDraft id={visit.id} transcript={transcript} add={append} />
+      )}
       <section className="flex flex-col gap-2 border-t border-line pt-3">
         <Field
           label={t("Private summary and excerpts")}

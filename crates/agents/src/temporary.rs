@@ -1,8 +1,9 @@
 //! A draft from outside text for another part of Chausar, when the words must not be kept.
 //! `agents.ask` is a run and saves its prompt; this is one sample with no session, tools, saved
-//! notes or chat. Only the usage counts are recorded.
+//! notes or chat. Only the usage counts are recorded. The owner reviews one exact request, and that
+//! review pays for it once.
 use crate::{brain::NoTools, mark::untrusted};
-use chausar_kernel::{Actor, Code, Ctx, Empty, Error, Op, Result, Setup, base, hold, new_id};
+use chausar_kernel::{Actor, Code, Ctx, Effect, Error, Op, Result, Setup, base, hold, new_id};
 use chausar_providers::{
     Choice, ProviderHub, Resolved, RunUsage,
     runtime::{Input, TurnRequest},
@@ -11,30 +12,42 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+};
 use tokio::sync::mpsc;
 
 #[derive(Serialize, JsonSchema)]
 struct TemporaryAi {
     provider: String,
     model: Option<String>,
-    /// Pass it back with the draft, so another AI cannot be used than the one shown.
+    /// Pass it back with the same request. It works once, for these words and the AI shown.
     review: String,
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Outside {
     source: String,
     text: String,
 }
 
+/// Everything one yes covers.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TemporaryRequest {
+    /// What the words belong to, such as one meeting visit. A review for one is no use for another.
+    about: String,
+    instructions: String,
+    outside: Vec<Outside>,
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct TemporaryDraft {
     review: String,
-    instructions: String,
-    outside: Vec<Outside>,
+    request: TemporaryRequest,
 }
 
 /// What the provider counted. Missing figures were not reported, not zero.
@@ -49,7 +62,38 @@ struct TemporaryText {
 struct Chosen {
     hub: Arc<ProviderHub>,
     ai: Resolved,
-    review: String,
+    /// Changes with the workspace, the account's client, the chosen model and the thinking level.
+    print: String,
+}
+
+/// Reviews waiting for their one draft, oldest first. They hold a hash and never the words, and live
+/// in memory only: a restart forgets them, so an old yes can never pay again.
+#[derive(Default)]
+struct Reviews(Mutex<VecDeque<(String, String)>>);
+
+impl Reviews {
+    const KEPT: usize = 64;
+
+    fn add(&self, covers: String) -> String {
+        let id = new_id("review");
+        let mut all = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        if all.len() == Self::KEPT {
+            all.pop_front();
+        }
+        all.push_back((id.clone(), covers));
+        id
+    }
+    /// Taken before resolving the current AI, so two clicks cannot share a review.
+    fn take(&self, id: &str) -> Result<String> {
+        let mut all = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let at = all.iter().position(|(known, _)| known == id);
+        match at.and_then(|at| all.remove(at)) {
+            Some((_, reviewed)) => Ok(reviewed),
+            None => Err(Error::conflict(
+                "This AI review was already used or is no longer valid. Review it again.",
+            )),
+        }
+    }
 }
 
 fn tool_free_only() -> Error {
@@ -57,11 +101,17 @@ fn tool_free_only() -> Error {
         .recovery("Choose a model API as the usual AI in Settings, AI.")
 }
 
+fn owner(c: &Ctx) -> Result<()> {
+    if c.actor == Actor::Owner {
+        Ok(())
+    } else {
+        Err(Error::new(Code::Denied, "Only the owner can ask for a temporary draft."))
+    }
+}
+
 // The workspace default, so the owner knows which account pays before anything leaves.
 fn choose(c: &Ctx) -> Result<Chosen> {
-    if c.actor != Actor::Owner {
-        return Err(Error::new(Code::Denied, "Only the owner can ask for a temporary draft."));
-    }
+    owner(c)?;
     let ws = c.workspace()?;
     c.read(|db| {
         if base::workspace(db, ws)?.state != base::WorkspaceState::Active || hold::is_held(db, ws)? {
@@ -76,25 +126,60 @@ fn choose(c: &Ctx) -> Result<Chosen> {
     if caps.executes || caps.sessions {
         return Err(tool_free_only());
     }
-    let bound = serde_json::to_vec(&json!([ws, ai.provider_id, ai.model, ai.effort]))?;
-    Ok(Chosen { review: hex::encode(Sha256::digest(bound)), hub, ai })
+    let print = hash(&json!([ws, ai.provider_id, ai.client_id, ai.model, ai.effort]))?;
+    Ok(Chosen { print, hub, ai })
+}
+
+/// With the model named: an account's own default can change without any choice changing.
+async fn named(c: &Ctx) -> Result<Chosen> {
+    let mut chosen = choose(c)?;
+    if chosen.ai.model.is_none() {
+        let all = chosen.ai.runtime.models().await?;
+        let model = all.into_iter().find(|m| m.is_default).map(|m| m.id);
+        chosen.ai.model = Some(model.ok_or_else(|| {
+            Error::missing("model", format!("{} has no model to use.", chosen.ai.provider_name))
+                .recovery("Choose a model in Settings, AI.")
+        })?);
+    }
+    Ok(chosen)
+}
+
+fn hash(v: &impl Serialize) -> Result<String> {
+    Ok(hex::encode(Sha256::digest(serde_json::to_vec(v)?)))
+}
+
+fn covers(chosen: &Chosen, request: &TemporaryRequest) -> Result<String> {
+    let size: usize = request.outside.iter().map(|o| o.source.len() + o.text.len()).sum();
+    if request.about.len() > 1024
+        || request.instructions.len() > 4000
+        || request.outside.len() > 4
+        || size > 64 * 1024
+    {
+        return Err(Error::invalid("Use less text for one draft."));
+    }
+    hash(&(&chosen.print, &chosen.ai.model, request))
 }
 
 fn changed() -> Error {
-    Error::conflict("The AI or its settings changed. Review it again.")
+    Error::conflict("The AI, its settings or the words to send changed. Review them again.")
 }
 
-async fn draft(c: Ctx, i: TemporaryDraft) -> Result<TemporaryText> {
-    let chosen = choose(&c)?;
-    if chosen.review != i.review {
+async fn review(c: &Ctx, reviews: &Reviews, request: &TemporaryRequest) -> Result<TemporaryAi> {
+    let chosen = named(c).await?;
+    let review = reviews.add(covers(&chosen, request)?);
+    Ok(TemporaryAi { provider: chosen.ai.provider_name, model: chosen.ai.model, review })
+}
+
+async fn draft(c: Ctx, reviews: &Reviews, i: TemporaryDraft) -> Result<TemporaryText> {
+    owner(&c)?;
+    let reviewed = reviews.take(&i.review)?;
+    let chosen = named(&c).await?;
+    if reviewed != covers(&chosen, &i.request)? || choose(&c)?.print != chosen.print {
         return Err(changed());
     }
-    let size: usize = i.outside.iter().map(|o| o.source.len() + o.text.len()).sum();
-    if i.instructions.len() > 4000 || i.outside.len() > 4 || size > 64 * 1024 {
-        return Err(Error::invalid("Use less text for one draft."));
-    }
+    let i = i.request;
     let ws = c.workspace()?.to_string();
-    let Chosen { hub, ai, review } = chosen;
+    let Chosen { hub, ai, print } = chosen;
     let id = new_id("temporary");
     let request = TurnRequest {
         run_id: id.clone(),
@@ -144,24 +229,29 @@ async fn draft(c: Ctx, i: TemporaryDraft) -> Result<TemporaryText> {
         Error::new(Code::Unavailable, "The AI could not write a draft. Try again later.")
             .recovery("Nothing was changed. A failed request may still be charged.")
     })?;
-    if choose(&c)?.review != review {
+    if choose(&c)?.print != print {
         return Err(changed());
     }
     Ok(TemporaryText { text, tokens_in, tokens_out, cost_micros })
 }
 
 pub(crate) fn register(s: &mut Setup) {
+    let reviews = Arc::new(Reviews::default());
+    let made = reviews.clone();
     s.ops.add(
-        Op::read("agents.temporary_ai", "Review which AI writes a temporary draft").ui_only(),
-        |c: Ctx, _: Empty| async move {
-            let Chosen { ai, review, .. } = choose(&c)?;
-            Ok(TemporaryAi { provider: ai.provider_name, model: ai.model, review })
+        Op::new(Effect::Fetch, "agents.temporary_ai", "Review which AI writes a temporary draft").ui_only(),
+        move |c: Ctx, i: TemporaryRequest| {
+            let made = made.clone();
+            async move { review(&c, &made, &i).await }
         },
     );
     s.ops.add(
         Op::write("agents.temporary_draft", "Write a temporary draft from outside text")
             .ui_only()
             .timeout(120),
-        draft,
+        move |c: Ctx, i: TemporaryDraft| {
+            let reviews = reviews.clone();
+            async move { draft(c, &reviews, i).await }
+        },
     );
 }

@@ -1,6 +1,7 @@
-//! Drafts from one visit's captions, each paid for by an explicit owner request. `agents` owns
-//! the model call, which gets no tools, saved notes or chat. Nothing here is kept or sent to the
-//! meeting: an answer returns to the ordinary reviewed reply, a summary to the owner's private notes.
+//! Drafts from one visit's captions, each paid for by an explicit owner request. The owner reviews
+//! the exact words and AI, and that review works once: the words are read again for the draft and
+//! must be the same. `agents` owns the review and the model call, which gets no tools, saved notes or
+//! chat. An answer returns to the ordinary reviewed reply, a summary to the owner's private notes.
 use super::{MeetingPhase, leaving, participant::Session, phase, session, transcript};
 use crate::content_hash;
 use chausar_kernel::{Code, Ctx, Error, Result};
@@ -11,10 +12,24 @@ use serde_json::{Value, json};
 const REPLY_CHARS: usize = 1000;
 const TRANSCRIPT_BYTES: usize = 48 * 1024;
 
+/// The draft to review: one caption line, one pasted question or the summary.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MeetingAiRequest {
+    id: String,
+    line: Option<String>,
+    pasted: Option<String>,
+    /// The language of a summary.
+    summary: Option<MeetingLanguage>,
+}
+
 #[derive(Serialize, JsonSchema)]
 pub(super) struct MeetingAi {
     provider: String,
     model: Option<String>,
+    /// The meeting words this AI would receive.
+    words: String,
+    /// Works for one draft from exactly these words.
     review: String,
 }
 
@@ -67,34 +82,49 @@ pub(super) struct MeetingSummary {
     usage: MeetingUsage,
 }
 
-/// The usual AI, named before any meeting words leave, bound to this visit and account.
-struct Chosen {
-    ai: Value,
-    review: String,
+/// What one draft sends. It is built the same way for the review and the draft, never kept between.
+struct Sends {
+    about: String,
+    instructions: String,
+    outside: Value,
+    words: String,
+    incomplete: bool,
 }
 
-async fn choose(c: &Ctx, s: &Session) -> Result<Chosen> {
-    let ai = c.call("agents.temporary_ai", json!({})).await?;
-    let review = content_hash(&json!([s.review, ai["review"]]));
-    Ok(Chosen { ai, review })
-}
-
-async fn approved(c: &Ctx, s: &Session, review: &str, confirm_cost: bool) -> Result<Chosen> {
-    if !confirm_cost {
-        return Err(Error::new(Code::Denied, "Approve the AI charges for this draft."));
+impl Sends {
+    fn request(&self) -> Value {
+        json!({"about":self.about,"instructions":self.instructions,"outside":self.outside})
     }
-    let chosen = choose(c, s).await?;
-    if chosen.review != review {
-        return Err(Error::conflict("The AI or meeting account changed. Review it again."));
-    }
-    Ok(chosen)
 }
 
-pub(super) async fn review(c: &Ctx, id: &str) -> Result<MeetingAi> {
-    let chosen = choose(c, &session(c, id)?).await?;
-    let provider = chosen.ai["provider"].as_str().ok_or_else(unusable)?.to_owned();
-    let model = chosen.ai["model"].as_str().map(str::to_owned);
-    Ok(MeetingAi { provider, model, review: chosen.review })
+fn pays(confirm_cost: bool) -> Result<()> {
+    if confirm_cost {
+        return Ok(());
+    }
+    Err(Error::new(Code::Denied, "Approve the AI charges for this draft."))
+}
+
+fn one_question() -> Error {
+    Error::invalid("Choose one question, up to 2,000 characters.")
+}
+
+pub(super) async fn review(c: &Ctx, i: MeetingAiRequest) -> Result<MeetingAi> {
+    let s = session(c, &i.id)?;
+    let live = i.summary.is_none();
+    let sends = match &i.summary {
+        None => question(c, &s, &i.id, i.line.as_deref(), i.pasted.as_deref()).await?,
+        Some(language) if i.line.is_none() && i.pasted.is_none() => captions(c, &s, &i.id, language).await?,
+        Some(_) => return Err(one_question()),
+    };
+    let ai = c.call("agents.temporary_ai", sends.request()).await?;
+    unchanged(c, &i.id, &s, live)?;
+    let text = |key: &str| ai[key].as_str().map(str::to_owned);
+    Ok(MeetingAi {
+        provider: text("provider").ok_or_else(unusable)?,
+        model: text("model"),
+        words: sends.words,
+        review: text("review").ok_or_else(unusable)?,
+    })
 }
 
 // The visit and its account must be as they were when the words left.
@@ -106,18 +136,8 @@ fn unchanged(c: &Ctx, id: &str, before: &Session, live: bool) -> Result<()> {
     Ok(())
 }
 
-async fn sample(
-    c: &Ctx,
-    chosen: Chosen,
-    instructions: String,
-    outside: Value,
-) -> Result<(String, MeetingUsage)> {
-    let out = c
-        .call(
-            "agents.temporary_draft",
-            json!({"review":chosen.ai["review"],"instructions":instructions,"outside":outside}),
-        )
-        .await?;
+async fn sample(c: &Ctx, review: &str, sends: &Sends) -> Result<(String, MeetingUsage)> {
+    let out = c.call("agents.temporary_draft", json!({"review":review,"request":sends.request()})).await?;
     let text = out["text"].as_str().ok_or_else(unusable)?.to_owned();
     Ok((text, serde_json::from_value(out).map_err(|_| unusable())?))
 }
@@ -147,8 +167,7 @@ fn spoken(line: &transcript::MeetingLine) -> String {
 }
 
 // The question and a little around it, all from one recording of this visit.
-async fn heard(s: &Session, bot: &Value, reference: &str) -> Result<(String, String)> {
-    let lines = transcript::fetch(&s.api, bot, &s.review).await?.lines;
+fn heard(lines: &[transcript::MeetingLine], reference: &str) -> Result<(String, String)> {
     let at = lines.iter().position(|l| l.ask.as_deref() == Some(reference)).ok_or_else(|| {
         Error::conflict("That question is not in this meeting’s captions. Refresh the transcript.")
     })?;
@@ -162,51 +181,62 @@ async fn heard(s: &Session, bot: &Value, reference: &str) -> Result<(String, Str
     Ok((nearby, spoken(&lines[at])))
 }
 
-pub(super) async fn answer(c: &Ctx, i: MeetingAnswerRequest) -> Result<MeetingAnswer> {
-    let s = session(c, &i.id)?;
-    let chosen = approved(c, &s, &i.ai_review, i.confirm_cost).await?;
-    let pasted = i.pasted.as_deref().map(str::trim);
-    if i.line.is_some() == pasted.is_some()
-        || pasted.is_some_and(|q| q.is_empty() || q.chars().count() > 2000)
+async fn question(c: &Ctx, s: &Session, id: &str, line: Option<&str>, pasted: Option<&str>) -> Result<Sends> {
+    let pasted = pasted.map(str::trim);
+    if line.is_some() == pasted.is_some() || pasted.is_some_and(|q| q.is_empty() || q.chars().count() > 2000)
     {
-        return Err(Error::invalid("Choose one question, up to 2,000 characters."));
+        return Err(one_question());
     }
     // A reply needs a participant who is in the call now.
-    let bot = s.read(c, &i.id).await?;
-    if !matches!(phase(&bot), MeetingPhase::InCall | MeetingPhase::Recording) || leaving(c, &i.id)? {
+    let bot = s.read(c, id).await?;
+    if !matches!(phase(&bot), MeetingPhase::InCall | MeetingPhase::Recording) || leaving(c, id)? {
         return Err(Error::new(
             Code::NotAllowedNow,
             "Chausar can draft a reply only while it is in the call.",
         ));
     }
-    let outside = match (&i.line, pasted) {
+    let (words, outside, about) = match (line, pasted) {
         (Some(reference), _) => {
-            let (nearby, question) = heard(&s, &bot, reference).await?;
-            json!([{"source":"meeting captions","text":nearby},{"source":"question to answer","text":question}])
+            let transcript = transcript::fetch(&s.api, &bot, &s.review).await?;
+            let (nearby, question) = heard(&transcript.lines, reference)?;
+            let about = content_hash(&json!([s.review, reference, transcript]));
+            let outside = json!([
+                {"source":"meeting captions","text":nearby},
+                {"source":"question to answer","text":question}
+            ]);
+            (nearby, outside, about)
         }
-        (None, Some(question)) => json!([{"source":"question to answer","text":question}]),
-        (None, None) => return Err(unusable()),
+        (None, Some(question)) => {
+            (question.to_owned(), json!([{"source":"question to answer","text":question}]), s.review.clone())
+        }
+        (None, None) => return Err(one_question()),
     };
     let instructions = "Draft one short chat reply to the question put to Chausar in an online meeting. \
         The owner will check and edit it before anyone sees it. Reply in the question's language, \
         in plain text on one line. Never invent facts, figures, dates or promises. If the captions do \
         not answer it, say that you will check."
         .to_string();
+    Ok(Sends { about, instructions, outside, words, incomplete: false })
+}
+
+pub(super) async fn answer(c: &Ctx, i: MeetingAnswerRequest) -> Result<MeetingAnswer> {
+    let s = session(c, &i.id)?;
+    pays(i.confirm_cost)?;
+    let sends = question(c, &s, &i.id, i.line.as_deref(), i.pasted.as_deref()).await?;
     // Status and captions can take a while. Confirm the same visit before paying.
     unchanged(c, &i.id, &s, true)?;
-    let (text, usage) = sample(c, chosen, instructions, outside).await?;
+    let (text, usage) = sample(c, &i.ai_review, &sends).await?;
     unchanged(c, &i.id, &s, true)?;
     Ok(MeetingAnswer { message: one_line(&text)?, participant: s.review, usage })
 }
 
-pub(super) async fn summarize(c: &Ctx, i: MeetingSummaryRequest) -> Result<MeetingSummary> {
-    let s = session(c, &i.id)?;
-    let chosen = approved(c, &s, &i.ai_review, i.confirm_cost).await?;
-    let bot = s.read(c, &i.id).await?;
+async fn captions(c: &Ctx, s: &Session, id: &str, language: &MeetingLanguage) -> Result<Sends> {
+    let bot = s.read(c, id).await?;
     if !phase(&bot).ended() {
         return Err(Error::new(Code::NotAllowedNow, "Summarize after Chausar has left the meeting."));
     }
     let transcript = transcript::fetch(&s.api, &bot, &s.review).await?;
+    let about = content_hash(&json!([s.review, transcript]));
     let mut incomplete = transcript.incomplete;
     let mut words = String::new();
     for line in &transcript.lines {
@@ -221,7 +251,7 @@ pub(super) async fn summarize(c: &Ctx, i: MeetingSummaryRequest) -> Result<Meeti
     if words.is_empty() {
         return Err(Error::new(Code::NotAllowedNow, "There is no speech to summarize."));
     }
-    let language = match i.language {
+    let language = match language {
         MeetingLanguage::En => "English",
         MeetingLanguage::Hi => "Hindi",
     };
@@ -232,14 +262,21 @@ pub(super) async fn summarize(c: &Ctx, i: MeetingSummaryRequest) -> Result<Meeti
         if incomplete { " The captions are only part of the meeting, so say so." } else { "" }
     );
     let outside = json!([{"source":"meeting captions","text":words}]);
+    Ok(Sends { about, instructions, outside, words, incomplete })
+}
+
+pub(super) async fn summarize(c: &Ctx, i: MeetingSummaryRequest) -> Result<MeetingSummary> {
+    let s = session(c, &i.id)?;
+    pays(i.confirm_cost)?;
+    let sends = captions(c, &s, &i.id, &i.language).await?;
     unchanged(c, &i.id, &s, false)?;
-    let (text, usage) = sample(c, chosen, instructions, outside).await?;
+    let (text, usage) = sample(c, &i.ai_review, &sends).await?;
     unchanged(c, &i.id, &s, false)?;
     let text = text.trim();
     if text.is_empty() || text.chars().count() > 8000 {
         return Err(unusable());
     }
-    Ok(MeetingSummary { text: text.into(), incomplete, usage })
+    Ok(MeetingSummary { text: text.into(), incomplete: sends.incomplete, usage })
 }
 
 #[cfg(test)]

@@ -164,8 +164,12 @@ pub trait Backend: Runtime {
     }
     /// Only opt in if requests can run without local sessions, logs of the
     /// exchange, or tools outside the ones supplied by the caller.
-    fn supports_temporary_answers(&self) -> bool {
-        false
+    async fn temporary_answer(
+        &self,
+        _req: TurnRequest,
+        _events: mpsc::Sender<TurnEvent>,
+    ) -> Option<Result<Ended>> {
+        None
     }
     /// A turn for `providers.test`: never repeated by itself, because each attempt may cost something.
     async fn answer_once(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
