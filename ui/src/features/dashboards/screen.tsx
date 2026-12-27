@@ -1,3 +1,4 @@
+import { Decisions } from "./decisions";
 import { useRef } from "react";
 import { ArrowUpRight, Plus, PenLine } from "lucide-react";
 import { DashboardMark } from "./mark";
@@ -74,6 +75,7 @@ function WorkspaceDashboards() {
         </>
       }
     >
+      <Decisions />
       <Load query={list}>
         {(all) =>
           all.length ? (

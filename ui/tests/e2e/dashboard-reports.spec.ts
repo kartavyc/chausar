@@ -302,3 +302,126 @@ test("a live report rejects the wrong workspace and closes when a viewer loses w
     await paired.close();
   }
 });
+
+test("a faster report rendering keeps an unchanged document and never shows a different revision early", async ({
+  app,
+  page,
+}) => {
+  const { d, ws, path } = await make(app);
+  const body = Array.from(
+    { length: 40 },
+    (_, index) => "## Week " + (index + 1) + "\n\nWorkshop attendance and conversion.",
+  ).join("\n\n");
+  const args = { id: d.id, version: d.version, title: "Weekly report", format: "markdown", body };
+  const saved = (await app.call("dashboards.report_save", args, ws)) as Dashboard;
+  const report = saved.pages[1]!;
+  const widget = report.widgets![0]!;
+  let holdBoard = false;
+  let holdRendering = false;
+  const boards: (() => void)[] = [];
+  const renderings: (() => void)[] = [];
+  // Preserve the engine's real replies. Release the two reads in opposite orders.
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const server = socket.connectToServer();
+    const calls = new Map<number, string>();
+    socket.onMessage((raw) => {
+      const req = JSON.parse(String(raw));
+      if (req.input?.id === d.id && (req.op === "dashboards.get" || req.op === "dashboards.data"))
+        calls.set(req.id, req.op);
+      server.send(raw);
+    });
+    server.onMessage((raw) => {
+      const message = JSON.parse(String(raw));
+      const op = calls.get(message.id);
+      calls.delete(message.id);
+      const send = () => socket.send(raw);
+      if (op === "dashboards.get" && holdBoard) boards.push(send);
+      else if (op === "dashboards.data" && message.ok?.[widget.id!]?.html && holdRendering)
+        renderings.push(send);
+      else send();
+    });
+  });
+  const release = (replies: (() => void)[]) => {
+    for (const send of replies.splice(0)) send();
+  };
+  await app.open(page, path + "?page=" + report.id, ws);
+  const viewer = page.getByRole("region", { name: "Report page" });
+  const frame = viewer.locator("iframe");
+  const doc = frame.contentFrame().locator("body");
+  const refresh = page.getByRole("button", { name: "Refresh dashboard" });
+  await expect(doc).toContainText("Week 40");
+  await doc.evaluate((el) => {
+    el.dataset.check = "still reading";
+    const first = el.querySelector("h2")!;
+    el.ownerDocument.getSelection()!.selectAllChildren(first);
+    el.ownerDocument.scrollingElement!.scrollTop = 420;
+  });
+  async function stillReading() {
+    await expect(doc).toHaveAttribute("data-check", "still reading");
+    expect(
+      await doc.evaluate((el) => [
+        el.ownerDocument.scrollingElement!.scrollTop,
+        el.ownerDocument.getSelection()?.toString(),
+      ]),
+    ).toEqual([420, "Week 1"]);
+  }
+  await stillReading();
+  holdBoard = holdRendering = true;
+  const renamed = (await app.call(
+    "dashboards.save",
+    { id: d.id, version: saved.version, title: "New campaign", pages: saved.pages },
+    ws,
+  )) as Dashboard;
+  await expect.poll(() => boards.length).toBeGreaterThan(0);
+  await expect.poll(() => renderings.length).toBeGreaterThan(0);
+  await expect(refresh).toBeDisabled();
+  release(renderings);
+  await expect(refresh).toBeEnabled();
+  await expect(viewer).toContainText("Version 2");
+  await stillReading();
+  holdBoard = false;
+  release(boards);
+  await expect(viewer).toContainText("Version 3");
+  await expect.poll(() => renderings.length).toBeGreaterThan(0);
+  await stillReading();
+  holdRendering = false;
+  release(renderings);
+  await expect(refresh).toBeEnabled();
+  await stillReading();
+
+  // A new source must retire the previous document before its rendering arrives.
+  holdRendering = true;
+  const updated = (await app.call(
+    "dashboards.report_save",
+    { ...args, page: report.id, version: renamed.version, body: "## New edition" },
+    ws,
+  )) as Dashboard;
+  await expect(viewer).toContainText("Version 4");
+  await expect(frame).toHaveCount(0);
+  await expect.poll(() => renderings.length).toBeGreaterThan(0);
+  holdRendering = false;
+  release(renderings);
+  await expect(doc).toContainText("New edition");
+  await expect(doc).not.toHaveAttribute("data-check", "still reading");
+  await expect(doc).not.toContainText("Week 40");
+
+  // If changed markup beats the board, do not display it under the previous version.
+  holdBoard = holdRendering = true;
+  await app.call(
+    "dashboards.report_save",
+    { ...args, page: report.id, version: updated.version, body: "## Revised totals" },
+    ws,
+  );
+  await expect.poll(() => boards.length).toBeGreaterThan(0);
+  await expect.poll(() => renderings.length).toBeGreaterThan(0);
+  await expect(refresh).toBeDisabled();
+  holdRendering = false;
+  release(renderings);
+  await expect(refresh).toBeEnabled();
+  await expect(viewer).toContainText("Version 4");
+  await expect(frame).toHaveCount(0);
+  holdBoard = false;
+  release(boards);
+  await expect(viewer).toContainText("Version 5");
+  await expect(doc).toContainText("Revised totals");
+});

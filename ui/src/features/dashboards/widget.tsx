@@ -19,6 +19,7 @@ import {
   Waiting,
   confirm,
   count,
+  cx,
   money,
 } from "@/kit";
 import { canOpen, openPanel } from "@/shell/panel";
@@ -32,12 +33,9 @@ import { Watch } from "./alerts";
 import { EditWidget, withWidget } from "./edit-widget";
 import { GoalLine } from "./goal";
 import { Comments } from "./notes";
-import { type Shaped, drill, shape } from "./shape";
+import { type Shaped, drill, shapeWidget } from "./shape";
 
 const WORDS = { ...MONEY, ...PEOPLE };
-
-const opOf = (q: unknown) =>
-  q && typeof q === "object" && "op" in q && typeof q.op === "string" ? q.op : undefined;
 
 /** One widget in its place on the grid. On a phone they stack in order. */
 export function Widget({
@@ -54,18 +52,30 @@ export function Widget({
   presenting?: boolean;
 }) {
   const l = w.layout ?? { x: 0, y: 0, w: 6, h: 3 };
-  const s = useMemo(() => shape(w.kind, data, w.options, opOf(w.query)), [w, data]);
+  const s = useMemo(() => shapeWidget(w, data), [w, data]);
   const [open, setOpen] = useState(false);
   const [doing, setDoing] = useState<"edit" | "watch" | "talk" | null>(null);
   const height = Math.max(120, l.h * 96 - 100);
+  const compact = s.as === "stat" && l.h === 1;
   return (
     <section
       aria-label={t(w.title)}
-      className="flex min-w-0 flex-col rounded-lg border border-line bg-surface p-4 narrow:[grid-column:auto]! narrow:[grid-row:auto]!"
+      className={cx(
+        "flex min-w-0 flex-col rounded-lg border border-line bg-surface narrow:[grid-column:auto]! narrow:[grid-row:auto]!",
+        compact ? "p-2" : "p-4",
+      )}
       style={{ gridColumn: `${l.x + 1} / span ${l.w}`, gridRow: `${l.y + 1} / span ${l.h}` }}
     >
-      <header className="mb-2 flex min-h-7 items-center gap-2">
-        <h2 className="min-w-0 flex-1 truncate font-medium">{t(w.title)}</h2>
+      <header className={cx("flex min-h-7 items-center gap-2", !compact && "mb-2")}>
+        <h2
+          title={t(w.title)}
+          className={cx(
+            "min-w-0 flex-1 font-medium",
+            s.as === "stat" && !compact ? "line-clamp-3 wrap-anywhere narrow:line-clamp-none" : "truncate",
+          )}
+        >
+          {t(w.title)}
+        </h2>
         {!presenting && !isPin(w) && s.as === "chart" && (
           <IconButton
             icon={ListTree}
@@ -170,10 +180,15 @@ function Body({
   switch (s.as) {
     case "stat":
       return (
-        <p className="nums text-3xl font-semibold">
-          {s.value}
-          {s.sub && <span className="ml-2 text-sm font-normal text-mute">{s.sub}</span>}
-        </p>
+        <div className="@container">
+          <p
+            className="nums text-2xl font-semibold wrap-anywhere"
+            style={{ fontSize: `clamp(1rem, ${165 / s.value.length}cqi, var(--text-2xl))` }}
+          >
+            {s.value}
+            {s.sub && <span className="ml-2 text-sm font-normal text-mute">{s.sub}</span>}
+          </p>
+        </div>
       );
     case "values":
       return (

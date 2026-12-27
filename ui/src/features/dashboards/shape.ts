@@ -2,7 +2,15 @@
  * Turns what a widget's query returned into something to draw. Pure, so it is tested on its own.
  * Unknown shapes become a plain note rather than a broken chart.
  */
-import type { MoneyGoal, Insight, Money, Object as Record_, QueryResult, Receivables } from "@/contracts";
+import type {
+  MoneyGoal,
+  Insight,
+  Money,
+  Object as Record_,
+  QueryResult,
+  Receivables,
+  Widget,
+} from "@/contracts";
 import { locale, t } from "@/i18n";
 import { count, money } from "@/kit/format";
 import type { Series } from "@/kit/chart";
@@ -93,6 +101,12 @@ function dated(v: string): string | null {
     year: "numeric",
     timeZone: "UTC",
   }).format(Date.parse(m[2] ? v : `${v}-01`));
+}
+
+/** Keep the board, presentation and question context on the same units and totals. */
+export function shapeWidget(widget: Widget, data: unknown): Shaped {
+  const op = obj(widget.query)?.op;
+  return shape(widget.kind, data, widget.options, typeof op === "string" ? op : undefined);
 }
 
 export function shape(

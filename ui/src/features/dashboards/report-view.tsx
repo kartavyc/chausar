@@ -36,27 +36,31 @@ export function ReportView({
   const status = useStatus();
   const widget = reportOf(page);
   const slot = data?.[widget?.id ?? ""];
-  const html =
+  const response =
     slot &&
     typeof slot === "object" &&
     "version" in slot &&
-    slot.version === d.version &&
+    typeof slot.version === "number" &&
     "html" in slot &&
     typeof slot.html === "string"
-      ? slot.html
+      ? { version: slot.version, html: slot.html }
       : undefined;
-  // A new board version can be a change on another page. While fetching
-  // its rendering, retain the frame only for this exact, still-visible source.
+  const html = response?.version === d.version ? response.html : undefined;
+  // The board and its rendered data refresh independently. If data arrives
+  // first, keep only an already displayed, byte-identical document until
+  // the board catches up. A mismatched response never supplies new content.
   const body = widget?.options?.body;
   const format = widget?.options?.format;
-  const [seen, remember] = useState<{ body: string; format: unknown; html: string }>();
+  const [seen, remember] = useState<{ id?: string; body: string; format: unknown; html: string }>();
   const online = status.state === "online";
-  const same = seen && typeof body === "string" && seen.body === body && seen.format === format;
+  const same = seen && seen.id === widget?.id && seen.body === body && seen.format === format;
+  const retain =
+    online && same && (!data || (response && response.version > d.version && response.html === seen.html));
   if (online && typeof body === "string" && html) {
-    if (!same || seen?.html !== html) remember({ body, format, html });
-  } else if (seen && (!online || !same)) remember(undefined);
+    if (!same || seen?.html !== html) remember({ id: widget?.id, body, format, html });
+  } else if (seen && !retain) remember(undefined);
   if (!widget) return null;
-  const rendered = html ?? (!data && same ? seen.html : undefined);
+  const rendered = html ?? (retain ? seen.html : undefined);
   const author = widget.options?.author;
   return (
     <section className={presenting ? "flex h-full flex-col" : "min-w-0"} aria-label={t("Report page")}>

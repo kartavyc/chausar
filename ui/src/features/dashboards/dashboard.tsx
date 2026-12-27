@@ -1,3 +1,4 @@
+import { Decisions } from "./decisions";
 import { useSendItem } from "../chat/send-item";
 import { reportOf } from "./report-data";
 import { ReportView } from "./report-view";
@@ -86,6 +87,7 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
   };
   const add = rights.edit && online && d.pages.length < 20;
   const fixed = page?.widgets?.length && page.widgets.every(isPin);
+  const [presenting, present] = useState(false);
   const [history, showHistory] = useState(false);
   const dynamic = tracksFigures(d);
   const canAsk = page?.widgets?.some(
@@ -129,7 +131,7 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
               at={data.dataUpdatedAt}
             />
           )}
-          {page && <Present d={d} start={page} />}
+          {page && <Present d={d} start={page} show={presenting} setShow={present} />}
           {page && <LiveButton dashboard={d} page={page.id} />}
           <More d={d} refresh={refresh} openHistory={() => showHistory(true)} />
         </>
@@ -161,6 +163,7 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
                 {t("Add report")}
               </Button>
             )}
+            {!presenting && <Decisions compact />}
           </>
         )
       }

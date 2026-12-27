@@ -1,19 +1,38 @@
 import { reportOf } from "./report-data";
 import { ReportView } from "./report-view";
 import { useBoardData } from "./board-data";
-import { ArrowLeft, ArrowRight, Maximize2, MessageCircleQuestion, RefreshCw, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Expand,
+  LayoutGrid,
+  Maximize2,
+  MessageCircleQuestion,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Dashboard, Page, Widget as Card } from "@/contracts";
 import { useAction, useHas } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, Field, IconButton, Textarea, Time, money } from "@/kit";
+import { Button, Dialog, ErrorNote, Field, IconButton, Textarea, Time, cx, money } from "@/kit";
 import { useMay } from "@/shell/role";
-import { shape } from "./shape";
+import { useNarrow } from "@/shell/layout";
+import { shapeWidget } from "./shape";
 import { isPin } from "./pinned";
 import { Widget } from "./widget";
 
-export function Present({ d, start }: { d: Dashboard; start: Page }) {
-  const [show, setShow] = useState(false);
+export function Present({
+  d,
+  start,
+  show,
+  setShow,
+}: {
+  d: Dashboard;
+  start: Page;
+  show: boolean;
+  setShow: (next: boolean) => void;
+}) {
   return (
     <>
       <IconButton icon={Maximize2} label={t("Full screen")} onClick={() => setShow(true)} />
@@ -44,6 +63,11 @@ export function Show({
   const page = d.pages[index] ?? start;
   const live = liveWorkspace !== undefined;
   const data = useBoardData(d, page, live);
+  const [boardLayout, setBoardLayout] = useState(false);
+  const metrics = !data.error && presentationMetrics(page, data.data);
+  const narrow = useNarrow();
+  const layoutIcon = boardLayout ? Expand : LayoutGrid;
+  const layoutLabel = boardLayout ? t("Enlarge figures") : t("Use board layout");
   const [full, setFull] = useState(false);
   const [refused, setRefused] = useState(false);
   const request = () => void view.current?.requestFullscreen?.().catch(() => setRefused(true));
@@ -114,6 +138,18 @@ export function Show({
               </Button>
             </>
           )}
+          {metrics &&
+            (narrow ? (
+              <IconButton
+                icon={layoutIcon}
+                label={layoutLabel}
+                onClick={() => setBoardLayout(!boardLayout)}
+              />
+            ) : (
+              <Button size="sm" icon={layoutIcon} onClick={() => setBoardLayout(!boardLayout)}>
+                {layoutLabel}
+              </Button>
+            ))}
           <IconButton
             icon={RefreshCw}
             disabled={data.isFetching}
@@ -135,6 +171,8 @@ export function Show({
           {!data.error &&
             (reportOf(page) ? (
               <ReportView d={d} page={page} data={data.data} presenting />
+            ) : metrics && !boardLayout ? (
+              <MetricDisplay metrics={metrics} />
             ) : (
               <div className="grid grid-cols-12 gap-4 [grid-auto-rows:5rem] narrow:grid-cols-1 narrow:[grid-auto-rows:auto]">
                 {(page.widgets ?? []).map((w) => (
@@ -155,14 +193,67 @@ export function Show({
   );
 }
 
+type Metric = { id?: string; title: string; value: string; sub?: string };
+
+// The engine stores auto-placed stats in 3×2 slots. Respect custom positions,
+// mixed units, notes, errors and reports by keeping their regular grid.
+function presentationMetrics(page: Page, data?: Record<string, unknown>) {
+  const cards = page.widgets;
+  if (!data || !cards?.length || cards.length > 2) return;
+  const metrics: Metric[] = [];
+  for (const [i, w] of cards.entries()) {
+    const l = w.layout;
+    if (w.kind !== "stat" || isPin(w) || !l || l.x !== i * 3 || l.y !== 0 || l.w !== 3 || l.h !== 2) return;
+    const s = shapeWidget(w, data[w.id ?? ""]);
+    if (s.as !== "stat") return;
+    metrics.push({ id: w.id, title: t(w.title), value: s.value, sub: s.sub });
+  }
+  return metrics;
+}
+
+function MetricDisplay({ metrics }: { metrics: Metric[] }) {
+  // Keep paired values visually related even if one is a long formatted amount.
+  const longest = Math.max(...metrics.map((m) => m.value.length));
+  const scale = Math.min(29, 265 / longest);
+  const size = (width: number) => `clamp(1.125rem, min(28dvh, ${width}cqi), 18rem)`;
+  return (
+    <div
+      className={cx(
+        "grid min-h-full auto-rows-fr gap-4 narrow:gap-3",
+        metrics.length === 2 && "grid-cols-2 narrow:grid-cols-1",
+      )}
+    >
+      {metrics.map(({ id, title, value, sub }) => (
+        <section
+          key={id}
+          aria-label={title}
+          className="@container grid min-w-0 grid-rows-[1fr_auto_1fr] place-items-center gap-4 rounded-xl border border-line bg-surface p-6 text-center narrow:p-4"
+        >
+          <h2 className="max-w-full self-end text-[clamp(1.25rem,4cqi,2.5rem)] leading-snug font-medium text-balance wrap-anywhere text-fg2">
+            {title}
+          </h2>
+          <div
+            className="grid w-full place-items-center"
+            style={{ minHeight: `calc(1.375 * ${size(scale)})` }}
+          >
+            <p
+              className="nums max-w-full font-semibold leading-snug tracking-tight wrap-anywhere"
+              style={{ fontSize: size(Math.min(scale, 165 / value.length)) }}
+            >
+              {value}
+            </p>
+          </div>
+          {sub && <p className="max-w-full self-start text-xl text-fg2 wrap-anywhere">{sub}</p>}
+        </section>
+      ))}
+    </div>
+  );
+}
+
 // Send only the figures the page presents. Omit source records, keys, notes and customer lists.
 function figures(w: Card, input: unknown) {
   if (isPin(w) || w.kind === "records") return null;
-  const op =
-    w.query && typeof w.query === "object" && "op" in w.query && typeof w.query.op === "string"
-      ? w.query.op
-      : undefined;
-  const s = shape(w.kind, input, w.options, op);
+  const s = shapeWidget(w, input);
   switch (s.as) {
     case "stat":
       return s.value;
