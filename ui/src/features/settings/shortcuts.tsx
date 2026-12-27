@@ -1,104 +1,175 @@
 import { X } from "lucide-react";
 import { useState } from "react";
 import { t } from "@/i18n";
-import { Button, IconButton, Keys, List, Row, comboOf, prefs, useStore } from "@/kit";
-import { ScreenShortcut, screenShortcutKeys } from "./screen-shortcut";
+import { Button, IconButton, Keys, List, Row, comboOf, isMac, prefs } from "@/kit";
 import { useCommands } from "@/shell/commands";
 import { useMenuKeyCapture } from "@/shell/desktop-menu";
-import type { Command } from "@/shell/feature";
+import { computerPrefix, fixedCommand, shortcutProblem } from "@/shell/shortcuts";
+import { ScreenShortcut, screenShortcutKeys } from "./screen-shortcut";
 
-/** Every shortcut that opens or does something, and how to change it: press the new keys. */
+type Binding = ReturnType<typeof useCommands>[number];
+
 export function Shortcuts() {
   const commands = useCommands();
-  const custom = useStore(prefs, (p) => p.shortcuts);
   const [screenOn, setScreenOn] = useState(false);
   const [changing, setChanging] = useState<string | null>(null);
-  useMenuKeyCapture(changing !== null);
   const [problem, setProblem] = useState<{ id: string; text: string } | null>(null);
-  const save = (id: string, combo: string | null) =>
-    prefs.set((p) => {
-      const { [id]: _, ...rest } = p.shortcuts;
-      return { ...p, shortcuts: combo === null ? rest : { ...rest, [id]: combo } };
-    });
-  const take = (c: Command, e: KeyboardEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (["Meta", "Control", "Alt", "Shift"].includes(e.key)) return;
-    const combo = comboOf(e);
-    if (combo === "escape") return setChanging(null);
-    // A plain letter would fire while reading, and is already used in lists.
-    if (!/^(mod|ctrl|alt)\+|^f\d/.test(combo))
-      return setProblem({ id: c.id, text: t("Start with Cmd, Ctrl or Alt.") });
-    if (c.id === "chat.screen") {
-      const editing =
-        combo === "mod+."
-          ? t("Stop")
-          : /^(mod|ctrl)\+s$/.test(combo)
-            ? t("Set aside")
-            : combo.endsWith("+enter")
-              ? t("Send")
-              : undefined;
-      if (editing) return setProblem({ id: c.id, text: t("Already used by “{name}”.", { name: editing }) });
-    }
-    if (screenOn && combo === screenShortcutKeys)
-      return setProblem({
-        id: c.id,
-        text: t("Already used by “{name}”.", { name: t("Ask about screen from any app") }),
-      });
-    const other = commands.find((x) => x.id !== c.id && x.shortcut === combo);
-    if (other)
-      return setProblem({ id: c.id, text: t("Already used by “{name}”.", { name: t(other.title) }) });
-    save(c.id, combo);
-    setProblem(null);
+  useMenuKeyCapture(changing !== null);
+  const cancel = () => {
     setChanging(null);
+    setProblem(null);
+  };
+  const save = (c: Binding, value: string | null) => {
+    // Reset can conflict too, if somebody reused the old keys.
+    const combo = value ?? c.defaultShortcut;
+    if (combo) {
+      const other = commands.find((x) => x.id !== c.id && x.shortcut === combo);
+      const owner = screenOn && combo === screenShortcutKeys ? "Ask about screen from any app" : other?.title;
+      if (owner) return setProblem({ id: c.id, text: t("Already used by “{name}”.", { name: t(owner) }) });
+    }
+    prefs.set((p) => {
+      const { [c.id]: _, ...rest } = p.shortcuts ?? {};
+      return { ...p, shortcuts: value === null ? rest : { ...rest, [c.id]: value } };
+    });
+    cancel();
+    document.getElementById("shortcut-" + c.id)?.focus();
+  };
+  const take = (c: Binding, e: KeyboardEvent) => {
+    e.stopPropagation();
+    if (e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey) return;
+    e.preventDefault();
+    if (e.repeat || e.isComposing || e.keyCode === 229 || ["Meta", "Control", "Alt", "Shift"].includes(e.key))
+      return;
+    const combo = comboOf(e);
+    if (combo === "escape") return cancel();
+    if (combo === c.defaultShortcut) return save(c, null);
+    const reason = shortcutProblem(c.id, combo, { mac: isMac, desktop: !!window.__CHAUSAR__ });
+    if (reason) {
+      const text =
+        reason === "invalid"
+          ? t("Use Cmd, Ctrl or Alt with another key, or press a function key.")
+          : reason === "reserved"
+            ? t("This shortcut is reserved. Try another combination.")
+            : t("Already used by “{name}”.", { name: t(reason) });
+      return setProblem({ id: c.id, text });
+    }
+    save(c, combo);
   };
   return (
-    <List>
-      <ScreenShortcut
-        enabled={screenOn}
-        setEnabled={setScreenOn}
-        conflict={commands.find((c) => c.shortcut === screenShortcutKeys)?.title}
-      />
-      {commands.map((c) => (
-        <Row
-          key={c.id}
-          title={<span className="font-normal">{t(c.title)}</span>}
-          sub={problem?.id === c.id ? <span className="text-fail">{problem.text}</span> : undefined}
-          showActions
-          actions={
-            <>
-              {c.id in custom && (
-                <Button kind="ghost" size="sm" onClick={() => save(c.id, null)}>
-                  {t("Reset")}
-                </Button>
-              )}
-              <Button
-                size="sm"
-                className="min-w-24"
-                aria-label={t("Change the shortcut for {name}", { name: t(c.title) })}
-                data-shortcut-recording={changing === c.id ? "" : undefined}
-                aria-pressed={changing === c.id}
-                onClick={() => {
-                  setProblem(null);
-                  setChanging(changing === c.id ? null : c.id);
-                }}
-                onBlur={() => setChanging(null)}
-                onKeyDown={changing === c.id ? (e) => take(c, e.nativeEvent) : undefined}
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-medium">{t("Keyboard shortcuts")}</h2>
+        <Button
+          kind="ghost"
+          size="sm"
+          disabled={!commands.some((c) => c.changed)}
+          onClick={() => {
+            cancel();
+            prefs.set((p) => ({ ...p, shortcuts: {} }));
+          }}
+        >
+          {t("Reset all shortcuts")}
+        </Button>
+      </div>
+      <p id="shortcut-help" className="mb-2 text-sm text-fg2">
+        {t("Choose a shortcut, then press the new keys. Press Esc to cancel. Changes apply on this device.")}
+      </p>
+      <List>
+        <ScreenShortcut
+          enabled={screenOn}
+          setEnabled={setScreenOn}
+          conflict={commands.find((c) => c.shortcut === screenShortcutKeys)?.title}
+        />
+        {commands
+          .filter((c) => !fixedCommand(c.id))
+          .map((c) => {
+            const recording = changing === c.id;
+            const name = t(c.title);
+            return (
+              <Row
+                key={c.id}
+                title={<span className="whitespace-normal font-normal">{name}</span>}
+                sub={c.scope && t(c.scope)}
+                showActions
+                actions={
+                  <>
+                    {c.changed && (
+                      <Button
+                        kind="ghost"
+                        size="sm"
+                        aria-label={t("Reset the shortcut for {name}", { name })}
+                        onClick={() => save(c, null)}
+                      >
+                        {t("Reset")}
+                      </Button>
+                    )}
+                    <Button
+                      id={"shortcut-" + c.id}
+                      size="sm"
+                      className="min-w-24"
+                      aria-label={t("Change the shortcut for {name}", { name })}
+                      aria-describedby={"shortcut-value-" + c.id + " shortcut-help"}
+                      data-shortcut-recording={recording ? "" : undefined}
+                      aria-pressed={recording}
+                      onClick={(e) => {
+                        // A mouse click does not focus buttons on every desktop.
+                        e.currentTarget.focus();
+                        setProblem(null);
+                        setChanging(recording ? null : c.id);
+                      }}
+                      onBlur={cancel}
+                      onKeyDown={recording ? (e) => take(c, e.nativeEvent) : undefined}
+                    >
+                      <span id={"shortcut-value-" + c.id} aria-live="polite">
+                        {recording ? t("Press keys") : c.shortcut ? <Keys combo={c.shortcut} /> : t("Set")}
+                      </span>
+                    </Button>
+                    {c.shortcut && (
+                      <IconButton
+                        size="sm"
+                        icon={X}
+                        label={t("No shortcut for {name}", { name })}
+                        onClick={() => save(c, "")}
+                      />
+                    )}
+                  </>
+                }
               >
-                {changing === c.id ? t("Press keys") : c.shortcut ? <Keys combo={c.shortcut} /> : t("Set")}
-              </Button>
-              {c.shortcut && (
-                <IconButton
-                  size="sm"
-                  icon={X}
-                  label={t("No shortcut for {name}", { name: t(c.title) })}
-                  onClick={() => save(c.id, "")}
-                />
-              )}
+                {problem?.id === c.id && (
+                  <p role="alert" className="pb-2 text-sm text-fail">
+                    {problem.text}
+                  </p>
+                )}
+              </Row>
+            );
+          })}
+      </List>
+      <h3 className="mt-6 font-medium">{t("Fixed shortcuts")}</h3>
+      <List>
+        {commands
+          .filter((c) => fixedCommand(c.id) && c.shortcut)
+          .map((c) => (
+            <Row
+              key={c.id}
+              title={<span className="whitespace-normal font-normal">{t(c.title)}</span>}
+              meta={<Keys combo={c.shortcut!} />}
+            />
+          ))}
+        <Row title={t("Stop")} meta={<Keys combo="mod+." />} />
+        {window.__CHAUSAR__ && (
+          <Row title={t("Switch computer")} meta={<Keys combo={computerPrefix(isMac) + "1–9"} />} />
+        )}
+        <Row
+          title={t("Zoom")}
+          meta={
+            <>
+              <Keys combo="mod+=" />
+              <Keys combo="mod+-" />
+              <Keys combo="mod+0" />
             </>
           }
         />
-      ))}
-    </List>
+      </List>
+    </>
   );
 }

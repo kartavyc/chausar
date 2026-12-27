@@ -1,9 +1,11 @@
 import { MessagesSquare, Keyboard, Languages, Moon, Plus, Sun } from "lucide-react";
 import { useOperations } from "@/engine";
-import { useShortcut } from "@/kit/keys";
+import { isMac } from "@/kit/format";
+import { typing, useShortcut } from "@/kit/keys";
 import { prefs } from "@/kit/prefs";
 import { useStore } from "@/kit/store";
 import type { Command } from "./feature";
+import { bindCommands, editingKey } from "./shortcuts";
 import { useCan } from "./role";
 import { features } from "./features";
 import { openSearch, showActivity, ui } from "./layout";
@@ -71,7 +73,7 @@ const own: Command[] = [
 ];
 
 /** Everything that can be done from anywhere, with the person's own shortcuts applied. */
-export function useCommands(): Command[] {
+export function useCommands() {
   const { data: ops } = useOperations();
   const custom = useStore(prefs, (p) => p.shortcuts);
   const can = useCan();
@@ -79,27 +81,37 @@ export function useCommands(): Command[] {
     ...own,
     ...features.filter((f) => f.needs.every((n) => ops?.has(n))).flatMap((f) => f.commands ?? []),
   ];
-  // A new default must never replace an existing personal binding.
-  const taken = new Set(Object.values(custom));
-  return all
-    .filter((c) => !c.needs || c.needs.every((n) => ops?.has(n) && can(n)))
-    .map((c) =>
-      c.id in custom
-        ? { ...c, shortcut: custom[c.id] || undefined }
-        : c.shortcut && taken.has(c.shortcut)
-          ? { ...c, shortcut: undefined }
-          : c,
-    );
+  return bindCommands(
+    all.filter((c) => !c.needs || c.needs.every((n) => ops?.has(n) && can(n))),
+    custom,
+    { mac: isMac, desktop: !!window.__CHAUSAR__ },
+  );
 }
 
 /** Mount one per command so each shortcut is a hook of its own. */
-export function CommandKey({ command }: { command: Command }) {
+export function CommandKey({ command }: { command: ReturnType<typeof useCommands>[number] }) {
   useShortcut(
     command.shortcut,
     (event) => command.run({ go, event }),
     true,
     (event) => {
-      if (event.repeat || event.keyCode === 229) return false;
+      if (event.repeat || document.hidden) return false;
+      // Only commands designed for an editor may interrupt it. Leave text
+      // navigation, Option characters, AltGr and terminal input alone.
+      if (typing(event.target)) {
+        if (command.changed && command.shortcut && editingKey(command.shortcut, isMac)) return false;
+        const composer =
+          event.target instanceof HTMLTextAreaElement && event.target.matches("textarea[data-message]");
+        const palette = ["search", "do", "keys"].includes(command.id);
+        if (
+          !command.acceptsKey &&
+          command.id !== "chat.screen" &&
+          command.id !== "voice.field" &&
+          !(palette && composer) &&
+          !(command.id === "search" && ui.get().search !== false)
+        )
+          return false;
+      }
       // A dialog owns its keystrokes, including sign-in, voice mode and shortcut recording.
       if (
         document.querySelector(

@@ -51,14 +51,8 @@ export function useMenuKeyCapture(on: boolean) {
   }, [on]);
 }
 
-function zoomKeys(shortcuts: Record<string, string>, capturing = false) {
-  if (capturing) return { larger: false, smaller: false, reset: false };
-  const taken = new Set(Object.values(shortcuts));
-  return {
-    larger: !taken.has("mod+=") && !taken.has("mod++"),
-    smaller: !taken.has("mod+-"),
-    reset: !taken.has("mod+0"),
-  };
+function zoomKeys(capturing = false) {
+  return { larger: !capturing, smaller: !capturing, reset: !capturing };
 }
 
 /** A paired owner or another local program is not the installed host. */
@@ -87,7 +81,6 @@ const blocked = () =>
  * commands as on screen are rechecked at selection, including after a role change. */
 export function useDesktopMenu(commands: Command[]) {
   const { path, index, length } = usePlace();
-  const shortcuts = useStore(prefs, (p) => p.shortcuts);
   const hindi = useStore(prefs, (p) => p.language === "hi");
   const capturing = useStore(recording, (v) => v.on);
   const back = index > 0;
@@ -169,7 +162,7 @@ export function useDesktopMenu(commands: Command[]) {
             back: false,
             forward: false,
             hindi: false,
-            ...zoomKeys(prefs.get().shortcuts),
+            ...zoomKeys(),
           },
         })
         .catch(() => {});
@@ -185,7 +178,7 @@ export function useDesktopMenu(commands: Command[]) {
         back,
         forward,
         hindi,
-        ...zoomKeys(shortcuts, capturing),
+        ...zoomKeys(capturing),
       };
       void shell.invoke("desktop_menu", { available }).catch(() => {
         // A background window or an older native shell.
@@ -194,5 +187,5 @@ export function useDesktopMenu(commands: Command[]) {
     refresh();
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
-  }, [back, forward, chat, shortcuts, hindi, capturing]);
+  }, [back, forward, chat, hindi, capturing]);
 }

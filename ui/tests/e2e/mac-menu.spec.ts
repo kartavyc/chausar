@@ -53,7 +53,7 @@ const state = (page: Page) =>
   page.evaluate(() => JSON.parse(sessionStorage.getItem("menu-availability") ?? "{}"));
 const checks = (page: Page) => page.evaluate(() => sessionStorage.getItem("checks"));
 
-test("the Mac menu follows this window, keeps personal keys, and checks only on a direct request", async ({
+test("the Mac menu follows this window, protects zoom and Settings, and checks only on a direct request", async ({
   page,
   app,
 }) => {
@@ -88,14 +88,22 @@ test("the Mac menu follows this window, keeps personal keys, and checks only on 
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("link", { name: "Shortcuts", exact: true }).click();
-  const change = page.getByRole("button", { name: "Change the shortcut for Settings", exact: true });
+  await expect(
+    page.getByRole("button", { name: "Change the shortcut for Settings", exact: true }),
+  ).toHaveCount(0);
+  const change = page.getByRole("button", { name: "Change the shortcut for Search", exact: true });
   await change.click();
   await expect.poll(() => state(page)).toMatchObject({ larger: false, smaller: false, reset: false });
   await change.press("Meta+-");
-  await expect.poll(() => state(page)).toMatchObject({ larger: true, smaller: false, reset: true });
+  await expect(page.getByRole("alert")).toContainText("Zoom");
+  await change.press("Escape");
+  await expect.poll(() => state(page)).toMatchObject({ larger: true, smaller: true, reset: true });
   await click(page, "mac-home");
   await expect(page).toHaveURL(app.url + "/");
   await page.keyboard.press("Meta+-");
+  await expect(page).toHaveURL(app.url + "/");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Agents" }).focus();
+  await page.keyboard.press("Meta+,");
   await expect(page).toHaveURL(/\/settings$/);
   expect(await checks(page)).toBeNull();
   await click(page, "mac-updates");

@@ -200,11 +200,7 @@ test("number keys switch saved computers in this window, preserve drafts and lea
   expect(await fresh.call("conversations.list", {}, there)).toHaveLength(1);
 });
 
-test("a personal command keeps its shifted number instead of changing computer", async ({
-  app,
-  fresh,
-  page,
-}) => {
+test("an old shifted number binding cannot displace fixed computer keys", async ({ app, fresh, page }) => {
   const { host } = await computers(page, app, fresh, "member");
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "platform", { value: "Linux x86_64" });
@@ -213,15 +209,14 @@ test("a personal command keeps its shifted number instead of changing computer",
   await page.goto("http://tauri.localhost/chat/new");
   const header = page.getByRole("button", { name: /All computers/ });
   await expect(header).toContainText("This computer");
-  await page.keyboard.press("Control+Shift+Digit2");
+  await header.focus();
+  await page.keyboard.press("Control+/");
   const keys = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   await expect(keys).toBeVisible();
   await expect(keys).toContainText("Switch computer");
-  await expect(keys).not.toContainText(host);
-  await expect(page).toHaveURL(/\/chat\/new$/);
+  await expect(keys).toContainText(host);
   await page.keyboard.press("Escape");
-  await header.click();
-  await page.getByRole("button", { name: "Switch to " + host }).click();
+  await page.keyboard.press("Control+Shift+Digit2");
   await expect(header).toContainText(host);
   await page.keyboard.press("Control+Shift+Digit1");
   await expect(header).toContainText("This computer");

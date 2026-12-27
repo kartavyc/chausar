@@ -3,8 +3,8 @@ import { useCurrentServer, useWorkspace } from "@/engine";
 import { type Server, servers } from "@/engine/servers";
 import { t } from "@/i18n";
 import { isMac } from "@/kit/format";
-import { comboOf, typing } from "@/kit/keys";
-import { prefs } from "@/kit/prefs";
+import { typing } from "@/kit/keys";
+import { computerPrefix } from "@/shell/shortcuts";
 import { useStore } from "@/kit/store";
 import { openComputerAgents } from "./open-computer";
 
@@ -30,25 +30,18 @@ function known(s: Server) {
   }
 }
 
-const modifiers = isMac ? "mod+ctrl+" : "mod+shift+";
+const modifiers = computerPrefix(isMac);
 
 // Keep one order for the chooser, keyboard help and switching. Resolving
 // these labels never pings another computer or opens a connection.
 export function useComputerBindings() {
   const list = useStore(servers).servers;
-  const custom = useStore(prefs, (p) => p.shortcuts);
   if (typeof window === "undefined" || !window.__CHAUSAR__) return [];
   const visible = list.filter(known);
   if (visible.length < 2) return [];
-  const taken = Object.values(custom);
   return visible
     .sort((a, b) => Number(local(b)) - Number(local(a)))
-    .map((server, i) => {
-      const chord = modifiers + (i + 1);
-      // Older recorded bindings may have stored the shifted punctuation instead.
-      const legacy = !isMac && taken.includes("mod+" + "!@#$%^&*("[i]);
-      return { server, combo: i < 9 && !legacy && !taken.includes(chord) ? chord : undefined };
-    });
+    .map((server, i) => ({ server, combo: i < 9 ? modifiers + (i + 1) : undefined }));
 }
 
 /** Only a desktop's main window. A free-form input, file editor, prompt,
@@ -73,7 +66,7 @@ export function ComputerKeys() {
     const number = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1];
     if (!number) return;
     const to = bindings[Number(number) - 1];
-    if (!to?.combo || Object.values(prefs.get().shortcuts).includes(comboOf(e))) return;
+    if (!to?.combo) return;
     const writing =
       e.target instanceof HTMLTextAreaElement && e.target.matches("#main textarea[data-message]");
     if (

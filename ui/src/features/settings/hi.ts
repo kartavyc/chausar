@@ -526,7 +526,15 @@ export const hi = {
   "Archive this workspace": "यह कार्यक्षेत्र संग्रह में रखें",
   // Shortcuts
   Shortcuts: "शॉर्टकट",
-  "Start with Cmd, Ctrl or Alt.": "Cmd, Ctrl या Alt से शुरू करें।",
+  "Reset all shortcuts": "सभी शॉर्टकट रीसेट करें",
+  "Reset the shortcut for {name}": "{name} का शॉर्टकट रीसेट करें",
+  "Fixed shortcuts": "तय शॉर्टकट",
+  "Stop everything agents are doing": "एजेंटों के सभी काम रोकें",
+  "Choose a shortcut, then press the new keys. Press Esc to cancel. Changes apply on this device.":
+    "शॉर्टकट चुनें, फिर नई कुंजियाँ दबाएँ। रद्द करने के लिए Esc दबाएँ। बदलाव इसी डिवाइस पर लागू होंगे।",
+  "Use Cmd, Ctrl or Alt with another key, or press a function key.":
+    "किसी दूसरी कुंजी के साथ Cmd, Ctrl या Alt दबाएँ, या कोई फ़ंक्शन कुंजी दबाएँ।",
+  "This shortcut is reserved. Try another combination.": "यह शॉर्टकट आरक्षित है। दूसरी कुंजियाँ आज़माएँ।",
   "Already used by “{name}”.": "“{name}” में पहले से इस्तेमाल है।",
   "Change the shortcut for {name}": "{name} का शॉर्टकट बदलें",
   "Press keys": "कुंजियाँ दबाएँ",

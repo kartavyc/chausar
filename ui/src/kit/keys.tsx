@@ -9,19 +9,33 @@ export function Keys({ combo, className }: { combo: string; className?: string }
   );
 }
 
-export function comboOf(e: KeyboardEvent): string {
-  const mod = isMac ? e.metaKey : e.ctrlKey;
-  const key =
-    { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", " ": "space" }[e.key] ??
-    (e.altKey && /^(Key|Digit)/.test(e.code) ? e.code.replace(/^(Key|Digit)/, "") : e.key).toLowerCase();
-  return [
-    mod && "mod",
-    isMac && e.ctrlKey && "ctrl",
-    e.altKey && "alt",
-    e.shiftKey && key.length > 1 && "shift",
-    e.shiftKey && key.length === 1 && /[a-z]/.test(key) && "shift",
-    key,
-  ]
+// Option and Shift can turn the same physical key into a different character.
+// Keep the modifier and base key separate for display and conflict checks.
+const punctuation: Record<string, string> = {
+  BracketLeft: "[",
+  BracketRight: "]",
+  Slash: "/",
+  Backslash: "\\",
+  Comma: ",",
+  Period: ".",
+  Semicolon: ";",
+  Quote: "'",
+  Backquote: "`",
+  Minus: "-",
+  Equal: "=",
+};
+export function comboOf(e: KeyboardEvent, mac = isMac): string {
+  if (e.isComposing || e.keyCode === 229 || (!mac && (e.getModifierState?.("AltGraph") || e.metaKey)))
+    return "";
+  const mod = mac ? e.metaKey : e.ctrlKey;
+  let key = e.key.toLowerCase();
+  if (key.startsWith("arrow")) key = key.slice(5);
+  else if (key === " ") key = "space";
+  else if ((e.altKey || !/^[a-z]$/.test(key)) && /^Key[A-Z]$/.test(e.code))
+    key = e.code.slice(3).toLowerCase();
+  else if (/^Digit\d$/.test(e.code)) key = e.code.slice(5);
+  else if (Object.hasOwn(punctuation, e.code)) key = punctuation[e.code]!;
+  return [mod && "mod", mac && e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", key]
     .filter(Boolean)
     .join("+");
 }
@@ -29,7 +43,9 @@ export function comboOf(e: KeyboardEvent): string {
 export function typing(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   return Boolean(
-    el?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable=false]), .xterm"),
+    el?.closest?.(
+      'input, textarea, select, [contenteditable]:not([contenteditable=false]), [role="textbox"], [role="combobox"], .xterm',
+    ),
   );
 }
 

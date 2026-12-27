@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import { comboOf } from "@/kit/keys";
+import { bindCommands, shortcutProblem } from "@/shell/shortcuts";
+
+const mac = { mac: true, desktop: true };
+const desktop = { mac: false, desktop: true };
+const web = { mac: false, desktop: false };
+const defaults = {
+  settings: "mod+,",
+  "agents.stop_all": "alt+shift+s",
+  search: "mod+k",
+  keys: "mod+/",
+};
+const commands = Object.entries(defaults).map(([id, shortcut]) => ({ id, shortcut, title: id, run() {} }));
+const bound = (prefs: unknown) =>
+  Object.fromEntries(bindCommands(commands, prefs, desktop).map((c) => [c.id, c.shortcut]));
+
+describe("shortcut preferences", () => {
+  it("ignores malformed or stale values and protects fixed actions in both directions", () => {
+    for (const prefs of [
+      null,
+      [],
+      "search",
+      { search: 9, keys: {} },
+      { unknown: "mod+k" },
+      { settings: "", "agents.stop_all": "mod+k", search: "alt+shift+s", keys: "mod+," },
+      { search: "mod+shift+2", keys: "mod+@" },
+      { search: "mod+-", keys: "mod+." },
+      { search: "mod+c", keys: "j" },
+    ])
+      expect(bound(prefs)).toEqual(defaults);
+  });
+
+  it("assigns one owner per key and distinguishes clearing from reset", () => {
+    expect(bound({ search: "f8", keys: "f8" })).toEqual({ ...defaults, search: "f8" });
+    expect(bound({ search: "", keys: "mod+k" })).toEqual({ ...defaults, search: undefined, keys: "mod+k" });
+    expect(bound({ search: "mod+/", keys: "mod+k" })).toEqual({
+      ...defaults,
+      search: "mod+/",
+      keys: "mod+k",
+    });
+  });
+
+  it("reserves platform, emergency, zoom and browser keys", () => {
+    for (const key of [
+      "mod+q",
+      "mod+shift+z",
+      "mod+shift+v",
+      "mod+ctrl+alt+.",
+      "mod+ctrl+9",
+      "mod+shift+3",
+      "mod+shift+=",
+      "mod+0",
+      "mod+shift+space",
+      "mod+s",
+      "mod+enter",
+      "alt+f4",
+    ])
+      expect(shortcutProblem("search", key, mac), key).toBeTruthy();
+    for (const key of [
+      "mod+shift+1",
+      "mod+9",
+      "mod+tab",
+      "mod+f",
+      "mod+n",
+      "mod+shift+n",
+      "f5",
+      "ctrl+k",
+      "shift+j",
+      "shift+tab",
+      "f25",
+      "mod+delete",
+    ])
+      expect(shortcutProblem("search", key, web), key).toBeTruthy();
+    for (const key of ["mod+f", "mod+n", "mod+shift+j", "shift+escape", "f8", "mod+[", "alt+shift+down"])
+      expect(shortcutProblem("search", key, desktop), key).toBeUndefined();
+  });
+
+  it("never offers editor-only commands a key that would move the caret or type text", () => {
+    for (const key of ["shift+escape", "alt+left", "mod+shift+up", "alt+e", "alt+shift+a", "ctrl+a"])
+      expect(shortcutProblem("chat.screen", key, mac), key).toBeTruthy();
+    expect(shortcutProblem("voice.field", "mod+alt+e", desktop)).toBeTruthy();
+    expect(shortcutProblem("chat.screen", "mod+shift+j", mac)).toBeUndefined();
+  });
+
+  it("keeps physical shifted punctuation distinct and ignores composition and AltGr", () => {
+    const combo = (e: Partial<KeyboardEvent>) => comboOf(e as KeyboardEvent, false);
+    expect(combo({ key: "?", code: "Slash", shiftKey: true })).toBe("shift+/");
+    expect(combo({ key: "@", code: "Digit2", shiftKey: true })).toBe("shift+2");
+    expect(combo({ key: "Ы", code: "KeyS", shiftKey: true, altKey: true })).toBe("alt+shift+s");
+    expect(combo({ key: "j", isComposing: true })).toBe("");
+    expect(combo({ key: "k", keyCode: 229 })).toBe("");
+    expect(combo({ key: "k", getModifierState: (name) => name === "AltGraph" })).toBe("");
+    expect(combo({ key: "k", metaKey: true })).toBe("");
+    expect(comboOf({ key: "k", metaKey: true } as KeyboardEvent, true)).toBe("mod+k");
+  });
+});
