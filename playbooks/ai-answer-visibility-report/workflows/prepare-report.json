@@ -1,0 +1,553 @@
+{
+  "id": "prepare-report",
+  "title": "Prepare a private report",
+  "summary": "Score only supplied evidence against the frozen method. Review the exact coverage and prepare the private Markdown and CSV files.",
+  "main": true,
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "wave",
+        "kind": "tool",
+        "title": "Read the selected wave",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.wave_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "collecting",
+        "kind": "condition",
+        "title": "Is the wave still collecting?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.wave.output.type }}",
+              "op": "eq",
+              "to": "av_wave"
+            },
+            {
+              "value": "{{ nodes.wave.output.state }}",
+              "op": "eq",
+              "to": "collecting"
+            },
+            {
+              "value": "{{ nodes.wave.output.archived }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "panel",
+        "kind": "tool",
+        "title": "Read the panel attached to the wave",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.wave.output.fields.panel }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "engagement",
+        "kind": "tool",
+        "title": "Read the panel engagement",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.panel.output.fields.engagement }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope",
+        "kind": "tool",
+        "title": "Check private scope",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "private_scope",
+            "record": "{{ nodes.engagement.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "private",
+        "kind": "condition",
+        "title": "Does the private scope pass?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 175
+        }
+      },
+      {
+        "id": "prior",
+        "kind": "tool",
+        "title": "Find the selected earlier wave",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "av_wave",
+            "limit": 1,
+            "where": [
+              {
+                "field": "id",
+                "op": "eq",
+                "value": "{{ nodes.wave.output.fields.prior_wave | default('none') }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 175
+        }
+      },
+      {
+        "id": "score",
+        "kind": "code",
+        "title": "Validate and score the observation ledger",
+        "config": {
+          "code": "const wave = input.wave;\nconst f = wave.fields;\nconst p = input.panel;\nconst r = input.engagement;\nconst m = p.fields.manifest;\nfunction stop(message) { return {ok: false, message}; }\nfunction day(value) {\n  if (typeof value === 'number' && Number.isFinite(value)) return new Date(value).toISOString().slice(0, 10);\n  return typeof value === 'string' ? value.slice(0, 10) : '';\n}\nfunction text(value, max) {\n  return typeof value === 'string' && value.trim().length > 0 && value.length <= max &&\n    !/[\\u0000-\\u0008\\u000b-\\u001f\\u007f]/u.test(value);\n}\nfunction url(value) {\n  return typeof value === 'string' && value.length <= 450 &&\n    /^https?:\\/\\/[a-z0-9.-]+\\.[a-z]{2,}(?::[0-9]+)?(?:[/?#][^\\s<>\"\\x60]*)?$/iu.test(value);\n}\nfunction normal(value) {\n  return value.normalize('NFKC').toLowerCase().replace(/\\s+/gu, ' ');\n}\nfunction matchName(haystack, alias) {\n  const escaped = normal(alias).replace(/[.*+?^$(){}|[\\]\\\\]/gu, '\\\\$&');\n  return new RegExp('(?:^|[^\\\\p{L}\\\\p{M}\\\\p{N}])' + escaped + '(?=$|[^\\\\p{L}\\\\p{M}\\\\p{N}])', 'u')\n    .test(normal(haystack));\n}\nfunction md(value) {\n  return String(value).replace(/\\s+/gu, ' ').replace(/[&<>\\[\\]()\\x60*_#!|\\\\]/gu, character => ({\n    '&': '&amp;', '<': '&lt;', '>': '&gt;'\n  })[character] || '\\\\' + character);\n}\nfunction csvCell(value) {\n  let safe = String(value ?? '');\n  if (/^(?:[\\s\\u200b\\uFEFF]*[=+\\-@]|[\\t\\r\\n]|')/u.test(safe)) safe = \"'\" + safe;\n  return '\"' + safe.replace(/\"/gu, '\"\"') + '\"';\n}\nfunction csvRow(values) { return values.map(csvCell).join(','); }\nfunction ids(values) { return values.length ? values.join(', ') : 'none'; }\nfunction percent(numerator, denominator) { return (100 * numerator / denominator).toFixed(1) + '%'; }\nfunction rowName(surface, prompt, repeat) { return surface + '/' + prompt + '/' + repeat; }\nconst start = day(f.open_day), finish = day(f.close_day);\nconst now = Date.parse(input.now);\nconst frozen = p.fields.frozen_at;\nif (wave.type !== 'av_wave' || wave.archived || p.type !== 'av_panel' || p.archived || p.state !== 'frozen' ||\n    r.type !== 'av_request' || r.state !== 'commissioned' || r.archived || !input.privateScope || !m || m.schema !== 1 || !Number.isFinite(frozen) ||\n    f.customer !== r.fields.customer) {\n  return stop('Use a frozen panel on a commissioned private engagement and the same billing customer.');\n}\nif (!/^\\d{4}-\\d{2}-\\d{2}$/u.test(start) || !/^\\d{4}-\\d{2}-\\d{2}$/u.test(finish) ||\n    start > finish || finish > day(now) || (Date.parse(finish) - Date.parse(start)) / 86400000 > 30) {\n  return stop('Choose a closed UTC collection window of one to 31 days, with no dates in the future.');\n}\nlet batch;\ntry {\n  batch = JSON.parse(f.observations || '[]');\n} catch {\n  return stop('The observation ledger could not be read as JSON. Check the format and resubmit it.');\n}\nif (!Array.isArray(batch) || !batch.length) return stop('Supply the observation ledger before asking for a report.');\nif (batch.length > p.fields.planned_slots || JSON.stringify(batch).length > 150000) {\n  return stop('The ledger exceeds the panel slot count or the file size the workflow can review. Resolve duplicates or agree a smaller fresh panel.');\n}\nconst surfaces = new Map(m.surfaces.map(s => [s.id, s]));\nconst prompts = new Map(m.prompts.map(q => [q.id, q]));\nconst brands = new Map(m.brands.map(b => [b.id, b]));\nconst records = new Map(), refs = new Set();\nconst missingLabels = {\n  no_response: 'no response', no_feature: 'AI feature absent', blocked: 'blocked',\n  wrong_context: 'different settings', unusable: 'unusable answer', not_supplied: 'no observation supplied'\n};\nconst missingStatuses = ['no_response', 'no_feature', 'blocked', 'wrong_context', 'unusable'];\nfor (const row of batch) {\n  if (!row || !surfaces.has(row.surface) || !prompts.has(row.prompt) ||\n      !Number.isInteger(row.repeat) || row.repeat < 1 || row.repeat > m.repeats) {\n    return stop('A ledger row uses an unknown prompt, surface or repeat. Use the IDs from the frozen panel.');\n  }\n  const key = rowName(row.surface, row.prompt, row.repeat);\n  if (records.has(key)) return stop('Duplicate slot ' + key + '. Resolve the competing observations before scoring either one.');\n  const stamp = row.captured_at;\n  if (typeof stamp !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$/u.test(stamp) ||\n      !Number.isFinite(Date.parse(stamp)) || new Date(stamp).toISOString().replace('.000Z', 'Z') !== stamp ||\n      day(stamp) < start || day(stamp) > finish || Date.parse(stamp) < frozen || Date.parse(stamp) > now ||\n      !text(row.capture_ref, 160)) {\n    return stop('Slot ' + key + ' needs a capture reference and a UTC timestamp after the method was frozen, inside the agreed collection window.');\n  }\n  const refKey = normal(row.capture_ref.trim());\n  if (refs.has(refKey)) return stop('Capture reference reused at ' + key + '. Give each observation its own evidence reference.');\n  refs.add(refKey);\n  if (row.status !== 'answered') {\n    if (!missingStatuses.includes(row.status) || !text(row.note, 400) ||\n        row.answer || row.attribution?.length || row.citations?.length || row.fact) {\n      return stop('Slot ' + key + ' needs a missing-response reason and no scored answer evidence.');\n    }\n    records.set(key, row);\n    continue;\n  }\n  if (row.conditions_match !== true || !text(row.answer, 8000) || !Array.isArray(row.attribution) ||\n      !Array.isArray(row.citations) || row.citations.length > 15 || row.citations.some(c => !url(c))) {\n    return stop('Slot ' + key + ' needs matching conditions, full answer text, reviewed attribution and exact HTTP(S) citations.');\n  }\n  const candidates = m.brands.filter(b => b.aliases.some(alias => matchName(row.answer, alias)));\n  const reviewed = new Set();\n  for (const a of row.attribution) {\n    const brand = a && brands.get(a.brand);\n    if (!brand || reviewed.has(a.brand) || !['confirmed', 'ambiguous', 'different_entity'].includes(a.verdict) ||\n        !text(a.quote, 320) || !row.answer.includes(a.quote) || !text(a.basis, 280) ||\n        !brand.aliases.some(alias => matchName(a.quote, alias))) {\n      return stop('Slot ' + key + ' has an invalid identity verdict. Use a verbatim excerpt with an approved alias and explain the referent.');\n    }\n    reviewed.add(a.brand);\n  }\n  if (reviewed.size !== candidates.length || candidates.some(b => !reviewed.has(b.id))) {\n    return stop('Slot ' + key + ' has unreviewed alias evidence. Record one verdict for each candidate business, including ambiguous matches.');\n  }\n  if (row.fact && (!text(row.fact.quote, 320) || !row.answer.includes(row.fact.quote) ||\n      !url(row.fact.reference) || !text(row.fact.note, 280))) {\n    return stop('Slot ' + key + ' has a factual discrepancy without a verbatim excerpt, owner-checked reference and explanation.');\n  }\n  records.set(key, row);\n}\nconst header = ['slot', 'surface', 'model', 'mode', 'locale', 'location', 'session', 'prompt_id', 'intent',\n  'prompt_text', 'repeat', 'status', 'captured_at_utc', 'capture_ref', 'missing_reason',\n  'answer', 'attribution_json', 'returned_citation_urls_json', 'owner_discrepancy_json'];\nconst ledger = [csvRow(header)];\nconst sources = new Map(), facts = [], summaries = [];\nlet answered = 0, absent = 0;\nfor (const s of m.surfaces) {\n  const current = {id: s.id, planned: m.prompts.length * m.repeats, answered: 0, missing: [],\n    mentions: Object.fromEntries(m.brands.map(b => [b.id, []])),\n    uncertain: Object.fromEntries(m.brands.map(b => [b.id, []])),\n    different: Object.fromEntries(m.brands.map(b => [b.id, []]))};\n  for (const q of m.prompts) {\n    for (let repeat = 1; repeat <= m.repeats; repeat++) {\n      const key = rowName(s.id, q.id, repeat);\n      const row = records.get(key);\n      const status = row ? row.status : 'not_supplied';\n      if (status === 'answered') {\n        answered++;\n        current.answered++;\n        for (const a of row.attribution) {\n          const category = a.verdict === 'confirmed' ? 'mentions' : a.verdict === 'ambiguous' ? 'uncertain' : 'different';\n          current[category][a.brand].push(key);\n        }\n        for (const link of new Set(row.citations)) {\n          if (!sources.has(link)) sources.set(link, []);\n          sources.get(link).push(key);\n        }\n        if (row.fact) facts.push({key, ...row.fact});\n      } else {\n        if (!row) absent++;\n        current.missing.push(key + ' (' + missingLabels[status] + ')');\n      }\n      ledger.push(csvRow([key, s.product, s.model, s.mode, s.locale, s.location, s.session,\n        q.id, q.intent, q.text, repeat, status, row?.captured_at, row?.capture_ref, row?.note, row?.answer,\n        status === 'answered' ? JSON.stringify(row.attribution) : '',\n        status === 'answered' ? JSON.stringify(row.citations) : '',\n        row?.fact ? JSON.stringify(row.fact) : '']));\n    }\n  }\n  summaries.push(current);\n}\nif (!answered) return stop('There are no usable answers. Resolve the capture gaps before preparing a client report.');\nconst planned = summaries.reduce((sum, s) => sum + s.planned, 0);\nconst missing = planned - answered;\nconst prior = input.priors[0];\nconst prev = prior?.fields.snapshot;\nconst method = JSON.stringify(m);\nconst previousWindow = prev && prev.finish < start;\nconst previousMatches = f.prior_wave && prior && !prior.archived && ['approved', 'delivered'].includes(prior.state) &&\n  prior.fields.panel === p.id && prior.fields.customer === f.customer && prev?.method === method && previousWindow;\nlet comparison = 'This wave has no earlier report selected.';\nif (f.prior_wave) {\n  comparison = previousMatches\n    ? 'Compared with the wave dated ' + prev.start + ' to ' + prev.finish +\n      ' UTC. A change is shown only for surfaces with every planned slot answered in both waves.'\n    : 'Comparison withheld. Use an approved earlier wave from the same engagement with the same frozen method and a non-overlapping window.';\n}\nconst comparable = [];\nconst surfaceSections = summaries.map((s, index) => {\n  const design = m.surfaces[index];\n  const session = design.session === 'fresh_guest' ? 'fresh guest session' : 'fresh authorized session';\n  const line = [design.product, design.model, design.mode, design.locale, design.location, session].map(md).join(' / ');\n  const old = previousMatches ? prev.surfaces.find(x => x.id === s.id) : undefined;\n  const canCompare = old && old.planned === s.planned && old.answered === old.planned && s.answered === s.planned;\n  if (canCompare) comparable.push(s.id);\n  const lines = m.brands.map(b => {\n    const found = s.mentions[b.id];\n    const number = s.answered ? found.length + '/' + s.answered : 'no usable answers';\n    const rate = s.answered >= 3 ? ' (' + percent(found.length, s.answered) + ')' : ' (rate withheld, fewer than three usable answers)';\n    const difference = canCompare ? 100 * (found.length - old.mentions[b.id]) / s.answered : 0;\n    const change = canCompare ? '. Previous ' + old.mentions[b.id] + '/' + old.answered +\n      ', change ' + (difference > 0 ? '+' : '') + difference.toFixed(1) + ' percentage points' : '';\n    return '- **' + md(b.name) + '**: ' + number + rate + change +\n      '. Confirmed slots: ' + ids(found) + '. Ambiguous slots: ' + ids(s.uncertain[b.id]) +\n      '. Different entity: ' + ids(s.different[b.id]) + '.';\n  });\n  return '### ' + line + '\\n\\n' + s.answered + '/' + s.planned + ' planned slots answered.' +\n    (canCompare ? '' : ' No change calculated for this surface.') + '\\n\\n' +\n    lines.join('\\n') + '\\n\\nMissing slots: ' + ids(s.missing) + '.';\n});\nconst citationList = [...sources.entries()].sort((a, b) =>\n  b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1));\nconst citationLines = citationList.slice(0, 10).map(([link, slots]) =>\n  '- \\x60' + link + '\\x60 in ' + slots.length + ' answered slot(s): ' + ids(slots) + '.');\nconst priorities = [];\nif (facts.length) priorities.push('Check the business-controlled source for the owner-flagged discrepancies in ' +\n  ids(facts.map(x => x.key)) + '. Correct any stale public detail that you control after verifying it.');\nif (missing) priorities.push('Review the missing-slot reasons before repeating the panel. Keep the same settings and record unavailable responses as missing.');\nif (citationList.length) priorities.push('Review the most frequently returned links listed above and check whether their public entries describe the relevant businesses accurately.');\nif (!priorities.length) priorities.push('Save this panel as a baseline and repeat it before making a decision based on a single wave.');\nconst factLines = facts.slice(0, 10).map(x => '- ' + x.key + ': “' + md(x.quote) + '”. Owner note: ' + md(x.note.replace(/[.!?]+$/u, '')) +\n  '. Reference supplied by owner: \\x60' + x.reference + '\\x60.');\nconst snapshot = {method, start, finish, surfaces: summaries.map(s => ({\n  id: s.id, planned: s.planned, answered: s.answered,\n  mentions: Object.fromEntries(m.brands.map(b => [b.id, s.mentions[b.id].length]))\n}))};\nreturn {ok: true, planned, answered, missing, absent, comparable: comparable.length, snapshot,\n  csv: ledger.join('\\r\\n') + '\\r\\n',\n  name: md(m.brands[0].name), market: md(m.market), revision: md(m.revision), start, finish, comparison,\n  evidence: surfaceSections.join('\\n\\n'),\n  prompts: m.prompts.map(q => '- ' + q.id + ' (' + q.intent + '): ' + md(q.text)).join('\\n'),\n  sources: citationLines.join('\\n') || 'No citation URLs were supplied for the usable answers.',\n  source_count: citationList.length, more_sources: citationList.length > 10,\n  facts: factLines.join('\\n') || 'No factual discrepancies were flagged by the owner in this wave.',\n  more_facts: facts.length > 10,\n  priorities: priorities.map((x, i) => (i + 1) + '. ' + x).join('\\n')};",
+          "input": {
+            "wave": "{{ nodes.wave.output }}",
+            "panel": "{{ nodes.panel.output }}",
+            "engagement": "{{ nodes.engagement.output }}",
+            "priors": "{{ nodes.prior.output.rows }}",
+            "privateScope": "{{ nodes.scope.output.pass }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 175
+        }
+      },
+      {
+        "id": "valid",
+        "kind": "condition",
+        "title": "Is the evidence usable?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.score.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 175
+        }
+      },
+      {
+        "id": "fix",
+        "kind": "human",
+        "title": "The evidence needs correction",
+        "config": {
+          "question": "{{ nodes.score.output.result.message }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the ledger"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 175
+        }
+      },
+      {
+        "id": "report",
+        "kind": "tool",
+        "title": "Render the exact private report",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.wave.output.id }}",
+            "message": "visibility-report",
+            "with": {
+              "result": "{{ nodes.score.output.result }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 175
+        }
+      },
+      {
+        "id": "wording",
+        "kind": "tool",
+        "title": "Check private wording",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "private_wording",
+            "record": "{{ nodes.wave.output.id }}",
+            "text": "{{ nodes.report.output.body }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      },
+      {
+        "id": "wording_pass",
+        "kind": "condition",
+        "title": "Does the report state its limits?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.wording.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 350
+        }
+      },
+      {
+        "id": "approve",
+        "kind": "human",
+        "title": "Review the exact wave report",
+        "config": {
+          "question": "Review the report against the captures and confirm any partial coverage with the client. Choose Approve files only after checking that both files can be shared privately.",
+          "choices": [
+            {
+              "id": "approve",
+              "label": "Approve files"
+            },
+            {
+              "id": "hold",
+              "label": "Hold for review"
+            }
+          ],
+          "details": "{{ nodes.report.output.body }}"
+        },
+        "position": {
+          "x": 560,
+          "y": 350
+        }
+      },
+      {
+        "id": "numbers",
+        "kind": "tool",
+        "title": "Save this approval against the observed wave version",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.wave.output.id }}",
+            "version": "{{ nodes.wave.output.version }}",
+            "fields": {
+              "snapshot": "{{ nodes.score.output.result.snapshot }}",
+              "planned": "{{ nodes.score.output.result.planned }}",
+              "answered": "{{ nodes.score.output.result.answered }}",
+              "missing": "{{ nodes.score.output.result.missing }}",
+              "comparable": "{{ nodes.score.output.result.comparable }}",
+              "report_path": "Visibility/{{ nodes.wave.output.id }}-v{{ nodes.wave.output.version }}/visibility.md",
+              "ledger_path": "Visibility/{{ nodes.wave.output.id }}-v{{ nodes.wave.output.version }}/observations.csv"
+            }
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 350
+        }
+      },
+      {
+        "id": "coverage",
+        "kind": "tool",
+        "title": "Check coverage reconciles",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "coverage_reconciles",
+            "record": "{{ nodes.wave.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 350
+        }
+      },
+      {
+        "id": "coverage_pass",
+        "kind": "condition",
+        "title": "Do the persisted counts reconcile?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.coverage.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 350
+        }
+      },
+      {
+        "id": "write_report",
+        "kind": "tool",
+        "title": "Save the reviewed Markdown report",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "Visibility/{{ nodes.wave.output.id }}-v{{ nodes.wave.output.version }}/visibility.md",
+            "text": "{{ nodes.report.output.body }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 525
+        }
+      },
+      {
+        "id": "write_ledger",
+        "kind": "tool",
+        "title": "Save the observation evidence ledger",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "Visibility/{{ nodes.wave.output.id }}-v{{ nodes.wave.output.version }}/observations.csv",
+            "text": "{{ nodes.score.output.result.csv }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 525
+        }
+      },
+      {
+        "id": "approve_wave",
+        "kind": "tool",
+        "title": "Mark the private pack approved",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.wave.output.id }}",
+            "event": "approve_report"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 525
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Leave the wave collecting; files are released only after owner review",
+        "config": {},
+        "position": {
+          "x": 840,
+          "y": 525
+        }
+      },
+      {
+        "id": "already",
+        "kind": "end",
+        "title": "The approved, delivered or closed wave needs no new files",
+        "config": {},
+        "position": {
+          "x": 1120,
+          "y": 525
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Files approved and ready for the owner’s private handoff",
+        "config": {},
+        "position": {
+          "x": 1400,
+          "y": 525
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "wave"
+      },
+      {
+        "from": "wave",
+        "to": "collecting"
+      },
+      {
+        "from": "collecting",
+        "to": "panel",
+        "port": "yes"
+      },
+      {
+        "from": "collecting",
+        "to": "already",
+        "port": "no"
+      },
+      {
+        "from": "panel",
+        "to": "engagement"
+      },
+      {
+        "from": "engagement",
+        "to": "scope"
+      },
+      {
+        "from": "scope",
+        "to": "private"
+      },
+      {
+        "from": "private",
+        "to": "prior",
+        "port": "yes"
+      },
+      {
+        "from": "private",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "prior",
+        "to": "score"
+      },
+      {
+        "from": "score",
+        "to": "valid"
+      },
+      {
+        "from": "valid",
+        "to": "report",
+        "port": "yes"
+      },
+      {
+        "from": "valid",
+        "to": "fix",
+        "port": "no"
+      },
+      {
+        "from": "fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "report",
+        "to": "wording"
+      },
+      {
+        "from": "wording",
+        "to": "wording_pass"
+      },
+      {
+        "from": "wording_pass",
+        "to": "approve",
+        "port": "yes"
+      },
+      {
+        "from": "wording_pass",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "approve",
+        "to": "numbers",
+        "port": "approve"
+      },
+      {
+        "from": "approve",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "numbers",
+        "to": "coverage"
+      },
+      {
+        "from": "coverage",
+        "to": "coverage_pass"
+      },
+      {
+        "from": "coverage_pass",
+        "to": "write_report",
+        "port": "yes"
+      },
+      {
+        "from": "coverage_pass",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "write_report",
+        "to": "write_ledger"
+      },
+      {
+        "from": "write_ledger",
+        "to": "approve_wave"
+      },
+      {
+        "from": "approve_wave",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "wave_id",
+        "label": "Record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

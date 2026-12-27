@@ -1,0 +1,30 @@
+id: missing-and-unverified
+title: "Reject unusable, unverified and unsupplied evidence and hold a partial pack"
+kind: missing_information
+fixtures: [fixtures/missing-and-unverified.yaml]
+steps:
+  - {"call": {"op": "objects.create", "input": {"type": "organisation", "fields": {"name": "Riverloom Missing Billing", "address": "1 Invented Lane, Pune 411045", "region": "Maharashtra"}}, "expect": {"output": {"title": "Riverloom Missing Billing"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:river", "fields": {"customer": "$record:organisation:Riverloom Missing Billing"}}, "expect": {"output": {"fields": {}}}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:river", "event": "commission"}, "expect": {"output": {"state": "commissioned"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:no-log", "fields": {"customer": "$record:organisation:Riverloom Missing Billing"}}, "expect": {"output": {"fields": {}}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:bad-identity", "fields": {"customer": "$record:organisation:Riverloom Missing Billing"}}, "expect": {"output": {"fields": {}}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:no-evidence", "fields": {"customer": "$record:organisation:Riverloom Missing Billing"}}, "expect": {"output": {"fields": {}}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:partial", "fields": {"customer": "$record:organisation:Riverloom Missing Billing"}}, "expect": {"output": {"fields": {}}}}}
+  - {"workflow": {"id": "queue-inquiries", "input": {}, "choices": {"review": "prepare"}, "expect": {"output": {"state": "done"}}}}
+  - {"approve": {"expect": 0}}
+  - {"qualify": {"record": "decline", "expect": {"disqualified": "unsupported-result"}}}
+  - {"form": {"answers": {}, "expect": {"missing": ["website", "market", "buyer_need", "collector", "private_agreement"]}}}
+  - {"workflow": {"id": "freeze-panel", "input": {"panel_id": "$fixture:broken"}, "choices": {"fix": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "validate", "output": {"result": {"ok": false}}}]}}}}
+  - {"workflow": {"id": "freeze-panel", "input": {"panel_id": "$fixture:panel"}, "choices": {"review": "freeze"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "validate", "output": {"result": {"ok": true, "slots": 30}}}]}}}}
+  # 3 January 2027: captures follow panel approval.
+  - {"next_day": {"days": 1}}
+  - {"next_hours": {"hours": 6}}
+  - {"workflow": {"id": "prepare-report", "input": {"wave_id": "$fixture:no-log"}, "choices": {"fix": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "output": {"result": {"ok": false, "message": "Supply the observation ledger before asking for a report."}}}]}}}}
+  - {"workflow": {"id": "prepare-report", "input": {"wave_id": "$fixture:bad-identity"}, "choices": {"fix": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "output": {"result": {"ok": false, "message": "Slot cedar/discovery/1 has unreviewed alias evidence. Record one verdict for each candidate business, including ambiguous matches."}}}]}}}}
+  - {"workflow": {"id": "prepare-report", "input": {"wave_id": "$fixture:no-evidence"}, "choices": {"fix": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "output": {"result": {"ok": false, "message": "There are no usable answers. Resolve the capture gaps before preparing a client report."}}}]}}}}
+  - {"workflow": {"id": "prepare-report", "input": {"wave_id": "$fixture:partial"}, "choices": {"approve": "hold"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "output": {"result": {"ok": true, "answered": 1, "missing": 29, "comparable": 0}}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:partial"}, "expect": {"output": {"state": "collecting"}}}}
+  - {"check": {"id": "coverage_reconciles", "record": "partial", "expect": "fail"}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:river", "fields": {"private_agreement": ""}}, "expect": {"output": {"state": "commissioned"}}}}
+  - {"workflow": {"id": "prepare-report", "input": {"wave_id": "$fixture:partial"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "scope", "output": {"pass": false}}, {"node_id": "report", "state": "skipped"}]}}}}
+  - {"sent": {"expect": 0}}

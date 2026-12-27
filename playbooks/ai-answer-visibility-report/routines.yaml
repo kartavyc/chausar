@@ -1,0 +1,6 @@
+routines:
+  - id: permissioned-inquiries
+    title: Review the week's permissioned introductions
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: queue-inquiries}
+    why: Find locally staged inquiries that still need a first reply. Review the consent record and each proposed reply before anything is sent.

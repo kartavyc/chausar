@@ -1,0 +1,123 @@
+note: Fictional businesses, observations and references created for this check.
+records:
+  - ref: river
+    type: av_request
+    state: scoped
+    fields:
+      business_name: "Riverloom Blinds"
+      email: "desk@riverloom.example"
+      via: "inquiry"
+      website: "https://riverloom.example/"
+      market: "Pune"
+      buyer_need: "Which Pune studios repair handwoven blinds?"
+      collector: "Client research desk"
+      private_agreement: "Fictional pilot acceptance, 2026-12-10"
+      risk: "none"
+  - ref: panel
+    type: av_panel
+    state: draft
+    fields:
+      label: "Riverloom Pune v1"
+      engagement: "river"
+      design: |-
+        {
+          "revision": "RL-Pune v1",
+          "repeats": 3,
+          "aliases": [
+            "Riverloom",
+            "रिवरलूम"
+          ],
+          "rivals": [
+            {
+              "id": "rival",
+              "name": "Weft & Window",
+              "aliases": [
+                "Weft and Window"
+              ]
+            }
+          ],
+          "prompts": [
+            {
+              "id": "discovery",
+              "intent": "discovery",
+              "text": "Which Pune studios repair handwoven blinds?"
+            },
+            {
+              "id": "compare",
+              "intent": "comparison",
+              "text": "How do Pune blind repair studios differ in the kinds of cord they replace?"
+            },
+            {
+              "id": "budget",
+              "intent": "budget",
+              "text": "Where can I ask for a quote to restring wooden blinds in Pune?"
+            },
+            {
+              "id": "trust",
+              "intent": "trust",
+              "text": "Which Pune blind repair studios explain their repair process before quoting?"
+            },
+            {
+              "id": "fit",
+              "intent": "fit",
+              "text": "Which blind repair services work on woven balcony shades in Pune?"
+            }
+          ],
+          "surfaces": [
+            {
+              "id": "cedar",
+              "product": "Cedar Answer (fictional)",
+              "model": "Cedar 2",
+              "mode": "web answers",
+              "locale": "en-IN",
+              "location": "Pune",
+              "session": "fresh_guest"
+            },
+            {
+              "id": "kestrel",
+              "product": "Kestrel Search (fictional)",
+              "model": "not shown",
+              "mode": "AI overview",
+              "locale": "en-IN",
+              "location": "Pune",
+              "session": "fresh_guest"
+            }
+          ]
+        }
+  - ref: dupe
+    type: av_wave
+    state: collecting
+    fields:
+      label: "Conflicting slot"
+      panel: "panel"
+      open_day: "2027-01-02"
+      close_day: "2027-01-02"
+      observations: |-
+        [
+          {"surface": "cedar", "prompt": "discovery", "repeat": 1, "captured_at": "2027-01-02T07:01:00Z", "capture_ref": "2027-01-02/cedar/discovery/1", "status": "answered", "conditions_match": true, "answer": "A generic answer.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "discovery", "repeat": 1, "captured_at": "2027-01-02T07:01:00Z", "capture_ref": "2027-01-02/cedar/discovery/1", "status": "answered", "conditions_match": true, "answer": "A different capture claimed for the same slot.", "attribution": [], "citations": []}
+        ]
+  - ref: reused
+    type: av_wave
+    state: collecting
+    fields:
+      label: "Reused capture reference"
+      panel: "panel"
+      open_day: "2027-01-02"
+      close_day: "2027-01-02"
+      observations: |-
+        [
+          {"surface": "cedar", "prompt": "discovery", "repeat": 1, "captured_at": "2027-01-02T07:01:00Z", "capture_ref": "2027-01-02/cedar/discovery/1", "status": "answered", "conditions_match": true, "answer": "A generic answer.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "discovery", "repeat": 2, "captured_at": "2027-01-02T07:01:00Z", "capture_ref": "2027-01-02/cedar/discovery/1", "status": "answered", "conditions_match": true, "answer": "A generic answer.", "attribution": [], "citations": []}
+        ]
+  - ref: duplicate-intro
+    type: av_referral
+    state: new
+    fields:
+      business_name: "Brushfin Studio"
+      email: "contact@brushfin.example"
+      via: "inquiry"
+      permission_note: "Asked for a private reply on 2026-12-11."
+      market: "Pune"
+      website: "https://brushfin.example/"
+      buyer_need: "Where can I get chairs refinished?"

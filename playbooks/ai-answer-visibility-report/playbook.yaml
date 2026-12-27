@@ -1,0 +1,59 @@
+format: 1
+id: ai-answer-visibility-report
+version: 0.1.0
+title: AI answer visibility report
+summary: Freeze a set of buyer prompts, score owner-supplied answers and hand off a private report with a dated evidence ledger and comparable reruns.
+category: marketing
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+icon: search
+currency: INR
+requires: {engine: ">=0.1", modules: [business, agents, workflows, outreach, dashboards, files]}
+parameters:
+  - {id: desk_name, kind: text, question: What name goes on your reports and replies?, sample: Fieldglass Research, shareable: false}
+  - {id: desk_mailbox, kind: connection, question: Which mailbox may prepare replies to permissioned inquiries?, sample: con_desk, shareable: false}
+  - {id: audit_fee, kind: money, question: What fixed fee do you quote per agreed observation wave?, sample: "4800"}
+  - {id: due_days, kind: integer, question: How many days do clients have to pay their invoice?, default: 7}
+  - {id: tax_treatment, kind: select, question: What GST treatment has your accountant confirmed?, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, kind: percent, question: What GST rate should apply when you add GST?, required: false, sample: "18"}
+  - {id: service_code, kind: text, question: What HSN or SAC code did your accountant give you?, required: false, sample: "998399"}
+  - {id: reverse_charge, kind: boolean, question: Did your accountant confirm that the customer pays this GST under reverse charge?, default: false}
+permissions:
+  - id: ask-before-replies
+    title: Review permissioned email replies
+    why: Show each first note and recipient for owner review before any email leaves.
+    rule: ask
+    tools: [outreach.start]
+  - id: ask-before-invoice
+    title: Review each invoice before issue
+    why: The agreed wave fee and any tax must be checked against the client quote.
+    rule: ask
+    tools: [money.invoice_issue]
+sources:
+  - id: answer-variation
+    title: Coverage of the SparkToro and Gumshoe AI recommendation study
+    publisher: Search Engine Land
+    url: https://searchengineland.com/ai-recommendation-lists-rarely-repeat-study-468076
+    review_by: "2027-06-30"
+    supports: Secondary coverage cited in the supplied December 2026 research describes variation between repeated recommendation runs. This supports dated coverage and explicit denominators.
+  - id: google-ai-features
+    title: AI features and your website
+    publisher: Google Search Central
+    url: https://developers.google.com/search/docs/appearance/ai-features
+    review_by: "2027-06-30"
+    supports: The supplied research identifies Google's separate AI search experiences and ordinary Search eligibility guidance. Confirm the current page before advising on changes.
+  - id: peec
+    title: Peec AI pricing
+    publisher: Peec AI
+    url: https://peec.ai/pricing
+    review_by: "2027-06-30"
+    supports: The vendor page in the supplied December 2026 research shows a subscription tracking alternative with prompt and engine limits.
+  - id: otterly
+    title: Otterly.AI pricing
+    publisher: Otterly.AI
+    url: https://otterly.ai/pricing
+    review_by: "2027-06-30"
+    supports: The vendor page in the supplied December 2026 research shows tiered subscriptions for different numbers of prompts.
+changes:
+  - "0.1.0: owner-supplied observation waves, evidence-led attribution and gated per-surface comparisons."

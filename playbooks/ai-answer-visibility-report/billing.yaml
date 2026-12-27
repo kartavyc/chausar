@@ -1,0 +1,19 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: accepted-wave
+    title: A separately commissioned observation wave
+    every: once
+    for: {type: av_wave, bill_to: customer, if: "state == 'delivered' and not empty(fields.delivery_ref)"}
+    components: [audit]
+    message: invoice-handoff
+    approval: true
+terms: Draft once per delivered wave after the month of private handoff closes. Verify the quoted amount and tax before issuing. Use the due date on the issued invoice.
+late:
+  - Check the recorded payment reference and contact the client manually through the agreed channel if needed.
+  - Keep any fee dispute with the owner and pause collection while it is being reconciled.
+disputes: Reconcile the quote, panel and handoff reference against the issued invoice. Have the owner correct it through the ordinary billing process and retain a record of the resolution.
+tax: The owner chooses tax treatment and service code with their accountant before issuing. The pilot does not choose tax for them.

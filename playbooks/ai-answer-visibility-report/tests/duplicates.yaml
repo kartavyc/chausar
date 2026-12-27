@@ -1,0 +1,21 @@
+id: duplicates
+title: "Duplicate introductions, slots and evidence cannot create new results"
+kind: duplicate
+fixtures: [fixtures/duplicates.yaml]
+steps:
+  - {"call": {"op": "objects.create", "input": {"type": "organisation", "fields": {"name": "Riverloom Duplicate Billing", "address": "1 Invented Lane, Pune 411045", "region": "Maharashtra"}}, "expect": {"output": {"title": "Riverloom Duplicate Billing"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:river", "fields": {"customer": "$record:organisation:Riverloom Duplicate Billing"}}, "expect": {"output": {"fields": {}}}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:river", "event": "commission"}, "expect": {"output": {"state": "commissioned"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:dupe", "fields": {"customer": "$record:organisation:Riverloom Duplicate Billing"}}, "expect": {"output": {"fields": {}}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:reused", "fields": {"customer": "$record:organisation:Riverloom Duplicate Billing"}}, "expect": {"output": {"fields": {}}}}}
+  - {"workflow": {"id": "queue-inquiries", "input": {}, "choices": {"review": "prepare"}, "expect": {"output": {"state": "done"}}}}
+  - {"approve": {"expect": 0}}
+  - {"workflow": {"id": "freeze-panel", "input": {"panel_id": "$fixture:panel"}, "choices": {"review": "freeze"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "validate", "output": {"result": {"ok": true, "slots": 30}}}]}}}}
+  # 2 January 2027: captures follow panel approval.
+  - {"next_day": {"days": 1}}
+  - {"next_hours": {"hours": 6}}
+  - {"workflow": {"id": "prepare-report", "input": {"wave_id": "$fixture:dupe"}, "choices": {"fix": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "output": {"result": {"ok": false, "message": "Duplicate slot cedar/discovery/1. Resolve the competing observations before scoring either one."}}}]}}}}
+  - {"workflow": {"id": "prepare-report", "input": {"wave_id": "$fixture:reused"}, "choices": {"fix": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "output": {"result": {"ok": false, "message": "Capture reference reused at cedar/discovery/2. Give each observation its own evidence reference."}}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:dupe"}, "expect": {"output": {"state": "collecting"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:reused"}, "expect": {"output": {"state": "collecting"}}}}
+  - {"sent": {"expect": 0}}

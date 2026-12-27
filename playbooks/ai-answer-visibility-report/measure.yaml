@@ -1,0 +1,31 @@
+metrics:
+  - {id: panels_frozen, title: Frozen prompt panels, definition: Methods that were approved and frozen., query: {type: av_panel, where: [{field: state, op: eq, value: frozen}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+  - {id: reports_ready, title: Approved or delivered waves, definition: Waves with approved evidence packs., query: {type: av_wave, where: [{field: state, op: in, value: [approved, delivered]}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+  - {id: reports_with_gaps, title: Approved waves with gaps, definition: Approved waves with at least one unavailable or unsupplied slot., query: {type: av_wave, where: [{field: state, op: in, value: [approved, delivered]}, {field: missing, op: gt, value: 0}], measures: [{fn: count, as: count}]}, unit: count, good: down}
+  - {id: comparable_reports, title: Approved waves with a comparable surface, definition: Approved waves with at least one eligible fully paired surface., query: {type: av_wave, where: [{field: state, op: in, value: [approved, delivered]}, {field: comparable, op: gt, value: 0}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+dashboards:
+  - id: visibility
+    title: Visibility audit desk
+    pages:
+      - id: waves
+        title: Observation waves
+        widgets:
+          - {id: panels, kind: stat, title: Frozen panels, metric: panels_frozen, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: ready, kind: stat, title: Approved waves, metric: reports_ready, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: gaps, kind: stat, title: Waves with missing responses, metric: reports_with_gaps, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: paired, kind: stat, title: Waves with a comparable surface, metric: comparable_reports, layout: {x: 9, y: 0, w: 3, h: 2}}
+improvement:
+  - id: coverage-review
+    cadence: monthly
+    reads: [reports_ready, reports_with_gaps, comparable_reports]
+    question: Which surface settings or capture handoffs are causing repeated gaps, and which fixes preserve a comparable panel?
+    who: owner
+    may_change:
+      - Improve collection instructions. Freeze a new panel before any changes to measurement conditions.
+  - id: quote-review
+    cadence: quarterly
+    reads: [panels_frozen, reports_ready]
+    question: Does the time to confirm identities and sources still fit the quoted fee?
+    who: owner
+    may_change:
+      - Replace labor and tool estimates with timed waves and actual receipts before quoting new engagements.

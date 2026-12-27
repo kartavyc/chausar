@@ -1,0 +1,225 @@
+note: Fictional businesses, observations and references created for this check.
+records:
+  - ref: river
+    type: av_request
+    state: scoped
+    fields:
+      business_name: "Riverloom Blinds"
+      email: "desk@riverloom.example"
+      via: "inquiry"
+      website: "https://riverloom.example/"
+      market: "Pune"
+      buyer_need: "Which Pune studios repair handwoven blinds?"
+      collector: "Client research desk"
+      private_agreement: "Fictional pilot acceptance, 2026-12-10"
+      risk: "none"
+  - ref: panel
+    type: av_panel
+    state: draft
+    fields:
+      label: "Riverloom Pune v1"
+      engagement: "river"
+      design: |-
+        {
+          "revision": "RL-Pune v1",
+          "repeats": 3,
+          "aliases": [
+            "Riverloom",
+            "रिवरलूम"
+          ],
+          "rivals": [
+            {
+              "id": "rival",
+              "name": "Weft & Window",
+              "aliases": [
+                "Weft and Window"
+              ]
+            }
+          ],
+          "prompts": [
+            {
+              "id": "discovery",
+              "intent": "discovery",
+              "text": "Which Pune studios repair handwoven blinds?"
+            },
+            {
+              "id": "compare",
+              "intent": "comparison",
+              "text": "How do Pune blind repair studios differ in the kinds of cord they replace?"
+            },
+            {
+              "id": "budget",
+              "intent": "budget",
+              "text": "Where can I ask for a quote to restring wooden blinds in Pune?"
+            },
+            {
+              "id": "trust",
+              "intent": "trust",
+              "text": "Which Pune blind repair studios explain their repair process before quoting?"
+            },
+            {
+              "id": "fit",
+              "intent": "fit",
+              "text": "Which blind repair services work on woven balcony shades in Pune?"
+            }
+          ],
+          "surfaces": [
+            {
+              "id": "cedar",
+              "product": "Cedar Answer (fictional)",
+              "model": "Cedar 2",
+              "mode": "web answers",
+              "locale": "en-IN",
+              "location": "Pune",
+              "session": "fresh_guest"
+            },
+            {
+              "id": "kestrel",
+              "product": "Kestrel Search (fictional)",
+              "model": "not shown",
+              "mode": "AI overview",
+              "locale": "en-IN",
+              "location": "Pune",
+              "session": "fresh_guest"
+            }
+          ]
+        }
+  - ref: no-log
+    type: av_wave
+    state: collecting
+    fields:
+      label: "No observations"
+      panel: "panel"
+      open_day: "2027-01-03"
+      close_day: "2027-01-03"
+      observations: "[]"
+  - ref: bad-identity
+    type: av_wave
+    state: collecting
+    fields:
+      label: "Unreviewed identity"
+      panel: "panel"
+      open_day: "2027-01-03"
+      close_day: "2027-01-03"
+      observations: |-
+        [
+          {"surface": "cedar", "prompt": "discovery", "repeat": 1, "captured_at": "2027-01-03T07:01:00Z", "capture_ref": "2027-01-03/cedar/discovery/1", "status": "answered", "conditions_match": true, "answer": "Try Riverloom Blinds in Pune and Weft & Window; ask both about your blind material.", "attribution": [{"brand": "client", "verdict": "confirmed", "quote": "Riverloom Blinds in Pune", "basis": "Trading name and market agree."}], "citations": ["https://trade-index.example/blinds", "https://trade-index.example/blinds", "https://weft-window.example/"]}
+        ]
+  - ref: no-evidence
+    type: av_wave
+    state: collecting
+    fields:
+      label: "All slots unavailable"
+      panel: "panel"
+      open_day: "2027-01-03"
+      close_day: "2027-01-03"
+      observations: |-
+        [
+          {"surface": "kestrel", "prompt": "discovery", "repeat": 1, "captured_at": "2027-01-03T08:01:00Z", "capture_ref": "2027-01-03/kestrel/discovery/1", "status": "no_feature", "note": "Search showed no AI overview."}
+        ]
+  - ref: partial
+    type: av_wave
+    state: collecting
+    fields:
+      label: "Hold partial wave"
+      panel: "panel"
+      open_day: "2027-01-03"
+      close_day: "2027-01-03"
+      observations: |-
+        [
+          {"surface": "cedar", "prompt": "discovery", "repeat": 1, "captured_at": "2027-01-03T07:01:00Z", "capture_ref": "2027-01-03/cedar/discovery/1", "status": "answered", "conditions_match": true, "answer": "A generic answer.", "attribution": [], "citations": []}
+        ]
+  - ref: broken
+    type: av_panel
+    state: draft
+    fields:
+      label: "Panel needs corrections"
+      engagement: "river"
+      design: |-
+        {
+          "revision": "RL-Pune v1",
+          "repeats": 3,
+          "aliases": [
+            "Weft & Window"
+          ],
+          "rivals": [
+            {
+              "id": "rival",
+              "name": "Weft & Window",
+              "aliases": [
+                "Weft and Window"
+              ]
+            }
+          ],
+          "prompts": [
+            {
+              "id": "discovery",
+              "intent": "discovery",
+              "text": "Which Pune studios repair handwoven blinds?"
+            },
+            {
+              "id": "compare",
+              "intent": "comparison",
+              "text": "How do Pune blind repair studios differ in the kinds of cord they replace?"
+            },
+            {
+              "id": "budget",
+              "intent": "budget",
+              "text": "Where can I ask for a quote to restring wooden blinds in Pune?"
+            },
+            {
+              "id": "trust",
+              "intent": "trust",
+              "text": "Which Pune blind repair studios explain their repair process before quoting?"
+            },
+            {
+              "id": "fit",
+              "intent": "fit",
+              "text": "Which blind repair services work on woven balcony shades in Pune?"
+            }
+          ],
+          "surfaces": [
+            {
+              "id": "cedar",
+              "product": "Cedar Answer (fictional)",
+              "model": "Cedar 2",
+              "mode": "web answers",
+              "locale": "en-IN",
+              "location": "Pune",
+              "session": "fresh_guest"
+            },
+            {
+              "id": "kestrel",
+              "product": "Kestrel Search (fictional)",
+              "model": "not shown",
+              "mode": "AI overview",
+              "locale": "en-IN",
+              "location": "Pune",
+              "session": "fresh_guest"
+            }
+          ]
+        }
+  - ref: decline
+    type: av_request
+    state: inquiry
+    fields:
+      business_name: "Declined reach"
+      email: "desk@riverloom.example"
+      via: "inquiry"
+      website: "https://riverloom.example/"
+      market: "Pune"
+      buyer_need: "Which Pune studios repair handwoven blinds?"
+      collector: "Client research desk"
+      private_agreement: "Fictional pilot acceptance, 2026-12-10"
+      risk: "fake_mentions"
+  - ref: unconfirmed
+    type: av_referral
+    state: new
+    fields:
+      business_name: "No consent"
+      email: "desk@no-consent.example"
+      via: "inquiry"
+      permission_note: ""
+      market: "Pune"
+      website: "https://brushfin.example/"
+      buyer_need: "Where can I get chairs refinished?"

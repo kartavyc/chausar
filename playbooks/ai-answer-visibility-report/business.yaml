@@ -1,0 +1,73 @@
+customer:
+  who: Owners of local services and niche suppliers with a public website or listing and buyer questions tied to one named market.
+  size: An owner or marketing lead who can agree a prompt panel and supply captures or designate a colleague to do so.
+  where: Start in one Indian city or service area where the owner understands the services and language being measured.
+  buyer: The business owner or marketing lead who can approve private use of the captures.
+  signals:
+    - A buyer says an AI assistant suggested a competing studio or supplier.
+    - A spot check surfaced unexpected providers, cited an unfamiliar directory or gave a wrong address for the business.
+  not_for:
+    - Businesses without an identifiable public presence, people purchasing rankings or fake mentions, and clients asking us to reinforce unverified regulated claims.
+problem:
+  statement: A screenshot from one session gives the owner little basis for deciding whether a result repeats, whether a name belongs to the right business, or where a stated fact came from.
+  cost: Staff time goes into repeated spot checks and changes to listings without a dated basis for deciding which check to do first.
+  alternatives:
+    - Run an internal spreadsheet with a fixed prompt panel and manually review every capture.
+    - Consider a tracking subscription such as Peec AI or Otterly.AI and check which specific consumer surfaces and conditions its measurements represent.
+outcome:
+  statement: A dated report reconciles planned slots to answers and missing observations, shows confirmed mentions by product surface, and gives the evidence IDs behind source and attribution findings.
+  measured_by: [panels_frozen, reports_ready, reports_with_gaps, comparable_reports]
+offer:
+  name: AI answer visibility audit
+  summary: A fixed-scope baseline from owner-supplied observations, with separately commissioned repeats of the same panel.
+  deliverables:
+    - what: A frozen panel containing exact buyer prompts, surface conditions and repeat counts.
+      by: [freeze-panel]
+    - what: A reviewed Markdown report and a CSV ledger of expected slots, supplied answers, verdicts and returned citations.
+      by: [prepare-report]
+  includes:
+    - what: Evidence IDs for the observed mentions, cited URLs and owner-checked factual discrepancies.
+      by: [prepare-report]
+  excludes:
+    - Automated querying, account access, crawling, source verification on your behalf, public posting, ranking promises, and changes to listings, reviews or provider responses.
+    - Statements about search share, referrals, sales or behavior outside the date window and the sampled sessions.
+  cycle: One agreed window for the baseline. Repeat in a later comparable window only after a fresh agreement.
+  pilot: Start on five buyer prompts and one or two surfaces to time capture and attribution before quoting a larger panel.
+pricing:
+  model: A fixed fee per accepted, privately handed-off wave. Quote each new wave before collection.
+  components:
+    - {id: audit, label: AI answer visibility audit, kind: fixed, price: audit_fee, when: After a separately accepted report is handed off and the owner marks it delivered.}
+  guidance:
+    - Quote against the number of slots and the effort to review aliases, citations and unavailable results. Subscription pages are alternatives to review rather than evidence of the service fee buyers will accept.
+    - Confirm any smaller or partial deliverable before recording delivery or billing.
+economics:
+  assumptions:
+    - {id: slots, label: Planned slots in a first panel, value: 30, unit: slots, source: estimate, note: Replace with the number on the frozen panel for the first three quotes.}
+    - {id: review_minutes, label: Desk minutes per planned slot, value: 3, unit: minutes, source: estimate, note: Time capture review and the decision about each missing result.}
+    - {id: fixed_minutes, label: Intake and handoff minutes, value: 45, unit: minutes, source: estimate, note: Time scoping and final review separately on the first wave.}
+    - {id: hour_value, label: Desk time value, value: 650, unit: rupees per hour, source: estimate, note: Replace with your own billable time or payroll cost.}
+    - {id: overhead, label: Tool and platform allocation per wave, value: 250, unit: rupees, source: estimate, note: Divide actual platform and tool receipts across the waves that used them.}
+  formulas:
+    - {id: minutes, label: Desk minutes per wave, expr: a.slots * a.review_minutes + a.fixed_minutes, unit: minutes}
+    - {id: cost, label: Cost per wave, expr: f.minutes / 60 * a.hour_value + a.overhead, unit: rupees}
+    - {id: margin, label: Contribution before tax, expr: params.audit_fee - f.cost, unit: rupees}
+  sensitivity:
+    - Review time rises with ambiguous names and with extra surfaces. Record collection time separately when the desk does it.
+limits:
+  - id: observed-only
+    kind: ethics
+    rule: Treat output as a dated observation of particular sessions. A returned source shows that it was displayed in that answer.
+    handling: Report separate surface counts and withheld rates, show coverage, and require full coverage of both waves on a surface before publishing a change.
+    sources: [answer-variation, google-ai-features]
+    enforced_by: [coverage_reconciles, private_wording]
+  - id: collection-boundary
+    kind: privacy
+    rule: Use authorized, owner-supplied captures from agreed sessions and keep evidence private.
+    handling: Freeze only with a recorded private-use agreement. Strip account information and personal details before importing text, citations or capture references.
+    sources: [google-ai-features, answer-variation]
+    enforced_by: [private_scope, review_evidence]
+check_before_relying:
+  - Confirm each chosen product's current terms and permitted collection method before the owner uses it. The research did not verify product-specific terms or establish equivalence between APIs and consumer products.
+  - Answer variability is described in secondary coverage. No published result is used as a target or market estimate in this service.
+  - The supplied research did not establish demand or the price of a done-for-you audit locally. Log three scoped quotes and their responses, and verify vendor prices before relying on them.
+  - Have your accountant confirm the applicable tax treatment before invoicing. Send regulated factual wording back to the responsible professional.

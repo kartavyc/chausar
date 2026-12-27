@@ -1,0 +1,108 @@
+steps:
+  - id: record-introduction
+    title: Record a permissioned introduction
+    owner: owner
+    consumes: []
+    produces: [av_referral.business_name, av_referral.email, av_referral.via, av_referral.permission_note, av_referral.market, av_referral.website, av_referral.buyer_need, av_request.risk]
+    workflow: queue-inquiries#inbox
+    how: Record the owner's request for a reply in a Visibility introduction. Note the actual buying question and mark any prohibited outcome during qualification before commissioning.
+    if_fails: Leave introductions without permission untouched and close any request that asks for manipulated or unsupported results.
+  - id: scope-private-use
+    title: Record private scope
+    owner: owner
+    consumes: [av_request.buyer_need, av_request.website]
+    produces: [av_request.collector, av_request.private_agreement, av_request.customer]
+    checks: [private_scope]
+    approval: true
+    how: Record the written agreement, designated collector and public identity before commissioning. Keep the consent evidence in the private client workspace.
+    if_fails: Ask for the missing reference or close the request if the buyer withdraws or asks for a prohibited result.
+  - id: freeze-design
+    title: Agree exact prompts and repeat settings
+    owner: owner
+    consumes: [av_panel.design]
+    produces: [av_panel.label, av_panel.design, av_panel.manifest, av_panel.frozen_at, av_panel.planned_slots]
+    workflow: freeze-panel#validate
+    approval: true
+    how: Use the buyer's questions to build the panel, confirm entity names, then review the proposed method in Freeze a prompt panel.
+    if_fails: Fix any duplicate alias, missing surface conditions or misleading prompt wording before approving the panel.
+  - id: collect-observations
+    title: Accept the owner's observation ledger
+    owner: client
+    consumes: [av_panel.manifest]
+    produces: [av_wave.label, av_wave.prior_wave, av_wave.observations, av_wave.open_day, av_wave.close_day]
+    how: Use fresh sessions under the agreed conditions. Record each outcome, including unavailable features, with a time and private evidence reference. Submit the owner-reviewed rows as JSON to the desk.
+    if_fails: Keep the missing reason or leave a slot unsupplied when evidence did not arrive. If the conditions changed, keep the row outside the answer counts.
+  - id: calculate-wave
+    title: Reconcile coverage and identity
+    owner: owner
+    consumes: [av_wave.observations, av_panel.manifest]
+    produces: [av_wave.planned, av_wave.answered, av_wave.missing, av_wave.comparable, av_wave.snapshot, av_wave.report_path, av_wave.ledger_path]
+    workflow: prepare-report#score
+    checks: [coverage_reconciles, review_evidence]
+    how: Review the accepted attribution excerpts, source references and complete or missed slots in Prepare a private report. Compare only with the same approved method on each fully observed surface.
+    if_fails: Repair conflicting, mismatched or unverified observations at source. Leave a partial wave awaiting review if the client has not accepted the coverage.
+  - id: handoff
+    title: Approve and hand off the evidence pack
+    owner: owner
+    consumes: [av_wave.report_path, av_wave.ledger_path]
+    produces: [av_wave.delivery_ref]
+    workflow: prepare-report#approve
+    checks: [private_wording, review_evidence]
+    approval: true
+    how: Approve the reviewed markdown and ledger, check both files, send them through the private agreed channel, and record the dated handoff reference before marking the wave delivered.
+    if_fails: Keep delivery and billing on hold. Correct errors as a reviewed replacement and tell the client which report it replaces before drawing any further comparison.
+checks:
+  - id: private_scope
+    title: The engagement has a collector and written private agreement
+    applies_to: av_request
+    kind: rule
+    severity: block
+    rule: "state == 'commissioned' and not empty(fields.private_agreement) and not empty(fields.collector) and not empty(fields.customer) and coalesce(fields.risk, 'none') == 'none'"
+    fail: Commission the permitted work and record the missing agreement, collector or billing identity before scoring.
+  - id: coverage_reconciles
+    title: Planned slots reconcile to usable and missing answers
+    applies_to: av_wave
+    kind: rule
+    severity: block
+    rule: "coalesce(fields.planned, 0) > 0 and coalesce(fields.answered, 0) > 0 and coalesce(fields.missing, -1) >= 0 and fields.planned == fields.answered + fields.missing"
+    fail: The counts cannot describe an audit. Review the frozen panel and ledger first.
+  - id: private_wording
+    title: Report keeps the sample and evidence boundary visible
+    applies_to: message
+    kind: rule
+    severity: block
+    rule: "contains(text, 'The denominator is all usable answers on that surface') and contains(text, 'Treat an appearance as evidence of a mention only') and contains(text, 'verify separately')"
+    fail: Restore the denominator, mention boundary and citation context before approval.
+  - id: review_evidence
+    title: Evidence supports the identity and the next actions
+    applies_to: av_wave
+    kind: judge
+    severity: warn
+    rubric:
+      - The owner can find the verbatim answer behind a confirmed alias. Shared names and mismatched locations are called out.
+      - A spotted error is separated from a displayed citation and carries the owner's dated evidence or a reference to check.
+      - Private contact information, personal account access, and any promises of visibility are absent from the files.
+    fail: Review the cited rows and redact any private data before preparing the handoff.
+evidence:
+  - id: agreed-method
+    what: Frozen prompt wording, identities and session conditions.
+    proves: What was planned before any counts were calculated.
+    kind: record
+    required_for: [collect-observations, calculate-wave]
+  - id: wave-ledger
+    what: CSV with stable slot IDs, full supplied answers, dates, evidence references, attribution and returned URLs.
+    proves: What appeared in the observed answers, what was ambiguous, and what could not be measured.
+    kind: file
+    required_for: [handoff]
+exceptions:
+  - {id: unreviewed-alias, when: A candidate name has no owner verdict or its quote is missing from the answer., handled_by: owner, action: Review the exact snippet and identity context. Mark ambiguous when you cannot tell for sure.}
+  - {id: repeated-slot, when: Two records claim the same planned slot or reuse the same capture reference., handled_by: owner, action: Reconcile against the actual capture log and resubmit one record per authorized session.}
+  - {id: missing-slots, when: A product returns no usable answer or the capture was never supplied., handled_by: owner, action: Review the missing count and hold or explicitly approve a partial release with the client. No same-surface trend is shown for an incomplete wave.}
+  - {id: facts-in-conflict, when: The answer gives an address or status the owner disputes., handled_by: owner, action: "Attach the exact excerpt and a verified public reference, then ask the owner to confirm the public detail with its maintainer."}
+  - {id: changed-method, when: "A prior wave has different settings, overlap or a different panel.", handled_by: owner, action: Keep the current report as a standalone baseline and repeat the agreed conditions for any future trend.}
+  - {id: no-evidence, when: An agreed wave is still collecting with no submitted rows., handled_by: owner, action: Ask the named collector for the ledger or agree to cancel without preparing an invoice., raise_after_hours: 168, detect: {type: av_wave, state: collecting, if: "empty(fields.observations)"}}
+first_delivery:
+  - Agree the public identity, scope, permitted capture method, fee and the private delivery route.
+  - Freeze five neutral questions across at least three intents, then review exact wording and one or two named surfaces.
+  - Spot-check capture refs, UTC times, alias verdicts and exact URLs against what the owner supplied.
+  - Review the coverage math and evidence in both files, hand them off privately, and record delivery before opening a draft invoice.

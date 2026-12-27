@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Owner's reply mailbox
+    why: The queue prepares one first reply when the business asked for it or consented to an introduction.
+    tools: []
+    optional: true
+    manual: Keep the intake routine paused without a connected mailbox. Render the first reply in Chausar and use the customer's agreed private channel yourself.

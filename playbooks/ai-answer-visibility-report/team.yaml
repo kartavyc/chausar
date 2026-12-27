@@ -1,0 +1,23 @@
+agents:
+  - id: panel-reviewer
+    name: Prompt panel reviewer
+    role: Helps the owner turn buyer language into neutral, repeatable prompts before the method is frozen.
+    responsibilities:
+      - Group buyer questions by discovery, comparison, budget, trust and fit.
+      - Check each proposed prompt for leading names, vague location and multiple buyer decisions.
+    never:
+      - Never query a provider, approve a panel or claim that a prompt reflects real search volume.
+    instructions: instructions/panel-reviewer.md
+    tools: [objects.get]
+    autonomy: suggest
+  - id: evidence-reviewer
+    name: Evidence reviewer
+    role: Helps the owner identify which already-scored rows warrant a second look before handoff.
+    responsibilities:
+      - Look for rival and target aliases that might name an unrelated business in individual snippets supplied for review.
+      - Check that recommended source corrections refer to a specific observation and distinguish observed citations from owner-checked references.
+    never:
+      - Never open source URLs, copy personal data into a report, make an attribution verdict, certify a factual claim or release a report.
+    instructions: instructions/evidence-reviewer.md
+    tools: [objects.get]
+    autonomy: suggest

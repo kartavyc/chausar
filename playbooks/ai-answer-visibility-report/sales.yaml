@@ -1,0 +1,100 @@
+channels:
+  - id: direct-inquiry
+    title: Inquiries from owners
+    why: A business that asks how it appears in an assistant has a practical question to bring to a first wave.
+    steps:
+      - Share the fictional sample when an owner asks for an example at a local business session or through your own inquiry channel.
+      - Enter the reply address given for this purpose and the date of the request as an introduction.
+    limits:
+      - One reply per business if they asked to hear from you. Stop on withdrawal or silence.
+    messages: [first-reply, scope-quote]
+  - id: permissioned-introduction
+    title: Introductions from website and listing specialists
+    why: Their clients sometimes ask about an AI answer while reviewing a public listing or website.
+    steps:
+      - Ask the partner to obtain the business owner's consent before sharing a contact.
+      - Record the supplied introduction and its permission reference, then review the first reply in your outbox.
+    limits:
+      - Use addresses supplied for that introduction only. Keep the worked sample fictional and never share another client's captures.
+    messages: [first-reply]
+research:
+  - id: public-identity
+    step: Confirm the trading name and public website or listing with the owner.
+    source: Website or directory address supplied in the inquiry.
+    fills: [av_request.website]
+    rule: The owner confirms similarly named businesses before pricing a wave.
+  - id: area
+    step: Record the city or buyer service area and avoid inferring it from the contact address.
+    source: Inquiry or private scope reply.
+    fills: [av_request.market]
+    rule: The area must match where the buyer would actually look.
+  - id: moment
+    step: Ask for the wording of the question that prompted the request.
+    source: Buyer wording supplied by the business owner.
+    fills: [av_request.buyer_need]
+    rule: A sample is a possible question, even if its real volume is unknown.
+qualification:
+  type: av_request
+  rules:
+    - {id: public, when: "not empty(fields.website)", points: 2, reason: The client has a public identity to distinguish in answers.}
+    - {id: market, when: "not empty(fields.market)", points: 2, reason: A city or service area can be specified.}
+    - {id: buyer_question, when: "not empty(fields.buyer_need)", points: 2, reason: The owner has a real buyer question to scope the wave.}
+  disqualify:
+    - {id: unsupported-result, when: "in(fields.risk, ['rankings', 'fake_mentions', 'regulated_claims'])", reason: "Decline requests to buy rankings or fake mentions, or to assert an unverified regulated claim."}
+  tiers:
+    - {id: fit, min: 6, action: "Confirm permission, quote the collection effort, and agree on the evidence handoff."}
+    - {id: needs-scope, min: 0, action: "Ask for the missing public identity, service area or buyer question."}
+process:
+  - id: inquiry
+    state: av_request.inquiry
+    goal: Acknowledge a permissioned request and establish the buying question.
+    actions: [Check the introduction's permission and review the draft first reply.]
+    owner: owner
+    messages: [first-reply]
+    exit: Use scope after verifying the trading identity and area. Close if permission is withdrawn or they ask for a prohibited result.
+  - id: scope
+    state: av_request.scoped
+    goal: Agree the private pilot and the collector's responsibilities.
+    actions: [Render the quote and check the permitted collection method together.]
+    owner: owner
+    messages: [scope-quote]
+    exit: Commission only after written agreement and billing identity are recorded.
+  - id: collection
+    state: av_request.commissioned
+    goal: Freeze the panel and collect the supplied observations for the accepted wave.
+    actions: [Share the approved method and capture instructions through the agreed channel.]
+    owner: owner
+    messages: [capture-guide, visibility-report]
+    exit: Close after the last handoff or if the client withdraws before doing more work.
+onboarding:
+  type: av_request
+  message: scope-quote
+  form:
+    - {field: website, label: What is your public website or listing?, sample: "https://riverloom.example/", missing: Please send the public address that identifies your business.}
+    - {field: market, label: Where is the buyer looking?, sample: "Pune", missing: Please specify one city or service area.}
+    - {field: buyer_need, label: What might the buyer ask?, sample: "Which Pune studios repair handwoven blinds?", missing: Give us one question in a buyer's own words.}
+    - {field: collector, label: Who will supply captures?, sample: "Client research desk", missing: Confirm the responsible person or team., sensitive: true}
+    - {field: private_agreement, label: Where did you agree to the private scope?, sample: "Pilot acceptance, 2026-12-10", missing: Provide the dated agreement reference., sensitive: true}
+  required:
+    - id: brand-and-aliases
+      what: The approved spelling, acceptable variants and named rivals, including public identifiers for homonyms.
+      why: A phrase match alone cannot confirm which entity is meant.
+      how: Confirm these while reviewing the frozen panel and retain identity notes with the private scope.
+      until: Hold panel approval.
+    - id: collection-method
+      what: Exact approved consumer product, mode, location, language, model label, and capture method.
+      why: Different settings describe different observations.
+      how: The owner documents the procedure and confirms logging permission with the designated collector.
+      until: The collector collects nothing.
+retention:
+  - id: repeat-baseline
+    type: av_wave
+    when: "state == 'delivered' and fields.missing == 0"
+    every: once
+    action: At the next review, offer a separately quoted repeat using the same panel in a later window.
+upsell:
+  - id: verified-detail
+    type: av_wave
+    when: "state == 'delivered' and fields.answered > 0"
+    every: once
+    action: If the client confirms a wrong public detail, scope a separate source correction with the person authorized to edit its listing.

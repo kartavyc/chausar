@@ -1,0 +1,45 @@
+id: baseline-and-repeat
+title: "Complete baseline, matched repeat, partial surface and invoice"
+kind: normal
+fixtures: [fixtures/riverloom.yaml]
+steps:
+  - economics: {expect: {minutes: 135, cost: 1712.5, margin: 3087.5}}
+  - {"call": {"op": "objects.create", "input": {"type": "organisation", "fields": {"name": "Riverloom Billing", "address": "1 Invented Lane, Pune 411045", "region": "Maharashtra"}}, "expect": {"output": {"title": "Riverloom Billing"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:river", "fields": {"customer": "$record:organisation:Riverloom Billing"}}, "expect": {"output": {"fields": {}}}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:river", "event": "commission"}, "expect": {"output": {"state": "commissioned"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:baseline", "fields": {"customer": "$record:organisation:Riverloom Billing"}}, "expect": {"output": {"fields": {}}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:repeat", "fields": {"customer": "$record:organisation:Riverloom Billing"}}, "expect": {"output": {"fields": {}}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:changed", "fields": {"customer": "$record:organisation:Riverloom Billing"}}, "expect": {"output": {"fields": {}}}}}
+  - {"workflow": {"id": "queue-inquiries", "input": {}, "choices": {"review": "prepare"}, "expect": {"output": {"state": "done"}}}}
+  - {"approve": {"expect": 2}}
+  - {"qualify": {"record": "river", "expect": {"tier": "fit", "points": 6}}}
+  - {"render": {"message": "scope-quote", "record": "river", "expect": {"contains": ["Pune", "4,800", "partial report"]}}}
+  - {"workflow": {"id": "freeze-panel", "input": {"panel_id": "$fixture:panel"}, "choices": {"review": "freeze"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "validate", "output": {"result": {"ok": true, "slots": 30}}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:panel"}, "expect": {"output": {"state": "frozen", "fields": {"planned_slots": 30}}}}}
+  - {"workflow": {"id": "freeze-panel", "input": {"panel_id": "$fixture:changed-panel"}, "choices": {"review": "freeze"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "freeze", "state": "done"}]}}}}
+  # 17 December 2026: first capture window.
+  - {"next_day": {"days": 1}}
+  - {"next_hours": {"hours": 6}}
+  - {"workflow": {"id": "prepare-report", "input": {"wave_id": "$fixture:baseline"}, "choices": {"approve": "approve"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "output": {"result": {"ok": true, "planned": 30, "answered": 16, "missing": 14, "absent": 13, "comparable": 0, "source_count": 2}}}, {"node_id": "write_report", "state": "done", "output": {"name": "visibility.md", "sha256": "25b41caf6937bbbc9c728e0ada73fcbf6e6dfc16de32d6ea90cef4bd482ce0ef"}}, {"node_id": "write_ledger", "state": "done", "output": {"name": "observations.csv", "sha256": "45099732322e69562bccfa6e791e697852ac8fdc26dd0a22358ee979d891d75d"}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:baseline"}, "expect": {"output": {"state": "approved", "fields": {"planned": 30, "answered": 16, "missing": 14, "comparable": 0}}}}}
+  - {"workflow": {"id": "prepare-report", "input": {"wave_id": "$fixture:baseline"}, "choices": {}, "expect": {"output": {"state": "done", "steps": [{"node_id": "already", "state": "done"}]}}}}
+  # 18 December 2026: repeat capture window.
+  - {"next_day": {"days": 1}}
+  - {"next_hours": {"hours": 6}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:repeat", "fields": {"prior_wave": "$fixture:baseline"}}, "expect": {"output": {"fields": {}}}}}
+  - {"workflow": {"id": "prepare-report", "input": {"wave_id": "$fixture:repeat"}, "choices": {"approve": "approve"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "output": {"result": {"ok": true, "planned": 30, "answered": 16, "missing": 14, "absent": 13, "comparable": 1}}}, {"node_id": "write_report", "state": "done", "output": {"name": "visibility.md", "sha256": "1874f50316d3b0549247f38e870840b028f8c8ccfb581e02b8ce5f36dc38f843"}}, {"node_id": "write_ledger", "state": "done", "output": {"name": "observations.csv", "sha256": "f1e03ba84e88b4b62a813de2571c0bf734a4811a0ac07f6d9a10a1a6cf14f214"}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:repeat"}, "expect": {"output": {"state": "approved", "fields": {"planned": 30, "answered": 16, "missing": 14, "comparable": 1}}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:changed", "fields": {"prior_wave": "$fixture:baseline"}}, "expect": {"output": {"fields": {}}}}}
+  - {"workflow": {"id": "prepare-report", "input": {"wave_id": "$fixture:changed"}, "choices": {"approve": "hold"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "output": {"result": {"ok": true, "planned": 30, "answered": 15, "missing": 15, "comparable": 0, "comparison": "Comparison withheld. Use an approved earlier wave from the same engagement with the same frozen method and a non-overlapping window."}}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:changed"}, "expect": {"output": {"state": "collecting"}}}}
+  - {"workflow": {"id": "prepare-report", "input": {"wave_id": "$fixture:baseline"}, "choices": {}, "expect": {"output": {"state": "done", "steps": [{"node_id": "already", "state": "done"}]}}}}
+  - {"sent": {"expect": 2}}
+  - {"workflow": {"id": "bill-wave", "input": {"wave_id": "$fixture:baseline"}, "choices": {}, "expect": {"output": {"state": "done", "steps": [{"node_id": "hold", "state": "done"}]}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:baseline", "fields": {"delivery_ref": "Private sample handoff, 2026-12-18"}}, "expect": {"output": {"fields": {"delivery_ref": "Private sample handoff, 2026-12-18"}}}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:baseline", "event": "deliver"}, "expect": {"output": {"state": "delivered"}}}}
+  - {"workflow": {"id": "bill-wave", "input": {"wave_id": "$fixture:baseline"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "available", "output": {"result": false}}]}}}}
+  # 1 January 2027: delivery month has closed.
+  - {"next_day": {"days": 14}}
+  - {"workflow": {"id": "bill-wave", "input": {"wave_id": "$fixture:baseline"}, "choices": {"review": "issue", "issue": "approve"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "cover", "state": "done"}, {"node_id": "invoice", "state": "done", "output": {"state": "issued", "fields": {"number": "INV/2026-27/0001", "issue_date": "2027-01-01", "due_date": "2027-01-08", "total": {"minor": 480000, "currency": "INR"}}}}]}}}}
+  - {"workflow": {"id": "bill-wave", "input": {"wave_id": "$fixture:baseline"}, "choices": {}, "expect": {"output": {"state": "done", "steps": [{"node_id": "cover", "state": "done"}]}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "invoice"}, "expect": {"output": {"total": 1}}}}

@@ -1,0 +1,310 @@
+{
+  "id": "freeze-panel",
+  "title": "Freeze a prompt panel",
+  "summary": "Validate and approve the exact prompts, entity labels and product settings before the first observation.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "panel",
+        "kind": "tool",
+        "title": "Read the prompt panel",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.panel_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "draft",
+        "kind": "condition",
+        "title": "Is this an editable panel?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.panel.output.type }}",
+              "op": "eq",
+              "to": "av_panel"
+            },
+            {
+              "value": "{{ nodes.panel.output.state }}",
+              "op": "eq",
+              "to": "draft"
+            },
+            {
+              "value": "{{ nodes.panel.output.archived }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "engagement",
+        "kind": "tool",
+        "title": "Read the authorized engagement",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.panel.output.fields.engagement }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "validate",
+        "kind": "code",
+        "title": "Validate proposed method",
+        "config": {
+          "code": "const r = input.engagement;\nconst panel = input.panel;\nfunction stop(message) { return {ok: false, message}; }\nfunction text(value, max) {\n  return typeof value === 'string' && value.trim() === value && value.length > 0 &&\n    value.length <= max && !/[\\u0000-\\u001f\\u007f]/u.test(value);\n}\nfunction aliasKey(value) { return value.normalize('NFKC').toLowerCase().replace(/\\s+/gu, ' '); }\nfunction validId(value) { return typeof value === 'string' && /^[a-z][a-z0-9-]{0,19}$/u.test(value); }\nif (panel.type !== 'av_panel' || r.type !== 'av_request' || r.state !== 'commissioned' ||\n    r.archived || !r.fields.private_agreement || !r.fields.customer ||\n    !r.fields.collector || (r.fields.risk && r.fields.risk !== 'none')) {\n  return stop('Open a commissioned engagement with the dated private-use agreement, collector and billing customer.');\n}\nlet d;\ntry {\n  d = JSON.parse(panel.fields.design || '');\n} catch {\n  return stop('Enter a JSON design in the draft panel before freezing it.');\n}\nif (!d || !text(r.fields.business_name, 120) || !text(r.fields.market, 100) ||\n    !text(r.fields.website, 240) || !/^https?:\\/\\//u.test(r.fields.website) ||\n    !text(d.revision, 40) || !Number.isInteger(d.repeats) || d.repeats < 3 || d.repeats > 5) {\n  return stop('Give the panel a revision, a public identity and market, and a repeat count from three to five.');\n}\nif (!Array.isArray(d.prompts) || d.prompts.length < 5 || d.prompts.length > 30) {\n  return stop('Supply five to thirty exact buyer prompts.');\n}\nconst ids = new Set(), wordings = new Set(), intents = new Set();\nconst prompts = [];\nfor (const p of d.prompts) {\n  if (!p || !validId(p.id) || !['discovery', 'comparison', 'budget', 'trust', 'fit'].includes(p.intent) ||\n      !text(p.text, 500) || ids.has(p.id) || wordings.has(aliasKey(p.text))) {\n    return stop('Prompts need unique short IDs, unique wording and a supported buyer intent.');\n  }\n  ids.add(p.id);\n  wordings.add(aliasKey(p.text));\n  intents.add(p.intent);\n  prompts.push({id: p.id, intent: p.intent, text: p.text});\n}\nif (intents.size < 3) return stop('Use at least three buyer intents so the panel covers more than one kind of decision.');\nif (!Array.isArray(d.surfaces) || d.surfaces.length < 1 || d.surfaces.length > 4) {\n  return stop('Choose one to four distinct product surfaces.');\n}\nconst surfaceIds = new Set(), settings = new Set(), surfaces = [];\nfor (const s of d.surfaces) {\n  if (!s || !validId(s.id) || surfaceIds.has(s.id) || !text(s.product, 100) ||\n      !text(s.model, 100) || !text(s.mode, 100) || !text(s.locale, 60) || !text(s.location, 100) ||\n      !['fresh_guest', 'fresh_authorized_session'].includes(s.session)) {\n    return stop('Name each product, displayed model or “not shown”, mode, locale, location and fresh session procedure.');\n  }\n  const result = {id: s.id, product: s.product, model: s.model, mode: s.mode, locale: s.locale,\n    location: s.location, session: s.session};\n  const key = [s.product, s.model, s.mode, s.locale, s.location, s.session].map(aliasKey).join('|');\n  if (settings.has(key)) return stop('Two surface rows describe the same settings. Use repeat slots for those runs.');\n  surfaceIds.add(s.id);\n  settings.add(key);\n  surfaces.push(result);\n}\nif (!Array.isArray(d.aliases) || !Array.isArray(d.rivals) || d.rivals.length > 5) {\n  return stop('Give a client alias list and a list of up to five named rivals. Use empty lists when appropriate.');\n}\nconst allAliases = new Set(), brandIds = new Set();\nconst brands = [];\nconst proposed = [{id: 'client', name: r.fields.business_name, aliases: d.aliases}, ...d.rivals];\nfor (const b of proposed) {\n  if (!b || !validId(b.id) || !text(b.name, 120) || !Array.isArray(b.aliases) ||\n      b.aliases.length > 7 || brandIds.has(b.id)) {\n    return stop('Use distinct entity IDs, display names and up to seven additional aliases per entity.');\n  }\n  brandIds.add(b.id);\n  const aliases = [];\n  for (const value of [b.name, ...b.aliases]) {\n    if (!text(value, 120) || !/[\\p{L}\\p{N}]/u.test(value) || allAliases.has(aliasKey(value))) {\n      return stop('Every name or alias must be distinct across all entries. Resolve shared aliases before freezing.');\n    }\n    allAliases.add(aliasKey(value));\n    aliases.push(value);\n  }\n  brands.push({id: b.id, name: b.name, aliases});\n}\nreturn {ok: true, slots: prompts.length * surfaces.length * d.repeats,\n  manifest: {schema: 1, revision: d.revision, market: r.fields.market, website: r.fields.website,\n    repeats: d.repeats, prompts, surfaces, brands}};",
+          "input": {
+            "panel": "{{ nodes.panel.output }}",
+            "engagement": "{{ nodes.engagement.output }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Can the method be frozen?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.validate.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "fix",
+        "kind": "human",
+        "title": "Panel needs corrections",
+        "config": {
+          "question": "{{ nodes.validate.output.result.message }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the panel"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 175
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review the frozen method",
+        "config": {
+          "question": "Approve these prompts, identities and session settings before any captures are taken? Review that buyer prompts are neutral and the collection is authorized.",
+          "choices": [
+            {
+              "id": "freeze",
+              "label": "Freeze this method"
+            },
+            {
+              "id": "hold",
+              "label": "Keep as draft"
+            }
+          ],
+          "details": "{{ nodes.validate.output.result.manifest }}"
+        },
+        "position": {
+          "x": 280,
+          "y": 175
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save the approved method",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.panel.output.id }}",
+            "version": "{{ nodes.panel.output.version }}",
+            "fields": {
+              "manifest": "{{ nodes.validate.output.result.manifest }}",
+              "planned_slots": "{{ nodes.validate.output.result.slots }}",
+              "frozen_at": "{{ now }}"
+            }
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 175
+        }
+      },
+      {
+        "id": "freeze",
+        "kind": "tool",
+        "title": "Freeze this panel version",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.panel.output.id }}",
+            "event": "freeze"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 175
+        }
+      },
+      {
+        "id": "guide",
+        "kind": "tool",
+        "title": "Render the collector instructions",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.panel.output.id }}",
+            "message": "capture-guide"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 175
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Prompt panel ready for capture",
+        "config": {},
+        "position": {
+          "x": 1400,
+          "y": 175
+        }
+      },
+      {
+        "id": "already",
+        "kind": "end",
+        "title": "Existing frozen or archived methods are left as they are",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Keep the current panel as a draft",
+        "config": {},
+        "position": {
+          "x": 280,
+          "y": 350
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "panel"
+      },
+      {
+        "from": "panel",
+        "to": "draft"
+      },
+      {
+        "from": "draft",
+        "to": "engagement",
+        "port": "yes"
+      },
+      {
+        "from": "draft",
+        "to": "already",
+        "port": "no"
+      },
+      {
+        "from": "engagement",
+        "to": "validate"
+      },
+      {
+        "from": "validate",
+        "to": "eligible"
+      },
+      {
+        "from": "eligible",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "eligible",
+        "to": "fix",
+        "port": "no"
+      },
+      {
+        "from": "fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "review",
+        "to": "save",
+        "port": "freeze"
+      },
+      {
+        "from": "review",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "save",
+        "to": "freeze"
+      },
+      {
+        "from": "freeze",
+        "to": "guide"
+      },
+      {
+        "from": "guide",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "panel_id",
+        "label": "Record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

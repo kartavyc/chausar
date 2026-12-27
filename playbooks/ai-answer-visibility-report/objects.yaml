@@ -1,0 +1,105 @@
+types:
+  - name: av_referral
+    title: Visibility introduction
+    plural: Visibility introductions
+    icon: inbox
+    description: A prospect inquiry or permissioned introduction supplied by the owner for the weekly queue.
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Business name, kind: text, required: true}
+      - {name: email, title: Reply address supplied, kind: email, required: true, sensitive: true}
+      - {name: via, title: How they asked, kind: select, options: [inquiry, referral], required: true}
+      - {name: permission_note, title: Where and when they requested one note, kind: long_text, sensitive: true}
+      - {name: market, title: Service area, kind: text}
+      - {name: website, title: Public website or listing, kind: url}
+      - {name: buyer_need, title: Question that prompted the request, kind: text}
+    states:
+      states:
+        - {name: new, explain: Waiting for the owner to attest the introduction and queue one reply.}
+        - {name: processed, explain: The inquiry exists and a reply was prepared or already existed for it., final: true}
+        - {name: declined, explain: The introduction was withdrawn or had no permission for contact., final: true}
+      transitions:
+        - {from: new, event: process, to: processed, by: [system, owner]}
+        - {from: new, event: decline, to: declined, by: [owner]}
+  - name: av_request
+    title: Visibility engagement
+    plural: Visibility engagements
+    icon: search
+    description: "The buyer, public identity and privately authorized scope of one engagement."
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Trading name, kind: text, required: true}
+      - {name: email, title: Client contact address, kind: email, required: true, sensitive: true}
+      - {name: introduction, title: Original permissioned introduction, kind: relation, to: av_referral}
+      - {name: via, title: Origin of the request, kind: select, options: [inquiry, referral], required: true}
+      - {name: website, title: Public website or listing, kind: url}
+      - {name: market, title: City or service area, kind: text}
+      - {name: buyer_need, title: Buyer question to investigate, kind: text}
+      - {name: collector, title: Person or team supplying the captures, kind: text, sensitive: true}
+      - {name: private_agreement, title: Dated private-use agreement reference, kind: text, sensitive: true}
+      - {name: risk, title: Requested prohibited outcome, kind: select, options: [none, rankings, fake_mentions, regulated_claims]}
+      - {name: customer, title: Billing customer, kind: relation, to: organisation}
+    states:
+      states:
+        - {name: inquiry, explain: Invitation to scope a pilot is available.}
+        - {name: scoped, explain: The buyer and proposed sample were confirmed and the quote can be sent.}
+        - {name: commissioned, explain: The owner recorded acceptance of the price and private evidence handling.}
+        - {name: closed, explain: The buyer declined or the work ended., final: true}
+      transitions:
+        - {from: inquiry, event: scope, to: scoped, guard: "not empty(fields.website) and not empty(fields.market) and not empty(fields.buyer_need) and coalesce(fields.risk, 'none') == 'none'", by: [owner]}
+        - {from: scoped, event: commission, to: commissioned, guard: "not empty(fields.private_agreement) and not empty(fields.collector) and not empty(fields.customer) and coalesce(fields.risk, 'none') == 'none'", by: [owner]}
+        - {from: inquiry, event: close, to: closed, by: [owner]}
+        - {from: scoped, event: close, to: closed, by: [owner]}
+        - {from: commissioned, event: close, to: closed, by: [owner]}
+  - name: av_panel
+    title: Prompt panel
+    plural: Prompt panels
+    icon: list
+    description: The exact prompt wording, identities, surfaces and session conditions fixed before any wave.
+    title_field: label
+    fields:
+      - {name: label, title: Panel name and version, kind: text, required: true}
+      - {name: engagement, title: Visibility engagement, kind: relation, to: av_request, required: true}
+      - {name: design, title: Proposed design JSON, kind: long_text}
+      - {name: manifest, title: Frozen method JSON, kind: json}
+      - {name: frozen_at, title: Method approved at, kind: datetime}
+      - {name: planned_slots, title: Planned slots per wave, kind: integer}
+    states:
+      states:
+        - {name: draft, explain: The owner can amend the prompts and settings before review.}
+        - {name: frozen, explain: Waves use the frozen method. A design change needs a fresh panel., final: true}
+      transitions:
+        - {from: draft, event: freeze, to: frozen, guard: "not empty(fields.manifest) and not empty(fields.frozen_at) and coalesce(fields.planned_slots, 0) > 0", by: [system, owner]}
+  - name: av_wave
+    title: Observation wave
+    plural: Observation waves
+    icon: clipboard
+    description: A dated delivery unit with owner-supplied evidence and an optional earlier wave for a paired comparison.
+    title_field: label
+    fields:
+      - {name: label, title: Wave name, kind: text, required: true}
+      - {name: panel, title: Frozen panel, kind: relation, to: av_panel, required: true}
+      - {name: customer, title: Match the engagement's billing customer, kind: relation, to: organisation}
+      - {name: open_day, title: First capture day in UTC, kind: date, required: true}
+      - {name: close_day, title: Last capture day in UTC, kind: date, required: true}
+      - {name: prior_wave, title: Earlier approved wave record ID, kind: text}
+      - {name: observations, title: Owner-supplied observation ledger JSON, kind: long_text, sensitive: true}
+      - {name: snapshot, title: Method and scored surface totals at approval, kind: json}
+      - {name: planned, title: Expected run slots, kind: integer}
+      - {name: answered, title: Answered slots included, kind: integer}
+      - {name: missing, title: Slots without a usable response, kind: integer}
+      - {name: comparable, title: Surfaces with a valid trend, kind: integer}
+      - {name: report_path, title: Reviewed report file, kind: text}
+      - {name: ledger_path, title: Evidence ledger file, kind: text}
+      - {name: delivery_ref, title: Owner's dated private handoff reference, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: collecting, explain: The owner is validating submitted observations and reviewing a private report.}
+        - {name: approved, explain: The reviewed files can be handed off privately by the owner.}
+        - {name: delivered, explain: The owner recorded the handoff and can review a one-off invoice., final: true}
+        - {name: cancelled, explain: No report handed off and no fee drafted., final: true}
+      transitions:
+        - {from: collecting, event: approve_report, to: approved, guard: "not empty(fields.report_path) and not empty(fields.ledger_path) and coalesce(fields.answered, 0) > 0", by: [system, owner]}
+        - {from: approved, event: deliver, to: delivered, guard: "not empty(fields.delivery_ref)", by: [owner]}
+        - {from: collecting, event: cancel, to: cancelled, by: [owner]}
+        - {from: approved, event: cancel, to: cancelled, by: [owner]}

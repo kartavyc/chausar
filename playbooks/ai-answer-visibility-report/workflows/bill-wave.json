@@ -1,0 +1,380 @@
+{
+  "id": "bill-wave",
+  "title": "Review the delivered wave invoice",
+  "summary": "Draft the fixed fee for the delivered wave once. Review it in the ordinary Money workflow and write a cover note only for the invoice that was issued.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "wave",
+        "kind": "tool",
+        "title": "Read the selected wave",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.wave_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "delivered",
+        "kind": "condition",
+        "title": "Has private handoff been recorded?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.wave.output.type }}",
+              "op": "eq",
+              "to": "av_wave"
+            },
+            {
+              "value": "{{ nodes.wave.output.state }}",
+              "op": "eq",
+              "to": "delivered"
+            },
+            {
+              "value": "{{ nodes.wave.output.fields.delivery_ref }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Draft or read the one-off invoice",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.wave.output.id }}",
+            "rule": "accepted-wave"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "problems",
+        "kind": "condition",
+        "title": "Does the bill need setup?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.bill.output.installations.0.problems }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "fix",
+        "kind": "human",
+        "title": "The bill needs details",
+        "config": {
+          "question": "Review the missing invoice details before issuing.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to billing"
+            }
+          ],
+          "details": "{{ nodes.bill.output.installations.0.problems }}"
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "available",
+        "kind": "condition",
+        "title": "Is there an invoice to review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.bill.output.installations.0.to_go_on }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 175
+        }
+      },
+      {
+        "id": "draft",
+        "kind": "tool",
+        "title": "Read the invoice",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.bill.output.installations.0.to_go_on.0.invoice }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 175
+        }
+      },
+      {
+        "id": "was_draft",
+        "kind": "condition",
+        "title": "Does the invoice need issuing?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.draft.output.state }}",
+              "op": "eq",
+              "to": "draft"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 175
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review the actual invoice amount",
+        "config": {
+          "question": "Check the fixed fee and tax against the accepted quote for {{ nodes.wave.output.title }}.",
+          "choices": [
+            {
+              "id": "issue",
+              "label": "Request issue in Money"
+            },
+            {
+              "id": "hold",
+              "label": "Keep draft"
+            }
+          ],
+          "details": "{{ nodes.draft.output.fields }}"
+        },
+        "position": {
+          "x": 840,
+          "y": 175
+        }
+      },
+      {
+        "id": "issue",
+        "kind": "tool",
+        "title": "Issue following Money approval",
+        "config": {
+          "tool": "money.invoice_issue",
+          "input": {
+            "id": "{{ nodes.draft.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 175
+        }
+      },
+      {
+        "id": "invoice",
+        "kind": "tool",
+        "title": "Read the issue details",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.draft.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 175
+        }
+      },
+      {
+        "id": "issued",
+        "kind": "condition",
+        "title": "Is the invoice issued?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.invoice.output.state }}",
+              "op": "eq",
+              "to": "issued"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      },
+      {
+        "id": "cover",
+        "kind": "tool",
+        "title": "Render the issued-invoice note",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.wave.output.id }}",
+            "message": "invoice-handoff",
+            "with": {
+              "invoice": "{{ nodes.invoice.output }}"
+            }
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 350
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Finish without sending anything",
+        "config": {},
+        "position": {
+          "x": 560,
+          "y": 350
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Leave the wave or invoice pending",
+        "config": {},
+        "position": {
+          "x": 840,
+          "y": 350
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "wave"
+      },
+      {
+        "from": "wave",
+        "to": "delivered"
+      },
+      {
+        "from": "delivered",
+        "to": "bill",
+        "port": "yes"
+      },
+      {
+        "from": "delivered",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "bill",
+        "to": "problems"
+      },
+      {
+        "from": "problems",
+        "to": "available",
+        "port": "yes"
+      },
+      {
+        "from": "problems",
+        "to": "fix",
+        "port": "no"
+      },
+      {
+        "from": "fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "available",
+        "to": "draft",
+        "port": "yes"
+      },
+      {
+        "from": "available",
+        "to": "done",
+        "port": "no"
+      },
+      {
+        "from": "draft",
+        "to": "was_draft"
+      },
+      {
+        "from": "was_draft",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "was_draft",
+        "to": "invoice",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "issue",
+        "port": "issue"
+      },
+      {
+        "from": "review",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "issue",
+        "to": "invoice"
+      },
+      {
+        "from": "invoice",
+        "to": "issued"
+      },
+      {
+        "from": "issued",
+        "to": "cover",
+        "port": "yes"
+      },
+      {
+        "from": "issued",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "cover",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "wave_id",
+        "label": "Record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

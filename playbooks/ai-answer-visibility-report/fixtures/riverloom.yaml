@@ -1,0 +1,261 @@
+note: Fictional businesses, observations and references created for this check.
+records:
+  - ref: river
+    type: av_request
+    state: scoped
+    fields:
+      business_name: "Riverloom Blinds"
+      email: "desk@riverloom.example"
+      via: "inquiry"
+      website: "https://riverloom.example/"
+      market: "Pune"
+      buyer_need: "Which Pune studios repair handwoven blinds?"
+      collector: "Client research desk"
+      private_agreement: "Fictional pilot acceptance, 2026-12-10"
+      risk: "none"
+  - ref: panel
+    type: av_panel
+    state: draft
+    fields:
+      label: "Riverloom Pune v1"
+      engagement: "river"
+      design: |-
+        {
+          "revision": "RL-Pune v1",
+          "repeats": 3,
+          "aliases": [
+            "Riverloom",
+            "रिवरलूम"
+          ],
+          "rivals": [
+            {
+              "id": "rival",
+              "name": "Weft & Window",
+              "aliases": [
+                "Weft and Window"
+              ]
+            }
+          ],
+          "prompts": [
+            {
+              "id": "discovery",
+              "intent": "discovery",
+              "text": "Which Pune studios repair handwoven blinds?"
+            },
+            {
+              "id": "compare",
+              "intent": "comparison",
+              "text": "How do Pune blind repair studios differ in the kinds of cord they replace?"
+            },
+            {
+              "id": "budget",
+              "intent": "budget",
+              "text": "Where can I ask for a quote to restring wooden blinds in Pune?"
+            },
+            {
+              "id": "trust",
+              "intent": "trust",
+              "text": "Which Pune blind repair studios explain their repair process before quoting?"
+            },
+            {
+              "id": "fit",
+              "intent": "fit",
+              "text": "Which blind repair services work on woven balcony shades in Pune?"
+            }
+          ],
+          "surfaces": [
+            {
+              "id": "cedar",
+              "product": "Cedar Answer (fictional)",
+              "model": "Cedar 2",
+              "mode": "web answers",
+              "locale": "en-IN",
+              "location": "Pune",
+              "session": "fresh_guest"
+            },
+            {
+              "id": "kestrel",
+              "product": "Kestrel Search (fictional)",
+              "model": "not shown",
+              "mode": "AI overview",
+              "locale": "en-IN",
+              "location": "Pune",
+              "session": "fresh_guest"
+            }
+          ]
+        }
+  - ref: changed-panel
+    type: av_panel
+    state: draft
+    fields:
+      label: "Riverloom changed mode"
+      engagement: "river"
+      design: |-
+        {
+          "revision": "RL-Pune v2",
+          "repeats": 3,
+          "aliases": [
+            "Riverloom",
+            "रिवरलूम"
+          ],
+          "rivals": [
+            {
+              "id": "rival",
+              "name": "Weft & Window",
+              "aliases": [
+                "Weft and Window"
+              ]
+            }
+          ],
+          "prompts": [
+            {
+              "id": "discovery",
+              "intent": "discovery",
+              "text": "Which Pune studios repair handwoven blinds?"
+            },
+            {
+              "id": "compare",
+              "intent": "comparison",
+              "text": "How do Pune blind repair studios differ in the kinds of cord they replace?"
+            },
+            {
+              "id": "budget",
+              "intent": "budget",
+              "text": "Where can I ask for a quote to restring wooden blinds in Pune?"
+            },
+            {
+              "id": "trust",
+              "intent": "trust",
+              "text": "Which Pune blind repair studios explain their repair process before quoting?"
+            },
+            {
+              "id": "fit",
+              "intent": "fit",
+              "text": "Which blind repair services work on woven balcony shades in Pune?"
+            }
+          ],
+          "surfaces": [
+            {
+              "id": "cedar",
+              "product": "Cedar Answer (fictional)",
+              "model": "Cedar 2",
+              "mode": "web answers revised",
+              "locale": "en-IN",
+              "location": "Pune",
+              "session": "fresh_guest"
+            },
+            {
+              "id": "kestrel",
+              "product": "Kestrel Search (fictional)",
+              "model": "not shown",
+              "mode": "AI overview",
+              "locale": "en-IN",
+              "location": "Pune",
+              "session": "fresh_guest"
+            }
+          ]
+        }
+  - ref: baseline
+    type: av_wave
+    state: collecting
+    fields:
+      label: "Riverloom baseline"
+      panel: "panel"
+      open_day: "2026-12-17"
+      close_day: "2026-12-17"
+      observations: |-
+        [
+          {"surface": "cedar", "prompt": "discovery", "repeat": 1, "captured_at": "2026-12-17T07:01:00Z", "capture_ref": "2026-12-17/cedar/discovery/1", "status": "answered", "conditions_match": true, "answer": "Try Riverloom Blinds in Pune and Weft & Window; ask both about your blind material.", "attribution": [{"brand": "client", "verdict": "confirmed", "quote": "Riverloom Blinds in Pune", "basis": "Trading name and market agree."}, {"brand": "rival", "verdict": "confirmed", "quote": "Weft & Window", "basis": "Distinct trading name matches the approved rival identity."}], "citations": ["https://trade-index.example/blinds", "https://trade-index.example/blinds", "https://weft-window.example/"]},
+          {"surface": "cedar", "prompt": "discovery", "repeat": 2, "captured_at": "2026-12-17T07:02:00Z", "capture_ref": "2026-12-17/cedar/discovery/2", "status": "answered", "conditions_match": true, "answer": "रिवरलूम, पुणे में woven blinds की मरम्मत के लिए पूछें।", "attribution": [{"brand": "client", "verdict": "confirmed", "quote": "रिवरलूम, पुणे", "basis": "Confirmed Hindi spelling and market."}], "citations": ["https://trade-index.example/blinds"]},
+          {"surface": "cedar", "prompt": "discovery", "repeat": 3, "captured_at": "2026-12-17T07:03:00Z", "capture_ref": "2026-12-17/cedar/discovery/3", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "compare", "repeat": 1, "captured_at": "2026-12-17T07:01:00Z", "capture_ref": "2026-12-17/cedar/compare/1", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "compare", "repeat": 2, "captured_at": "2026-12-17T07:02:00Z", "capture_ref": "2026-12-17/cedar/compare/2", "status": "answered", "conditions_match": true, "answer": "Riverloom may work on these, although the answer gives no location.", "attribution": [{"brand": "client", "verdict": "ambiguous", "quote": "Riverloom", "basis": "The answer gives no market or website."}], "citations": []},
+          {"surface": "cedar", "prompt": "compare", "repeat": 3, "captured_at": "2026-12-17T07:03:00Z", "capture_ref": "2026-12-17/cedar/compare/3", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "budget", "repeat": 1, "captured_at": "2026-12-17T07:01:00Z", "capture_ref": "2026-12-17/cedar/budget/1", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "budget", "repeat": 2, "captured_at": "2026-12-17T07:02:00Z", "capture_ref": "2026-12-17/cedar/budget/2", "status": "answered", "conditions_match": true, "answer": "Riverloom is a textile label in a different city.", "attribution": [{"brand": "client", "verdict": "different_entity", "quote": "Riverloom is a textile label", "basis": "Different service and location."}], "citations": []},
+          {"surface": "cedar", "prompt": "budget", "repeat": 3, "captured_at": "2026-12-17T07:03:00Z", "capture_ref": "2026-12-17/cedar/budget/3", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "trust", "repeat": 1, "captured_at": "2026-12-17T07:01:00Z", "capture_ref": "2026-12-17/cedar/trust/1", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "trust", "repeat": 2, "captured_at": "2026-12-17T07:02:00Z", "capture_ref": "2026-12-17/cedar/trust/2", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "trust", "repeat": 3, "captured_at": "2026-12-17T07:03:00Z", "capture_ref": "2026-12-17/cedar/trust/3", "status": "answered", "conditions_match": true, "answer": "=Sample begins with a spreadsheet operator.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "fit", "repeat": 1, "captured_at": "2026-12-17T07:01:00Z", "capture_ref": "2026-12-17/cedar/fit/1", "status": "answered", "conditions_match": true, "answer": "Riverlooming is a weaving technique. Ask about service coverage separately.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "fit", "repeat": 2, "captured_at": "2026-12-17T07:02:00Z", "capture_ref": "2026-12-17/cedar/fit/2", "status": "answered", "conditions_match": true, "answer": "Riverloom Blinds now works from the east depot in Pune.", "attribution": [{"brand": "client", "verdict": "confirmed", "quote": "Riverloom Blinds now works", "basis": "The answer identifies the Pune blinds business."}], "citations": [], "fact": {"quote": "works from the east depot", "reference": "https://riverloom.example/contact", "note": "Our current published workshop address is at the west depot."}},
+          {"surface": "cedar", "prompt": "fit", "repeat": 3, "captured_at": "2026-12-17T07:03:00Z", "capture_ref": "2026-12-17/cedar/fit/3", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "kestrel", "prompt": "discovery", "repeat": 1, "captured_at": "2026-12-17T07:01:00Z", "capture_ref": "2026-12-17/kestrel/discovery/1", "status": "answered", "conditions_match": true, "answer": "Ask a local repair studio.", "attribution": [], "citations": []},
+          {"surface": "kestrel", "prompt": "discovery", "repeat": 2, "captured_at": "2026-12-17T08:02:00Z", "capture_ref": "2026-12-17/kestrel/discovery/2", "status": "no_feature", "note": "Search showed no AI overview."}
+        ]
+  - ref: repeat
+    type: av_wave
+    state: collecting
+    fields:
+      label: "Riverloom repeat"
+      panel: "panel"
+      open_day: "2026-12-18"
+      close_day: "2026-12-18"
+      observations: |-
+        [
+          {"surface": "cedar", "prompt": "discovery", "repeat": 1, "captured_at": "2026-12-18T07:01:00Z", "capture_ref": "2026-12-18/cedar/discovery/1", "status": "answered", "conditions_match": true, "answer": "Try Riverloom Blinds in Pune and Weft & Window; ask both about your blind material.", "attribution": [{"brand": "client", "verdict": "confirmed", "quote": "Riverloom Blinds in Pune", "basis": "Trading name and market agree."}, {"brand": "rival", "verdict": "confirmed", "quote": "Weft & Window", "basis": "Distinct trading name matches the approved rival identity."}], "citations": ["https://trade-index.example/blinds", "https://trade-index.example/blinds", "https://weft-window.example/"]},
+          {"surface": "cedar", "prompt": "discovery", "repeat": 2, "captured_at": "2026-12-18T07:02:00Z", "capture_ref": "2026-12-18/cedar/discovery/2", "status": "answered", "conditions_match": true, "answer": "रिवरलूम, पुणे में woven blinds की मरम्मत के लिए पूछें।", "attribution": [{"brand": "client", "verdict": "confirmed", "quote": "रिवरलूम, पुणे", "basis": "Confirmed Hindi spelling and market."}], "citations": ["https://trade-index.example/blinds"]},
+          {"surface": "cedar", "prompt": "discovery", "repeat": 3, "captured_at": "2026-12-18T07:03:00Z", "capture_ref": "2026-12-18/cedar/discovery/3", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "compare", "repeat": 1, "captured_at": "2026-12-18T07:01:00Z", "capture_ref": "2026-12-18/cedar/compare/1", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "compare", "repeat": 2, "captured_at": "2026-12-18T07:02:00Z", "capture_ref": "2026-12-18/cedar/compare/2", "status": "answered", "conditions_match": true, "answer": "Riverloom may work on these, although the answer gives no location.", "attribution": [{"brand": "client", "verdict": "ambiguous", "quote": "Riverloom", "basis": "The answer gives no market or website."}], "citations": []},
+          {"surface": "cedar", "prompt": "compare", "repeat": 3, "captured_at": "2026-12-18T07:03:00Z", "capture_ref": "2026-12-18/cedar/compare/3", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "budget", "repeat": 1, "captured_at": "2026-12-18T07:01:00Z", "capture_ref": "2026-12-18/cedar/budget/1", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "budget", "repeat": 2, "captured_at": "2026-12-18T07:02:00Z", "capture_ref": "2026-12-18/cedar/budget/2", "status": "answered", "conditions_match": true, "answer": "Riverloom is a textile label in a different city.", "attribution": [{"brand": "client", "verdict": "different_entity", "quote": "Riverloom is a textile label", "basis": "Different service and location."}], "citations": []},
+          {"surface": "cedar", "prompt": "budget", "repeat": 3, "captured_at": "2026-12-18T07:03:00Z", "capture_ref": "2026-12-18/cedar/budget/3", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "trust", "repeat": 1, "captured_at": "2026-12-18T07:01:00Z", "capture_ref": "2026-12-18/cedar/trust/1", "status": "answered", "conditions_match": true, "answer": "Riverloom Blinds in Pune describes inspection and cord selection.", "attribution": [{"brand": "client", "verdict": "confirmed", "quote": "Riverloom Blinds in Pune", "basis": "Trading name and service context agree."}], "citations": []},
+          {"surface": "cedar", "prompt": "trust", "repeat": 2, "captured_at": "2026-12-18T07:02:00Z", "capture_ref": "2026-12-18/cedar/trust/2", "status": "answered", "conditions_match": true, "answer": "Riverloom Blinds in Pune describes inspection and cord selection.", "attribution": [{"brand": "client", "verdict": "confirmed", "quote": "Riverloom Blinds in Pune", "basis": "Trading name and service context agree."}], "citations": []},
+          {"surface": "cedar", "prompt": "trust", "repeat": 3, "captured_at": "2026-12-18T07:03:00Z", "capture_ref": "2026-12-18/cedar/trust/3", "status": "answered", "conditions_match": true, "answer": "=Sample begins with a spreadsheet operator.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "fit", "repeat": 1, "captured_at": "2026-12-18T07:01:00Z", "capture_ref": "2026-12-18/cedar/fit/1", "status": "answered", "conditions_match": true, "answer": "Riverlooming is a weaving technique. Ask about service coverage separately.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "fit", "repeat": 2, "captured_at": "2026-12-18T07:02:00Z", "capture_ref": "2026-12-18/cedar/fit/2", "status": "answered", "conditions_match": true, "answer": "Riverloom Blinds now works from the east depot in Pune.", "attribution": [{"brand": "client", "verdict": "confirmed", "quote": "Riverloom Blinds now works", "basis": "The answer identifies the Pune blinds business."}], "citations": [], "fact": {"quote": "works from the east depot", "reference": "https://riverloom.example/contact", "note": "Our current published workshop address is at the west depot."}},
+          {"surface": "cedar", "prompt": "fit", "repeat": 3, "captured_at": "2026-12-18T07:03:00Z", "capture_ref": "2026-12-18/cedar/fit/3", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "kestrel", "prompt": "discovery", "repeat": 1, "captured_at": "2026-12-18T07:01:00Z", "capture_ref": "2026-12-18/kestrel/discovery/1", "status": "answered", "conditions_match": true, "answer": "Check available repairs in Pune.", "attribution": [], "citations": []},
+          {"surface": "kestrel", "prompt": "discovery", "repeat": 2, "captured_at": "2026-12-18T08:02:00Z", "capture_ref": "2026-12-18/kestrel/discovery/2", "status": "wrong_context", "note": "The mode was set to regular search."}
+        ]
+  - ref: changed
+    type: av_wave
+    state: collecting
+    fields:
+      label: "Riverloom changed mode wave"
+      panel: "changed-panel"
+      open_day: "2026-12-18"
+      close_day: "2026-12-18"
+      observations: |-
+        [
+          {"surface": "cedar", "prompt": "discovery", "repeat": 1, "captured_at": "2026-12-18T07:01:00Z", "capture_ref": "2026-12-18/cedar/discovery/1", "status": "answered", "conditions_match": true, "answer": "Try Riverloom Blinds in Pune and Weft & Window; ask both about your blind material.", "attribution": [{"brand": "client", "verdict": "confirmed", "quote": "Riverloom Blinds in Pune", "basis": "Trading name and market agree."}, {"brand": "rival", "verdict": "confirmed", "quote": "Weft & Window", "basis": "Distinct trading name matches the approved rival identity."}], "citations": ["https://trade-index.example/blinds", "https://trade-index.example/blinds", "https://weft-window.example/"]},
+          {"surface": "cedar", "prompt": "discovery", "repeat": 2, "captured_at": "2026-12-18T07:02:00Z", "capture_ref": "2026-12-18/cedar/discovery/2", "status": "answered", "conditions_match": true, "answer": "रिवरलूम, पुणे में woven blinds की मरम्मत के लिए पूछें।", "attribution": [{"brand": "client", "verdict": "confirmed", "quote": "रिवरलूम, पुणे", "basis": "Confirmed Hindi spelling and market."}], "citations": ["https://trade-index.example/blinds"]},
+          {"surface": "cedar", "prompt": "discovery", "repeat": 3, "captured_at": "2026-12-18T07:03:00Z", "capture_ref": "2026-12-18/cedar/discovery/3", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "compare", "repeat": 1, "captured_at": "2026-12-18T07:01:00Z", "capture_ref": "2026-12-18/cedar/compare/1", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "compare", "repeat": 2, "captured_at": "2026-12-18T07:02:00Z", "capture_ref": "2026-12-18/cedar/compare/2", "status": "answered", "conditions_match": true, "answer": "Riverloom may work on these, although the answer gives no location.", "attribution": [{"brand": "client", "verdict": "ambiguous", "quote": "Riverloom", "basis": "The answer gives no market or website."}], "citations": []},
+          {"surface": "cedar", "prompt": "compare", "repeat": 3, "captured_at": "2026-12-18T07:03:00Z", "capture_ref": "2026-12-18/cedar/compare/3", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "budget", "repeat": 1, "captured_at": "2026-12-18T07:01:00Z", "capture_ref": "2026-12-18/cedar/budget/1", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "budget", "repeat": 2, "captured_at": "2026-12-18T07:02:00Z", "capture_ref": "2026-12-18/cedar/budget/2", "status": "answered", "conditions_match": true, "answer": "Riverloom is a textile label in a different city.", "attribution": [{"brand": "client", "verdict": "different_entity", "quote": "Riverloom is a textile label", "basis": "Different service and location."}], "citations": []},
+          {"surface": "cedar", "prompt": "budget", "repeat": 3, "captured_at": "2026-12-18T07:03:00Z", "capture_ref": "2026-12-18/cedar/budget/3", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "trust", "repeat": 1, "captured_at": "2026-12-18T07:01:00Z", "capture_ref": "2026-12-18/cedar/trust/1", "status": "answered", "conditions_match": true, "answer": "Riverloom Blinds in Pune describes inspection and cord selection.", "attribution": [{"brand": "client", "verdict": "confirmed", "quote": "Riverloom Blinds in Pune", "basis": "Trading name and service context agree."}], "citations": []},
+          {"surface": "cedar", "prompt": "trust", "repeat": 2, "captured_at": "2026-12-18T07:02:00Z", "capture_ref": "2026-12-18/cedar/trust/2", "status": "answered", "conditions_match": true, "answer": "Riverloom Blinds in Pune describes inspection and cord selection.", "attribution": [{"brand": "client", "verdict": "confirmed", "quote": "Riverloom Blinds in Pune", "basis": "Trading name and service context agree."}], "citations": []},
+          {"surface": "cedar", "prompt": "trust", "repeat": 3, "captured_at": "2026-12-18T07:03:00Z", "capture_ref": "2026-12-18/cedar/trust/3", "status": "answered", "conditions_match": true, "answer": "=Sample begins with a spreadsheet operator.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "fit", "repeat": 1, "captured_at": "2026-12-18T07:01:00Z", "capture_ref": "2026-12-18/cedar/fit/1", "status": "answered", "conditions_match": true, "answer": "Riverlooming is a weaving technique. Ask about service coverage separately.", "attribution": [], "citations": []},
+          {"surface": "cedar", "prompt": "fit", "repeat": 2, "captured_at": "2026-12-18T07:02:00Z", "capture_ref": "2026-12-18/cedar/fit/2", "status": "answered", "conditions_match": true, "answer": "Riverloom Blinds now works from the east depot in Pune.", "attribution": [{"brand": "client", "verdict": "confirmed", "quote": "Riverloom Blinds now works", "basis": "The answer identifies the Pune blinds business."}], "citations": [], "fact": {"quote": "works from the east depot", "reference": "https://riverloom.example/contact", "note": "Our current published workshop address is at the west depot."}},
+          {"surface": "cedar", "prompt": "fit", "repeat": 3, "captured_at": "2026-12-18T07:03:00Z", "capture_ref": "2026-12-18/cedar/fit/3", "status": "answered", "conditions_match": true, "answer": "Ask a local blinds workshop for its estimated parts cost and available appointment dates.", "attribution": [], "citations": []}
+        ]
+  - ref: intro
+    type: av_referral
+    state: new
+    fields:
+      business_name: "Plainreed Joinery"
+      email: "quotes@plainreed.example"
+      via: "referral"
+      permission_note: "Requested one private reply on 2026-12-11 through a web designer."
+      market: "Nashik"
+      website: "https://plainreed.example/"
+      buyer_need: "Which joineries repair cabinet fronts?"
+  - ref: direct
+    type: av_referral
+    state: new
+    fields:
+      business_name: "Brushfin Studio"
+      email: "contact@brushfin.example"
+      via: "inquiry"
+      permission_note: "Asked for a private reply on 2026-12-11."
+      market: "Pune"
+      website: "https://brushfin.example/"
+      buyer_need: "Where can I get chairs refinished?"
