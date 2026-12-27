@@ -39,7 +39,7 @@ export function useToolChoice(
     target.workspace_id === workspace &&
     target.state === "active" &&
     !target.hidden;
-  const mode = canChoose && !chosen && mark === "@" && typed.startsWith("tool:");
+  const mode = canChoose && !chosen && !!mark && typed.startsWith("tool:");
   const term = mode ? typed.slice(5) : "";
   const picker = canChoose && !chosen && open?.store === draft && open.agent === target.id ? open : null;
   const active = canChoose && !!(chosen || mode || picker);
@@ -126,9 +126,11 @@ export function useToolChoice(
         <div role="status" className="min-w-0 flex-1 wrap-anywhere">
           {t("Requested tool")} ·{" "}
           <strong>
-            <bdi title={cleanText(chosen.tool)}>
-              {picked ? picked.server + " · " + picked.name : shortName(chosen)}
-            </bdi>
+            {picked ? (
+              <bdi title={cleanText(chosen.tool)}>{picked.server + " · " + picked.name}</bdi>
+            ) : (
+              <SavedTool request={chosen} />
+            )}
           </strong>
           {pending ? (
             <span className="block text-xs text-mute">{t("Checking this tool…")}</span>
@@ -207,7 +209,8 @@ export function SavedTool({ request }: { request: RequestedTool }) {
     server && server.tools.find((x) => x.access_id === request.access_id && x.tool === request.tool);
   return (
     <bdi title={cleanText(request.tool)}>
-      {server && tool ? cleanText(server.title) + " · " + cleanText(tool.name) : shortName(request)}
+      {server ? cleanText(server.title || server.name) + " · " : ""}
+      {tool ? cleanText(tool.name) : shortName(request)}
     </bdi>
   );
 }

@@ -17,17 +17,18 @@ export type Shortcut = {
   lead?: ReactNode;
   pick?: () => void;
   dialog?: boolean;
+  file?: StoredFile;
 };
 
 export type ComposerActions = {
-  attach: (file: StoredFile) => void;
+  attach: (file: StoredFile) => boolean;
   quote: (words: string) => void;
   disabled: boolean;
   direct: boolean;
   tabs: boolean;
 };
 
-/** Only a deliberate @file: prefix searches names. Ordinary text, emails and
+/** Only a deliberate file prefix searches names. Ordinary text, emails and
  * mentions never go into a file search or the app directory. */
 export function useComposerActions(
   draft: DraftStore,
@@ -45,7 +46,7 @@ export function useComposerActions(
   const maySearch = useMay("files.search") && search && canBrowse;
   const owner = useOwner();
   const apps = useHas("connectors.list") && owner && !actions.disabled;
-  const fileMode = mark === "@" && maySearch && typed.startsWith("file:");
+  const fileMode = !!mark && maySearch && typed.startsWith("file:");
   const term = fileMode ? typed.slice(5) : "";
   const [query, searchFor] = useState("");
   useEffect(() => {
@@ -98,7 +99,7 @@ export function useComposerActions(
           title: file.name,
           lead: <FileGlyph mime={file.mime} />,
           sub: [t("Version {n}", { n: file.version }), bytes(file.size), file.path].join(" · "),
-          pick: () => actions.attach(file),
+          file,
         });
         if (items.length === 6) break;
       }

@@ -62,6 +62,8 @@ export type Draft = {
   requested_tool?: MessageSend["requested_tool"];
   mode?: SendMode;
   to: string[];
+  /** The given IDs came from selected agents in the composer. */
+  explicitTo?: boolean;
   reply_to?: string;
   choice?: Choice;
   returnTo?: { parent: string; agent: string };
@@ -139,8 +141,9 @@ export function Composer({
   );
   const draftSource = scratch ?? draftStore(draftKey);
   const draft = useStore(draftSource);
-  const { text: savedText, choice, replyTo, home } = draft;
-  const roster = conversation?.kind === "group" ? conversation.agent_ids : undefined;
+  const { text: savedText, choice, replyTo } = draft;
+  const mentioned = draft.mentions?.map((a) => a.id) ?? [];
+  const roster = conversation?.agent_ids;
   useLayoutEffect(() => {
     if (roster && !draft.team && hasContents(draft))
       draftSource.set((d) => (d === draft ? { ...d, team: roster } : d));
@@ -197,7 +200,10 @@ export function Composer({
   };
   const [sending, setSending] = useState(false);
   const [talking, setTalking] = useState(false);
-  const removed = reply?.sender.kind === "agent" && roster && !roster.includes(reply.sender.agent_id);
+  const removed =
+    reply?.sender.kind === "agent" &&
+    conversation?.kind === "group" &&
+    !conversation.agent_ids.includes(reply.sender.agent_id);
   const replyBlocked = teamChanged || (replying && (!reply || side || removed));
   const [chosen, setMode] = useState<"steer" | "queue">();
   const mode = chosen ?? (steers ? "steer" : "queue");
@@ -256,7 +262,11 @@ export function Composer({
     aside.enabled,
     draftSource,
     target,
-    side || sending || team.some((a) => a.id !== target?.id && mentions(text, a.name)),
+    side ||
+      sending ||
+      (mentioned.length
+        ? mentioned.some((id) => id !== target?.id)
+        : team.some((a) => a.id !== target?.id && mentions(text, a.name))),
     {
       attach,
       quote,
@@ -312,7 +322,7 @@ export function Composer({
     !sending &&
     !hasLocal &&
     !element &&
-    (replying || text.trim() || files.length || suggest.tool || tab || suggest.pin)
+    hasContents({ ...draft, text: text.trim() })
       ? () => {
           park(draftSource);
           area.current?.focus();
@@ -320,7 +330,14 @@ export function Composer({
       : undefined;
   const empty = !text.trim() && !ready.length && !element && !tab?.elements?.some((element) => element.share);
   const sideBlocked =
-    side && (!aside.enabled || files.length > 0 || !!suggest.pin || !!suggest.tool || !!tab || !!element);
+    side &&
+    (!aside.enabled ||
+      files.length > 0 ||
+      mentioned.length > 0 ||
+      !!suggest.pin ||
+      !!suggest.tool ||
+      !!tab ||
+      !!element);
   const waiting = !side && checkingRecipient;
   const hasSideWork = useHas("messages.start_side_work");
   const returnParent = conversation?.parent_id;
@@ -337,6 +354,7 @@ export function Composer({
     !conversation.queued &&
     !side &&
     !replying &&
+    !mentioned.length &&
     !files.length &&
     !element &&
     !tab &&
@@ -354,14 +372,13 @@ export function Composer({
   ) => {
     if (
       waiting ||
-      draftSource.get().home !== home ||
-      draftSource.get().tab !== tab ||
-      (computer && (tab || element)) ||
-      (route && element) ||
+      draftSource.get() !== draft ||
+      (computer && (tab || element || mentioned.length)) ||
+      (route && (element || mentioned.length)) ||
       replyBlocked ||
-      draftSource.get().replyTo !== replyTo ||
       empty ||
       suggest.blocked ||
+      suggest.composing ||
       failed ||
       uploading ||
       sending ||
@@ -370,7 +387,7 @@ export function Composer({
     )
       return;
     const now = other ? (mode === "steer" ? "queue" : "steer") : mode;
-    const to = team.filter((a) => mentions(text, a.name)).map((a) => a.id);
+    const to = mentioned.length ? mentioned : team.filter((a) => mentions(text, a.name)).map((a) => a.id);
     if (side) {
       aside.open(isSide(text) ? text.trim().slice(4).trim() : text.trim(), area.current);
       setText("");
@@ -394,6 +411,7 @@ export function Composer({
         text: element ? quoteElement(words, element.lines) : words,
         ...(tab && shareExcerpt && { browserExcerpt: { tab, signal } }),
         ...attached,
+        ...(mentioned.length > 0 && { explicitTo: true }),
         mode: otherRequest ? "queue" : canSteer ? now : undefined,
         ...(tab
           ? { to: [tab.agent] }
@@ -436,7 +454,7 @@ export function Composer({
     }
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing) return;
+    if (suggest.composing || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     if (!side && suggest.onKeyDown(e)) return;
     const held = e.metaKey || e.ctrlKey;
     if (e.key.toLowerCase() === "s" && held && !e.shiftKey && !e.altKey && save) {
@@ -494,6 +512,7 @@ export function Composer({
           conversation &&
           owner &&
           !text &&
+          !mentioned.length &&
           !files.length &&
           !element &&
           !sending &&
@@ -513,6 +532,7 @@ export function Composer({
       </div>
       <div className="rounded-xl border border-field/60 bg-surface shadow-[0_3px_14px_var(--line-soft)] transition-colors focus-within:border-accent-strong hover:border-field focus-within:hover:border-accent-strong">
         {homeSource}
+        {suggest.agents.chips}
         {suggest.chip}
         {suggest.toolChip}
         {suggest.tabs.chip}
@@ -569,6 +589,11 @@ export function Composer({
           }}
           onKeyDown={onKeyDown}
           onSelect={suggest.onSelect}
+          onCompositionStart={() => suggest.setComposing(true)}
+          onCompositionEnd={(e) => {
+            suggest.onSelect(e);
+            suggest.setComposing(false);
+          }}
           onPaste={onPaste}
           className="block w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-read outline-none"
           {...suggest.aria}
@@ -593,6 +618,8 @@ export function Composer({
           <p className="px-3 text-sm text-mute" role="status">
             {!aside.enabled ? (
               t("You cannot open a side conversation here.")
+            ) : mentioned.length ? (
+              t("Remove agent mentions before asking a side question.")
             ) : sideBlocked ? (
               t("Remove attachments and selected tools before asking a side question.")
             ) : (
@@ -757,6 +784,7 @@ export function Composer({
           {onRoute &&
             !side &&
             !replying &&
+            !mentioned.length &&
             text.trim() &&
             !tab &&
             !element &&
@@ -782,6 +810,7 @@ export function Composer({
                 empty ||
                 replyBlocked ||
                 suggest.blocked ||
+                suggest.composing ||
                 failed ||
                 uploading ||
                 sending ||

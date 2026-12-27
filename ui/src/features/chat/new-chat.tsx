@@ -5,10 +5,10 @@ import { Button, ErrorNote, Waiting, cx, useStore } from "@/kit";
 import { FirstTask } from "@/features/agents/first-task";
 import { useQueryValue } from "@/shell/router";
 import { newChatArea, useNewChat, type NewChatArea } from "./new-draft";
-import { draftStore, useDraftKey } from "./drafts";
+import { draftStore, hasContents, useDraftKey } from "./drafts";
 import { Face } from "@/features/agents/use-agents";
 import { Starting } from "./starting";
-import { Composer, useDraftText, type ComposerHandle } from "./composer";
+import { Composer, type ComposerHandle } from "./composer";
 import { useDrop } from "./conversation";
 import { useDesktopDrop } from "./desktop-drop";
 import { useStartChat } from "./send";
@@ -28,8 +28,8 @@ export function NewChat() {
 function ComposeTo() {
   const { team, lead, query, picked, setPicked, area } = useNewChat();
   const [text, setText] = useQueryValue("text");
-  const draft = useDraftText(area);
   const key = useDraftKey(area);
+  const filled = useStore(draftStore(key), hasContents);
   const setDraft = useOfferDraft(area);
   const mayCreate = useMay("conversations.create");
   const maySend = useMay("messages.send");
@@ -123,7 +123,7 @@ function ComposeTo() {
           />
         )}
         {writes &&
-          !draft &&
+          !filled &&
           (only && !only.lead ? (
             <FirstTask
               agent={only}

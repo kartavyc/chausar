@@ -246,10 +246,11 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
   }
   const attach = (file: StoredFile) => {
     const current = source.get().files;
-    if (file.workspace_id !== workspace.id) return;
+    if (file.workspace_id !== workspace.id || file.state !== "live" || file.draft || file.withheld)
+      return false;
     if (current.length >= maxFiles && !current.some((x) => x.file?.id === file.id)) {
       toast(limit());
-      return;
+      return false;
     }
 
     setFiles((l) =>
@@ -269,6 +270,7 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
           )
         : [...l, { key: crypto.randomUUID(), name: file.name, mime: file.mime, size: file.size, file }],
     );
+    return true;
   };
   const uploadLocal = async (item: Attached) => {
     if (item.local?.draft !== draft) throw new EngineError({ code: "conflict", message: t("Attach again") });

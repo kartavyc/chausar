@@ -16,9 +16,10 @@ import type { TabRef } from "./tab-reference";
 import { useToolChoice } from "./use-tool-choice";
 import type { RequestedTool } from "@/contracts";
 import { useComposerActions, type ComposerActions, type Shortcut } from "./suggest-actions";
+import { useAgentMentions } from "./agent-mentions";
+import { completionAt, type AgentMention } from "./composer-tokens";
 
-type Option = Shortcut & { skill?: Skill; request?: RequestedTool; tab?: TabRef };
-/** `@` brings in a teammate, `/` at the start names a way of working (a skill). */
+type Option = Shortcut & { agent?: AgentMention; skill?: Skill; request?: RequestedTool; tab?: TabRef };
 export function useSuggest(
   text: string,
   setText: (v: string) => void,
@@ -31,7 +32,9 @@ export function useSuggest(
   actions: ComposerActions,
 ) {
   const listId = useId();
+  const [composing, setComposing] = useState(false);
   const pin = useStore(draft, (d) => d.skill);
+  const agents = useAgentMentions(draft, team, () => area.current?.focus());
   const may = useMay("skills.list");
   const skills = useOp("skills.list", {}, { enabled: may && !!target, topics: ["skills", "skill_versions"] });
   const eligible =
@@ -46,7 +49,7 @@ export function useSuggest(
     );
   const unavailable = !!pin && (!picked || disabled || !!skills.error);
   function select(s: Skill, next = text) {
-    if (!target || pin || disabled || skills.error) return;
+    if (!target || pin || disabled || actions.disabled || composing || skills.error) return;
     draft.set((d) =>
       d.text !== text || d.skill || d.tool || d.tab
         ? d
@@ -54,7 +57,7 @@ export function useSuggest(
     );
     requestAnimationFrame(() => area.current?.focus());
   }
-  const [caret, setCaret] = useState(0);
+  const [selection, setSelection] = useState({ start: 0, end: 0 });
   const [at, setAt] = useState(0);
   const [closed, setClosed] = useState("");
   // Restore the insertion point in the same render. Waiting for an animation frame
@@ -62,7 +65,7 @@ export function useSuggest(
   const pending = useRef<{ draft: DraftStore; text: string; position: number } | null>(null);
   function place(value: string, position: number) {
     pending.current = { draft, text: value, position };
-    setCaret(position);
+    setSelection({ start: position, end: position });
     setAt(0);
     setClosed("");
   }
@@ -74,11 +77,9 @@ export function useSuggest(
     area.current?.focus();
     area.current?.setSelectionRange(item.position, item.position);
   });
-  const before = text.slice(0, caret);
-  const found = /(?:^|\s)([@/])([^\s@/]{0,72})$/.exec(before);
-  const mark = found?.[1];
-  const typed = found?.[2]?.toLowerCase() ?? "";
-  const start = found ? caret - (found[2]?.length ?? 0) - 1 : 0;
+  const found =
+    !composing && !actions.disabled ? completionAt(text, selection.start, selection.end) : undefined;
+  const { mark, typed = "", start = 0 } = found ?? {};
   const dismissed = closed === `${start}${mark}`;
   const shortcuts = useComposerActions(draft, actions, dismissed ? undefined : mark, typed, start, area);
   const hasTool = useStore(draft, (d) => !!d.tool);
@@ -100,25 +101,43 @@ export function useSuggest(
     () => area.current?.focus(),
   );
   const search = unfinishedSearch(text);
-  const blocked = unavailable || tools.blocked || tabs.blocked || !!search;
+  const skillMode = mark === "@" && typed.startsWith("skill:");
+  const blocked = unavailable || agents.blocked || tools.blocked || tabs.blocked || !!search;
   const waiting = shortcuts.waiting || tools.pending || (tabs.mode && tabs.pending);
-  const options: Option[] = !found
-    ? []
-    : mark === "@"
-      ? team
-          .filter((a) => a.name.toLowerCase().includes(typed))
-          .map((a) => ({
-            key: a.id,
-            insert: `@${a.name} `,
-            title: agentName(a),
-            sub: a.role,
-            lead: <Face agent={a} size={22} />,
-          }))
-      : start === 0 && !pin && !tools.chosen && !tabs.chosen && !disabled && !skills.error
-        ? eligible
-            .filter((s: Skill) => s.name.toLowerCase().includes(typed))
-            .map((s: Skill) => ({ key: s.id, insert: "", skill: s, title: s.name, sub: s.description }))
-        : [];
+  const canChooseSkill =
+    !pin && !tools.chosen && !tabs.chosen && !disabled && !actions.disabled && !composing && !skills.error;
+  const options: Option[] = [];
+  if (mark === "@" && !skillMode) {
+    const boundAgent = pin?.agent ?? tools.chosen?.agent_id ?? tabs.chosen?.agent;
+    for (const a of agents.available) {
+      if ((boundAgent && a.id !== boundAgent) || !a.name.toLowerCase().includes(typed)) continue;
+      const label = agentName(a);
+      options.push({
+        key: a.id,
+        insert: "",
+        agent: { id: a.id, label },
+        title: label,
+        sub: a.role,
+        lead: <Face agent={a} size={22} />,
+      });
+    }
+  }
+  if (canChooseSkill) {
+    if (skillMode || (mark === "/" && start === 0)) {
+      const term = skillMode ? typed.slice(6) : typed;
+      for (const s of eligible) {
+        if (s.name.toLowerCase().includes(term))
+          options.push({ key: s.id, insert: "", skill: s, title: s.name, sub: s.description });
+      }
+    } else if (mark === "@" && eligible.length && "skill".startsWith(typed)) {
+      options.splice(Math.min(1, options.length), 0, {
+        key: "choose-skill",
+        title: t("Use a skill"),
+        insert: "@skill:",
+        lead: <BookOpen size={17} aria-hidden />,
+      });
+    }
+  }
   if (
     !pin &&
     !tools.chosen &&
@@ -146,8 +165,9 @@ export function useSuggest(
     if (active >= 0) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
   }, [active, listId, typed]);
   const choose = (o: Option) => {
-    if (draft.get().text !== text) return;
-    const next = text.slice(0, start) + o.insert + text.slice(caret);
+    if (!found || draft.get().text !== text || composing) return;
+    if (o.file && !actions.attach(o.file)) return;
+    const next = text.slice(0, start) + o.insert + text.slice(found.end);
     if (!o.dialog) place(next, start + o.insert.length);
     if (o.tab)
       draft.set((d) =>
@@ -158,17 +178,30 @@ export function useSuggest(
         d.skill || d.tool || d.tab || d.text !== text ? d : { ...d, tool: o.request, text: next },
       );
     else if (o.skill) select(o.skill, next);
-    else setText(next);
+    else if (o.agent) {
+      const agent = o.agent;
+      draft.set((d) =>
+        d.mentions?.some((mention) => mention.id === agent.id)
+          ? d
+          : { ...d, text: next, mentions: [...(d.mentions ?? []), agent] },
+      );
+    } else setText(next);
     o.pick?.();
   };
   return {
     dialog: shortcuts.dialog ?? tools.dialog,
     tool: tools.chosen,
     toolChip: tools.chip,
+    agents,
+    composing,
+    setComposing,
     tabs,
     canChoose: (tools.canChoose && !tools.chosen) || tabs.canChoose,
     unfinished: search &&
-      !(start === search.start && (shortcuts.fileMode || tools.mode || (tabs.mode && !tabs.empty))) && (
+      !(
+        start === search.start &&
+        (shortcuts.fileMode || tools.mode || (tabs.mode && !tabs.empty) || (skillMode && shown.length))
+      ) && (
         <div
           role="status"
           className="flex flex-wrap items-center gap-2 border-b border-line py-1 pl-3 pr-1 text-sm"
@@ -178,13 +211,17 @@ export function useSuggest(
               ? tabs.empty || t("Choose a tab or remove the unfinished search.")
               : search.kind === "tool"
                 ? t("Choose a tool or remove the unfinished search.")
-                : t("Attach a file or remove the unfinished search.")}
+                : search.kind === "skill"
+                  ? t("Choose a skill or remove the unfinished search.")
+                  : t("Attach a file or remove the unfinished search.")}
           </span>
           {(search.kind === "tab"
             ? tabs.canChoose && !tabs.mode
             : search.kind === "tool"
               ? tools.canChoose && !tools.chosen
-              : shortcuts.canSearch) && (
+              : search.kind === "skill"
+                ? canChooseSkill && eligible.length > 0
+                : shortcuts.canSearch) && (
             <button
               type="button"
               className="text-accent-text hover:underline"
@@ -192,7 +229,7 @@ export function useSuggest(
                 const el = area.current;
                 el?.focus();
                 el?.setSelectionRange(search.end, search.end);
-                setCaret(search.end);
+                setSelection({ start: search.end, end: search.end });
                 setClosed("");
                 setAt(0);
               }}
@@ -215,16 +252,15 @@ export function useSuggest(
     blocked,
     browse: shortcuts.browse,
     connect: shortcuts.connect,
-    skills:
-      !pin && !tools.chosen && !tabs.chosen && !disabled && !skills.error
-        ? eligible.map((s) => ({ label: s.name, hint: s.description, onSelect: () => select(s) }))
-        : [],
+    skills: canChooseSkill
+      ? eligible.map((s) => ({ label: s.name, hint: s.description, onSelect: () => select(s) }))
+      : [],
     chip: pin && (
       <div className="flex items-center gap-2 border-b border-line px-3 py-1 text-sm">
         <BookOpen size={15} aria-hidden className="shrink-0 text-accent-text" />
         <span className="min-w-0 flex-1 break-words" role="status">
           {t("Requested skill")} · <strong>{pin.name}</strong>
-          {blocked ? (
+          {unavailable ? (
             <span className="block text-xs text-wait-strong">
               {t("This skill changed or is unavailable here. Remove it to continue.")}
             </span>
@@ -243,10 +279,12 @@ export function useSuggest(
       </div>
     ),
     open: (m: string) => {
+      if (actions.disabled || composing) return;
       const el = area.current;
       const pos = el?.selectionStart ?? text.length;
+      const end = el?.selectionEnd ?? pos;
       const gap = pos > 0 && !/\s/.test(text[pos - 1] ?? "") ? " " : "";
-      const next = text.slice(0, pos) + gap + m + text.slice(pos);
+      const next = text.slice(0, pos) + gap + m + text.slice(end);
       place(next, pos + gap.length + m.length);
       setText(next);
     },
@@ -258,10 +296,12 @@ export function useSuggest(
         setClosed("");
       // A browser can report selection again on keyup without a caret move.
       // Keep the keyboard highlight until the user changes the search or moves.
-      if (e.currentTarget.selectionStart !== caret || e.currentTarget.value !== text) setAt(0);
-      setCaret(e.currentTarget.selectionStart);
+      const { selectionStart: start, selectionEnd: end, value } = e.currentTarget;
+      if (start !== selection.start || end !== selection.end || value !== text) setAt(0);
+      if (start !== selection.start || end !== selection.end) setSelection({ start, end });
     },
     onKeyDown: (e: KeyboardEvent): boolean => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !found) return false;
       if (waiting && (e.key === "Enter" || e.key === "Escape")) {
         if (e.key === "Escape") setClosed(`${start}${mark}`);
         e.preventDefault();

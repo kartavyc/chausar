@@ -288,7 +288,7 @@ function ChangeRecipient({ home, close }: { home: Primary; close: () => void }) 
       return t("Remove the attached source before changing the recipient.");
     if (draft.tool || draft.skill || draft.tab || draft.replyTo !== undefined)
       return t("Remove the selected tool, skill, browser tab or reply before changing the recipient.");
-    if (active.some((a) => mentions(draft.text, a.name)))
+    if (draft.mentions?.length || active.some((a) => mentions(draft.text, a.name)))
       return t("Agent mentions choose who receives this request. Remove them to change the recipient.");
   }
 

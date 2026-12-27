@@ -48,6 +48,7 @@ describe("Recovering a rejected send", () => {
     for (const context of [
       { replyTo: "original" },
       { text: "@Nila check these" },
+      { mentions: [{ id: "nila", label: "Nila" }] },
       { choice: { provider_id: "fictional" } },
       { home: { agent: "artist" } },
       { team: ["artist", "planner"] },

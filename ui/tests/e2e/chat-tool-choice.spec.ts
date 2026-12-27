@@ -156,7 +156,7 @@ test("changed access blocks a saved choice, and a queued message cannot use a re
     await app.call("mcp.set_enabled", { id: team.id, enabled: true }, ws);
     await app.call("mcp.test", { id: team.id }, ws);
     await app.call("conversations.pause", { id: chat.id }, ws);
-    await box.fill("Check the project @tool:team");
+    await box.fill("Check the project /tool:team");
     await page.getByRole("option", { name: /Notes · Team/ }).click();
     await button("Send").click();
     const queue = page.getByRole("region", { name: "Waiting in line" });

@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import { t } from "@/i18n";
 import { Button, store, useStore, type Store } from "@/kit";
 import type { NewChatArea } from "./new-draft";
-import { draftStore, useDraftKey } from "./drafts";
+import { draftStore, hasContents, useDraftKey } from "./drafts";
 
 // The incoming prompt must not replace text or silently pick up attachments.
 // Keep it off the address bar, browser history and disk until it is in a draft.
@@ -28,11 +28,7 @@ export function useOfferDraft(area: Area) {
       const current = source.get();
       if (
         options.review ||
-        current.text ||
-        current.files.length ||
-        current.skill ||
-        current.tool ||
-        current.tab ||
+        hasContents(current) ||
         current.unsaved ||
         current.saved.some((s) => s.uncertain)
       ) {
@@ -52,7 +48,7 @@ export function DraftOffer({ area, after }: { area: Area; after: (file: boolean)
   const incoming = forDraft(key);
   const { offer } = useStore(incoming);
   const source = draftStore(key);
-  const { text, files, skill, tool, tab } = useStore(source);
+  const full = useStore(source, hasContents);
   if (!offer || offer.key !== key) return null;
   const close = () => incoming.set({});
   const add = () => {
@@ -64,9 +60,7 @@ export function DraftOffer({ area, after }: { area: Area; after: (file: boolean)
   return (
     <div className="my-2 flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-surface p-3">
       <p className="text-sm font-medium">
-        {text || files.length || skill || tool || tab
-          ? t("Your current draft is unchanged.")
-          : t("Review this question")}
+        {full ? t("Your current draft is unchanged.") : t("Review this question")}
       </p>
       <p className="max-h-32 overflow-auto text-sm whitespace-pre-wrap wrap-anywhere text-fg2" dir="auto">
         {offer.words}

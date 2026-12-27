@@ -23,6 +23,7 @@ function plain(d: State | Entry) {
     d.replyTo === undefined &&
     !d.choice &&
     !d.tab &&
+    !d.mentions?.length &&
     !d.skill &&
     !d.tool &&
     !/(^|[^\p{L}\p{N}])@/u.test(d.text.toLowerCase())

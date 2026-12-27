@@ -3,7 +3,7 @@ import { Archive, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { t } from "@/i18n";
 import { Button, Dialog, IconButton, useStore } from "@/kit";
-import { type DraftStore, removeSaved, restore } from "./drafts";
+import { type DraftStore, hasContents, removeSaved, restore } from "./drafts";
 
 export function DraftTools({
   source,
@@ -18,9 +18,10 @@ export function DraftTools({
 }) {
   const [open, show] = useState(false);
   const [deleting, ask] = useState("");
-  const { saved, text, files, skill, tool, tab, replyTo, unsaved } = useStore(source);
+  const draft = useStore(source);
+  const { saved, unsaved } = draft;
   const doubtful = saved.some((s) => s.uncertain);
-  const full = Boolean(replyTo !== undefined || text || files.length || skill || tool || tab);
+  const full = hasContents(draft);
   if (busy || (!save && !saved.length && !unsaved)) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 px-3 pt-2 text-sm text-fg2">
@@ -62,6 +63,11 @@ export function DraftTools({
                   <span className="text-sm font-medium text-fail">{t("Delivery not confirmed")}</span>
                 )}
                 {entry.replyTo !== undefined && <p className="text-sm text-fg2">{t("Reply to a message")}</p>}
+                {entry.mentions?.map((mention, index) => (
+                  <p key={index} className="truncate text-sm text-fg2">
+                    <bdi>@{mention.label}</bdi>
+                  </p>
+                ))}
                 {entry.tab && (
                   <p className="truncate text-sm text-fg2">
                     {t("Browser tab")} · {entry.tab.id.slice(-6)}

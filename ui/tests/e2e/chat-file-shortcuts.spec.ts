@@ -67,7 +67,7 @@ test("workspace file suggestions search names only and keep the version chosen b
   expect(sends).toHaveLength(0);
   await remove.click();
   await box.press("End");
-  await box.pressSequentially(" @file:bri");
+  await box.pressSequentially(" /file:bri");
   await expect(page.getByRole("option", { name: /June brief/ })).toContainText("Version 2");
   await box.press("Enter");
   await expect(remove).toBeVisible();

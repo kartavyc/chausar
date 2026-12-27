@@ -5,6 +5,7 @@ import { agentName } from "@/features/agents/names";
 import { works } from "@/features/ai/ask";
 import { ownerConnects, useMayConnectAI } from "@/features/ai/where";
 import { AttachmentTray, useAttachments } from "@/features/chat/attachments";
+import { useAgentMentions } from "@/features/chat/agent-mentions";
 import { Composer, type ComposerHandle } from "@/features/chat/composer";
 import { DraftOffer } from "@/features/chat/draft-offer";
 import { DraftTools } from "@/features/chat/draft-tools";
@@ -111,6 +112,7 @@ function DraftOnly({ home, choose, ref }: { home: Primary; choose?: () => void; 
   const files = useRef<HTMLInputElement>(null);
   const hint = useId();
   const focus = () => input.current?.focus();
+  const mentions = useAgentMentions(source, home.active, focus);
   const pick = () => files.current?.click();
   useImperativeHandle(ref, () => ({ focus, pick }));
   const save =
@@ -134,6 +136,7 @@ function DraftOnly({ home, choose, ref }: { home: Primary; choose?: () => void; 
       </div>
       <div className="rounded-xl border border-field/60 bg-surface focus-within:border-accent-strong">
         <AttachedUpdate home={home} />
+        {mentions.chips}
         <AttachmentTray state={tray} busy={false} />
         <textarea
           ref={input}

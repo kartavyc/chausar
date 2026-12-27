@@ -270,7 +270,6 @@ export function ConversationView({
             autoFocus
             onRoute={asleep || stopping ? undefined : routing.start}
             onSend={async (d) => {
-              // For groups the engine handles @everyone, names that overlap and replies in order.
               const sent = await sendDraft(call, c, d);
               if (sent?.delivery === "steered" && sent.reason)
                 toast(t("This reply could not take the message. It was saved for the next turn."));

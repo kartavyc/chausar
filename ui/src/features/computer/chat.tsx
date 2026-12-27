@@ -84,7 +84,7 @@ export function ChatComputer({ draft, agent, conversation, disabled, send }: Pro
               )
             : null;
   const textIssue =
-    /(^|[^\p{L}\p{N}])@/u.test(data.text) || data.text.trimStart().startsWith("/")
+    data.mentions?.length || /(^|[^\p{L}\p{N}])@/u.test(data.text) || data.text.trimStart().startsWith("/")
       ? t("Remove mentions and slash commands so the task goes only to the selected agent.")
       : null;
   const check = async (a: Agent) => {

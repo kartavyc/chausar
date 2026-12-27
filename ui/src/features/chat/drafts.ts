@@ -8,6 +8,7 @@ import { readTool } from "./tool-choice";
 import { type StoredFile, useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { store, useStore, type Store } from "@/kit";
+import { readMentions, type AgentMention } from "./composer-tokens";
 
 /** Non-serializable. Only the original window may retry with these bytes. */
 export type FileTransfer = {
@@ -31,7 +32,7 @@ export type Attached = {
 };
 
 type Contents = {
-  /** Bind a group draft to the ordered list the writer saw, including its lead. */
+  /** Bind a conversation draft to the ordered team the writer saw. */
   team?: string[];
   /** A Home draft keeps its addressee across setting changes and restores.
    * Older drafts without an addressee belong to the built-in lead. */
@@ -40,6 +41,7 @@ type Contents = {
   replyTo?: string;
   text: string;
   files: Attached[];
+  mentions?: AgentMention[];
   tool?: RequestedTool;
   tab?: TabRef;
   skill?: DraftSkill;
@@ -49,7 +51,9 @@ type Saved = Contents & { id: string; uncertain?: boolean };
 type State = Contents & { saved: Saved[]; unsaved?: boolean };
 export type DraftStore = Store<State> & { refresh?: () => void; forNewHomeDrafts?: (id?: string) => void };
 export function hasContents(d: Contents) {
-  return Boolean(d.text || d.replyTo !== undefined || d.files.length || d.tool || d.skill || d.tab);
+  return Boolean(
+    d.text || d.replyTo !== undefined || d.files.length || d.mentions?.length || d.tool || d.skill || d.tab,
+  );
 }
 export function needsOriginalWindow(draft: State) {
   return (
@@ -75,11 +79,12 @@ export function hasVolatileDraft() {
 
 // Store only uploaded references. An incomplete upload must never silently
 // disappear on reload. A desktop screen selection stays in memory exclusively.
-function encode({ text, files, choice, skill, tool, tab, replyTo, home, team }: Contents) {
+function encode({ text, files, mentions, choice, skill, tool, tab, replyTo, home, team }: Contents) {
   return {
     home,
     team,
     text,
+    mentions,
     replyTo,
     choice,
     skill,
@@ -103,10 +108,22 @@ function read(key: string): State {
       const legacy = JSON.parse(localStorage.getItem("chausar.drafts") ?? "{}")?.[key];
       return typeof legacy === "string" ? { ...blank, text: legacy } : blank;
     }
-    const decode = ({ text, files, choice, skill, tool, tab, replyTo, home, team }: Contents): Contents => {
+    const decode = ({
+      text,
+      files,
+      mentions,
+      choice,
+      skill,
+      tool,
+      tab,
+      replyTo,
+      home,
+      team,
+    }: Contents): Contents => {
       if (typeof text !== "string" || !Array.isArray(files)) throw new TypeError();
       return {
         text,
+        mentions: readMentions(mentions),
         team:
           team === undefined
             ? undefined
@@ -183,15 +200,7 @@ function read(key: string): State {
 // Announce only the presence of local work, never its words, attachments or author.
 const changes = new EventTarget();
 function active(draft: State) {
-  return !!(
-    draft.replyTo !== undefined ||
-    draft.tool ||
-    draft.tab ||
-    draft.skill ||
-    draft.text.trim() ||
-    draft.files.length ||
-    draft.saved.length
-  );
+  return !!draft.saved.length || hasContents({ ...draft, text: draft.text.trim() });
 }
 
 // Count stored drafts, including those set aside. Never expose text or create live
@@ -215,15 +224,7 @@ export function draftCount(keyFor: (area: string) => string) {
     const draft = read(key);
     if (draft.unsaved) return null;
     count += draft.saved.length;
-    if (
-      draft.replyTo !== undefined ||
-      draft.tool ||
-      draft.tab ||
-      draft.skill ||
-      draft.text.trim() ||
-      draft.files.length
-    )
-      count++;
+    if (hasContents({ ...draft, text: draft.text.trim() })) count++;
   }
   return count;
 }
@@ -287,17 +288,7 @@ export function draftStore(key: string | null): DraftStore {
         const old = localStorage.getItem("chausar.drafts");
         const legacy = JSON.parse(old ?? "{}");
         const hasOld = Object.hasOwn(legacy, key);
-        if (
-          next.replyTo === undefined &&
-          !next.text &&
-          !next.tool &&
-          !next.tab &&
-          !next.skill &&
-          !next.files.length &&
-          !next.saved.length &&
-          !next.choice &&
-          !hasOld
-        ) {
+        if (!hasContents(next) && !next.saved.length && !next.choice && !hasOld) {
           localStorage.removeItem(prefix + key);
         } else {
           localStorage.setItem(
@@ -379,9 +370,9 @@ export function quotedDraft(now: string, words: string) {
 /** Keep the outgoing draft until the engine acknowledges it. Never resend from storage. */
 export function park(source: DraftStore, uncertain = false) {
   const id = crypto.randomUUID();
-  source.set(({ text, files, saved, choice, skill, tool, tab, replyTo, home, team }) => ({
+  source.set(({ saved, unsaved: _unsaved, ...contents }) => ({
     ...empty(),
-    saved: [{ id, text, files, choice, skill, tool, tab, replyTo, home, team, uncertain }, ...saved],
+    saved: [{ ...contents, id, uncertain }, ...saved],
   }));
   return id;
 }
@@ -392,33 +383,12 @@ export function removeSaved(source: DraftStore, id: string) {
 
 export function restore(source: DraftStore, id: string) {
   source.set((d) => {
-    const entry = d.saved.find((s) => s.id === id);
+    const { saved: entries, unsaved: _unsaved, ...contents } = d;
+    const entry = entries.find((s) => s.id === id);
     if (!entry) return d;
-    const saved = d.saved.filter((s) => s.id !== id);
-    if (d.replyTo !== undefined || d.text || d.files.length || d.skill || d.tool || d.tab)
-      saved.unshift({
-        id: crypto.randomUUID(),
-        text: d.text,
-        home: d.home,
-        team: d.team,
-        replyTo: d.replyTo,
-        files: d.files,
-        choice: d.choice,
-        skill: d.skill,
-        tool: d.tool,
-        tab: d.tab,
-      });
-    return {
-      text: entry.text,
-      home: entry.home,
-      team: entry.team,
-      replyTo: entry.replyTo,
-      files: entry.files,
-      choice: entry.choice,
-      skill: entry.skill,
-      tool: entry.tool,
-      tab: entry.tab,
-      saved,
-    };
+    const saved = entries.filter((s) => s.id !== id);
+    if (hasContents(contents)) saved.unshift({ ...contents, id: crypto.randomUUID() });
+    const { id: _id, uncertain: _uncertain, ...restored } = entry;
+    return { ...restored, saved };
   });
 }

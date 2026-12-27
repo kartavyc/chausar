@@ -1,4 +1,9 @@
 export const suggestHi = {
+  "Remove mention of {name}": "{name} का उल्लेख हटाएँ",
+  "A mentioned agent is unavailable here. Remove that mention to continue.":
+    "जिस एजेंट का उल्लेख किया है, वह यहाँ उपलब्ध नहीं है। आगे बढ़ने के लिए वह उल्लेख हटाएँ।",
+  "Choose a skill or remove the unfinished search.": "कौशल चुनें या अधूरी खोज हटाएँ।",
+  "Remove agent mentions before asking a side question.": "अलग से सवाल पूछने से पहले एजेंटों के उल्लेख हटाएँ।",
   "Choose a tool or remove the unfinished search.": "टूल चुनें या अधूरी खोज हटाएँ।",
   "Attach a file or remove the unfinished search.": "फ़ाइल जोड़ें या अधूरी खोज हटाएँ।",
   "Resume search": "खोज जारी रखें",

@@ -18,7 +18,14 @@ function confirmsFirst(
 ) {
   // The transcript deliberately omits account bindings and skill revisions.
   // Identical words from another owner window cannot prove this request was accepted.
-  if (draft.computer || draft.requested_tool || draft.skills?.length || draft.browserExcerpt) return false;
+  if (
+    draft.explicitTo ||
+    draft.computer ||
+    draft.requested_tool ||
+    draft.skills?.length ||
+    draft.browserExcerpt
+  )
+    return false;
   if (
     !history.length ||
     history.length >= recoveryLimit ||
@@ -79,7 +86,7 @@ export async function sendDraft(call: ReturnType<typeof useCall>, c: Conversatio
   browser?.signal?.throwIfAborted();
   return call("messages.send", {
     conversation_id: c.id,
-    expected_agents: c.kind === "group" ? c.agent_ids : undefined,
+    expected_agents: c.agent_ids,
     text: reviewed ? [d.text, reviewed.scope].filter(Boolean).join("\n\n") : d.text,
     files: d.files,
     skills: d.skills,
@@ -89,7 +96,7 @@ export async function sendDraft(call: ReturnType<typeof useCall>, c: Conversatio
     page_excerpt: reviewed?.excerpt,
     mode: d.mode,
     reply_to: d.reply_to,
-    to: c.kind === "group" ? [] : d.to,
+    to: c.kind === "group" && !d.explicitTo ? [] : d.to,
   });
 }
 
