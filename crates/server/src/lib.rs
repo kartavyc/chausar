@@ -307,6 +307,10 @@ pub fn router(app: App, extra: &[Box<dyn Routes>], cfg: &Config) -> Router {
 
 /// Refuse to listen beyond this computer unless asked, and say how.
 pub fn check_reach(cfg: &Config) -> Result<()> {
+    if cfg.openai_compat && !cfg.addr.ip().is_loopback() {
+        return Err(Error::invalid("The OpenAI-compatible API requires a loopback address.")
+            .recovery("Use --addr 127.0.0.1:4680 or turn off --openai-compat."));
+    }
     if !cfg.addr.ip().is_loopback() && !cfg.allow_remote {
         return Err(Error::invalid(format!("Chausar would be reachable from other computers at {}.", cfg.addr))
             .recovery("Listen on 127.0.0.1, or turn remote access on deliberately with --allow-remote (and use TLS or a tunnel)."));

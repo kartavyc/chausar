@@ -172,6 +172,7 @@ pub async fn watchdog(k: chausar_kernel::Kernel) {
 
 /// Start `chausar serve` for this home in the background and wait until it answers.
 pub async fn start_detached(home: &Path, args: &ServeArgs) -> anyhow::Result<EngineInfo> {
+    args.check_reach()?;
     if let Some(info) = running(home) {
         return reuse_running(info, args.openai_compat);
     }
@@ -213,7 +214,13 @@ fn reuse_running(info: EngineInfo, openai_compat: bool) -> anyhow::Result<Engine
         return Ok(info);
     }
     let status = match info.openai_compat {
-        Some(true) => return Ok(info),
+        Some(true)
+            if !info.remote
+                && info.addr.parse::<std::net::SocketAddr>().is_ok_and(|a| a.ip().is_loopback()) =>
+        {
+            return Ok(info);
+        }
+        Some(true) => "The OpenAI-compatible API requires a verified loopback address.",
         Some(false) => "The OpenAI-compatible API is off.",
         None => "The running engine has not reported whether the OpenAI-compatible API is enabled.",
     };

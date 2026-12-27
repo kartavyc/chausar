@@ -12,13 +12,17 @@ impl Drop for TempHome {
 }
 
 fn start(home: &Path, args: &[&str]) -> Output {
+    engine(home, "start", args)
+}
+
+fn engine(home: &Path, command: &str, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_chausar"))
         .env_clear()
         .env("CHAUSAR_KEY", "file")
         .env("CODEX_HOME", home.join("codex-empty"))
         .arg("--home")
         .arg(home)
-        .arg("start")
+        .arg(command)
         .args(args)
         .output()
         .unwrap()
@@ -72,5 +76,31 @@ fn start_with_openai_compat_reports_the_existing_daemons_setting() {
         assert_eq!(fs::read_to_string(&info_path).unwrap(), metadata);
         assert!(!home.0.join("logs").exists(), "{out:?}");
     }
+    // The locked home also prevents a broken validation path from opening any listener.
+    for command in ["serve", "start"] {
+        for addr in ["0.0.0.0:4680", "[::]:4680", "192.0.2.1:4680"] {
+            let out = engine(&home.0, command, &["--allow-remote", "--addr", addr, "--openai-compat"]);
+            assert_eq!(out.status.code(), Some(1), "{out:?}");
+            assert!(String::from_utf8_lossy(&out.stderr).contains("loopback"), "{out:?}");
+            assert!(out.stdout.is_empty(), "{out:?}");
+        }
+    }
+    for (addr, remote, ok) in [
+        ("[::1]:4680", false, true),
+        ("127.0.0.1:4680", true, false),
+        ("0.0.0.0:4680", false, false),
+        ("bad", false, false),
+    ] {
+        info["addr"] = json!(addr);
+        info["remote"] = json!(remote);
+        fs::write(&info_path, info.to_string()).unwrap();
+        let out = start(&home.0, &["--openai-compat"]);
+        assert_eq!(out.status.success(), ok, "{out:?}");
+        if !ok {
+            assert!(String::from_utf8_lossy(&out.stderr).contains("loopback"), "{out:?}");
+            assert!(out.stdout.is_empty(), "{out:?}");
+        }
+    }
+    assert!(!home.0.join("logs").exists());
     drop(lock);
 }

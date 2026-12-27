@@ -30,7 +30,7 @@ pub struct ServeArgs {
     /// Listen on addresses other computers can reach. Use TLS or a tunnel with it.
     #[arg(long, env = "CHAUSAR_ALLOW_REMOTE")]
     pub allow_remote: bool,
-    /// Enable the OpenAI-compatible bot API.
+    /// Enable the OpenAI-compatible bot API on a loopback address.
     #[arg(long, env = "CHAUSAR_OPENAI_COMPAT")]
     pub openai_compat: bool,
     /// PEM certificate chain, to serve HTTPS directly.
@@ -40,6 +40,16 @@ pub struct ServeArgs {
     pub tls_key: Option<PathBuf>,
 }
 impl ServeArgs {
+    pub(crate) fn check_reach(&self) -> anyhow::Result<()> {
+        let cfg = Config {
+            allow_remote: self.allow_remote,
+            openai_compat: self.openai_compat,
+            ..Config::local(self.addr)
+        };
+        chausar_server::check_reach(&cfg)
+            .map_err(|e| anyhow!("{e} {}", e.recovery.clone().unwrap_or_default()))
+    }
+
     pub(crate) fn to_args(&self) -> Vec<String> {
         let mut a = vec!["--addr".into(), self.addr.to_string()];
         if let Some(u) = &self.ui {
@@ -391,6 +401,7 @@ pub async fn run(home: PathBuf, cmd: EngineCmd) -> anyhow::Result<i32> {
 }
 
 async fn serve_engine(home: PathBuf, a: ServeArgs) -> anyhow::Result<i32> {
+    a.check_reach()?;
     let lock = match daemon::lock(&home)? {
         daemon::Locked::Mine(l) => l,
         daemon::Locked::Theirs(info) => {
@@ -430,8 +441,6 @@ async fn serve_engine(home: PathBuf, a: ServeArgs) -> anyhow::Result<i32> {
         openai_compat: a.openai_compat,
         tls: a.tls_cert.zip(a.tls_key),
     };
-    chausar_server::check_reach(&cfg)
-        .map_err(|e| anyhow!("{e} {}", e.recovery.clone().unwrap_or_default()))?;
     let k = crate::open(home.clone())?;
     k.start().await.map_err(|e| anyhow!("{e} {}", e.detail.clone().unwrap_or_default()))?;
     let token = owner_token(&k)?;
