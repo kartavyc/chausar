@@ -55,7 +55,10 @@ async function studio(page: Page, app: Stage, englishOnly = false, hindi = false
       if (id === "slow") await new Promise((r) => setTimeout(r, 500));
       const ctx = new AudioContext();
       const dest = ctx.createMediaStreamDestination();
-      tracks.push(...dest.stream.getAudioTracks());
+      for (const track of dest.stream.getAudioTracks()) {
+        Object.defineProperty(track, "label", { value: id === "quiet" ? "Desk microphone" : id });
+        tracks.push(track);
+      }
       if (id !== "quiet") {
         const source = ctx.createOscillator();
         source.connect(dest);
@@ -67,6 +70,7 @@ async function studio(page: Page, app: Stage, englishOnly = false, hindi = false
   }, hindi);
   const requests: string[] = [];
   const said: string[] = [];
+  const answers: string[] = [];
   const languages: string[] = [];
   let stream: number | undefined;
   await page.routeWebSocket("**/rpc", (socket) => {
@@ -87,7 +91,12 @@ async function studio(page: Page, app: Stage, englishOnly = false, hindi = false
       if (req.op?.startsWith("voice.") || req.op === "messages.send") requests.push(req.op);
       if (req.op?.startsWith("voice.hear")) languages.push(req.input.language);
       if (req.op?.startsWith("voice.hear"))
-        return reply({ text: "One complete turn", listen: "this_computer", seconds: 1, ms: 12 });
+        return reply({
+          text: answers.shift() ?? "One complete turn",
+          listen: "this_computer",
+          seconds: 1,
+          ms: 12,
+        });
       if (req.op === "voice.live") {
         stream = req.id;
         return;
@@ -114,7 +123,20 @@ async function studio(page: Page, app: Stage, englishOnly = false, hindi = false
   const selectHold = () => dialog.getByRole("radio", { name: "Hold to talk" }).click();
   const input = dialog.getByRole("combobox", { name: "Microphone", exact: true });
   const hearing = () => expect(dialog.getByRole("status")).toHaveText("Hearing you");
-  return { requests, said, state, open, button, dialog, hold, selectHold, input, hearing, languages };
+  return {
+    requests,
+    said,
+    answers,
+    state,
+    open,
+    button,
+    dialog,
+    hold,
+    selectHold,
+    input,
+    hearing,
+    languages,
+  };
 }
 
 test("choose and test a microphone privately, remember timing, and handle permission errors", async ({
@@ -171,9 +193,55 @@ test("choose and test a microphone privately, remember timing, and handle permis
   }
   await input.selectOption("quiet");
   await button("Test mic").click();
-  await expect(dialog).toContainText("No microphone signal.", { timeout: 12000 });
+  await expect(dialog).toContainText("Check mute on Desk microphone", { timeout: 12000 });
   await expect.poll(open).toBe(0);
   expect(requests).toEqual([]);
+});
+
+test("a silent call names its input and switches microphones without reopening the old one", async ({
+  app,
+  page,
+}) => {
+  const { button, dialog, input, state, open, hearing, requests } = await studio(page, app);
+  await button("Audio settings").click();
+  await input.selectOption("quiet");
+  await button("Start talking").click();
+  await expect(dialog).toContainText("Check mute on Desk microphone", { timeout: 12000 });
+  expect(requests).toEqual([]);
+  await button("Change audio").click();
+  await expect.poll(open).toBe(0);
+  await expect(dialog).not.toContainText("Check mute on Desk microphone");
+  await input.selectOption("external");
+  await button("Start talking").click();
+  await hearing();
+  await button("Mute").click();
+  await expect.poll(open).toBe(0);
+  expect((await state()).attempts).toEqual(["quiet", "external"]);
+  expect(requests).toEqual([]);
+});
+
+test("sound without words ends a held turn without sending and a new turn still works", async ({
+  app,
+  page,
+}) => {
+  const { dialog, hold, selectHold, hearing, open, answers, said, requests } = await studio(page, app);
+  answers.push("  ");
+  await selectHold();
+  await hold.focus();
+  await page.keyboard.down("Space");
+  await hearing();
+  await page.keyboard.up("Space");
+  await expect(dialog).toContainText("I heard sound but couldn’t make out any words.");
+  await expect(dialog).not.toContainText("No microphone signal.");
+  expect(requests).toEqual(["voice.hear_local"]);
+  expect(said).toEqual([]);
+  await expect.poll(open).toBe(0);
+  await hold.focus();
+  await page.keyboard.down("Space");
+  await hearing();
+  await page.keyboard.up("Space");
+  await expect.poll(() => said).toEqual(["One complete turn"]);
+  await expect(dialog).not.toContainText("I heard sound but couldn’t make out any words.");
 });
 
 test("hold across a long pause and release on the same button to submit once", async ({

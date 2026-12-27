@@ -6,7 +6,7 @@ import { t } from "@/i18n";
 import type { DraftStore } from "./drafts";
 import { useStartChat } from "./send";
 import { liveTurn } from "./voice-stream";
-import { inputError, useVoiceInput } from "./voice-input";
+import { inputError, quietInput, useVoiceInput } from "./voice-input";
 import { useVoicePlayback } from "./voice-playback";
 import { completeSentence, handsFreeTurn } from "./voice-turn";
 import { base64, Ear, micProblem, listenIn, timings, useLatest } from "./voice";
@@ -263,7 +263,7 @@ export function useVoiceCall(target: VoiceTarget, live: boolean, nameFirst: bool
       if (v < 0.0001) {
         if (!quietSince) quietSince = performance.now();
         if (!warned && performance.now() - quietSince >= 8000) {
-          notice(t("No microphone signal. Check mute or choose another input."));
+          notice(quietInput(e.inputLabel));
           warned = true;
         }
       } else {
@@ -375,7 +375,11 @@ export function useVoiceCall(target: VoiceTarget, live: boolean, nameFirst: bool
             }
             return;
           }
-          if (!text) return;
+          if (!text.trim()) {
+            // A held turn already passed the sound gate. The microphone worked.
+            notice(t("I heard sound but couldn’t make out any words. Nothing sent. Try speaking again."));
+            return;
+          }
           notice("");
           pending.current = [pending.current, text].filter(Boolean).join(" ");
           if (held.current) clearTimeout(held.current);

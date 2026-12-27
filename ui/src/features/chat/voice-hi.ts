@@ -93,6 +93,10 @@ export const voiceHi = {
   "Turn cancelled. Nothing sent.": "बोलना रद्द किया। कुछ नहीं भेजा।",
   "Two-minute limit reached. Nothing sent. Try a shorter turn.":
     "दो मिनट पूरे हुए। कुछ नहीं भेजा। थोड़ा छोटा संदेश बोलें।",
+  "No microphone signal. Check mute on {name} or choose another input.":
+    "माइक से आवाज़ नहीं आ रही। देखें कि {name} म्यूट तो नहीं है या दूसरा माइक चुनें।",
+  "I heard sound but couldn’t make out any words. Nothing sent. Try speaking again.":
+    "आवाज़ आई लेकिन शब्द समझ नहीं आए। कुछ नहीं भेजा गया। फिर बोलकर देखें।",
   "No microphone signal. Check mute or choose another input.":
     "माइक से आवाज़ नहीं आ रही। म्यूट जाँचें या दूसरा माइक चुनें।",
   "Release to send": "भेजने के लिए छोड़ें",

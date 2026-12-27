@@ -223,7 +223,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
           </div>
         )}
         {v.unspoken && (
-          <p aria-live="polite" className="pt-3 text-center text-sm text-fg2">
+          <p aria-live="polite" className="break-words pt-3 text-center text-sm text-fg2">
             {v.unspoken}
           </p>
         )}
@@ -454,11 +454,9 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
                   {t("Interrupt")}
                 </Button>
               )}
-              {(live || off) && (
-                <Button kind="ghost" onClick={resetAudio}>
-                  {t("Change audio")}
-                </Button>
-              )}
+              <Button kind="ghost" onClick={resetAudio}>
+                {t("Change audio")}
+              </Button>
               <Button kind="danger" size="lg" icon={PhoneOff} onClick={end}>
                 {t("End")}
               </Button>

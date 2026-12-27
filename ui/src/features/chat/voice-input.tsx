@@ -13,6 +13,12 @@ export function microphoneError(err: unknown) {
       : t("The microphone could not be started.");
 }
 
+export function quietInput(label?: string) {
+  return label
+    ? t("No microphone signal. Check mute on {name} or choose another input.", { name: label })
+    : t("No microphone signal. Check mute or choose another input.");
+}
+
 export function inputError(err: unknown, deviceId: string) {
   return deviceId && micProblem(err) === "none"
     ? t("Selected microphone unavailable. Choose another input.")
@@ -286,12 +292,9 @@ export function MicrophoneCheck({
       notify(t("Checking the microphone for 8 seconds."));
       timer.current = setTimeout(() => {
         if (test.current !== mic) return;
+        const result = heard ? t("Sound detected. Microphone off.") : quietInput(mic.inputLabel);
         stop();
-        notify(
-          heard
-            ? t("Sound detected. Microphone off.")
-            : t("No microphone signal. Check mute or choose another input."),
-        );
+        notify(result);
       }, 8000);
     } catch (err) {
       if (test.current !== mic) return;
