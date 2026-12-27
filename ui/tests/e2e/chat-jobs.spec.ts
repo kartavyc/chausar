@@ -215,6 +215,7 @@ test("a missing prerequisite has a reason in the agent dock and cancellation rem
   const chip = jobs.getByRole("button", { name: /Choose dates/ });
   await chip.click();
   await app.call("tasks.update", { id: dep.id, event: "cancel" }, ws);
+  await expect(jobs).toHaveCount(1);
   await expect(jobs.getByText(/Find the venue/)).toBeVisible();
   await page.screenshot({ path: info.outputPath("dock.png") });
   await app.call("tasks.update", { id: job.id, event: "cancel" }, ws);

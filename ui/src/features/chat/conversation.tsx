@@ -113,7 +113,7 @@ export function ConversationView({
       <Discussions chat={c} />
       {!beside && !asleep && c.state !== "archived" && (c.kind === "group" || c.kind === "direct") && (
         <ChatJobs
-          key={c.id}
+          key={"jobs:" + c.id}
           chat={c}
           quote={ask && c.state === "open" ? (text) => composer.current?.quote(text) : undefined}
         />
@@ -167,7 +167,7 @@ export function ConversationView({
           beside={beside}
         />
       )}
-      {!beside && <ChatHelpers key={c.id} conversation={c} />}
+      {!beside && <ChatHelpers key={"helpers:" + c.id} conversation={c} />}
       <WorkingLine conversation={c} asleep={asleep} steps={steps} />
       <div className="mx-auto w-full max-w-[47rem] px-6 pb-4 narrow:px-3 narrow:pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
         <ReadingBar key={speech.owned.scope} source={speech} messages={data.messages} />
