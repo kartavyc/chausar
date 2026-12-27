@@ -93,6 +93,10 @@ async fn metered_desk(previous: Option<Desk>) -> Desk {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_replayed_send_reuses_one_selection_and_two_independent_tasks_in_the_discussion() {
     let d = metered_desk(None).await;
+    // Connecting a metered provider performs one separate account check.
+    let setup = d.brain.seen();
+    assert_eq!(setup.len(), 1);
+    assert!(setup[0].run_id.starts_with("test_"));
     let (channel, [lead, design, research]) = team(&d).await;
     assert_eq!(setting(&d, &channel).await["automatic_routing"], false);
     enable(&d, &channel, 2).await;
@@ -147,7 +151,7 @@ async fn a_replayed_send_reuses_one_selection_and_two_independent_tasks_in_the_d
                 .any(|p| p["kind"] == "task" && p["id"] == root["task_id"])
         );
     }
-    let seen = d.brain.seen();
+    let seen = &d.brain.seen()[setup.len()..];
     assert_eq!(seen.len(), 3);
     assert!(seen[0].session.is_none() && seen[0].history.is_empty() && seen[0].tools.is_empty());
     assert!(!seen[0].network && !seen[0].own_tools && !seen[0].had_mcp);
@@ -171,7 +175,7 @@ async fn a_replayed_send_reuses_one_selection_and_two_independent_tasks_in_the_d
     let mut changed = request;
     changed["text"] = json!("A different message under the same request ID.");
     assert_eq!(d.call("messages.send", changed).await.unwrap_err().code, Code::Conflict);
-    assert_eq!(d.brain.seen().len(), 3);
+    assert_eq!(d.brain.seen().len(), setup.len() + 3);
     assert_eq!(runs(&d, &chat).await.len(), 2);
 }
 
