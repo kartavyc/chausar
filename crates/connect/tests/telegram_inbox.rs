@@ -152,6 +152,22 @@ async fn messages_arrive_once_and_replies_send_once() {
     k.shutdown().await;
 }
 
+/// The checks passed, then they said stop before the request was made.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_after_the_checks_still_holds_the_message() {
+    let out = Outreach::default();
+    let (k, bot, _) = setup(Some(out.clone())).await;
+    let ctx = testkit::owner(&k);
+    let e = ctx
+        .call("inbox.send", json!({ "to": "666000", "channel": "telegram", "text": "Hello", "key": "late" }))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, Code::Denied, "{e:?}");
+    assert_eq!(out.named("outreach.preflight").len(), 1, "the earlier checks had passed");
+    assert!(bot.sent.lock().unwrap().is_empty());
+    k.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn without_outreach_nothing_is_sent() {
     let (k, bot, _) = setup(None).await;

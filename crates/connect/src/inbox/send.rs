@@ -756,7 +756,10 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
         return done(ctx.read(|c| super::message(c, &ws, id))?);
     }
     let row_id = row.id.clone();
-    let result = crate::tools::run(ctx, &hub, row, "send", input).await;
+    // Reading a template's words and keeping the receipt take time: look once more as it leaves.
+    let still =
+        || ctx.read(|db| super::guard::last_look(ctx, db, &t.channel, &to, m.meta["purpose"].as_str()));
+    let result = crate::tools::run_checked(ctx, &hub, row, "send", input, &still).await;
     ctx.write(|tx| {
         match &result {
             Ok(v) => super::completion::accepted(

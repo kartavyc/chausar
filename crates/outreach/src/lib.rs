@@ -7,6 +7,7 @@
 pub mod calendar;
 pub mod condition;
 pub mod consent;
+pub mod dispatch;
 pub mod erase;
 pub mod forget;
 pub mod limits;
@@ -119,6 +120,7 @@ impl Module for Outreach {
         s.machine::<sequence::SequenceMachine>();
         s.machine::<sequence::StepMachine>();
         s.machine::<limits::BreakerMachine>();
+        s.provide(std::sync::Arc::new(chausar_connect::inbox::SendGuard(dispatch::last_look)));
         s.job(sequence::plan::SEND_JOB, sequence::run::Sender);
         consent::register(s);
         suppression::register(s);

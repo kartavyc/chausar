@@ -260,10 +260,13 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
                 if let Err(e) = bridge.check_sender(row).await {
                     return Dispatch::Rejected(e);
                 }
+                // One read, with nothing awaited between it and the request: a stop that
+                // arrived while the bridge was answering still counts.
                 if let Err(e) = ctx.read(|db| {
                     let latest = thread(db, ws, &t.id)?;
                     assist::check_revision(db, &latest, &i.reply_revision, Some(&id))?;
-                    quiet_hours(db, &latest, ctx.k.now())
+                    quiet_hours(db, &latest, ctx.k.now())?;
+                    guard::last_look(&ctx, db, device::ID, &i.to, Some("reply"))
                 }) {
                     return Dispatch::Rejected(e);
                 }

@@ -69,6 +69,8 @@ Crates depend on `kernel`. They reach each other by calling operations (`ctx.cal
 
 The careers module supplies a calendar guard to the connector. It verifies a confirmed interview and its chosen account again after the live availability check, immediately before the connector writes. This callback runs locally on the same records as the booking. All calendar actions still go through the registered operations.
 
+Outreach supplies the same kind of guard for messages (`chausar_connect::inbox::SendGuard`). `outreach.preflight` judges a message first; the do-not-contact list and withdrawn agreement are then read once more as it leaves from `inbox.send` or `inbox.whatsapp_reply`, after the account checks and the receipt, because a stop can arrive while those wait. Without the guard nothing is sent.
+
 Voice is split three ways, each where its parts already live. Writing speech down (`voice.*`) is a small module of its own inside `content`, because whisper.cpp, its pinned model, the confined helper that runs programs and the OpenAI key are there already; it has its own migrations and forgetting, and `agents` cannot depend on `content`. Speaking is the screen's own: the system's voices through the browser, sentence by sentence, so it stops at once and knows how much was said. What was not heard is a message, so it belongs to `agents` (`messages.heard`), and so do the sources under an answer (`messages.sources`), which are made from the run's own calls.
 
 ## Records with strict lifecycles

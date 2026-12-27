@@ -338,7 +338,19 @@ pub(crate) async fn send_shown(
 }
 
 /// Run a verb on a connection, inside a receipt if the outside world will notice.
-pub async fn run(ctx: &Ctx, hub: &Arc<Hub>, row: Connection, verb: &str, mut input: Value) -> Result<Value> {
+pub async fn run(ctx: &Ctx, hub: &Arc<Hub>, row: Connection, verb: &str, input: Value) -> Result<Value> {
+    run_checked(ctx, hub, row, verb, input, &|| Ok(())).await
+}
+
+/// `run`, with a `last` look made after everything has been prepared, just before something leaves.
+pub(crate) async fn run_checked(
+    ctx: &Ctx,
+    hub: &Arc<Hub>,
+    row: Connection,
+    verb: &str,
+    mut input: Value,
+    last: &(dyn Fn() -> Result<()> + Send + Sync),
+) -> Result<Value> {
     let (adapter, m) = hub.connector(&row.connector)?;
     let v = m
         .verbs
@@ -391,6 +403,9 @@ pub async fn run(ctx: &Ctx, hub: &Arc<Hub>, row: Connection, verb: &str, mut inp
                     connection::works(&now) && !now.orphaned && email::binding(&now) == email::binding(&row)
                 }) {
                     return Dispatch::Rejected(Error::conflict("Check the original email account."));
+                }
+                if let Err(e) = last() {
+                    return Dispatch::Rejected(e);
                 }
                 match adapter.call(&conn, &v.name, input.clone()).await {
                     Ok(v) if calendar && verb=="create_event" && v["external_id"].as_str().is_none_or(|s|s.trim().is_empty()) =>

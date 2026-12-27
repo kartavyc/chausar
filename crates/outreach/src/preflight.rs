@@ -363,6 +363,18 @@ pub struct Asked<'a> {
     pub basis_found: bool,
 }
 
+/// `suppression::barred` for a message on this channel.
+pub(crate) fn barred_on(c: &Connection, ws: &str, channel: &str, a: &Address) -> Result<Option<String>> {
+    let reason = suppression::barred(c, ws, a)?;
+    // Linked numbers used to be stored as channel handles. A stop
+    // recorded before phone matching was added still applies.
+    if reason.is_none() && channel == "whatsapp_device" && matches!(a, Address::Phone(_)) {
+        let legacy = Address::Handle { channel: channel.into(), id: a.text() };
+        return suppression::barred(c, ws, &legacy);
+    }
+    Ok(reason)
+}
+
 /// Read what `check` needs. Any error means the message must not go.
 pub fn load(c: &Connection, ws: &str, now: Ms, q: &Asked) -> Result<World> {
     let Asked { message: m, who, accounts, step, basis_found } = *q;
@@ -393,20 +405,9 @@ pub fn load(c: &Connection, ws: &str, now: Ms, q: &Asked) -> Result<World> {
                 version: None,
                 now,
             };
-            // Linked numbers used to be stored as channel handles. A stop
-            // recorded before phone matching was added still applies.
-            let suppressed = suppression::barred(c, ws, a)
-                .and_then(|reason| {
-                    if reason.is_none() && m.channel == "whatsapp_device" && matches!(a, Address::Phone(_)) {
-                        let legacy = Address::Handle { channel: m.channel.clone(), id: a.text() };
-                        suppression::barred(c, ws, &legacy)
-                    } else {
-                        Ok(reason)
-                    }
-                })
-                .map_err(|e| {
-                    tracing::error!(error = ?e, "the do-not-contact list could not be read");
-                });
+            let suppressed = barred_on(c, ws, &m.channel, a).map_err(|e| {
+                tracing::error!(error = ?e, "the do-not-contact list could not be read");
+            });
             (
                 suppressed,
                 consent::check(c, ws, Some(a), &q)?,

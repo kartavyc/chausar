@@ -7,7 +7,8 @@ use chausar_kernel::{Ctx, Effect, Error, Kernel, Module, Op, Setup, testkit};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
-/// Records calls; `outreach.preflight` refuses any text containing "blocked".
+/// Records calls; `outreach.preflight` refuses any text containing "blocked", and the look made
+/// as a message leaves refuses the chat `666000`, as if they had just said stop.
 #[derive(Default, Clone)]
 pub struct Outreach {
     pub calls: Arc<Mutex<Vec<(String, Value)>>>,
@@ -18,6 +19,12 @@ impl Module for Outreach {
         "outreach_stub"
     }
     fn register(&self, s: &mut Setup) {
+        s.provide(Arc::new(chausar_connect::inbox::SendGuard(|_, _, _, to, _, _| {
+            if to == "666000" {
+                return Err(Error::new(chausar_kernel::Code::Denied, "They asked you to stop."));
+            }
+            Ok(())
+        })));
         for name in ["outreach.preflight", "consent.record", "suppression.add"] {
             let calls = self.calls.clone();
             s.ops.add(Op::new(Effect::Write, name, &format!("Stub {name}")), move |_: Ctx, i: Value| {

@@ -1,0 +1,226 @@
+//! A reply from a linked WhatsApp number through the real inbox, connector and outreach checks,
+//! against a local stand-in for the bridge. A stop that arrives while the bridge is answering the
+//! last identity check still keeps the message from leaving.
+
+use axum::extract::{Path, State};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chausar_kernel::{Actor, Code, Ctx, Kernel, Module, SECOND, testkit};
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use tokio::sync::Notify;
+
+const PHONE: &str = "12025550101@c.us";
+const CHAT: &str = "12025550102@c.us";
+const THEM: &str = "+12025550102";
+const PNG: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+
+#[derive(Default)]
+struct Bridge {
+    status: Mutex<&'static str>,
+    messages: Mutex<Vec<Value>>,
+    /// Identity checks since a send began. Nothing is counted before that.
+    checks: Mutex<Option<u32>>,
+    entered: Notify,
+    resume: Notify,
+    posts: Mutex<Vec<Value>>,
+}
+
+async fn create(Json(input): Json<Value>) -> Json<Value> {
+    Json(json!({ "name": input["name"], "status": "STARTING" }))
+}
+
+async fn status(State(b): State<Arc<Bridge>>, Path(name): Path<String>) -> Json<Value> {
+    // The first check comes before anything is written down; the second is just before the request.
+    let second = b.checks.lock().unwrap().as_mut().is_some_and(|n| {
+        *n += 1;
+        *n == 2
+    });
+    if second {
+        b.entered.notify_one();
+        b.resume.notified().await;
+    }
+    let state = *b.status.lock().unwrap();
+    let me = (state == "WORKING").then(|| json!({ "id": PHONE }));
+    Json(json!({
+        "name": name, "status": state, "engine": { "engine": "GOWS" },
+        "config": { "ignore": { "groups": true } }, "me": me,
+    }))
+}
+
+async fn qr() -> Json<Value> {
+    Json(json!({ "mimetype": "image/png", "data": PNG }))
+}
+
+async fn messages(State(b): State<Arc<Bridge>>) -> Json<Value> {
+    Json(json!(*b.messages.lock().unwrap()))
+}
+
+async fn send_text(State(b): State<Arc<Bridge>>, Json(input): Json<Value>) -> Json<Value> {
+    b.posts.lock().unwrap().push(input.clone());
+    Json(json!({
+        "id": format!("true_{CHAT}_sent"), "fromMe": true, "from": PHONE, "to": CHAT,
+        "body": input["text"], "hasMedia": false,
+    }))
+}
+
+struct Desk {
+    k: Kernel,
+    owner: Ctx,
+    bridge: Arc<Bridge>,
+    thread: Value,
+    review: Value,
+}
+
+/// A linked number, one message from them, and a reply the owner has reviewed.
+async fn desk() -> Desk {
+    let bridge = Arc::new(Bridge::default());
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port().to_string();
+    let app = Router::new()
+        .route("/api/sessions", post(create))
+        .route("/api/sessions/{name}", get(status))
+        .route("/api/sendText", post(send_text))
+        .route("/api/{name}/auth/qr", get(qr))
+        .route("/api/{name}/chats/{chat}/messages", get(messages))
+        .with_state(bridge.clone());
+    tokio::spawn(async move { axum::serve(l, app).await.ok() });
+    let all: Vec<Box<dyn Module>> = vec![
+        Box::new(chausar_business::Business),
+        Box::new(chausar_connect::Connect::default()),
+        Box::new(chausar_outreach::Outreach),
+    ];
+    let k = testkit::kernel(all).await;
+    let owner = testkit::owner(&k);
+    let form = owner.call("connections.start", json!({ "connector": "whatsapp_device" })).await.unwrap();
+    let id = form["connection_id"].as_str().unwrap().to_string();
+    let values = json!({ "api_key": "fictional-bridge-only", "port": port });
+    owner.call("connections.finish", json!({ "connection_id": id, "values": values })).await.unwrap();
+    *bridge.status.lock().unwrap() = "SCAN_QR_CODE";
+    owner.call("connections.whatsapp_pair", json!({ "id": id })).await.unwrap();
+    *bridge.status.lock().unwrap() = "WORKING";
+    let linked = owner.call("connections.whatsapp_pair", json!({ "id": id })).await.unwrap();
+    assert_eq!(linked["state"], "linked", "{linked}");
+    // Let the first health check finish, so it is not counted as one of the send's.
+    testkit::eventually("the next health check scheduled", || {
+        k.db()
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM jobs WHERE dedupe=? AND state='queued' AND run_at>?)",
+                    chausar_kernel::rusqlite::params![format!("poll:{id}"), testkit::START],
+                    |r| r.get::<_, bool>(0),
+                )?)
+            })
+            .unwrap()
+    })
+    .await;
+    k.clock().advance(10 * SECOND);
+    *bridge.messages.lock().unwrap() = vec![json!({
+        "id": "first", "fromMe": false, "from": CHAT, "to": PHONE, "hasMedia": false,
+        "timestamp": k.now() / SECOND - 1, "body": "When can I collect my order?",
+    })];
+    let added = owner.call("connections.whatsapp_import", json!({ "id": id, "chat": CHAT })).await.unwrap();
+    assert_eq!(added["added"], 1, "{added}");
+    testkit::eventually("outreach heard them", || {
+        k.db()
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM outreach_replies WHERE match_key=? AND kind='reply')",
+                    [THEM],
+                    |r| r.get::<_, bool>(0),
+                )?)
+            })
+            .unwrap()
+    })
+    .await;
+    let threads = owner.call("inbox.threads", json!({ "connection_id": id })).await.unwrap();
+    let thread = json!({ "id": threads[0]["id"] });
+    let view = owner.call("inbox.thread", thread.clone()).await.unwrap();
+    let input = json!({
+        "thread_id": thread["id"], "reply_revision": view["reply_revision"], "text": "This afternoon.",
+    });
+    let review = owner.call("inbox.whatsapp_review", input).await.unwrap();
+    Desk { k, owner, bridge, thread, review }
+}
+
+impl Desk {
+    /// Send the reviewed reply, and do `meanwhile` while the bridge is answering the last check.
+    async fn send_while(&self, meanwhile: impl Future<Output = ()>) -> chausar_kernel::Result<Value> {
+        *self.bridge.checks.lock().unwrap() = Some(0);
+        let send = self.owner.call("inbox.whatsapp_reply", self.review.clone());
+        tokio::pin!(send);
+        tokio::select! {
+            r = &mut send => panic!("finished before the last identity check: {r:?}"),
+            () = self.bridge.entered.notified() => {}
+        }
+        meanwhile.await;
+        self.bridge.resume.notify_one();
+        send.await
+    }
+
+    /// Nothing reached the bridge, both records say so, and neither repeats the owner's note.
+    async fn assert_held(&self, result: chausar_kernel::Result<Value>) {
+        let e = result.unwrap_err();
+        assert_eq!(e.code, Code::Denied, "{e:?}");
+        assert!(self.bridge.posts.lock().unwrap().is_empty());
+        let view = self.owner.call("inbox.thread", self.thread.clone()).await.unwrap();
+        assert_eq!(view["messages"][1]["delivery"], "failed", "{view}");
+        let receipts = self.owner.call("receipts.list", json!({})).await.unwrap();
+        let receipt = receipts.as_array().unwrap().iter().find(|r| r["tool"] == "inbox.whatsapp_reply");
+        assert_eq!(receipt.unwrap()["state"], "failed", "{receipts}");
+        for seen in [format!("{e:?}"), receipts.to_string(), view.to_string()] {
+            assert!(!seen.contains("private note"), "{seen}");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_number_listed_while_the_bridge_answers_is_not_sent_to() {
+    let d = desk().await;
+    let result = d
+        .send_while(async {
+            let stop = json!({ "value": THEM, "reason": "A private note about them" });
+            d.owner.call("suppression.add", stop).await.unwrap();
+        })
+        .await;
+    d.assert_held(result).await;
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agreement_taken_back_while_the_bridge_answers_is_not_sent_to() {
+    let d = desk().await;
+    let result = d
+        .send_while(async {
+            let no = json!({
+                "address": THEM, "channel": "whatsapp_device", "purpose": "messages", "granted": false,
+                "evidence": { "source": "a phone call", "text": "A private note about them", "given_by": "person" },
+            });
+            d.owner.call("consent.record", no).await.unwrap();
+        })
+        .await;
+    d.assert_held(result).await;
+    d.k.shutdown().await;
+}
+
+/// The list belongs to its workspace, and an ordinary reply still leaves.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_workspaces_list_does_not_hold_this_reply() {
+    let d = desk().await;
+    let result = d
+        .send_while(async {
+            let other = d
+                .owner
+                .call("workspaces.create", json!({ "name": "Test studio", "kind": "business" }))
+                .await
+                .unwrap();
+            let elsewhere = d.k.ctx(Actor::Owner, Some(other["id"].as_str().unwrap()));
+            let stop = json!({ "value": THEM, "reason": "A private note about them" });
+            elsewhere.call("suppression.add", stop).await.unwrap();
+        })
+        .await;
+    assert_eq!(result.unwrap()["delivery"], "sent");
+    assert_eq!(d.bridge.posts.lock().unwrap().len(), 1);
+    d.k.shutdown().await;
+}
