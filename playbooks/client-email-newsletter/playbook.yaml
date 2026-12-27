@@ -1,0 +1,68 @@
+format: 1
+id: client-email-newsletter
+version: 1.0.0
+title: Monthly client newsletter
+summary: Plan and review a useful issue, reconcile its permissioned audience, and report results from the client's email platform.
+category: marketing
+tags: [newsletter, consent, editorial, deliverability]
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+icon: mail
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+parameters:
+  - {id: desk_name, question: What does your newsletter desk trade as?, kind: text, sample: Banyan Edition Desk, shareable: false}
+  - {id: owner_name, question: Who signs your notes to clients?, kind: text, sample: Asha Rao, shareable: false}
+  - {id: desk_mailbox, question: Which desk inbox handles enquiries and client reports?, kind: connection, sample: con_desk}
+  - {id: edition_fee, question: What do you charge for one completed edition before tax?, kind: money, sample: "6000"}
+  - {id: payment_terms_days, question: How many days do clients have to pay an invoice?, kind: integer, default: 14}
+  - {id: payment_instructions, question: What payment instructions should the covering email give the client?, kind: text, sample: "Reply to this note and I will confirm how to pay.", shareable: false}
+  - {id: tax_treatment, question: Which tax treatment has your accountant advised?, kind: select, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, question: What GST rate applies when GST is added?, kind: percent, required: false, sample: "18"}
+  - {id: service_code, question: What service code should appear when GST is added?, kind: text, required: false, sample: "998599"}
+  - {id: reverse_charge, question: Does reverse charge apply to your invoices?, kind: boolean, default: false}
+permissions:
+  - id: direct-mail-denied
+    title: Keep direct mail out of the editorial agents' hands
+    why: The desk prepares client notes through Outreach. Editions go only through the client's separately controlled email platform.
+    rule: deny
+    tools: [inbox.send]
+    agents: [edition-editor, results-reader]
+  - id: invoice-issue-ask
+    title: Ask before issuing an edition invoice
+    why: The owner checks the service date, customer, tax and total before the invoice is issued.
+    rule: ask
+    tools: [money.invoice_issue]
+sources:
+  - id: gmail-sender
+    title: Gmail email sender guidelines FAQ
+    publisher: Google Workspace
+    url: https://support.google.com/a/answer/14229414
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: The December research identifies authenticated sending, one-click unsubscribe and complaint rates as things to check with Gmail bulk sender guidance.
+  - id: newsletter-writers
+    title: Hire newsletter writers
+    publisher: Upwork
+    url: https://www.upwork.com/hire/newsletter-writers/us/
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: The December research found hourly writing services. Writing is separately purchasable from list review, campaign QA and reporting.
+  - id: brevo-plans
+    title: Brevo plans
+    publisher: Brevo
+    url: https://www.brevo.com/pricing/
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: Provider plan and daily send capacity are distinct costs and checks to confirm on the client's account.
+  - id: listmonk
+    title: Listmonk newsletter and mailing list manager
+    publisher: Listmonk contributors
+    url: https://github.com/knadh/listmonk
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: AGPL-licensed alternative for managing subscribers and campaigns with a separately configured sender.
+changes: ["1.0.0: Editorial planning, exact-copy review, campaign audience and release checks, evidence and outcome notes."]

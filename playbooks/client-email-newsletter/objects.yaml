@@ -1,0 +1,117 @@
+types:
+  - name: nld_inquiry
+    title: Newsletter inquiry
+    plural: Newsletter inquiries
+    icon: inbox
+    description: A first-party inbound or permissioned introduction, held before there is a pilot.
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Business name, kind: text, required: true}
+      - {name: contact_name, title: Inquiry contact, kind: text, required: true, sensitive: true}
+      - {name: email, title: Their work email, kind: email, required: true, sensitive: true}
+      - {name: source_kind, title: How they asked, kind: select, options: [inbound, introduction], required: true}
+      - {name: permission_ref, title: Reply or introduction evidence, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: received, explain: Review whether they asked for a reply.}
+        - {name: processed, explain: The inquiry was processed or matched to an existing programme., final: true}
+        - {name: declined, explain: No contact permission was given., final: true}
+      transitions:
+        - {from: received, event: process, to: processed, by: [owner]}
+        - {from: received, event: decline, to: declined, by: [owner]}
+  - name: nld_program
+    title: Newsletter programme
+    plural: Newsletter programmes
+    icon: briefcase
+    description: The pilot relationship and one client's sender profile and publishing responsibilities.
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Business name, kind: text, required: true}
+      - {name: contact_name, title: Client approver, kind: text, required: true, sensitive: true}
+      - {name: email, title: Approver email, kind: email, required: true, sensitive: true}
+      - {name: source_kind, title: Inquiry source, kind: select, options: [inbound, introduction], required: true}
+      - {name: inquiry, title: Original inquiry, kind: relation, to: nld_inquiry}
+      - {name: list_origin, title: Origin of the candidate segment, kind: select, options: [first_party, unknown, purchased, scraped, rented]}
+      - {name: list_size, title: Estimated candidate count, kind: integer}
+      - {name: editorial_goal, title: What readers should get from the series, kind: long_text}
+      - {name: sender_domain, title: Authenticated From domain, kind: text}
+      - {name: platform_account, title: Email platform account reference, kind: text, sensitive: true}
+      - {name: business_footer, title: Business identity and mailing address for the footer, kind: long_text}
+      - {name: suppression_owner, title: Who applies opt-outs and bounce exclusions, kind: text, sensitive: true}
+      - {name: agreement_ref, title: Accepted scope and price reference, kind: text, sensitive: true}
+      - {name: customer, title: Billed organisation, kind: relation, to: organisation}
+    states:
+      states:
+        - {name: prospect, explain: The first reply may be prepared.}
+        - {name: quoted, explain: The pilot terms are ready for review.}
+        - {name: onboarding, explain: The owner has recorded the agreement.}
+        - {name: active, explain: The sender profile and responsible people are recorded.}
+        - {name: paused, explain: Do not release an edition until the client has investigated.}
+        - {name: declined, explain: The programme is closed., final: true}
+      transitions:
+        - {from: prospect, event: quote, to: quoted, by: [owner]}
+        - {from: prospect, event: decline, to: declined, by: [owner]}
+        - {from: quoted, event: accept, to: onboarding, guard: "not empty(fields.agreement_ref)", by: [owner]}
+        - {from: quoted, event: decline, to: declined, by: [owner]}
+        - {from: onboarding, event: start, to: active, guard: "fields.list_origin == 'first_party' and not empty(fields.sender_domain) and not empty(fields.platform_account) and not empty(fields.business_footer) and not empty(fields.suppression_owner) and not empty(fields.customer)", by: [owner]}
+        - {from: onboarding, event: decline, to: declined, by: [owner]}
+        - {from: active, event: pause, to: paused, by: [owner]}
+        - {from: paused, event: resume, to: active, by: [owner]}
+        - {from: paused, event: decline, to: declined, by: [owner]}
+  - name: nld_edition
+    title: Calendar edition
+    plural: Calendar editions
+    icon: calendar
+    description: A dated editorial brief, reviewed copy, campaign release evidence and two outcome snapshots for one client.
+    title_field: label
+    fields:
+      - {name: label, title: Edition name, kind: text, required: true}
+      - {name: programme, title: Newsletter programme, kind: relation, to: nld_program, required: true}
+      - {name: customer, title: Billed organisation, kind: relation, to: organisation, required: true}
+      - {name: issue_month, title: Calendar month written YYYY-MM, kind: text, required: true}
+      - {name: draft_due, title: Draft due on, kind: date, required: true}
+      - {name: intended_send, title: Planned release time, kind: datetime, required: true}
+      - {name: reader_segment, title: Intended reader segment, kind: text}
+      - {name: verified_story, title: Approved factual story and terms, kind: long_text}
+      - {name: useful_tip, title: Useful tip confirmed by the client, kind: long_text}
+      - {name: proof_ref, title: Private reference to source facts and permissions, kind: text, sensitive: true}
+      - {name: action_label, title: One primary call to action, kind: text}
+      - {name: action_url, title: HTTPS primary link with email campaign tags, kind: url}
+      - {name: feedback, title: Consolidated client changes, kind: long_text}
+      - {name: editorial, title: Reviewed copy and source snapshot, kind: json, sensitive: true}
+      - {name: audience_source, title: Current campaign audience and suppression extract, kind: json, sensitive: true}
+      - {name: preflight, title: Campaign-specific tests and built preview, kind: json, sensitive: true}
+      - {name: clearance, title: Exact approved release packet, kind: json, sensitive: true}
+      - {name: hold_reason, title: Reason release is on hold, kind: long_text}
+      - {name: receipt, title: Observed campaign send receipt, kind: json, sensitive: true}
+      - {name: sent_evidence, title: Recorded send evidence and approved audience, kind: json, sensitive: true}
+      - {name: outcome_source, title: Current platform result export, kind: json, sensitive: true}
+      - {name: early, title: Accepted observation after 48 hours, kind: json, sensitive: true}
+      - {name: final_observation, title: Accepted observation after seven days, kind: json, sensitive: true}
+      - {name: delivered_count, title: Delivered at final observation, kind: integer}
+      - {name: click_count, title: Unique primary link clickers at final observation, kind: integer}
+      - {name: unsubscribe_count, title: Unsubscribed at final observation, kind: integer}
+      - {name: complaint_count, title: Complaints at final observation, kind: integer}
+    states:
+      states:
+        - {name: planned, explain: The calendar slot is open for its brief.}
+        - {name: changes, explain: The client requested changes to the current edition.}
+        - {name: reviewed, explain: The exact copy is approved. The audience and email platform tests still need release review.}
+        - {name: ready, explain: A person approved a campaign release packet. Recheck current provider data before using it.}
+        - {name: sent, explain: An actual provider send was recorded and now needs outcomes.}
+        - {name: reported, explain: The final result was prepared for client review., final: true}
+        - {name: cancelled, explain: The edition was cancelled before release., final: true}
+      transitions:
+        - {from: planned, event: request_changes, to: changes, by: [owner]}
+        - {from: planned, event: approve_copy, to: reviewed, guard: "not empty(fields.editorial)", by: [owner]}
+        - {from: changes, event: approve_copy, to: reviewed, guard: "not empty(fields.editorial)", by: [owner]}
+        - {from: reviewed, event: revise, to: changes, by: [owner]}
+        - {from: reviewed, event: clear, to: ready, guard: "not empty(fields.clearance) and empty(fields.hold_reason)", by: [owner]}
+        - {from: ready, event: invalidate, to: reviewed, by: [owner]}
+        - {from: ready, event: revise, to: changes, by: [owner]}
+        - {from: ready, event: record_send, to: sent, guard: "not empty(fields.sent_evidence)", by: [owner]}
+        - {from: sent, event: report, to: reported, guard: "not empty(fields.final_observation)", by: [owner]}
+        - {from: planned, event: cancel, to: cancelled, by: [owner]}
+        - {from: changes, event: cancel, to: cancelled, by: [owner]}
+        - {from: reviewed, event: cancel, to: cancelled, by: [owner]}
+        - {from: ready, event: cancel, to: cancelled, by: [owner]}

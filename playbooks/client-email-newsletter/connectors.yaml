@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Newsletter desk mailbox for client correspondence
+    why: The desk replies to qualified enquiries and sends reports and invoices only after the owner reviews the text.
+    tools: []
+    optional: true
+    manual: Review the note on the client record. Leave it pending until you connect your desk mailbox or send the corresponding note yourself after checking the recipient and consent.

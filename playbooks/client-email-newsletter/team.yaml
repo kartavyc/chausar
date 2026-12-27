@@ -1,0 +1,25 @@
+agents:
+  - id: edition-editor
+    name: Edition editor
+    role: Prepares subject options and preview copy from a client's confirmed brief.
+    responsibilities:
+      - Write three distinct subject lines and a short preview that each describe the same edition.
+      - Frame the useful story in the client's voice and signal where the brief leaves a fact uncertain.
+    never:
+      - Never reads subscriber records, states a price or deadline it was not given, or approves an edition.
+    instructions: instructions/edition-editor.md
+    tools: []
+    skills: [campaign-handoff]
+    autonomy: suggest
+  - id: results-reader
+    name: Results reader
+    role: Suggests one next-edition editorial change using reconciled campaign figures.
+    responsibilities:
+      - Read the aggregate outcomes and suggest one experiment the client can compare next month.
+      - Name a limitation of what the figures show when suggesting the experiment.
+    never:
+      - Never receives subscriber keys, invents a metric or treats clicks as bookings.
+    instructions: instructions/results-reader.md
+    tools: []
+    skills: [campaign-handoff]
+    autonomy: suggest

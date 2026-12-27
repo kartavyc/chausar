@@ -1,0 +1,545 @@
+{
+  "id": "review-release",
+  "title": "Review release",
+  "summary": "Check reviewed copy, a current suppression comparison and the exact provider build. Ask the owner to approve a handoff. No campaign is released by this workflow.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "edition",
+        "kind": "tool",
+        "title": "Read edition",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.edition_id }}"
+          }
+        },
+        "position": {"x": 240, "y": 0}
+      },
+      {
+        "id": "available",
+        "kind": "code",
+        "title": "Check the edition can be considered for release",
+        "config": {
+          "code": "return input.record.type === 'nld_edition' && !input.record.archived &&\n  ['reviewed','ready'].includes(input.record.state) && !input.record.fields.receipt;",
+          "input": {
+            "record": "{{ nodes.edition.output }}"
+          }
+        },
+        "position": {"x": 480, "y": 0}
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Is there reviewed unsent copy?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.available.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {"x": 720, "y": 0}
+      },
+      {
+        "id": "release_inputs",
+        "kind": "tool",
+        "title": "Check release inputs",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edition.output.id }}",
+            "check": "release_inputs"
+          }
+        },
+        "position": {"x": 960, "y": 0}
+      },
+      {
+        "id": "was_ready",
+        "kind": "condition",
+        "title": "Are there build, consent and copy records?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.release_inputs.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {"x": 1200, "y": 0}
+      },
+      {
+        "id": "missing_release",
+        "kind": "tool",
+        "title": "Keep release on hold without build and audience records",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "clearance": {},
+              "hold_reason": "Current build, audience and editorial records are required."
+            }
+          }
+        },
+        "position": {"x": 1440, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "programme",
+        "kind": "tool",
+        "title": "Read programme",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.edition.output.fields.programme }}"
+          }
+        },
+        "position": {"x": 0, "y": 190}
+      },
+      {
+        "id": "same_month",
+        "kind": "tool",
+        "title": "Check the calendar has one non-cancelled edition",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "nld_edition",
+            "where": [
+              {
+                "field": "programme",
+                "op": "eq",
+                "value": "{{ nodes.edition.output.fields.programme }}"
+              },
+              {
+                "field": "issue_month",
+                "op": "eq",
+                "value": "{{ nodes.edition.output.fields.issue_month }}"
+              },
+              {
+                "field": "state",
+                "op": "ne",
+                "value": "cancelled"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {"x": 240, "y": 190}
+      },
+      {
+        "id": "audit",
+        "kind": "code",
+        "title": "Reconcile the current provider evidence",
+        "config": {
+          "code": "function issueScope(edition, programme) {\n  const e = edition.fields, p = programme.fields;\n  return {\n    programme: e.programme, customer: e.customer, issue_month: e.issue_month, intended_send: e.intended_send,\n    reader_segment: e.reader_segment, story: e.verified_story, tip: e.useful_tip, proof: e.proof_ref,\n    action: e.action_label, url: e.action_url, feedback: e.feedback || '', business: p.business_name,\n    footer: p.business_footer, sender: p.sender_domain, account: p.platform_account,\n  };\n}\nfunction sameRecord(left, right) {\n  return Object.keys(right).every(key => left[key] === right[key]);\n}\n\nconst e = input.edition.fields, p = input.programme.fields;\nconst editorial = e.editorial, snapshot = e.audience_source, test = e.preflight;\nconst stop = reason => ({ok:false,reason});\nconst keyPattern = /^[a-z0-9][a-z0-9_-]{0,63}$/;\nconst reference = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,119}$/.test(value);\nconst time = value => typeof value === 'string' && /T.*(?:Z|[+-][0-9]{2}:[0-9]{2})$/.test(value) ? Date.parse(value) : NaN;\nconst now = Date.parse(input.now), scheduled = new Date(e.intended_send).getTime();\n\nif (input.slots !== 1) return stop('There is more than one edition for this programme and month.');\nif (input.programme.state !== 'active' || input.programme.archived || p.list_origin !== 'first_party')\n  return stop('The programme is not active with a first-party audience.');\nif (!editorial || !editorial.source || !sameRecord(editorial.source,issueScope(input.edition,input.programme)))\n  return stop('The editorial facts, sender profile or date changed. Reopen copy review.');\nif (!(scheduled >= now - 900000 && scheduled <= now + 7200000))\n  return stop('Release review is available from two hours before the planned time until fifteen minutes after it.');\nif (!snapshot || !test || snapshot.account !== p.platform_account || test.account !== p.platform_account ||\n    !reference(test.campaign) || snapshot.campaign !== test.campaign || test.from_domain !== p.sender_domain)\n  return stop('The evidence does not identify the same client account, sender and campaign.');\nif (test.subject !== editorial.subject || test.preview !== editorial.preview || test.body !== editorial.body)\n  return stop('The provider preview differs from the approved subject, preview or body.');\nconst tests = ['spf','dkim','dmarc','gmail_mobile','outlook','main_link','visible_unsubscribe','one_click','images_accessible'];\nif (!tests.every(name => test[name] === true) || !reference(test.evidence) || !reference(snapshot.evidence))\n  return stop('Finish the authentication, preview, link, opt-out and accessibility checks and record the evidence.');\nif (!(time(test.as_of) >= now - 86400000 && time(test.as_of) <= now && time(test.as_of) >= time(editorial.reviewed_at) &&\n      time(snapshot.as_of) > now - 7200000 && time(snapshot.as_of) <= now))\n  return stop('The campaign test or the audience and suppression extract is stale or in the future.');\nif (snapshot.complete !== true || !Array.isArray(snapshot.rows) || !Array.isArray(snapshot.suppressions) ||\n    snapshot.rows.length > 500 || snapshot.suppressions.length > 500 || snapshot.row_count !== snapshot.rows.length)\n  return stop('Provide a complete auditable extract of at most 500 candidates and matching suppressions.');\nconst suppressions = new Map();\nfor (const row of snapshot.suppressions) {\n  if (!row || typeof row.key !== 'string' || !keyPattern.test(row.key) || !['opt_out','hard_bounce','complaint','manual_hold'].includes(row.reason))\n    return stop('A suppression has an invalid key or reason.');\n  const reasons = suppressions.get(row.key) || new Set();\n  reasons.add(row.reason);\n  suppressions.set(row.key, reasons);\n}\nconst groups = new Map();\nfor (const row of snapshot.rows) {\n  if (!row || typeof row.key !== 'string' || !keyPattern.test(row.key) || !['active','opt_out','hard_bounce','complaint','manual_hold','unknown'].includes(row.status))\n    return stop('A candidate has an invalid key or provider status.');\n  const group = groups.get(row.key) || [];\n  group.push(row);\n  groups.set(row.key, group);\n}\nconst allowed = [], excluded = [];\nfor (const key of [...groups.keys()].sort()) {\n  const rows = groups.get(key);\n  const suppressed = [...(suppressions.get(key) || [])].sort();\n  const status = rows.find(row => row.status !== 'active');\n  const usable = row => row.origin === 'first_party' && row.scope === 'newsletter' &&\n    reference(row.consent_ref) && time(row.granted_at) <= now;\n  const reasons = suppressed.length ? suppressed.join(', ') : status ? status.status :\n    rows.every(usable) ? '' : 'missing first-party newsletter permission';\n  if (reasons) excluded.push({key, reason:reasons});\n  else allowed.push(key);\n}\nif (!allowed.length) return stop('No candidates have current first-party newsletter permission after suppressions.');\nif (!Number.isSafeInteger(test.remaining_capacity) || test.remaining_capacity < allowed.length)\n  return stop('Provider capacity is smaller than the approved audience. Do not split or send a partial cohort.');\nconst duplicates = snapshot.rows.length - groups.size;\nreturn {ok:true, as_of:snapshot.as_of, packet:{\n  account:test.account,campaign:test.campaign,from_domain:test.from_domain,intended_send:e.intended_send,\n  audience_as_of:snapshot.as_of,audience_evidence:snapshot.evidence,build_evidence:test.evidence,\n  subject:editorial.subject,preview:editorial.preview,body:editorial.body,primary_url:e.action_url,\n  allowed,excluded,duplicates,source_rows:snapshot.rows.length\n}};",
+          "input": {
+            "edition": "{{ nodes.edition.output }}",
+            "programme": "{{ nodes.programme.output }}",
+            "slots": "{{ nodes.same_month.output.total }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {"x": 480, "y": 190}
+      },
+      {
+        "id": "passes",
+        "kind": "condition",
+        "title": "Did all release checks pass?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.audit.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {"x": 720, "y": 190}
+      },
+      {
+        "id": "approve",
+        "kind": "human",
+        "title": "Approve this exact handoff",
+        "config": {
+          "question": "Compare this campaign, copy and audience keys with the live provider preview and checked consent ledger. Is this the exact edition and audience the client approves?",
+          "choices": [
+            {
+              "id": "approve",
+              "label": "Approve handoff"
+            },
+            {
+              "id": "hold",
+              "label": "Keep on hold"
+            }
+          ],
+          "details": "{{ nodes.audit.output.result.packet }}"
+        },
+        "position": {"x": 960, "y": 190}
+      },
+      {
+        "id": "live_programme",
+        "kind": "tool",
+        "title": "Read live programme",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.edition.output.fields.programme }}"
+          }
+        },
+        "position": {"x": 1200, "y": 190}
+      },
+      {
+        "id": "live_month",
+        "kind": "tool",
+        "title": "Look again for duplicate slots while the owner was reviewing",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "nld_edition",
+            "where": [
+              {
+                "field": "programme",
+                "op": "eq",
+                "value": "{{ nodes.edition.output.fields.programme }}"
+              },
+              {
+                "field": "issue_month",
+                "op": "eq",
+                "value": "{{ nodes.edition.output.fields.issue_month }}"
+              },
+              {
+                "field": "state",
+                "op": "ne",
+                "value": "cancelled"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {"x": 1440, "y": 190}
+      },
+      {
+        "id": "fresh",
+        "kind": "code",
+        "title": "Recheck that the evidence is still current at approval time",
+        "config": {
+          "code": "const now=Date.parse(input.now), s=Date.parse(input.snapshot), when=new Date(input.send).getTime();\nreturn now-s < 7200000 && now <= when+900000 && now >= when-7200000 &&\n  input.slots === 1 && input.original === input.current && input.state === 'active' && !input.archived;",
+          "input": {
+            "now": "{{ now }}",
+            "snapshot": "{{ nodes.audit.output.result.as_of }}",
+            "send": "{{ nodes.edition.output.fields.intended_send }}",
+            "slots": "{{ nodes.live_month.output.total }}",
+            "original": "{{ nodes.programme.output.version }}",
+            "current": "{{ nodes.live_programme.output.version }}",
+            "state": "{{ nodes.live_programme.output.state }}",
+            "archived": "{{ nodes.live_programme.output.archived }}"
+          }
+        },
+        "position": {"x": 0, "y": 380}
+      },
+      {
+        "id": "still_valid",
+        "kind": "condition",
+        "title": "Are the programme, window and evidence still current?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.fresh.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {"x": 240, "y": 380}
+      },
+      {
+        "id": "stamp",
+        "kind": "code",
+        "title": "Record the time the release was approved",
+        "config": {
+          "code": "return {...input.packet, approved_at: input.now};",
+          "input": {
+            "packet": "{{ nodes.audit.output.result.packet }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {"x": 480, "y": 380}
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Record the owner-approved packet",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "clearance": "{{ nodes.stamp.output.result }}",
+              "hold_reason": ""
+            }
+          }
+        },
+        "position": {"x": 720, "y": 380},
+        "on_error": "branch"
+      },
+      {
+        "id": "already_ready",
+        "kind": "condition",
+        "title": "Is this a renewed handoff decision?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.edition.output.state }}",
+              "op": "eq",
+              "to": "ready"
+            }
+          ]
+        },
+        "position": {"x": 960, "y": 380}
+      },
+      {
+        "id": "clear",
+        "kind": "tool",
+        "title": "Clear",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edition.output.id }}",
+            "event": "clear"
+          }
+        },
+        "position": {"x": 1200, "y": 380},
+        "on_error": "branch"
+      },
+      {
+        "id": "hold",
+        "kind": "tool",
+        "title": "Record why the release is blocked",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "clearance": {},
+              "hold_reason": "{{ nodes.audit.output.result.reason }}"
+            }
+          }
+        },
+        "position": {"x": 1440, "y": 380},
+        "on_error": "branch"
+      },
+      {
+        "id": "had_clearance",
+        "kind": "condition",
+        "title": "Did an earlier clearance need invalidation?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.edition.output.state }}",
+              "op": "eq",
+              "to": "ready"
+            }
+          ]
+        },
+        "position": {"x": 0, "y": 570}
+      },
+      {
+        "id": "invalidate",
+        "kind": "tool",
+        "title": "Invalidate",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edition.output.id }}",
+            "event": "invalidate"
+          }
+        },
+        "position": {"x": 240, "y": 570}
+      },
+      {
+        "id": "owner_hold",
+        "kind": "tool",
+        "title": "Record the human hold",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "clearance": {},
+              "hold_reason": "The owner held the campaign at release review."
+            }
+          }
+        },
+        "position": {"x": 480, "y": 570},
+        "on_error": "branch"
+      },
+      {
+        "id": "owner_had_clearance",
+        "kind": "condition",
+        "title": "Was the handoff previously approved?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.edition.output.state }}",
+              "op": "eq",
+              "to": "ready"
+            }
+          ]
+        },
+        "position": {"x": 720, "y": 570},
+        "join": "any"
+      },
+      {
+        "id": "invalidate_held",
+        "kind": "tool",
+        "title": "Invalidate",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edition.output.id }}",
+            "event": "invalidate"
+          }
+        },
+        "position": {"x": 960, "y": 570}
+      },
+      {
+        "id": "cleared",
+        "kind": "end",
+        "title": "Handoff approved for the provider operator",
+        "config": {
+          "result": {
+            "status": "cleared",
+            "packet": "{{ nodes.stamp.output.result }}"
+          }
+        },
+        "position": {"x": 1200, "y": 570},
+        "join": "any"
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "Release blocked",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "{{ nodes.audit.output.result.reason }}"
+          }
+        },
+        "position": {"x": 1440, "y": 570},
+        "join": "any"
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "The owner has put the release on hold",
+        "config": {
+          "result": {
+            "status": "held"
+          }
+        },
+        "position": {"x": 0, "y": 760},
+        "join": "any"
+      },
+      {
+        "id": "unavailable",
+        "kind": "end",
+        "title": "Only reviewed unsent editions can be approved",
+        "config": {
+          "result": {
+            "status": "unavailable"
+          }
+        },
+        "position": {"x": 240, "y": 760}
+      },
+      {
+        "id": "expired",
+        "kind": "end",
+        "title": "Release checks changed or expired while the decision was pending. Refresh and review again.",
+        "config": {
+          "result": {
+            "status": "expired"
+          }
+        },
+        "position": {"x": 480, "y": 760}
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "The edition changed during the review. Read the current edition and run again.",
+        "config": {
+          "result": {
+            "status": "stale"
+          }
+        },
+        "position": {"x": 720, "y": 760},
+        "join": "any"
+      }
+    ],
+    "edges": [
+      {"from": "eligible", "to": "release_inputs", "port": "yes"},
+      {"from": "eligible", "to": "unavailable", "port": "no"},
+      {"from": "was_ready", "to": "programme", "port": "yes"},
+      {"from": "was_ready", "to": "missing_release", "port": "no"},
+      {"from": "missing_release", "to": "stale", "port": "error"},
+      {"from": "missing_release", "to": "owner_had_clearance"},
+      {"from": "passes", "to": "approve", "port": "yes"},
+      {"from": "passes", "to": "hold", "port": "no"},
+      {"from": "approve", "to": "live_programme", "port": "approve"},
+      {"from": "approve", "to": "owner_hold", "port": "hold"},
+      {"from": "still_valid", "to": "stamp", "port": "yes"},
+      {"from": "still_valid", "to": "expired", "port": "no"},
+      {"from": "stamp", "to": "save"},
+      {"from": "save", "to": "stale", "port": "error"},
+      {"from": "already_ready", "to": "cleared", "port": "yes"},
+      {"from": "already_ready", "to": "clear", "port": "no"},
+      {"from": "clear", "to": "stale", "port": "error"},
+      {"from": "hold", "to": "stale", "port": "error"},
+      {"from": "had_clearance", "to": "invalidate", "port": "yes"},
+      {"from": "had_clearance", "to": "blocked", "port": "no"},
+      {"from": "owner_hold", "to": "stale", "port": "error"},
+      {"from": "owner_had_clearance", "to": "invalidate_held", "port": "yes"},
+      {"from": "owner_had_clearance", "to": "held", "port": "no"},
+      {"from": "start", "to": "edition"},
+      {"from": "edition", "to": "available"},
+      {"from": "available", "to": "eligible"},
+      {"from": "release_inputs", "to": "was_ready"},
+      {"from": "programme", "to": "same_month"},
+      {"from": "same_month", "to": "audit"},
+      {"from": "audit", "to": "passes"},
+      {"from": "live_programme", "to": "live_month"},
+      {"from": "live_month", "to": "fresh"},
+      {"from": "fresh", "to": "still_valid"},
+      {"from": "save", "to": "already_ready"},
+      {"from": "clear", "to": "cleared"},
+      {"from": "hold", "to": "had_clearance"},
+      {"from": "invalidate", "to": "blocked"},
+      {"from": "owner_hold", "to": "owner_had_clearance"},
+      {"from": "invalidate_held", "to": "held"}
+    ],
+    "inputs": [
+      {
+        "id": "edition_id",
+        "label": "Calendar edition ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

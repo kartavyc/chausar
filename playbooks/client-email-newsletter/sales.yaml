@@ -1,0 +1,91 @@
+channels:
+  - id: inbound
+    title: Website and event enquiries
+    why: Owners who ask for a pilot already have a calendar problem to solve.
+    steps:
+      - Put the fictional example on your own service page and invite readers to request a pilot.
+      - Record actual requests in Newsletter inquiries with the thread or form receipt that gives permission to reply.
+      - The weekly inquiry workflow prepares a single reply for each new verified business.
+    limits: [One new inquiry per run, One first reply to a work address with evidence that they asked]
+    needs: [mail]
+    messages: [first-reply]
+  - id: partners
+    title: Introductions by web designers and local business groups
+    why: A new website often has a working signup form with nobody to produce the newsletter.
+    steps:
+      - Give partners a copy of the offer and ask them to introduce only owners who request a conversation.
+      - Put the shared introduction in Newsletter inquiries with its evidence reference and source set to introduction.
+    limits: [No group roster exports or unsolicited partner follow-ups, No subscriber details in the referral]
+    needs: [mail]
+    messages: [first-reply]
+research:
+  - id: provenance
+    step: Ask where the newsletter candidates came from and whether each row can point to an opt-in record.
+    source: The prospect's signup form and consent collection description.
+    fills: [nld_program.list_origin, nld_program.list_size]
+    rule: An existing customer relationship alone does not count as newsletter permission.
+  - id: reader-value
+    step: Ask what readers can use this month and what action would be sensible.
+    source: The prospect's sample brief and existing updates.
+    fills: [nld_program.editorial_goal]
+    rule: Record only a goal the prospect stated. An empty calendar is not a reason to manufacture an offer.
+  - id: operability
+    step: Confirm domain ownership, email platform access and who can stop a release.
+    source: The prospect's own admin or authorised email platform operator.
+    fills: [nld_program.sender_domain, nld_program.platform_account, nld_program.suppression_owner, nld_program.agreement_ref]
+    rule: Record references and responsibilities. Do not request passwords or raw subscriber lists.
+qualification:
+  type: nld_program
+  rules:
+    - {id: first-party, when: "fields.list_origin == 'first_party'", points: 4, reason: Evidence can be checked in the client's own platform.}
+    - {id: reasonable-size, when: "fields.list_size >= 30 and fields.list_size <= 500", points: 2, reason: The proposed segment suits the pilot and can be reconciled in one pass.}
+    - {id: reader-value, when: "not empty(fields.editorial_goal)", points: 2, reason: The prospect can explain what the reader gains.}
+  disqualify:
+    - {id: unusable-origin, when: "in(fields.list_origin, ['purchased', 'scraped', 'rented'])", reason: "The desk cannot use a bought, scraped or rented audience."}
+  tiers:
+    - {id: pilot, min: 8, action: Prepare the pilot proposal for the owner.}
+    - {id: revisit, min: 0, action: Ask for a first-party segment and a useful story before quoting.}
+process:
+  - id: qualify
+    state: nld_program.prospect
+    goal: Establish enough reader value and auditable permission for a pilot.
+    owner: owner
+    actions: [Fill the list source and the proposed reader value from the inquiry, Run Review pilot once you have the details]
+    messages: [first-reply, pilot-proposal]
+    wait_days: 7
+    exit: Quote a suitable pilot, hold incomplete details or decline unsuitable list sourcing.
+  - id: agree
+    state: nld_program.quoted
+    goal: Capture agreement to the scope, fee and client's release responsibilities.
+    owner: owner
+    actions: [Record where the client agreed to the pilot, Run Review pilot after recording that agreement]
+    wait_days: 7
+    exit: The owner starts onboarding on agreement or closes the enquiry.
+  - id: start
+    state: nld_program.onboarding
+    goal: Complete the sender profile before opening a calendar slot.
+    owner: owner
+    actions: [Collect sender domain and publishing roles, Record the customer's billed organisation and legal footer text]
+    wait_days: 7
+    exit: Activate a complete profile or leave it waiting for specific missing details.
+onboarding:
+  type: nld_program
+  message: onboarding-note
+  form:
+    - {field: sender_domain, label: What domain will your From address use?, sample: copperkite.example, valid: "not empty(value)", missing: Please name the domain controlled by your business.}
+    - {field: platform_account, label: What email platform account will actually send?, sample: ck-newsroom, valid: "not empty(value)", missing: Give the account reference and keep credentials in the provider., sensitive: true}
+    - {field: suppression_owner, label: Who can record stops and hard bounces?, sample: Nila, valid: "not empty(value)", missing: Name the person who owns suppressions in the account., sensitive: true}
+    - {field: business_footer, label: What business identity and postal address should appear?, sample: "Copper Kite Studio, 18 Paper Lane, Pune", valid: "not empty(value)", missing: Give the approved business identity and mailing address.}
+  required:
+    - {id: audit-source, what: A first-party consent ledger and suppression tracking, why: All candidates need evidence of permission and current status, how: Keep the private record in the platform and provide opaque contact keys and evidence references, until: No reader release is cleared.}
+    - {id: platform-steward, what: A named campaign operator with release access, why: The release and operational safeguards belong to the client account, how: Confirm who controls the account and who can stop a queued campaign, until: The programme stays in onboarding.}
+retention:
+  - id: next-theme
+    when: "state == 'active'"
+    action: Read the last two reports with the client and put one useful next topic on the calendar.
+    every: month
+upsell:
+  - id: signup-audit
+    when: "state == 'active'"
+    action: Offer a separate signup flow review if the client has a distinct audience with a different reader promise.
+    every: month

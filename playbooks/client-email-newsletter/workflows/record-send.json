@@ -1,0 +1,264 @@
+{
+  "id": "record-send",
+  "title": "Record witnessed send",
+  "summary": "Match provider evidence to the approved campaign. Record an actual mismatched send as an incident and put the programme on hold.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "edition",
+        "kind": "tool",
+        "title": "Read edition",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.edition_id }}"
+          }
+        },
+        "position": {"x": 240, "y": 0}
+      },
+      {
+        "id": "available",
+        "kind": "code",
+        "title": "Check this edition has a current clearance to reconcile",
+        "config": {
+          "code": "const r=input.edition;\nreturn r.type === 'nld_edition' && !r.archived && r.state === 'ready' && r.fields.clearance && Array.isArray(r.fields.clearance.allowed) && r.fields.clearance.allowed.length > 0;",
+          "input": {
+            "edition": "{{ nodes.edition.output }}"
+          }
+        },
+        "position": {"x": 480, "y": 0}
+      },
+      {
+        "id": "can_record",
+        "kind": "condition",
+        "title": "Can a first receipt be examined?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.available.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {"x": 720, "y": 0}
+      },
+      {
+        "id": "programme",
+        "kind": "tool",
+        "title": "Read programme",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.edition.output.fields.programme }}"
+          }
+        },
+        "position": {"x": 960, "y": 0}
+      },
+      {
+        "id": "reconcile",
+        "kind": "code",
+        "title": "Match send log and cleared recipient set",
+        "config": {
+          "code": "const e=input.edition.fields, r=e.receipt, c=e.clearance;\nconst now=Date.parse(input.now), sent=Date.parse(r && r.sent_at);\nif (!r || r.account !== c.account || r.campaign !== c.campaign ||\n    typeof r.evidence !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,119}$/.test(r.evidence) ||\n    !Number.isSafeInteger(r.attempted) || r.attempted < 1 || r.attempted > 1000000 ||\n    !Array.isArray(r.keys) || r.keys.length > 500 ||\n    r.keys.some(key => typeof key !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(key)) ||\n    new Set(r.keys).size !== r.keys.length || !Number.isFinite(sent) || sent > now)\n  return {ok:false,reason:'Provide a witnessed send log for the cleared provider campaign, with the actual key set and send time.'};\nconst incident = r.attempted !== c.allowed.length || r.attempted !== r.keys.length ||\n  [...r.keys].sort().join(',') !== c.allowed.join(',') ||\n  sent < Date.parse(c.approved_at) || sent < Date.parse(c.audience_as_of) || sent >= Date.parse(c.audience_as_of)+7200000 ||\n  Math.abs(sent - new Date(c.intended_send).getTime()) > 900000;\nreturn {ok:true, incident, evidence:{receipt:r, approved:c.allowed.length, primary_url:c.primary_url, approved_at:c.approved_at, incident}};",
+          "input": {
+            "edition": "{{ nodes.edition.output }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {"x": 1200, "y": 0}
+      },
+      {
+        "id": "known",
+        "kind": "condition",
+        "title": "Does the receipt identify the cleared campaign?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.reconcile.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {"x": 1440, "y": 0}
+      },
+      {
+        "id": "confirm",
+        "kind": "human",
+        "title": "Confirm a witnessed release",
+        "config": {
+          "question": "Have you checked this against the provider send log and actual recipients? A mismatch is recorded as an incident. If send status is uncertain, leave the record waiting.",
+          "choices": [
+            {
+              "id": "record",
+              "label": "Record observed send"
+            },
+            {
+              "id": "wait",
+              "label": "Leave waiting"
+            }
+          ],
+          "details": "{{ nodes.reconcile.output.result.evidence }}"
+        },
+        "position": {"x": 0, "y": 190}
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save the actual provider send",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "sent_evidence": "{{ nodes.reconcile.output.result.evidence }}"
+            }
+          }
+        },
+        "position": {"x": 240, "y": 190},
+        "on_error": "branch"
+      },
+      {
+        "id": "incident",
+        "kind": "condition",
+        "title": "Does the mismatch require pausing an active programme?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.reconcile.output.result.incident }}",
+              "op": "is_true"
+            },
+            {
+              "value": "{{ nodes.programme.output.state }}",
+              "op": "eq",
+              "to": "active"
+            }
+          ]
+        },
+        "position": {"x": 480, "y": 190}
+      },
+      {
+        "id": "pause",
+        "kind": "tool",
+        "title": "Pause",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.programme.output.id }}",
+            "event": "pause"
+          }
+        },
+        "position": {"x": 720, "y": 190}
+      },
+      {
+        "id": "dispatch",
+        "kind": "tool",
+        "title": "Record send",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edition.output.id }}",
+            "event": "record_send"
+          }
+        },
+        "position": {"x": 960, "y": 190},
+        "join": "any"
+      },
+      {
+        "id": "sent",
+        "kind": "end",
+        "title": "Observed send recorded",
+        "config": {
+          "result": {
+            "status": "sent",
+            "incident": "{{ nodes.reconcile.output.result.incident }}"
+          }
+        },
+        "position": {"x": 1200, "y": 190}
+      },
+      {
+        "id": "bad_receipt",
+        "kind": "end",
+        "title": "Send remains unrecorded",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "{{ nodes.reconcile.output.result.reason }}"
+          }
+        },
+        "position": {"x": 1440, "y": 190}
+      },
+      {
+        "id": "unchanged",
+        "kind": "end",
+        "title": "No current handoff to reconcile or the send was already recorded",
+        "config": {
+          "result": {
+            "status": "unchanged"
+          }
+        },
+        "position": {"x": 0, "y": 380}
+      },
+      {
+        "id": "waiting",
+        "kind": "end",
+        "title": "No send was witnessed",
+        "config": {
+          "result": {
+            "status": "waiting"
+          }
+        },
+        "position": {"x": 240, "y": 380}
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Send evidence changed while this run was open",
+        "config": {
+          "result": {
+            "status": "stale"
+          }
+        },
+        "position": {"x": 480, "y": 380}
+      }
+    ],
+    "edges": [
+      {"from": "can_record", "to": "programme", "port": "yes"},
+      {"from": "can_record", "to": "unchanged", "port": "no"},
+      {"from": "known", "to": "confirm", "port": "yes"},
+      {"from": "known", "to": "bad_receipt", "port": "no"},
+      {"from": "confirm", "to": "save", "port": "record"},
+      {"from": "confirm", "to": "waiting", "port": "wait"},
+      {"from": "save", "to": "stale", "port": "error"},
+      {"from": "incident", "to": "pause", "port": "yes"},
+      {"from": "incident", "to": "dispatch", "port": "no"},
+      {"from": "start", "to": "edition"},
+      {"from": "edition", "to": "available"},
+      {"from": "available", "to": "can_record"},
+      {"from": "programme", "to": "reconcile"},
+      {"from": "reconcile", "to": "known"},
+      {"from": "save", "to": "incident"},
+      {"from": "pause", "to": "dispatch"},
+      {"from": "dispatch", "to": "sent"}
+    ],
+    "inputs": [
+      {
+        "id": "edition_id",
+        "label": "Calendar edition ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+routines:
+  - id: check-incoming
+    title: Find permissioned pilot requests
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: find-pilots}
+    why: Pick up recent first-party enquiries and introduce the service once with the owner's approval.

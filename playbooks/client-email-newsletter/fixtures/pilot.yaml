@@ -1,0 +1,4 @@
+note: All names, contacts, account references and evidence in this file are fictional.
+records:
+  - {"ref": "request", "type": "nld_inquiry", "fields": {"business_name": "Copper Kite Studio", "contact_name": "Nila Sen", "email": "nila@copperkite.example", "source_kind": "inbound", "permission_ref": "inquiries/copper-kite"}}
+  - {"ref": "no-contact", "type": "nld_inquiry", "fields": {"business_name": "Elm Type Shop", "contact_name": "Leela", "email": "hello@elmtype.example", "source_kind": "introduction"}}

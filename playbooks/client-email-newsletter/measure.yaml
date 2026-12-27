@@ -1,0 +1,63 @@
+metrics:
+  - id: ready_count
+    title: Editions with a release decision
+    definition: Count of editions cleared for the client to release, subject to the latest audience check.
+    query: {type: nld_edition, where: [{field: state, op: eq, value: ready}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: editions_reported
+    title: Editions with a final outcome note
+    definition: Count of editions whose final note is prepared for the client.
+    query: {type: nld_edition, where: [{field: state, op: eq, value: reported}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: delivered
+    title: Delivered at final observation
+    definition: Sum of deliveries across campaigns with final observations.
+    query: {type: nld_edition, measures: [{fn: sum, field: delivered_count, as: total}]}
+    unit: count
+    good: up
+  - id: primary_clicks
+    title: Unique main link clickers per campaign
+    definition: Sum of unique clickers as reported for the primary link in each campaign. A reader can count in more than one issue.
+    query: {type: nld_edition, measures: [{fn: sum, field: click_count, as: total}]}
+    unit: count
+    good: up
+  - id: unsubscribed
+    title: Unsubscribes at final observation
+    definition: Sum of unsubscribes across campaign final observations.
+    query: {type: nld_edition, measures: [{fn: sum, field: unsubscribe_count, as: total}]}
+    unit: count
+    good: down
+  - id: complaints
+    title: Complaints at final observation
+    definition: Sum of campaign complaints from accepted final observations, before any delivery-based rate is calculated.
+    query: {type: nld_edition, measures: [{fn: sum, field: complaint_count, as: total}]}
+    unit: count
+    good: down
+dashboards:
+  - id: newsletter-desk
+    title: Newsletter desk
+    pages:
+      - id: calendar-and-results
+        title: Calendar and results
+        widgets:
+          - {id: ready, title: Cleared for release, kind: stat, metric: ready_count, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: reports, title: Outcome notes prepared, kind: stat, metric: editions_reported, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: delivered, title: Delivered, kind: stat, metric: delivered, layout: {x: 8, y: 0, w: 4, h: 2}}
+          - {id: clicks, title: Main link clickers, kind: stat, metric: primary_clicks, layout: {x: 0, y: 2, w: 4, h: 2}}
+          - {id: optouts, title: Unsubscribes, kind: stat, metric: unsubscribed, layout: {x: 4, y: 2, w: 4, h: 2}}
+          - {id: reports_spam, title: Complaints, kind: stat, metric: complaints, layout: {x: 8, y: 2, w: 4, h: 2}}
+improvement:
+  - id: review-reader-action
+    cadence: monthly
+    reads: [editions_reported, delivered, primary_clicks]
+    question: Did the issue's one action attract unique clicks without changing more than one editorial variable at once?
+    who: owner
+    may_change: [Try one change to action placement or wording in the next brief.]
+  - id: check-sender-health
+    cadence: monthly
+    reads: [unsubscribed, complaints, delivered]
+    question: Which cohort gave permission, and what about the frequency or signup expectations explains the complaints or exits?
+    who: owner
+    may_change: [Narrow or pause a segment after reviewing its consent evidence with the client.]

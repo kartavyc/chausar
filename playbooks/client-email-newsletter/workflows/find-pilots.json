@@ -1,0 +1,314 @@
+{
+  "id": "find-pilots",
+  "title": "Find permissioned pilot requests",
+  "summary": "Read the next inbound or referred request, match by work address and prepare a single reply per business.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "inquiries",
+        "kind": "tool",
+        "title": "Oldest new inquiry with a permission reference",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "nld_inquiry",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "received"
+              },
+              {
+                "field": "permission_ref",
+                "op": "not_empty"
+              }
+            ],
+            "limit": 1
+          }
+        },
+        "position": {"x": 240, "y": 0}
+      },
+      {
+        "id": "have_inquiry",
+        "kind": "condition",
+        "title": "Is a verified inquiry waiting?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.inquiries.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {"x": 480, "y": 0}
+      },
+      {
+        "id": "inquiry",
+        "kind": "tool",
+        "title": "Read inquiry",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.inquiries.output.rows.0.id }}"
+          }
+        },
+        "position": {"x": 720, "y": 0}
+      },
+      {
+        "id": "known",
+        "kind": "tool",
+        "title": "Match the existing programme by work address",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "nld_program",
+            "where": [
+              {
+                "field": "email",
+                "op": "eq",
+                "value": "{{ nodes.inquiry.output.fields.email | lower }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {"x": 960, "y": 0}
+      },
+      {
+        "id": "new",
+        "kind": "condition",
+        "title": "Is this a new work address?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.known.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {"x": 1200, "y": 0}
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Record the new programme",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "nld_program",
+            "fields": {
+              "business_name": "{{ nodes.inquiry.output.fields.business_name }}",
+              "contact_name": "{{ nodes.inquiry.output.fields.contact_name }}",
+              "email": "{{ nodes.inquiry.output.fields.email | lower }}",
+              "source_kind": "{{ nodes.inquiry.output.fields.source_kind }}",
+              "inquiry": "{{ nodes.inquiry.output.id }}"
+            }
+          }
+        },
+        "position": {"x": 1440, "y": 0}
+      },
+      {
+        "id": "match",
+        "kind": "code",
+        "title": "Identify a retried inquiry or an already known address",
+        "config": {
+          "code": "const [match] = input.records;\nreturn input.records.length === 1 && match.fields.inquiry === input.inquiry && match.state === 'prospect';",
+          "input": {
+            "records": "{{ nodes.known.output.rows }}",
+            "inquiry": "{{ nodes.inquiry.output.id }}"
+          }
+        },
+        "position": {"x": 0, "y": 190}
+      },
+      {
+        "id": "retry",
+        "kind": "condition",
+        "title": "Is it the original unprocessed inquiry?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.match.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {"x": 240, "y": 190}
+      },
+      {
+        "id": "current",
+        "kind": "tool",
+        "title": "Check that the work address still has one programme",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "nld_program",
+            "where": [
+              {
+                "field": "email",
+                "op": "eq",
+                "value": "{{ nodes.inquiry.output.fields.email | lower }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {"x": 480, "y": 190},
+        "join": "any"
+      },
+      {
+        "id": "one_programme",
+        "kind": "condition",
+        "title": "Is exactly one programme linked?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.current.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {"x": 720, "y": 190}
+      },
+      {
+        "id": "programme",
+        "kind": "tool",
+        "title": "Read programme",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.current.output.rows.0.id }}"
+          }
+        },
+        "position": {"x": 960, "y": 190}
+      },
+      {
+        "id": "intro",
+        "kind": "tool",
+        "title": "Render first reply",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.programme.output.id }}",
+            "message": "first-reply"
+          }
+        },
+        "position": {"x": 1200, "y": 190}
+      },
+      {
+        "id": "reply",
+        "kind": "tool",
+        "title": "Prepare reviewed client correspondence",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.programme.output.fields.email }}",
+              "name": "{{ nodes.programme.output.fields.contact_name }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "nld_program",
+              "id": "{{ nodes.programme.output.id }}"
+            },
+            "purpose": "outreach",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.intro.output.subject }}",
+                "text": "{{ nodes.intro.output.body }}"
+              }
+            ]
+          }
+        },
+        "position": {"x": 1440, "y": 190},
+        "on_error": "branch"
+      },
+      {
+        "id": "processed",
+        "kind": "tool",
+        "title": "Process",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.inquiry.output.id }}",
+            "event": "process"
+          }
+        },
+        "position": {"x": 0, "y": 380},
+        "join": "any"
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Inquiry review finished",
+        "config": {
+          "result": {
+            "status": "done"
+          }
+        },
+        "position": {"x": 240, "y": 380}
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "The reply is held. Review Outreach before retrying",
+        "config": {
+          "result": {
+            "status": "blocked"
+          }
+        },
+        "position": {"x": 480, "y": 380}
+      },
+      {
+        "id": "ambiguous",
+        "kind": "end",
+        "title": "Multiple programme matches. Resolve them before preparing contact",
+        "config": {
+          "result": {
+            "status": "ambiguous"
+          }
+        },
+        "position": {"x": 720, "y": 380}
+      }
+    ],
+    "edges": [
+      {"from": "have_inquiry", "to": "done", "port": "yes"},
+      {"from": "have_inquiry", "to": "inquiry", "port": "no"},
+      {"from": "new", "to": "create", "port": "yes"},
+      {"from": "new", "to": "match", "port": "no"},
+      {"from": "retry", "to": "current", "port": "yes"},
+      {"from": "retry", "to": "processed", "port": "no"},
+      {"from": "one_programme", "to": "programme", "port": "yes"},
+      {"from": "one_programme", "to": "ambiguous", "port": "no"},
+      {"from": "reply", "to": "blocked", "port": "error"},
+      {"from": "start", "to": "inquiries"},
+      {"from": "inquiries", "to": "have_inquiry"},
+      {"from": "inquiry", "to": "known"},
+      {"from": "known", "to": "new"},
+      {"from": "create", "to": "current"},
+      {"from": "current", "to": "one_programme"},
+      {"from": "match", "to": "retry"},
+      {"from": "programme", "to": "intro"},
+      {"from": "intro", "to": "reply"},
+      {"from": "reply", "to": "processed"},
+      {"from": "processed", "to": "done"}
+    ]
+  }
+}

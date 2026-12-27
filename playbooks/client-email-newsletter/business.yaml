@@ -1,0 +1,71 @@
+customer:
+  who: Owner-led firms with repeat business and a list of people who asked for recurring email updates.
+  size: One business, one email platform account and one permissioned segment of up to 500 candidate subscriber keys per edition.
+  where: Initially local service businesses and specialist suppliers in India.
+  buyer: The owner or marketing lead who can approve the copy and release the campaign from the business account.
+  signals:
+    - A workshop, service change or seasonal announcement is approaching and nobody owns the edition.
+    - The business already collects newsletter opt-ins, but its last useful email went out months ago.
+    - The last issue drew unsubscribes or bounces and the owner wants a defensible list before the next one.
+  not_for:
+    - Bought, scraped or rented lists, old address books without evidence of opt-in, or clients asking to override an opt-out.
+    - Clients who want deceptive urgency, regulated recommendations or a sender identity they do not control.
+problem:
+  statement: Small businesses collect subscribers but struggle to turn a useful editorial idea into a checked issue every month.
+  cost: Staff time goes into reconciling spreadsheets, chasing copy approval and repeating test builds. A weak list can turn a routine announcement into complaints and damage the sender's reputation.
+  alternatives:
+    - Write and schedule in the email platform in house. The platform handles delivery, but the owner still has to find the story, audit the segment and check each edition.
+    - Hire a newsletter writer, as described in the Upwork source. Agree separately who owns the audience, test build and reporting so those steps do not fall between roles.
+outcome:
+  statement: One approved monthly edition and permissioned audience, with an auditable release decision and an outcome report tied to the actual campaign.
+  measured_by: [ready_count, editions_reported, delivered, primary_clicks, unsubscribed, complaints]
+offer:
+  name: Monthly client newsletter
+  summary: A monthly editorial and production desk with a single call to action and two reporting checkpoints.
+  deliverables:
+    - {what: A dated editorial calendar entry and a reviewed edition with subject options and preview text., by: [calendar, editorial]}
+    - {what: A release decision for the exact edition and audited audience, with exclusions and campaign evidence., by: [audience, receipt]}
+    - {what: A short outcome note with the early and final platform figures and one next-edition decision., by: [results]}
+  includes:
+    - {what: One consolidated round of copy changes and reconciliation of new suppressions before release., by: [editorial, audience]}
+  excludes:
+    - List acquisition, address guessing, DNS administration, email platform charges and managing external accounts.
+    - Regulated recommendations, inbox-placement forecasts, and attribution of clicks to revenue.
+  cycle: One planned edition each month, with 48-hour and seven-day post-send observations.
+  pilot: Start with one edition, agree the reader segment and time the real review and QA work before committing to a series.
+pricing:
+  model: A fixed fee for each edition recorded as sent, whether or not anyone clicked. The client pays its email platform directly.
+  components:
+    - {id: edition_fee, label: Newsletter edition, kind: fixed, price: edition_fee, when: Once per edition after the external send is evidenced.}
+  guidance:
+    - Set the price against the complexity of editorial review, consent reconciliation and the manual email platform build. Quote extra scope before doing it.
+    - The research found hourly writing rates, but no dependable Indian per-issue rate. Log pilot quotes and accepted fees before choosing a standard price.
+economics:
+  assumptions:
+    - {id: editor_minutes, label: Editing and fact-checking per edition, value: 95, unit: minutes, source: estimate, note: Time brief intake and approved revisions separately for the first three pilots.}
+    - {id: qa_minutes, label: List reconciliation and email platform QA, value: 50, unit: minutes, source: estimate, note: "Time export comparison, seed reads and the reporting snapshots for the first three issues."}
+    - {id: owner_hour, label: Time cost, value: 750, unit: rupees per hour, source: estimate, note: Replace with the owner's actual internal hourly cost.}
+    - {id: compute, label: Draft generation cost per edition, value: 100, unit: rupees, source: estimate, note: Allocate provider usage to completed edition runs and replace with the measured average.}
+  formulas:
+    - {id: labour, label: Labour cost per issue, expr: "(a.editor_minutes + a.qa_minutes) * a.owner_hour / 60", unit: rupees}
+    - {id: whole_cost, label: Direct desk cost per issue, expr: "f.labour + a.compute", unit: rupees}
+    - {id: margin, label: Contribution per issue before overhead and tax, expr: "params.edition_fee - f.whole_cost", unit: rupees}
+  sensitivity:
+    - Old lists can make reconciliation more expensive than writing. Time the steps separately and agree an onboarding cleanup before accepting a large backlog.
+limits:
+  - id: permissioned-audience
+    kind: privacy
+    rule: Accept evidence of first-party newsletter opt-in, apply all stops before clearance and keep raw addresses in the client's email platform.
+    handling: Check current audience rows against the provider suppression extract, and record the client's private evidence references.
+    sources: [gmail-sender, listmonk]
+    enforced_by: [release_inputs]
+  - id: authenticated-campaign
+    kind: platform
+    rule: Release from the client's authenticated sender after both the visible opt-out and one-click unsubscribe pass in the provider campaign.
+    handling: Stop when the owner cannot demonstrate the exact campaign test, authentication, unsubscribe behaviour or sufficient remaining capacity.
+    sources: [gmail-sender]
+    enforced_by: [release_inputs, footer_present]
+check_before_relying:
+  - Confirm the sender's provider rules and reporting definitions for the actual account and recipient mix. Our campaign-level complaint rate is an internal pause signal, and the provider may use a different population.
+  - Have the client confirm applicable privacy requirements, evidence retention and required footer details with its adviser. The research used a secondary summary of India's DPDP rollout, so this playbook does not state a legal deadline.
+  - Check the current plan price, daily capacity and test facilities in the client's account. Public pricing and introductory offers do not show remaining capacity.

@@ -1,0 +1,17 @@
+due_days: payment_terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: sent-edition
+    title: One sent newsletter edition
+    every: once
+    for: {type: nld_edition, bill_to: customer, if: "(state == 'sent' or state == 'reported') and fields.sent_evidence.incident == false"}
+    components: [edition_fee]
+    message: our-invoice
+terms: The client pays after a sent edition, in the number of days set in the proposal. The client pays its own email platform directly.
+late:
+  - Review the receivable with the client before accepting the next calendar slot.
+disputes: Match the invoice to the agreed issue and send receipt. If there is a disputed release, resolve the incident before issuing or use Chausar's credit note if already issued.
+tax: Confirm the treatment with your accountant and apply it when issuing the invoice.

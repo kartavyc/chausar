@@ -1,0 +1,68 @@
+id: the-first-edition
+title: "A workshop studio goes from inquiry to a reviewed edition, reconciled delivery and invoice"
+kind: normal
+fixtures: ["fixtures/pilot.yaml"]
+steps:
+  - {"economics": {"expect": {"labour": 1812.5, "whole_cost": 1912.5, "margin": 4087.5}}}
+  # 16 December. One verified inquiry and one introduction without permission.
+  - {"call": {"op": "objects.create", "input": {"type": "organisation", "fields": {"name": "Copper Kite Studio", "address": "18 Paper Lane, Pune"}}, "expect": {"output": {"title": "Copper Kite Studio"}}}}
+  - {"workflow": {"id": "find-pilots", "input": {}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 1}}
+  - {"call": {"op": "objects.query", "input": {"type": "nld_program", "where": [{"field": "email", "op": "eq", "value": "nila@copperkite.example"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "nld_program", "where": [{"field": "email", "op": "eq", "value": "hello@elmtype.example"}]}, "expect": {"output": {"total": 0}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:nld_program:Copper Kite Studio", "fields": {"list_origin": "first_party", "list_size": 45, "editorial_goal": "Help adult learners find the next workshop and practise paper craft at home."}}, "expect": {}}}
+  - {"workflow": {"id": "review-pilot", "input": {"programme_id": "$record:nld_program:Copper Kite Studio"}, "expect": {"output": {"output": {"status": "quoted"}}}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 2}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:nld_program:Copper Kite Studio", "fields": {"agreement_ref": "agreements/pilot-a"}}, "expect": {}}}
+  - {"workflow": {"id": "review-pilot", "input": {"programme_id": "$record:nld_program:Copper Kite Studio"}, "expect": {"output": {"output": {"status": "onboarding"}}}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 3}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:nld_program:Copper Kite Studio", "fields": {"sender_domain": "copperkite.example", "platform_account": "studio-news", "business_footer": "Copper Kite Studio, 18 Paper Lane, Pune", "suppression_owner": "Nila Sen", "customer": "$record:organisation:Copper Kite Studio"}}, "expect": {}}}
+  - {"workflow": {"id": "review-pilot", "input": {"programme_id": "$record:nld_program:Copper Kite Studio"}, "expect": {"output": {"output": {"status": "active"}}}}}
+  - {"call": {"op": "objects.create", "input": {"type": "nld_edition", "fields": {"label": "Copper Kite workshop bulletin", "programme": "$record:nld_program:Copper Kite Studio", "customer": "$record:organisation:Copper Kite Studio", "issue_month": "2026-12", "draft_due": "2026-12-19", "intended_send": "2026-12-20T10:00:00Z", "reader_segment": "Adults who opted into studio workshop updates", "verified_story": "Our January Saturday workshops cover a small stitched notebook. Beginners are welcome. Paper and thread are provided. The booking page lists the dates and available places.", "useful_tip": "Before you fold thick paper, run a clean ruler along the crease to make it easier to press flat.", "proof_ref": "brief/january-workshop-approved", "action_label": "See workshop dates", "action_url": "https://copperkite.example/workshops?utm_source=studio&utm_medium=email&utm_campaign=january"}}, "expect": {"output": {"state": "planned"}}}}
+  - {"workflow": {"id": "review-edition", "input": {"edition_id": "$record:nld_edition:Copper Kite workshop bulletin"}, "expect": {"output": {"output": {"status": "revision"}}}, "answers": {"draft": {"subject": "Saturday workshops", "alternate": "Make a small notebook with us", "third": "What are we making in January?", "preview": "January plans from our paper studio.", "opening": "The next studio sessions are on the calendar. Here is what to know if you would like to make something by hand this January."}}, "choices": {"review": "revise"}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:nld_edition:Copper Kite workshop bulletin", "fields": {"feedback": "Lead with the January enrolment and say beginners are welcome."}}, "expect": {}}}
+  - {"workflow": {"id": "review-edition", "input": {"edition_id": "$record:nld_edition:Copper Kite workshop bulletin"}, "expect": {"output": {"output": {"status": "reviewed", "subject": "January paper workshops are open", "body": "The next studio sessions are on the calendar. Here is what to know if you would like to make something by hand this January.\n\nOur January Saturday workshops cover a small stitched notebook. Beginners are welcome. Paper and thread are provided. The booking page lists the dates and available places.\n\nOne thing to try\n\nBefore you fold thick paper, run a clean ruler along the crease to make it easier to press flat.\n\nSee workshop dates\nhttps://copperkite.example/workshops?utm_source=studio&utm_medium=email&utm_campaign=january\n\nCopper Kite Studio\nCopper Kite Studio, 18 Paper Lane, Pune\n\nYou asked to receive updates from Copper Kite Studio. Use the Unsubscribe link below to stop receiving this newsletter.\n"}}}, "answers": {"draft": {"subject": "January paper workshops are open", "alternate": "Make a small notebook with us", "third": "What are we making in January?", "preview": "Choose a Saturday paper workshop and see what to bring.", "opening": "The next studio sessions are on the calendar. Here is what to know if you would like to make something by hand this January."}}, "choices": {"review": "approve"}}}
+  - {"workflow": {"id": "review-edition", "input": {"edition_id": "$record:nld_edition:Copper Kite workshop bulletin"}, "expect": {"output": {"output": {"status": "unchanged"}}}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 3}}
+  # 19 December. An editorial rerun cannot replace the accepted version.
+  - {"next_day": {"days": 1}}
+  - {"workflow": {"id": "review-edition", "input": {"edition_id": "$record:nld_edition:Copper Kite workshop bulletin"}, "expect": {"output": {"output": {"status": "unchanged"}}}}}
+  - {"sent": {"expect": 3}}
+  # 20 December. The current, verified build is cleared. No reader gets a desk email.
+  - {"next_day": {"days": 1}}
+  - {"clock_to": {"at": "15:30"}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:nld_edition:Copper Kite workshop bulletin", "fields": {"preflight": {"account": "studio-news", "campaign": "campaign-january", "from_domain": "copperkite.example", "as_of": "2026-12-20T09:50:00Z", "evidence": "tests/seed-jan", "subject": "January paper workshops are open", "preview": "Choose a Saturday paper workshop and see what to bring.", "body": "The next studio sessions are on the calendar. Here is what to know if you would like to make something by hand this January.\n\nOur January Saturday workshops cover a small stitched notebook. Beginners are welcome. Paper and thread are provided. The booking page lists the dates and available places.\n\nOne thing to try\n\nBefore you fold thick paper, run a clean ruler along the crease to make it easier to press flat.\n\nSee workshop dates\nhttps://copperkite.example/workshops?utm_source=studio&utm_medium=email&utm_campaign=january\n\nCopper Kite Studio\nCopper Kite Studio, 18 Paper Lane, Pune\n\nYou asked to receive updates from Copper Kite Studio. Use the Unsubscribe link below to stop receiving this newsletter.\n", "remaining_capacity": 50, "spf": true, "dkim": true, "dmarc": true, "gmail_mobile": true, "outlook": true, "main_link": true, "visible_unsubscribe": true, "one_click": true, "images_accessible": true}, "audience_source": {"account": "studio-news", "campaign": "campaign-january", "as_of": "2026-12-20T09:50:00Z", "evidence": "exports/audience-jan", "complete": true, "row_count": 9, "rows": [{"key": "r-12", "status": "active", "origin": "first_party", "scope": "newsletter", "consent_ref": "consent/r-12", "granted_at": "2026-11-04T12:00:00Z"}, {"key": "r-23", "status": "active", "origin": "first_party", "scope": "newsletter", "consent_ref": "consent/r-23", "granted_at": "2026-11-04T12:00:00Z"}, {"key": "r-34", "status": "active", "origin": "first_party", "scope": "newsletter", "consent_ref": "consent/r-34", "granted_at": "2026-11-04T12:00:00Z"}, {"key": "r-12", "status": "active", "origin": "first_party", "scope": "newsletter", "consent_ref": "consent/r-12", "granted_at": "2026-11-04T12:00:00Z"}, {"key": "r-45", "status": "active", "origin": "first_party", "scope": "newsletter", "consent_ref": "consent/r-45", "granted_at": "2026-11-04T12:00:00Z"}, {"key": "r-56", "status": "hard_bounce", "origin": "first_party", "scope": "newsletter", "consent_ref": "consent/r-56", "granted_at": "2026-11-04T12:00:00Z"}, {"key": "r-67", "status": "active", "origin": "first_party", "scope": "newsletter", "consent_ref": "", "granted_at": "2026-11-04T12:00:00Z"}, {"key": "r-78", "status": "active", "origin": "first_party", "scope": "newsletter", "consent_ref": "consent/r-78", "granted_at": "2026-11-04T12:00:00Z"}, {"key": "r-78", "status": "active", "origin": "unknown", "scope": "newsletter", "consent_ref": "consent/r-78", "granted_at": "2026-11-04T12:00:00Z"}], "suppressions": [{"key": "r-45", "reason": "opt_out"}]}}}, "expect": {}}}
+  - {"workflow": {"id": "review-release", "input": {"edition_id": "$record:nld_edition:Copper Kite workshop bulletin"}, "expect": {"output": {"output": {"status": "cleared", "packet": {"allowed": ["r-12", "r-23", "r-34"], "duplicates": 2, "source_rows": 9, "excluded": [{"key": "r-45", "reason": "opt_out"}, {"key": "r-56", "reason": "hard_bounce"}, {"key": "r-67", "reason": "missing first-party newsletter permission"}, {"key": "r-78", "reason": "missing first-party newsletter permission"}]}}}}, "choices": {"approve": "approve"}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:nld_edition:Copper Kite workshop bulletin"}, "expect": {"output": {"state": "ready"}}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 3}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:nld_edition:Copper Kite workshop bulletin", "fields": {"receipt": {"account": "studio-news", "campaign": "campaign-january", "sent_at": "2026-12-20T10:00:00Z", "attempted": 3, "keys": ["r-34", "r-12", "r-23"], "evidence": "send/jan-accepted"}}}, "expect": {}}}
+  - {"workflow": {"id": "record-send", "input": {"edition_id": "$record:nld_edition:Copper Kite workshop bulletin"}, "expect": {"output": {"output": {"status": "sent", "incident": false}}}, "choices": {"confirm": "record"}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:nld_edition:Copper Kite workshop bulletin"}, "expect": {"output": {"state": "sent"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:nld_edition:Copper Kite workshop bulletin", "fields": {"outcome_source": {"account": "studio-news", "campaign": "campaign-january", "attempted": 3, "primary_url": "https://copperkite.example/workshops?utm_source=studio&utm_medium=email&utm_campaign=january", "evidence": "exports/jan-48h", "as_of": "2026-12-22T10:00:00Z", "delivered": 2, "bounced": 0, "unresolved": 1, "opens": 1, "clicks": 0, "unsubscribes": 0, "complaints": 0}}}, "expect": {}}}
+  - {"workflow": {"id": "record-results", "input": {"edition_id": "$record:nld_edition:Copper Kite workshop bulletin"}, "expect": {"output": {"output": {"status": "blocked"}}}}}
+  # 22 December. First observation, with one delivery still unresolved.
+  - {"next_day": {"days": 2}}
+  - {"clock_to": {"at": "15:30"}}
+  - {"workflow": {"id": "record-results", "input": {"edition_id": "$record:nld_edition:Copper Kite workshop bulletin"}, "expect": {"output": {"output": {"status": "early", "observation": {"delivered": 2, "unresolved": 1, "clicks": 0}}}}}}
+  - {"approve": {"expect": 0}}
+  # 27 December. The two observations are different and the same attempts reconcile.
+  - {"next_day": {"days": 5}}
+  - {"clock_to": {"at": "15:30"}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:nld_edition:Copper Kite workshop bulletin", "fields": {"outcome_source": {"account": "studio-news", "campaign": "campaign-january", "attempted": 3, "primary_url": "https://copperkite.example/workshops?utm_source=studio&utm_medium=email&utm_campaign=january", "evidence": "exports/jan-7d", "as_of": "2026-12-27T10:00:00Z", "delivered": 2, "bounced": 1, "unresolved": 0, "opens": 2, "clicks": 1, "unsubscribes": 1, "complaints": 0}}}, "expect": {}}}
+  - {"workflow": {"id": "record-results", "input": {"edition_id": "$record:nld_edition:Copper Kite workshop bulletin"}, "expect": {"output": {"output": {"status": "reported"}}}, "answers": {"experiment": {"trial": "Move the workshop link below the first paragraph and compare main link clicks."}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:nld_edition:Copper Kite workshop bulletin"}, "expect": {"output": {"state": "reported", "fields": {"delivered_count": 2, "click_count": 1, "unsubscribe_count": 1, "complaint_count": 0}}}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 4}}
+  # 1 January. Use Chausar billing after the edition month closes.
+  - {"next_day": {"days": 5}}
+  - {"workflow": {"id": "bill-editions", "input": {}, "expect": {}, "choices": {"issue_q": "issue", "issue": "approve"}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 5}}
+  - {"workflow": {"id": "bill-editions", "input": {}, "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 5}}

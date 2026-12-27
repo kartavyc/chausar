@@ -1,0 +1,125 @@
+steps:
+  - id: inquiry
+    title: Capture a pilot inquiry with permission to reply
+    owner: owner
+    consumes: [first-party reply request or shared introduction]
+    produces: [nld_inquiry.business_name, nld_inquiry.contact_name, nld_inquiry.email, nld_inquiry.source_kind, nld_inquiry.permission_ref]
+    workflow: find-pilots#inquiries
+    how: Use the original thread or signup receipt to enter one inquiry per business with how it asked, its work address and a private reference.
+    if_fails: Keep the contact unprocessed if the source does not demonstrate that the business wanted a reply.
+  - id: calendar
+    title: Reserve a slot in the editorial calendar
+    owner: owner
+    consumes: [nld_program.editorial_goal, nld_program.customer]
+    produces: [nld_edition.label, nld_edition.issue_month, nld_edition.draft_due, nld_edition.intended_send, nld_edition.reader_segment, nld_edition.verified_story, nld_edition.useful_tip, nld_edition.proof_ref, nld_edition.action_label, nld_edition.action_url]
+    how: For an active programme create one Calendar edition per month. Set the draft deadline and planned send, match the billed organisation, and add the source reference for the story, offer terms and action link.
+    if_fails: Keep the slot planned and get an accountable client approver to resolve missing terms or permissions. Cancel duplicate slots before reviewing the remaining one.
+  - id: editorial
+    title: Prepare the three subjects and approve exact copy
+    owner: edition-editor
+    consumes: [nld_edition.verified_story, nld_edition.useful_tip, nld_edition.proof_ref, nld_edition.action_url]
+    produces: [nld_edition.editorial, nld_edition.feedback]
+    workflow: review-edition#review
+    approval: true
+    checks: [brief_complete, footer_present, editorial_fit]
+    how: Run Review edition with its record ID. Compare all three subject options and the rendered issue to the source, then approve the first option and exact copy or request a consolidated round of changes. Put client feedback on the edition before trying again.
+    if_fails: The review returns the failed check or leaves changes pending. Update the brief and rerun it. If an approved proof changes, reopen the same edition using Revise. Agree additional drafting scope before accepting another paid revision.
+  - id: audience
+    title: Reconcile audience and approve the exact provider handoff
+    owner: owner
+    consumes: [nld_edition.editorial, nld_edition.audience_source, nld_edition.preflight]
+    produces: [nld_edition.audience_source, nld_edition.preflight, nld_edition.clearance, nld_edition.hold_reason]
+    workflow: review-release#approve
+    approval: true
+    how: In the client's email platform compare the exact rendered copy with the preview. Confirm SPF, DKIM and DMARC results, check the visible and one-click unsubscribe using test evidence, open the primary link on Gmail mobile and Outlook, and record the fresh candidate and suppression extract plus evidence.
+    if_fails: A provider mismatch, stale or incomplete data, changed copy, failed test, capacity shortfall or empty audience blocks release. Keep the campaign paused. Rebuild the audience and obtain a new decision after resolving the named problem.
+  - id: receipt
+    title: Witness the external send
+    owner: client
+    consumes: [nld_edition.clearance, nld_edition.receipt]
+    produces: [nld_edition.receipt, nld_edition.sent_evidence]
+    workflow: record-send#save
+    approval: true
+    how: Re-export consent and suppression status immediately before the release and rerun Review release. Compare the provider's selected opaque keys exactly with the cleared keys. Release only there, then enter the campaign ID, timestamp, attempted count and the private send log reference.
+    if_fails: For an uncertain release, check the provider log before touching the campaign. Never resend from Chausar. Record a witnessed difference as an incident and pause the programme.
+  - id: results
+    title: Reconcile and communicate campaign results
+    owner: results-reader
+    consumes: [nld_edition.sent_evidence, nld_edition.outcome_source]
+    produces: [nld_edition.outcome_source, nld_edition.early, nld_edition.final_observation, nld_edition.delivered_count, nld_edition.click_count, nld_edition.unsubscribe_count, nld_edition.complaint_count]
+    workflow: record-results#render
+    approval: true
+    how: Pass the campaign export through Record results once after 48 hours and again after seven days. Find the same ID in the provider, reconcile attempts and delivery states, and inspect the draft note and next experiment before approving it to the client.
+    if_fails: Resolve misattributed, premature or inconsistent figures in the provider. Pause on a complaint spike, trace consent one source at a time and check suppressions before resuming.
+checks:
+  - id: release_inputs
+    title: Provider audience, copy and test evidence are present
+    applies_to: nld_edition
+    kind: rule
+    rule: "not empty(fields.audience_source) and not empty(fields.preflight) and not empty(fields.editorial)"
+    severity: block
+    fail: Enter the current campaign test and audience evidence before asking for release review.
+  - id: brief_complete
+    title: Editorial sources and action are present
+    applies_to: nld_edition
+    kind: rule
+    rule: "not empty(fields.reader_segment) and not empty(fields.verified_story) and not empty(fields.useful_tip) and not empty(fields.proof_ref) and not empty(fields.action_label) and contains(fields.action_url, 'utm_medium=email')"
+    severity: block
+    fail: Complete the reader segment, fact source, story, tip and tagged email link.
+  - id: footer_present
+    title: The rendered edition explains permission and how to opt out
+    applies_to: message
+    kind: rule
+    rule: "contains(lower(text), 'you asked to receive updates') and contains(lower(text), 'unsubscribe')"
+    severity: block
+    fail: The edition needs a permission reminder and visible unsubscribe text. The provider supplies the live link.
+  - id: editorial_fit
+    title: The editor has kept the reader promise
+    applies_to: nld_edition
+    kind: judge
+    rubric:
+      - Match the subject and preview to one main story with terms that agree with the approved evidence.
+      - Read on a narrow viewport and check the useful tip and one action are clear without relying on an image.
+    severity: warn
+    fail: Rewrite the misleading or unclear line using the checked brief and review the revision.
+evidence:
+  - {id: copy, what: Exact subject options and approved copy with the brief references, proves: What the owner read and accepted before any release approval., kind: record, required_for: [editorial, audience]}
+  - {id: test, what: Private test preview and audience extract references, proves: Which account and campaign were tested and which audience was approved., kind: record, required_for: [audience, receipt]}
+  - {id: delivery, what: Observed provider send log and results exports, proves: The actual attempt count and what happened by each observation., kind: receipt, required_for: [receipt, results]}
+exceptions:
+  - id: draft-overdue
+    when: The edition is beyond its draft deadline and still planned.
+    handled_by: owner
+    action: Ask the named approver for the confirmed story or agree a later calendar slot. An expired slot cannot be released as planned.
+    raise_after_hours: 0
+    detect: {type: nld_edition, state: planned, if: "days_since(fields.draft_due) > 0"}
+  - id: release-hold
+    when: The release check records a reason to wait.
+    handled_by: owner
+    action: Read the hold reason, keep the provider campaign idle and repeat release review after the correction.
+    raise_after_hours: 0
+    detect: {type: nld_edition, if: "not empty(fields.hold_reason) and (state == 'reviewed' or state == 'ready')"}
+  - id: wrong-fact-after-send
+    when: A sent edition contains a wrong fact or broken critical link.
+    handled_by: owner
+    action: Preserve the original. Ask the client whether an explicit correction is needed and draft it separately with new review and audience evidence.
+  - id: new-opt-out
+    when: An opt-out, complaint or hard bounce arrived since the extract.
+    handled_by: owner
+    action: Apply it in the provider immediately, take a new extract and invalidate the old release approval. Keep the reason in the private provider suppression ledger.
+  - id: purchased-list
+    when: The client offers leads from an address broker or scraped page.
+    handled_by: owner
+    action: Decline that segment and suggest a first-party signup page. Do not use the questionable list to ask for consent.
+  - id: result-overdue
+    when: The edition was recorded as sent and the outcome report has not been prepared after a week.
+    handled_by: owner
+    action: Reopen the platform report and reconcile the actual campaign. Mark missing observations as unresolved in the operations log without guessing figures.
+    raise_after_hours: 192
+    detect: {type: nld_edition, state: sent}
+first_delivery:
+  - Enter the verified inquiry and agree a one-edition pilot with the client.
+  - Set the first calendar entry after confirming who approves copy and who can stop a campaign.
+  - Check the first three subjects by hand and read the complete issue on Gmail mobile and Outlook in a seed campaign.
+  - Compare the provider suppression ledger with the audited audience keys immediately before the client's release.
+  - Reconcile both result exports against the send log and time the actual editorial and QA work for the next quote.

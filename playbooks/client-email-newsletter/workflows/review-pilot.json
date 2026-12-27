@@ -1,0 +1,415 @@
+{
+  "id": "review-pilot",
+  "title": "Review pilot",
+  "summary": "Qualify the request, prepare the terms, and record acceptance or complete onboarding when the evidence is present.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "programme",
+        "kind": "tool",
+        "title": "Read programme",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.programme_id }}"
+          }
+        },
+        "position": {"x": 240, "y": 0}
+      },
+      {
+        "id": "phase",
+        "kind": "code",
+        "title": "Check the programme and its current stage",
+        "config": {
+          "code": "return input.record.type === 'nld_program' && !input.record.archived ? input.record.state : 'unavailable';",
+          "input": {
+            "record": "{{ nodes.programme.output }}"
+          }
+        },
+        "position": {"x": 480, "y": 0}
+      },
+      {
+        "id": "stage",
+        "kind": "switch",
+        "title": "What is the next pilot step?",
+        "config": {
+          "value": "{{ nodes.phase.output.result }}",
+          "cases": [
+            {
+              "id": "prospect",
+              "label": "prospect",
+              "op": "eq",
+              "to": "prospect"
+            },
+            {
+              "id": "quoted",
+              "label": "quoted",
+              "op": "eq",
+              "to": "quoted"
+            },
+            {
+              "id": "onboarding",
+              "label": "onboarding",
+              "op": "eq",
+              "to": "onboarding"
+            }
+          ]
+        },
+        "position": {"x": 720, "y": 0}
+      },
+      {
+        "id": "fit",
+        "kind": "code",
+        "title": "Check segment origin, size and editorial value",
+        "config": {
+          "code": "const f = input.fields;\nif (['purchased','scraped','rented'].includes(f.list_origin)) return 'decline';\nreturn f.list_origin === 'first_party' && f.list_size >= 30 && f.list_size <= 500 && String(f.editorial_goal || '').trim()\n  ? 'quote' : 'incomplete';",
+          "input": {
+            "fields": "{{ nodes.programme.output.fields }}"
+          }
+        },
+        "position": {"x": 960, "y": 0}
+      },
+      {
+        "id": "fits",
+        "kind": "switch",
+        "title": "Does this inquiry qualify?",
+        "config": {
+          "value": "{{ nodes.fit.output.result }}",
+          "cases": [
+            {
+              "id": "decline",
+              "label": "decline",
+              "op": "eq",
+              "to": "decline"
+            },
+            {
+              "id": "quote",
+              "label": "quote",
+              "op": "eq",
+              "to": "quote"
+            }
+          ]
+        },
+        "position": {"x": 1200, "y": 0}
+      },
+      {
+        "id": "decline",
+        "kind": "tool",
+        "title": "Decline",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.programme.output.id }}",
+            "event": "decline"
+          }
+        },
+        "position": {"x": 1440, "y": 0}
+      },
+      {
+        "id": "proposal",
+        "kind": "tool",
+        "title": "Render pilot proposal",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.programme.output.id }}",
+            "message": "pilot-proposal"
+          }
+        },
+        "position": {"x": 0, "y": 190}
+      },
+      {
+        "id": "terms",
+        "kind": "tool",
+        "title": "Prepare reviewed client correspondence",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.programme.output.fields.email }}",
+              "name": "{{ nodes.programme.output.fields.contact_name }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "nld_program",
+              "id": "{{ nodes.programme.output.id }}"
+            },
+            "basis": {
+              "type": "nld_program",
+              "id": "{{ nodes.programme.output.id }}"
+            },
+            "purpose": "service",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.proposal.output.subject }}",
+                "text": "{{ nodes.proposal.output.body }}"
+              }
+            ]
+          }
+        },
+        "position": {"x": 240, "y": 190},
+        "on_error": "branch"
+      },
+      {
+        "id": "quote",
+        "kind": "tool",
+        "title": "Quote",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.programme.output.id }}",
+            "event": "quote"
+          }
+        },
+        "position": {"x": 480, "y": 190}
+      },
+      {
+        "id": "agreed",
+        "kind": "condition",
+        "title": "Is there a record of the client agreement?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.programme.output.fields.agreement_ref }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {"x": 720, "y": 190}
+      },
+      {
+        "id": "onboard_note",
+        "kind": "tool",
+        "title": "Render onboarding note",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.programme.output.id }}",
+            "message": "onboarding-note"
+          }
+        },
+        "position": {"x": 960, "y": 190}
+      },
+      {
+        "id": "prepare_onboard",
+        "kind": "tool",
+        "title": "Prepare reviewed client correspondence",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.programme.output.fields.email }}",
+              "name": "{{ nodes.programme.output.fields.contact_name }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "nld_program",
+              "id": "{{ nodes.programme.output.id }}"
+            },
+            "basis": {
+              "type": "nld_program",
+              "id": "{{ nodes.programme.output.id }}"
+            },
+            "purpose": "delivery",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.onboard_note.output.subject }}",
+                "text": "{{ nodes.onboard_note.output.body }}"
+              }
+            ]
+          }
+        },
+        "position": {"x": 1200, "y": 190},
+        "on_error": "branch"
+      },
+      {
+        "id": "accept",
+        "kind": "tool",
+        "title": "Accept",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.programme.output.id }}",
+            "event": "accept"
+          }
+        },
+        "position": {"x": 1440, "y": 190}
+      },
+      {
+        "id": "profile",
+        "kind": "code",
+        "title": "Check the sender profile",
+        "config": {
+          "code": "const f = input.fields;\nconst domain = /^(?:[a-z0-9-]+\\.)+[a-z]{2,}$/i.test(f.sender_domain || '') && !['gmail.com','outlook.com','yahoo.com','hotmail.com'].includes(f.sender_domain.toLowerCase());\nreturn domain && f.list_origin === 'first_party' && ['platform_account','business_footer','suppression_owner','customer'].every(key => String(f[key] || '').trim());",
+          "input": {
+            "fields": "{{ nodes.programme.output.fields }}"
+          }
+        },
+        "position": {"x": 0, "y": 380}
+      },
+      {
+        "id": "complete",
+        "kind": "condition",
+        "title": "Can the account be activated?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.profile.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {"x": 240, "y": 380}
+      },
+      {
+        "id": "activate",
+        "kind": "tool",
+        "title": "Start",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.programme.output.id }}",
+            "event": "start"
+          }
+        },
+        "position": {"x": 480, "y": 380}
+      },
+      {
+        "id": "declined",
+        "kind": "end",
+        "title": "List source declined",
+        "config": {
+          "result": {
+            "status": "declined"
+          }
+        },
+        "position": {"x": 720, "y": 380}
+      },
+      {
+        "id": "quoted",
+        "kind": "end",
+        "title": "Proposal waiting for outreach approval",
+        "config": {
+          "result": {
+            "status": "quoted"
+          }
+        },
+        "position": {"x": 960, "y": 380}
+      },
+      {
+        "id": "onboarding",
+        "kind": "end",
+        "title": "Collect the sender profile",
+        "config": {
+          "result": {
+            "status": "onboarding"
+          }
+        },
+        "position": {"x": 1200, "y": 380}
+      },
+      {
+        "id": "active",
+        "kind": "end",
+        "title": "Programme is active",
+        "config": {
+          "result": {
+            "status": "active"
+          }
+        },
+        "position": {"x": 1440, "y": 380}
+      },
+      {
+        "id": "incomplete",
+        "kind": "end",
+        "title": "Waiting for client evidence",
+        "config": {
+          "result": {
+            "status": "incomplete"
+          }
+        },
+        "position": {"x": 0, "y": 570}
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "Review the existing outreach before continuing",
+        "config": {
+          "result": {
+            "status": "blocked"
+          }
+        },
+        "position": {"x": 240, "y": 570}
+      },
+      {
+        "id": "unchanged",
+        "kind": "end",
+        "title": "Programme stage unchanged",
+        "config": {
+          "result": {
+            "status": "unchanged"
+          }
+        },
+        "position": {"x": 480, "y": 570}
+      }
+    ],
+    "edges": [
+      {"from": "stage", "to": "fit", "port": "prospect"},
+      {"from": "stage", "to": "agreed", "port": "quoted"},
+      {"from": "stage", "to": "profile", "port": "onboarding"},
+      {"from": "stage", "to": "unchanged", "port": "other"},
+      {"from": "fits", "to": "decline", "port": "decline"},
+      {"from": "fits", "to": "proposal", "port": "quote"},
+      {"from": "fits", "to": "incomplete", "port": "other"},
+      {"from": "terms", "to": "blocked", "port": "error"},
+      {"from": "agreed", "to": "onboard_note", "port": "yes"},
+      {"from": "agreed", "to": "incomplete", "port": "no"},
+      {"from": "prepare_onboard", "to": "blocked", "port": "error"},
+      {"from": "complete", "to": "activate", "port": "yes"},
+      {"from": "complete", "to": "incomplete", "port": "no"},
+      {"from": "start", "to": "programme"},
+      {"from": "programme", "to": "phase"},
+      {"from": "phase", "to": "stage"},
+      {"from": "fit", "to": "fits"},
+      {"from": "decline", "to": "declined"},
+      {"from": "proposal", "to": "terms"},
+      {"from": "terms", "to": "quote"},
+      {"from": "quote", "to": "quoted"},
+      {"from": "onboard_note", "to": "prepare_onboard"},
+      {"from": "prepare_onboard", "to": "accept"},
+      {"from": "accept", "to": "onboarding"},
+      {"from": "profile", "to": "complete"},
+      {"from": "activate", "to": "active"}
+    ],
+    "inputs": [
+      {
+        "id": "programme_id",
+        "label": "Newsletter programme ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

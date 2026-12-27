@@ -1,0 +1,14 @@
+id: missing-evidence
+title: "An incomplete brief stops and a brokered list is declined"
+kind: missing_information
+fixtures: ["fixtures/incomplete.yaml"]
+steps:
+  - {"call": {"op": "objects.create", "input": {"type": "organisation", "fields": {"name": "Juniper Desk"}}, "expect": {"output": {"title": "Juniper Desk"}}}}
+  - {"call": {"op": "objects.create", "input": {"type": "nld_program", "state": "active", "fields": {"business_name": "Juniper Desk", "contact_name": "Nila Sen", "email": "nila@juniperdesk.example", "source_kind": "inbound", "list_origin": "first_party", "list_size": 45, "editorial_goal": "Help adult learners find the next workshop and practise paper craft at home.", "sender_domain": "juniperdesk.example", "platform_account": "studio-news", "business_footer": "Juniper Desk, 18 Paper Lane, Pune", "suppression_owner": "Nila Sen", "agreement_ref": "agreements/pilot-a", "customer": "$record:organisation:Juniper Desk"}}, "expect": {"output": {"state": "active"}}}}
+  - {"call": {"op": "objects.create", "input": {"type": "nld_edition", "fields": {"label": "Juniper December", "programme": "$record:nld_program:Juniper Desk", "customer": "$record:organisation:Juniper Desk", "issue_month": "2027-01", "draft_due": "2027-01-03", "intended_send": "2027-01-04T10:00:00Z", "reader_segment": "Adults who opted into studio workshop updates", "verified_story": "Our January Saturday workshops cover a small stitched notebook. Beginners are welcome. Paper and thread are provided. The booking page lists the dates and available places.", "useful_tip": "Before you fold thick paper, run a clean ruler along the crease to make it easier to press flat.", "action_label": "See workshop dates", "action_url": "https://juniperdesk.example/workshops?utm_source=studio&utm_medium=email&utm_campaign=january"}}, "expect": {"output": {"state": "planned"}}}}
+  - {"qualify": {"record": "brokered", "expect": {"disqualified": "unusable-origin"}}}
+  - {"workflow": {"id": "review-pilot", "input": {"programme_id": "$fixture:brokered"}, "expect": {"output": {"output": {"status": "declined"}}}}}
+  - {"workflow": {"id": "review-edition", "input": {"edition_id": "$record:nld_edition:Juniper December"}, "expect": {"output": {"output": {"status": "missing_brief"}}}}}
+  - {"workflow": {"id": "review-release", "input": {"edition_id": "$record:nld_edition:Juniper December"}, "expect": {"output": {"output": {"status": "unavailable"}}}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 0}}

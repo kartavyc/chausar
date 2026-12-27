@@ -1,0 +1,3 @@
+note: All names, contacts, account references and evidence in this file are fictional.
+records:
+  - {"ref": "brokered", "type": "nld_program", "fields": {"business_name": "Brokered Contacts", "contact_name": "Nila Sen", "email": "pilot@brokered.example", "source_kind": "inbound", "list_origin": "purchased", "list_size": 45, "editorial_goal": "Help adult learners find the next workshop and practise paper craft at home.", "sender_domain": "juniperdesk.example", "platform_account": "studio-news", "business_footer": "Juniper Desk, 18 Paper Lane, Pune", "suppression_owner": "Nila Sen", "agreement_ref": "agreements/pilot-a"}}

@@ -1,0 +1,10 @@
+id: duplicate-inquiry
+title: "A second inquiry from the same work address creates no new programme or first reply"
+kind: duplicate
+steps:
+  - {"call": {"op": "objects.create", "input": {"type": "nld_inquiry", "fields": {"business_name": "Copper Kite Studio", "contact_name": "Nila Sen", "email": "nila@copperkite.example", "source_kind": "introduction", "permission_ref": "inquiries/repeated-copper-kite"}}, "expect": {"output": {"state": "received"}}}}
+  - {"workflow": {"id": "find-pilots", "input": {}, "expect": {}}}
+  - {"workflow": {"id": "find-pilots", "input": {}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "nld_program", "where": [{"field": "email", "op": "eq", "value": "nila@copperkite.example"}]}, "expect": {"output": {"total": 1}}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 0}}
