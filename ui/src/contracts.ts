@@ -1834,7 +1834,7 @@ export type CaptionsImport = {
   max_chars?: number | null;
 };
 
-export type CardKind = "approval" | "object" | "workflow" | "dashboard" | "asset" | "receipt" | "task" | "playbook" | "agent" | "skill" | "connection" | "package" | "routine";
+export type CardKind = "approval" | "object" | "workflow" | "dashboard" | "asset" | "receipt" | "task" | "playbook" | "agent" | "skill" | "connection" | "package" | "routine" | "side_result";
 
 export type CardLine = {
   /** Empty for a preference. */
@@ -13658,6 +13658,12 @@ export type SideQuestion = {
   previous_ai?: Choice | null;
 };
 
+export type SideResult = {
+  conversation_id: string;
+  message_id: string;
+  text: string;
+};
+
 /** What happens next after asking to sign in. */
 export type SignIn = {
   step: "done";
@@ -14303,6 +14309,13 @@ export type StartReplyWatch = {
   version: string;
   deadline: number;
   kind: ReplyWatchKind;
+};
+
+export type StartSideWork = {
+  conversation_id: string;
+  parent_id: string;
+  agent_id: string;
+  text: string;
 };
 
 /** A live workflow that a file's records would start, once for the file. */
@@ -18995,6 +19008,8 @@ export interface Ops {
   "messages.queue_release": { input: QueueChange; output: Done };
   /** Reorder queued messages (write) */
   "messages.queue_reorder": { input: QueueReorder; output: QueuedMessage[] };
+  /** Move a waiting message to a side chat (write) */
+  "messages.queue_side_chat": { input: QueueNewChat; output: Conversation };
   /** Add a waiting message to the current reply (write) */
   "messages.queue_steer": { input: QueueSteer; output: MessageSent };
   /** Choose a replacement tool for a waiting message (write) */
@@ -19007,8 +19022,12 @@ export interface Ops {
   "messages.search": { input: MessagesSearch; output: MessageHit[] };
   /** Send a message (write) */
   "messages.send": { input: MessageSend; output: MessageSent };
+  /** Read a finished side result (read) */
+  "messages.side_result": { input: ById; output: SideResult | null };
   /** What an answer rests on (read) */
   "messages.sources": { input: SourcesOf; output: Sources };
+  /** Start side work and return the result (write) */
+  "messages.start_side_work": { input: StartSideWork; output: MessageSent };
   /** Start a chat with selected skills (write) */
   "messages.start_with_skills": { input: SkillChat; output: Conversation };
   /** List connected tools for this agent (read) */

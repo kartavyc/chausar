@@ -8157,6 +8157,10 @@
       "crate": "agents"
     },
     {
+      "text": "Move a waiting message to a side chat",
+      "crate": "agents"
+    },
+    {
       "text": "Move a workspace to another engine",
       "crate": "server"
     },
@@ -9373,6 +9377,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner can send a side result to the main chat.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner can set up a webhook secret.",
       "crate": "workflows"
     },
@@ -10535,6 +10543,10 @@
     {
       "text": "Read a file",
       "crate": "files"
+    },
+    {
+      "text": "Read a finished side result",
+      "crate": "agents"
     },
     {
       "text": "Read a schedule back",
@@ -13259,6 +13271,10 @@
     {
       "text": "Start or check an MCP server",
       "crate": "connect"
+    },
+    {
+      "text": "Start side work and return the result",
+      "crate": "agents"
     },
     {
       "text": "Start that first. The move needs seven good days in a row.",
@@ -16569,6 +16585,10 @@
       "crate": "agents"
     },
     {
+      "text": "The side chat must be open and idle to send a result back.",
+      "crate": "agents"
+    },
+    {
       "text": "The sign-in address is not valid.",
       "crate": "connect"
     },
@@ -18211,6 +18231,10 @@
     {
       "text": "This request would exceed the paid picture and video limit for this run.",
       "crate": "content"
+    },
+    {
+      "text": "This result can only return to a main chat with the same readers.",
+      "crate": "agents"
     },
     {
       "text": "This role can no longer go ahead. {text}",
