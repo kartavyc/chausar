@@ -233,6 +233,7 @@ pub fn undelivered(c: &Connection, run: &str) -> Result<Vec<Told>> {
 }
 
 pub struct Assembled {
+    pub(crate) history_mark: i64,
     pub input: Vec<Input>,
     pub history: Vec<Past>,
     /// `history` covers the conversation up to here.
@@ -318,6 +319,7 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
         .filter(|i| i.kind == kind::MESSAGE)
         .filter_map(|i| i.reference.as_deref())
         .filter_map(|id| message::get(c, id).ok())
+        .map(Message::for_model)
         .collect();
     let first_new = asked.iter().map(|m| m.seq).min().unwrap_or(last + 1);
     // A remembered session starts after what it saw. Otherwise the past is everything before the
@@ -517,6 +519,7 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
     }
     let memories = recalled.into_iter().map(|m| m.id).collect();
     Ok(Assembled {
+        history_mark: crate::forget::mark(c)?,
         input: vec![Input::Text { text: blocks.join("\n\n") }],
         history,
         cut,

@@ -150,6 +150,9 @@ pub enum Part {
     },
     File {
         file_id: String,
+        /// The sender left this attachment out of future AI requests.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        excluded_at: Option<chausar_kernel::Ms>,
         /// Absent on older messages. They remain readable without assuming today's bytes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         version: Option<u32>,
@@ -224,6 +227,7 @@ impl Part {
                 Some(crate::mark::untrusted(&format!("imported {source:?} {speaker:?}"), text))
             }
             Part::WebExcerpt { text } => Some(crate::mark::untrusted("browser excerpt", text)),
+            Part::File { excluded_at: Some(_), .. } => None,
             Part::File { name, .. } => Some(format!("[file: {name}]")),
             Part::Question { text, answer, .. } => Some(match answer {
                 Some(a) => format!("{text}\nAnswer: {a}"),

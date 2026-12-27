@@ -125,6 +125,7 @@ pub(super) fn release(tx: &Tx, run: &Run) -> Result<()> {
         }
         seen.insert(f.id.clone());
         parts.push(Part::File {
+            excluded_at: None,
             file_id: f.id,
             version: Some(f.version),
             sha256: Some(f.sha256),

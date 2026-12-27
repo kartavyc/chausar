@@ -5,17 +5,30 @@ import { Fragment, type FormEvent, useState } from "react";
 import {
   type CardKind,
   type FilePart,
+  type Message,
   type Part,
   type QuestionPart,
   asError,
   useAction,
   useFiles,
+  useHasAll,
 } from "@/engine";
 import { t } from "@/i18n";
 import { Suggestion } from "@/features/market/suggestion";
 import { RequiredConnection, requested } from "@/features/connections/required";
 import { said } from "@/i18n/said";
-import { Button, Checkbox, ErrorNote, Input, Markdown, bytes, cx, toastError, useStore } from "@/kit";
+import {
+  Button,
+  Checkbox,
+  ErrorNote,
+  Input,
+  Markdown,
+  bytes,
+  confirm,
+  cx,
+  toastError,
+  useStore,
+} from "@/kit";
 import { previews } from "@/kit/privacy";
 import { Picture } from "@/kit/view";
 import { ChatApp, Explore, AttachmentPreview } from "./apps";
@@ -85,10 +98,12 @@ export function Parts({
   parts,
   visual = false,
   messageId,
+  authored,
 }: {
   parts: Part[];
   visual?: boolean;
   messageId?: string;
+  authored?: Message;
 }) {
   return blocksOf(parts).map((b, i) =>
     b.kind === "steps" ? (
@@ -103,7 +118,7 @@ export function Parts({
           )}
       </Fragment>
     ) : b.kind === "files" ? (
-      <Files key={i} files={b.files} />
+      <Files key={i} files={b.files} parts={parts} authored={authored} />
     ) : b.part.type === "card" && b.part.kind === "package" ? (
       visual && messageId && typeof b.part.id === "string" ? (
         <Suggestion key={i} reference={b.part.id} message={messageId} />
@@ -346,7 +361,29 @@ export function FileGlyph({ mime }: { mime: string }) {
   if (/pdf|word|text|document/.test(mime)) return <FileText {...look} />;
   return <FileIcon {...look} />;
 }
-function Files({ files }: { files: FilePart[] }) {
+function Files({ files, parts, authored }: { files: FilePart[]; parts: Part[]; authored?: Message }) {
+  const available = useHasAll(["messages.exclude_image"]);
+  const may = useMay("messages.exclude_image");
+  const exclude = useAction("messages.exclude_image");
+  const review = async (message: Message, file: FilePart, part: number, label: string) => {
+    if (
+      await confirm({
+        title: t("Exclude {name} from future AI replies?", { name: label }),
+        about: t(
+          "This image will stay visible in this chat and in Files. Chausar will leave it out of future requests in this chat. This cannot undo what the AI already received.",
+        ),
+        action: t("Exclude image"),
+      })
+    ) {
+      exclude.mutate({
+        conversation_id: message.conversation_id,
+        message_id: message.id,
+        expected_updated_at: message.updated_at,
+        part,
+        file_id: file.file_id,
+      });
+    }
+  };
   const pictures = useStore(previews, (p) => p.pictures);
   const { save } = useFiles();
   const [showing, show] = useState<FilePart | null>(null);
@@ -359,23 +396,61 @@ function Files({ files }: { files: FilePart[] }) {
         : void save(f.file_id, f.name, f.version).catch((e) => toastError(asError(e)));
   return (
     <div className="my-2 flex flex-wrap gap-2">
-      {files.map((f) =>
-        pictures && f.mime.startsWith("image/") ? (
-          <button
-            key={f.file_id}
-            type="button"
-            aria-label={t("Open {name}", { name: f.name })}
-            onClick={() => open(f)}
-          >
-            <Picture id={f.file_id} version={f.version} alt={f.name} className="max-h-64! max-w-80!" />
-          </button>
-        ) : (
-          <div key={f.file_id} className="flex min-w-0 flex-wrap items-center gap-1">
-            <FileChip name={f.name} mime={f.mime} size={f.size} version={f.version} onOpen={() => open(f)} />
-            <Explore file={f} />
+      {files.map((f) => {
+        const image = f.mime.startsWith("image/");
+        const part = parts.indexOf(f);
+        const label = files.some((other) => other !== f && other.name === f.name)
+          ? t("{name}, attachment {number}", { name: f.name, number: files.indexOf(f) + 1 })
+          : f.name;
+        return (
+          <div key={part} className="flex min-w-0 max-w-full flex-col items-start gap-1">
+            {pictures && image ? (
+              <button
+                type="button"
+                className="max-w-full"
+                aria-label={t("Open {name}", { name: f.name })}
+                onClick={() => open(f)}
+              >
+                <Picture
+                  id={f.file_id}
+                  version={f.version}
+                  alt={f.name}
+                  className="max-h-64! max-w-[min(20rem,100%)]!"
+                />
+              </button>
+            ) : (
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
+                <FileChip
+                  name={f.name}
+                  mime={f.mime}
+                  size={f.size}
+                  version={f.version}
+                  onOpen={() => open(f)}
+                />
+                <Explore file={f} />
+              </div>
+            )}
+            {image &&
+              (f.excluded_at != null ? (
+                <span role="status" className="text-xs text-fg2">
+                  {t("Excluded from future AI replies")}
+                  <span className="sr-only"> · {label}</span>
+                </span>
+              ) : authored && available && may ? (
+                <Button
+                  size="sm"
+                  kind="ghost"
+                  className="h-auto! min-h-7 max-w-full whitespace-normal!"
+                  aria-label={t("Exclude from future AI replies · {name}", { name: label })}
+                  disabled={exclude.isPending}
+                  onClick={() => void review(authored, f, part, label)}
+                >
+                  {t("Exclude from future AI replies")}
+                </Button>
+              ) : null)}
           </div>
-        ),
-      )}
+        );
+      })}
       {showing && <AttachmentPreview file={showing} close={() => show(null)} />}
     </div>
   );

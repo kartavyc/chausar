@@ -205,7 +205,10 @@ pub async fn summarise(
     let summary = needed(&t.text, "The summary is empty.")?;
     let ws = c.workspace()?;
     c.write(|tx| {
-        if forget::since(tx, ws, mark)? || needs_continuity(tx, conversation)? {
+        if forget::since(tx, ws, mark)?
+            || message::image::excluded_since(tx, conversation, mark)?
+            || needs_continuity(tx, conversation)?
+        {
             return Ok(false);
         }
         Ok(tx.execute(

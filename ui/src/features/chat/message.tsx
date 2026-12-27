@@ -136,6 +136,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
       >
         <Parts
           messageId={m.id}
+          authored={mine && human && m.state === "complete" ? m : undefined}
           visual={m.sender.kind === "agent" && m.state === "complete" && !imported}
           parts={firstTry ? parts.slice(0, -1) : parts}
         />

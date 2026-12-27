@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Exclude an image from future AI replies": "आगे के AI जवाबों से कोई तस्वीर बाहर रखें",
+  "Only the sender can exclude an image.": "सिर्फ़ भेजने वाला ही तस्वीर बाहर रख सकता है।",
+  "This attachment changed. Check the message again.": "जोड़ी गई फ़ाइल बदल गई है। संदेश फिर से जाँचें।",
   "See shared agent instructions and style": "एजेंटों के साझा निर्देश और शैली देखें",
   "Change shared agent instructions and style": "एजेंटों के साझा निर्देश और शैली बदलें",
   "Only the owner can manage shared agent instructions and style.":

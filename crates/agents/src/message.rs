@@ -7,6 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+pub(crate) mod image;
 mod ops;
 mod team_post;
 pub(crate) use ops::register;
@@ -52,6 +53,13 @@ pub struct Message {
     pub edited_at: Option<Ms>,
     pub created_at: Ms,
     pub updated_at: Ms,
+}
+
+impl Message {
+    pub(crate) fn for_model(mut self) -> Self {
+        self.parts.retain(|p| !matches!(p, Part::File { excluded_at: Some(_), .. }));
+        self
+    }
 }
 
 /// The stored columns back into who said it. Anything unclear is never taken for the owner.
@@ -158,7 +166,7 @@ pub fn range(
     let mut rows = q.query(params![conversation, after, upto, limit as i64])?;
     let mut out = vec![];
     while let Some(r) = rows.next()? {
-        out.push(load(c, r)?);
+        out.push(load(c, r)?.for_model());
     }
     out.reverse();
     Ok(out)

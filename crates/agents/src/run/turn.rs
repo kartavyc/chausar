@@ -395,6 +395,23 @@ impl Turn<'_> {
             self.count(tx)
         })
     }
+    fn save_session(
+        &self,
+        tx: &Tx,
+        told: &Assembled,
+        id: Option<&str>,
+        seen: i64,
+        usage: Option<&Usage>,
+    ) -> Result<()> {
+        let chat = &self.run.conversation_id;
+        if message::image::excluded_since(tx, chat, told.history_mark)? {
+            return id.map_or(Ok(()), |id| {
+                session::leave(tx, &self.run.workspace_id, &self.r.provider_id, id, Some(chat))
+            });
+        }
+        session::save(tx, &self.run, &self.r.provider_id, id, seen, usage, self.had)
+    }
+
     /// The runtime finished its turn.
     fn ended(&self, e: &Ended, told: &Assembled, delivered: &[i64]) -> Result<()> {
         let text = if e.text.trim().is_empty() {
@@ -416,7 +433,7 @@ impl Turn<'_> {
             let run = get(tx, &self.run.id)?;
             let seen = seen_upto(tx, &run, &self.agent.id, told.upto)?;
             let id = e.session.as_deref().filter(|_| self.r.runtime.capabilities().sessions);
-            session::save(tx, &self.run, &self.r.provider_id, id, seen, Some(&self.usage), self.had)?;
+            self.save_session(tx, told, id, seen, Some(&self.usage))?;
             tx.execute(
                 "UPDATE runs SET turn_open=0, failures=0, updated_at=? WHERE id=?",
                 params![tx.now, run.id],

@@ -169,6 +169,7 @@ async fn attach(c: &Ctx, ids: &[String], expected: Option<&[AttachmentRevision]>
             .filter(|r| expected.is_none_or(|e| &e[index] == r))
             .ok_or_else(|| Error::conflict("An attachment changed. Check the file and attach it again."))?;
         out.push(Part::File {
+            excluded_at: None,
             file_id: id.clone(),
             version: Some(revision.version),
             sha256: Some(revision.sha256),

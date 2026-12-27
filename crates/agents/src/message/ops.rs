@@ -78,7 +78,16 @@ fn only_owner(c: &Ctx, what: &str) -> Result<()> {
     }
 }
 
+// Tool results are model input too. Keep the original parts on human screens.
+fn visible(c: &Ctx, m: Message) -> Message {
+    match c.actor {
+        chausar_kernel::Actor::Owner | chausar_kernel::Actor::Person { .. } => m,
+        _ => m.for_model(),
+    }
+}
+
 pub(crate) fn register(s: &mut Setup) {
+    super::image::register(s);
     s.machine::<MessageMachine>();
     super::team_post::register(s);
     let o = &mut s.ops;
@@ -95,7 +104,7 @@ pub(crate) fn register(s: &mut Setup) {
                 let mut rows = q.query(params![i.conversation_id, seq(&i.before)?, seq(&i.after)?, i.pinned, i.limit.unwrap_or(60).clamp(1, 500)])?;
                 let mut out: Vec<Message> = vec![];
                 while let Some(r) = rows.next()? {
-                    out.push(load(db, r)?);
+                    out.push(visible(&c, load(db, r)?));
                 }
                 Ok(out)
             })
@@ -103,7 +112,7 @@ pub(crate) fn register(s: &mut Setup) {
     );
     o.add(Op::read("messages.get", "Read one message"), |c: Ctx, i: ById| async move {
         let ws = c.workspace()?.to_string();
-        c.read(|db| in_workspace(db, &ws, &i.id))
+        c.read(|db| Ok(visible(&c, in_workspace(db, &ws, &i.id)?)))
     });
     o.add(
         Op::write("messages.edit", "Edit a message")
@@ -156,7 +165,7 @@ pub(crate) fn register(s: &mut Setup) {
                 if i.rerun {
                     crate::queue::answer_again(tx, &ws, &c.actor, &i.id)?;
                 }
-                get(tx, &i.id)
+                Ok(visible(&c, get(tx, &i.id)?))
             })
         },
     );
@@ -208,7 +217,7 @@ pub(crate) fn register(s: &mut Setup) {
                     &i.id,
                     json!({"conversation_id": m.conversation_id}),
                 ))?;
-                get(tx, &i.id)
+                Ok(visible(&c, get(tx, &i.id)?))
             })
         },
     );
@@ -224,7 +233,7 @@ pub(crate) fn register(s: &mut Setup) {
                 &i.id,
                 json!({"conversation_id": m.conversation_id}),
             ))?;
-            get(tx, &i.id)
+            Ok(visible(&c, get(tx, &i.id)?))
         })
     });
     o.add(

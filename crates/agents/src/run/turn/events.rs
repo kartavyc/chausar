@@ -6,7 +6,6 @@ use crate::context::{Assembled, Session};
 use crate::redact;
 use crate::run::flow;
 use crate::run::live;
-use crate::session;
 use crate::toolbox;
 use crate::types::*;
 use chausar_kernel::Result;
@@ -35,10 +34,7 @@ impl Turn<'_> {
                 if session.is_some() {
                     // A new session knows the history it was given and nothing later yet.
                     let seen = if s.id.is_some() { s.seen_upto } else { told.cut };
-                    self.k.db().write(|tx| {
-                        let (by, had) = (&self.r.provider_id, self.had);
-                        session::save(tx, &self.run, by, session.as_deref(), seen, None, had)
-                    })?;
+                    self.k.db().write(|tx| self.save_session(tx, told, session.as_deref(), seen, None))?;
                     self.had = true;
                 }
                 self.writer.model(model)?;

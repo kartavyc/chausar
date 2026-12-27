@@ -3864,6 +3864,14 @@ export type EvidenceSettle = {
 
 export type EvidenceState = "claimed" | "confirmed" | "rejected";
 
+export type ExcludeImage = {
+  conversation_id: string;
+  message_id: string;
+  part: number;
+  file_id: string;
+  expected_updated_at: number;
+};
+
 /** Domains one customer wants left alone: their employer, their own clients, an old supplier. */
 export type Exclusions = {
   about: OutreachAbout;
@@ -8612,6 +8620,8 @@ export type Part = {
 } | {
   type: "file";
   file_id: string;
+  /** The sender left this attachment out of future AI requests. */
+  excluded_at?: number | null;
   /** Absent on older messages. They remain readable without assuming today's bytes. */
   version?: number | null;
   sha256?: string | null;
@@ -17835,6 +17845,8 @@ export interface Ops {
   "messages.ask": { input: MessageAsk; output: Told };
   /** Edit a message (write) */
   "messages.edit": { input: MessageEdit; output: Message };
+  /** Exclude an image from future AI replies (write) */
+  "messages.exclude_image": { input: ExcludeImage; output: Message };
   /** Read one message (read) */
   "messages.get": { input: ById; output: Message };
   /** Say how much of an answer was heard (write) */

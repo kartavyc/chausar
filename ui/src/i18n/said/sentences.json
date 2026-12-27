@@ -4693,6 +4693,10 @@
       "crate": "content"
     },
     {
+      "text": "Exclude an image from future AI replies",
+      "crate": "agents"
+    },
+    {
       "text": "Expect a workspace from another engine",
       "crate": "server"
     },
@@ -8783,6 +8787,10 @@
     {
       "text": "Only the owner's own devices send speech to OpenAI.",
       "crate": "content"
+    },
+    {
+      "text": "Only the sender can exclude an image.",
+      "crate": "agents"
     },
     {
       "text": "Only this workspace's files and a folder for temporary files. Not the internet.",
@@ -16319,6 +16327,10 @@
     {
       "text": "This asset has no preview yet.",
       "crate": "content"
+    },
+    {
+      "text": "This attachment changed. Check the message again.",
+      "crate": "agents"
     },
     {
       "text": "This backup cannot be used: it is damaged or changed.",
