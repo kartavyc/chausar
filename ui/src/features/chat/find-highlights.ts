@@ -54,12 +54,18 @@ export function useFindHighlights(
   }, [box, query, ids, active]);
 }
 
-/** A long message can be on screen while the matched word is below its fold. */
-export function revealFindText(log: HTMLDivElement | null) {
-  const range = CSS.highlights?.get("chat-find-active")?.values().next().value;
-  if (!log || !(range instanceof Range) || !log.contains(range.startContainer)) return;
-  const word = range.getBoundingClientRect();
+/** Confirm that the selected row reached the viewport, then reveal the word within a long row. */
+export function revealFindText(log: HTMLDivElement | null, id: string): boolean {
+  const row = log?.querySelector(`#${CSS.escape(id)}[data-find-match="active"]`);
+  if (!log || !row) return false;
   const view = log.getBoundingClientRect();
-  if (word.top < view.top || word.bottom > view.bottom)
-    log.scrollTop += (word.top + word.bottom - view.top - view.bottom) / 2;
+  const bounds = row.getBoundingClientRect();
+  if (bounds.bottom <= view.top || bounds.top >= view.bottom) return false;
+  const range = CSS.highlights?.get("chat-find-active")?.values().next().value;
+  if (range instanceof Range && row.contains(range.startContainer)) {
+    const word = range.getBoundingClientRect();
+    if (word.top < view.top || word.bottom > view.bottom)
+      log.scrollTop += (word.top + word.bottom - view.top - view.bottom) / 2;
+  }
+  return true;
 }

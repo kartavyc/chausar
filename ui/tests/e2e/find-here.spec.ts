@@ -41,6 +41,7 @@ test("desktop find highlights the open chat and steps back through virtual histo
   await expect(find.getByRole("status")).toHaveText("1 of 2 matches");
   const active = log.locator('[data-find-match="active"]');
   await expect(active).toHaveAttribute("id", recent.message_id);
+  await expect(active).toBeInViewport();
   const highlights = () =>
     page.evaluate(() => Array.from(CSS.highlights.get("chat-find-active") ?? [], (range) => String(range)));
   await expect.poll(highlights).toEqual(["marigold"]);
@@ -70,6 +71,27 @@ test("desktop find highlights the open chat and steps back through virtual histo
   await pins.getByRole("link").click();
   await expect(page).toHaveURL(new RegExp("message=" + old.message_id + "$"));
   await expect(log.locator("#" + old.message_id)).toBeInViewport();
+});
+
+test("find keeps the selected match in view when a long message arrives", async ({ app, page }) => {
+  const ws = await app.workspace("Flower shop");
+  const chat = (await app.call("conversations.create", { title: "Orders" }, ws)) as Conversation;
+  const send = (text: string) => app.call("messages.send", { conversation_id: chat.id, text }, ws);
+  await send("Peonies are ready.");
+  await app.open(page, "/chat/" + chat.id, ws);
+  const log = page.getByRole("log");
+  await expect(log.getByText("Here is a short answer.")).toBeAttached();
+  await page.getByRole("button", { name: "Find in this conversation" }).click();
+  await page.getByRole("searchbox", { name: "Words to find" }).fill("Peonies");
+  const active = log.locator('[data-find-match="active"]');
+  await expect(active).toHaveText(/Peonies are ready/);
+  await expect(active).toBeInViewport();
+
+  const { message_id } = (await send("Late delivery update.\n\n" + "Packing details.\n\n".repeat(45))) as {
+    message_id: string;
+  };
+  await expect(log.locator("#" + message_id)).toBeAttached();
+  await expect(active).toBeInViewport();
 });
 
 test("Hindi find discards late answers and resets when another chat opens", async ({ app, page }) => {

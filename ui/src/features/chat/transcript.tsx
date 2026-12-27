@@ -77,7 +77,9 @@ export function TranscriptView({
   const [found, setFound] = useState<string | null>(null);
   const flash = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(flash.current), []);
-  useFindHighlights(box, find?.query ?? "", find?.ids, find?.active);
+  const activeMatch = find?.active;
+  const findQuery = find?.query;
+  useFindHighlights(box, findQuery ?? "", find?.ids, activeMatch);
   const index = useMemo(() => new Map(messages.map((m, i) => [m.id, i])), [messages]);
   const again = useMemo(() => writtenAgain(messages), [messages]);
   const position = usePlaceInChat(store, beside, jump);
@@ -104,8 +106,9 @@ export function TranscriptView({
     overscan: 6,
     paddingEnd: 8,
     anchorTo: "end",
-    followOnAppend: true,
-    scrollEndThreshold: 80,
+    // Keep the prepend anchor, but suspend following both appends and row growth during Find.
+    followOnAppend: !activeMatch,
+    scrollEndThreshold: activeMatch ? -1 : 80,
   });
   const [away, setAway] = useState(Boolean(position));
   useKeepPlace(store, beside, box, v, messages.length > 0, Boolean(position));
@@ -132,30 +135,38 @@ export function TranscriptView({
       });
       if (signal.aborted) return;
       if (!loaded) return dismiss();
-      // The index is read after the older pages have been drawn.
-      requestAnimationFrame(() => {
+      const scroll = (attempt = 0) => {
         if (signal.aborted) return;
         const i = store.getList().findIndex((m) => m.id === id);
-        if (i >= 0) v.scrollToIndex(i, { align: "center" });
+        if (i < 0) return dismiss();
         if (findSignal) {
-          // Give the virtual row a frame to mount and register its text ranges.
-          requestAnimationFrame(() => {
-            if (signal.aborted) return;
-            revealFindText(box.current);
-            dismiss();
+          const retry = () => {
+            if (attempt < 4) requestAnimationFrame(() => scroll(attempt + 1));
+            else dismiss();
+          };
+          // The store can have the older page before the virtual list has committed it.
+          if (v.options.getItemKey(i) !== id) return retry();
+          v.scrollToIndex(i, {
+            align: "center",
+            onSettled: () => {
+              if (signal.aborted) return;
+              // Live updates can move the index while the virtualizer measures the row.
+              if (revealFindText(box.current, id)) dismiss();
+              else retry();
+            },
           });
           return;
         }
+        v.scrollToIndex(i, { align: "center" });
         dismiss();
         setFound(id);
         clearTimeout(flash.current);
         flash.current = setTimeout(() => setFound(null), 1600);
-      });
+      };
+      requestAnimationFrame(() => scroll());
     },
     [reach, store, v, dismiss, seek],
   );
-  const activeMatch = find?.active;
-  const findQuery = find?.query;
   const ready = messages.length > 0;
   useEffect(() => {
     if (!activeMatch || !ready) return;
