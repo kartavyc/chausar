@@ -1,14 +1,14 @@
 /**
  * Looking around a walkthrough: a 360-degree photo per room, and spots on it that take the visitor
  * to another room. A spot is placed by clicking the photo, dragged, or moved with the arrow keys
- * (Shift for bigger steps), and the view beside it shows roughly what the visitor sees there. The
- * page made for the web bends the photo into a real view; this one only crops it.
+ * (Shift for bigger steps). Open the tour at this spot to try it without changing the draft.
  */
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Input, Section, Select } from "@/kit";
 import { useCan } from "@/shell/role";
 import { Pick, ThumbOf } from "./common";
+import { VisitorTile } from "./tour-media";
 
 export type Spot = { to: string; yaw: number; pitch: number; label?: string | null };
 export type Room = {
@@ -35,12 +35,14 @@ export function LookingAround({
   rooms,
   onChange,
   action,
+  visit,
   children,
   locked,
 }: {
   rooms: Room[];
   onChange: (rooms: Room[]) => void;
   action: ReactNode;
+  visit: (room: Room, spot: Spot) => void;
   children: ReactNode;
   locked: boolean;
 }) {
@@ -68,7 +70,13 @@ export function LookingAround({
             <li key={r.id}>
               <h3 className="mb-2 text-sm font-medium">{r.name}</h3>
               {r.panorama ? (
-                <Editor room={r} rooms={rooms} may={may} onChange={(x) => set(r.id, x)} />
+                <Editor
+                  visit={(spot) => visit(r, spot)}
+                  room={r}
+                  rooms={rooms}
+                  may={may}
+                  onChange={(x) => set(r.id, x)}
+                />
               ) : (
                 <p className="text-sm text-mute">{t("No 360-degree photo yet.")}</p>
               )}
@@ -141,6 +149,7 @@ function Choose({
 }
 
 function Editor({
+  visit,
   room,
   rooms,
   may,
@@ -148,6 +157,7 @@ function Editor({
 }: {
   room: Room;
   rooms: Room[];
+  visit: (spot: Spot) => void;
   may: boolean;
   onChange: (r: Partial<Room>) => void;
 }) {
@@ -285,14 +295,12 @@ function Editor({
       {spot && (
         <div className="w-full shrink-0 lg:w-80">
           <h4 className="mb-2 text-sm font-medium">{t("As the visitor sees it")}</h4>
-          <Visitor
-            panorama={room.panorama!}
+          <VisitorTile
+            visit={() => visit(spot)}
+            id={room.panorama!}
             spot={spot}
             label={spot.label || t("Go to {room}", { room: name(spot.to) })}
           />
-          <p className="mt-1 text-xs text-mute">
-            {t("Close to the page's view; the page bends the photo, this only crops it.")}
-          </p>
           {may && (
             <Field label={t("Words on the spot")} className="mt-3">
               <Input
@@ -304,34 +312,6 @@ function Editor({
           )}
         </div>
       )}
-    </div>
-  );
-}
-
-/** A 90-degree window of the flat photo around the spot, with the spot's button where it falls. */
-function Visitor({ panorama, spot, label }: { panorama: string; spot: Spot; label: string }) {
-  const p = at(spot);
-  // The window is a quarter of the photo across; it is 16 by 9.
-  const scale = 4;
-  return (
-    <div
-      className="relative aspect-video w-full overflow-hidden rounded-lg border border-line bg-inner"
-      aria-hidden
-    >
-      <div
-        className="absolute"
-        style={{
-          width: `${scale * 100}%`,
-          left: `${50 - (p.x / 100) * scale * 100}%`,
-          top: `50%`,
-          transform: `translateY(-${p.y}%)`,
-        }}
-      >
-        <ThumbOf id={panorama} whole label="" />
-      </div>
-      <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 max-w-[90%] rounded-full bg-selected px-3 py-1.5 text-center text-xs text-on-selected shadow wrap-anywhere">
-        {label}
-      </span>
     </div>
   );
 }

@@ -3,6 +3,7 @@
  * made from it once it is approved and every photo may be used on the web. Looking around a room
  * and the spots that lead between rooms are in `hotspots.tsx`.
  */
+import { Eye } from "lucide-react";
 import { hashKey } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useEffect, useState } from "react";
 import type { ContentProject } from "@/contracts";
@@ -15,9 +16,8 @@ import { useCan } from "@/shell/role";
 import { Pick, ThumbOf, TOPICS } from "./common";
 import { Download } from "./assets";
 import { readDraft, writeDraft } from "./draft";
-import { LookingAround, type Room } from "./hotspots";
-
-type Body = { property: string; area?: string | null; price?: string | null; rooms: Room[] };
+import { Tour, type TourSnapshot, type Body } from "./tour";
+import { LookingAround, type Room, type Spot } from "./hotspots";
 
 export function WalkthroughForm({
   onClose,
@@ -135,12 +135,17 @@ function recover(key: string): Draft | null {
     !Number.isInteger(draft.version) ||
     typeof draft.title !== "string" ||
     !Array.isArray(draft.body?.rooms) ||
-    [draft.body.area, draft.body.price].some((s) => s != null && typeof s !== "string") ||
+    (draft.body.details != null &&
+      (!Array.isArray(draft.body.details) || draft.body.details.some((d) => typeof d !== "string"))) ||
+    [draft.body.property, draft.body.area, draft.body.price, draft.body.disclosure].some(
+      (s) => s != null && typeof s !== "string",
+    ) ||
     !draft.body.rooms.every(
       (room) =>
         room &&
         typeof room.id === "string" &&
         typeof room.name === "string" &&
+        (room.note == null || typeof room.note === "string") &&
         (room.photos == null ||
           (Array.isArray(room.photos) && room.photos.every((id) => typeof id === "string"))) &&
         (room.panorama == null || typeof room.panorama === "string") &&
@@ -183,6 +188,16 @@ export default function WalkthroughBody({
   const saving = save.isPending;
   const body = draft?.body ?? (p.body as Body);
   const rooms = body.rooms ?? [];
+  // The visitor can explore exactly what was open, even if a save or remote edit lands mid-tour.
+  const [preview, setPreview] = useState<TourSnapshot | null>(null);
+  const visit = (room: Room, spot?: Spot) =>
+    setPreview({
+      body,
+      room,
+      spot,
+      version: draft?.version ?? p.version,
+      draft: !!draft,
+    });
   // Object keys can come back in a different order. Undoing all edits or
   // recovering an already committed save should leave no phantom draft.
   // A rejected write can also beat the refresh. Until the newer project
@@ -259,7 +274,16 @@ export default function WalkthroughBody({
     p,
     blocked,
     <>
-      <Section title={t("Rooms")}>
+      <Section
+        title={t("Rooms")}
+        aside={
+          rooms[0] && (
+            <Button icon={Eye} size="sm" onClick={() => visit(rooms[0]!)}>
+              {t("Preview tour")}
+            </Button>
+          )
+        }
+      >
         <p className="mb-3 text-sm text-fg2">{[body.area, body.price].filter(Boolean).join(" · ")}</p>
         <ol className="flex flex-col gap-4">
           {rooms.map((r) => (
@@ -277,6 +301,7 @@ export default function WalkthroughBody({
         </ol>
       </Section>
       <LookingAround
+        visit={visit}
         rooms={rooms}
         onChange={change}
         locked={saving && !save.variables?.id}
@@ -325,6 +350,7 @@ export default function WalkthroughBody({
           <ErrorNote error={save.error} />
         )}
       </LookingAround>
+      {preview && <Tour snapshot={preview} latest={p.version} close={() => setPreview(null)} />}
       {can("content.walkthrough_export") && <WebPage key={p.version} p={p} blocked={blocked} />}
     </>,
   );
@@ -332,7 +358,12 @@ export default function WalkthroughBody({
 
 function WebPage({ p, blocked }: { p: ContentProject; blocked: string | null }) {
   const page = useAction("content.walkthrough_export", { quiet: true });
-  const made = !blocked && p.state === "approved" && page.data;
+  const made = !blocked && p.state === "approved" ? page.data : undefined;
+  const output = useOp(
+    "content.asset_get",
+    { id: made?.asset.id ?? "" },
+    { enabled: !!made, topics: TOPICS },
+  );
   return (
     <Section
       title={t("Page for the web")}
@@ -352,11 +383,17 @@ function WebPage({ p, blocked }: { p: ContentProject; blocked: string | null }) 
           "One page to look around the rooms, made only from photos cleared for the web. It is not put online from here.",
         )}
       </p>
-      {made && (
+      {made && output.data?.asset.state === "archived" && (
+        <p className="mt-3 text-sm" role="status">
+          {t("Restore the page in the library to download it again.")}
+        </p>
+      )}
+      {made && output.error && <ErrorNote error={output.error} />}
+      {made && !output.error && output.data?.asset.state === "active" && (
         <div className="mt-3 flex flex-col gap-1 text-sm" role="status">
-          <p>{t("It is in the library as {name}.", { name: made.asset.name })}</p>
+          <p>{t("It is in the library as {name}.", { name: output.data.asset.name })}</p>
           <div>
-            <Download id={made.asset.id} name={made.asset.name} />
+            <Download id={made.asset.id} name={output.data.asset.name} />
           </div>
           {made.notes.map((n) => (
             <p key={n} className="text-fg2">

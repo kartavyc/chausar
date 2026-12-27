@@ -7,7 +7,7 @@ import { useCan } from "@/shell/role";
 import { Thumb } from "./common";
 
 /** A short-lived link is fetched directly from the same engine. Keep it out of history and query storage. */
-function useAssetFile() {
+export function useAssetFile() {
   const call = useCall();
   const server = useCurrentServer();
   return async (id: string, download: boolean, signal?: AbortSignal) => {

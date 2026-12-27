@@ -522,7 +522,5 @@ export const hi = {
     "चुने हुए निशान को हिलाने के लिए फ़ोटो पर क्लिक करें, या उसे खींचें। निशान चुना हो तो तीर वाली कुंजियाँ उसे हिलाती हैं, Shift के साथ बड़े कदमों में, और Delete उसे हटा देती है।",
   "As the visitor sees it": "देखने वाले को जैसा दिखेगा",
   "Go to {room}": "{room} में जाएँ",
-  "Close to the page's view; the page bends the photo, this only crops it.":
-    "पेज के दृश्य जैसा; पेज फ़ोटो को मोड़कर दिखाता है, यहाँ सिर्फ़ काटकर।",
   "Words on the spot": "निशान पर शब्द",
 };

@@ -15,6 +15,7 @@ use image::imageops::FilterType;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::io::Write;
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
@@ -287,8 +288,8 @@ fn staged_note(rooms: &[String]) -> Option<String> {
 
 const VIEWER: &str = include_str!("walkthrough_viewer.html");
 
-fn photo_data(ctx: &Ctx, id: &str, max_w: u32, max_h: u32) -> Result<(String, bool)> {
-    let (a, bytes) = assets::bytes(ctx, id)?;
+fn photo_data(ctx: &Ctx, id: &str, max_w: u32, max_h: u32) -> Result<String> {
+    let (_, bytes) = assets::bytes(ctx, id)?;
     let img = crate::media::decode(&bytes)?;
     // Re-encoding drops camera metadata (location, device) from the published page.
     let img = if img.width() > max_w || img.height() > max_h {
@@ -297,10 +298,7 @@ fn photo_data(ctx: &Ctx, id: &str, max_w: u32, max_h: u32) -> Result<(String, bo
         img
     };
     let jpg = encode::jpeg(&img.to_rgba8(), 85)?;
-    Ok((
-        format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpg)),
-        a.provenance.needs_disclosure(),
-    ))
+    Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpg)))
 }
 
 /// The self-contained page: no network, no outside scripts, data in a JSON block.
@@ -314,13 +312,13 @@ pub fn web_page(ctx: &Ctx, w: &Walkthrough) -> Result<(String, Vec<String>)> {
         let mut room_staged = false;
         let mut photos = Vec::new();
         for p in &r.photos {
-            let (url, flag) = photo_data(ctx, p, 2048, 2048)?;
+            let url = photo_data(ctx, p, 2048, 2048)?;
             let a = ctx.read(|c| assets::get(c, &ws, p))?;
             room_staged |= a.provenance.virtually_staged;
-            synthetic |= flag;
-            photos.push(json!({"src": url, "staged": a.provenance.virtually_staged, "generated": a.provenance.origin == Origin::Generated, "credit": a.rights.attribution}));
+            synthetic |= a.provenance.synthetic || a.provenance.origin == Origin::Generated;
+            photos.push(json!({"src": url, "staged": a.provenance.virtually_staged, "generated": a.provenance.origin == Origin::Generated, "synthetic": a.provenance.synthetic, "credit": a.rights.attribution}));
         }
-        let mut pano_staged = false;
+        let mut pano_info = None;
         let pano = match &r.panorama {
             Some(p) => {
                 let a = ctx.read(|c| assets::get(c, &ws, p))?;
@@ -330,9 +328,13 @@ pub fn web_page(ctx: &Ctx, w: &Walkthrough) -> Result<(String, Vec<String>)> {
                         r.name
                     ));
                 }
-                pano_staged = a.provenance.virtually_staged;
-                room_staged |= pano_staged;
-                Some(photo_data(ctx, p, 4096, 2048)?.0)
+                room_staged |= a.provenance.virtually_staged;
+                synthetic |= a.provenance.synthetic || a.provenance.origin == Origin::Generated;
+                pano_info = Some(json!({
+                    "staged":a.provenance.virtually_staged, "generated":a.provenance.origin == Origin::Generated,
+                    "synthetic":a.provenance.synthetic, "credit":a.rights.attribution
+                }));
+                Some(photo_data(ctx, p, 4096, 2048)?)
             }
             None => None,
         };
@@ -340,21 +342,34 @@ pub fn web_page(ctx: &Ctx, w: &Walkthrough) -> Result<(String, Vec<String>)> {
             staged_rooms.push(r.name.clone());
         }
         staged |= room_staged;
-        rooms.push(json!({"id": r.id, "name": r.name, "note": r.note, "photos": photos, "panorama": pano, "panorama_staged": pano_staged, "hotspots": r.hotspots}));
+        rooms.push(json!({"id": r.id, "name": r.name, "note": r.note, "photos": photos, "panorama": pano, "panorama_info": pano_info, "hotspots": r.hotspots}));
     }
-    let disclosure = w.disclosure.clone().or(match (staged, synthetic) {
-        (true, _) => Some(format!(
-            "{}. Furniture and decor in those photos were added digitally and are not included.",
-            staged_note(&staged_rooms).unwrap_or_else(|| "Some photos are virtually staged".into())
-        )),
-        (false, true) => Some("Some images were made with AI and may not show the property exactly.".into()),
-        _ => None,
-    });
+    let disclosure =
+        w.disclosure.clone().filter(|line| !line.trim().is_empty()).or(match (staged, synthetic) {
+            (true, _) => Some(format!(
+                "{}. Furniture and decor in those photos were added digitally and are not included.",
+                staged_note(&staged_rooms).unwrap_or_else(|| "Some photos are virtually staged".into())
+            )),
+            (false, true) => {
+                Some("Some images were made with AI and may not show the property exactly.".into())
+            }
+            _ => None,
+        });
     let data = json!({"property": w.property, "area": area_line(&w.property, w.area.as_deref()), "price": w.price, "details": w.details, "rooms": rooms, "disclosure": disclosure});
-    // `</` cannot appear inside the JSON block, so the page cannot be broken out of.
-    let json_text = data.to_string().replace("</", "<\\/");
-    let title = html_escape(&w.property);
-    Ok((VIEWER.replace("{{TITLE}}", &title).replace("{{DATA}}", &json_text), notes))
+    // Only the fixed, self-contained module may run. Hash the exact inline text
+    // with the line endings the HTML parser sees. Never substitute into user data.
+    let (head, tail) = VIEWER.split_once("{{DATA}}").expect("viewer data");
+    let tail = tail.replace("{{PANORAMA}}", include_str!("panorama.js")).replace("\r\n", "\n");
+    let script = tail
+        .split_once("<script type=\"module\">")
+        .and_then(|(_, s)| s.split_once("</script>"))
+        .expect("viewer module")
+        .0;
+    let digest = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(script.as_bytes()));
+    let head = head.replace("{{HASH}}", &digest).replace("{{TITLE}}", &html_escape(&w.property));
+    // Even a comment or script tag in a room name is plain text.
+    let data = data.to_string().replace('<', "\\u003c");
+    Ok((format!("{head}{data}{tail}"), notes))
 }
 fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
@@ -448,6 +463,13 @@ fn export(c: Ctx, i: WalkthroughExport) -> Result<WebExport> {
             ..Default::default()
         };
         let (asset, _) = assets::record(tx, ws, &hash, html.len() as i64, page)?;
+        // Existing projects can still render archived inputs. An identical *output*
+        // must be live, or the download we are about to offer cannot work.
+        if asset.state != assets::AssetState::Active {
+            return Err(Error::conflict(
+                "This file already exists in Content. Check the original asset and restore it if archived.",
+            ));
+        }
         std::fs::create_dir_all(path.parent().expect("blob dir"))?;
         if let Err(e) = staged.persist_noclobber(path)
             && e.error.kind() != std::io::ErrorKind::AlreadyExists
