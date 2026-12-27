@@ -339,7 +339,7 @@ export function ConversationMenu({
         previewClear.mutate(
           { id },
           {
-            onSuccess: (review) => setClearFor({ id, workspace: ws, review: review as ChannelClearReview }),
+            onSuccess: (review) => setClearFor({ id, workspace: ws, review }),
           },
         ),
     },

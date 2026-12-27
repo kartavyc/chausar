@@ -1,26 +1,13 @@
 import { useState } from "react";
-import type { Conversation, WorkspacePerson } from "@/contracts";
-import { type OpName, useAction, useOp } from "@/engine";
+import type { Conversation } from "@/contracts";
+import { type Output, useAction, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, Dialog, ErrorNote, Waiting } from "@/kit";
 
-export const channelClearPreview = "conversations.clear_preview" as OpName;
-
-type CleanupOutcome = "pending" | "deleted" | "archived" | "retained" | "shared" | "failed";
-type Cleanup = { provider_id: string; provider: string; outcome: CleanupOutcome };
-
-export type ChannelClearReview = {
-  revision: string;
-  title: string;
-  agents: { id: string; name: string }[];
-  readers: WorkspacePerson[];
-  pending_invite: boolean;
-  messages: number;
-  queued: number;
-  active: number;
-  provider_copies: number;
-  cleanup: Cleanup[];
-};
+export const channelClearPreview = "conversations.clear_preview";
+export type ChannelClearReview = Output<typeof channelClearPreview>;
+type Cleanup = ChannelClearReview["cleanup"][number];
+type CleanupOutcome = Cleanup["outcome"];
 
 export function canClearChannel(chat: Conversation) {
   return chat.kind === "group" && !chat.channel_id && !chat.parent_id && chat.origin !== "history_import";
@@ -76,7 +63,7 @@ export function ClearChannel({
   const clear = useAction("conversations.clear", { quiet: true, onSuccess: () => setCleared(true) });
   const reload = useAction(channelClearPreview, { quiet: true });
   const latest = useOp(channelClearPreview, { id }, { enabled: cleared, topics: ["jobs"] });
-  const results = latest.data as ChannelClearReview | undefined;
+  const results = latest.data;
   const hasHistory =
     review.messages > 0 || review.queued > 0 || review.active > 0 || review.provider_copies > 0;
   const busy = clear.isPending || reload.isPending;
@@ -161,7 +148,7 @@ export function ClearChannel({
                         { id },
                         {
                           onSuccess: (result) => {
-                            setReview(result as ChannelClearReview);
+                            setReview(result);
                             clear.reset();
                           },
                         },
