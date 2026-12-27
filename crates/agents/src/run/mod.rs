@@ -20,6 +20,8 @@ mod paid_media;
 mod reopen;
 mod review;
 pub use review::FinishReview;
+mod routine_follow;
+pub use routine_follow::{RoutineFollow, RoutineFollowed};
 mod routine_wake;
 pub(crate) use routine_wake::wait as wait_for_routine;
 pub use routine_wake::{RoutineCard, RoutineCardStatus};
@@ -344,6 +346,7 @@ pub(crate) fn register(s: &mut Setup) {
     waits::register(s);
     helpers::register(s);
     routine_wake::register(s);
+    routine_follow::register(s);
     notices::register(s);
     paid_media::register(s);
     s.job("agents.run", drive::Kick);

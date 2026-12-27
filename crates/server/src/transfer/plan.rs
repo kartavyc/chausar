@@ -346,6 +346,7 @@ pub const FATES: &[(&str, Fate)] = &[
             moves: false,
         },
     ),
+    ("routine_follows", Data),
     ("routine_log", Data),
     ("routine_wakes", Data),
     ("routines", Power("state, next_at: work that starts on a schedule", Asleep)),

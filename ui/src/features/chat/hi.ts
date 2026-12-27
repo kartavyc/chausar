@@ -726,4 +726,10 @@ export const hi = {
   "No longer waiting": "अब इंतज़ार नहीं",
   "This routine could not be loaded.": "यह नियमित काम लोड नहीं हो सका।",
   "The routine is paused.": "यह नियमित काम रुका हुआ है।",
+  "Wait for a routine": "किसी नियमित काम का इंतज़ार करें",
+  "See how it goes here. Its schedule stays as it is.": "वह कैसा चला, यहीं देखें। उसका समय वही रहेगा।",
+  "This chat shows how it goes. The routine runs and reports as it did before.":
+    "यह चैट दिखाती है कि वह कैसा चला। नियमित काम पहले की तरह चलता और रिपोर्ट देता है।",
+  "This chat is already waiting for that routine.": "यह चैट पहले से उस नियमित काम का इंतज़ार कर रही है।",
+  "No routine to wait for": "इंतज़ार के लिए कोई नियमित काम नहीं है",
 };

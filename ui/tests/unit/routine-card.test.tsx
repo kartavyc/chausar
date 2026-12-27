@@ -28,7 +28,7 @@ it("reads its own card and refreshes when the routine or its run changes", () =>
   expect(state.read).toHaveBeenCalledWith(
     "runs.routine_card",
     { id: "rwk_1" },
-    { topics: ["runs", "routines", "workflow_runs"] },
+    { topics: ["runs", "routines", "workflow_runs", "routine_cards"] },
   );
 });
 

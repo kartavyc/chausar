@@ -5,6 +5,7 @@ import {
   CalendarClock,
   CirclePause,
   CirclePlay,
+  Clock,
   Download,
   FoldVertical,
   FolderOpen,
@@ -48,6 +49,7 @@ import { useAgentWindow } from "./dock-target";
 import { ResultsPicker } from "./results-picker";
 import { LearningReview, useMayReview } from "./review-learning";
 import { FollowUps } from "./follow-ups";
+import { WaitForRoutine } from "./wait-routine";
 import { NewTask } from "@/features/work/new-task";
 
 /** Everything that can be done to a conversation. */
@@ -65,6 +67,8 @@ export function ConversationMenu({
   const [newTaskFor, setNewTaskFor] = useState<string>();
   const jobs = useHas("tasks.chat_jobs");
   const [follows, setFollows] = useState(false);
+  const [waitFor, setWaitFor] = useState<string>();
+  const routineWait = useHas("conversations.wait_for_routine");
   const [downloading, setDownloading] = useState(false);
   const { actor, byId } = useWho();
   const openAgent = useAgentWindow();
@@ -107,6 +111,12 @@ export function ConversationMenu({
     can("tasks.create") &&
     can("tasks.get") &&
     can("tasks.chat_jobs");
+  const mayWait =
+    routineWait &&
+    c.kind !== "work" &&
+    c.state !== "archived" &&
+    can("conversations.wait_for_routine") &&
+    can("routines.list");
   const results = can("messages.list") && {
     label: t("Files and results"),
     icon: FolderOpen,
@@ -172,6 +182,12 @@ export function ConversationMenu({
         icon: CalendarClock,
         onSelect: () => setFollows(true),
       },
+    mayWait && {
+      label: t("Wait for a routine"),
+      icon: Clock,
+      hint: t("See how it goes here. Its schedule stays as it is."),
+      onSelect: () => setWaitFor(id),
+    },
     side.enabled && {
       label: t("Ask something on the side"),
       icon: MessageSquareDashed,
@@ -258,6 +274,7 @@ export function ConversationMenu({
         <NewTask key={id} conversation={c} onClose={() => setNewTaskFor(undefined)} />
       )}
       {follows && <FollowUps c={c} close={() => setFollows(false)} />}
+      {mayWait && waitFor === id && <WaitForRoutine chat={id} close={() => setWaitFor(undefined)} />}
       {!readOnly && (
         <Menu
           trigger={

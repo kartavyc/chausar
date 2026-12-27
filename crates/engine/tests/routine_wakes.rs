@@ -282,3 +282,40 @@ async fn a_routine_cannot_wait_for_itself_and_waiting_again_adds_no_card() {
     assert_eq!(d.card(&other).await["status"], "waiting");
     d.k.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_person_waits_without_starting_work_and_no_agent_can_do_it_for_them() {
+    let d = Desk::new(Scripted::new([])).await;
+    let routine = d
+        .ok("routines.save", json!({ "title": "Open the shed", "schedule": { "every": "1h" }, "do": { "op": "fixture.count" } }))
+        .await;
+    let chat = d.chat("Tools").await;
+    let ask = json!({ "conversation_id": chat, "routine_id": routine["id"] });
+    let first = d.ok("conversations.wait_for_routine", ask.clone()).await;
+    assert_eq!(first["added"], true);
+    let again = d.ok("conversations.wait_for_routine", ask.clone()).await;
+    assert_eq!(again, json!({ "card_id": first["card_id"], "added": false }));
+    assert_eq!(d.card(&chat).await["status"], "waiting");
+    assert_eq!(d.ok("routines.get", json!({ "id": routine["id"] })).await["next_at"], routine["next_at"]);
+
+    let d = d.crash().await;
+    d.clock.advance(HOUR + 1000);
+    d.status(&chat, "done").await;
+    assert_eq!(d.ok("runs.list", json!({ "conversation_id": chat })).await, json!([]));
+    assert!(d.model.seen().is_empty(), "no model is asked");
+    // Once that time has ended, asking again follows the next one.
+    assert_eq!(d.ok("conversations.wait_for_routine", ask.clone()).await["added"], true);
+
+    let lead = d.ok("agents.lead", json!({})).await;
+    for level in ["suggest", "prepare", "within_limits", "autonomous"] {
+        d.ok("agents.update", json!({ "id": lead["id"], "autonomy": level })).await;
+        let other = d.chat(level).await;
+        d.model.then([tool("conversations.wait_for_routine", ask.clone()), answer("I may not.")]);
+        d.ok("messages.send", json!({ "conversation_id": other, "text": "Watch the shed for me" })).await;
+        d.run_in(&other, "done").await;
+        assert!(d.model.last().unwrap().results.remove(0).is_err(), "{level}");
+    }
+    let cards = d.parts(&chat).await.into_iter().filter(|p| p["kind"] == "routine").count();
+    assert_eq!(cards, 2);
+    d.k.shutdown().await;
+}

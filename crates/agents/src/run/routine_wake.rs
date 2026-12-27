@@ -1,10 +1,11 @@
 //! Work that waits for a routine. The routine keeps reporting where it always does; the chat that
 //! waits gets one card that follows the time it waited for, and its work goes on when that ends.
-//! Both are records, so a restart picks up where it was.
+//! Both are records, so a restart picks up where it was. A person's own wait is the same card with
+//! no work behind it (`routine_follow`).
 
 use super::live::Live;
 use super::waits::{self, WaitEvent, WaitKind, WaitMachine, kind};
-use super::{Run, RunKind};
+use super::{Run, RunKind, routine_follow};
 use crate::mark::inline;
 use crate::own::{Told, told};
 use crate::types::{CardKind, Part, brief};
@@ -198,6 +199,9 @@ impl Subscriber for Follow {
             _ => return Ok(()),
         };
         let Some(watch) = k.ext::<RoutineWatch>() else { return Ok(()) };
+        if column == "routine_id" {
+            routine_follow::bind(k, &watch, &e.entity_id)?;
+        }
         let sql = format!(
             "SELECT * FROM routine_wakes k WHERE {column}=?
              AND EXISTS(SELECT 1 FROM run_waits w WHERE w.id=k.wait_id AND w.state='open') ORDER BY created_at, id"
@@ -223,14 +227,27 @@ fn card(c: &Ctx, id: &str) -> Result<RoutineCard> {
     let watch = c.k.ext::<RoutineWatch>().ok_or_else(|| Error::not_found("card", id))?;
     let ws = c.workspace()?;
     c.read(|db| {
-        let w = db
-            .query_row("SELECT * FROM routine_wakes WHERE id=? AND workspace_id=?", [id, ws], load)
+        // An agent's wait, or a person's, which has no work waiting with it.
+        let (routine_id, occurrence_id, wait_id) = db
+            .query_row(
+                "SELECT routine_id, occurrence_id, wait_id FROM routine_wakes WHERE id=?1 AND workspace_id=?2
+                 UNION ALL
+                 SELECT routine_id, occurrence_id, NULL FROM routine_follows WHERE id=?1 AND workspace_id=?2",
+                [id, ws],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                },
+            )
             .optional()?
             .ok_or_else(|| Error::not_found("card", id))?;
-        let info = (watch.routine)(db, ws, &w.routine_id)?;
+        let info = (watch.routine)(db, ws, &routine_id)?;
         let mut said = None;
-        let status = match &w.occurrence_id {
-            Some(o) => match (watch.occurrence)(db, ws, &w.routine_id, o)? {
+        let status = match &occurrence_id {
+            Some(o) => match (watch.occurrence)(db, ws, &routine_id, o)? {
                 None => RoutineCardStatus::Closed,
                 Some(o) => {
                     said = o.said;
@@ -243,12 +260,17 @@ fn card(c: &Ctx, id: &str) -> Result<RoutineCard> {
                     }
                 }
             },
-            None if open(db, &w.wait_id)? => RoutineCardStatus::Waiting,
-            None => RoutineCardStatus::Closed,
+            None => {
+                let coming = match &wait_id {
+                    Some(wait) => open(db, wait)?,
+                    None => info.as_ref().is_some_and(|i| !i.over),
+                };
+                if coming { RoutineCardStatus::Waiting } else { RoutineCardStatus::Closed }
+            }
         };
         let waiting = status == RoutineCardStatus::Waiting;
         Ok(RoutineCard {
-            routine_id: w.routine_id,
+            routine_id,
             status,
             said,
             paused: waiting && info.as_ref().is_some_and(|i| i.paused),

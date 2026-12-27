@@ -665,4 +665,7 @@ export const hi: Words = {
     "कुछ नहीं बदला। अनुरोध विफल होने पर भी शुल्क लग सकता है।",
   "Review which AI writes a temporary draft": "जाँचें कि अस्थायी मसौदा कौन-सा AI लिखेगा",
   "Write a temporary draft from outside text": "बाहरी पाठ से अस्थायी मसौदा लिखें",
+  "Wait for a routine in a chat": "चैट में किसी नियमित काम का इंतज़ार करें",
+  "Only a person can do this.": "यह केवल कोई व्यक्ति कर सकता है।",
+  "Choose an open chat to wait in.": "इंतज़ार के लिए कोई खुली चैट चुनें।",
 };

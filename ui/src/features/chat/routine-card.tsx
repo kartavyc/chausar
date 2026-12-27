@@ -20,7 +20,13 @@ export const routineCardWords: StateWords = {
 };
 
 export function RoutineCard({ id }: { id: string }) {
-  const card = useOp("runs.routine_card", { id }, { topics: ["runs", "routines", "workflow_runs"] });
+  const card = useOp(
+    "runs.routine_card",
+    { id },
+    {
+      topics: ["runs", "routines", "workflow_runs", "routine_cards"],
+    },
+  );
   const c = card.data;
   if (!c)
     return (
