@@ -2,7 +2,7 @@
 //! keeps a receipt for each send, and can lose track. Nothing leaves the process.
 
 use chausar_connect::inbox::direct_email::SenderAuthentication;
-use chausar_kernel::rusqlite::params;
+use chausar_kernel::rusqlite::{OptionalExtension, params};
 use chausar_kernel::testkit;
 use chausar_kernel::{
     Actor, Code, Ctx, Dispatch, Effect, Error, Kernel, Module, NewEvent, Op, Result, Setup,
@@ -78,10 +78,20 @@ impl Post {
         c.k.clock().advance(2000);
         c.write(|tx| {
             let now = tx.now;
-            tx.execute("INSERT INTO inbox_people(id,workspace_id,name,created_at,updated_at) VALUES(?,?,'Fictional candidate',?,?)",
-                params![person, ws, now, now])?;
-            tx.execute("INSERT INTO inbox_identities(id,workspace_id,person_id,channel,address,created_at) VALUES(?,?,?,'mail',?,?)",
-                params![identity, ws, person, address, now])?;
+            // Different questions to the same address share the same inbox identity.
+            let existing: Option<(String, String)> = tx.query_row(
+                "SELECT person_id, id FROM inbox_identities WHERE workspace_id=? AND channel='mail' AND address=?",
+                params![ws, address], |row| Ok((row.get(0)?, row.get(1)?)),
+            ).optional()?;
+            let (person, identity) = if let Some(found) = existing {
+                found
+            } else {
+                tx.execute("INSERT INTO inbox_people(id,workspace_id,name,created_at,updated_at) VALUES(?,?,'Fictional candidate',?,?)",
+                    params![person, ws, now, now])?;
+                tx.execute("INSERT INTO inbox_identities(id,workspace_id,person_id,channel,address,created_at) VALUES(?,?,?,'mail',?,?)",
+                    params![identity, ws, person, address, now])?;
+                (person, identity)
+            };
             tx.execute("INSERT INTO inbox_threads(id,workspace_id,channel,connection_id,external_thread,subject,person_id,group_chat,state,last_message_at,unread,created_at,updated_at,reply_identity)
                 VALUES(?1,?2,'mail','con_desk',?1,?3,?4,0,'open',?5,1,?5,?5,?6)", params![thread, ws, subject, person, now, identity])?;
             tx.execute("INSERT INTO inbox_messages(id,workspace_id,thread_id,direction,author,text,subject,attachments,external_id,sent_at,received_at,meta)

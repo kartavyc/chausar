@@ -19,6 +19,7 @@ async fn desk() -> (World, Post) {
     let mut fields: Vec<Value> = [
         "name",
         "candidate",
+        "ref",
         "asked",
         "asked_about",
         "asked_version",
@@ -45,10 +46,15 @@ async fn desk() -> (World, Post) {
 }
 
 async fn client(w: &World, candidate: &str) -> Value {
+    let reference: String =
+        w.c.read(|db| {
+            Ok(db.query_row("SELECT ref FROM careers_candidates WHERE id=?", [candidate], |r| r.get(0))?)
+        })
+        .unwrap();
     w.ok(
         "objects.create",
         json!({"type": "js_client", "fields": {
-            "name": "Aya Test", "email": TO, "service_email_confirmed": true, "candidate": candidate,
+            "name": "Aya Test", "email": TO, "ref": reference, "service_email_confirmed": true, "candidate": candidate,
             "asked": "answers"
         }}),
     )
