@@ -17,6 +17,11 @@
        "field": "about.type",
        "op": "eq",
        "value": "candidate"
+      },
+      {
+       "field": "purpose",
+       "op": "eq",
+       "value": "job_application"
       }
      ]
     },
@@ -99,7 +104,7 @@
         "value": "{{ trigger.data.sequence_id }}"
        }
       ],
-      "limit": 1
+      "limit": 2
      }
     },
     "position": {
@@ -110,7 +115,7 @@
    {
     "id": "ours",
     "kind": "condition",
-    "title": "One of the desk's?",
+    "title": "Does this reply match one desk draft?",
     "config": {
      "rules": [
       {
@@ -168,7 +173,7 @@
     "kind": "human",
     "title": "You read it",
     "config": {
-     "question": "An employer wrote something that a person has to read. Open it in the inbox, tell the candidate, and agree what comes next.",
+     "question": "An employer’s reply needs your attention. Open the message in the inbox and check which candidate and job it concerns before you agree what comes next.",
      "choices": [
       {
        "id": "done",

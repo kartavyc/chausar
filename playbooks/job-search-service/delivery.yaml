@@ -79,7 +79,7 @@ steps:
     workflow: write-to-employer#draft
     checks: [may_ask]
     approval: true
-    how: The draft is prepared from the candidate's own mailbox. They reply to the question that shows that exact draft. When Careers verifies their answer, you can approve the email in Outreach.
+    how: The draft is linked to the candidate's own mailbox in Outreach. If Careers can verify an inbox reply, ask by email and approve the exact draft in Outreach. Otherwise, show the complete question in a private conversation and record their exact coded answer in Job search as the owner.
     if_fails: Without their yes, or without their own mailbox, nothing goes to an employer.
   - id: interview
     title: Arrange the interview and prepare them
@@ -215,7 +215,7 @@ exceptions:
   - id: email-unanswered
     when: A question about an employer email has been prepared and the candidate has not answered.
     handled_by: owner
-    action: Check that the question went out. Ask them to reply to that email, or drop the employer draft.
+    action: Check that the question went out. You can ask for an email reply, get approval directly in Job search, or stop the draft in Outreach.
     raise_after_hours: 120
     detect: {type: js_email, state: shown}
   - id: fraud

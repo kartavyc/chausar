@@ -91,7 +91,7 @@ types:
     title: Email to an employer
     plural: Emails to employers
     icon: mail
-    description: One draft in Outreach, from the candidate's mailbox to a person at an employer. Careers verifies their reply to the question about this draft before the owner can approve sending it.
+    description: One draft in Outreach, from the candidate's mailbox to a person at an employer. Careers requires a verified inbox reply or the owner's record of the candidate's coded answer.
     title_field: name
     fields:
       - {name: name, title: Name, kind: text, required: true}
@@ -100,12 +100,12 @@ types:
       - {name: company, title: Employer, kind: text, required: true}
       - {name: to_name, title: To, kind: text, sensitive: true}
       - {name: to_email, title: Their address, kind: email, sensitive: true}
-      - {name: subject, title: Subject, kind: text}
-      - {name: text, title: Words, kind: long_text}
-      - {name: shown_text, title: Words the candidate was shown, kind: long_text}
+      - {name: subject, title: Original subject, kind: text}
+      - {name: text, title: Original words, kind: long_text}
+      - {name: shown_text, title: Words in the emailed approval question, kind: long_text}
       - {name: sequence, title: Employer email in Outreach, kind: text}
       - {name: step, title: Message number, kind: integer}
-      - {name: fingerprint, title: Draft fingerprint, kind: text}
+      - {name: fingerprint, title: Original draft fingerprint, kind: text}
       - {name: question, title: Question in Job search, kind: text}
       - {name: question_sequence, title: Question email in Outreach, kind: text}
       - {name: offered_start, title: Time the employer offered, kind: datetime}
@@ -115,15 +115,20 @@ types:
       - {name: offered_on, title: Written on, kind: datetime}
     states:
       states:
-        - {name: drafted, explain: Written by the assistant. The candidate has not seen it.}
+        - {name: drafted, explain: Draft ready in Job search for review.}
         - {name: shown, explain: The question with the exact draft is prepared or sent.}
-        - {name: agreed, explain: "The candidate said yes to these words. It waits for you, then leaves from their mailbox."}
+        - {name: agreed, explain: "The candidate approved the linked email. The owner controls sending from their mailbox."}
         - {name: answered, explain: The employer answered., final: true}
         - {name: dropped, explain: Not sent., final: true}
       transitions:
         - {from: drafted, event: show, to: shown, guard: "not empty(fields.text) and fields.text == fields.shown_text", by: [system]}
         - {from: shown, event: agree, to: agreed, guard: "fields.text == fields.shown_text", by: [system]}
+        - {from: drafted, event: confirm, to: agreed, by: [system]}
+        - {from: shown, event: confirm, to: agreed, by: [system]}
+        - {from: agreed, event: reopen, to: drafted, by: [system]}
+        - {from: drafted, event: answer, to: answered, by: [system]}
+        - {from: shown, event: answer, to: answered, by: [system]}
         - {from: agreed, event: answer, to: answered, by: [system]}
         - {from: drafted, event: drop, to: dropped, by: [system, owner]}
         - {from: shown, event: drop, to: dropped, by: [system, owner]}
-        - {from: agreed, event: drop, to: dropped, by: [owner]}
+        - {from: agreed, event: drop, to: dropped, by: [system, owner]}

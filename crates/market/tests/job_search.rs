@@ -4,6 +4,7 @@
 //! fails when the protection is taken out, and nothing in it states a term the owner has not decided.
 //! Its correspondence is kept in docs/verification/playbooks/job-search-service/.
 
+mod job_search_employer;
 mod written;
 
 use chausar_market::check::{self, CheckReport, Verdict};

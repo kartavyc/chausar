@@ -1,0 +1,278 @@
+{
+ "id": "employer-draft-status",
+ "title": "Keep employer draft status current",
+ "summary": "Read the linked Outreach draft after a change. Keep the desk record current when the owner approves it, takes back approval, or stops it before it leaves.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "The Outreach draft changed",
+    "config": {
+     "on": "event",
+     "topic": "outreach_sequences",
+     "event": "updated"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "emails",
+    "kind": "tool",
+    "title": "Find the linked employer draft",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "js_email",
+      "where": [
+       {
+        "field": "sequence",
+        "op": "eq",
+        "value": "{{ trigger.entity_id }}"
+       }
+      ],
+      "limit": 2
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 0
+    }
+   },
+   {
+    "id": "tracked",
+    "kind": "condition",
+    "title": "Does this sequence match one desk draft?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.emails.output.rows | length }}",
+       "op": "eq",
+       "to": 1
+      }
+     ]
+    },
+    "position": {
+     "x": 480,
+     "y": 0
+    }
+   },
+   {
+    "id": "record",
+    "kind": "transform",
+    "title": "The desk draft",
+    "config": {
+     "value": "{{ nodes.emails.output.rows.0 }}"
+    },
+    "position": {
+     "x": 720,
+     "y": 0
+    }
+   },
+   {
+    "id": "sequence",
+    "kind": "tool",
+    "title": "Read the authoritative draft status",
+    "config": {
+     "tool": "outreach.get",
+     "input": {
+      "id": "{{ nodes.record.output.fields.sequence }}"
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": 0
+    }
+   },
+   {
+    "id": "change",
+    "kind": "transform",
+    "title": "What changed in Outreach?",
+    "config": {
+     "value": "{% set email = nodes.record.output %}{% set seq = nodes.sequence.output %}{% set step = seq.steps.0 %}{% if seq.purpose == 'job_application' and seq.recipient.address == email.fields.to_email and email.state in ['drafted', 'shown', 'agreed'] %}{% if seq.state in ['stopped', 'finished'] and step.state in ['cancelled', 'skipped'] and not step.sent_at %}drop{% elif email.state != 'agreed' and step.approved_at and step.state in ['approved', 'sending', 'sent', 'uncertain', 'bounced'] %}confirm{% elif email.state == 'agreed' and step.state == 'draft' %}{% set fingerprint = step.fingerprint if email.fields.step else seq.fingerprint %}{% if not email.fields.question_sequence or fingerprint != email.fields.fingerprint %}reopen{% endif %}{% endif %}{% endif %}"
+    },
+    "position": {
+     "x": 1200,
+     "y": 0
+    }
+   },
+   {
+    "id": "changed",
+    "kind": "switch",
+    "title": "Which change should the desk record?",
+    "config": {
+     "value": "{{ nodes.change.output }}",
+     "cases": [
+      {
+       "id": "confirm",
+       "label": "The linked draft was approved",
+       "op": "eq",
+       "to": "confirm"
+      },
+      {
+       "id": "drop",
+       "label": "Stopped before sending",
+       "op": "eq",
+       "to": "drop"
+      },
+      {
+       "id": "reopen",
+       "label": "The draft needs review again",
+       "op": "eq",
+       "to": "reopen"
+      }
+     ]
+    },
+    "position": {
+     "x": 1440,
+     "y": 0
+    }
+   },
+   {
+    "id": "confirm",
+    "kind": "tool",
+    "title": "Record approval of the linked draft",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.record.output.id }}",
+      "event": "confirm"
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "drop",
+    "kind": "tool",
+    "title": "Record that the draft was stopped",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.record.output.id }}",
+      "event": "drop"
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 160
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "reopen",
+    "kind": "tool",
+    "title": "Return the email to draft review",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.record.output.id }}",
+      "event": "reopen"
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 320
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Status checked",
+    "config": {},
+    "position": {
+     "x": 1920,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "emails"
+   },
+   {
+    "from": "emails",
+    "to": "tracked"
+   },
+   {
+    "from": "tracked",
+    "to": "record",
+    "port": "yes"
+   },
+   {
+    "from": "tracked",
+    "to": "done",
+    "port": "no"
+   },
+   {
+    "from": "record",
+    "to": "sequence"
+   },
+   {
+    "from": "sequence",
+    "to": "change"
+   },
+   {
+    "from": "change",
+    "to": "changed"
+   },
+   {
+    "from": "changed",
+    "to": "confirm",
+    "port": "confirm"
+   },
+   {
+    "from": "changed",
+    "to": "drop",
+    "port": "drop"
+   },
+   {
+    "from": "changed",
+    "to": "reopen",
+    "port": "reopen"
+   },
+   {
+    "from": "changed",
+    "to": "done",
+    "port": "other"
+   },
+   {
+    "from": "confirm",
+    "to": "done"
+   },
+   {
+    "from": "confirm",
+    "to": "done",
+    "port": "error"
+   },
+   {
+    "from": "drop",
+    "to": "done"
+   },
+   {
+    "from": "drop",
+    "to": "done",
+    "port": "error"
+   },
+   {
+    "from": "reopen",
+    "to": "done"
+   },
+   {
+    "from": "reopen",
+    "to": "done",
+    "port": "error"
+   }
+  ]
+ }
+}

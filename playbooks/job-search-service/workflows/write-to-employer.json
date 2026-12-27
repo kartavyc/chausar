@@ -1,7 +1,7 @@
 {
  "id": "write-to-employer",
  "title": "Write to somebody at an employer",
- "summary": "For a job a candidate chose, the writer drafts one short email in the candidate's name from what they confirmed. Code checks the draft and prepares it in Outreach from the candidate's mailbox. The candidate is asked about that exact draft by email. Their reply must be verified before you can approve sending it.",
+ "summary": "Draft one short email from the candidate's confirmed facts, prepare it from their mailbox, and keep its exact Outreach link. Use a verified inbox reply or the owner's coded approval in Job search.",
  "definition": {
   "nodes": [
    {
@@ -260,26 +260,9 @@
     }
    },
    {
-    "id": "question",
-    "kind": "tool",
-    "title": "Get the question for this exact draft",
-    "config": {
-     "tool": "careers.approach_question",
-     "input": {
-      "sequence_id": "{{ nodes.version.output.sequence_id }}",
-      "step": "{{ nodes.version.output.step }}",
-      "fingerprint": "{{ nodes.version.output.fingerprint }}"
-     }
-    },
-    "position": {
-     "x": 1200,
-     "y": 160
-    }
-   },
-   {
     "id": "keep",
     "kind": "tool",
-    "title": "Keep the draft and its question",
+    "title": "Keep the exact employer draft",
     "config": {
      "tool": "objects.create",
      "input": {
@@ -293,18 +276,35 @@
        "to_email": "{{ nodes.approach.output.recipient.address }}",
        "subject": "{{ nodes.approach.output.steps.0.subject }}",
        "text": "{{ nodes.approach.output.steps.0.text }}",
-       "shown_text": "{{ nodes.approach.output.steps.0.text }}",
        "sequence": "{{ nodes.version.output.sequence_id }}",
        "step": "{{ nodes.version.output.step }}",
-       "fingerprint": "{{ nodes.version.output.fingerprint }}",
-       "question": "{{ nodes.question.output.id }}"
+       "fingerprint": "{{ nodes.version.output.fingerprint }}"
       }
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 160
+    }
+   },
+   {
+    "id": "question",
+    "kind": "tool",
+    "title": "Get the question for this exact draft",
+    "config": {
+     "tool": "careers.approach_question",
+     "input": {
+      "sequence_id": "{{ nodes.version.output.sequence_id }}",
+      "step": "{{ nodes.version.output.step }}",
+      "fingerprint": "{{ nodes.version.output.fingerprint }}",
+      "direct": false
      }
     },
     "position": {
      "x": 1440,
      "y": 160
-    }
+    },
+    "on_error": "branch"
    },
    {
     "id": "show_send",
@@ -342,18 +342,21 @@
     "position": {
      "x": 1680,
      "y": 160
-    }
+    },
+    "on_error": "branch"
    },
    {
     "id": "keep_question_mail",
     "kind": "tool",
-    "title": "Keep which message asks the question",
+    "title": "Link the approval question and its email",
     "config": {
      "tool": "objects.update",
      "input": {
       "id": "{{ nodes.keep.output.id }}",
       "fields": {
-       "question_sequence": "{{ nodes.show_send.output.id }}"
+       "question_sequence": "{{ nodes.show_send.output.id }}",
+       "question": "{{ nodes.question.output.id }}",
+       "shown_text": "{{ nodes.approach.output.steps.0.text }}"
       }
      }
     },
@@ -365,7 +368,7 @@
    {
     "id": "shown",
     "kind": "tool",
-    "title": "Mark that the candidate was asked",
+    "title": "Mark the approval question prepared",
     "config": {
      "tool": "playbooks.move",
      "input": {
@@ -408,6 +411,24 @@
     "position": {
      "x": 1680,
      "y": 320
+    }
+   },
+   {
+    "id": "owner_question",
+    "kind": "human",
+    "title": "Get the candidate’s approval in Job search",
+    "config": {
+     "question": "Open {{ nodes.client.output.title }} in Job search, then Emails. Find the draft to {{ nodes.approach.output.recipient.address }} with subject “{{ nodes.approach.output.steps.0.subject }}”. Open Their yes or Get approval directly and choose Show approval question. Show the full question to the candidate privately. Enter their exact reply with the code in Job search, review the draft, then choose Record their yes.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 1920,
+     "y": 160
     }
    }
   ],
@@ -461,15 +482,15 @@
    },
    {
     "from": "version",
-    "to": "question"
-   },
-   {
-    "from": "question",
     "to": "keep"
    },
    {
-    "from": "keep",
+    "from": "question",
     "to": "show_send"
+   },
+   {
+    "from": "keep",
+    "to": "question"
    },
    {
     "from": "show_send",
@@ -496,6 +517,16 @@
     "from": "is_chosen",
     "to": "not_chosen",
     "port": "no"
+   },
+   {
+    "from": "question",
+    "to": "owner_question",
+    "port": "error"
+   },
+   {
+    "from": "show_send",
+    "to": "owner_question",
+    "port": "error"
    }
   ],
   "inputs": [
