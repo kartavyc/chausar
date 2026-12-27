@@ -516,11 +516,21 @@ pub fn unrestricted_read(ctx: &crate::Ctx, db: &rusqlite::Connection, tool: &str
 
 /// Decide and, when an allowance is used, count it.
 pub fn decide(tx: &Tx, q: &Question) -> Result<Decision> {
-    let live: Vec<Policy> = list(tx, q.workspace_id)?
+    judge(tx, tx.now, q, true)
+}
+
+/// Recheck a delivery already authorized and counted. A quota limits new actions, while a
+/// withdrawn permission, a changed window or a new restriction can still stop this delivery.
+pub fn recheck(c: &rusqlite::Connection, now: Ms, q: &Question) -> Result<Decision> {
+    judge(c, now, q, false)
+}
+
+fn judge(c: &rusqlite::Connection, now: Ms, q: &Question, count: bool) -> Result<Decision> {
+    let live: Vec<Policy> = list(c, q.workspace_id)?
         .into_iter()
-        .filter(|p| p.enabled && p.limits.expires_at.is_none_or(|t| t > tx.now))
+        .filter(|p| p.enabled && p.limits.expires_at.is_none_or(|t| t > now))
         .collect();
-    let cc = crate::address::calling_code_of(tx, q.workspace_id)?;
+    let cc = crate::address::calling_code_of(c, q.workspace_id)?;
     let rules: Vec<&Policy> = live.iter().filter(|p| p.covers(q, cc) && p.may_judge(q)).collect();
     let say = |rule, p: Option<&Policy>, because: String| Decision {
         rule,
@@ -534,7 +544,7 @@ pub fn decide(tx: &Tx, q: &Question) -> Result<Decision> {
     if q.effect >= Effect::Send {
         let keys: Vec<String> =
             q.facts.everyone().map(|w| crate::address::key_in(w, cc).unwrap_or_default()).collect();
-        if crate::forget::forgotten(tx, q.workspace_id, &keys)?.contains(&true) {
+        if crate::forget::forgotten(c, q.workspace_id, &keys)?.contains(&true) {
             return Ok(say(
                 Rule::Deny,
                 None,
@@ -566,17 +576,19 @@ pub fn decide(tx: &Tx, q: &Question) -> Result<Decision> {
         if q.effect <= Effect::Fetch {
             return Ok(say(Rule::Allow, Some(p), format!("Covered by \"{}\".", p.title)));
         }
-        match within(tx, p, q)? {
+        match within(c, now, p, q, count)? {
             None => {
-                tx.execute(
-                    "INSERT INTO policy_uses(policy_id,at,amount_minor,currency) VALUES(?,?,?,?)",
-                    params![
-                        p.id,
-                        tx.now,
-                        q.facts.amount.as_ref().map(|m| m.minor),
-                        q.facts.amount.as_ref().map(|m| &m.currency)
-                    ],
-                )?;
+                if count {
+                    c.execute(
+                        "INSERT INTO policy_uses(policy_id,at,amount_minor,currency) VALUES(?,?,?,?)",
+                        params![
+                            p.id,
+                            now,
+                            q.facts.amount.as_ref().map(|m| m.minor),
+                            q.facts.amount.as_ref().map(|m| &m.currency)
+                        ],
+                    )?;
+                }
                 return Ok(say(Rule::Allow, Some(p), format!("Covered by \"{}\".", p.title)));
             }
             Some(why) => over = Some((p, why)),
@@ -617,19 +629,25 @@ pub fn decide(tx: &Tx, q: &Question) -> Result<Decision> {
 }
 
 /// `None` when the call fits, otherwise how it does not.
-fn within(tx: &Tx, p: &Policy, q: &Question) -> Result<Option<String>> {
+fn within(
+    c: &rusqlite::Connection,
+    now: Ms,
+    p: &Policy,
+    q: &Question,
+    count: bool,
+) -> Result<Option<String>> {
     let l = &p.limits;
     if let Some((from, to)) = l.hours {
         let tz: chrono_tz::Tz = q.timezone.parse().unwrap_or(chrono_tz::Asia::Kolkata);
-        let hour = tz.timestamp_millis_opt(tx.now).single().map_or(0, |t| t.hour());
+        let hour = tz.timestamp_millis_opt(now).single().map_or(0, |t| t.hour());
         let inside = if from < to { (from..to).contains(&hour) } else { hour >= from || hour < to };
         if !inside {
             return Ok(Some(format!("only covers {from}:00 to {to}:00.")));
         }
     }
-    let since = tx.now - DAY;
-    if let Some(max) = l.count_per_day {
-        let n: u32 = tx.query_row(
+    let since = now - DAY;
+    if count && let Some(max) = l.count_per_day {
+        let n: u32 = c.query_row(
             "SELECT count(*) FROM policy_uses WHERE policy_id=? AND at>?",
             params![p.id, since],
             |r| r.get(0),
@@ -649,7 +667,7 @@ fn within(tx: &Tx, p: &Policy, q: &Question) -> Result<Option<String>> {
     if q.effect == Effect::Spend && q.facts.quoted {
         return Ok(Some("covers no payment on a web page: Chausar asks about every one, because only a person can tell what the page costs.".into()));
     }
-    let month = tx.now - 30 * DAY;
+    let month = now - 30 * DAY;
     for (max, since, per) in [
         (&l.max_each, None, " each"),
         (&l.max_per_day, Some(since), " a day"),
@@ -659,8 +677,8 @@ fn within(tx: &Tx, p: &Policy, q: &Question) -> Result<Option<String>> {
         if max.currency != amount.currency {
             return Ok(Some(format!("is in {}, not {}.", max.currency, amount.currency)));
         }
-        let before: i64 = if let Some(since) = since {
-            tx.query_row(
+        let before: i64 = if count && let Some(since) = since {
+            c.query_row(
                 "SELECT coalesce(sum(amount_minor),0) FROM policy_uses WHERE policy_id=? AND at>? AND currency=?",
                 params![p.id, since, amount.currency],
                 |r| r.get(0),

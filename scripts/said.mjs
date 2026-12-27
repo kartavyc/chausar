@@ -80,6 +80,7 @@ export const SCOPED = [
   // Left on a question card that nobody can answer any more.
   { file: "agents/src/own/question.rs", calls: {}, lets: [], constants: ["CLOSED"] },
   { file: "agents/src/own/local_file.rs", calls: {}, lets: [], constants: ["EXPIRED", "SUBMITTED", "DECLINED"] },
+  { file: "agents/src/incoming_call.rs", calls: {}, lets: [], constants: ["SUMMARY"] },
   { file: "agents/src/run/paid_media.rs", calls: {}, lets: [], constants: ["STILL_OPEN"] },
   { file: "agents/src/queue/channel_routing.rs", calls: {}, lets: ["headline"] },
   { file: "kernel/src/policy.rs", calls: { say: [2] }, lets: ["why", "asks"], constants: ["NO_PERMISSION"] },

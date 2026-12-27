@@ -178,6 +178,9 @@ function Opening({ server, error }: { server: Server; error: Error | null }) {
 }
 
 const AgentDock = lazy(() => import("@/features/chat/dock"));
+const IncomingAgentCall = lazy(() =>
+  import("@/features/chat/incoming-call").then((m) => ({ default: m.IncomingAgentCall })),
+);
 const never = () => false;
 /** The first start has the window to itself. Everything else comes after it. */
 function Shell() {
@@ -188,13 +191,20 @@ function Shell() {
   // Nothing for a moment is calmer than the app flashing past before the first start.
   if (needed === undefined) return null;
   if (needed && first) return <first.Screen />;
-  if (query.get("compact") === "1")
-    return (
-      <Suspense fallback={<Waiting rows={3} />}>
-        <AgentDock />
+  return (
+    <>
+      {query.get("compact") === "1" ? (
+        <Suspense fallback={<Waiting rows={3} />}>
+          <AgentDock />
+        </Suspense>
+      ) : (
+        <Desk />
+      )}
+      <Suspense fallback={null}>
+        <IncomingAgentCall />
       </Suspense>
-    );
-  return <Desk />;
+    </>
+  );
 }
 
 function Desk() {

@@ -86,7 +86,8 @@ export function VoiceHeader({
             size="sm"
             onClick={() => {
               end();
-              if (!target.conversationId) go("/chat/" + room);
+              if (target.incoming) target.incoming.openChat();
+              else if (!target.conversationId) go("/chat/" + room);
             }}
           >
             {t("Open chat")}

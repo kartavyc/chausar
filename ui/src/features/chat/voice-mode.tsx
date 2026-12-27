@@ -1,6 +1,6 @@
 import { AudioLines, Mic, MicOff, PhoneOff, Play, ShieldCheck, Square, Volume2, VolumeX } from "lucide-react";
 import { Dialog as D } from "radix-ui";
-import { useLayoutEffect, useState } from "react";
+import { type ReactNode, useCallback, useLayoutEffect, useState } from "react";
 import { useOwner } from "@/shell/role";
 import { useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { VoiceSample, VoiceWork, TypedTurn } from "./voice-controls";
@@ -8,7 +8,7 @@ import { Transcript } from "./voice-transcript";
 import { VoiceHeader, VoiceStage } from "./voice-stage";
 import { hasContents } from "./drafts";
 import { t } from "@/i18n";
-import { Button, cx, useStore } from "@/kit";
+import { Button, cx, store, useStore } from "@/kit";
 import { stopMessagePlayback, canHear, canRecord, useVoices, useLatest, canSpeak } from "./voice";
 import { useVoiceCall, type VoiceTarget } from "./voice-call";
 import { MicHelp } from "../settings/media-access";
@@ -19,26 +19,46 @@ import { VoiceInput, speeds } from "./voice-input";
 import { VoiceChoices, liveDisclosure } from "./voice-choices";
 import { openPanel } from "@/shell/panel";
 
+const openStudio = store<{ owner?: symbol }>(null, {});
+
+/** A window can show one Voice studio, even while it is waiting for call pickup. */
+export function useVoiceStudioSlot() {
+  const [id] = useState(() => Symbol());
+  const owner = useStore(openStudio, (s) => s.owner);
+  const release = useCallback(() => {
+    if (openStudio.get().owner === id) openStudio.set({});
+  }, [id]);
+  useLayoutEffect(() => release, [release]);
+  return {
+    held: owner === id,
+    busy: owner !== undefined && owner !== id,
+    take: () => {
+      if (openStudio.get().owner !== undefined) return false;
+      openStudio.set({ owner: id });
+      return true;
+    },
+    release,
+  };
+}
+
 export function VoiceMode({
   disabled,
   onVisible,
   ...target
 }: VoiceTarget & { disabled: boolean; onVisible?: (value: boolean) => void }) {
-  const [open, change] = useState(false);
+  const slot = useVoiceStudioSlot();
   const setOpen = (value: boolean) => {
-    if (value) stopMessagePlayback();
-    change(value);
+    if (value && !slot.take()) return;
+    if (!value) slot.release();
     onVisible?.(value);
   };
-  const ws = useWorkspace();
-  const server = useCurrentServer();
   return (
-    <D.Root open={open} onOpenChange={setOpen}>
+    <VoiceDialog open={slot.held} onOpenChange={setOpen} target={target}>
       <D.Trigger asChild>
         <Button
           kind="ghost"
           size="sm"
-          disabled={disabled}
+          disabled={disabled || slot.busy}
           icon={AudioLines}
           aria-label={t("Voice mode")}
           title={t("Voice mode")}
@@ -47,6 +67,29 @@ export function VoiceMode({
           <span className="hidden @min-[24rem]/controls:inline">{t("Voice mode")}</span>
         </Button>
       </D.Trigger>
+    </VoiceDialog>
+  );
+}
+
+export function VoiceDialog({
+  open,
+  onOpenChange,
+  target,
+  children,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  target: VoiceTarget;
+  children?: ReactNode;
+}) {
+  const ws = useWorkspace();
+  const server = useCurrentServer();
+  useLayoutEffect(() => {
+    if (open) stopMessagePlayback();
+  }, [open]);
+  return (
+    <D.Root open={open} onOpenChange={onOpenChange}>
+      {children}
       {open && (
         <D.Portal>
           <D.Overlay className="anim-fade fixed inset-0 z-40 bg-scrim" />
@@ -59,9 +102,14 @@ export function VoiceMode({
                 event.target.focus();
               }
             }}
+            onCloseAutoFocus={(event) => {
+              if (!target.incoming) return;
+              event.preventDefault();
+              document.getElementById("main")?.focus();
+            }}
             className="fixed left-1/2 top-1/2 z-40 flex h-[min(44rem,calc(100dvh-3rem))] w-[min(44rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line bg-surface text-fg shadow-lift outline-none narrow:h-dvh narrow:w-full narrow:rounded-none"
           >
-            <Studio key={server.id + ":" + ws.id} target={target} close={() => setOpen(false)} />
+            <Studio key={server.id + ":" + ws.id} target={target} close={() => onOpenChange(false)} />
           </D.Content>
         </D.Portal>
       )}
@@ -182,7 +230,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
         room={v.room}
         end={end}
         ready={ready}
-        canChangeWorkspace={ready || typing || off}
+        canChangeWorkspace={!target.incoming && (ready || typing || off)}
         settings={settings}
         toggle={() => setSettings(!settings)}
         checking={checking}

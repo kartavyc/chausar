@@ -1,4 +1,14 @@
 export const voiceHi = {
+  "Incoming agent calls": "एजेंट से आने वाली कॉल",
+  "Allow incoming agent calls": "एजेंट से आने वाली कॉल की अनुमति दें",
+  "Agents in this workspace can request a voice chat on your open Chausar screens. You decide whether to answer and when to turn on your microphone.":
+    "इस कार्यक्षेत्र के एजेंट आपकी खुली Chausar स्क्रीन पर बोलकर बात करने का अनुरोध कर सकते हैं। कॉल उठाना है या नहीं और माइक कब चालू करना है, यह आप तय करते हैं।",
+  "Incoming agent call": "एजेंट से आ रही कॉल",
+  "{name} is calling": "{name} कॉल कर रहे हैं",
+  "Decline call": "कॉल अस्वीकार करें",
+  "Answer call": "कॉल उठाएँ",
+  "This call is no longer ringing.": "यह कॉल अब उपलब्ध नहीं है।",
+  "The agent or chat is no longer available.": "यह एजेंट या चैट अब उपलब्ध नहीं है।",
   "Microphone and screen": "माइक्रोफ़ोन और स्क्रीन",
   "Voice mode and dictation use this input on this device.":
     "इस डिवाइस पर बोलकर बातचीत करने और लिखने के लिए यही माइक इस्तेमाल होगा।",

@@ -17,6 +17,7 @@ export type VoiceTarget = {
   recipients: Agent[];
   choice?: Choice | null;
   source: DraftStore;
+  incoming?: { agentId: string; openChat: () => void };
 };
 
 type Capture = "typing" | "ready" | "starting" | "listening" | "hearing" | "muted" | "idle";
@@ -80,6 +81,24 @@ export function useVoiceCall(target: VoiceTarget, live: boolean, nameFirst: bool
       !(live && capture === "muted"),
   });
   const { reading, interrupt, finish, resume } = playback;
+  const checkIncoming = async (signal: AbortSignal) => {
+    const incoming = target.incoming;
+    if (!incoming) return;
+    const [agent, chat] = await Promise.all([
+      call("agents.get", { id: incoming.agentId }, signal),
+      call("conversations.get", { id: target.conversationId ?? "" }, signal),
+    ]);
+    signal.throwIfAborted();
+    if (
+      agent.state !== "active" ||
+      agent.hidden ||
+      chat.state !== "open" ||
+      chat.kind !== "direct" ||
+      chat.agent_ids.length !== 1 ||
+      chat.agent_ids[0] !== incoming.agentId
+    )
+      throw new EngineError({ code: "conflict", message: t("The agent or chat is no longer available.") });
+  };
   const saveForReview = (text: string, uncertain = false) => {
     target.source.set((d) => ({
       ...d,
@@ -171,6 +190,7 @@ export function useVoiceCall(target: VoiceTarget, live: boolean, nameFirst: bool
     startTime.current = endedAt;
     const id = roomRef.current;
     try {
+      if (target.incoming) await checkIncoming(ctl.signal);
       const agent = addressed?.id ?? (!id ? target.home?.agent : undefined);
       if (agent !== undefined) {
         const active = await call("agents.get", { id: agent }, ctl.signal);
@@ -189,10 +209,12 @@ export function useVoiceCall(target: VoiceTarget, live: boolean, nameFirst: bool
           });
       }
       if (id) {
+        const incomingAgent = target.incoming?.agentId;
         await call("messages.send", {
           conversation_id: id,
           text: words,
-          to: addressed ? [addressed.id] : undefined,
+          expected_agents: incomingAgent ? [incomingAgent] : undefined,
+          to: incomingAgent ? [incomingAgent] : addressed ? [addressed.id] : undefined,
         });
       } else {
         await startChat(
@@ -413,6 +435,7 @@ export function useVoiceCall(target: VoiceTarget, live: boolean, nameFirst: bool
     };
     let startingMic = false;
     try {
+      if (target.incoming) await checkIncoming(ctl.signal);
       if (after === null && roomRef.current) {
         const before = await call(
           "messages.list",

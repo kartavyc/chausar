@@ -31,6 +31,14 @@ export const destinations = [
     section: "this-device",
     words: "mic input audio dictate voice record permission capture screenshot sound माइक आवाज़ अनुमति स्क्रीन",
   },
+  {
+    id: "incoming-agent-calls",
+    title: "Allow incoming agent calls",
+    section: "workspace",
+    words: "agent ring answer audio voice calls एजेंट कॉल आवाज़ बातचीत",
+    owner: true,
+    needs: ["voice.incoming_call_setting", "voice.configure_incoming_calls"],
+  },
   { id: "language", title: "Language", section: "this-device", words: "English Hindi हिन्दी अँग्रेज़ी" },
   {
     id: "browser-language",

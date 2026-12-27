@@ -2,6 +2,24 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "A call was requested recently. Send a chat message instead.":
+    "कुछ देर पहले कॉल का अनुरोध किया गया था। अभी चैट संदेश भेजें।",
+  "Allow or turn off incoming agent calls": "एजेंट से आने वाली कॉल चालू या बंद करें",
+  "Answer an incoming agent call": "एजेंट की कॉल उठाएँ",
+  "Cancel an in-app call request": "ऐप में कॉल का अनुरोध रद्द करें",
+  "Decline an incoming agent call": "एजेंट की कॉल अस्वीकार करें",
+  "Give a one-line reason of up to 160 characters without secrets.":
+    "160 अक्षरों तक का कारण एक पंक्ति में दें। गोपनीय जानकारी शामिल न करें।",
+  "Request a call from the owner’s active one-to-one chat.": "मालिक के साथ चल रही निजी चैट से कॉल का अनुरोध करें।",
+  "Request an in-app voice call": "ऐप में बोलकर बात करने का अनुरोध करें",
+  "Ring the owner in Chausar for a voice chat.": "बोलकर बात करने के लिए Chausar में मालिक को कॉल करें।",
+  "See incoming agent call settings": "एजेंट से आने वाली कॉल की सेटिंग देखें",
+  "See the owner’s current incoming call": "मालिक के लिए आ रही कॉल देखें",
+  "The owner has incoming agent calls turned off here.": "मालिक ने यहाँ एजेंट से आने वाली कॉल बंद कर रखी हैं।",
+  "This agent no longer has permission to ask for a call.":
+    "इस एजेंट के पास अब कॉल का अनुरोध करने की अनुमति नहीं है।",
+  "Use this computer or a securely connected owner device for agent calls.":
+    "एजेंट की कॉल के लिए इस कंप्यूटर या मालिक के सुरक्षित रूप से जुड़े डिवाइस का इस्तेमाल करें।",
   "Only the owner can manage set-aside tasks.": "सिर्फ़ मालिक अलग रखे गए काम सँभाल सकते हैं।",
   "See automatic task set-aside settings": "काम अपने आप अलग रखने की सेटिंग देखें",
   "Change automatic task set-aside settings": "काम अपने आप अलग रखने की सेटिंग बदलें",

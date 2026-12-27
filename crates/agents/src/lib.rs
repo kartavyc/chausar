@@ -22,6 +22,7 @@ pub mod forget;
 pub mod gone;
 pub mod hand;
 pub mod heard;
+mod incoming_call;
 pub mod json;
 pub mod learn;
 pub mod mark;
@@ -119,6 +120,7 @@ impl Module for Agents {
             Migration { module: "agents", version: 20, sql: include_str!("conversation/limits.sql") },
             Migration { module: "agents", version: 21, sql: include_str!("task/chat_follow_ups.sql") },
             Migration { module: "agents", version: 22, sql: include_str!("task/set_aside.sql") },
+            Migration { module: "agents", version: 23, sql: include_str!("incoming_call.sql") },
         ]
     }
     fn forget(&self, tx: &Tx, f: &Forget) -> Result<Option<Vec<Kept>>> {
@@ -163,6 +165,7 @@ impl Module for Agents {
         next_message::register(s);
         year::register(s);
         heard::register(s);
+        incoming_call::register(s);
         learn::register(s);
         memory::register(s);
         message::register(s);
@@ -188,6 +191,7 @@ impl Module for Agents {
         for ws in all {
             settle_in(k, &ws)?;
         }
+        incoming_call::recover(k)?;
         run::drive::recover(k)
     }
 }

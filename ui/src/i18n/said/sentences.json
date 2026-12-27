@@ -433,6 +433,10 @@
       "crate": "connect"
     },
     {
+      "text": "A call was requested recently. Send a chat message instead.",
+      "crate": "agents"
+    },
+    {
       "text": "A cell that long is not part of a table. Send the table alone.",
       "crate": "files"
     },
@@ -1265,6 +1269,10 @@
       "crate": "careers"
     },
     {
+      "text": "Allow or turn off incoming agent calls",
+      "crate": "agents"
+    },
+    {
       "text": "Allow the reviewed window request",
       "crate": "computer"
     },
@@ -1482,6 +1490,10 @@
     },
     {
       "text": "Answer an agent's question",
+      "crate": "agents"
+    },
+    {
+      "text": "Answer an incoming agent call",
       "crate": "agents"
     },
     {
@@ -2215,6 +2227,10 @@
     {
       "text": "Cancel an event",
       "crate": "connect"
+    },
+    {
+      "text": "Cancel an in-app call request",
+      "crate": "agents"
     },
     {
       "text": "Cancel an invoice",
@@ -4629,6 +4645,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Decline an incoming agent call",
+      "crate": "agents"
+    },
+    {
       "text": "Decline it and read the file again.",
       "crate": "business"
     },
@@ -5883,6 +5903,10 @@
     {
       "text": "Give a name, and a phone number or an email.",
       "crate": "careers"
+    },
+    {
+      "text": "Give a one-line reason of up to 160 characters without secrets.",
+      "crate": "agents"
     },
     {
       "text": "Give a page to watch, or words to search for.",
@@ -11613,6 +11637,14 @@
       "crate": "connect"
     },
     {
+      "text": "Request a call from the owner’s active one-to-one chat.",
+      "crate": "agents"
+    },
+    {
+      "text": "Request an in-app voice call",
+      "crate": "agents"
+    },
+    {
       "text": "Request one file by its name, including the extension if it has one.",
       "crate": "agents"
     },
@@ -11859,6 +11891,10 @@
     {
       "text": "Revise it first, or make a new offer.",
       "crate": "business"
+    },
+    {
+      "text": "Ring the owner in Chausar for a voice chat.",
+      "crate": "agents"
     },
     {
       "text": "Role",
@@ -12677,6 +12713,10 @@
       "crate": "careers"
     },
     {
+      "text": "See incoming agent call settings",
+      "crate": "agents"
+    },
+    {
       "text": "See meeting attendance choices",
       "crate": "connect"
     },
@@ -12735,6 +12775,10 @@
     {
       "text": "See the move and what its next step needs",
       "crate": "careers"
+    },
+    {
+      "text": "See the owner’s current incoming call",
+      "crate": "agents"
     },
     {
       "text": "See the page",
@@ -16521,6 +16565,10 @@
       "crate": "computer"
     },
     {
+      "text": "The owner has incoming agent calls turned off here.",
+      "crate": "agents"
+    },
+    {
       "text": "The owner has not allowed that app.",
       "crate": "computer"
     },
@@ -17998,6 +18046,10 @@
     },
     {
       "text": "This agent is not paused, so there is nothing to resume.",
+      "crate": "agents"
+    },
+    {
+      "text": "This agent no longer has permission to ask for a call.",
       "crate": "agents"
     },
     {
@@ -19855,6 +19907,10 @@
     {
       "text": "Use the secret made for this address.",
       "crate": "workflows"
+    },
+    {
+      "text": "Use this computer or a securely connected owner device for agent calls.",
+      "crate": "agents"
     },
     {
       "text": "Use this computer or a securely connected owner device for email sign-in.",

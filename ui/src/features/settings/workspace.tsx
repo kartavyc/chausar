@@ -7,6 +7,7 @@ import { locale, t } from "@/i18n";
 import { Button, Facts, Field, Input, List, Row, Section, Select, confirm, toast } from "@/kit";
 import { useMay, useOwner } from "@/shell/role";
 import { BusinessDetails } from "./business-details";
+import { IncomingCallSettings } from "./incoming-calls";
 
 const currencies = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD", "CAD"];
 const zones = [
@@ -118,6 +119,7 @@ export function WorkspaceSettings() {
           )}
         </div>
       </Section>
+      <IncomingCallSettings />
       {owner && <BusinessDetails />}
       {owner && active.length > 1 && (
         <Button onClick={() => void away()} busy={archive.isPending}>

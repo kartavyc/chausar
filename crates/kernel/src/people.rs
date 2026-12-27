@@ -174,7 +174,7 @@ impl Kernel {
             return true;
         }
         // The activity log has the same boundary. Even an old event may contain a sign-in URL.
-        if e.topic.starts_with("browser_") {
+        if e.topic.starts_with("browser_") || e.topic == "agent_calls" {
             return false;
         }
         let ok = match &e.workspace_id {

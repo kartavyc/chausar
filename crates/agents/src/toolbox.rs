@@ -89,6 +89,7 @@ pub(crate) fn reviewable(t: &ToolSpec) -> bool {
 }
 /// Listed up front when the agent may use them; everything else is found with tools.search.
 const HANDY: &[&str] = &[
+    crate::incoming_call::REQUEST,
     crate::side_work::OP,
     crate::own::question::ANSWER,
     FOLLOW_UPS,
@@ -212,6 +213,11 @@ impl Toolbox {
             return false;
         }
         if name == crate::side_work::OP && !self.side_work {
+            return false;
+        }
+        if name == crate::incoming_call::REQUEST
+            && (self.read_only || !crate::incoming_call::available(&self.ctx))
+        {
             return false;
         }
         // These tools dispatch other browser operations through the kernel. The kernel
