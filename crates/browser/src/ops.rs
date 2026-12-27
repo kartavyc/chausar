@@ -311,6 +311,8 @@ pub struct AskIn {
 pub struct HandBackIn {
     pub tab: String,
     pub note: Option<String>,
+    /// Explicitly discard a verification page and its back navigation before releasing the tab.
+    pub clear_checkout: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WatchIn {
@@ -572,16 +574,20 @@ fn ensure_profile(c: &Ctx, ws: &str, kind: ProfileKind, agent: Option<&str>, nam
 /// List queries already check durable handoff state in SQL. Also hide the
 /// active view while the owner is borrowing it without a durable takeover.
 pub(crate) fn visible_now(c: &Ctx, tab: &str) -> bool {
-    is_owner(c) || hub(c).is_ok_and(|h| h.live(tab).is_none_or(|t| !t.with_owner()))
+    is_owner(c)
+        || hub(c).is_ok_and(|h| h.live(tab).is_none_or(|t| !t.with_owner() && !crate::checkout::private(&t)))
 }
 
 /// Inspecting a tab or its past must respect the same profile grants as driving it, without
 /// starting the browser. During the owner's turn the address and dialog can contain sign-in data.
 fn checked_tab(c: &Ctx, tab: &str) -> Result<Tab> {
-    let t = hub::load(&c.k, c.workspace()?, tab)?;
+    let mut t = hub::load(&c.k, c.workspace()?, tab)?;
     crate::profiles::may_drive(c, &t)?;
-    if !visible_now(c, tab) || (!is_owner(c) && t.state == TabState::Person) {
+    if !visible_now(c, tab) || (!is_owner(c) && (t.state == TabState::Person || t.checkout.is_some())) {
         return Err(owner_turn(&t));
+    }
+    if !is_owner(c) && hub(c)?.live(tab).is_some_and(|live| crate::checkout::tracking(&live)) {
+        t.dialog = None;
     }
     Ok(t)
 }
@@ -612,16 +618,30 @@ fn live_for_details(c: &Ctx, tab: &str) -> Option<Arc<LiveTab>> {
     Hub::of(&c.k).ok()?.live(tab)
 }
 
+async fn confirmation(c: &Ctx, tab: &str) -> Option<(String, String)> {
+    let t = live_for_details(c, tab)?;
+    crate::checkout::check(c, &t).await.ok()?;
+    check_turn(c, tab).ok()?;
+    let d = lock(&t.dialog).clone()?;
+    (d.kind == "confirm" || d.kind == "prompt").then(|| (site(&t.address()), d.message))
+}
+
 /// The tab, live, and allowed to be driven by this caller.
 pub(crate) async fn drive(c: &Ctx, tab: &str) -> Result<(Tab, Arc<LiveTab>)> {
     check_turn(c, tab)?;
     let live = hub(c)?.ensure(&c.k, tab).await?;
+    crate::checkout::check(c, &live).await?;
     // Attaching or restoring a tab can outlast a grant or an owner takeover.
     Ok((check_turn(c, tab)?, live))
 }
 
 /// Hand the tab to the owner and say why.
 async fn ask_person(c: &Ctx, tab: &str, reason: &str) -> Result<()> {
+    let reason = if reason == crate::checkout::REASON {
+        "The page asks to prove a person is using it."
+    } else {
+        reason
+    };
     let live = hub(c)?.live(tab);
     let _guard = match &live {
         Some(t) => Some(t.control.lock().await),
@@ -1079,11 +1099,10 @@ async fn consequential_facts(c: Ctx, v: Value, verb: &'static str, effect: Effec
     // A price read from somebody's page: only a rule that names the shop covers it.
     f.quoted = pays;
     // The page's own box: its words, and nothing read from a page that waits for the answer.
-    let boxed = v.get("tab").and_then(Value::as_str).and_then(|tab| {
-        let t = live_for_details(&c, tab)?;
-        let d = lock(&t.dialog).clone()?;
-        (d.kind == "confirm" || d.kind == "prompt").then(|| (site(&t.address()), d.message))
-    });
+    let boxed = match v.get("tab").and_then(Value::as_str) {
+        Some(tab) => confirmation(&c, tab).await,
+        None => None,
+    };
     if let Some((host, m)) = boxed {
         f.summary = Some(format!(
             "Answer OK at {host}, where the page asks: {}",
@@ -1105,6 +1124,7 @@ async fn consequential_facts(c: Ctx, v: Value, verb: &'static str, effect: Effec
         let name = ctl.as_ref().map(|c| c.name.clone()).unwrap_or_default();
         let money = matches!(classify::words(&name, false), Some((Effect::Spend, _)))
             || page::all_text(&t).await.is_some_and(|p| crate::gate::speaks_of_money(&p));
+        crate::checkout::check(&c, &t).await.ok()?;
         Some((ctl, content_hash(&[&out, &action, &digest]), look, money))
     };
     // Only Chausar's own words head the question: what the caller says is shown apart (15).
@@ -1399,7 +1419,15 @@ impl DispatchView {
         if t.control_generation.load(Ordering::SeqCst) != self.generation {
             return None;
         }
-        let control = t.control.lock().await;
+        let mut control = t.control.lock().await;
+        if !self.current(c, t) {
+            return None;
+        }
+        if crate::checkout::tracking(t)
+            && !crate::checkout::inspect(&c.k, &*hub(c).ok()?, t, &mut control).await.ok()?
+        {
+            return None;
+        }
         self.current(c, t).then_some(control)
     }
 }
@@ -1554,6 +1582,8 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
         let a2 = a.clone();
         let c2 = c.clone();
         let (gate2, url2) = (gate.clone(), url.clone());
+        let h = hub(c)?;
+        let reviewed = pays && !free && c.approval().is_some();
         let receipt = c
             .external(tool, &key, &summary, request, || async move {
                 let control = match crate::foreground::dispatch(&c2, &t2, Some(&document)).await {
@@ -1610,9 +1640,11 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                     if let Err(e) = pressed(&c2, &t2, &gate2, press_what, Some(press_id.clone())) {
                         return Dispatch::Rejected(e);
                     }
+                    if reviewed {
+                        crate::checkout::start(&c2.k, &h, &t2, &url2, &agreed);
+                    }
                     gate2.open(&t2.id, &press_id);
                 }
-                let _ = &url2;
                 let done = raw(&c2, &t2, &a2, el2.as_ref()).await;
                 drop(control);
                 if done.is_err() {
@@ -1622,8 +1654,12 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                     Ok(()) => {
                         page::settle(&t2, Duration::from_secs(8)).await;
                         // The press succeeded. Losing access to its result must never make it retryable.
-                        let Some(_control) = view.resume(&c2, &t2).await else {
-                            return Dispatch::Confirmed(json!({}));
+                        let Some(mut control) = view.resume(&c2, &t2).await else {
+                            return Dispatch::Confirmed(if crate::checkout::private(&t2) {
+                                json!({"verification":"owner_needed"})
+                            } else {
+                                json!({})
+                            });
                         };
                         let (u, title) = page::location(&t2).await.unwrap_or_default();
                         // What the page says now, or that it could not be read: never a guess.
@@ -1635,6 +1671,15 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                                 .map_or(String::new(), |x| x.text.clone()),
                             None => "The page could not be read after the press.".to_string(),
                         };
+                        if crate::checkout::tracking(&t2)
+                            && !crate::checkout::inspect(&c2.k, &h, &t2, &mut control).await.unwrap_or(false)
+                        {
+                            return Dispatch::Confirmed(if crate::checkout::private(&t2) {
+                                json!({"verification":"owner_needed"})
+                            } else {
+                                json!({})
+                            });
+                        }
                         if !view.current(&c2, &t2) {
                             return Dispatch::Confirmed(json!({}));
                         }
@@ -1650,8 +1695,11 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
             gate.owner_busy(&t.id, false);
         }
         record(c, &t, tool, kept, &url)?;
-        let dispatched = Done { effect: Some(level), receipt_id: Some(receipt.id), ..Default::default() };
-        let Some(_control) = view.resume(c, &t).await else {
+        let mut dispatched = Done { effect: Some(level), receipt_id: Some(receipt.id), ..Default::default() };
+        let Some(mut control) = view.resume(c, &t).await else {
+            if crate::checkout::private(&t) {
+                dispatched.note = Some(crate::checkout::NOTE.into());
+            }
             return Ok(dispatched);
         };
         let (u, title) = page::location(&t).await.unwrap_or_default();
@@ -1663,6 +1711,14 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                 d.message.chars().take(200).collect::<String>()
             )
         });
+        if crate::checkout::tracking(&t)
+            && !crate::checkout::inspect(&c.k, &*hub(c)?, &t, &mut control).await?
+        {
+            if crate::checkout::private(&t) {
+                dispatched.note = Some(crate::checkout::NOTE.into());
+            }
+            return Ok(dispatched);
+        }
         if !view.current(c, &t) {
             return Ok(dispatched);
         }
@@ -1914,6 +1970,7 @@ async fn take_snapshot(c: &Ctx, tab: &str) -> Result<SnapshotOut> {
     page::settle(&t, Duration::from_secs(3)).await;
     let document = lock(&t.refs).document.clone();
     let s = page::snapshot(&t).await?;
+    crate::checkout::check(c, &t).await?;
     check_turn(c, tab)?;
     let mut state = row.state;
     if let Some(why) = &s.person_needed
@@ -2156,11 +2213,15 @@ pub fn register(s: &mut Setup) {
                 )?;
                 Ok(q.query_map(params![ws, crate::profiles::visible_json(&c, db)?], load_tab)?.collect::<rusqlite::Result<_>>()?)
             })?;
-            v.retain(|row| visible_now(&c, &row.id));
+            v.retain(|row| {
+                visible_now(&c, &row.id) && (is_owner(&c) || row.reason.as_deref() != Some(crate::checkout::REASON))
+            });
             for t in &mut v {
                 if let Some(l) = h.live(&t.id) {
                     t.live = true;
-                    t.dialog = lock(&l.dialog).clone();
+                    if is_owner(&c) || !crate::checkout::tracking(&l) {
+                        t.dialog = lock(&l.dialog).clone();
+                    }
                 }
                 crate::sites::on_tab(&c, t);
             }
@@ -2309,11 +2370,19 @@ pub fn register(s: &mut Setup) {
     }
     o.add(Op::new(Effect::Act, "browser.close", "Close a tab"), |c: Ctx, i: TabIn| async move {
         let ws = c.workspace()?.to_string();
-        let live = hub(&c)?.live(&i.tab);
-        let _guard = match &live {
+        let h = hub(&c)?;
+        let live = h.live(&i.tab);
+        let mut guard = match &live {
             Some(t) => Some(t.control.lock().await),
             None => None,
         };
+        if let (Some(t), Some(guard)) = (&live, &mut guard)
+            && !is_owner(&c)
+            && crate::checkout::tracking(t)
+            && !crate::checkout::inspect(&c.k, &h, t, guard).await?
+        {
+            return Err(crate::checkout::unavailable());
+        }
         let t = checked_tab(&c, &i.tab)?;
         if t.state != TabState::Closed {
             if t.state == TabState::Asked && !is_owner(&c) {
@@ -2344,6 +2413,7 @@ pub fn register(s: &mut Setup) {
         page::settle(&t, Duration::from_secs(3)).await;
         let (url, _) = page::location(&t).await?;
         let text = page::read_text(&t).await?;
+        crate::checkout::check(&c, &t).await?;
         check_turn(&c, &i.tab)?;
         // What was read is what was seen: the page's links are addresses Chausar really saw.
         remember_links(&c, &t, view).await;
@@ -2352,6 +2422,7 @@ pub fn register(s: &mut Setup) {
     o.add(Op::read("browser.screenshot", "Picture of the page").describe("A PNG of what the tab shows, an element (ref), or the whole page. Give save_as to keep it in your files.").timeout(60), |c: Ctx, i: ShotIn| async move {
         let (_, t) = drive(&c, &i.tab).await?;
         let (bytes, width, height) = shot(&t, &i).await?;
+        crate::checkout::check(&c, &t).await?;
         check_turn(&c, &i.tab)?;
         let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
         let file = match &i.save_as {
@@ -2370,12 +2441,14 @@ pub fn register(s: &mut Setup) {
             }
             if lock(&t.dialog).is_some() {
                 let (url, _) = page::location(&t).await.unwrap_or_default();
+                crate::checkout::check(&c, &t).await?;
                 check_turn(&c, &i.tab)?;
                 return Ok(json!({"ok": false, "url": url, "dialog": lock(&t.dialog).clone()}));
             }
             let (url, _) = page::location(&t).await.unwrap_or_default();
             let need_text = i.text.is_some() || i.gone.is_some();
             let text = if need_text { page::read_text(&t).await.unwrap_or_default() } else { String::new() };
+            crate::checkout::check(&c, &t).await?;
             check_turn(&c, &i.tab)?;
             let ok = i.text.as_ref().is_none_or(|w| text.contains(w.as_str())) && i.gone.as_ref().is_none_or(|w| !text.contains(w.as_str())) && i.url.as_ref().is_none_or(|w| url.contains(w.as_str()));
             if ok {
@@ -2473,12 +2546,11 @@ pub fn register(s: &mut Setup) {
                 // What the agent wrote stands on its own line, after the facts, as its own (rule 12).
                 let why = v.get("why").and_then(Value::as_str).unwrap_or("").trim().to_string();
                 // A box the page itself put up: its words first.
-                let asks = v.get("tab").and_then(Value::as_str).and_then(|tab| {
-                    let t = live_for_details(&c, tab)?;
-                    let d = lock(&t.dialog).clone()?;
-                    (d.kind == "confirm" || d.kind == "prompt").then_some(d.message)
-                });
-                if let Some(m) = asks {
+                let asks = match v.get("tab").and_then(Value::as_str) {
+                    Some(tab) => confirmation(&c, tab).await,
+                    None => None,
+                };
+                if let Some((_, m)) = asks {
                     let mut out = vec![chausar_kernel::shown::Shown::new("The page asks", m)];
                     if !why.is_empty() {
                         let mut said = chausar_kernel::shown::Shown::new("The agent says", why);
@@ -2532,8 +2604,12 @@ pub fn register(s: &mut Setup) {
     o.add(Op::write("browser.take", "Take over a tab").ui_only(), |c: Ctx, i: TabIn| async move {
         let ws = c.workspace()?.to_string();
         check_turn(&c, &i.tab)?;
-        let t = hub(&c)?.ensure(&c.k, &i.tab).await?;
+        let h = hub(&c)?;
+        let t = h.ensure(&c.k, &i.tab).await?;
         let mut control = t.control.lock().await;
+        if crate::checkout::tracking(&t) {
+            crate::checkout::inspect(&c.k, &h, &t, &mut control).await?;
+        }
         c.write(|tx| {
             tx.advance::<crate::model::HandoffMachine>(&i.tab, TabEvent::Take, None)?;
             Ok(())
@@ -2595,18 +2671,52 @@ pub fn register(s: &mut Setup) {
     o.add(Op::write("browser.hand_back", "Hand a tab back").ui_only(), |c: Ctx, i: HandBackIn| async move {
         let ws = c.workspace()?.to_string();
         checked_tab(&c, &i.tab)?;
-        let live = hub(&c)?.live(&i.tab);
-        let _control = match &live {
+        let h = hub(&c)?;
+        let live = h.live(&i.tab);
+        let mut control = match &live {
             Some(t) => Some(t.control.lock().await),
             None => None,
         };
+        let row = checked_tab(&c, &i.tab)?;
+        if let (Some(t), Some(guard)) = (&live, &mut control)
+            && crate::checkout::tracking(t)
+            && row.state == TabState::Person
+        {
+            let readable = crate::checkout::inspect(&c.k, &h, t, guard).await?;
+            if !readable && !crate::checkout::private(t) {
+                return Err(crate::reader::unavailable());
+            }
+        }
+        let row = checked_tab(&c, &i.tab)?;
+        let checkout = row.checkout.is_some();
+        let fresh = if checkout {
+            if !i.clear_checkout || row.state != TabState::Person || i.note.is_some() {
+                return Err(crate::checkout::unavailable());
+            }
+            if let Some(t) = &live {
+                h.gate(&c.k, &ws, &t.profile_id)?.shut(&h.family(t));
+                h.discard_checkout(t).await?;
+            }
+            h.checkout_blank(&c.k, &ws, &row.profile_id, &i.tab).await?
+        } else if i.clear_checkout {
+            return Err(crate::reader::unavailable());
+        } else {
+            None
+        };
         c.write(|tx| {
-            tx.execute("UPDATE browser_tabs SET reason=NULL WHERE id=?", [&i.tab])?;
+            if checkout {
+                tx.execute("UPDATE browser_tabs SET reason=NULL, url='about:blank', title='', opener=NULL WHERE id=?", [&i.tab])?;
+            } else {
+                tx.execute("UPDATE browser_tabs SET reason=NULL WHERE id=?", [&i.tab])?;
+            }
             tx.advance::<crate::model::HandoffMachine>(&i.tab, TabEvent::HandBack, i.note.as_deref())?;
             tx.emit(NewEvent::new(&ws, "browser_tabs", "handed_back", &i.tab, json!({"note": i.note})))?;
             Ok(())
         })?;
-        if let Some(t) = hub(&c)?.live(&i.tab) {
+        if let Some(t) = fresh {
+            crate::checkout::clear(&t);
+        }
+        if let Some(t) = h.live(&i.tab) {
             t.control_changed();
             t.person.store(false, Ordering::SeqCst);
             hub(&c)?.gate(&c.k, &ws, &t.profile_id)?.seen(&t.id);
@@ -2657,9 +2767,18 @@ pub fn register(s: &mut Setup) {
                     .recovery("Press Take over, then use the page."));
             }
             let t = hub(&c)?.ensure(&c.k, &i.tab).await?;
-            let _control = t.control.lock().await;
+            let mut control = t.control.lock().await;
             if hub::load(&c.k, &ws, &i.tab)?.state != TabState::Person {
                 return Err(Error::new(Code::NotAllowedNow, "Take over the tab first."));
+            }
+            if crate::checkout::tracking(&t) {
+                let readable = crate::checkout::inspect(&c.k, &*hub(&c)?, &t, &mut control).await?;
+                if !readable && !crate::checkout::private(&t) {
+                    return Err(crate::reader::unavailable());
+                }
+            }
+            if crate::checkout::private(&t) && i.document.is_none() {
+                return Err(crate::reader::unavailable());
             }
             crate::foreground::input(&c, &t, i.document.as_deref(), &i.events).await?;
             Ok(json!({"ok": true}))
@@ -2943,6 +3062,9 @@ fn opened_address(c: &Ctx, raw: &str) {
 
 /// Every link on the page, frames' own documents aside, is an address Chausar really saw.
 async fn remember_links(c: &Ctx, t: &Arc<LiveTab>, view: DispatchView) {
+    if crate::checkout::tracking(t) {
+        return;
+    }
     let Ok(ws) = c.workspace() else { return };
     let ws = ws.to_string();
     let Ok(v) = page::eval(t, "Array.from(document.links).slice(0, 2000).map(a => a.href)").await else {
@@ -2952,7 +3074,7 @@ async fn remember_links(c: &Ctx, t: &Arc<LiveTab>, view: DispatchView) {
         .as_array()
         .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
         .unwrap_or_default();
-    if links.is_empty() || !view.current(c, t) {
+    if links.is_empty() || !view.current(c, t) || crate::checkout::tracking(t) {
         return;
     }
     let now = c.k.now();

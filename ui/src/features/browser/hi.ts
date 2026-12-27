@@ -1,5 +1,16 @@
 import { lessonHi } from "./lesson-hi";
 export const hi = {
+  "Checkout verification": "भुगतान का सत्यापन",
+  "Reviewed merchant {name}": "समीक्षा में दिखा व्यापारी {name}",
+  "Reviewed checkout site {site}": "समीक्षा में दिखी भुगतान साइट {site}",
+  "Reviewed total {amount}": "समीक्षा में दिखी कुल रकम {amount}",
+  "The checkout details changed. The earlier approval expired. Check the new details before continuing.":
+    "भुगतान की जानकारी बदल गई है। पिछली मंज़ूरी अब लागू नहीं है। आगे बढ़ने से पहले नई जानकारी जाँचें।",
+  "Check the merchant and amount on the page before you verify.": "सत्यापन से पहले पेज पर व्यापारी और रकम जाँचें।",
+  "Enter verification details only on the page. Handing back closes this page and opens a blank tab.":
+    "सत्यापन की जानकारी सिर्फ़ इसी पेज पर भरें। टैब वापस सौंपने पर यह पेज बंद होगा और खाली टैब खुलेगा।",
+  "Take over to complete verification yourself.": "टैब अपने हाथ में लेकर खुद सत्यापन पूरा करें।",
+  "Clear page and hand back": "पेज बंद करके टैब वापस सौंपें",
   "An agent needs you to take over a tab.": "एजेंट चाहता है कि आप एक टैब संभालें।",
   "Agent paused · Resume": "एजेंट रुका है · फिर चलाएँ",
   "The page could not take your input. Check the tab and try again.":

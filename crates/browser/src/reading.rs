@@ -68,7 +68,9 @@ pub async fn look_for(c: &Ctx, v: &Value, verb: &str, pays: bool) -> Option<Look
     // A ref gone stale (the page was reloaded) is read as the page as a whole, so that what changed
     // can still be said.
     let el = aimed(c, &t, &i.action).await.ok().flatten();
-    look_at(&t, el.as_ref(), verb, pays).await
+    let look = look_at(&t, el.as_ref(), verb, pays).await?;
+    crate::checkout::check(c, &t).await.ok()?;
+    Some(look)
 }
 
 /// What the owner reads: everything the page itself says is being agreed to.

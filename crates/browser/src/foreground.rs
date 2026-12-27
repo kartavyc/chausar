@@ -50,8 +50,13 @@ pub(crate) async fn dispatch<'a>(
     t: &'a LiveTab,
     document: Option<&Arc<()>>,
 ) -> Result<MutexGuard<'a, Option<Lease>>> {
-    let guard = t.control.lock().await;
+    let mut guard = t.control.lock().await;
     check_turn(c, &t.id)?;
+    if crate::checkout::tracking(t)
+        && !crate::checkout::inspect(&c.k, &*Hub::of(&c.k)?, t, &mut guard).await?
+    {
+        return Err(crate::checkout::unavailable());
+    }
     if let Some(document) = document
         && !Arc::ptr_eq(document, &t.refs.lock().unwrap_or_else(|p| p.into_inner()).document)
     {
@@ -132,6 +137,9 @@ async fn foreground(c: Ctx, i: ForegroundInput) -> Result<ForegroundView> {
     let t = hub.live(&i.tab).filter(|t| t.workspace_id == ws).ok_or_else(stale)?;
     let mut guard = t.control.lock().await;
     if load(&c.k, ws, &i.tab)?.state != TabState::Agent {
+        return Err(stale());
+    }
+    if crate::checkout::tracking(&t) && !crate::checkout::inspect(&c.k, &hub, &t, &mut guard).await? {
         return Err(stale());
     }
     c.before_acting()?;

@@ -42,6 +42,9 @@ pub struct Tab {
     pub state: TabState,
     /// Why the agent asked for the person.
     pub reason: Option<String>,
+    /// The checkout the owner reviewed, while this tab is held for verification.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkout: Option<crate::checkout::CheckoutReview>,
     /// The tab that opened this one (a popup).
     pub opener: Option<String>,
     /// Whether the browser for this tab is running now.
@@ -67,6 +70,7 @@ pub(crate) fn load_tab(r: &rusqlite::Row) -> rusqlite::Result<Tab> {
         title: r.get("title")?,
         state: chausar_kernel::enum_col(r, "state")?,
         reason: r.get("reason")?,
+        checkout: None,
         opener: r.get("opener")?,
         live: false,
         dialog: None,

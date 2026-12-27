@@ -838,6 +838,13 @@ pub fn answer(g: &Gate, tabs: &[Arc<LiveTab>], p: &Value, new: &Opened) -> Answe
     let waits = chain.first().is_some_and(|t| g.waits(&t.id));
     let busy = busy && !waits;
     let owner = (owner || busy) && !waits;
+    if !owner && (!opens || address_orders(url)) && chain.iter().any(|t| crate::checkout::private(t)) {
+        return Answer {
+            method: "Fetch.failRequest",
+            params: json!({"requestId":id, "errorReason":"Aborted"}),
+            owner_on: None,
+        };
+    }
     let cause = chain.iter().find_map(|t| {
         lock_press(t)
             .filter(|p| now - p.at < RIPE.as_millis() as i64 || g.loaded_at(&t.id).is_none_or(|l| l < p.at))

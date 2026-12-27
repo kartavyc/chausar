@@ -6,6 +6,7 @@
 pub mod agreement;
 mod batch;
 pub mod cdp;
+mod checkout;
 pub mod chrome;
 mod chrome_panel;
 pub mod classify;

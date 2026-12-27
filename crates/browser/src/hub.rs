@@ -94,6 +94,7 @@ pub struct LiveTab {
     pub(crate) location: Mutex<crate::location::Location>,
     pub(crate) control: tokio::sync::Mutex<Option<crate::foreground::Lease>>,
     pub(crate) sequence: tokio::sync::Mutex<()>,
+    pub(crate) checkout: Mutex<Option<crate::checkout::Checkout>>,
     pub dialog: Mutex<Option<Dialog>>,
     pub frames: Mutex<Vec<Frame>>,
     /// Requests under way: id and when it started.
@@ -467,7 +468,7 @@ impl Hub {
     #[allow(clippy::too_many_arguments)]
     async fn attach(
         &self,
-        _k: &Kernel,
+        k: &Kernel,
         ws: &str,
         profile: &str,
         id: &str,
@@ -500,6 +501,15 @@ impl Hub {
         ] {
             cdp.call(Some(&session), m, p).await?;
         }
+        let checkout =
+            opener.as_deref().and_then(|id| self.live(id)).as_deref().and_then(crate::checkout::inherited);
+        let checkout = if checkout.is_none()
+            && load(k, ws, id).is_ok_and(|row| row.reason.as_deref() == Some(crate::checkout::REASON))
+        {
+            Some(crate::checkout::Checkout::Private(None))
+        } else {
+            checkout
+        };
         let t = Arc::new(LiveTab {
             id: id.into(),
             workspace_id: ws.into(),
@@ -513,6 +523,7 @@ impl Hub {
             location: Default::default(),
             control: Default::default(),
             sequence: tokio::sync::Mutex::default(),
+            checkout: Mutex::new(checkout),
             dialog: Mutex::default(),
             frames: Mutex::default(),
             inflight: Mutex::default(),
@@ -536,6 +547,39 @@ impl Hub {
         // The frames a window had before it was found.
         frames_of(&t, &t.session).await;
         Ok(t)
+    }
+
+    /// Drop the old Chrome target, including its in-tab history, before releasing verification.
+    pub(crate) async fn discard_checkout(&self, t: &Arc<LiveTab>) -> Result<()> {
+        {
+            let mut tabs = lock(&self.tabs);
+            if !tabs.get(&t.id).is_some_and(|live| Arc::ptr_eq(t, live)) {
+                return Err(crate::checkout::unavailable());
+            }
+            tabs.remove(&t.id);
+        }
+        match t.cdp.call(None, "Target.closeTarget", json!({"targetId":t.target})).await {
+            Ok(result) if result["success"] == true => Ok(()),
+            _ => {
+                lock(&self.tabs).entry(t.id.clone()).or_insert_with(|| t.clone());
+                Err(crate::checkout::unavailable())
+            }
+        }
+    }
+
+    pub(crate) async fn checkout_blank(
+        &self,
+        k: &Kernel,
+        ws: &str,
+        profile: &str,
+        tab: &str,
+    ) -> Result<Option<Arc<LiveTab>>> {
+        let _launch = self.launching.lock().await;
+        if !self.is_running(profile) {
+            return Ok(None);
+        }
+        let fresh = self.restore(k, ws, profile, tab, "about:blank", None).await?;
+        Ok(Some(fresh))
     }
 
     pub async fn close_tab(&self, id: &str) {
@@ -795,7 +839,9 @@ async fn handle(
                 if !url.is_empty() {
                     *lock(&t.url) = url.into();
                 }
-                remember(k, ws, &t.id, url, title)?;
+                if !crate::checkout::tracking(&t) {
+                    remember(k, ws, &t.id, url, title)?;
+                }
             }
         }
         "Target.targetCreated" => {
@@ -821,12 +867,13 @@ async fn handle(
             let id = new_id("tab");
             let attaching = hub.attaching(&id);
             let url = info["url"].as_str().unwrap_or("").to_string();
+            let public_url = if crate::checkout::tracking(&parent) { "about:blank" } else { &url };
             k.db().write(|tx| {
                 tx.execute(
                     "INSERT INTO browser_tabs(id,workspace_id,profile_id,agent_id,url,title,state,opener,created_at,updated_at) SELECT ?,workspace_id,profile_id,agent_id,?,'','agent',?,?,? FROM browser_tabs WHERE id=?",
-                    params![id, url, parent.id, tx.now, tx.now, parent.id],
+                    params![id, public_url, parent.id, tx.now, tx.now, parent.id],
                 )?;
-                tx.emit(NewEvent::new(ws, "browser_tabs", "created", &id, json!({"opener": parent.id, "url": url})))?;
+                tx.emit(NewEvent::new(ws, "browser_tabs", "created", &id, json!({"opener": parent.id, "url": public_url})))?;
                 Ok(())
             })?;
             let heard = info["canAccessOpener"] == true;
@@ -835,8 +882,11 @@ async fn handle(
             if lock(&t.url).is_empty() {
                 *lock(&t.url) = url.clone();
             }
+            if crate::checkout::tracking(&t) {
+                crate::checkout::monitor(k, hub, &t);
+            }
             drop(attaching);
-            k.signal(Some(ws), &parent.id, "popup", json!({"tab": id, "url": url}));
+            k.signal(Some(ws), &parent.id, "popup", json!({"tab": id, "url": public_url}));
         }
         "Target.targetDestroyed" => {
             if let Some(t) = p["targetId"].as_str().and_then(|id| tab_by_target(hub, id)) {
@@ -945,8 +995,12 @@ async fn handle(
                 let url = f["url"].as_str().unwrap_or("");
                 *lock(&t.url) = url.into();
                 *lock(&t.dialog) = None;
-                view::navigated(k, hub, &t, json!({"url":url}));
-                if url.starts_with("http") || url.starts_with("file") {
+                if crate::checkout::tracking(&t) {
+                    view::navigated(k, hub, &t, json!({}));
+                } else {
+                    view::navigated(k, hub, &t, json!({"url":url}));
+                }
+                if !crate::checkout::tracking(&t) && (url.starts_with("http") || url.starts_with("file")) {
                     k.db().write(|tx| {
                         tx.execute("INSERT INTO browser_history(tab_id,workspace_id,url,title,at) VALUES(?,?,?,'',?)", params![t.id, ws, url, tx.now])?;
                         Ok(())
@@ -1014,7 +1068,14 @@ async fn handle(
             let guid = p["guid"].as_str().unwrap_or("").to_string();
             let name = p["suggestedFilename"].as_str().unwrap_or("download").to_string();
             let url = p["url"].as_str().unwrap_or("").to_string();
-            let tab = p["frameId"].as_str().and_then(|f| tab_by_target(hub, f)).map(|t| t.id.clone());
+            let tab = p["frameId"]
+                .as_str()
+                .and_then(|f| lock(&hub.tabs).values().find(|t| t.has_frame(f)).cloned());
+            if tab.as_ref().is_some_and(|t| crate::checkout::private(t)) {
+                let _ = cdp.call(None, "Browser.cancelDownload", json!({"guid":guid})).await;
+                return Ok(());
+            }
+            let tab = tab.map(|t| t.id.clone());
             let id = new_id("dl");
             k.db().write(|tx| {
                 tx.execute(
@@ -1119,6 +1180,10 @@ pub fn load(k: &Kernel, ws: &str, id: &str) -> Result<crate::model::Tab> {
         t.live = true;
         t.dialog = lock(&l.dialog).clone();
     }
+    if t.reason.as_deref() == Some(crate::checkout::REASON) && t.state != crate::model::TabState::Closed {
+        let live = Hub::of(k).ok().and_then(|h| h.live(id));
+        t.checkout = Some(crate::checkout::info(live.as_deref()));
+    }
     Ok(t)
 }
 
@@ -1139,7 +1204,10 @@ fn remember(k: &Kernel, ws: &str, tab: &str, url: &str, title: &str) -> Result<(
 /// Read the address and title from the browser after a page settles. The change event can arrive
 /// before a new tab is known here, and then nothing else would bring the title in.
 pub async fn refresh(k: &Kernel, ws: &str, t: &LiveTab) {
-    if let Ok((url, title)) = crate::page::location(t).await {
+    if !crate::checkout::tracking(t)
+        && let Ok((url, title)) = crate::page::location(t).await
+        && !crate::checkout::tracking(t)
+    {
         let _ = remember(k, ws, &t.id, &url, &title);
     }
 }

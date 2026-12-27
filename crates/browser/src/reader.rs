@@ -92,6 +92,7 @@ pub fn register(s: &mut Setup) {
                 .and_then(|u| u.host_str().map(str::to_owned))
                 .ok_or_else(unavailable)?;
             let result = capture(&t, &before.0).await?;
+            crate::checkout::check(&c, &t).await?;
             if frame(&t).await? != before || check_turn(&c, &i.tab)?.state != tab.state
                 || generation != t.view_generation.load(Ordering::SeqCst)
             {

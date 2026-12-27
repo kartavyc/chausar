@@ -1,9 +1,9 @@
 import { ArrowLeft, ArrowRight, Globe, Hand, RotateCw } from "lucide-react";
 import { useRef, useState } from "react";
-import type { Tab } from "@/contracts";
+import type { Money, Tab } from "@/contracts";
 import { useAction, useOp, useStatus, useCurrentServer, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, IconButton, Input, Load, StateLabel, type StateWords, Status, toast } from "@/kit";
+import { Button, IconButton, Input, Load, money, StateLabel, type StateWords, Status, toast } from "@/kit";
 import { useForeground } from "./foreground";
 import { LocationRequest } from "./location";
 import { useLiveFrame } from "./stream";
@@ -27,6 +27,9 @@ const words: StateWords = {
   closed: ["done", "Closed"],
 };
 
+type CheckoutReview = { merchant?: string; site?: string; total?: Money; changed: boolean };
+type LiveTabInfo = Tab & { checkout?: CheckoutReview };
+
 /** A tab as it looks right now, with the controls to drive it yourself. */
 export function LiveTab({ id, compact }: { id: string; compact?: boolean }) {
   const tab = useOp("browser.tab", { tab: id }, { topics: ["browser_tabs", "browser_profiles"] });
@@ -46,7 +49,7 @@ export function LiveTab({ id, compact }: { id: string; compact?: boolean }) {
   );
 }
 
-function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
+function Live({ tab, compact }: { tab: LiveTabInfo; compact?: boolean }) {
   const { frame, failed, retry, pause } = useLiveFrame(tab);
   const profiles = useTabProfiles();
   const profile = profiles.get(tab.profile_id);
@@ -61,6 +64,7 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
   const reload = useAction("browser.reload");
   const dialog = useAction("browser.dialog");
   const mine = tab.state === "person";
+  const checkout = tab.checkout;
   const foreground = useForeground(tab.id, !compact && tab.state === "agent" ? frame?.document : undefined);
   const interactive = mine || foreground.available;
   const teaching = useTeaching(tab.url);
@@ -73,22 +77,24 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
       return;
     }
     const packet = { tab: tab.id, document: frame?.document, events };
-    if (kind && teaching.active) teaching.note(kind, input.mutateAsync(packet));
+    if (!checkout && kind && teaching.active) teaching.note(kind, input.mutateAsync(packet));
     else input.mutate(packet);
   };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {teaching.notice}
-      <Bar
-        tab={tab}
-        compact={compact}
-        go={(url) => navigate.mutate({ tab: tab.id, url })}
-        back={() => goBack.mutate({ tab: tab.id })}
-        forward={() => goForward.mutate({ tab: tab.id })}
-        reload={() => reload.mutate({ tab: tab.id })}
-        canDrive={mine}
-      />
+      {!checkout && teaching.notice}
+      {!checkout && (
+        <Bar
+          tab={tab}
+          compact={compact}
+          go={(url) => navigate.mutate({ tab: tab.id, url })}
+          back={() => goBack.mutate({ tab: tab.id })}
+          forward={() => goForward.mutate({ tab: tab.id })}
+          reload={() => reload.mutate({ tab: tab.id })}
+          canDrive={mine}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
         <button
           type="button"
@@ -101,7 +107,9 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
           <ProfileLabel id={tab.profile_id} label={label} shared={profiles.shared === tab.profile_id} />
         </button>
         {editingProfile && profile && <EditProfile profile={profile} close={() => edit(false)} />}
-        {live && profile && !profiles.query.error && <SiteReset tab={tab} profile={profile} label={label} />}
+        {live && !checkout && profile && !profiles.query.error && (
+          <SiteReset tab={tab} profile={profile} label={label} />
+        )}
         {foreground.active ? (
           <Button size="sm" onClick={foreground.release}>
             {t("Agent paused · Resume")}
@@ -109,25 +117,29 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
         ) : (
           <StateLabel state={tab.state} words={words} />
         )}
-        {tab.reason && tab.state !== "person" && (
+        {tab.reason && tab.state !== "person" && !checkout && (
           <span className="min-w-0 truncate text-sm text-fg2">{tab.reason}</span>
         )}
         <span className="flex-1" />
-        {live && mine && teaching.controls}
-        {live && <ReaderButton tab={tab.id} compact={compact} pause={pause} />}
-        {live && <PictureButton tab={tab} ready={!!frame} />}
-        {live && <ElementButton tab={tab} frame={frame} compact={compact} />}
-        {live && <AskPage image={img} ready={!!frame} compact={compact} />}
+        {live && !checkout && (
+          <>
+            {mine && teaching.controls}
+            <ReaderButton tab={tab.id} compact={compact} pause={pause} />
+            <PictureButton tab={tab} ready={!!frame} />
+            <ElementButton tab={tab} frame={frame} compact={compact} />
+            <AskPage image={img} ready={!!frame} compact={compact} />
+          </>
+        )}
         {live &&
           (mine ? (
             <Button
               kind="primary"
               icon={Hand}
-              disabled={teaching.active}
+              disabled={!checkout && teaching.active}
               busy={back.isPending}
-              onClick={() => back.mutate({ tab: tab.id })}
+              onClick={() => back.mutate({ tab: tab.id, ...(checkout && { clear_checkout: true }) })}
             >
-              {t("Hand back")}
+              {checkout ? t("Clear page and hand back") : t("Hand back")}
             </Button>
           ) : (
             <Button
@@ -140,11 +152,16 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
             </Button>
           ))}
       </div>
-      {live && frame && <LocationRequest tab={tab} />}
-      {live && <SiteLine tab={tab} />}
-      {live && <AgentChanged tab={tab.id} />}
-      {live && <Held profile={tab.profile_id} site={tab.site} />}
-      {tab.dialog && (
+      {live && checkout && <CheckoutNotice review={checkout} mine={mine} />}
+      {live && !checkout && (
+        <>
+          {frame && <LocationRequest tab={tab} />}
+          <SiteLine tab={tab} />
+          <AgentChanged tab={tab.id} />
+          <Held profile={tab.profile_id} site={tab.site} />
+        </>
+      )}
+      {!checkout && tab.dialog && (
         <div className="flex flex-wrap items-center gap-2 border-b border-line bg-inner px-3 py-2 text-sm">
           <span className="min-w-0 flex-1">
             {t("The page asks: {message}", { message: tab.dialog.message })}
@@ -161,9 +178,13 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
         <Surface
           frame={frame}
           image={img}
-          title={t("Live view of {title}", {
-            title: compact ? tabSite(tab) || t("Browser") : tab.title || tab.url,
-          })}
+          title={
+            checkout
+              ? t("Checkout verification")
+              : t("Live view of {title}", {
+                  title: compact ? tabSite(tab) || t("Browser") : tab.title || tab.url,
+                })
+          }
           mine={mine}
           interactive={interactive}
           driving={!failed && (mine || (!compact && tab.state === "agent"))}
@@ -184,6 +205,31 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
         </Surface>
       </div>
     </div>
+  );
+}
+
+function CheckoutNotice({ review, mine }: { review: CheckoutReview; mine: boolean }) {
+  return (
+    <section className="space-y-1 border-b border-line bg-inner px-3 py-2 text-sm" aria-live="polite">
+      <p className="font-medium">{t("Checkout verification")}</p>
+      {review.merchant && <p>{t("Reviewed merchant {name}", { name: review.merchant })}</p>}
+      {review.site && <p>{t("Reviewed checkout site {site}", { site: review.site })}</p>}
+      {review.total && <p>{t("Reviewed total {amount}", { amount: money(review.total) })}</p>}
+      <p>
+        {review.changed
+          ? t(
+              "The checkout details changed. The earlier approval expired. Check the new details before continuing.",
+            )
+          : t("Check the merchant and amount on the page before you verify.")}
+      </p>
+      <p className="text-fg2">
+        {mine
+          ? t(
+              "Enter verification details only on the page. Handing back closes this page and opens a blank tab.",
+            )
+          : t("Take over to complete verification yourself.")}
+      </p>
+    </section>
   );
 }
 
