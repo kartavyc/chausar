@@ -71,7 +71,7 @@ pub(crate) fn consider(tx: &Tx, run: &Run, r: &Resolved, started: i64) -> Result
                  WHERE c.id=? AND c.kind='direct' AND c.state='open' AND m.seq>c.summary_upto
                  GROUP BY c.id HAVING sum(length(cast(m.text AS BLOB))+1)>? AND count(*) BETWEEN 3 AND 2000",
             )?
-            .exists(params![run.conversation_id, threshold])?
+            .exists(params![run.conversation_id, threshold as i64])?
     {
         return Ok(());
     }
