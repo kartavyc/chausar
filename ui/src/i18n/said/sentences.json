@@ -473,6 +473,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "A date cannot change who or what the check can access.",
+      "crate": "workflows"
+    },
+    {
       "text": "A document has between 1 and 200 lines.",
       "crate": "business"
     },
@@ -3133,6 +3137,10 @@
       "crate": "plans"
     },
     {
+      "text": "Choose a whole date value in the check.",
+      "crate": "workflows"
+    },
+    {
       "text": "Choose a workspace first.",
       "crate": "kernel"
     },
@@ -4059,6 +4067,10 @@
     {
       "text": "Dashboards",
       "crate": "dashboards"
+    },
+    {
+      "text": "Dates in the check",
+      "crate": "workflows"
     },
     {
       "text": "Day of the month",
@@ -10009,6 +10021,14 @@
       "crate": "business"
     },
     {
+      "text": "Recalculate {fields} from each scheduled day in the workspace time zone.",
+      "crate": "workflows"
+    },
+    {
+      "text": "Recalculate {fields} from each scheduled day in {zone}.",
+      "crate": "workflows"
+    },
+    {
       "text": "Recall.ai charges for the time the participant runs. Check your plan before joining.",
       "crate": "connect"
     },
@@ -11583,6 +11603,10 @@
     {
       "text": "Select a browser tab",
       "crate": "browser"
+    },
+    {
+      "text": "Select the run day or up to 999 days before or after it.",
+      "crate": "workflows"
     },
     {
       "text": "Select up to 200 messages totalling at most 256 KB.",

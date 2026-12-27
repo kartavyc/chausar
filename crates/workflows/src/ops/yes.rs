@@ -52,6 +52,7 @@ async fn routine(ctx: &Ctx, title: &str, b: &RoutineBody) -> Result<Vec<Shown>> 
         let with = input.as_object().map(crate::expr::listed).filter(|w| !w.is_empty());
         let looks = with.map_or_else(|| what.clone(), |w| format!("{what}: {w}"));
         out.push(Shown::new("It first looks", looks));
+        out.extend(b.date_review());
         out.push(match k.only_if {
             OnlyIf::Changed => Shown::new("It goes on only when", "The answer is not the same as last time"),
             OnlyIf::NotEmpty => Shown::new("It goes on only when", "It finds something"),

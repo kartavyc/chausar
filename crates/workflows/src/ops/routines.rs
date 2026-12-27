@@ -39,11 +39,26 @@ pub struct RoutineHistoryQuery {
     pub limit: Option<u32>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RoutinePreview {
+    #[serde(flatten)]
+    pub schedule: Schedule,
+    /// When editing, keep the next time of an unchanged schedule.
+    #[serde(default)]
+    pub routine_id: Option<String>,
+    /// Whole date markers to preview for the first occurrence. No check is run.
+    #[serde(default)]
+    pub date_markers: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SchedulePreview {
     pub words: String,
     /// The next few times.
     pub next: Vec<Ms>,
     pub timezone: String,
+    /// Dates for the first occurrence, in the order requested.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dates: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -184,18 +199,33 @@ fn switch(
         if there { Ok(r) } else { routines::switch(tx, &r, e) }
     })
 }
-fn preview(ctx: &Ctx, s: Schedule) -> Result<SchedulePreview> {
+fn preview(ctx: &Ctx, request: RoutinePreview) -> Result<SchedulePreview> {
+    let s = request.schedule;
     let ws = ctx.workspace()?.to_string();
     let now = ctx.k.now();
     let tz = ctx.read(|c| Ok(base::workspace(c, &ws)?.timezone))?;
     s.check(&tz, now)?;
     let mut next = vec![];
-    let mut t = now;
-    while let (true, Some(n)) = (next.len() < 5, s.next(&tz, now, t)?) {
-        next.push(n);
-        t = n;
+    if let (anchor, Some(first)) =
+        routines::dates::upcoming(ctx, request.routine_id.as_deref(), &s, &tz, now)?
+    {
+        next.push(first);
+        let mut t = first;
+        while next.len() < 5 {
+            let Some(n) = s.next(&tz, anchor, t)? else { break };
+            next.push(n);
+            t = n;
+        }
     }
-    Ok(SchedulePreview { words: s.words(), next, timezone: s.zone(&tz)?.name().into() })
+    let zone = s.zone(&tz)?;
+    let mut dates = vec![];
+    if let Some(&at) = next.first() {
+        let day = crate::schedule::at(at, zone)?.date_naive();
+        for marker in request.date_markers {
+            dates.push(routines::dates::date(day, &marker)?);
+        }
+    }
+    Ok(SchedulePreview { words: s.words(), next, timezone: zone.name().into(), dates })
 }
 
 pub fn register(s: &mut Setup) {
@@ -292,7 +322,7 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::read("routines.schedule_preview", "Read a schedule back")
             .describe("A schedule in words, with its next five times."),
-        |c: Ctx, i: Schedule| async move { preview(&c, i) },
+        |c: Ctx, i: RoutinePreview| async move { preview(&c, i) },
     );
     s.ops.export::<LogOutcome>();
 }

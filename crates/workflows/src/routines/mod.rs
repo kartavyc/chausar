@@ -6,6 +6,7 @@
 
 pub(crate) mod ai;
 mod copy;
+pub(crate) mod dates;
 mod history;
 mod tick;
 pub mod week;
@@ -77,7 +78,7 @@ pub enum RoutineAction {
     },
 }
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct RoutineCheck {
     /// What to ask `objects.query`. Or use `op`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -87,6 +88,10 @@ pub struct RoutineCheck {
     pub op: Option<String>,
     #[serde(skip_serializing_if = "Map::is_empty")]
     pub input: Map<String, Value>,
+    /// JSON pointers into input or query, up to eight levels deep. Only these whole values
+    /// resolve {{today}}, {{today+2d}} or {{today-7d}} in the schedule's time zone.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub relative_dates: Vec<String>,
     /// The part of the result to look at, such as `rows`. All of it unless set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub look_at: Option<String>,
@@ -143,6 +148,7 @@ impl RoutineBody {
         [
             Some(format!("{}.", self.schedule.words())),
             look,
+            self.date_review().map(|line| line.text),
             Some(does),
             self.choice().map(|p| ai::shown(p).text),
         ]
@@ -158,8 +164,8 @@ impl RoutineCheck {
     /// Look, as the routine and never as Chausar, and only when this very call does nothing but
     /// read. Worked out every time, because what an operation does can depend on its input and on
     /// things that changed since the routine was saved.
-    pub async fn look(&self, k: &Kernel, r: &Routine) -> Result<Value> {
-        let (op, input) = self.call()?;
+    async fn look(&self, k: &Kernel, r: &Routine, at: Ms, zone: chrono_tz::Tz) -> Result<Value> {
+        let (op, input) = self.resolved(at, zone)?;
         let ctx = checker(k, &r.workspace_id, &r.id, &r.hands);
         self.only_reads(&ctx, &op, &input).await?;
         ctx.call(&op, input).await
@@ -181,11 +187,22 @@ impl RoutineCheck {
         if effect > Effect::Fetch {
             return Err(refuse(&spec.title, "changes or sends something"));
         }
+        if !self.relative_dates.is_empty() {
+            self.date_fields(&spec.input_schema)?;
+            // A date can narrow the read, never redirect it to another account or person.
+            let (_, saved) = self.call()?;
+            let (_, scope) = ctx.facts(op, &saved).await?;
+            if !dates::same_scope(&scope, &facts) {
+                return Err(Error::invalid("A date cannot change who or what the check can access."));
+            }
+        }
         Ok(effect)
     }
     pub fn call(&self) -> Result<(String, Value)> {
         match (&self.query, &self.op) {
-            (Some(q), None) => Ok(("objects.query".into(), q.clone())),
+            (Some(q), None) if q.is_object() && self.input.is_empty() => {
+                Ok(("objects.query".into(), q.clone()))
+            }
             (None, Some(op)) => Ok((op.trim().into(), Value::Object(self.input.clone()))),
             _ => Err(Error::invalid(
                 "Say what to look at first: either a question about your records, or an operation.",
@@ -332,17 +349,17 @@ pub async fn check(ctx: &Ctx, i: &RoutineSave, hands: &[Hand]) -> Result<()> {
     let now = ctx.k.now();
     let tz = ctx.read(|c| Ok(base::workspace(c, &ws)?.timezone))?;
     i.body.schedule.check(&tz, now)?;
-    if i.body.schedule.next(&tz, now, now)?.is_none() {
+    let (_, Some(next)) = dates::upcoming(ctx, i.id.as_deref(), &i.body.schedule, &tz, now)? else {
         return Err(Error::invalid("That moment has already passed.").recovery("Choose a later one."));
-    }
+    };
     if let Some(c) = &i.body.check {
         if c.only_if == OnlyIf::Matches && c.filter.is_empty() {
             return Err(Error::invalid("The check has nothing to compare.")
                 .recovery("Add a comparison, or use \"changed\" or \"not empty\"."));
         }
-        let (op, input) = c.call()?;
+        let (op, input) = c.resolved(next, i.body.schedule.zone(&tz)?)?;
         let house = checker(&ctx.k, &ws, i.id.as_deref().unwrap_or("new"), hands);
-        if op == "workflows.http" && hands::owners(hands) {
+        if op == "workflows.http" && c.relative_dates.is_empty() && hands::owners(hands) {
             crate::address::agreed(ctx, &input);
         }
         // Reading here costs nothing, and a look that cannot work is better found now than at 3 at night.

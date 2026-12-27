@@ -11710,6 +11710,8 @@ export type RoutineCheck = {
   /** Any operation that only reads. */
   op?: string | null;
   input?: Record<string, unknown>;
+  /** JSON pointers into input or query, up to eight levels deep. Only these whole values resolve {{today}}, {{today+2d}} or {{today-7d}} in the schedule's time zone. */
+  relative_dates?: string[];
   /** The part of the result to look at, such as `rows`. All of it unless set. */
   look_at?: string | null;
   only_if?: OnlyIf;
@@ -11740,6 +11742,22 @@ export type RoutineLog = {
 };
 
 export type RoutineOutcome = "done" | "failed" | "stopped" | "started" | "nothing_new" | "quiet" | "skipped" | "missed";
+
+/** Exactly one of `cron`, `every` and `at`. */
+export type RoutinePreview = {
+  /** Five fields: minute, hour, day of month, month, day of week. `0 9 * * 1-5` is 9:00 on weekdays. */
+  cron?: string | null;
+  /** `15m`, `2h`, `1d` or `1w`, counted from when it was switched on. */
+  every?: string | null;
+  /** Once, at this date and time, for example `2026-03-01T09:00`. */
+  at?: string | null;
+  /** IANA name such as Asia/Kolkata. The workspace's unless set. */
+  timezone?: string | null;
+  /** When editing, keep the next time of an unchanged schedule. */
+  routine_id?: string | null;
+  /** Whole date markers to preview for the first occurrence. No check is run. */
+  date_markers?: string[];
+};
 
 export type RoutineProvenance = {
   /** Authenticated caller, independent of the authors of the routine. */
@@ -12173,6 +12191,8 @@ export type SchedulePreview = {
   /** The next few times. */
   next: number[];
   timezone: string;
+  /** Dates for the first occurrence, in the order requested. */
+  dates?: string[];
 };
 
 export type ScheduleSkip = {
@@ -18256,7 +18276,7 @@ export interface Ops {
   /** Save a routine (write) */
   "routines.save": { input: RoutineSave; output: Routine };
   /** Read a schedule back (read) */
-  "routines.schedule_preview": { input: WorkflowSchedule; output: SchedulePreview };
+  "routines.schedule_preview": { input: RoutinePreview; output: SchedulePreview };
   /** Prepare a routine started by another app (write) */
   "routines.webhook_draft": { input: WebRoutineDraft; output: WebRoutine };
   /** List routines started by other apps (read) */

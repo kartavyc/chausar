@@ -1,6 +1,14 @@
 /** Making or changing a routine: what, when, and whether to look first. */
 import { useRef, useState } from "react";
-import type { CatchUp, OnlyIf, RoutineAction, RoutineCheck, RoutineRow, WorkflowSchedule } from "@/contracts";
+import type {
+  CatchUp,
+  OnlyIf,
+  RoutineAction,
+  RoutineCheck,
+  RoutinePreview,
+  RoutineRow,
+  WorkflowSchedule,
+} from "@/contracts";
 import { asError, type EngineError, useAction, useOp, useWorkspace } from "@/engine";
 import { ScheduleEditor, tomorrowMorning } from "@/features/workflows/schedule";
 import { ToolInput, ToolPick } from "@/features/workflows/tool-setup";
@@ -8,6 +16,7 @@ import { useNames } from "@/features/workflows/names";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Segmented, Select, Switch, Textarea } from "@/kit";
 import { useOwner } from "@/shell/role";
+import { CheckDates, pointer } from "./check-dates";
 import { CheckInPicker, supports, useCheckInAi } from "./check-in-ai";
 
 type What = "ask" | "workflow" | "op";
@@ -50,6 +59,8 @@ export function EditRoutine({
       start ??
       (followUp ? { at: tomorrowMorning(ws.timezone) } : { cron: "0 9 * * *" }),
   );
+  // Both previews should follow the saved interval. Keep the lookup id out of the saved schedule.
+  const preview: RoutinePreview = { ...schedule, routine_id: r?.id };
   const [act, setAct] = useState<RoutineAction>(r?.do ?? followUp ?? assignment?.task ?? { prompt: "" });
   const [check, setCheck] = useState<RoutineCheck | null>(r?.check ?? null);
   const [quiet, setQuiet] = useState(r?.quiet ?? !!assignment);
@@ -215,12 +226,12 @@ export function EditRoutine({
           <p className="text-fg2">{names.tool(act.op) ?? act.op}</p>
         )}
         <div className="space-y-2">
-          <ScheduleEditor value={schedule} onChange={setSchedule} />
+          <ScheduleEditor value={preview} onChange={setSchedule} />
           <p className="text-sm text-fg2">
             {t("Scheduled in {zone}", { zone: schedule.timezone ?? ws.timezone })}
           </p>
         </div>
-        <Look check={check} onChange={setCheck} names={names} />
+        <Look schedule={preview} check={check} onChange={setCheck} names={names} />
         {"prompt" in act && (
           <Switch
             checked={quiet}
@@ -252,10 +263,12 @@ const typeOf = (c: RoutineCheck) => (c.query as { type?: string } | null | undef
 
 /** Looking first costs nothing: it is done by the engine, and an agent is only woken when it finds something. */
 function Look({
+  schedule,
   check,
   onChange,
   names,
 }: {
+  schedule: RoutinePreview;
   check: RoutineCheck | null;
   onChange: (c: RoutineCheck | null) => void;
   names: ReturnType<typeof useNames>;
@@ -301,17 +314,37 @@ function Look({
                 onPick={(x) => onChange({ op: x.name, input: {}, only_if: check.only_if })}
               />
               {tool.data?.fields
-                .filter((f) => f.required || check.input?.[f.name] !== undefined)
-                .map((f) => (
-                  <ToolInput
-                    key={`${op}.${f.name}`}
-                    field={f}
-                    value={check.input?.[f.name]}
-                    onChange={(v) => onChange({ ...check, input: { ...check.input, [f.name]: v } })}
-                  />
-                ))}
+                .filter(
+                  (f) =>
+                    (f.required || check.input?.[f.name] !== undefined || /list|group/.test(f.type)) &&
+                    !check.relative_dates?.includes(pointer(f.name)),
+                )
+                .map((f) =>
+                  check.relative_dates?.some((path) => path.startsWith(pointer(f.name) + "/")) ? (
+                    <div key={f.name} className="space-y-1">
+                      <p className="font-medium">{f.label}</p>
+                      <pre className="text-sm whitespace-pre-wrap wrap-anywhere">
+                        {JSON.stringify(check.input?.[f.name], null, 2)}
+                      </pre>
+                    </div>
+                  ) : (
+                    <ToolInput
+                      key={`${op}.${f.name}`}
+                      field={f}
+                      value={check.input?.[f.name]}
+                      onChange={(v) => onChange({ ...check, input: { ...check.input, [f.name]: v } })}
+                    />
+                  ),
+                )}
             </>
           )}
+          <CheckDates
+            check={check}
+            schedule={schedule}
+            fields={tool.data?.fields ?? []}
+            type={types.data?.find((x) => x.name === typeOf(check))}
+            onChange={onChange}
+          />
           <Field label={t("Go on if")}>
             <Select<OnlyIf>
               value={check.only_if ?? "changed"}

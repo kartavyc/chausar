@@ -10,7 +10,7 @@ use crate::engine::start::{self, NewRun};
 use crate::engine::store::{self, Cause, Mode, Options, Run};
 use crate::hands::{self, Hands, Part};
 use crate::machines::{RoutineEvent, RoutineMachine, RoutineState, RunState};
-use crate::trigger::{ON_TIME, due};
+use crate::trigger::due;
 use chausar_kernel::event::NewEvent;
 use chausar_kernel::job::{JobCtx, JobHandler, Outcome};
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
@@ -73,8 +73,8 @@ struct Look {
     /// Whether there is something to do.
     go: bool,
 }
-async fn look(k: &Kernel, r: &Routine, c: &RoutineCheck) -> Result<Look> {
-    let mut result = c.look(k, r).await?;
+async fn look(k: &Kernel, r: &Routine, c: &RoutineCheck, at: Ms, zone: chrono_tz::Tz) -> Result<Look> {
+    let mut result = c.look(k, r, at, zone).await?;
     if let Some(path) = c.look_at.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
         for part in path.split('.') {
             result = result.get_mut(part).map(Value::take).unwrap_or(Value::Null);
@@ -176,19 +176,19 @@ impl JobHandler for TickJob {
         }
         // A skipped occurrence must not even contact the read-only check.
         // Re-evaluate eligibility under the writer lock after any slow read.
-        let should_check = |db: &Connection| -> Result<bool> {
-            if open_run(db, &p.id)? {
-                return Ok(false);
-            }
-            if previous.body.catch_up != CatchUp::Skip || before - p.at <= ON_TIME {
-                return Ok(true);
+        let slot = |db: &Connection| {
+            if previous.body.check.is_none() || open_run(db, &p.id)? {
+                return Ok(None);
             }
             let tz = base::workspace(db, &previous.workspace_id)?.timezone;
-            let next = previous.body.schedule.next(&tz, previous.anchor, before - ON_TIME - 1)?;
-            Ok(next.is_some_and(|at| at <= before))
+            let schedule = &previous.body.schedule;
+            let (times, n) = schedule.between(&tz, previous.anchor, p.at - 1, before, 1)?;
+            let zone = schedule.zone(&tz)?;
+            Ok(due(&times, n, previous.body.catch_up, before).last().map(|d| (d.at, zone)))
         };
-        let seen = match &previous.body.check {
-            Some(c) if job.read(should_check)? => Some(look(&job.k, &previous, c).await),
+        let checked = job.read(slot)?;
+        let seen = match (&previous.body.check, checked) {
+            (Some(c), Some((at, zone))) => Some(look(&job.k, &previous, c, at, zone).await),
             _ => None,
         };
         job.k.db().write_as("system:routines", |tx| {
@@ -222,6 +222,13 @@ impl JobHandler for TickJob {
             } else if open_run(tx, &r.id)? {
                 start.log(tx, &r, at, LogOutcome::Skipped, None, None)?;
             } else {
+                // A slow read can cross another due time or a workspace time zone change.
+                // Never attach its result to a different calendar occurrence.
+                if r.body.check.as_ref().is_some_and(|c| !c.relative_dates.is_empty())
+                    && checked != Some((at, r.body.schedule.zone(&tz)?))
+                {
+                    return Ok(Outcome::Again { at: p.at });
+                }
                 match seen {
                     // The earlier run ended between the two checks.
                     None if r.body.check.is_some() => return Ok(Outcome::Again { at: p.at }),
@@ -276,19 +283,25 @@ pub async fn run_now(ctx: &Ctx, r: Routine, expected: Option<&str>, request: Opt
         return Err(Error::not_found("routine", &r.id));
     }
     r.check_revision(expected)?;
+    let starter = hands::caller(ctx, Part::Started).await;
+    let at = ctx.k.now();
+    let zone = ctx.read(|db| r.body.schedule.zone(&base::workspace(db, &r.workspace_id)?.timezone))?;
     let seen = match &r.body.check {
-        Some(c) => match look(&ctx.k, &r, c).await {
-            Ok(x) => Some(x),
-            // Said where the owner looks back, as when it comes round by itself.
-            Err(e) => {
-                let e = Error { message: looked(&e), ..e };
-                ctx.write(|tx| start.log(tx, &r, tx.now, LogOutcome::Failed, None, Some(&e)))?;
-                return Err(e);
+        Some(c) => {
+            let mut reader = r.clone();
+            hands::join(&mut reader.hands, starter.clone());
+            match look(&ctx.k, &reader, c, at, zone).await {
+                Ok(x) => Some(x),
+                // Said where the owner looks back, as when it comes round by itself.
+                Err(e) => {
+                    let e = Error { message: looked(&e), ..e };
+                    ctx.write(|tx| start.log(tx, &r, at, LogOutcome::Failed, None, Some(&e)))?;
+                    return Err(e);
+                }
             }
-        },
+        }
         None => None,
     };
-    let starter = hands::caller(ctx, Part::Started).await;
     ctx.write(|tx| {
         crate::ops::runs::may_start(ctx, tx)?;
         if let Some(old) = existing(tx)? {
@@ -296,7 +309,9 @@ pub async fn run_now(ctx: &Ctx, r: Routine, expected: Option<&str>, request: Opt
         }
         // What was looked at and judged is what runs.
         let now = get_row(tx, &r.id)?;
-        if now.revision()? != r.revision()? {
+        if now.revision()? != r.revision()?
+            || now.body.schedule.zone(&base::workspace(tx, &r.workspace_id)?.timezone)? != zone
+        {
             return Err(
                 Error::conflict("It was changed just now.").recovery("Look at it, then run it again.")
             );
@@ -305,8 +320,8 @@ pub async fn run_now(ctx: &Ctx, r: Routine, expected: Option<&str>, request: Opt
             return Err(Error::conflict("It is already running.")
                 .recovery("Wait for it to finish, or stop it first."));
         }
-        let run = begin(tx, &now, tx.now, &start, key.clone(), seen, starter)?;
-        start.log(tx, &r, tx.now, LogOutcome::Started, Some(&run.id), None)?;
+        let run = begin(tx, &now, at, &start, key.clone(), seen, starter)?;
+        start.log(tx, &r, at, LogOutcome::Started, Some(&run.id), None)?;
         Ok(run)
     })
 }

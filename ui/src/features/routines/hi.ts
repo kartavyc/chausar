@@ -1,4 +1,15 @@
 export const hi = {
+  "Choose a field": "फ़ील्ड चुनें",
+  "Use a date that changes each run": "हर बार बदलने वाली तारीख चुनें",
+  "Choose a value to replace with the scheduled day or a day before or after it.":
+    "वह फ़ील्ड चुनें जिसमें तय दिन या उससे पहले या बाद की तारीख डालनी है।",
+  "Filter by {field}": "{field} से छाँटें",
+  "Remove missing date field {path}": "गायब तारीख फ़ील्ड {path} हटाएँ",
+  "Scheduled day": "तय दिन",
+  "Days before": "दिन पहले",
+  "Days after": "दिन बाद",
+  "Next check · {date} · {zone}": "अगली जाँच · {date} · {zone}",
+  "Keep this date fixed": "यही तारीख रखें",
   "Requested by the owner": "मालिक ने कहा था",
   "Requested by {who}": "{who} ने कहा था",
   "Requested by workflow “{name}”": "“{name}” वर्कफ़्लो ने शुरू किया",

@@ -2,6 +2,16 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "A date cannot change who or what the check can access.":
+    "तारीख बदलने से जाँच की पहुँच किसी दूसरे व्यक्ति या रिकॉर्ड तक नहीं बढ़ सकती।",
+  "Choose a whole date value in the check.": "जाँच के लिए पूरी तारीख चुनें।",
+  "Select the run day or up to 999 days before or after it.":
+    "तय दिन या उससे 999 दिन पहले या बाद तक की तारीख चुनें।",
+  "Dates in the check": "जाँच की तारीखें",
+  "Recalculate {fields} from each scheduled day in the workspace time zone.":
+    "हर बार कार्यक्षेत्र के समय क्षेत्र में तय दिन के अनुसार {fields} की तारीखें निकालें।",
+  "Recalculate {fields} from each scheduled day in {zone}.":
+    "हर बार {zone} में तय दिन के अनुसार {fields} की तारीखें निकालें।",
   "AI account {provider_id}, model {model}, thinking level {level}.":
     "AI खाता {provider_id}, मॉडल {model}, सोचने का स्तर {level}।",
   "AI account {provider_id}, model {model}, usual thinking level.":
