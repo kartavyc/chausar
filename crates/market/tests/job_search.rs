@@ -7,6 +7,7 @@
 mod job_search_employer;
 mod job_search_final_notice;
 mod job_search_manual;
+mod job_search_papers;
 mod written;
 
 use chausar_market::check::{self, CheckReport, Verdict};

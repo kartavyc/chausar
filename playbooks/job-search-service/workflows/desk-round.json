@@ -211,6 +211,12 @@
        "label": "Notes before an interview",
        "op": "eq",
        "to": "notes"
+      },
+      {
+       "id": "application_ready",
+       "label": "Papers to check",
+       "op": "eq",
+       "to": "application_ready"
       }
      ]
     },
@@ -1324,7 +1330,8 @@
     "position": {
      "x": 480,
      "y": 1280
-    }
+    },
+    "on_error": "branch"
    },
    {
     "id": "ready_app",
@@ -1336,6 +1343,154 @@
     "position": {
      "x": 720,
      "y": 1280
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "papers_letters",
+    "kind": "tool",
+    "title": "Letters waiting for this candidate",
+    "config": {
+     "tool": "outreach.about",
+     "input": {
+      "type": "js_client",
+      "id": "{{ nodes.file.output.rows.0.id }}"
+     }
+    },
+    "position": {
+     "x": 480,
+     "y": 1600
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "papers_pending",
+    "kind": "condition",
+    "title": "Only one letter waiting?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.papers_letters.output.waiting }}",
+       "op": "eq",
+       "to": 1
+      },
+      {
+       "value": "{{ nodes.papers_letters.output.sequences | selectattr('state', 'in', ['needs_approval', 'attention']) | selectattr('purpose', 'eq', 'service') | list | length }}",
+       "op": "eq",
+       "to": 1
+      }
+     ]
+    },
+    "position": {
+     "x": 720,
+     "y": 1600
+    }
+   },
+   {
+    "id": "papers_open",
+    "kind": "tool",
+    "title": "Read the waiting letter",
+    "config": {
+     "tool": "outreach.get",
+     "input": {
+      "id": "{{ (nodes.papers_letters.output.sequences | selectattr('state', 'in', ['needs_approval', 'attention']) | selectattr('purpose', 'eq', 'service') | first).id }}"
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": 1600
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "papers_same_review",
+    "kind": "condition",
+    "title": "Is it a draft for these papers?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.papers_open.output.steps | length }}",
+       "op": "eq",
+       "to": 1
+      },
+      {
+       "value": "{{ nodes.papers_open.output.steps.0.state }}",
+       "op": "eq",
+       "to": "draft"
+      },
+      {
+       "value": "{{ nodes.papers_open.output.approval }}",
+       "op": "eq",
+       "to": "each"
+      },
+      {
+       "value": "{{ nodes.papers_open.output.from.connection_id }}",
+       "op": "eq",
+       "to": "{{ settings.params.desk_mailbox }}"
+      },
+      {
+       "value": "{{ nodes.papers_open.output.recipient.address | lower }}",
+       "op": "eq",
+       "to": "{{ nodes.file.output.rows.0.fields.email | lower }}"
+      },
+      {
+       "value": "{{ nodes.papers_open.output.steps.0.only_while | length }}",
+       "op": "eq",
+       "to": 3
+      },
+      {
+       "value": "{{ nodes.papers_open.output.steps.0.only_while | selectattr('id', 'eq', nodes.file.output.rows.0.id) | selectattr('after_draft', 'eq', true) | selectattr('field', 'eq', 'asked') | selectattr('is', 'eq', 'papers') | list | length }}",
+       "op": "eq",
+       "to": 1
+      },
+      {
+       "value": "{{ nodes.papers_open.output.steps.0.only_while | selectattr('id', 'eq', nodes.file.output.rows.0.id) | selectattr('after_draft', 'eq', true) | selectattr('field', 'eq', 'asked_about') | selectattr('is', 'eq', nodes.ready_app.output.id) | list | length }}",
+       "op": "eq",
+       "to": 1
+      }
+     ]
+    },
+    "position": {
+     "x": 1200,
+     "y": 1600
+    }
+   },
+   {
+    "id": "papers_resume_check",
+    "kind": "tool",
+    "title": "May we finish preparing this letter?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "may_resume_papers",
+      "record": "{{ nodes.file.output.rows.0.id }}",
+      "with": {
+       "resuming_sequence": "{{ nodes.papers_open.output.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1440,
+     "y": 1600
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "papers_can_resume",
+    "kind": "condition",
+    "title": "Can the draft be prepared now?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.papers_resume_check.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1680,
+     "y": 1600
     }
    },
    {
@@ -1360,7 +1515,8 @@
     "position": {
      "x": 960,
      "y": 1280
-    }
+    },
+    "on_error": "branch"
    },
    {
     "id": "papers_send",
@@ -1383,7 +1539,8 @@
     "position": {
      "x": 1320,
      "y": 1280
-    }
+    },
+    "on_error": "branch"
    },
    {
     "id": "papers_done",
@@ -1399,7 +1556,8 @@
     "position": {
      "x": 1680,
      "y": 1280
-    }
+    },
+    "on_error": "branch"
    },
    {
     "id": "plan",
@@ -1830,7 +1988,7 @@
     "to": "choose_done"
    },
    {
-    "from": "question",
+    "from": "work",
     "to": "ready_apps",
     "port": "application_ready"
    },
@@ -1844,7 +2002,54 @@
    },
    {
     "from": "ready_app",
-    "to": "papers_text"
+    "to": "papers_letters"
+   },
+   {
+    "from": "papers_letters",
+    "to": "papers_pending"
+   },
+   {
+    "from": "papers_pending",
+    "to": "papers_open",
+    "port": "yes"
+   },
+   {
+    "from": "papers_pending",
+    "to": "free",
+    "port": "no"
+   },
+   {
+    "from": "papers_open",
+    "to": "papers_same_review"
+   },
+   {
+    "from": "papers_same_review",
+    "to": "papers_resume_check",
+    "port": "yes"
+   },
+   {
+    "from": "papers_same_review",
+    "to": "next_round",
+    "port": "no"
+   },
+   {
+    "from": "papers_resume_check",
+    "to": "papers_can_resume"
+   },
+   {
+    "from": "papers_can_resume",
+    "to": "papers_text",
+    "port": "yes"
+   },
+   {
+    "from": "papers_can_resume",
+    "to": "one_at_a_time",
+    "port": "no"
+   },
+   {
+    "from": "question",
+    "to": "papers_text",
+    "port": "application_ready"
    },
    {
     "from": "papers_send",
@@ -1917,6 +2122,46 @@
    },
    {
     "from": "notes",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
+    "from": "papers_letters",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
+    "from": "papers_open",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
+    "from": "papers_resume_check",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
+    "from": "ready_apps",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
+    "from": "ready_app",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
+    "from": "papers_text",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
+    "from": "papers_send",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
+    "from": "papers_done",
     "to": "not_now",
     "port": "error"
    }

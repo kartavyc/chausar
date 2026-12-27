@@ -152,6 +152,13 @@ checks:
     rule: "not in(state, ['leaving', 'left', 'declined']) and not empty(fields.email) and fields.service_email_confirmed and outreach.waiting == 0 and (coalesce(fields.asked, 'nothing') == 'nothing' or empty(fields.asked_on) or days_since(fields.asked_on) >= params.quiet_days)"
     severity: block
     fail: Check the confirmed service email in their Candidate file and whether another letter or answer still waits.
+  - id: may_resume_papers
+    title: We may finish preparing the papers email
+    applies_to: js_client
+    kind: rule
+    rule: "not in(state, ['leaving', 'left', 'declined']) and not empty(fields.candidate) and not empty(fields.email) and fields.service_email_confirmed and outreach.waiting == 1 and (coalesce(fields.asked, 'nothing') == 'nothing' or empty(fields.asked_on) or days_since(fields.asked_on) >= params.quiet_days or (fields.asked == 'papers' and fields.asked_sequence == resuming_sequence))"
+    severity: block
+    fail: Check the confirmed service email in their Candidate file and whether another letter or answer still waits.
   - id: was_told
     title: They were told what is erased
     applies_to: js_client

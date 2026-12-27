@@ -247,12 +247,17 @@ async fn prepare(c: &Ctx, i: Prepare) -> Result<Value> {
     )
     .await?;
     if !same_draft(&draft, &i, email, &review, &files) {
-        // Replace an earlier review of this kind in place. Revising takes back the prior approval.
+        // Replace the earlier review in place. Revising takes back the prior approval.
         let old = question_step(&draft, &i, email)
             .filter(|old| {
                 matches!(old["state"].as_str(), Some("draft" | "approved"))
-                    && Review::from_conditions(&old["only_while"], &i.client_id)
-                        .is_some_and(|previous| previous.kind == review.kind && previous != review)
+                    && Review::from_conditions(&old["only_while"], &i.client_id).is_some_and(|previous| {
+                        previous.kind == review.kind
+                            && (review.kind == Kind::Profile
+                                || previous.id == review.id
+                                    && old["only_while"] == previous.conditions(&i.client_id))
+                            && previous != review
+                    })
             })
             .ok_or_else(|| Error::conflict(DIFFERENT))?;
         let mut revise = step;
