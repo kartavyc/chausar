@@ -1,0 +1,138 @@
+use super::*;
+use chausar_browser::{hub::Hub, page::eval};
+use chausar_kernel::MINUTE;
+
+async fn expire(k: &Kernel) {
+    k.clock().advance(11 * MINUTE);
+    Hub::of(k).unwrap().sweep(k, 10 * MINUTE).await;
+}
+
+#[tokio::test]
+async fn one_draft_keeps_sibling_tabs_alive_until_cleared() {
+    let Some(k) = kernel().await else { return };
+    let (base, _, seen) = fixture::serve().await;
+    let owner = testkit::owner(&k);
+    let hub = Hub::of(&k).unwrap();
+    let first = open(&owner, &format!("{base}/form")).await;
+    let other = open(&owner, &format!("{base}/")).await;
+    let t = hub.live(&first).unwrap();
+
+    // A site can't hide the edit by overriding getters in its own world.
+    eval(
+        &t,
+        r#"
+        document.querySelector("textarea").value = "Unfinished";
+        for (const proto of [HTMLInputElement.prototype, HTMLTextAreaElement.prototype]) {
+          Object.defineProperty(proto, "value", {get: () => "", set: Object.getOwnPropertyDescriptor(proto, "value").set});
+        }
+        true
+    "#,
+    )
+    .await
+    .unwrap();
+    expire(&k).await;
+    assert!(hub.is_live(&first) && hub.is_live(&other));
+    eval(
+        &t,
+        r#"
+        document.querySelector("textarea").value = "";
+        document.querySelector("input").value = "Local draft";
+        true
+    "#,
+    )
+    .await
+    .unwrap();
+    expire(&k).await;
+    assert!(hub.is_live(&first));
+    eval(
+        &t,
+        r#"
+        document.querySelector("input").value = "";
+        document.body.insertAdjacentHTML("beforeend",
+          '<input type=hidden value=fixture><input readonly value=fixture><input disabled value=fixture>');
+        true
+    "#,
+    )
+    .await
+    .unwrap();
+    expire(&k).await;
+    assert!(hub.running_profiles().is_empty());
+    assert!(seen.all().iter().all(|entry| !entry.starts_with("submit")));
+}
+
+#[tokio::test]
+async fn a_remote_frame_keeps_its_draft_after_a_local_sibling_disappears() {
+    let Some(k) = kernel().await else { return };
+    let (base, _, _) = fixture::serve().await;
+    let owner = testkit::owner(&k);
+    let hub = Hub::of(&k).unwrap();
+    let tab = open(&owner, &format!("{base}/frames")).await;
+    let t = hub.live(&tab).unwrap();
+    testkit::eventually("remote frame attached", || !t.frames.lock().unwrap().is_empty()).await;
+    let far = t.frames.lock().unwrap().first().unwrap().session.clone();
+    eval(
+        &t,
+        r#"
+        const near = document.querySelector("iframe").contentDocument;
+        near.body.innerHTML = '<textarea>Notes</textarea>';
+        true
+    "#,
+    )
+    .await
+    .unwrap();
+    expire(&k).await;
+    assert!(hub.is_live(&tab));
+
+    // The other site lives in a different renderer. Its open shadow tree
+    // contains the only editor left when we discard the first frame.
+    let remote = |expression: &str| {
+        t.cdp.call(Some(&far), "Runtime.evaluate", json!({"expression": expression, "returnByValue": true}))
+    };
+    let result = remote(
+        r#"
+        const root = document.body.attachShadow({mode:"open"});
+        root.innerHTML = '<div contenteditable><b>Unfinished</b></div>';
+        true
+    "#,
+    )
+    .await
+    .unwrap();
+    assert_eq!(result["result"]["value"], true);
+    eval(&t, r#"document.querySelector("iframe").remove(); true"#).await.unwrap();
+    expire(&k).await;
+    assert!(hub.is_live(&tab));
+    let result = remote("root.replaceChildren(); true").await.unwrap();
+    assert_eq!(result["result"]["value"], true);
+    expire(&k).await;
+    assert!(!hub.is_live(&tab), "a removed frame cannot pin a clean tab");
+}
+
+#[tokio::test]
+async fn idle_guards_do_not_override_explicit_close_or_stop() {
+    let Some(k) = kernel().await else { return };
+    let (base, _, _) = fixture::serve().await;
+    let owner = testkit::owner(&k);
+    let hub = Hub::of(&k).unwrap();
+    let first = open(&owner, &format!("{base}/chat")).await;
+    let request = json!({"tab":first});
+    owner.call("browser.watch", json!({"tab":first,"on":true})).await.unwrap();
+    expire(&k).await;
+    assert!(hub.is_live(&first));
+    owner.call("browser.watch", json!({"tab":first,"on":false})).await.unwrap();
+    owner.call("browser.take", request.clone()).await.unwrap();
+    expire(&k).await;
+    assert!(hub.is_live(&first));
+    owner.call("browser.hand_back", request.clone()).await.unwrap();
+
+    let second = open(&owner, &format!("{base}/chat")).await;
+    for tab in [&first, &second] {
+        eval(&hub.live(tab).unwrap(), "document.querySelector('textarea').value = 'Draft'; true")
+            .await
+            .unwrap();
+    }
+    owner.call("browser.close", request).await.unwrap();
+    assert!(!hub.is_live(&first));
+    assert!(hub.is_live(&second));
+    owner.call("browser.stop", json!({})).await.unwrap();
+    assert!(hub.running_profiles().is_empty());
+}

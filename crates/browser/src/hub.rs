@@ -17,6 +17,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+mod idle;
+
 pub const VIEW_W: u32 = 1280;
 pub const VIEW_H: u32 = 800;
 /// Hosts whose frames are checks for people. Only the person answers them.
@@ -516,7 +518,6 @@ impl Hub {
         }
     }
 
-    /// Close a profile's browser. Its tabs stay open in the database and come back on next use.
     /// The hosts a running browser holds cookies for, as Chrome says; `None` when it is not running.
     pub async fn cookie_hosts(&self, profile: &str) -> Option<Vec<String>> {
         let r = lock(&self.running).get(profile).cloned()?;
@@ -532,9 +533,14 @@ impl Hub {
         Some(out)
     }
 
+    /// Close a profile's browser. Its tabs stay open in the database and come back on next use.
     pub async fn stop_profile(&self, profile: &str) {
         let r = lock(&self.running).remove(profile);
         lock(&self.tabs).retain(|_, t| t.profile_id != profile);
+        Self::finish_stop(r).await;
+    }
+
+    async fn finish_stop(r: Option<Arc<Running>>) {
         if let Some(r) = r {
             let _ = r.chrome.cdp.call(None, "Browser.close", json!({})).await;
             // Let it close its windows and save its profile before the rest is ended.
@@ -547,23 +553,6 @@ impl Hub {
         }
     }
 
-    /// Stop browsers nobody has used for `idle` milliseconds, unless a person is in one.
-    pub async fn sweep(&self, k: &Kernel, idle: i64) {
-        let now = k.now();
-        let stale: Vec<String> = lock(&self.running)
-            .iter()
-            .filter(|(_, r)| r.chrome.cdp.closed() || now - r.last_used.load(Ordering::SeqCst) > idle)
-            .map(|(p, _)| p.clone())
-            .collect();
-        for p in stale {
-            let busy = lock(&self.tabs).values().any(|t| t.profile_id == p && t.watching.load(Ordering::SeqCst) > 0)
-                || k.db().read(|c| Ok(c.query_row("SELECT count(*) FROM browser_tabs WHERE profile_id=? AND state IN ('person','asked')", [&p], |r| r.get::<_, i64>(0))?)).unwrap_or(0) > 0;
-            if !busy || !self.is_running(&p) {
-                tracing::info!(profile = %p, "stopping an idle browser");
-                self.stop_profile(&p).await;
-            }
-        }
-    }
     pub fn running_profiles(&self) -> Vec<String> {
         lock(&self.running).keys().cloned().collect()
     }
