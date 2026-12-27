@@ -1349,7 +1349,7 @@ impl Ctx {
     #[allow(clippy::too_many_arguments)]
     fn finish_decision(
         &self,
-        tx: &Tx,
+        tx: &crate::Tx,
         q: &Question,
         spec: &ToolSpec,
         input: &Value,
