@@ -19,6 +19,7 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | Content → Compare cuts | Annotate the longer ending and export the feedback without changing the clips. | content-compare | 1 | together.png |
 | Content → Trim pauses | Check caption gaps against the source, keep a selected gap, inspect exported frames and caption timing, then undo and redo. Reject an outdated edit. | content-pause-cut | 2 | trimmed.mp4 |
 | Content → Cut from words | Reorder passages, correct captions and inspect the exported media. | content-word-cut | 1 | cut.mp4 |
+| Content → AI answer visibility | Import saved answers, compare competitor mentions, review disputed facts and export the evidence without querying a provider. | content-visibility | 2 | ai-visibility-1440.png ai-visibility-390.png |
 | Content → SEO link review | Import real-format local files. Exclude existing body links, switch destinations, recover a missing label, try a broken sitemap and export only checked rows. No website requests. | content-links | 2 | link-review-1440.png link-review-390.png |
 | Home → Start a chat | Preview the request in the selected workspace. Verify the attachment decision on a small screen. | first-choice | 2 | home-first.png chat-pricing-mobile.png |
 | Chat → New task | Keep drafts independent across turns and at narrow widths. Reassign the job, verify the new attempt and check the old receipt. | chat-jobs | 5 | quick-start.png threads.png attempts.png hindi.png waiting.png |
@@ -56,11 +57,15 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | Browser → Read | Export a page without form values. Warn when the page is too large. | browser-reader | 2 | read.png reader-narrow.png |
 | Home → Use computer | Start from Home, preserve the main draft and check the permission settings. | computer-home | 10 | computer-start.png computer-settings.png computer-narrow.png |
 | Content → Provider options | Change the provider, check its supported inputs and request a quote without placing an order. | content-provider-options | 2 | video-quote.png |
+| Chat → Forms and tables | Validate edits, filter rows, change a selection and quote the result without sending it. Reject stale, malformed and sensitive requests. | chat-generated-ui | 5 | form-beside.png table-selected.png hindi-narrow-form.png |
 | Chat → Interactive replies | Explore the data in a chart, inspect its source and render a diagram without loading remote content. | generated-replies | 13 | generated.png flow.png |
+| Voice → Address an agent by name | Pause or resume a reply by voice and reject a renamed recipient. Check Hindi commands, muted input, background speech and failed playback. | voice-turns | 4 | |
 | Voice → Interrupt | Simulate streaming speech, interrupt the reply and check that only the final transcript went to the agent. | voice-live | 1 | live-settings.png live-ready.png |
 | Connections → Sign in | Reopen a known site without adding a second account. Inspect an unfamiliar address before opening it. | plugin-sign-in | 6 | waiting.png confirm.png |
 | Workflows → History | Follow a live run, filter its history and restore a workflow from the archive. | workflow-history | 1 | |
 | Workflows → Insert a step | Drop onto a line, undo and reopen. Cancel an ambiguous branch choice and verify that neither branch changed. | workflow-insertion | 3 | drop.png choose.png |
+| Marketplace → Apps | Search by task, recover from a failed check, choose an account and review the draft. Verify only the selected local tool runs on Send. | market-app-guide | 5 | review.png tools.png guide-hi.png |
+| Marketplace → Browse by task | Widen an empty search to the whole marketplace without losing the query. Return to the original task and verify account-specific recommendations. | market-goals | 2 | payment.png |
 | Marketplace → Discover | Search by outcome, preview the steps and inspect an available update without installing it. | market-discovery | 4 | gallery.png preview.png discover-dark.png |
 | Marketplace → Share | Ask for revisions, share one release, then withdraw it without uninstalling other people’s copies. | market-sharing | 1 | review.png shared.png |
 | Job search → Candidate | Check the source of a profile, decline a role, authorise an application and prepare for an interview with a fictional candidate. | careers | 9 | |

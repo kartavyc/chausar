@@ -49,18 +49,25 @@ for (const line of sources.split("\n")) {
     .slice(1, -1)
     .map((s) => s.trim());
   const url = source?.match(/^\[[^\]]+\]\((https:\/\/[^)]+)\)$/)?.[1];
-  const name = file + ".spec.ts";
-  if (!url || bySource.has(url) || !task || !next || !checks.has(name)) {
+  const names = file?.split(",").map((id) => id.trim() + ".spec.ts");
+  if (
+    !url ||
+    bySource.has(url) ||
+    !task ||
+    !next ||
+    !names?.every((name) => checks.has(name)) ||
+    new Set(names).size !== names.length
+  ) {
     throw Error("Check the source and its desktop test for " + source);
   }
-  bySource.set(url, name);
+  bySource.set(url, names);
 }
 if (!bySource.size) throw Error("No product references found.");
 
 const args = process.argv.slice(2);
 if (args[0] === "--references") {
   args.shift();
-  const selected = new Set(bySource.values());
+  const selected = new Set([...bySource.values()].flat());
   for (const name of checks.keys()) {
     if (!selected.has(name)) checks.delete(name);
   }

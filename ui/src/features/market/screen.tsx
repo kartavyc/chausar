@@ -150,6 +150,7 @@ function Browse({
   installed: boolean;
   kind?: Kind;
 }) {
+  const [query] = useQueryValue("q");
   const [filter, filterBy] = useQueryValue("kind");
   const [state, filterState] = useQueryValue("status");
   const isStatus = state === "updates" || state === "setup" || state === "fit";
@@ -308,9 +309,17 @@ function Browse({
                   : t("Nothing matches that.")
               }
               action={
-                <Button onClick={filtered ? clear : () => go(installed ? "/market" : "/market?view=sources")}>
-                  {filtered ? t("Clear filters") : installed ? t("Browse marketplace") : t("Sources")}
-                </Button>
+                current && query?.trim() ? (
+                  <Button onClick={() => go("/market?" + new URLSearchParams({ q: query }))}>
+                    {t("Search all marketplace items")}
+                  </Button>
+                ) : (
+                  <Button
+                    onClick={filtered ? clear : () => go(installed ? "/market" : "/market?view=sources")}
+                  >
+                    {filtered ? t("Clear filters") : installed ? t("Browse marketplace") : t("Sources")}
+                  </Button>
+                )
               }
             />
           )}

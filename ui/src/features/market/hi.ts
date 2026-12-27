@@ -277,6 +277,7 @@ export const hi = {
   "By source": "स्रोत के हिसाब से",
   "Charts and reports": "चार्ट और रिपोर्ट",
   "Check the installation before opening it.": "खोलने से पहले जाँचें कि यह सही से इंस्टॉल हुआ है।",
+  "Search all marketplace items": "मार्केटप्लेस की सभी चीज़ों में खोजें",
   "Clear filters": "फ़िल्टर हटाएँ",
   Discover: "खोजें",
   "Download {title}?": "{title} डाउनलोड करें?",

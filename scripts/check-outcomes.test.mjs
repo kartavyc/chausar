@@ -78,3 +78,16 @@ test("a removed reference check cannot silently disappear from the run", (t) => 
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Check the source and its desktop test/);
 });
+
+test("every workflow for a source must exist and run once", (t) => {
+  const { setSources, run } = fixture(t);
+  setSources("chat, work");
+  assert.equal(
+    run("--references", "--files").stdout.trim(),
+    "chat.spec.ts work.spec.ts",
+  );
+  for (const invalid of ["chat, retired", "chat, chat", "chat,"]) {
+    setSources(invalid);
+    assert.notEqual(run("--references", "--files").status, 0);
+  }
+});

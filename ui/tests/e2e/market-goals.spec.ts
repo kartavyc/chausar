@@ -24,6 +24,12 @@ test("a task leads to real package previews, keeps filters and never installs by
   const search = page.getByRole("searchbox", { name: "Search the marketplace" });
   await search.fill("job boards");
   await expect(page.getByText("Nothing matches that.")).toBeVisible();
+  await page.getByRole("button", { name: "Search all marketplace items" }).click();
+  await expect(page).not.toHaveURL(/goal=payments/);
+  await expect(search).toHaveValue("job boards");
+  await expect(page.getByRole("button", { name: "Job boards", exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/goal=payments/);
   await pick("Clear task").click();
   await expect(search).toHaveValue("job boards");
   await expect(page.getByRole("button", { name: "Job boards", exact: true })).toBeVisible();
