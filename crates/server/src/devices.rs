@@ -13,6 +13,7 @@ mod direct;
 pub(crate) mod history;
 mod integration_policy;
 pub(crate) mod invites;
+pub(crate) mod model_keys;
 pub(crate) use agent_access::MIGRATION as AGENT_ACCESS;
 pub use audience::{check_upload, team_access};
 pub mod page_reader;
@@ -125,6 +126,9 @@ impl Gate for DeviceGate {
     }
 
     fn admit(&self, k: &Kernel, token: &str) -> Option<Admitted> {
+        if token.starts_with(model_keys::PREFIX) {
+            return None;
+        }
         if Sha256::digest(token.as_bytes()) == Sha256::digest(self.owner.as_bytes()) {
             return Some(Admitted { actor: Actor::Owner, device: None });
         }
@@ -378,6 +382,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
     scim::register(s, sessions.clone());
     chrome::register(s, sessions.clone());
     sign_out::register(s, sessions.clone());
+    model_keys::register(s, sessions.clone());
     teams::register(s);
     integration_policy::register(s);
     team_access::register(s);

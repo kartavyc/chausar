@@ -68,8 +68,9 @@ impl Gate for OwnerToken {
     fn admit(&self, _: &Kernel, token: &str) -> Option<Admitted> {
         use sha2::{Digest, Sha256};
         // Compare digests so timing says nothing about the token.
-        (Sha256::digest(token.as_bytes()) == Sha256::digest(self.0.as_bytes()))
-            .then_some(Admitted { actor: Actor::Owner, device: None })
+        (!token.starts_with(devices::model_keys::PREFIX)
+            && Sha256::digest(token.as_bytes()) == Sha256::digest(self.0.as_bytes()))
+        .then_some(Admitted { actor: Actor::Owner, device: None })
     }
 }
 
@@ -107,6 +108,7 @@ impl Module for ServerModule {
             Migration { module: "server", version: 14, sql: include_str!("server_14.sql") },
             Migration { module: "server", version: 15, sql: include_str!("server_15.sql") },
             Migration { module: "server", version: 16, sql: include_str!("server_16.sql") },
+            Migration { module: "server", version: 17, sql: include_str!("server_17.sql") },
             Migration { module: "follow_ups", version: 1, sql: follow_ups::MIGRATION },
         ]
     }
@@ -273,7 +275,7 @@ pub fn router(app: App, extra: &[Box<dyn Routes>], cfg: &Config) -> Router {
         .merge(pwa::routes(cfg.ui.clone()))
         .merge(transfer::http::routes(app.clone()));
     if cfg.openai_compat {
-        r = r.merge(openai::routes(app.clone(), cfg.addr.ip().is_loopback()));
+        r = r.merge(openai::routes(app.k.clone(), cfg.addr.ip().is_loopback()));
     }
     for x in extra {
         r = r.merge(x.routes(&app.k));

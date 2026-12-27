@@ -1,13 +1,15 @@
 //! Translate the OpenAI chat protocol at the edge. The operation registry still owns the work.
 
 use crate::devices::connections::{self, ConnectionGuard};
-use crate::{Admitted, App, guard, teammates, tls};
+use crate::devices::model_keys::Credential;
+use crate::guard;
 use axum::extract::{DefaultBodyLimit, Extension, State, rejection::JsonRejection};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chausar_kernel::people::agents::AgentLevel;
+use chausar_kernel::rusqlite::Connection;
 use chausar_kernel::{Actor, Code, Ctx, Error, Event as EngineEvent, Kernel, Role};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -24,11 +26,11 @@ mod completion;
 
 #[derive(Clone)]
 struct Api {
-    app: App,
+    k: Kernel,
     loopback_listener: bool,
 }
 
-pub(crate) fn routes(app: App, loopback_listener: bool) -> Router {
+pub(crate) fn routes(k: Kernel, loopback_listener: bool) -> Router {
     Router::new()
         .route("/v1/models", get(models))
         .route("/v1/chat/completions", post(complete))
@@ -39,7 +41,7 @@ pub(crate) fn routes(app: App, loopback_listener: bool) -> Router {
             r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             r
         }))
-        .with_state(Api { app, loopback_listener })
+        .with_state(Api { k, loopback_listener })
 }
 
 struct Failure(StatusCode, &'static str, &'static str);
@@ -50,7 +52,7 @@ impl Failure {
         json!({"error":{"message":self.2,"type":self.1,"param":null,"code":null}})
     }
     fn auth() -> Self {
-        Self(StatusCode::UNAUTHORIZED, "authentication_error", "Use a connected device credential.")
+        Self(StatusCode::UNAUTHORIZED, "authentication_error", "Use a model client key.")
     }
     fn model() -> Self {
         Self(StatusCode::NOT_FOUND, "not_found_error", "That model is unavailable.")
@@ -96,107 +98,111 @@ impl IntoResponse for Failure {
 
 struct Caller {
     k: Kernel,
-    actor: Actor,
-    device: Option<String>,
-    connection: Option<ConnectionGuard>,
+    key: Credential,
+    device_connection: ConnectionGuard,
+    key_connection: ConnectionGuard,
 }
 
 impl Caller {
-    fn open(api: &Api, headers: &HeaderMap, local: bool, tls: bool) -> Answer<Self> {
-        if headers.contains_key("x-chausar-relay") || guard::panel(headers) || (!local && !tls) {
+    fn open(api: &Api, headers: &HeaderMap, local: bool) -> Answer<Self> {
+        if !local
+            || !api.loopback_listener
+            || headers.contains_key("x-chausar-relay")
+            || guard::panel(headers)
+        {
             return Err(Failure::auth());
         }
-        let k = api.app.k.clone();
-        let admit = || api.app.admitted(headers).map_err(|_| Failure::auth());
-        let Admitted { actor, device } = admit()?;
-        match (&actor, &device) {
-            (Actor::Owner, None) if local && api.loopback_listener => {}
-            (Actor::Person { device_id, .. }, Some(id)) if device_id == id => {}
-            _ => return Err(Failure::auth()),
-        }
-        let connection = device.as_deref().map(|d| connections::track(&k, d)).transpose()?;
-        // Recheck after registering, so neither revoke nor a concurrent role change can slip by.
-        let current = admit()?;
-        if current.actor != actor || current.device != device {
-            return Err(Failure::auth());
-        }
-        let caller = Self { k, actor, device, connection };
+        let token = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|header| header.to_str().ok())
+            .and_then(|header| header.strip_prefix("Bearer "))
+            .ok_or_else(Failure::auth)?;
+        let k = api.k.clone();
+        let key = Credential::admit(&k, token)?.ok_or_else(Failure::auth)?;
+        let device_connection = connections::track(&k, &key.device_id)?;
+        let key_connection = connections::watch(&k, &key.id)?;
+        // A revoke can commit before the request registers its cancellation handles.
+        let caller = Self { k, key, device_connection, key_connection };
         caller.current()?;
         Ok(caller)
     }
 
     fn current(&self) -> Answer<()> {
-        if self.connection.as_ref().is_some_and(ConnectionGuard::is_cancelled) {
+        if self.device_connection.is_cancelled()
+            || self.key_connection.is_cancelled()
+            || !self.k.db().read(|db| self.key.current(db))?
+        {
             return Err(Failure::auth());
         }
         Ok(())
     }
 
-    fn ctx(&self, ws: Option<&str>) -> Ctx {
-        self.k.ctx(self.actor.clone(), ws).with_paired(self.device.is_some()).with_remote_origin(true)
+    async fn cancelled(&self) {
+        tokio::select! {
+            _ = self.device_connection.cancelled() => {},
+            _ = self.key_connection.cancelled() => {},
+        }
+    }
+
+    fn ctx(&self) -> Ctx {
+        let actor = Actor::Person { device_id: self.key.device_id.clone(), role: Role::Member };
+        self.k.ctx(actor, Some(&self.key.workspace_id)).with_paired(true).with_remote_origin(true)
+    }
+
+    fn turn_ctx(&self, bot: &Bot, request: String) -> Ctx {
+        let k = self.k.clone();
+        let key = self.key.clone();
+        let bot = bot.id.clone();
+        self.ctx().with_model_request(request).with_write_check(move |db| check_bot(&k, &key, db, &bot))
     }
 
     async fn call<T: DeserializeOwned>(&self, c: &Ctx, name: &str, input: Value) -> Answer<T> {
         self.current()?;
-        let result = match &self.connection {
-            Some(connection) => tokio::select! {
-                biased;
-                _ = connection.cancelled() => return Err(Failure::auth()),
-                result = c.call(name, input) => result,
-            },
-            None => c.call(name, input).await,
+        let result = tokio::select! {
+            biased;
+            _ = self.cancelled() => return Err(Failure::auth()),
+            result = c.call(name, input) => result,
         };
         self.current()?;
         serde_json::from_value(result?).map_err(|_| Failure::unavailable())
     }
 
     async fn bots(&self, headers: &HeaderMap) -> Answer<Vec<Bot>> {
-        #[derive(Deserialize)]
-        struct Workspace {
-            id: String,
-        }
+        let ws = &self.key.workspace_id;
         let chosen = headers
             .get("x-chausar-workspace")
             .map(|h| h.to_str().map_err(|_| Failure::input("Choose a valid workspace.")))
             .transpose()?;
-        let spaces: Vec<Workspace> = self.call(&self.ctx(None), "workspaces.list", json!({})).await?;
-        if chosen.is_some_and(|ws| !spaces.iter().any(|w| w.id == ws)) {
+        if chosen.is_some_and(|chosen| chosen != ws) {
             return Err(Failure::model());
         }
-        if matches!(self.actor, Actor::Person { role: Role::Viewer, .. }) {
-            return Ok(vec![]);
-        }
-        let mut bots = Vec::new();
-        for ws in spaces.iter().filter(|w| chosen.is_none_or(|ws| w.id == ws)) {
-            let ctx = self.ctx(Some(&ws.id));
-            let list: Vec<Bot> = self.call(&ctx, "agents.list", json!({})).await?;
-            let scope = self.k.agent_scope(&self.actor, Some(&ws.id))?;
-            bots.extend(list.into_iter().filter(|b| {
-                b.workspace_id == ws.id
-                    && b.state == "active"
-                    && scope.as_ref().is_none_or(|s| s.level(&b.id) >= AgentLevel::Chat)
-            }));
-        }
+        let ctx = self.ctx();
+        let mut bots: Vec<Bot> = self.call(&ctx, "agents.list", json!({})).await?;
+        let scope = self.k.agent_scope(&ctx.actor, Some(ws))?;
+        bots.retain(|bot| {
+            bot.workspace_id == *ws
+                && bot.state == "active"
+                && self.key.bot_ids.contains(&bot.id)
+                && scope.as_ref().is_none_or(|s| s.level(&bot.id) >= AgentLevel::Chat)
+        });
         self.current()?;
         Ok(bots)
     }
 
     fn check_turn(&self, bot: &Bot) -> Answer<()> {
-        self.current()?;
-        if let Some(device) = &self.device {
-            let allowed = self.k.db().read(|db| {
-                Ok(teammates::member_can_write(db, device, &bot.workspace_id)?
-                    && self
-                        .k
-                        .scope_in(db, device, &bot.workspace_id)?
-                        .is_none_or(|s| s.level(&bot.id) >= AgentLevel::Chat))
-            })?;
-            if !allowed {
-                return Err(Failure::auth());
-            }
+        if self.device_connection.is_cancelled() || self.key_connection.is_cancelled() {
+            return Err(Failure::auth());
         }
+        self.k.db().read(|db| check_bot(&self.k, &self.key, db, &bot.id))?;
         Ok(())
     }
+}
+
+fn check_bot(k: &Kernel, key: &Credential, db: &Connection, bot: &str) -> chausar_kernel::Result<()> {
+    if !key.current(db)? || !key.permits_bot(k, db, bot)? {
+        return Err(Error::new(Code::AuthRequired, "Use a model client key."));
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -210,10 +216,9 @@ struct Bot {
 async fn models(
     State(api): State<Api>,
     local: Option<Extension<guard::DirectHost>>,
-    tls: Option<Extension<axum::extract::ConnectInfo<tls::Peer>>>,
     headers: HeaderMap,
 ) -> Answer<Json<Value>> {
-    let caller = Caller::open(&api, &headers, local.is_some(), tls.is_some())?;
+    let caller = Caller::open(&api, &headers, local.is_some())?;
     let bots = caller.bots(&headers).await?;
     let data: Vec<_> = bots
         .iter()
@@ -264,18 +269,10 @@ impl Request {
 async fn complete(
     State(api): State<Api>,
     local: Option<Extension<guard::DirectHost>>,
-    tls: Option<Extension<axum::extract::ConnectInfo<tls::Peer>>>,
     headers: HeaderMap,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Answer<Response> {
-    let caller = Caller::open(&api, &headers, local.is_some(), tls.is_some())?;
-    if matches!(caller.actor, Actor::Person { role: Role::Viewer, .. }) {
-        return Err(Failure(
-            StatusCode::FORBIDDEN,
-            "permission_error",
-            "This credential cannot send messages.",
-        ));
-    }
+    let caller = Caller::open(&api, &headers, local.is_some())?;
     let Json(body) = body.map_err(|e| {
         if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
             Failure(e.status(), "invalid_request_error", "This request is too large.")

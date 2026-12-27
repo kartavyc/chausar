@@ -49,17 +49,22 @@ pub(crate) fn current(k: &Kernel, device: &str, actor: Option<&Actor>) -> Result
     })
 }
 
+pub(crate) fn watch(k: &Kernel, id: &str) -> Result<ConnectionGuard> {
+    let sessions = k
+        .ext::<Sessions>()
+        .ok_or_else(|| Error::new(Code::AuthRequired, "This device was disconnected by the owner."))?;
+    let (index, stop) = sessions.open(id);
+    Ok(ConnectionGuard { sessions, device: id.to_owned(), id: index, stop })
+}
+
 pub(crate) fn track(k: &Kernel, device: &str) -> Result<ConnectionGuard> {
     track_actor(k, device, None)
 }
 
 fn track_actor(k: &Kernel, device: &str, actor: Option<&Actor>) -> Result<ConnectionGuard> {
-    let denied = || Error::new(Code::AuthRequired, "This device was disconnected by the owner.");
-    let sessions = k.ext::<Sessions>().ok_or_else(denied)?;
-    let (id, stop) = sessions.open(device);
-    let guard = ConnectionGuard { sessions, device: device.to_owned(), id, stop };
+    let guard = watch(k, device)?;
     if !current(k, device, actor)? {
-        return Err(denied());
+        return Err(Error::new(Code::AuthRequired, "This device was disconnected by the owner."));
     }
     Ok(guard)
 }

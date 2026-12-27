@@ -3,9 +3,13 @@
 use chausar_kernel::{Actor, Ctx, Kernel, testkit};
 use chausar_providers::testkit::{Scripted, Step, answer, call, say};
 use chausar_server::{App, Config, devices::DeviceGate, owner_token, serve, transfer::pack};
+use futures::{SinkExt, StreamExt};
 use reqwest::{Client, Response, StatusCode};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
+use tokio_tungstenite::tungstenite::Message;
+
+type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 struct Desk {
     k: Kernel,
@@ -60,6 +64,37 @@ impl Desk {
         self.k.ctx(Actor::Owner, Some(ws))
     }
 
+    async fn op(&self, token: &str, name: &str, input: Value) -> Response {
+        self.http
+            .post(format!("{}/api/op/{name}", self.url))
+            .bearer_auth(token)
+            .json(&input)
+            .send()
+            .await
+            .unwrap()
+    }
+
+    async fn rpc(&self, token: &str) -> (Socket, Value) {
+        let url = self.url.replacen("http://", "ws://", 1);
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("{url}/rpc")).await.unwrap();
+        socket.send(Message::Text(json!({"token":token}).to_string().into())).await.unwrap();
+        let hello = rpc_reply(&mut socket).await;
+        (socket, hello)
+    }
+
+    async fn key(&self, device: &str, ws: &str, bots: &[&str]) -> (String, String) {
+        let response = self
+            .op(
+                &self.owner,
+                "devices.model_key_issue",
+                json!({"name":"Synthetic model client","device_id":device,"workspace_id":ws,"bot_ids":bots}),
+            )
+            .await;
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let issued = good(response).await;
+        (issued["ok"]["key"].as_str().unwrap().to_owned(), issued["ok"]["id"].as_str().unwrap().to_owned())
+    }
+
     async fn pair(&self, ws: &str, role: &str) -> (String, String) {
         let p =
             self.ctx(ws).call("devices.pair_start", json!({"role":role,"name":"Test client"})).await.unwrap();
@@ -78,6 +113,11 @@ impl Desk {
     }
 }
 
+async fn rpc_reply(socket: &mut Socket) -> Value {
+    let frame = tokio::time::timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
+    serde_json::from_str(frame.to_text().unwrap()).unwrap()
+}
+
 async fn good(response: Response) -> Value {
     let status = response.status();
     let json: Value = response.json().await.unwrap();
@@ -92,17 +132,42 @@ async fn bot(c: &Ctx, name: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn model_api_is_opt_in_and_requires_a_direct_or_protected_peer() {
+async fn model_api_is_opt_in_and_requires_a_local_model_key() {
     let off = Desk::start(Scripted::echo(), false).await;
-    assert_eq!(off.list(&off.owner).await.status(), StatusCode::NOT_FOUND);
+    let ws = testkit::first_workspace(&off.k);
+    let off_bot = bot(&off.ctx(&ws), "Disabled sandbox").await;
+    let (_, device) = off.pair(&ws, "member").await;
+    let (off_key, _) = off.key(&device, &ws, &[&off_bot]).await;
+    assert_eq!(off.list(&off_key).await.status(), StatusCode::NOT_FOUND);
     off.k.shutdown().await;
 
     let on = Desk::start(Scripted::echo(), true).await;
-    assert_eq!(on.list("invalid").await.status(), StatusCode::UNAUTHORIZED);
+    let ws = testkit::first_workspace(&on.k);
+    let bot = bot(&on.ctx(&ws), "Sandbox").await;
+    let (bearer, device) = on.pair(&ws, "member").await;
+    let (key, key_id) = on.key(&device, &ws, &[&bot]).await;
+    for refused in [&on.owner, &bearer, "invalid"] {
+        assert_eq!(on.list(refused).await.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            on.ask(refused, &bot, "Forbidden request", false).await.status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    assert_eq!(on.op(&bearer, "people.me", json!({})).await.status(), StatusCode::OK);
+    assert_eq!(on.op(&key, "people.me", json!({})).await.status(), StatusCode::UNAUTHORIZED);
+    let (_, denied) = on.rpc(&key).await;
+    assert_eq!(denied["error"]["code"], "auth_required");
+    assert_eq!(on.op(&bearer, "devices.model_keys", json!({})).await.status(), StatusCode::FORBIDDEN);
+    let listed = good(on.op(&on.owner, "devices.model_keys", json!({})).await).await;
+    assert_eq!(listed["ok"][0]["id"], key_id);
+    assert_eq!(listed["ok"][0]["bot_ids"], json!([bot]));
+    assert_eq!(listed["ok"][0]["reader_grant_active"], true);
+    assert!(listed["ok"][0].get("key").is_none());
+    assert!(listed["ok"][0].get("token_hash").is_none());
     let browser = on
         .http
         .get(format!("{}/v1/models", on.url))
-        .bearer_auth(&on.owner)
+        .bearer_auth(&key)
         .header("origin", "https://example.test")
         .send()
         .await
@@ -111,18 +176,28 @@ async fn model_api_is_opt_in_and_requires_a_direct_or_protected_peer() {
     let forwarded = on
         .http
         .get(format!("{}/v1/models", on.url))
-        .bearer_auth(&on.owner)
+        .bearer_auth(&key)
         .header("x-forwarded-for", "127.0.0.1")
         .send()
         .await
         .unwrap();
     assert_eq!(forwarded.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(good(on.list(&on.owner).await).await["object"], "list");
+    let remote_issue = on
+        .http
+        .post(format!("{}/api/op/devices.model_key_issue", on.url))
+        .bearer_auth(&on.owner)
+        .header("x-forwarded-for", "127.0.0.1")
+        .json(&json!({"name":"Remote client","device_id":device,"workspace_id":ws,"bot_ids":[bot]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(remote_issue.status(), StatusCode::FORBIDDEN);
+    assert_eq!(good(on.list(&key).await).await["object"], "list");
     let malformed = on
         .http
         .post(format!("{}/api/v1/chat/completions", on.url))
-        .bearer_auth(&on.owner)
-        .json(&json!({"model":"Chausar","messages":[
+        .bearer_auth(&key)
+        .json(&json!({"model":bot,"messages":[
             {"role":"user","content":"Earlier message"},{"role":"assistant","content":"Finished"}
         ]}))
         .send()
@@ -151,29 +226,44 @@ async fn scoped_models_reuse_only_the_right_reader_and_bot_and_keep_text_out_of_
         .to_owned();
     let permitted = bot(&c, "Synthetic assistant").await;
     let readonly = bot(&c, "Read-only assistant").await;
+    let unselected = bot(&c, "Unselected assistant").await;
     let foreign = bot(&desk.ctx(&other), "Another assistant").await;
 
-    let (token, device) = desk.pair(&ws, "member").await;
+    let (_, device) = desk.pair(&ws, "member").await;
     c.call(
         "devices.set_agents",
         json!({"id":device,"workspace_id":ws,
-        "agents":{(permitted.clone()):"chat",(readonly.clone()):"view"}}),
+        "agents":{(permitted.clone()):"chat",(readonly.clone()):"view",(unselected.clone()):"chat"}}),
     )
     .await
     .unwrap();
+    let (token, _) = desk.key(&device, &ws, &[&permitted]).await;
     let listed = good(desk.list(&token).await).await;
     assert_eq!(
         listed["data"],
         json!([{"id":permitted,"name":"Synthetic assistant",
         "object":"model","created":0,"owned_by":"chausar"}])
     );
-    let (viewer, _) = desk.pair(&ws, "viewer").await;
-    assert_eq!(good(desk.list(&viewer).await).await["data"], json!([]));
-    for id in [&readonly, &foreign, "agt_missing"] {
+    let (viewer, viewer_id) = desk.pair(&ws, "viewer").await;
+    assert_eq!(desk.list(&viewer).await.status(), StatusCode::UNAUTHORIZED);
+    for (device_id, workspace_id, bot_ids) in [
+        (&device, &ws, vec![&readonly]),
+        (&device, &ws, vec![&foreign]),
+        (&device, &other, vec![&foreign]),
+        (&device, &ws, vec![]),
+        (&viewer_id, &ws, vec![&permitted]),
+    ] {
+        let denied = desk.op(
+            &desk.owner,
+            "devices.model_key_issue",
+            json!({"name":"Out of scope","device_id":device_id,"workspace_id":workspace_id,"bot_ids":bot_ids}),
+        ).await;
+        assert_eq!(denied.status(), StatusCode::BAD_REQUEST);
+    }
+    for id in [&readonly, &unselected, &foreign, "agt_missing"] {
         let denied = desk.ask(&token, id, "Forbidden text", false).await;
         assert_eq!(denied.status(), StatusCode::NOT_FOUND);
     }
-    assert_eq!(desk.ask(&viewer, &permitted, "Forbidden text", false).await.status(), StatusCode::FORBIDDEN);
     let foreign_catalog = desk
         .http
         .get(format!("{}/api/v1/models", desk.url))
@@ -189,9 +279,14 @@ async fn scoped_models_reuse_only_the_right_reader_and_bot_and_keep_text_out_of_
     assert_eq!(first["model"], permitted);
     assert_eq!(first["choices"][0]["message"]["content"], "A fictional response.");
     assert_eq!(first["choices"][0]["finish_reason"], "stop");
-    good(desk.ask(&token, &permitted, "Another synthetic request", false).await).await;
-    good(desk.ask(&desk.owner, &permitted, "Owner's separate request", false).await).await;
-    good(desk.ask(&desk.owner, &readonly, "Separate bot request", false).await).await;
+    let (rotated, _) = desk.key(&device, &ws, &[&permitted]).await;
+    assert!(rotated != token);
+    good(desk.ask(&rotated, &permitted, "Another synthetic request", false).await).await;
+    let (other_bearer, other_device) = desk.pair(&ws, "member").await;
+    let (other_key, _) = desk.key(&other_device, &ws, &[&permitted, &readonly]).await;
+    assert_eq!(desk.list(&other_bearer).await.status(), StatusCode::UNAUTHORIZED);
+    good(desk.ask(&other_key, &permitted, "Separate reader request", false).await).await;
+    good(desk.ask(&other_key, &readonly, "Separate bot request", false).await).await;
     let seen = brain.seen();
     assert_eq!(seen.len(), 4);
     for turn in &seen {
@@ -227,6 +322,11 @@ async fn scoped_models_reuse_only_the_right_reader_and_bot_and_keep_text_out_of_
     assert!(!contents.contains("model-client:"));
     assert!(!contents.contains("First synthetic request"));
     assert!(!contents.contains("A fictional response."));
+    c.call("devices.set_workspaces", json!({"id":device,"workspaces":[other]})).await.unwrap();
+    c.call("devices.set_workspaces", json!({"id":device,"workspaces":[ws]})).await.unwrap();
+    assert_eq!(desk.list(&token).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(desk.list(&rotated).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(desk.list(&other_key).await.status(), StatusCode::OK);
     desk.k.shutdown().await;
 }
 
@@ -259,7 +359,13 @@ async fn stream_disconnect_and_revocation_stop_the_exact_run() {
     let ws = testkit::first_workspace(&desk.k);
     let c = desk.ctx(&ws);
     let bot = bot(&c, "Streaming sandbox").await;
-    let (token, device) = desk.pair(&ws, "member").await;
+    let (device_bearer, device) = desk.pair(&ws, "member").await;
+    let (token, key_id) = desk.key(&device, &ws, &[&bot]).await;
+    let (sibling_key, _) = desk.key(&device, &ws, &[&bot]).await;
+    let (independent_bearer, independent_device) = desk.pair(&ws, "member").await;
+    let (independent_key, _) = desk.key(&independent_device, &ws, &[&bot]).await;
+    let (mut independent_socket, hello) = desk.rpc(&independent_bearer).await;
+    assert!(hello["hello"].is_object());
 
     let mut reply = desk.ask(&token, &bot, "Wait for disconnect", true).await;
     assert_eq!(reply.status(), StatusCode::OK);
@@ -286,17 +392,42 @@ async fn stream_disconnect_and_revocation_stop_the_exact_run() {
         .await
         .unwrap();
 
-    let mut reply = desk.ask(&token, &bot, "Wait for revoke", true).await;
+    let mut reply = desk.ask(&token, &bot, "Wait for key revocation", true).await;
     next_text(&mut reply, "Partial synthetic answer").await;
-    let second = brain.last().unwrap().run_id;
-    assert_ne!(first, second);
-    c.call("devices.revoke", json!({"id":device})).await.unwrap();
+    let revoked = brain.last().unwrap().run_id;
+    assert_ne!(first, revoked);
+    good(desk.op(&desk.owner, "devices.model_key_revoke", json!({"id":key_id})).await).await;
     let ended = reply.text().await.unwrap();
     assert!(ended.contains("authentication_error") && !ended.contains("[DONE]"), "{ended}");
     assert_eq!(desk.list(&token).await.status(), StatusCode::UNAUTHORIZED);
-    wait_for_stop(&desk, &second).await;
+    wait_for_stop(&desk, &revoked).await;
+    assert_eq!(desk.list(&sibling_key).await.status(), StatusCode::OK);
+    assert_eq!(desk.op(&device_bearer, "people.me", json!({})).await.status(), StatusCode::OK);
+    let listed = good(desk.op(&desk.owner, "devices.model_keys", json!({})).await).await;
+    let revoked_key = listed["ok"].as_array().unwrap().iter().find(|key| key["id"] == key_id).unwrap();
+    assert!(revoked_key["revoked_at"].is_number());
 
-    let clean = desk.ask(&desk.owner, &bot, "Complete normally", true).await.text().await.unwrap();
+    let mut reply = desk.ask(&sibling_key, &bot, "Wait for device revocation", true).await;
+    next_text(&mut reply, "Partial synthetic answer").await;
+    let revoked = brain.last().unwrap().run_id;
+    c.call("devices.revoke", json!({"id":device})).await.unwrap();
+    let ended = reply.text().await.unwrap();
+    assert!(ended.contains("authentication_error") && !ended.contains("[DONE]"), "{ended}");
+    assert_eq!(desk.list(&sibling_key).await.status(), StatusCode::UNAUTHORIZED);
+    wait_for_stop(&desk, &revoked).await;
+
+    independent_socket
+        .send(Message::Text(json!({"id":1,"op":"people.me","workspace":ws}).to_string().into()))
+        .await
+        .unwrap();
+    assert_eq!(rpc_reply(&mut independent_socket).await["ok"]["role"], "member");
+    drop(independent_socket);
+    assert_eq!(desk.list(&independent_bearer).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        desk.ask(&independent_bearer, &bot, "Forbidden request", false).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let clean = desk.ask(&independent_key, &bot, "Complete normally", true).await.text().await.unwrap();
     assert!(clean.contains("Final synthetic answer") && clean.contains("[DONE]"), "{clean}");
     assert!(!clean.contains("Partial synthetic answer"));
     desk.k.shutdown().await;

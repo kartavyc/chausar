@@ -120,6 +120,26 @@ pub(crate) fn list(db: &Connection, ws: &str, actor: &Actor) -> Result<Vec<TaskP
     Ok(people)
 }
 
+/// The selected member's continuous reader grant, without a paired bearer.
+pub(super) fn model_grant(db: &Connection, device: &str, ws: &str) -> Result<Option<String>> {
+    let raw: Option<String> = db
+        .prepare_cached(
+            "SELECT task_keys FROM devices WHERE id=?1 AND role='member' AND revoked_at IS NULL
+             AND platform IS NOT ?2 AND
+             (workspaces IS NULL OR workspaces='*' OR EXISTS(
+              SELECT 1 FROM json_each(CASE WHEN json_valid(workspaces) THEN workspaces ELSE '[]' END)
+              WHERE value=?3))
+             AND (scim_user IS NULL OR EXISTS(
+              SELECT 1 FROM scim_users u JOIN scim_directories d ON d.id=u.directory
+              WHERE u.id=devices.scim_user AND u.state='active' AND devices.workspaces=json_array(d.room)))",
+        )?
+        .query_row(params![device, super::chrome::PLATFORM, ws], |row| row.get(0))
+        .optional()?;
+    let Some(raw) = raw else { return Ok(None) };
+    let keys: Keys = serde_json::from_str(&raw)?;
+    Ok(Some(keys.seed(ws, device).to_owned()))
+}
+
 /// Share a read position only inside one uninterrupted grant. The original
 /// device id remains the key for old positions until the grant changes.
 pub(crate) fn reader(db: &Connection, ws: &str, device: &str) -> Result<chausar_kernel::kernel::ChatReader> {

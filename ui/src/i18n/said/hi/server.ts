@@ -30,6 +30,17 @@ export const hi: Words = {
   "Use the shared workspace naming control to change this name.":
     "यह नाम बदलने के लिए साझा कार्यक्षेत्र के नाम का नियंत्रण इस्तेमाल करें।",
   "View shared workspace naming": "साझा कार्यक्षेत्र के नाम बदलने की अनुमति देखें",
+  "Issue a model client key": "मॉडल क्लाइंट की नई कुंजी बनाएँ",
+  "List model client keys": "मॉडल क्लाइंट की कुंजियाँ देखें",
+  "Revoke a model client key": "मॉडल क्लाइंट की कुंजी रद्द करें",
+  "Only the owner on this computer can manage model client keys.":
+    "मॉडल क्लाइंट की कुंजियाँ सिर्फ़ इस कंप्यूटर पर मौजूद मालिक सँभाल सकते हैं।",
+  "Choose at least one bot for this model client key.": "इस मॉडल क्लाइंट कुंजी के लिए कम से कम एक बॉट चुनें।",
+  "Choose a connected member device with access to this workspace.":
+    "सदस्य का ऐसा जुड़ा हुआ डिवाइस चुनें जिसे इस कार्यक्षेत्र की पहुँच हो।",
+  "Choose bots this member can chat with in this workspace.":
+    "ऐसे बॉट चुनें जिनसे यह सदस्य इस कार्यक्षेत्र में चैट कर सकता है।",
+  "Use a model client key.": "मॉडल क्लाइंट की कुंजी इस्तेमाल करें।",
   "Turn on audit forwarding": "ऑडिट इवेंट भेजना शुरू करें",
   "Turn off audit forwarding": "ऑडिट इवेंट भेजना बंद करें",
   "Check audit forwarding": "ऑडिट इवेंट भेजने की स्थिति देखें",

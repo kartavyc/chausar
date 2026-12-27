@@ -1,11 +1,10 @@
 //! One HTTP response owns one model turn and stops it when the client goes away.
 
 use super::{Answer, Bot, Caller, Failure, ModelClientWork};
-use crate::teammates;
 use axum::Json;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use chausar_kernel::{Code, Ctx, Error, Kernel, new_id};
+use chausar_kernel::{Ctx, Kernel, new_id};
 use futures::stream;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -115,15 +114,9 @@ impl Completion {
 
     async fn tick(&self) -> Answer<()> {
         let stopping = self.ctx.cancel.clone();
-        let revoked = async {
-            match &self.caller.connection {
-                Some(c) => c.cancelled().await,
-                None => std::future::pending().await,
-            }
-        };
         tokio::select! {
             biased;
-            _ = revoked => Err(Failure::auth()),
+            _ = self.caller.cancelled() => Err(Failure::auth()),
             _ = stopping.cancelled() => Err(Failure::unavailable()),
             _ = tokio::time::sleep_until(self.deadline) => Err(Failure::timeout()),
             _ = tokio::time::sleep(POLL) => Ok(()),
@@ -147,12 +140,13 @@ impl Completion {
             if run.done()? {
                 let text = self.text().await?;
                 let content = if text.is_empty() { run.result.unwrap_or_default() } else { text };
-                self.guard.armed = false;
                 let mut response = self.envelope("chat.completion",
                     json!({"index":0,"message":{"role":"assistant","content":content},"finish_reason":"stop"}));
                 response["usage"] = json!({"prompt_tokens":run.used.input_tokens,
                     "completion_tokens":run.used.output_tokens,
                     "total_tokens":run.used.input_tokens.saturating_add(run.used.output_tokens)});
+                self.caller.check_turn(&self.bot)?;
+                self.guard.armed = false;
                 return Ok(Json(response));
             }
             self.tick().await?;
@@ -214,17 +208,7 @@ pub(super) async fn begin(caller: Caller, bot: Bot, text: String, streaming: boo
     caller.check_turn(&bot)?;
     let request_id = new_id("req");
     let guard = StopOnDrop { k: caller.k.clone(), request: request_id.clone(), armed: true };
-    let mut ctx = caller.ctx(Some(&bot.workspace_id)).with_model_request(request_id);
-    if let Some(device) = &caller.device {
-        let (device, ws) = (device.clone(), bot.workspace_id.clone());
-        ctx = ctx.with_write_check(move |db| {
-            if teammates::member_can_write(db, &device, &ws)? {
-                Ok(())
-            } else {
-                Err(Error::new(Code::Denied, "This device was disconnected by the owner."))
-            }
-        });
-    }
+    let ctx = caller.turn_ctx(&bot, request_id);
     let sent: Sent = caller.call(&ctx, "messages.send", json!({"to":[bot.id],"text":text})).await?;
     let run: Run = caller.call(&ctx, "runs.get", json!({"id":sent.run_id})).await?;
     let created = caller.k.now() / 1000;
@@ -247,7 +231,11 @@ pub(super) async fn begin(caller: Caller, bot: Bot, text: String, streaming: boo
             let mut state = state?;
             let done = Event::default().data("[DONE]");
             if state.finished {
-                return Some((Ok::<_, Infallible>(done), None));
+                let event = match state.turn.caller.check_turn(&state.turn.bot) {
+                    Ok(()) => done,
+                    Err(error) => Event::default().data(error.body().to_string()),
+                };
+                return Some((Ok::<_, Infallible>(event), None));
             }
             match state.next().await {
                 Ok(event) => Some((Ok(event), Some(state))),
