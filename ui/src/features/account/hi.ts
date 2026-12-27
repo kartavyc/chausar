@@ -82,6 +82,8 @@ export const hi = {
     "चल रहा पासकी अनुरोध पूरा करें या रद्द करें, फिर कोशिश करें।",
   "Sign in again with an email code, or use another passkey.":
     "ईमेल कोड से फिर साइन इन करें या दूसरी पासकी इस्तेमाल करें।",
+  "Use another passkey, or set up email sign-in to get a code.":
+    "दूसरी पासकी इस्तेमाल करें या कोड पाने के लिए ईमेल से साइन इन की सेटिंग करें।",
   "This passkey request ended. Start again.": "यह पासकी अनुरोध समाप्त हो गया है। फिर से शुरू करें।",
   "There is no passkey for this email account on this computer.":
     "इस कंप्यूटर पर इस ईमेल खाते के लिए कोई पासकी नहीं है।",
@@ -94,11 +96,18 @@ export const hi = {
     "ब्राउज़र में पासकी की पुष्टि पूरी करें, फिर यहाँ लौटें।",
   "Cancelling passkey request…": "पासकी अनुरोध रद्द हो रहा है…",
   "Starting passkey request…": "पासकी अनुरोध शुरू हो रहा है…",
-  "Use passkeys to sign in to this account from Chausar on this computer. Email codes still work if you lose a passkey.":
-    "इस कंप्यूटर पर चौसर से इस खाते में साइन इन करने के लिए पासकी इस्तेमाल करें। पासकी खो जाने पर ईमेल कोड से साइन इन कर सकते हैं।",
+  "Use passkeys to sign in to this account from Chausar on this computer.":
+    "इस कंप्यूटर पर चौसर से इस खाते में साइन इन करने के लिए पासकी इस्तेमाल करें।",
+  "If you lose a passkey, you can sign in with an email code.":
+    "पासकी खो जाने पर आप ईमेल कोड से साइन इन कर सकते हैं।",
+  "Set up email sign-in to recover access with an email code if you lose your passkeys.":
+    "ईमेल से साइन इन की सेटिंग करें, ताकि पासकी खो जाने पर ईमेल कोड से खाते में फिर से पहुँच सकें।",
+  "Set up email sign-in and sign in with a new code to add your first passkey.":
+    "पहली पासकी जोड़ने के लिए ईमेल से साइन इन की सेटिंग करें और नए ईमेल कोड से साइन इन करें।",
   "Remove this passkey?": "यह पासकी हटाएँ?",
   "This removes {name} from your account on this computer.": "इस कंप्यूटर पर आपके खाते से {name} हट जाएगी।",
   "Remove passkey": "पासकी हटाएँ",
+  "Remove passkey {number} ({name})": "पासकी {number} ({name}) हटाएँ",
   "To add or remove a passkey using email, sign out, sign in with a new email code, then return here within five minutes.":
     "ईमेल से पासकी जोड़ने या हटाने के लिए, साइन आउट करें, नए ईमेल कोड से साइन इन करें और पाँच मिनट के भीतर यहाँ लौटें।",
   "Remove a passkey before adding another.": "नई पासकी जोड़ने से पहले एक पासकी हटाएँ।",

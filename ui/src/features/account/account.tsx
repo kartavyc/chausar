@@ -165,6 +165,7 @@ export function Account() {
           <AccountPasskeys
             accountId={session && now < session.expires_at ? session.account_id : undefined}
             expiresAt={session?.expires_at}
+            emailConfigured={configured}
             busy={busy}
             refresh={() => void status.refetch()}
           />
