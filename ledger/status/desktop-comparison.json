@@ -59,9 +59,9 @@
       },
       {
         "id": "OB-agents-010",
-        "status": "tested",
+        "status": "partial",
         "file": "crates/agents/tests/authority.rs",
-        "note": "Tests reject protected folders and indirect links. The profile caps extra folders at 32 and checks real paths."
+        "note": "Tests reject protected folders and indirect links. A regular file can pass the folder check and the profile retains an alias instead of the reviewed directory."
       },
       {
         "id": "OB-agents-011",
@@ -227,9 +227,9 @@
       },
       {
         "id": "OB-messaging-003",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/chat-queue-steer.spec.ts",
-        "note": "The selected provider receives a correction once and the other receives none. Both original runs finish. A queued message with no clear addressee requires a choice. These tests use two local streaming providers."
+        "note": "Two local providers demonstrate that only the selected answer receives a correction. Queue retention works, but the failure message does not distinguish incompatible work from a provider without steering."
       },
       {
         "id": "OB-messaging-004",
@@ -269,9 +269,9 @@
       },
       {
         "id": "OB-messaging-010",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/chat-next.spec.ts",
-        "note": "Direct chats offer an optional question using the same AI. Click or press Tab to draft it. Escape dismisses it. Automatic suggestions are off initially."
+        "note": "Direct chats offer optional suggestions. Tab accepts and Escape dismisses them. Generation depends on the open chat, and the full range of providers is not covered."
       },
       {
         "id": "OB-messaging-011",
@@ -1259,9 +1259,9 @@
       },
       {
         "id": "OB-workflows-003",
-        "status": "tested",
+        "status": "partial",
         "file": "crates/workflows/tests/runs.rs",
-        "note": "A test rejects an invalid answer, retries once and checks the corrected field. Claude receives the requested answer format."
+        "note": "The workflow test retries an invalid answer once with a substitute agent. The actual agent has a separate correction allowance, so the combined limit is unproven."
       },
       {
         "id": "OB-workflows-004",
@@ -1404,8 +1404,8 @@
       {
         "id": "OB-files-007",
         "status": "partial",
-        "file": "ui/tests/e2e/files-browser.spec.ts",
-        "note": "Folders have tested zip export. I found no single account menu for data and sanitised diagnostics."
+        "file": "ui/tests/e2e/optional-usage.spec.ts",
+        "note": "Settings offers a local diagnostics export with a limited set of health indicators. Folder archives are separately covered by files-browser.spec.ts. There is no combined account menu export."
       },
       {
         "id": "OB-automation-001",
@@ -1625,9 +1625,9 @@
       },
       {
         "id": "OB-onboarding-005",
-        "status": "missing",
-        "file": "",
-        "note": "No first-use choice and settings switch for anonymous usage reporting."
+        "status": "partial",
+        "file": "ui/tests/e2e/optional-usage.spec.ts",
+        "note": "Owners can choose on first use, change their choice later, and erase the counters by turning them off. Only three local counters are used. No anonymous report is transmitted."
       },
       {
         "id": "OB-onboarding-006",
@@ -1955,9 +1955,9 @@
       },
       {
         "id": "OB-account-009",
-        "status": "missing",
-        "file": "",
-        "note": "I found no installation-based product analytics or related consent switch."
+        "status": "partial",
+        "file": "ui/tests/e2e/optional-usage.spec.ts",
+        "note": "Counting is optional and stays in the app or browser profile. It does not assign an installation identifier or collect mobile analytics."
       },
       {
         "id": "OB-developer-001",
@@ -2045,9 +2045,9 @@
       },
       {
         "id": "OB-security-008",
-        "status": "missing",
-        "file": "",
-        "note": "The container and Linux builds do not include the two dedicated system restriction profiles."
+        "status": "partial",
+        "file": "scripts/docker_engine_test.py",
+        "note": "The headless Docker launcher requires seccomp and AppArmor profiles. Local fixtures check that it refuses unsupported setups. Linux kernel enforcement and graphical sandbox behavior still need verification."
       },
       {
         "id": "OB-security-009",
