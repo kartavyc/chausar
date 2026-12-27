@@ -1,6 +1,9 @@
 import { preflightHi } from "./preflight-hi";
 export const hi = {
   ...preflightHi,
+  "Choose Inbox or an Outlook folder the owner has selected for sync.":
+    "इनबॉक्स या मालिक ने सिंक के लिए जो Outlook फ़ोल्डर चुना है, उसे चुनें।",
+  "Manage Outlook folder sync": "Outlook फ़ोल्डर सिंक सँभालें",
   "After any answer": "किसी भी जवाब के बाद",
   "Use After all to keep the next step outside the Repeat.":
     "अगले कदम को दोहराव से बाहर रखने के लिए ‘सबके बाद’ चुनें।",

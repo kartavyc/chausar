@@ -2,6 +2,17 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Choose whether to check an Outlook folder for new mail":
+    "चुनें कि Outlook फ़ोल्डर में नए ईमेल की जाँच करनी है या नहीं",
+  "List folders in one Outlook account": "एक Outlook खाते के फ़ोल्डर दिखाएँ",
+  "Read selected Outlook folders": "चुने गए Outlook फ़ोल्डर देखें",
+  "Outlook did not return a usable folder response. Try again shortly.":
+    "Outlook से फ़ोल्डर की जानकारी नहीं मिल सकी। थोड़ी देर में फिर कोशिश करें।",
+  "Outlook has too many folders to list safely.": "सुरक्षित रूप से सूची दिखाने के लिए Outlook में बहुत ज़्यादा फ़ोल्डर हैं।",
+  "Only the owner can choose Outlook folders.": "सिर्फ़ मालिक Outlook फ़ोल्डर चुन सकते हैं।",
+  "Choose a connected Outlook account in this workspace.": "इस कार्यस्थान में जुड़ा हुआ Outlook खाता चुनें।",
+  "Choose a folder from this Outlook account.": "इस Outlook खाते का कोई फ़ोल्डर चुनें।",
+  "Choose up to 12 additional Outlook folders for this account.": "इस खाते के लिए Outlook के 12 और फ़ोल्डर तक चुनें।",
   "Refresh the calendar list or reconnect the calendar account.":
     "कैलेंडर की सूची ताज़ा करें या कैलेंडर खाता फिर से जोड़ें।",
   "Choose up to 20 calendars for private reminders.": "निजी रिमाइंडर के लिए ज़्यादा से ज़्यादा 20 कैलेंडर चुनें।",

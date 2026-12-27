@@ -5,6 +5,8 @@ use super::email::{self, FindSent};
 use super::*;
 use crate::calendar::{RemoteCalendar, RemoteEvent};
 
+pub(crate) mod folders;
+
 const LOGIN: &str = "https://login.microsoftonline.com/common/oauth2/v2.0";
 
 fn sign_ins(scopes: &[&str]) -> Vec<SignIn> {
@@ -143,21 +145,31 @@ impl Outlook {
     }
 }
 
-async fn mime(c: &Conn, id: &str, me: &str, conv: Option<String>) -> Result<Option<Inbound>> {
-    let url = format!("{}/me/messages/{id}/$value", c.base());
+async fn mime(
+    c: &Conn,
+    id: &str,
+    me: &str,
+    conv: Option<String>,
+    immutable: bool,
+) -> Result<Option<Inbound>> {
+    let url = folders::endpoint(c, &["me", "messages", id, "$value"])?;
     let token = c.bearer().await?;
-    let r = c
-        .timed(c.http().get(&url).bearer_auth(token.expose()))
-        .send()
-        .await
-        .map_err(|e| crate::http::transport("Outlook", e))?;
+    let mut req = c.http().get(url).bearer_auth(token.expose());
+    if immutable {
+        req = req.header("Prefer", folders::IMMUTABLE);
+    }
+    let r = c.timed(req).send().await.map_err(|e| crate::http::transport("Outlook", e.without_url()))?;
     if !r.status().is_success() {
         let code = r.status().as_u16();
         let body = r.text().await.unwrap_or_default();
         return Err(crate::http::status("Outlook", "outlook", code, &body, None));
     }
-    let raw = r.bytes().await.map_err(|e| crate::http::transport("Outlook", e))?;
-    Ok(email::read(&raw, id.to_string(), conv, me))
+    let raw = r.bytes().await.map_err(|e| crate::http::transport("Outlook", e.without_url()))?;
+    let mut item = email::read(&raw, id.to_string(), conv, me);
+    if immutable && let Some(item) = &mut item {
+        item.meta["outlook_immutable"] = json!(true);
+    }
+    Ok(item)
 }
 
 /// Never search by subject or recipient when Exchange rewrites an ID. Ask
@@ -255,6 +267,7 @@ impl Connector for Outlook {
                         m["id"].as_str().unwrap_or_default(),
                         &addr,
                         m["conversationId"].as_str().map(str::to_string),
+                        false,
                     )
                     .await?
                     {
@@ -275,40 +288,42 @@ impl Connector for Outlook {
         let addr = c.row.account.as_ref().and_then(|a| a.email.clone()).unwrap_or_default();
         // Mail is filed only once the first full pass (every page) has recorded where "now" is.
         let primed_before = cursor.as_ref().is_some_and(|v| v["primed"].as_bool() == Some(true));
-        let url = cursor.as_ref().and_then(|v| v["link"].as_str().map(str::to_string)).unwrap_or_else(|| {
-            format!(
-                "{}/me/mailFolders/inbox/messages/delta?$select=id,conversationId,parentFolderId",
-                c.base()
-            )
-        });
-        let v = get(c, &url).await?;
+        let mut url = folders::endpoint(c, &["me", "mailFolders", "inbox", "messages", "delta"])?;
+        if let Some(link) = cursor.as_ref().and_then(|v| v["link"].as_str()) {
+            // An existing Inbox cursor can use Graph's canonical route for the well-known folder.
+            url = folders::same_origin(&url, link)?;
+        } else {
+            url.set_query(Some("$select=id,conversationId,parentFolderId"));
+        }
+        let v = folders::delta(c, &url).await?;
         let mut items = vec![];
         if primed_before {
             for m in v["value"].as_array().into_iter().flatten() {
                 if m.get("@removed").is_some() {
                     continue;
                 }
-                if let Some(mut x) = mime(
-                    c,
-                    m["id"].as_str().unwrap_or_default(),
-                    &addr,
-                    m["conversationId"].as_str().map(str::to_string),
-                )
-                .await?
-                {
-                    // Graph's well-known folder ID is stable, including on existing Inbox
-                    // delta links predating parentFolderId. Keep the opaque ID too when supplied.
-                    let mut ids = vec!["inbox"];
-                    if let Some(id) = m["parentFolderId"].as_str().filter(|s| !s.trim().is_empty()) {
-                        ids.push(id);
-                    }
-                    x.meta["folder_ids"] = json!(ids);
-                    items.push(x);
+                let Some(id) = m["id"].as_str().filter(|s| !s.is_empty()) else { continue };
+                if folders::seen(c, id)? {
+                    continue;
                 }
+                let thread = m["conversationId"].as_str().map(str::to_owned);
+                let mut x = match mime(c, id, &addr, thread, true).await {
+                    Ok(Some(item)) => item,
+                    Ok(None) => continue,
+                    Err(e) if e.code == Code::NotFound => continue,
+                    Err(e) => return Err(e),
+                };
+                // Graph's well-known Inbox route remains the filter for older workflows.
+                let mut ids = vec!["inbox"];
+                if let Some(id) = m["parentFolderId"].as_str().filter(|s| !s.trim().is_empty()) {
+                    ids.push(id);
+                }
+                x.meta["folder_ids"] = json!(ids);
+                items.push(x);
             }
         }
         let next = v["@odata.nextLink"].as_str();
-        let link = next.or(v["@odata.deltaLink"].as_str()).unwrap_or(&url).to_string();
+        let link = next.or(v["@odata.deltaLink"].as_str()).unwrap_or(url.as_str());
         // While priming, page through without filing old mail.
         let primed = primed_before || next.is_none();
         Ok(Some(Batch {

@@ -3337,6 +3337,10 @@
       "crate": "connect"
     },
     {
+      "text": "Choose a connected Outlook account in this workspace.",
+      "crate": "connect"
+    },
+    {
       "text": "Choose a connected Recall.ai account in this workspace.",
       "crate": "connect"
     },
@@ -3359,6 +3363,10 @@
     {
       "text": "Choose a file or folder to move, and where to.",
       "crate": "files"
+    },
+    {
+      "text": "Choose a folder from this Outlook account.",
+      "crate": "connect"
     },
     {
       "text": "Choose a folder of your own, outside Chausar's.",
@@ -3889,6 +3897,10 @@
       "crate": "connect"
     },
     {
+      "text": "Choose up to 12 additional Outlook folders for this account.",
+      "crate": "connect"
+    },
+    {
       "text": "Choose up to 20 calendars for private reminders.",
       "crate": "connect"
     },
@@ -3919,6 +3931,10 @@
     {
       "text": "Choose when to review chats for learning",
       "crate": "agents"
+    },
+    {
+      "text": "Choose whether to check an Outlook folder for new mail",
+      "crate": "connect"
     },
     {
       "text": "Choose which AI continues this work.",
@@ -7641,6 +7657,10 @@
       "crate": "files"
     },
     {
+      "text": "List folders in one Outlook account",
+      "crate": "connect"
+    },
+    {
       "text": "List generation providers",
       "crate": "content"
     },
@@ -9529,6 +9549,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner can choose Outlook folders.",
+      "crate": "connect"
+    },
+    {
       "text": "Only the owner can choose a connected tool for a message.",
       "crate": "agents"
     },
@@ -10223,6 +10247,14 @@
     {
       "text": "Our work for {name} at \"{label}\" is late.",
       "crate": "careers"
+    },
+    {
+      "text": "Outlook did not return a usable folder response. Try again shortly.",
+      "crate": "connect"
+    },
+    {
+      "text": "Outlook has too many folders to list safely.",
+      "crate": "connect"
     },
     {
       "text": "Package",
@@ -11074,6 +11106,10 @@
     },
     {
       "text": "Read saved replies for this sending account",
+      "crate": "connect"
+    },
+    {
+      "text": "Read selected Outlook folders",
       "crate": "connect"
     },
     {

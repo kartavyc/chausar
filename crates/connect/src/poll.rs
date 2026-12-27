@@ -3,6 +3,7 @@
 //! in the same transaction that files the messages, so a crash neither loses nor repeats any.
 
 mod gmail;
+mod outlook_folders;
 
 use crate::connection::{self, Connection};
 use crate::connector::Inbound;
@@ -25,7 +26,7 @@ pub fn enqueue(tx: &Tx, c: &Connection) -> Result<()> {
             .lane(format!("poll:{}", c.id))
             .attempts(8),
     )?;
-    Ok(())
+    outlook_folders::resume(tx, c)
 }
 
 /// After a restart, make sure every working connection is being polled.
@@ -166,7 +167,11 @@ async fn poll_once(ctx: &Ctx, id: &str, manual_gmail: bool) -> Result<Pass> {
             }
             Err(e) => return Err(e),
         };
-        let filed = ingest::file_poll(tx, &current, &batch.items)?;
+        let filed = if current.connector == "outlook" {
+            outlook_folders::file(tx, &current, &batch.items)?
+        } else {
+            ingest::file_poll(tx, &current, &batch.items)?
+        };
         if let Some(cur) = batch.cursor.as_ref() {
             connection::set_cursor(tx, &row.id, cur)?;
         }
@@ -200,6 +205,7 @@ async fn poll_once(ctx: &Ctx, id: &str, manual_gmail: bool) -> Result<Pass> {
 
 pub fn register(s: &mut Setup) {
     gmail::register(s);
+    outlook_folders::register(s);
     s.job(POLL_JOB, Poller);
 }
 

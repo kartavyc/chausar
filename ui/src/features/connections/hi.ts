@@ -4,8 +4,10 @@ import { accessHi } from "./access-hi";
 import { resourcesHi } from "./resources-hi";
 import { selectionHi } from "./selection-hi";
 import { offersHi } from "./offers-hi";
+import { outlookHi } from "./outlook-hi";
 
 export const hi = {
+  ...outlookHi,
   "Check the GitHub account and permissions before approving access for {name}.":
     "{name} के लिए अनुमति देने से पहले GitHub खाता और अनुमतियाँ जाँचें।",
   "Enter this code only on that page. It is valid for {n} seconds. Keep this panel open.":

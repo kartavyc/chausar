@@ -1,9 +1,11 @@
 import type { Connection } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import { useAction, useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Field, Input, Select } from "@/kit";
 import type { Config } from "./model";
 import type { SetupProps } from "./setup";
+import { openPanel } from "@/shell/panel";
+import { useOwner } from "@/shell/role";
 
 const email = new Set(["gmail", "outlook", "mail"]);
 const channels = new Set([...email, "telegram", "whatsapp", "slack", "discord"]);
@@ -167,6 +169,14 @@ function FolderChoice({
   set: SetupProps["set"];
 }) {
   const gmail = account?.connector === "gmail";
+  const outlook = account?.connector === "outlook";
+  const owner = useOwner();
+  const canChooseOutlook = useHas("connections.outlook_choose_folder");
+  const watched = useOp(
+    "connections.outlook_folder_status",
+    { connection_id: account?.id ?? "", account_id: account?.account?.id ?? "" },
+    { enabled: outlook },
+  );
   const load = useAction("tools.call");
   const result = load.data as Labels | undefined;
   const labels = result && result.account_id === account?.account?.id ? result.labels : undefined;
@@ -174,6 +184,9 @@ function FolderChoice({
   if (account) {
     const inbox = account.connector === "outlook" ? "inbox" : "INBOX";
     options.push({ value: "id:" + inbox, label: t("Inbox") });
+    for (const entry of watched.data ?? []) {
+      options.push({ value: "id:" + entry.id, label: entry.path.join(" / ") || entry.name });
+    }
     for (const entry of labels ?? []) {
       if (entry.type === "user" && entry.id !== inbox)
         options.push({ value: "id:" + entry.id, label: entry.name });
@@ -181,7 +194,8 @@ function FolderChoice({
   }
   const current = typeof folder === "string" && folder ? "id:" + folder : "missing";
   const known = options.some((o) => o.value === current);
-  const unavailable = folder !== undefined && !known && (!gmail || !!result || !folder);
+  const loadingOutlook = outlook && canChooseOutlook && watched.isPending && !!folder;
+  const unavailable = folder !== undefined && !known && !loadingOutlook && (!gmail || !!result || !folder);
   if (!known && folder !== undefined)
     options.push({
       value: "missing",
@@ -200,7 +214,9 @@ function FolderChoice({
             ? t("Choose one email account to filter by folder or Gmail label.")
             : gmail
               ? t("Only new Inbox mail with the selected label starts this workflow.")
-              : t("This account checks only Inbox for new mail.")
+              : outlook && canChooseOutlook
+                ? t("Choose Inbox or an Outlook folder the owner has selected for sync.")
+                : t("This account checks only Inbox for new mail.")
         }
       >
         <Select
@@ -224,6 +240,11 @@ function FolderChoice({
           }
         >
           {t("Load Gmail labels")}
+        </Button>
+      )}
+      {outlook && canChooseOutlook && owner && (
+        <Button size="sm" onClick={() => openPanel("connector", "outlook")}>
+          {t("Manage Outlook folder sync")}
         </Button>
       )}
       {unavailable && (
