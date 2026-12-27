@@ -47,6 +47,7 @@ export function ProviderRow({
   main,
   plain,
   renew,
+  focus,
   onReady,
 }: {
   p: Provider;
@@ -55,17 +56,19 @@ export function ProviderRow({
   /** This is the one the person most likely wants, so its button is the main one. */
   main?: boolean;
   renew?: boolean;
+  focus?: boolean;
   onReady?: (p: Provider) => void;
 }) {
   const may = useMayConnectAI();
   const row = useRef<HTMLLIElement>(null);
   const renewal = renew && may && p.connected && p.kind === "program";
+  const highlighted = renewal || focus;
   useEffect(() => {
-    if (renewal) {
+    if (highlighted) {
       row.current?.focus({ preventScroll: true });
       row.current?.scrollIntoView({ block: "center" });
     }
-  }, [renewal]);
+  }, [highlighted]);
   const local = useHas("providers.choose_local") && isModelServer(p);
   const [selecting, select] = useState(false);
   const restricted = p.custom && p.kind !== "program" && p.connected && p.works_here === false;
@@ -235,10 +238,10 @@ export function ProviderRow({
     <>
       <Row
         ref={row}
-        tabIndex={renewal ? -1 : undefined}
-        aria-label={renewal ? p.name : undefined}
+        tabIndex={highlighted ? -1 : undefined}
+        aria-label={highlighted ? p.name : undefined}
         className={cx(
-          renewal && "rounded-lg bg-accent-soft ring-2 ring-accent ring-offset-4 ring-offset-surface",
+          highlighted && "rounded-lg bg-accent-soft ring-2 ring-accent ring-offset-4 ring-offset-surface",
         )}
         stack
         lead={<Avatar name={p.name} size={32} />}

@@ -3,6 +3,10 @@
 //! shell profile or installed program of this computer is read or started.
 #![cfg(unix)]
 
+#[path = "rediscover/stale.rs"]
+mod stale;
+
+use chausar_kernel::policy::{self, PolicyInput, Rule, Scope};
 use chausar_kernel::testkit::{agent, eventually, kernel, owner};
 use chausar_kernel::{Actor, Code, Ctx, Kernel, Role};
 use chausar_providers::acp::{Acp, catalog::Program};
@@ -211,5 +215,39 @@ async fn concurrent_model_lists_share_a_scan_and_explicit_recheck_is_immediate()
     assert_eq!(one(&asking, "new").await["state"], "off");
     assert_eq!((program.glances(), program.checks()), (3, 0));
     assert!(brain.seen().is_empty());
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn model_listing_uses_saved_presence_when_recheck_needs_permission() {
+    let program = Account::new(Scripted::new([]), Health::new(Found::NotInstalled));
+    let k = start(vec![("new", "New AI", program.clone() as Arc<dyn Backend>)]).await;
+    let asking = agent(&k, "agt_asking");
+    let ws = asking.workspace().unwrap();
+    program.becomes(Health::new(Found::Unproven));
+
+    let mut id = None;
+    for rule in [Rule::Ask, Rule::Deny, Rule::Allow] {
+        id = Some(
+            k.db()
+                .write(|tx| {
+                    let input = PolicyInput {
+                        title: "Program lookups".into(),
+                        rule,
+                        scope: Scope { tools: vec!["providers.recheck".into()], ..Default::default() },
+                        limits: Default::default(),
+                        enabled: true,
+                    };
+                    Ok(policy::save(tx, ws, id.as_deref(), input, "owner")?.id)
+                })
+                .unwrap(),
+        );
+        let state = if rule == Rule::Allow { "off" } else { "not_installed" };
+        assert_eq!(one(&asking, "new").await["state"], state);
+        assert_eq!(program.glances(), if rule == Rule::Allow { 2 } else { 1 });
+    }
+    assert_eq!(program.checks(), 0);
+    let approvals = owner(&k).call("approvals.list", json!({})).await.unwrap();
+    assert_eq!(approvals, json!([]));
     k.shutdown().await;
 }

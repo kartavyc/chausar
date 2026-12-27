@@ -1,7 +1,7 @@
 //! A chat agent looking for an AI program installed a moment ago. Both providers are synthetic.
 use chausar_agents::Agents;
-use chausar_kernel::Code;
 use chausar_kernel::testkit::{self, eventually, kernel, owner};
+use chausar_kernel::{Actor, Code, Role};
 use chausar_providers::backend::{Backend, Found, Health};
 use chausar_providers::manage::{ProviderKind, Providers};
 use chausar_providers::testkit::{Account, Scripted, answer, call};
@@ -160,5 +160,55 @@ async fn an_authorized_agent_edit_checks_only_the_named_programs() {
     );
     assert_eq!((primary.glances(), backup.glances(), other.glances()), (2, 2, 1));
     assert_eq!((primary.checks(), backup.checks(), other.checks()), (0, 0, 0));
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn model_requests_find_installed_programs_without_using_them() {
+    let brain = Scripted::new([]);
+    let chat_ai = Account::new(brain.clone(), Health::new(Found::NotInstalled));
+    let agent_ai = Account::new(brain.clone(), Health::new(Found::NotInstalled));
+    let providers = Providers::only(vec![
+        ("chat-ai", "Chat AI", ProviderKind::Program, chat_ai.clone() as Arc<dyn Backend>),
+        ("agent-ai", "Agent AI", ProviderKind::Program, agent_ai.clone() as Arc<dyn Backend>),
+    ]);
+    let k = kernel(vec![Box::new(providers), Box::new(Agents)]).await;
+    eventually("the first look", || chat_ai.glances() == 1 && agent_ai.glances() == 1).await;
+    let c = owner(&k);
+    let lead = c.call("agents.lead", json!({})).await.unwrap();
+    let chat = c.call("conversations.create", json!({"agent_ids":[lead["id"]]})).await.unwrap();
+    let get_chat = json!({"id":chat["id"]});
+    let defaults = c.call("providers.choices", json!({})).await.unwrap();
+    chat_ai.becomes(Health::new(Found::Unproven));
+    agent_ai.becomes(Health::new(Found::Unproven));
+
+    let choice = json!({"id":chat["id"],"choice":{"provider_id":"chat-ai"}});
+    let member = c.clone().with_actor(Actor::Person { device_id: "member".into(), role: Role::Member });
+    assert_eq!(member.call("conversations.choose_ai", choice.clone()).await.unwrap_err().code, Code::Denied);
+    let mut stale = choice.clone();
+    stale["previous"] = json!({"provider_id":"other"});
+    assert_eq!(c.call("conversations.choose_ai", stale).await.unwrap_err().code, Code::Conflict);
+    assert_eq!((chat_ai.glances(), agent_ai.glances()), (1, 1));
+
+    assert_eq!(c.call("conversations.choose_ai", choice).await.unwrap_err().code, Code::Missing);
+    assert_eq!((chat_ai.glances(), agent_ai.glances()), (2, 1));
+    let edit = json!({"id":lead["id"],"ai":{"provider_id":"agent-ai"}});
+    assert_eq!(c.call("agents.update", edit).await.unwrap_err().code, Code::Missing);
+    assert_eq!((chat_ai.glances(), agent_ai.glances()), (2, 2));
+
+    let listed = c.clone().without_optional_fetches().call("providers.list", json!({})).await.unwrap();
+    for p in listed.as_array().unwrap() {
+        assert_eq!(p["state"], "off");
+        assert_eq!(p["connected"], false);
+        assert!(p["answered_at"].is_null());
+    }
+    assert!(c.call("conversations.get", get_chat).await.unwrap()["choice"].is_null());
+    assert_eq!(
+        c.call("agents.get", json!({"id":lead["id"]})).await.unwrap()["provider_id"],
+        lead["provider_id"]
+    );
+    assert_eq!(c.call("providers.choices", json!({})).await.unwrap(), defaults);
+    assert_eq!((chat_ai.checks(), agent_ai.checks()), (0, 0));
+    assert!(brain.seen().is_empty());
     k.shutdown().await;
 }

@@ -13,6 +13,7 @@ import {
 } from "@/engine";
 import { backupRoute } from "@/features/ai/backups";
 import { CheckProgram } from "@/features/ai/check-program";
+import { InstalledPrograms, mightFindProgram } from "@/features/ai/installed-programs";
 import { ModelPick, effortWords } from "@/features/ai/model-pick";
 import { PlanChoice } from "@/features/ai/plan-choice";
 import { agentName } from "@/features/agents/names";
@@ -240,6 +241,9 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
           pick((next ? next.choice : selected) ?? {});
           clearError();
           show(true);
+          if (!read && canList && list.some(mightFindProgram)) {
+            void providers.refetch({ cancelRefetch: false });
+          }
         }}
       >
         <Cpu size={14} className="shrink-0" aria-hidden />
@@ -434,6 +438,7 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
                 }}
               />
             )}
+            {!read && canList && !providers.error && <InstalledPrograms list={list} />}
             {!read && canList && !providers.error && <CheckProgram list={list} refresh={providers.refetch} />}
             {c && <ModelHistory chat={c.id} list={list} />}
             {!read && stale && (

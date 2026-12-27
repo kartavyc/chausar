@@ -135,21 +135,44 @@ pub(crate) fn choose_now(c: &Ctx, tx: &Tx, chat: &Conversation, choice: Option<&
     apply(tx, chat, choice.cloned(), None)
 }
 
-fn choose(c: Ctx, i: ChooseAi) -> Result<Conversation> {
+fn check_change(chat: &Conversation, i: &ChooseAi) -> Result<bool> {
+    if chat.choice == i.choice && chat.ai_backups == i.backups {
+        return Ok(false);
+    }
+    if chat.choice != i.previous || chat.ai_backups != i.previous_backups || chat.next_ai.is_some() {
+        return Err(changed());
+    }
+    if !chat.active.is_empty() || chat.queued > 0 {
+        return Err(Error::conflict("Finish or remove pending messages before switching AI."));
+    }
+    validate_chat(chat, i.backups.as_deref())?;
+    Ok(true)
+}
+
+async fn refresh_picks(c: &Ctx, choice: Option<&Choice>, backups: &[Choice]) {
+    let ids: Vec<_> =
+        choice.into_iter().chain(backups).filter_map(|pick| pick.provider_id.as_deref()).collect();
+    if !ids.is_empty()
+        && let Some(hub) = c.k.ext::<ProviderHub>()
+    {
+        hub.refresh_programs(c, Some(&ids)).await;
+    }
+}
+
+async fn choose(c: Ctx, i: ChooseAi) -> Result<Conversation> {
     let ws = c.workspace()?;
+    let backups = i.backups.as_deref().unwrap_or_default();
+    if (i.choice.is_some() || !backups.is_empty())
+        && c.read(|db| check_change(&conversation::in_workspace(db, ws, &i.id)?, &i))?
+    {
+        refresh_picks(&c, i.choice.as_ref(), backups).await;
+    }
     c.write(|tx| {
         let chat = conversation::in_workspace(tx, ws, &i.id)?;
-        if chat.choice == i.choice && chat.ai_backups == i.backups {
+        if !check_change(&chat, &i)? {
             return Ok(chat);
         }
-        if chat.choice != i.previous || chat.ai_backups != i.previous_backups || chat.next_ai.is_some() {
-            return Err(changed());
-        }
-        if !chat.active.is_empty() || chat.queued > 0 {
-            return Err(Error::conflict("Finish or remove pending messages before switching AI."));
-        }
-        validate_chat(&chat, i.backups.as_deref())?;
-        validate_picks(&c, tx, &chat, i.choice.as_ref(), i.backups.as_deref().unwrap_or_default())?;
+        validate_picks(&c, tx, &chat, i.choice.as_ref(), backups)?;
         apply(tx, &chat, i.choice, i.backups)?;
         conversation::get(tx, &i.id)
     })
@@ -165,28 +188,39 @@ struct ScheduleAi {
     next: Option<NextChatAi>,
 }
 
-fn schedule(c: Ctx, i: ScheduleAi) -> Result<Conversation> {
+fn scheduled<'a>(chat: &Conversation, i: &'a ScheduleAi) -> Result<Option<&'a NextChatAi>> {
+    if chat.choice != i.previous || chat.next_ai != i.previous_next {
+        return Err(changed());
+    }
+    if chat.active.is_empty() && chat.queued == 0 {
+        return Err(Error::conflict("This chat has finished its work. Reopen the AI picker."));
+    }
+    // Work chats wait for an idle point before the owner can review a new route.
+    // In particular, do not stage a change behind work that needs approval or is blocked.
+    if chat.kind == ConversationKind::Work {
+        return Err(Error::conflict("Finish or remove pending messages before switching AI."));
+    }
+    validate_chat(chat, None)?;
+    // Choosing the current AI again cancels a pending change, including a pending reset.
+    Ok(i.next.as_ref().filter(|n| n.choice != chat.choice))
+}
+
+async fn schedule(c: Ctx, i: ScheduleAi) -> Result<Conversation> {
     let ws = c.workspace()?;
+    if i.next.as_ref().is_some_and(|n| n.choice.is_some()) {
+        let choice = c.read(|db| {
+            let chat = conversation::in_workspace(db, ws, &i.id)?;
+            Ok(scheduled(&chat, &i)?.and_then(|n| n.choice.as_ref()))
+        })?;
+        refresh_picks(&c, choice, &[]).await;
+    }
     c.write(|tx| {
         let chat = conversation::in_workspace(tx, ws, &i.id)?;
-        if chat.choice != i.previous || chat.next_ai != i.previous_next {
-            return Err(changed());
-        }
-        if chat.active.is_empty() && chat.queued == 0 {
-            return Err(Error::conflict("This chat has finished its work. Reopen the AI picker."));
-        }
-        // Choosing the current AI again cancels a pending change, including a pending reset.
-        let next = i.next.filter(|n| n.choice != chat.choice);
-        // Work chats wait for an idle point before the owner can review a new route.
-        // In particular, do not stage a change behind work that needs approval or is blocked.
-        if chat.kind == ConversationKind::Work {
-            return Err(Error::conflict("Finish or remove pending messages before switching AI."));
-        }
-        validate_chat(&chat, None)?;
-        validate_picks(&c, tx, &chat, next.as_ref().and_then(|n| n.choice.as_ref()), &[])?;
+        let next = scheduled(&chat, &i)?;
+        validate_picks(&c, tx, &chat, next.and_then(|n| n.choice.as_ref()), &[])?;
         tx.execute(
             "UPDATE conversations SET next_ai=?, updated_at=? WHERE id=? AND workspace_id=?",
-            params![next.as_ref().map(serde_json::to_string).transpose()?, tx.now, i.id, ws],
+            params![next.map(serde_json::to_string).transpose()?, tx.now, i.id, ws],
         )?;
         tx.emit(NewEvent::new(ws, "conversations", "updated", &i.id, json!({})))?;
         conversation::get(tx, &i.id)
@@ -198,12 +232,12 @@ pub(crate) fn register(s: &mut Setup) {
         Op::write("conversations.schedule_ai", "Change AI after this chat finishes its work")
             .describe("Set, replace or cancel the AI choice that takes effect when this chat has no active work or queued messages.")
             .ui_only(),
-        |c: Ctx, i: ScheduleAi| async move { schedule(c, i) },
+        schedule,
     );
     s.ops.add(
         Op::write("conversations.choose_ai", "Choose the AI for this chat")
             .describe("Choose a connected AI and model for future replies in one idle chat, or clear the choice to follow each agent again.")
             .ui_only(),
-        |c: Ctx, i: ChooseAi| async move { choose(c, i) },
+        choose,
     );
 }

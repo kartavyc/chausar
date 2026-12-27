@@ -26,8 +26,9 @@ export function Ai() {
   const { query: parameters } = usePlace();
   const target = parameters.get("show");
   const renew = parameters.get("provider");
+  const program = parameters.get("program");
   // A jump to a preference should not start discovery of local programs.
-  const { query, list, looking } = useProviders(!!may && !target && !renew);
+  const { query, list, looking } = useProviders(!!may && !target && !renew && !program);
   const [account, requestAccount] = useState(false);
   const pc = useComputer();
   const [more, setMore] = useState(false);
@@ -47,7 +48,13 @@ export function Ai() {
       <Section title={title}>
         <List>
           {some.map((p) => (
-            <ProviderRow key={p.id} p={p} plain={plain} renew={!!may && p.connected && p.id === renew} />
+            <ProviderRow
+              key={p.id}
+              p={p}
+              plain={plain}
+              renew={!!may && p.connected && p.id === renew}
+              focus={!!may && p.kind === "program" && p.id === program}
+            />
           ))}
         </List>
       </Section>
@@ -87,7 +94,7 @@ export function Ai() {
           {group(t("Custom servers"), servers)}
           {group(pc.on, here)}
           {group(t("With a key, paid for as it is used"), keys, true)}
-          {more && group(t("To install"), absent)}
+          {group(t("To install"), more ? absent : absent.filter((p) => p.id === program))}
           <div className="flex flex-wrap items-center gap-2">
             {may && !more && codex && <CodexCopies p={codex} />}
             {absent.length > 0 && !more && (

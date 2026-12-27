@@ -274,7 +274,8 @@ async fn refresh_requested_programs(
     let requested = std::iter::once((provider, model))
         .chain(backups.iter().map(|pick| (pick.provider_id.as_deref(), pick.model.as_deref())));
     let named = |id: &str| !id.trim().is_empty();
-    let ids: Vec<_> = requested.clone().filter_map(|(p, _)| p.filter(|id| named(id))).collect();
+    let ids: Vec<_> =
+        requested.clone().filter_map(|(p, _)| p.map(str::trim).filter(|id| named(id))).collect();
     let model_only =
         requested.filter(|(p, _)| p.is_none_or(|id| !named(id))).any(|(_, m)| m.is_some_and(named));
     let Some(hub) = c.k.ext::<ProviderHub>().filter(|_| model_only || !ids.is_empty()) else { return };
@@ -342,7 +343,15 @@ pub(crate) fn register(s: &mut Setup) {
             .shows_or(super::yes::update),
         |c: Ctx, i: AgentUpdate| async move {
             let ws = c.workspace()?.to_string();
-            refresh_requested_programs(&c, &ws, i.provider_id.as_deref(), i.model.as_deref(), i.fallbacks.as_deref().unwrap_or_default()).await;
+            let (provider, model) = i.ai.as_ref().map_or(
+                (i.provider_id.as_deref(), i.model.as_deref()),
+                |ai| (ai.provider_id.as_deref(), ai.model.as_deref()),
+            );
+            let fallbacks = i.fallbacks.as_deref().unwrap_or_default();
+            if provider.is_some() || model.is_some() || !fallbacks.is_empty() {
+                c.read(|db| in_workspace(db, &ws, &i.id).map(|_| ()))?;
+                refresh_requested_programs(&c, &ws, provider, model, fallbacks).await;
+            }
             // Plan first holds from the moment it is saved, so a program that works with tools of
             // its own is stopped before that. Its work goes on without them.
             let _bar = match i.plan_first == Some(true)

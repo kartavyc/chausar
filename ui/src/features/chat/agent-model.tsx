@@ -2,6 +2,7 @@ import { Clock3, Cpu } from "lucide-react";
 import { useState } from "react";
 import type { Agent, Choice, Conversation, Provider } from "@/contracts";
 import { useAction, useOp, useOperations, usePatch } from "@/engine";
+import { InstalledPrograms, mightFindProgram } from "@/features/ai/installed-programs";
 import { effortWords, ModelPick } from "@/features/ai/model-pick";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Spinner } from "@/kit";
@@ -61,7 +62,8 @@ function Picker({ agent, chat }: { agent: AgentWithRoute; chat: Conversation }) 
   const [draft, edit] = useState<{ previous: Choice; value: Choice }>();
   const providers = useOp("providers.list", {});
   const defaults = useOp("providers.choices", {}).data?.default;
-  const list = (providers.data ?? [])
+  const all = providers.data ?? [];
+  const list = all
     .filter((p) => p.connected && p.state === "ready" && p.works_here !== false)
     .map((p) =>
       p.id === defaults?.provider_id && defaults.model
@@ -121,6 +123,7 @@ function Picker({ agent, chat }: { agent: AgentWithRoute; chat: Conversation }) 
         onClick={() => {
           save.reset();
           edit({ previous: saved, value: selected });
+          if (all.some(mightFindProgram)) void providers.refetch({ cancelRefetch: false });
         }}
       >
         <span className="max-w-36 truncate narrow:hidden">{shown}</span>
@@ -179,6 +182,7 @@ function Picker({ agent, chat }: { agent: AgentWithRoute; chat: Conversation }) 
                 }}
               />
             )}
+            {!providers.error && <InstalledPrograms list={all} />}
             {stale && (
               <p role="alert">
                 {t("The AI changed in another window. Reopen this picker to review the latest choice.")}

@@ -5,6 +5,8 @@ export const hi = {
   "AI program": "AI प्रोग्राम",
   "Checks one program without sending a message.": "बिना संदेश भेजे एक प्रोग्राम की जाँच होती है।",
   "Ready to choose in this chat.": "इस चैट में चुनने के लिए तैयार है।",
+  "{name} was found. Connect it before choosing a model.": "{name} मिल गया। मॉडल चुनने से पहले इसे कनेक्ट करें।",
+  "Set up {name}": "{name} सेट अप करें",
   "Compare plan limits": "प्लान की सीमाओं की तुलना करें",
   "Account usage": "खाते का इस्तेमाल",
   "Last reported usage. These limits belong to the account and can include work outside Chausar.":

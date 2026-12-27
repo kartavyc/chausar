@@ -4,6 +4,8 @@ use super::Desk;
 use super::store::{self, Provider, ProviderKind, ProviderState};
 use crate::backend::{FixKind, Found};
 use crate::hub::{Entry, ProviderHub};
+use chausar_kernel::kernel::OwnerDevices;
+use chausar_kernel::rusqlite::Connection;
 use chausar_kernel::{Actor, Ctx, Result};
 use futures::{StreamExt, stream};
 use schemars::JsonSchema;
@@ -54,6 +56,11 @@ fn recently_checked(entry: &Entry) -> bool {
     entry.presence_checked.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed() < COOLDOWN)
 }
 
+fn owner_grant(c: &Ctx, db: &Connection, device: &str) -> Result<Option<String>> {
+    let Some(owners) = c.k.ext::<OwnerDevices>() else { return Ok(None) };
+    Ok((owners.0)(db, device)?.map(|owner| owner.grant))
+}
+
 impl ProviderHub {
     /// Before listing models or considering a named provider, refresh supported program presence.
     /// A missing, slow or restricted fetch leaves the caller with the last saved information.
@@ -85,15 +92,31 @@ impl Desk {
         if !c.is_optional_fetch() || !matches!(c.actor, Actor::Owner) {
             c.workspace()?;
         }
+        let grant = if let Some(device) = c.authenticated_device().filter(|_| matches!(c.actor, Actor::Owner))
+        {
+            let Some(grant) = c.read(|db| owner_grant(c, db, device))? else { return Ok(vec![]) };
+            Some((device, grant))
+        } else {
+            None
+        };
+        let device = grant.as_ref().map(|(id, token)| (*id, token.as_str()));
         let all = c.read(store::list)?;
         let wanted =
             all.into_iter().filter(|p| eligible(p) && input.id.as_ref().is_none_or(|id| *id == p.id));
-        let results: Vec<_> =
-            stream::iter(wanted).map(|p| self.program_presence(c, p)).buffered(PARALLEL).collect().await;
+        let results: Vec<_> = stream::iter(wanted)
+            .map(|p| self.program_presence(c, p, device))
+            .buffered(PARALLEL)
+            .collect()
+            .await;
         Ok(results.into_iter().collect::<Result<Vec<_>>>()?.into_iter().flatten().collect())
     }
 
-    async fn program_presence(&self, c: &Ctx, p: Provider) -> Result<Option<ProgramPresence>> {
+    async fn program_presence(
+        &self,
+        c: &Ctx,
+        p: Provider,
+        device: Option<(&str, &str)>,
+    ) -> Result<Option<ProgramPresence>> {
         let Some(entry) = self.hub.entry(&p.id) else { return Ok(None) };
         let Some(backend) = entry.backend.clone() else { return Ok(None) };
         // Share the lock with scheduled and owner checks. Keep it in the worker so that even if
@@ -110,12 +133,27 @@ impl Desk {
             };
             one
         };
-        let current = c.read(|db| store::get(db, &p.id))?;
-        if current.reach.client_id != entry.client_id || !eligible(&current) {
+        let check_device = |db: &Connection| -> Result<bool> {
+            match device {
+                Some((id, grant)) => Ok(owner_grant(c, db, id)?.as_deref() == Some(grant)),
+                None => Ok(true),
+            }
+        };
+        let Some(before) = c.read(|db| check_device(db)?.then(|| store::get(db, &p.id)).transpose())? else {
+            return Ok(None);
+        };
+        if before.reach.client_id != entry.client_id || !eligible(&before) {
             return Ok(None);
         }
-        let Ok((_one, health)) = tokio::task::spawn_blocking(move || (one, backend.program_presence())).await
-        else {
+        let checked = entry.presence_checked.clone();
+        let work = tokio::task::spawn_blocking(move || {
+            let health = backend.program_presence();
+            // The caller may stop waiting before the filesystem answers. Keep the cooldown
+            // with the scan, so the next caller cannot immediately start the same work again.
+            *checked.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+            (one, health)
+        });
+        let Ok((_one, health)) = work.await else {
             return Ok(Some(ProgramPresence { id: p.id, status: Presence::Unchecked }));
         };
         let status = health.as_ref().map_or(Presence::Unchecked, |health| match health.found {
@@ -126,24 +164,20 @@ impl Desk {
             Found::Unproven => Presence::Present,
             _ => Presence::Unchecked,
         });
-        if matches!(status, Presence::Present) {
-            let still_eligible = c.write(|tx| {
-                let current = store::get(tx, &p.id)?;
-                if current.reach.client_id != entry.client_id || !eligible(&current) {
+        let unchanged = |db: &Connection| Ok(check_device(db)? && store::get(db, &p.id)? == before);
+        let accepted = if matches!(status, Presence::Present) && !before.connected {
+            c.write(|tx| {
+                if !unchanged(tx)? {
                     return Ok(false);
                 }
                 // An installation alone cannot restore a connection or wake work waiting for one.
-                if !current.connected {
-                    let version = health.as_ref().and_then(|h| h.version.as_deref());
-                    store::note_program_found(tx, &current, version)?;
-                }
+                let version = health.as_ref().and_then(|h| h.version.as_deref());
+                store::note_program_found(tx, &before, version)?;
                 Ok(true)
-            })?;
-            if !still_eligible {
-                return Ok(None);
-            }
-        }
-        *entry.presence_checked.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-        Ok(Some(ProgramPresence { id: p.id, status }))
+            })?
+        } else {
+            c.read(unchanged)?
+        };
+        Ok(accepted.then_some(ProgramPresence { id: p.id, status }))
     }
 }
