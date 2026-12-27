@@ -16,7 +16,7 @@ pub(in crate::account) fn email_proved(tx: &Tx) -> Result<()> {
 }
 
 pub(in crate::account) fn on_start(tx: &Tx) -> Result<()> {
-    // A restored or copied engine gets a new lineage, even with a matching clock.
+    // Also discard keys when the kernel detects a copy or rollback and changes the lineage.
     tx.execute("DELETE FROM account_passkeys WHERE lineage IS NOT ?", [mark::lineage(tx)?])?;
     Ok(())
 }

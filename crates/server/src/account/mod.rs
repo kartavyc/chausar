@@ -241,7 +241,25 @@ fn sign_out(c: &Ctx, tx: &Tx) -> Result<Done> {
     Ok(DONE)
 }
 
-// Restoring a backup must not restore a signed-out session or a spent code.
+/// Discard account credentials when explicitly restoring a backup, even when its event
+/// sequence and lineage match the current database. Older backups may lack these tables.
+pub fn clear_restored_account_credentials(db: &mut Connection) -> chausar_kernel::rusqlite::Result<()> {
+    let tx = db.transaction()?;
+    // A session contains any fresh email proof. Delete sessions first because they can reference a key.
+    for table in ["account_sessions", "account_requests", "account_passkeys"] {
+        let exists = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM main.sqlite_master WHERE type='table' AND name=?)",
+            [table],
+            |r| r.get::<_, bool>(0),
+        )?;
+        if exists {
+            tx.execute(&format!("DELETE FROM main.{table}"), [])?;
+        }
+    }
+    tx.commit()
+}
+
+// Keep the startup checks for a copy or rollback detected outside explicit restore.
 pub(super) fn on_start(k: &Kernel) -> Result<()> {
     k.db().write(|tx| {
         if let Some(restore) = chausar_kernel::mark::last_put_back(tx)? {

@@ -11,6 +11,8 @@
 //! the engine stopped, and moves the current database and files aside to `<home>/replaced/`
 //! instead of deleting them.
 
+#[cfg(test)]
+mod account_tests;
 mod files;
 pub use files::NoRoom;
 
@@ -304,6 +306,7 @@ fn restore_until(home: &Path, dir: &Path, until: u8) -> anyhow::Result<PathBuf> 
         )));
     }
     carry_over(home, &tmp).map_err(undo)?;
+    clear_account_credentials(&tmp).map_err(undo)?;
     if let Some(f) = &m.files {
         files::stage(dir, f, &staging).map_err(undo)?;
     }
@@ -352,6 +355,13 @@ fn restore_until(home: &Path, dir: &Path, until: u8) -> anyhow::Result<PathBuf> 
     std::fs::remove_file(home.join(RESTORING))?;
     Ok(kept)
 }
+
+fn clear_account_credentials(path: &Path) -> anyhow::Result<()> {
+    let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    chausar_server::clear_restored_account_credentials(&mut db)
+        .context("could not clear account credentials from the restored database")
+}
+
 fn finish(home: &Path) {
     let _ = std::fs::remove_dir_all(home.join(STAGING));
     let _ = std::fs::remove_file(home.join(DAMAGED));
@@ -544,6 +554,8 @@ pub fn recover(home: &Path) -> anyhow::Result<Option<bool>> {
         let _ = std::fs::remove_dir(&j.kept);
         tracing::warn!(from = %j.from.display(), "a restore was stopped part way; the data is as it was before it");
     } else {
+        // An earlier engine may have installed the copy before it knew to clear credentials.
+        clear_account_credentials(&home.join(DB))?;
         finish(home);
         tracing::info!(from = %j.from.display(), "a restore stopped at its last step was finished");
     }
