@@ -2425,6 +2425,32 @@
     ]
   },
   {
+    "name": "channel route",
+    "table": "channel_route_requests",
+    "states": [
+      {
+        "name": "pending",
+        "terminal": false,
+        "explain": "The lead is choosing who should answer."
+      },
+      {
+        "name": "settled",
+        "terminal": true,
+        "explain": "The routing decision is in the chat."
+      }
+    ],
+    "events": [
+      "settle"
+    ],
+    "transitions": [
+      [
+        "pending",
+        "settle",
+        "settled"
+      ]
+    ]
+  },
+  {
     "name": "chat_follow_up",
     "table": "chat_follow_ups",
     "states": [

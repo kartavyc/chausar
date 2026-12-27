@@ -2142,6 +2142,7 @@ export type ChannelSettings = {
   quiet: boolean;
   active_limit?: number | null;
   handoff_limit?: number | null;
+  automatic_routing?: boolean | null;
 };
 
 export type ChannelView = {
@@ -8807,6 +8808,8 @@ export type MessageRules = {
 };
 
 export type MessageSend = {
+  /** Reuse the same key to recover the receipt for an automatically routed send. */
+  request_id?: string | null;
   /** Ordered team seen while composing. A different lead is a different destination. */
   expected_agents?: string[] | null;
   conversation_id?: string;

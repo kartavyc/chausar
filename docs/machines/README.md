@@ -783,6 +783,22 @@ stateDiagram-v2
 | declined | yes | You said no. |
 | replaced | yes | A newer change took its place. |
 
+## channel route
+
+Stored in `channel_route_requests`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending
+    pending --> settled: settle
+    settled --> [*]
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| pending |  | The lead is choosing who should answer. |
+| settled | yes | The routing decision is in the chat. |
+
 ## chat_follow_up
 
 Stored in `chat_follow_ups`.
