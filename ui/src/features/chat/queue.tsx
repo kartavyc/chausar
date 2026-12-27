@@ -3,7 +3,6 @@ import {
   ArrowDown,
   ArrowUp,
   GripVertical,
-  MessageSquarePlus,
   MoreHorizontal,
   Pencil,
   SendHorizontal,
@@ -14,6 +13,7 @@ import { type DragEvent, useState } from "react";
 import {
   type ActiveRun,
   type Conversation,
+  type Message,
   type QueuedMessage,
   useAction,
   useCurrentServer,
@@ -22,6 +22,7 @@ import {
   useWorkspace,
 } from "@/engine";
 import { type QueueDrafts, useQueueDrafts } from "./queue-drafts";
+import { AddToReply, queueReplies, type Reply } from "./queue-reply";
 import { QueueTool } from "./queue-tool";
 import { SavedTool } from "./use-tool-choice";
 import { t, tn } from "@/i18n";
@@ -30,16 +31,17 @@ import { go } from "@/shell/router";
 import { useCan } from "@/shell/role";
 import { useWho } from "@/features/agents/use-agents";
 
-export function Queue({ chat, enabled }: { chat: Conversation; enabled: boolean }) {
+type QueueProps = { chat: Conversation; messages: Message[]; enabled: boolean };
+
+export function Queue({ chat, messages, enabled }: QueueProps) {
   const scope = JSON.stringify([useCurrentServer().id, useWorkspace().id, useWho().self, chat.id]);
-  return <QueueView key={scope} scope={scope} chat={chat} enabled={enabled} />;
+  return <QueueView key={scope} scope={scope} chat={chat} messages={messages} enabled={enabled} />;
 }
 
-function QueueView({ scope, chat, enabled }: { scope: string; chat: Conversation; enabled: boolean }) {
+function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: string }) {
   const drafts = useQueueDrafts(scope);
   const conversation = chat.id;
   const here = enabled && chat.kind !== "work";
-  const working = here ? chat.active.find((r) => r.state === "working" && r.turn > 0) : undefined;
   const destination =
     here && chat.kind !== "group" && chat.agent_ids.length === 1 ? chat.agent_ids[0] : undefined;
   const fresh = useAction("messages.queue_new_chat", { quiet: true });
@@ -136,17 +138,9 @@ function QueueView({ scope, chat, enabled }: { scope: string; chat: Conversation
                 owner={owner}
                 from={m.sender ? who.actor(m.sender) : undefined}
                 drafts={drafts}
-                interrupt={chat.active.length === 1 ? working : undefined}
-                join={
-                  working &&
-                  m.state === "waiting" &&
-                  !!m.text &&
-                  !m.skills.length &&
-                  !m.requested_tool &&
-                  !m.files.length
-                    ? () => join(m, working)
-                    : undefined
-                }
+                replies={here && m.state === "waiting" ? queueReplies(chat, m, who.byId, messages) : []}
+                onlyActive={chat.active.length === 1}
+                join={join}
                 transfer={
                   destination && m.state === "waiting" && !m.reply_to
                     ? () => transfer(m, destination)
@@ -209,7 +203,8 @@ function Waiting({
   mine,
   owner,
   drafts,
-  interrupt,
+  replies,
+  onlyActive,
   join,
   transfer,
   routing,
@@ -226,8 +221,9 @@ function Waiting({
   mine: boolean;
   owner: boolean;
   drafts: QueueDrafts;
-  interrupt?: ActiveRun;
-  join?: () => void;
+  replies: Reply[];
+  onlyActive: boolean;
+  join: (m: QueuedMessage, reply: ActiveRun) => void;
   transfer?: () => void;
   routing: boolean;
   joining: boolean;
@@ -250,6 +246,7 @@ function Waiting({
   const seen = { text: m.text, state: m.state };
   const held = m.state === "held";
   const stopped = m.state === "after_stop";
+  const interrupt = onlyActive && replies.length === 1 ? replies[0]?.run : undefined;
   const canReorder = movable && can("messages.queue_reorder");
   const canTransfer = mine && transfer && can("messages.queue_new_chat") && can("conversations.create");
   const pending =
@@ -389,6 +386,7 @@ function Waiting({
       )}
       {mine && interrupt && !stopped && !held && can("messages.queue_now") && (
         <Button
+          key={JSON.stringify([m.text, interrupt.id, interrupt.turn])}
           disabled={pending}
           size="sm"
           icon={SendHorizontal}
@@ -454,30 +452,15 @@ function Waiting({
           onClick={() => cancel.mutate({ id: m.id, seen }, { onSuccess: finish })}
         />
       )}
-      {mine && join && can("messages.queue_steer") && (
-        <div
-          className={cx(
-            "flex w-full flex-wrap items-center justify-between gap-x-2 text-xs text-mute",
-            canReorder ? "pl-5" : "pl-2",
-          )}
-        >
-          <span>
-            {m.reason === "You asked for it to wait."
-              ? t("You asked for it to wait.")
-              : t("Waiting for this reply to finish")}
-          </span>
-          <Button
-            kind="ghost"
-            size="sm"
-            icon={MessageSquarePlus}
-            className="text-accent-strong"
-            busy={joining}
-            disabled={pending}
-            onClick={join}
-          >
-            {t("Add to current reply")}
-          </Button>
-        </div>
+      {mine && can("messages.queue_steer") && replies.length > 0 && (
+        <AddToReply
+          message={m}
+          replies={replies}
+          join={join}
+          joining={joining}
+          pending={pending}
+          indent={canReorder}
+        />
       )}
     </li>
   );

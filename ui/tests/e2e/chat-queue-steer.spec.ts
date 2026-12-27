@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { Conversation, Message, MessageSent, QueuedMessage } from "../../src/contracts";
 import { expect, KEYS, test, type Stage } from "./fixtures";
 import { caller } from "./seed";
+import { parallelTest } from "./parallel-team";
 
 async function busyChat(page: Page, app: Stage) {
   const ws = await app.workspace("Oak Studio");
@@ -179,4 +180,115 @@ test("stop and send delivers only the urgent item and leaves the held edit alone
   expect((await pending()).map((m) => [m.id, m.state])).toEqual([[held.message_id, "held"]]);
   const history = (await app.call("messages.list", input, ws)) as Message[];
   expect(history.filter((m) => m.id === urgent.message_id)).toHaveLength(1);
+});
+
+parallelTest("a queued correction reaches only the second working provider once", async ({ page, team }) => {
+  const { app, ws, input, chat, box, runs, history, first, second } = team;
+  const text = "@" + second.agent.name + " include the blue swatches";
+  await box.fill(text);
+  await box.press("Control+Enter");
+  const queue = page.getByRole("region", { name: "Waiting in line" });
+  await expect(queue.getByText(text)).toBeVisible();
+  const queued = (await app.call("messages.queue", input, ws)) as QueuedMessage[];
+  expect(queued).toHaveLength(1);
+  await expect(queue.getByRole("button", { name: /Stop the current work/ })).toHaveCount(0);
+  const add = queue.getByRole("button", { name: /Add to current reply/ });
+  await expect(add).toHaveAccessibleName("Add to current reply from " + second.agent.name);
+  await add.click();
+  await expect(queue).toHaveCount(0);
+  expect((await chat()).active).toEqual([first.run, second.run]);
+  second.agent.finish();
+  await expect.poll(() => second.agent.requests.length).toBe(2);
+  first.agent.finish();
+  await expect.poll(async () => (await chat()).active).toEqual([]);
+  expect(await runs()).toHaveLength(2);
+  for (const { run, agent } of [first, second]) {
+    expect(await app.call("runs.get", { id: run.id }, ws)).toMatchObject({
+      agent_id: agent.id,
+      state: "done",
+      turn: run.turn,
+      choice: { provider_id: agent.provider_id },
+    });
+  }
+  expect(first.agent.requests).toHaveLength(1);
+  expect(JSON.stringify(first.agent.requests)).not.toContain(text);
+  expect(second.agent.requests).toHaveLength(2);
+  expect(second.agent.requests[1]).toEqual([...second.agent.requests[0]!, text]);
+  expect((await history()).filter((m) => m.id === queued[0]!.id)).toHaveLength(1);
+  await expect(first.article.last()).toContainText(first.agent.name + " finished the outline.");
+  await expect(second.article.last()).toContainText(second.agent.name + " revised the outline.");
+});
+
+parallelTest(
+  "an unnamed correction needs a choice and cannot join the wrong reply",
+  async ({ page, team }) => {
+    const { app, ws, input, first, second, chat } = team;
+    const text = "Include the oak samples";
+    const { message_id } = (await app.call(
+      "messages.send",
+      { ...input, mode: "queue", text, to: [second.agent.id] },
+      ws,
+    )) as MessageSent;
+    const queue = page.getByRole("region", { name: "Waiting in line" });
+    const choose = queue.getByRole("button", { name: "Choose a reply" });
+    await expect(choose).toBeVisible();
+    await expect(
+      queue.getByRole("button", { name: /Add to current reply|Stop the current work/ }),
+    ).toHaveCount(0);
+    await choose.click();
+    await page.getByRole("menuitem", { name: "Add to current reply from " + first.agent.name }).click();
+    await expect(queue.getByRole("alert")).toContainText("It is still in line.");
+    expect(await app.call("messages.queue", input, ws)).toMatchObject([{ id: message_id, text }]);
+    await queue.getByRole("button", { name: "Dismiss" }).click();
+    await choose.click();
+    await page.getByRole("menuitem", { name: "Add to current reply from " + second.agent.name }).click();
+    await expect(queue).toHaveCount(0);
+    first.agent.finish();
+    second.agent.finish();
+    await expect.poll(async () => (await chat()).active).toEqual([]);
+    expect(first.agent.requests).toHaveLength(1);
+    expect(second.agent.requests).toHaveLength(2);
+    expect(second.agent.requests[1]).toEqual([...second.agent.requests[0]!, text]);
+  },
+);
+
+parallelTest("stop and send is available only for the sole remaining recipient", async ({ page, team }) => {
+  const { app, ws, input, first, second, chat, history, runs } = team;
+  const queue = page.getByRole("region", { name: "Waiting in line" });
+  const now = queue.getByRole("button", { name: /Stop the current work/ });
+  const wait = async (text: string) =>
+    (await app.call("messages.send", { ...input, text, mode: "queue" }, ws)) as MessageSent;
+  const broadcast = await wait("@everyone keep these notes");
+  const other = await wait("@Asha save the draft");
+  const urgent = await wait("@Bina check the deadline instead");
+  await expect(queue.getByRole("listitem")).toHaveCount(3);
+  await expect(now).toHaveCount(0);
+  await expect(
+    queue
+      .getByRole("listitem")
+      .filter({ hasText: "@everyone" })
+      .getByRole("button", { name: /Add to|Choose a reply/ }),
+  ).toHaveCount(0);
+  first.agent.finish();
+  await expect.poll(async () => (await chat()).active).toEqual([second.run]);
+  await expect(now).toHaveCount(1);
+  const addressed = queue.getByRole("listitem").filter({ hasText: "@Bina" });
+  await expect(addressed.getByRole("button", { name: /Stop the current work/ })).toBeVisible();
+  await app.call("messages.queue_hold", { id: broadcast.message_id }, ws);
+  await now.click();
+  await expect.poll(second.agent.closed).toBe(true);
+  await expect.poll(async () => (await chat()).active).toEqual([]);
+  expect((await runs()).map((r) => [r.agent_id, r.state])).toEqual([
+    [second.agent.id, "done"],
+    [second.agent.id, "stopped"],
+    [first.agent.id, "done"],
+  ]);
+  expect(await app.call("messages.queue", input, ws)).toMatchObject([
+    { id: broadcast.message_id, state: "held" },
+    { id: other.message_id, state: "waiting" },
+  ]);
+  expect(first.agent.requests).toHaveLength(1);
+  expect(second.agent.requests).toHaveLength(2);
+  expect(second.agent.requests[1]?.at(-1)).toContain("check the deadline instead");
+  expect((await history()).filter((m) => m.id === urgent.message_id)).toHaveLength(1);
 });

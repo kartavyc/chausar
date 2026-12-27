@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "./fixtures";
+import { parallelTest } from "./parallel-team";
 import type { Conversation, Task } from "../../src/contracts";
 
 test("create a team, change the first responder and restore the chat", async ({ page, app }, info) => {
@@ -104,7 +105,7 @@ test("delegate from a team chat and start a real replacement attempt when reassi
   });
 });
 
-test("stop one agent in a group without stopping its teammate", async ({ page, app }) => {
+test("stop one queued agent, then archive the team and stop the remaining work", async ({ page, app }) => {
   const ws = await app.workspace("Parallel team");
   const db = new DatabaseSync(app.home + "/chausar.sqlite");
   db.exec("PRAGMA busy_timeout = 5000");
@@ -149,3 +150,46 @@ test("queued messages keep their recipients until delivered or removed", async (
   await page.getByRole("button", { name: "Resume", exact: true }).click();
   await expect(page.getByRole("region", { name: "Waiting in line" })).toHaveCount(0);
 });
+
+parallelTest(
+  "stop one working agent and let its teammate finish in the same group",
+  async ({ page, team }) => {
+    const { chat, runs, history, first, second } = team;
+    await page.getByRole("button", { name: "Team and tasks" }).click();
+    const dialog = page.getByRole("dialog");
+    const stopFirst = dialog.getByRole("button", { name: "Stop " + first.agent.name });
+    const stopSecond = dialog.getByRole("button", { name: "Stop " + second.agent.name });
+    await expect(stopSecond).toBeVisible();
+    await stopFirst.click();
+    await expect(stopFirst).toHaveCount(0);
+    await expect(stopSecond).toBeVisible();
+    await expect.poll(first.agent.closed).toBe(true);
+    expect(second.agent.closed()).toBe(false);
+    expect((await chat()).active).toEqual([second.run]);
+    await page.keyboard.press("Escape");
+
+    const stopped = async () => (await history()).filter((m) => m.run_id === first.run.id);
+    await expect.poll(async () => (await stopped())[0]?.state).toBe("stopped");
+    const before = await stopped();
+    first.agent.finish();
+    second.agent.finish();
+    await expect.poll(async () => (await chat()).active).toEqual([]);
+    await expect(second.article).toContainText(second.agent.name + " finished the outline.");
+    const late = page.getByText(first.agent.name + " finished the outline.", { exact: false });
+    await expect(late).toHaveCount(0);
+    await page.reload();
+    await expect(second.article).toContainText(second.agent.name + " finished the outline.");
+    await expect(first.article.last()).toContainText(first.agent.name + " started the outline.");
+    await expect(late).toHaveCount(0);
+    expect(await stopped()).toEqual(before);
+    expect((await history()).filter((m) => m.run_id === second.run.id)).toMatchObject([
+      { state: "complete" },
+    ]);
+    expect((await runs()).map((r) => [r.id, r.state, r.turn])).toEqual([
+      [second.run.id, "done", second.run.turn],
+      [first.run.id, "stopped", first.run.turn],
+    ]);
+    expect(first.agent.requests).toHaveLength(1);
+    expect(second.agent.requests).toHaveLength(1);
+  },
+);

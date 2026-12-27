@@ -1,0 +1,135 @@
+import { MessageSquarePlus } from "lucide-react";
+import { Button, Menu, cx } from "@/kit";
+import { t } from "@/i18n";
+import type { ActiveRun, Agent, Conversation, Message, QueuedMessage } from "@/contracts";
+import { agentName, skeleton } from "@/features/agents/names";
+
+type Team = ReadonlyMap<string, Pick<Agent, "name" | "state" | "lead">>;
+export type Reply = { run: ActiveRun; name?: string };
+
+// Match the group's longest @name, ignoring addresses and quoted lines.
+// Never narrow a broadcast or a list of recipients to whoever is still working.
+function mentioned(text: string, ids: string[], team: Team) {
+  let named: string | undefined;
+  const names = ids.map((id) => ({ id, name: team.get(id)!.name.toLowerCase() }));
+  for (const line of text.toLowerCase().split(/[\r\n\u2028\u2029]/)) {
+    if (/^\s*>(?![=\p{N}])/u.test(line)) continue;
+    for (const at of line.matchAll(/(?<![\p{Alphabetic}\p{N}])@/gu)) {
+      const rest = line.slice(at.index + 1);
+      const matches = (name: string) =>
+        rest.startsWith(name) && !/^[\p{Alphabetic}\p{N}]/u.test(rest.slice(name.length));
+      if (matches("everyone") || matches("all")) return null;
+      const found = names.filter((a) => matches(a.name)).sort((a, b) => b.name.length - a.name.length);
+      const next = found[0];
+      if (!next || next.name === found[1]?.name || (named && named !== next.id)) return null;
+      named = next.id;
+    }
+  }
+  return named;
+}
+
+export function queueReplies(
+  chat: Pick<Conversation, "id" | "kind" | "agent_ids" | "active">,
+  message: Pick<QueuedMessage, "conversation_id" | "text" | "reply_to">,
+  team: Team,
+  messages: Pick<Message, "id" | "conversation_id" | "sender">[],
+): Reply[] {
+  if (message.conversation_id !== chat.id || chat.kind === "work") return [];
+  const working = chat.active.filter((r) => r.state === "working" && r.turn > 0);
+  if (!working.length) return [];
+  const ids = chat.agent_ids;
+  if (chat.kind !== "group") {
+    const [run] = working;
+    return run && working.length === 1 && ids.length === 1 && run.agent_id === ids[0] ? [{ run }] : [];
+  }
+
+  if (!ids.every((id) => team.has(id))) return [];
+  let recipient = mentioned(message.text, ids, team);
+  if (recipient === null) return [];
+  if (!recipient && message.reply_to) {
+    const original = messages.find((m) => m.id === message.reply_to && m.conversation_id === chat.id);
+    if (original?.sender.kind !== "agent") return [];
+    recipient = original.sender.agent_id;
+  }
+
+  // The queue hides explicit address lists. With no visible addressee and
+  // competing replies, require a named choice. The engine still checks the
+  // actual recipient, author, words, run and turn before moving the message.
+  const replies: Reply[] = [];
+  for (const run of working) {
+    const agent = team.get(run.agent_id);
+    if (!ids.includes(run.agent_id) || agent?.state !== "active") continue;
+    if (recipient && run.agent_id !== recipient) continue;
+    const name = agentName(agent);
+    if (replies.some((other) => other.name && skeleton(other.name) === skeleton(name))) return [];
+    replies.push({ run, name });
+  }
+  if (!recipient && replies.length === 1 && replies[0]?.run.agent_id !== ids[0]) return [];
+  return replies;
+}
+
+export function AddToReply({
+  message,
+  replies,
+  join,
+  joining,
+  pending,
+  indent,
+}: {
+  message: QueuedMessage;
+  replies: Reply[];
+  join: (m: QueuedMessage, run: ActiveRun) => void;
+  joining: boolean;
+  pending: boolean;
+  indent: boolean;
+}) {
+  if (!message.text.trim() || message.skills.length || message.requested_tool || message.files.length)
+    return null;
+  const only = replies.length === 1 ? replies[0] : undefined;
+  const label = ({ name }: Reply) =>
+    name ? t("Add to current reply from {name}", { name }) : t("Add to current reply");
+  // Close an open choice if either the words or a reviewed turn changes.
+  return (
+    <div
+      key={JSON.stringify([message.text, replies.map(({ run, name }) => [run.id, run.turn, name])])}
+      className={cx(
+        "flex w-full flex-wrap items-center justify-between gap-x-2 text-xs text-mute",
+        indent ? "pl-5" : "pl-2",
+      )}
+    >
+      <span>
+        {!only
+          ? t("Only the intended agent can take this message.")
+          : message.reason === "You asked for it to wait."
+            ? t("You asked for it to wait.")
+            : t("Waiting for this reply to finish")}
+      </span>
+      {only ? (
+        <Button
+          kind="ghost"
+          size="sm"
+          icon={MessageSquarePlus}
+          className="text-accent-strong"
+          busy={joining}
+          disabled={pending}
+          onClick={() => join(message, only.run)}
+        >
+          {label(only)}
+        </Button>
+      ) : (
+        <Menu
+          trigger={
+            <Button kind="ghost" size="sm" icon={MessageSquarePlus} disabled={pending} busy={joining}>
+              {t("Choose a reply")}
+            </Button>
+          }
+          items={replies.map((reply) => ({
+            label: label(reply),
+            disabled: pending,
+            onSelect: () => join(message, reply.run),
+          }))}
+        />
+      )}
+    </div>
+  );
+}

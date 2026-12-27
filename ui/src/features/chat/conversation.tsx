@@ -166,7 +166,12 @@ export function ConversationView({
       <WorkingLine conversation={c} asleep={asleep} steps={steps} />
       <div className="mx-auto w-full max-w-[47rem] px-6 pb-4 narrow:px-3 narrow:pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
         <ReadingBar key={speech.owned.scope} source={speech} messages={data.messages} />
-        <Queue key={c.id} chat={c} enabled={writes && !stopping && !asleep && c.state === "open"} />
+        <Queue
+          key={c.id}
+          chat={c}
+          messages={data.messages}
+          enabled={writes && !stopping && !asleep && c.state === "open"}
+        />
         <Standing conversation={c} />
         {stop.error && stop.variables.conversation_id === c.id && (
           <ErrorNote
