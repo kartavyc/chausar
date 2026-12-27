@@ -118,7 +118,8 @@ test("Settings opts in a read-only calendar and Calendar shows move, cancellatio
   await expect(choice).toBeVisible();
   await expect(choice).not.toBeChecked();
   expect(calendar.reads.filter((path) => path.includes("/events"))).toEqual([]);
-  await choice.check();
+  await choice.click();
+  await expect(choice).toBeChecked();
   const first = page.getByRole("listitem").filter({ hasText: "Fixture briefing" });
   await expect(first.locator("time")).toHaveAttribute("datetime", new Date(start).toISOString());
   await expect(page.getByText("Fixture cancellation", { exact: true })).toBeVisible();
@@ -170,11 +171,12 @@ test("Hindi Calendar opens the same opt-in and removes reminders when turned off
   const panel = page.getByRole("dialog", { name, exact: true });
   await panel.getByRole("button", { name: "कैलेंडर की सूची ताज़ा करें", exact: true }).click();
   const choice = panel.getByRole("checkbox", { name: calendarName, exact: true });
-  await choice.check();
+  await choice.click();
+  await expect(choice).toBeChecked();
   await expect(panel.getByText("आने वाली बैठकों के रिमाइंडर", { exact: true })).toBeVisible();
   const reminder = panel.getByText("नमूना बैठक", { exact: true });
   await expect(reminder).toBeVisible();
-  await choice.uncheck();
+  await choice.click();
   await expect(choice).not.toBeChecked();
   await expect(reminder).toHaveCount(0);
 });

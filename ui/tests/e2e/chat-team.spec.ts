@@ -29,8 +29,10 @@ test("create a team, change the first responder and restore the chat", async ({ 
   await page.getByRole("menuitem", { name: "Archive", exact: true }).click();
   await expect(page.getByText("This conversation is archived.")).toBeVisible();
   await team.click();
+  await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused();
   await expect(dialog.getByRole("button", { name: "New task" })).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
   await page.getByRole("button", { name: "Open it again" }).click();
   await expect(page.getByText("This conversation is archived.")).toHaveCount(0);
   await page.reload();
