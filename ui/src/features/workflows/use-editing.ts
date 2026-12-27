@@ -69,7 +69,8 @@ export function useEditing(view: WorkflowView): Editing {
 
   const save = useCallback(async (): Promise<boolean> => {
     clearTimeout(timer.current);
-    if (going.current) await going.current;
+    // Several flushes may be waiting on the same request. Only one may send next.
+    while (going.current) if (!(await going.current)) return false;
     const def = now.current;
     if (def === kept.current.def) return true;
     setSaving("saving");
@@ -109,7 +110,12 @@ export function useEditing(view: WorkflowView): Editing {
 
   useEffect(() => {
     now.current = h.now;
-    if (h.now === kept.current.def) return;
+    // Undo can return to the last saved definition while another definition is on
+    // its way to the engine. Save the undo after that write has finished.
+    if (h.now === kept.current.def && !going.current) {
+      setSaving((s) => (s === "unsaved" ? "saved" : s));
+      return;
+    }
     setSaving((s) => (s === "clash" ? s : "unsaved"));
     timer.current = setTimeout(() => void save(), PAUSE);
     return () => clearTimeout(timer.current);
@@ -118,7 +124,7 @@ export function useEditing(view: WorkflowView): Editing {
   // Leaving the screen must not lose the last change.
   useEffect(
     () => () => {
-      if (now.current !== kept.current.def) void save();
+      if (going.current || now.current !== kept.current.def) void save();
     },
     [save],
   );
@@ -157,8 +163,9 @@ export function useEditing(view: WorkflowView): Editing {
     [],
   );
   const flush = useCallback(async () => {
-    for (let n = 0; n < 4 && now.current !== kept.current.def; n++) if (!(await save())) return false;
-    return true;
+    for (let n = 0; n < 4 && (going.current || now.current !== kept.current.def); n++)
+      if (!(await save())) return false;
+    return !going.current && now.current === kept.current.def;
   }, [save]);
   const hash = useCallback(() => kept.current.hash, []);
   const settle = useCallback(

@@ -135,3 +135,34 @@ test("on a narrow screen reusing a configured loose step preserves its original 
   expect(saved).toHaveLength(3);
   expect(saved.find((n) => n.id === "pause")?.config).toMatchObject({ for: "1d" });
 });
+
+test("undo while the first save is in flight persists the original plan after reload", async ({
+  app,
+  page,
+}) => {
+  const { ws, w, get, edges } = await setup(app);
+  let release: (() => void) | undefined;
+  let saves = 0;
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message)) as { op?: string };
+      if (frame.op === "workflows.save" && ++saves === 1) {
+        release = () => server.send(message);
+      } else server.send(message);
+    });
+  });
+  await app.open(page, "/workflows/" + w.id, ws);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Add a step here").press("Enter");
+  await page.getByRole("option", { name: /^Wait / }).click();
+  await expect.poll(() => !!release).toBe(true);
+  await button("Undo").click();
+  await expect(button("Redo")).toBeEnabled();
+  release!();
+  await expect.poll(() => saves).toBe(2);
+  await expect.poll(async () => (await get()).revision).toBe(w.revision + 2);
+  await expect.poll(edges).toEqual(original);
+  await page.reload();
+  await expect(button("Add a step here")).toHaveCount(1);
+});

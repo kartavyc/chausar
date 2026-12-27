@@ -63,7 +63,7 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | Voice → Interrupt | Simulate streaming speech, interrupt the reply and check that only the final transcript went to the agent. | voice-live | 1 | live-settings.png live-ready.png |
 | Connections → Sign in | Reopen a known site without adding a second account. Inspect an unfamiliar address before opening it. | plugin-sign-in | 6 | waiting.png confirm.png |
 | Workflows → History | Follow a live run, filter its history and restore a workflow from the archive. | workflow-history | 1 | |
-| Workflows → Insert a step | Drop onto a line, undo and reopen. Cancel an ambiguous branch choice and verify that neither branch changed. | workflow-insertion | 3 | drop.png choose.png |
+| Workflows → Insert a step | Drop onto a line, undo before the save returns and reopen. Cancel an ambiguous branch choice and verify that neither branch changed. | workflow-insertion | 4 | drop.png choose.png |
 | Marketplace → Apps | Search by task, recover from a failed check, choose an account and review the draft. Verify only the selected local tool runs on Send. | market-app-guide | 5 | review.png tools.png guide-hi.png |
 | Marketplace → Browse by task | Widen an empty search to the whole marketplace without losing the query. Return to the original task and verify account-specific recommendations. | market-goals | 2 | payment.png |
 | Marketplace → Discover | Search by outcome, preview the steps and inspect an available update without installing it. | market-discovery | 4 | gallery.png preview.png discover-dark.png |
