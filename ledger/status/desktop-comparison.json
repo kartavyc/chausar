@@ -29,9 +29,9 @@
       },
       {
         "id": "OB-agents-005",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/check-ins.spec.ts",
-        "note": "A new specialist offers first tasks and a blank option. Choosing one starts an editable draft. If the specialist leaves, that draft cannot go to a replacement."
+        "note": "New specialists offer suggested tasks and a blank draft. The local test checks a removed recipient before sending. It does not show a first exchange preserved as an answered card."
       },
       {
         "id": "OB-agents-006",
@@ -83,9 +83,9 @@
       },
       {
         "id": "OB-agents-014",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/chat-controls.spec.ts",
-        "note": "A side question keeps the context and gets its answer while the original turn continues."
+        "note": "A side question currently starts an ordinary saved branch. Independent progress, a read-only answer and disposal of private questions still need verification."
       },
       {
         "id": "OB-agents-015",
@@ -107,9 +107,9 @@
       },
       {
         "id": "OB-agents-018",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/check-ins.spec.ts",
-        "note": "An agent has its own recurring check-in with a local-time preview and a pause control. Scheduling was tested with a simulated service."
+        "note": "An agent has a local-time preview and pause control. The current test triggers a check manually. An unattended scheduled check, pause and restart still need verification."
       },
       {
         "id": "OB-agents-019",
@@ -227,9 +227,9 @@
       },
       {
         "id": "OB-messaging-003",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/chat-queue-steer.spec.ts",
-        "note": "You can guide work while it runs, including moving a waiting message into the current reply. Specific assignments can receive a correction for that attempt."
+        "note": "The queue supports correcting work in progress. The local test checks the transcript, but has not demonstrated delivery to the right provider with two agents streaming."
       },
       {
         "id": "OB-messaging-004",
@@ -239,9 +239,9 @@
       },
       {
         "id": "OB-messaging-005",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/chat-queue-steer.spec.ts",
-        "note": "An owner can interrupt the intended reply and send a specific waiting message next. The checks cover changed text, active turns, multiple participants and stopped messages."
+        "note": "A waiting message can interrupt a reply. Verify the intended recipient and exactly one delivery while another teammate is still replying."
       },
       {
         "id": "OB-messaging-006",
@@ -295,7 +295,7 @@
         "id": "OB-messaging-014",
         "status": "tested",
         "file": "ui/tests/e2e/find-here.spec.ts",
-        "note": "The pinned view lists only the selected messages in the current chat."
+        "note": "List the pins in one conversation, open the oldest of 101, unpin it and reload. Pins from another conversation stay separate."
       },
       {
         "id": "OB-messaging-015",
@@ -312,8 +312,8 @@
       {
         "id": "OB-messaging-017",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-business.spec.ts",
-        "note": "Chat supports forms, tables, diagrams, charts, editable monthly estimates and three rendered post alternatives. Interactive controls are from a limited set of reviewed components."
+        "file": "ui/tests/e2e/chat-generated-ui.spec.ts",
+        "note": "Chat supports validated multi-field forms and sortable tables. Review selected rows or edited fields before quoting them. Stale data requires a reload. Only supported field types and reviewed controls are available."
       },
       {
         "id": "OB-messaging-018",
@@ -881,9 +881,9 @@
       },
       {
         "id": "OB-computer_use-007",
-        "status": "missing",
-        "file": "",
-        "note": "The Linux adapter expects an existing desktop. Server deployments do not start a dedicated agent display."
+        "status": "partial",
+        "file": "scripts/agent_display_test.py",
+        "note": "An optional launcher supervises Xvfb and Openbox for one engine. Local tests use stand-ins. Verify application visibility, isolation and recovery on Linux and the separate viewing path."
       },
       {
         "id": "OB-computer_use-008",
@@ -936,14 +936,14 @@
       {
         "id": "OB-marketplace-002",
         "status": "partial",
-        "file": "ui/tests/e2e/plugin-folder.spec.ts",
-        "note": "Browse one file or search a local plugins folder by service or address. In an offline scan of 269 OpenBot entries 259 could open for review, 239 offered browser sign-in. Nine local programs and one unsupported address were excluded. This does not verify account access or successful calls."
+        "file": "ui/tests/e2e/market-app-guide.spec.ts",
+        "note": "Browse 27 included app guides across 11 tasks or inspect local plugin files. Test a connection and draft a request for one selected account. The local test uses a stand-in tool. Other services and account access still require verification."
       },
       {
         "id": "OB-marketplace-003",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/market-set-draft.spec.ts",
-        "note": "40 individual skills in 11 sets. Install a subset without replacing edits, then review and send a first task with every chosen skill and exact version. Changed versions and missing access stop the draft before it creates a chat."
+        "note": "Install a selection from 40 skills in 11 sets and review the exact versions in a first-task draft. A late change in version or access can block sending after a chat has been created. Verify recovery and retry without an abandoned chat."
       },
       {
         "id": "OB-marketplace-004",
@@ -955,7 +955,7 @@
         "id": "OB-marketplace-005",
         "status": "partial",
         "file": "ui/tests/e2e/market-sharing.spec.ts",
-        "note": "Owners can share an exact release across workspaces. Public preview pages and app install links are missing."
+        "note": "Owners can share a release across workspaces. App guides have in-app preview links. Public preview pages and a public installation flow are still missing."
       },
       {
         "id": "OB-marketplace-006",
@@ -1061,15 +1061,15 @@
       },
       {
         "id": "OB-communications-011",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/chat-gmail.spec.ts",
-        "note": "Both direct and connected-tool previews show sender certainty and distinguish direct recipients, CC and BCC. Tests include narrow Hindi, changed drafts and account checks. Mixed tool batches use the full tool review. No real email was sent."
+        "note": "The direct Gmail confirmation shows To and Cc. Only the connected-tool fixture checks Bcc. Test direct blind copies and compare the preview with the request delivered to a local mail service."
       },
       {
         "id": "OB-communications-012",
         "status": "partial",
-        "file": "ui/tests/e2e/voice-live.spec.ts",
-        "note": "Choose device or cloud speech, or type with the microphone off. Check the recipient, interrupt output, recover from simulated permission loss and return to the draft. The cloud route, physical microphone and live interruptions still need device and provider checks."
+        "file": "ui/tests/e2e/voice-turns.spec.ts",
+        "note": "In English and Hindi, address an agent by name, interrupt the reply and resume at a sentence boundary. Tests simulate speech, background conversations and renamed recipients. Physical microphones, audio feedback and live providers still need verification."
       },
       {
         "id": "OB-communications-013",
@@ -1595,9 +1595,9 @@
       },
       {
         "id": "OB-memory-007",
-        "status": "tested",
+        "status": "partial",
         "file": "crates/agents/tests/chat_ai.rs",
-        "note": "Switching AI carries the opening request and newest corrections across a long conversation without including outside excerpts."
+        "note": "A scripted provider received the original request and recent corrections from seeded history. Verify a real change between two local provider sessions across a restart."
       },
       {
         "id": "OB-onboarding-001",
@@ -2088,9 +2088,9 @@
         "id": "RZ-002",
         "area": "Conversation",
         "name": "Group of agents and a first responder",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/chat-team.spec.ts",
-        "note": "The test creates a group, changes the lead and restores the conversation.",
+        "note": "Create a group, change its lead and reopen it. An untagged message normally selects the lead. Verify actual recipient routing and group replies across changes.",
         "upstream": [
           "packages/adapters/src/bots/group-handoff.ts"
         ]
@@ -2099,9 +2099,9 @@
         "id": "RZ-003",
         "area": "Conversation",
         "name": "Leave one agent running and stop another",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/chat-team.spec.ts",
-        "note": "Stopping one agent leaves its teammate’s work running in the same group.",
+        "note": "The stop test holds work before the agents start. It checks remaining active IDs. Stop one of two streaming replies and verify only the other finishes, including after a reload.",
         "upstream": [
           "packages/adapters/src/bots/group-post.ts"
         ]
@@ -2154,9 +2154,9 @@
         "id": "RZ-008",
         "area": "Agent work",
         "name": "Hand off and reassign tasks",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/task-people.spec.ts",
-        "note": "An owner can assign a task to a specific person. Team members can claim open work, see their own queue and pass work back.",
+        "note": "An owner can assign work to a person. A team member can claim and return it. Verify reassignment between working agents, including late results and transfer of files.",
         "upstream": [
           "packages/adapters/src/bots/group-handoff.ts"
         ]
@@ -2220,9 +2220,9 @@
         "id": "RZ-014",
         "area": "Computer",
         "name": "Company network per browser profile",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/files-browser.spec.ts",
-        "note": "A new browser profile can use an explicit route. A separate browser test blocks direct fallback when the route is offline.",
+        "note": "A browser profile can save a route. Test observed traffic, consent changes and blocked fallback with a running browser before claiming coverage of company network access.",
         "upstream": [
           "packages/adapters/src/computers/browser-egress-access.ts"
         ]
@@ -2286,9 +2286,9 @@
         "id": "RZ-020",
         "area": "Connections",
         "name": "Named accounts for the same tool server",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/mcp-accounts.spec.ts",
-        "note": "The test signs into the same remote service twice and removes one account without granting access to its replacement.",
+        "note": "Local sign-in checks cover two named accounts and removing one. Verify a new login cannot reuse an old tool or access classification.",
         "upstream": [
           "packages/adapters/src/integrations/account-identity.ts"
         ]
@@ -2353,8 +2353,8 @@
         "area": "Connections",
         "name": "Connected app catalogue",
         "status": "partial",
-        "file": "ui/tests/e2e/plugin-folder.spec.ts",
-        "note": "Search a local folder of web tools or the included directory, or request a public search. Review exact addresses, omitted items and existing accounts. Universal hosted setup and live authorization are unverified.",
+        "file": "ui/tests/e2e/market-app-guide.spec.ts",
+        "note": "Search by task, inspect a connection and make a draft for one agent and account. The local test checks only the selected tool runs on Send. Live provider access and wider catalogue coverage remain unverified.",
         "upstream": [
           "packages/adapters/src/integrations/installed-catalog.ts"
         ]
@@ -2451,9 +2451,9 @@
         "id": "RZ-035",
         "area": "Pages & media",
         "name": "Quote and reconcile generation costs",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/content-spend.spec.ts",
-        "note": "The simulated provider reported a charge below its quote. Chausar recorded both and applied a per-run limit.",
+        "note": "The UI test reads seeded quotes and receipts and saves a limit. Verify enforcement, actual provider requests and recovery against the local generation service.",
         "upstream": [
           "packages/adapters/src/media/media-generation-tools.ts"
         ]
@@ -2474,8 +2474,8 @@
         "area": "Voice",
         "name": "Voice conversation with interruptions",
         "status": "partial",
-        "file": "ui/tests/e2e/voice-keyboard.spec.ts",
-        "note": "Voice mode supports spoken and typed turns, read-aloud and interruptions. A new Home default cannot redirect an open owner call or its unsent draft. Tests simulate voice input. Real microphones, live providers and telephone calls remain unverified.",
+        "file": "ui/tests/e2e/voice-turns.spec.ts",
+        "note": "Tests simulate English and Hindi commands, interruptions and sentence-level recovery, background speech and changes to the addressed agent. Real device audio and provider timing remain unverified.",
         "upstream": [
           "packages/adapters/src/calls/live-voice-bridge.ts"
         ]

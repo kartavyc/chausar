@@ -1,7 +1,8 @@
 # Desktop feature comparison
 
-
 Use `python3 scripts/desktop-comparison.py` from the repository root to check the evidence paths and see counts. The review covers the entries in [the OpenBot inventory](../../ledger/openbot-parity.json) and a selection of Rakazo capabilities. It does not measure the fraction of either product Chausar can replace. The upstream revisions, findings and local evidence are in [the review](../../ledger/status/desktop-comparison.json).
+
+The [OpenBot review](openbot-delta.md) and [Rakazo review](rakazo-delta.md) describe the additional checks, exact revisions and scope of each comparison. Use the [reference map](feature-sources.md) to find the corresponding desktop workflows. A source review adds a question to test. It does not demonstrate the product can finish that task.
 
 ## Recent desktop changes to check
 
