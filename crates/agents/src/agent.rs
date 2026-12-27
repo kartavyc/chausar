@@ -17,6 +17,7 @@ pub(crate) mod dirs;
 pub(crate) mod guidance;
 mod ops;
 pub(crate) mod portrait;
+mod workspace_rules;
 pub(crate) mod yes;
 pub(crate) use ops::register;
 pub use ops::{AgentCreate, AgentDuplicate, AgentUpdate, AgentsArrange, AgentsList};
@@ -237,20 +238,26 @@ pub fn find(c: &Connection, ws: &str, who: &str) -> Result<Agent> {
 pub fn files_root(home: &chausar_kernel::Home, ws: &str) -> Result<PathBuf> {
     Ok(home.dir("files")?.join(ws))
 }
-pub fn agent_dir(home: &chausar_kernel::Home, a: &Agent) -> Result<PathBuf> {
-    // Providers use this path as their working directory. Refuse redirection at
-    // every level, including a folder replaced since the agent was created.
-    let problem = || {
-        Error::new(chausar_kernel::Code::Denied, "The agent needs its own folder inside this workspace.")
-            .recovery("Restore the original folder and remove any shortcuts in its place.")
-    };
-    let name = a.profile.dir.strip_prefix("Agents/").ok_or_else(problem)?;
+fn bad_agent_dir() -> Error {
+    Error::new(chausar_kernel::Code::Denied, "The agent needs its own folder inside this workspace.")
+        .recovery("Restore the original folder and remove any shortcuts in its place.")
+}
+
+fn agent_dir_parts(a: &Agent) -> Result<[&str; 4]> {
+    let name = a.profile.dir.strip_prefix("Agents/").ok_or_else(bad_agent_dir)?;
     let parts = ["files", a.workspace_id.as_str(), "Agents", name];
     if parts.iter().any(|v| {
         v.contains(['/', '\\']) || !matches!(Path::new(v).components().next(), Some(Component::Normal(_)))
     }) {
-        return Err(problem());
+        return Err(bad_agent_dir());
     }
+    Ok(parts)
+}
+
+pub fn agent_dir(home: &chausar_kernel::Home, a: &Agent) -> Result<PathBuf> {
+    // Providers use this path as their working directory. Refuse redirection at
+    // every level, including a folder replaced since the agent was created.
+    let parts = agent_dir_parts(a)?;
     let root = home.root().canonicalize()?;
     let mut p = root.clone();
     for part in parts {
@@ -262,7 +269,7 @@ pub fn agent_dir(home: &chausar_kernel::Home, a: &Agent) -> Result<PathBuf> {
         }
         let meta = std::fs::symlink_metadata(&p)?;
         if !meta.is_dir() || meta.is_symlink() || !p.canonicalize()?.starts_with(&root) {
-            return Err(problem());
+            return Err(bad_agent_dir());
         }
     }
     Ok(p)

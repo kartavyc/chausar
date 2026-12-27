@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the files crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Open this instruction file from the agent’s settings.": "यह निर्देश फ़ाइल एजेंट की सेटिंग से खोलें।",
   "An upload receipt needs a new file and a valid upload ID.":
     "अपलोड की रसीद के लिए एक नई फ़ाइल और सही अपलोड ID चाहिए।",
   "This upload no longer matches the saved file. Check Files and attach it again.":

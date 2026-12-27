@@ -41,6 +41,14 @@ impl RelPath {
                 p => parts.push(check_name(p).map_err(|why| bad(input, why))?),
             }
         }
+        // The agent settings editor owns these two files at the managed workspace root.
+        // Keep their bytes out of general file access, version history, and the search index.
+        if let [area, _, file, ..] = parts.as_slice()
+            && area.eq_ignore_ascii_case("Agents")
+            && ["AGENTS.md", "CLAUDE.md"].iter().any(|name| file.eq_ignore_ascii_case(name))
+        {
+            return Err(Error::new(Code::Denied, "Open this instruction file from the agent’s settings."));
+        }
         let s = parts.join("/");
         if s.len() > MAX_PATH {
             return Err(bad(input, "is too long"));
@@ -238,6 +246,16 @@ mod tests {
         }
         assert_eq!(RelPath::parse("/a//b/./c/").unwrap().as_str(), "a/b/c");
         assert_eq!(RelPath::parse("a\\b").unwrap().as_str(), "a/b");
+    }
+
+    #[test]
+    fn managed_rules_use_the_agent_editor() {
+        for path in ["Agents/Studio/AGENTS.md", "agents/Studio/claude.MD", "Agents/Studio/CLAUDE.md/other"] {
+            assert_eq!(RelPath::parse(path).unwrap_err().code, Code::Denied, "{path}");
+        }
+        for path in ["Project/AGENTS.md", "Linked/Studio/AGENTS.md", "Agents/Studio/Project/CLAUDE.md"] {
+            assert!(RelPath::parse(path).is_ok(), "{path}");
+        }
     }
 
     #[test]

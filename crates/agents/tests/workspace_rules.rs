@@ -1,0 +1,195 @@
+#![cfg(any(target_os = "linux", target_os = "macos"))]
+
+mod common;
+
+use chausar_agents::agent::{agent_dir, get};
+use chausar_kernel::{Actor, Code};
+use chausar_providers::testkit::{Scripted, answer};
+use common::{Desk, id};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    os::unix::fs::{PermissionsExt, symlink},
+    path::{Path, PathBuf},
+};
+
+const READ: &str = "agents.workspace_rules";
+const SAVE: &str = "agents.save_workspace_rules";
+const APPLY: &str = "agents.apply_workspace_rules";
+
+async fn desk() -> Desk {
+    Desk::new(Scripted::replying(|_| vec![answer("Okay")])).await
+}
+
+fn folder(d: &Desk, id: &str) -> PathBuf {
+    let a = d.k.db().read(|db| get(db, id)).unwrap();
+    agent_dir(d.k.home(), &a).unwrap()
+}
+
+fn write(path: &Path, text: &str) {
+    fs::write(path, text).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+fn edit(agent: &str, before: &Value, text: &str) -> Value {
+    json!({"id":agent,"expected":before["revision"],"text":text})
+}
+
+fn approve(agent: &str, before: &Value, instructions: &str) -> Value {
+    json!({"id":agent,"expected":before["revision"],"expected_instructions":instructions})
+}
+
+#[tokio::test]
+async fn rules_stay_on_disk_until_the_owner_applies_a_reviewed_version() {
+    let d = desk().await;
+    let agent = id(&d.lead().await);
+    let path = folder(&d, &agent).join("AGENTS.md");
+    let base = d.ok(READ, json!({"id":agent})).await;
+    assert_eq!(base["name"], "AGENTS.md");
+    assert_eq!(base["exists"], false);
+    assert!(!path.exists());
+
+    let initial = d.ok("agents.get", json!({"id":agent})).await;
+    let initial = initial["instructions"].as_str().unwrap();
+    let text = "Use the checked classroom schedule.";
+    let saved = d.ok(SAVE, edit(&agent, &base, text)).await;
+    assert_eq!(saved["text"], text);
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+
+    let chat = d.chat().await;
+    let first = d.say(&chat, "What is next?").await;
+    d.until(first["run_id"].as_str().unwrap(), "done").await;
+    assert!(!d.brain.last().unwrap().system.contains(text));
+    assert_eq!(d.ok("agents.get", json!({"id":agent})).await["instructions"], initial);
+
+    let applied = d.ok(APPLY, approve(&agent, &saved, initial)).await;
+    assert_eq!(applied["instructions"], text);
+    let second = d.say(&chat, "What should we check?").await;
+    d.until(second["run_id"].as_str().unwrap(), "done").await;
+    assert!(d.brain.last().unwrap().system.contains(text));
+
+    write(&path, "Use the unchecked schedule.");
+    let third = d.say(&chat, "What should we use?").await;
+    d.until(third["run_id"].as_str().unwrap(), "done").await;
+    let system = d.brain.last().unwrap().system;
+    assert!(system.contains(text));
+    assert!(!system.contains("Use the unchecked schedule."));
+}
+
+#[tokio::test]
+async fn external_edits_survive_restart_and_stale_save_and_apply_conflict() {
+    let d = desk().await;
+    let agent = d.agent("Studio").await;
+    let dir = folder(&d, &agent);
+    let path = dir.join("CLAUDE.md");
+    write(&path, "First.");
+    let first = d.ok(READ, json!({"id":agent})).await;
+    assert_eq!(first["name"], "CLAUDE.md");
+    write(&path, "Changed elsewhere.");
+
+    let d = d.restart().await;
+    assert_eq!(d.call(SAVE, edit(&agent, &first, "My draft.")).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(d.call(APPLY, approve(&agent, &first, "")).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "Changed elsewhere.");
+
+    let current = d.ok(READ, json!({"id":agent})).await;
+    let d = d.restart().await;
+    assert_eq!(d.ok(READ, json!({"id":agent})).await, current);
+    let saved = d.ok(SAVE, edit(&agent, &current, "Reviewed.")).await;
+    assert_eq!(fs::read_to_string(&path).unwrap(), "Reviewed.");
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    assert!(!dir.join("AGENTS.md").exists());
+
+    d.ok("agents.update", json!({"id":agent,"instructions":"A newer profile."})).await;
+    assert_eq!(d.call(APPLY, approve(&agent, &saved, "")).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(d.ok("agents.get", json!({"id":agent})).await["instructions"], "A newer profile.");
+}
+
+#[tokio::test]
+async fn wrong_scope_and_every_non_owner_autonomy_cannot_read_write_or_apply() {
+    let d = desk().await;
+    let agent = d.agent("Print room").await;
+    let path = folder(&d, &agent).join("AGENTS.md");
+    write(&path, "Read the page.");
+    let seen = d.ok(READ, json!({"id":agent})).await;
+    let ws = d.owner().workspace().unwrap().to_owned();
+    let unrelated = id(&d.ok("workspaces.create", json!({"name":"Other room","kind":"business"})).await);
+    for (op, input) in [
+        (READ, json!({"id":agent})),
+        (SAVE, edit(&agent, &seen, "Different words.")),
+        (APPLY, approve(&agent, &seen, "")),
+    ] {
+        assert!(d.k.ctx(Actor::Owner, Some(&unrelated)).call(op, input.clone()).await.is_err());
+        assert!(d.k.ctx(Actor::System, Some(&ws)).call(op, input.clone()).await.is_err());
+        for autonomy in ["suggest", "prepare", "within_limits", "autonomous"] {
+            d.ok("agents.update", json!({"id":agent,"autonomy":autonomy})).await;
+            let actor = Actor::Agent { agent_id: agent.clone(), run_id: "run_fixture".into() };
+            assert!(d.k.ctx(actor, Some(&ws)).call(op, input.clone()).await.is_err());
+        }
+    }
+    assert_eq!(fs::read_to_string(&path).unwrap(), "Read the page.");
+    assert_eq!(d.ok("agents.get", json!({"id":agent})).await["instructions"], "");
+}
+
+#[tokio::test]
+async fn symlinks_hard_links_and_non_private_entries_never_open_or_replace() {
+    let d = desk().await;
+    let agent = d.agent("Dispatch").await;
+    let dir = folder(&d, &agent);
+    let path = dir.join("AGENTS.md");
+    let outside = chausar_kernel::testkit::temp_home();
+    let other = outside.root().join("other.md");
+    write(&other, "Keep this intact.");
+    let initial = d.ok(READ, json!({"id":agent})).await;
+
+    for symbolic in [true, false] {
+        if symbolic {
+            symlink(&other, &path).unwrap();
+        } else {
+            fs::hard_link(&other, &path).unwrap();
+        }
+        assert_eq!(d.call(READ, json!({"id":agent})).await.unwrap_err().code, Code::Denied);
+        assert_eq!(d.call(SAVE, edit(&agent, &initial, "Overwrite.")).await.unwrap_err().code, Code::Denied);
+        fs::remove_file(&path).unwrap();
+        assert_eq!(fs::read_to_string(&other).unwrap(), "Keep this intact.");
+    }
+
+    write(&path, "Public by mistake.");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(d.call(READ, json!({"id":agent})).await.unwrap_err().code, Code::Denied);
+    assert_eq!(d.call(SAVE, edit(&agent, &initial, "Overwrite.")).await.unwrap_err().code, Code::Denied);
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o644);
+    fs::remove_file(&path).unwrap();
+
+    fs::remove_dir_all(&dir).unwrap();
+    symlink(outside.root(), &dir).unwrap();
+    assert_eq!(d.call(READ, json!({"id":agent})).await.unwrap_err().code, Code::Denied);
+    assert_eq!(d.call(SAVE, edit(&agent, &initial, "Redirect.")).await.unwrap_err().code, Code::Denied);
+    assert!(!outside.root().join("AGENTS.md").exists());
+    fs::remove_dir_all(outside.root()).unwrap();
+}
+
+#[tokio::test]
+async fn missing_file_reviews_are_invalidated_by_creation_and_interrupted_saves_recover() {
+    let d = desk().await;
+    let agent = d.agent("Library").await;
+    let dir = folder(&d, &agent);
+    let absent = d.ok(READ, json!({"id":agent})).await;
+    let path = dir.join("AGENTS.md");
+    write(&path, "");
+    assert_eq!(d.call(SAVE, edit(&agent, &absent, "My words.")).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "");
+
+    write(&path, "Before.");
+    let old = d.ok(READ, json!({"id":agent})).await;
+    let stage = dir.join(".chausar-rules");
+    write(&stage.join("draft"), "An interrupted save.");
+    fs::rename(&path, stage.join("AGENTS.md")).unwrap();
+
+    let d = d.restart().await;
+    assert_eq!(d.ok(READ, json!({"id":agent})).await, old);
+    d.ok(SAVE, edit(&agent, &old, "Recovered.")).await;
+    assert_eq!(fs::read_to_string(&path).unwrap(), "Recovered.");
+    assert!(!stage.join("AGENTS.md").exists());
+}

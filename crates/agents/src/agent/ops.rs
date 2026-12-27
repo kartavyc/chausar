@@ -273,6 +273,7 @@ pub(crate) fn register(s: &mut Setup) {
     })));
     super::defaults::register(s);
     super::guidance::register(s);
+    super::workspace_rules::register(s);
     s.machine::<AgentMachine>();
     let o = &mut s.ops;
     o.add(

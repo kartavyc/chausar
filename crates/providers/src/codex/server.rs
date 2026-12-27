@@ -140,6 +140,8 @@ impl Server {
             "mcp_servers": servers,
             "web_search": if network && own_tools { "live" } else { "disabled" },
             "skills": { "include_instructions": false },
+            // A project file is a draft. Only the reviewed profile is sent as instructions.
+            "project_doc_max_bytes": 0,
             // Helpers would work unseen, and `multi_agent` alone does not take them away.
             "agents": { "enabled": false },
             "notify": []

@@ -32,8 +32,8 @@ tracing.workspace = true
 uuid.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-# Safe wrappers for signalling a process group, so nothing a runtime started is left behind.
-rustix = { version = "1", features = ["process"] }
+# Safe process signalling and descriptor-relative workspace file access.
+rustix = { version = "1", features = ["fs", "process"] }
 
 [dev-dependencies]
 axum.workspace = true

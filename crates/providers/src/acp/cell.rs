@@ -68,6 +68,8 @@ pub async fn shut_in(mut l: Launch, home: &Path, hosts: &[String], e: Errand) ->
     let path = jail::path().into_iter().filter(reachable);
     let path = std::env::join_paths(path).unwrap_or_default();
     read.extend(e.read);
+    // ACP adapters can discover project instructions before applying the supplied prompt.
+    let hidden = crate::workspace_rules::NAMES.map(|name| work.join(name));
     let rules = Rules {
         work: [vec![work, home.clone()], e.extra_dirs].concat(),
         read,
@@ -78,8 +80,9 @@ pub async fn shut_in(mut l: Launch, home: &Path, hosts: &[String], e: Errand) ->
         listen: false,
     };
     let args: Vec<OsString> = l.args.iter().map(OsString::from).collect();
-    let (program, args) = chausar_confine::wrap(l.program.as_os_str(), &args, &rules)
-        .ok_or_else(|| Error::missing("confinement", "This computer cannot shut a program in."))?;
+    let (program, args) =
+        chausar_confine::wrap_with_hidden_files(l.program.as_os_str(), &args, &rules, &hidden)
+            .ok_or_else(|| Error::missing("confinement", "This computer cannot shut a program in."))?;
     let text = |s: &OsStr| s.to_str().map(str::to_string);
     let words: Option<Vec<String>> = args.iter().map(|a| text(a)).collect();
     l.program = program.into();

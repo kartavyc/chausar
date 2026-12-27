@@ -7,8 +7,10 @@ import { profileHi } from "./profile-hi";
 import { computerHi } from "./computer-hi";
 import { exchangeHi } from "./exchange-hi";
 import { briefPlanHi } from "./brief-plan-hi";
+import { workspaceRulesHi } from "./workspace-rules-hi";
 export const hi = {
   ...guidanceHi,
+  ...workspaceRulesHi,
   ...defaultBrowserHi,
   ...copyHi,
   ...briefPlanHi,

@@ -6,6 +6,7 @@ import { t } from "@/i18n";
 import { Button, Dialog, Field, Menu, Textarea } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { checkText } from "./exchange";
+import { WorkspaceRules } from "./workspace-rules";
 
 type Review = { file: string; original: string; text: string };
 const limit = 64 * 1024;
@@ -17,8 +18,7 @@ function validate(text: string) {
   checkText(text);
 }
 
-/** File contents stay local and inert until the owner reviews the exact text.
- * Never write a provider's startup file into a shared directory on the host. */
+/** Imported files stay local and inert until the owner reviews the exact text. */
 export function InstructionFile({
   agent,
   disabled,
@@ -107,6 +107,7 @@ export function InstructionFile({
       >
         {t("Read from file")}
       </Button>
+      <WorkspaceRules agent={agent} disabled={busy || !!review} />
       {!!saved && (
         <Menu
           label={t("Download instructions")}

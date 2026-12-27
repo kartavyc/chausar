@@ -34,6 +34,8 @@ fn settings(req: &TurnRequest, attached: &Path, private: &Path) -> Value {
         },
         "disableAllHooks": true,
         "autoMemoryEnabled": false,
+        // Only the profile can supply standing instructions, including when resuming.
+        "claudeMdExcludes": ["**/CLAUDE.md", "**/CLAUDE.local.md"],
     });
     if !cfg!(windows) {
         let mut open: Vec<&Path> = vec![&req.cwd, attached];
@@ -136,6 +138,7 @@ pub fn launch(
     for (k, v) in [
         ("DISABLE_AUTOUPDATER", "1"),
         ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1"),
+        ("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "0"),
         ("CLAUDE_CODE_ENABLE_TASKS", "0"), // plans as one list, which we can show
         ("CLAUDE_CODE_STARTUP_FAILURE_RESULTS", "1"),
         ("MCP_TOOL_TIMEOUT", "86400000"),

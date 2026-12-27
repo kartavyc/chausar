@@ -16,6 +16,15 @@ export const hi: Words = {
     "जुड़े हुए सदस्य के सीधे संदेश के पहले जवाब में एक स्थानीय फ़ाइल माँगें।",
   "Other local file shares are waiting. Try again shortly.":
     "कुछ और स्थानीय फ़ाइलें भेजी जानी बाकी हैं। थोड़ी देर में फिर कोशिश करें।",
+  "Choose a text file up to 64 KB.": "64 KB तक की टेक्स्ट फ़ाइल चुनें।",
+  "The workspace instruction file changed. Reload it to review the latest version.":
+    "कार्यस्थान की निर्देश फ़ाइल बदल गई है। नया संस्करण देखने के लिए इसे फिर खोलें।",
+  "Only the owner can manage workspace instruction files.": "कार्यस्थान की निर्देश फ़ाइलें सिर्फ़ मालिक सँभाल सकते हैं।",
+  "Restore this agent before editing its workspace instructions.":
+    "इस एजेंट के कार्यस्थान के निर्देश बदलने से पहले इसे वापस लाएँ।",
+  "Read workspace instructions": "कार्यस्थान के निर्देश पढ़ें",
+  "Save workspace instructions": "कार्यस्थान के निर्देश सहेजें",
+  "Apply workspace instructions to an agent": "कार्यस्थान के निर्देश एजेंट पर लागू करें",
   "That follow-up no longer exists.": "वह फ़ॉलो-अप अब मौजूद नहीं है।",
   "Start side work and return the result": "अलग चैट में काम शुरू करें और नतीजा वापस भेजें",
   "Read a finished side result": "अलग चैट का पूरा नतीजा पढ़ें",
