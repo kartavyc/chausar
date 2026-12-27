@@ -23,7 +23,7 @@ export async function channelSendRequest(
   draft: Draft,
   request: MessageSend,
   attempt?: ChannelAttempt,
-): Promise<MessageSend & { request_id?: string }> {
+): Promise<MessageSend> {
   if (!attempt) return request;
   const { source, id, key, server, person } = attempt;
   const entry = source.get().saved.find((saved) => saved.id === id && saved.uncertain);

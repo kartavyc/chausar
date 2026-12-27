@@ -101,6 +101,8 @@ test("files dropped on the desktop window are brought in and attached to the mes
     };
   });
   await app.open(page, "/chat/new", ws);
+  // A legacy bridge can import a path only after the desktop confirms owner-only visibility.
+  await expect(page.getByRole("button", { name: /Owner devices only/ })).toBeVisible();
   const drop = (paths: string[]) =>
     page.evaluate((p) => {
       const heard = (window as unknown as { __drop: Record<string, ((e: { payload: unknown }) => void)[]> })
