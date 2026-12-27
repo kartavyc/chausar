@@ -234,7 +234,9 @@ test("removing a reviewed specialist rejects confirmation and restores the draft
   const changed = await app.call("conversations.update", { id: room.id, agent_ids: remaining }, room.ws);
   expect(changed).toMatchObject({ agent_ids: remaining });
   await dialog.getByRole("button", { name: english.send }).click();
-  await expect(page.getByText("The draft, team or lead changed. Review the recipients again.")).toBeVisible();
+  await expect(
+    page.getByText("The draft, team or lead changed. Review the recipients again.", { exact: true }),
+  ).toBeVisible();
   await expect(dialog).toHaveCount(0);
   await expect(editor(page)).toHaveValue(english.request);
   expect(await room.messages()).toEqual([]);
