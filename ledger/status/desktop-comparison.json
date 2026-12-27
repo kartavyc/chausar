@@ -59,9 +59,9 @@
       },
       {
         "id": "OB-agents-010",
-        "status": "partial",
-        "file": "crates/agents/tests/authority.rs",
-        "note": "Tests reject protected folders and indirect links. A regular file can pass the folder check and the profile retains an alias instead of the reviewed directory."
+        "status": "tested",
+        "file": "crates/agents/tests/authority/extra_dirs.rs",
+        "note": "Create and edit require the reviewed real directory, refuse regular files and protected roots, and reject a 33rd folder. A moved alias cannot extend access. All autonomy levels require the owner."
       },
       {
         "id": "OB-agents-011",
@@ -227,9 +227,9 @@
       },
       {
         "id": "OB-messaging-003",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/chat-queue-steer.spec.ts",
-        "note": "Two local providers demonstrate that only the selected answer receives a correction. Queue retention works, but the failure message does not distinguish incompatible work from a provider without steering."
+        "note": "The selected turn alone receives a correction. When steering is blocked by a routine, an agent request, an unsupported provider or a failed attempt, the reason is shown and the queued item keeps its attachment and recipient."
       },
       {
         "id": "OB-messaging-004",
@@ -509,9 +509,9 @@
       },
       {
         "id": "OB-workspace-018",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-team.spec.ts",
-        "note": "Groups can change responders, delegate and reopen. A child discussion still needs live membership inheritance, separate task and read state and rules for restoring the parent without reopening a closed child."
+        "status": "tested",
+        "file": "crates/agents/tests/discussions.rs",
+        "note": "Separate messages, tasks, drafts and read positions follow the same lead and membership. Removal stops affected work. Restart and restore preserve a separately archived discussion."
       },
       {
         "id": "OB-workspace-019",
@@ -1093,13 +1093,13 @@
         "id": "OB-communications-016",
         "status": "partial",
         "file": "ui/tests/e2e/event-routine.spec.ts",
-        "note": "Each reviewed routine gets its own event address, exact filters, a replaceable secret and replay checks. The owner can retrieve the secret. Hosted relay and automatic secret delivery remain open."
+        "note": "Signed, filtered events start a reviewed routine once. Secrets are shown only at creation or confirmed replacement. An obsolete review cannot replace a newer secret. Hosted relay and scoped key handoff are still open."
       },
       {
         "id": "OB-communications-017",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-meeting-online.spec.ts",
-        "note": "The owner can request a visible Recall.ai participant, check admission and leave. The local test uses a simulated service. Live captions, a chat invitation and recovery across separate visits need verification."
+        "file": "ui/tests/e2e/chat-meeting-invite.spec.ts",
+        "note": "An owner reviews a link from a message or draft, cancels or leaves, and can return to separate transcripts and private notes. Admission and captions use a local scripted participant. Live calls and caption delivery remain unverified."
       },
       {
         "id": "OB-communications-018",
@@ -1145,9 +1145,9 @@
       },
       {
         "id": "OB-remote-002",
-        "status": "partial",
-        "file": "ui/src/engine/react.tsx",
-        "note": "The app checks which actions a server offers. I found no negotiated range of supported host and client versions."
+        "status": "tested",
+        "file": "crates/server/tests/devices.rs",
+        "note": "A real local WebSocket checks protocol selection, optional features, legacy clients and incompatible ranges. Client tests keep a probe reply distinct from a subscription acknowledgement."
       },
       {
         "id": "OB-remote-003",
@@ -1157,9 +1157,9 @@
       },
       {
         "id": "OB-remote-004",
-        "status": "missing",
-        "file": "",
-        "note": "There is no managed server purchase, sizing, automatic sleep or wake service."
+        "status": "partial",
+        "file": "crates/billing/tests/billing.rs",
+        "note": "Owner review covers a provider offer, storage, sleep settings and wake requests. Provider-backed infrastructure and its actual provisioning, wake and billing outcomes remain unverified."
       },
       {
         "id": "OB-remote-005",
@@ -1193,9 +1193,9 @@
       },
       {
         "id": "OB-remote-010",
-        "status": "missing",
-        "file": "",
-        "note": "Companies cannot connect a sign-in directory to add or remove server members automatically."
+        "status": "partial",
+        "file": "crates/server/tests/devices/scim.rs",
+        "note": "A directory can provision members for one workspace. The owner reviews pairing and removal revokes directory access. Company sign-in, SCIM groups and live directory testing remain open."
       },
       {
         "id": "OB-remote-011",
@@ -1259,9 +1259,9 @@
       },
       {
         "id": "OB-workflows-003",
-        "status": "partial",
-        "file": "crates/workflows/tests/runs.rs",
-        "note": "The workflow test retries an invalid answer once with a substitute agent. The actual agent has a separate correction allowance, so the combined limit is unproven."
+        "status": "tested",
+        "file": "crates/engine/tests/workflow_answers.rs",
+        "note": "Typed agent and model steps receive the output schema. Field and schema errors share one correction, even with an approval. Two invalid replies stop before a valid third answer. Provider responses are scripted."
       },
       {
         "id": "OB-workflows-004",
@@ -1290,8 +1290,8 @@
       {
         "id": "OB-workflows-008",
         "status": "partial",
-        "file": "crates/workflows/tests/inbox_filters.rs",
-        "note": "Inbox triggers can match selected accounts, sender, domain, subject and attachment presence. Folder-specific routing is missing."
+        "file": "crates/engine/tests/workflow_mail_folders.rs",
+        "note": "Account-specific routing checks folders and Gmail labels as well as sender, subject and attachments. Automatic mail is excluded from reply loops. Outlook and IMAP polling still covers Inbox only."
       },
       {
         "id": "OB-workflows-009",
@@ -1325,9 +1325,9 @@
       },
       {
         "id": "OB-dashboards-001",
-        "status": "partial",
-        "file": "ui/tests/e2e/dashboard-pages.spec.ts",
-        "note": "Owners can build live pages with filtered records, totals, charts and tables, then inspect and page through the matching source rows. A combined scheduled update and prompt-edit journey is still open."
+        "status": "tested",
+        "file": "ui/tests/e2e/dashboard-chat.spec.ts",
+        "note": "A chat request creates a live dashboard and revises a metric. Tests compare refreshed totals with five source records, verify server and viewer limits and advance a scheduled capture in a stopped test engine. The model is scripted."
       },
       {
         "id": "OB-dashboards-002",
@@ -1409,9 +1409,9 @@
       },
       {
         "id": "OB-automation-001",
-        "status": "partial",
-        "file": "crates/workflows/src/ops/routines.rs",
-        "note": "Routines support scheduling, manual runs, history, pause and removal. A separate trial in a dedicated routine chat is unconfirmed."
+        "status": "tested",
+        "file": "crates/workflows/tests/routine_deadlines.rs",
+        "note": "The scheduler, history and routine thread checks cover manual and scheduled runs, pause and removal. An isolated tool-free trial displays the result without creating future jobs."
       },
       {
         "id": "OB-automation-002",
@@ -1493,9 +1493,9 @@
       },
       {
         "id": "OB-automation-015",
-        "status": "partial",
-        "file": "crates/workflows/tests/routines.rs",
-        "note": "One-time schedules and pausing exist. Repeating checks need a cutoff or early completion, an owner-controlled extension, cancellation of pending starts and at most one cutoff notice even after restart."
+        "status": "tested",
+        "file": "crates/workflows/tests/routine_deadlines.rs",
+        "note": "The owner can set and extend a repeating check. A completion or cutoff closes active and queued work, survives restart and cannot emit the cutoff twice. One-time schedules reject a cutoff."
       },
       {
         "id": "OB-automation-016",
@@ -1517,9 +1517,9 @@
       },
       {
         "id": "OB-automation-019",
-        "status": "partial",
-        "file": "crates/workflows/src/routines/tick.rs",
-        "note": "Routines can launch a workflow and log an outcome. Surface each skipped or failed downstream agent and reason in the routine history, keeping intentional silence distinct from an incomplete handoff."
+        "status": "tested",
+        "file": "crates/workflows/tests/routine_deadlines.rs",
+        "note": "Run history identifies a failed agent and a downstream assignment that never started, even after restart. A quiet run or a branch not taken is distinct."
       },
       {
         "id": "OB-automation-020",
@@ -1542,8 +1542,8 @@
       {
         "id": "OB-automation-023",
         "status": "partial",
-        "file": "ui/tests/e2e/inbox-reminders.spec.ts",
-        "note": "Inbox can set a reminder for a thread. A chat promise still needs a bounded reply watch that can retire the right reminder after matching mail, without treating a forward, a refusal or a different sender as approval."
+        "file": "crates/connect/tests/reply_watch.rs",
+        "note": "A dated Gmail watch survives restart. It checks account, recipient, time, subject, sender and an unambiguous yes. A refusal, forward or unrelated mail cannot close it. Other mailbox types and live delivery remain open."
       },
       {
         "id": "OB-automation-024",
@@ -1715,9 +1715,9 @@
       },
       {
         "id": "OB-settings-011",
-        "status": "missing",
-        "file": "",
-        "note": "There is no owner panel to turn experimental features on or off for a server."
+        "status": "partial",
+        "file": "ui/tests/e2e/server-experiments.spec.ts",
+        "note": "Server owners have an experimental settings page and can opt into idle conversation summaries after reviewing possible costs. Combined privacy, restart and access checks are pending."
       },
       {
         "id": "OB-settings-012",
@@ -1943,9 +1943,9 @@
       },
       {
         "id": "OB-account-007",
-        "status": "missing",
-        "file": "",
-        "note": "There is no account service that erases a person’s data across hosted databases."
+        "status": "partial",
+        "file": "crates/server/src/account/tests/deletion.rs",
+        "note": "A signed-in person reviews deletion and confirms with a separate one-time code. The engine removes that identity, sessions and pending codes across devices. It does not delete backups or data held by an outside provider."
       },
       {
         "id": "OB-account-008",
