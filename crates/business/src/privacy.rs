@@ -199,6 +199,7 @@ pub const PARTS: &[(&str, Looked)] = &[
     ),
     ("agents", Looked::NotYet("What the business's AI assistants noted, did and planned about you")),
     ("business", Looked::Hook),
+    ("billing", Looked::Hook),
     ("dashboards", Looked::NotYet("The business's dashboards and their comments that mention you")),
     ("connect", Looked::Hook),
     ("files", Looked::NotYet("The business's own documents that mention you")),
