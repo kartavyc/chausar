@@ -194,9 +194,10 @@ impl Bridge {
         Ok(png.into())
     }
 
-    pub(super) async fn messages(&self, since: i64, chat: &str) -> Result<Value> {
+    pub(super) async fn messages(&self, since: i64, chat: &str, include_sent: bool) -> Result<Value> {
+        let incoming = if include_sent && chat != "all" { "" } else { "&filter.fromMe=false" };
         let url = format!(
-            "{}/{}/chats/{chat}/messages?limit=100&downloadMedia=false&filter.fromMe=false&filter.timestamp.gte={since}",
+            "{}/{}/chats/{chat}/messages?limit=100&downloadMedia=false{incoming}&filter.timestamp.gte={since}",
             self.origin, self.name,
         );
         self.get(url, 4 * 1024 * 1024).await

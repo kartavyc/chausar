@@ -8,6 +8,7 @@ test("the owner cancels, links, chooses a direct chat, and unlinks", async ({ ap
   const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
   const created: string[] = [];
   const deleted: string[] = [];
+  const incomingOnly: boolean[] = [];
   let status = "SCAN_QR_CODE";
   let timestamp = 0;
   const bridge = createServer(async (req, res) => {
@@ -41,8 +42,19 @@ test("the owner cancels, links, chooses a direct chat, and unlinks", async ({ ap
       [`/api/${name}/chats/all/messages`, `/api/${name}/chats/12025550102@c.us/messages`].includes(
         decodeURIComponent(url.pathname),
       )
-    )
+    ) {
+      incomingOnly.push(url.searchParams.get("filter.fromMe") === "false");
+      // Return both even if the caller asked for incoming messages only.
       return json([
+        {
+          id: "fictional-sent",
+          from: "12025550101@c.us",
+          to: "12025550102@c.us",
+          fromMe: true,
+          hasMedia: false,
+          timestamp: timestamp - 1,
+          body: "Which order?",
+        },
         {
           id: "fictional-message",
           from: "12025550102@c.us",
@@ -52,6 +64,7 @@ test("the owner cancels, links, chooses a direct chat, and unlinks", async ({ ap
           body: "Are the paper lanterns ready?",
         },
       ]);
+    }
     return res.writeHead(404).end();
   });
   const port = await listenLocal(bridge, 0);
@@ -90,18 +103,27 @@ test("the owner cancels, links, chooses a direct chat, and unlinks", async ({ ap
     await button("Done").click();
     // WAHA's timestamps have only second precision. Ignore the partial second of linking.
     const afterLink = Math.floor(Date.now() / 1000);
-    await expect.poll(() => Math.floor(Date.now() / 1000)).toBeGreaterThan(afterLink);
+    await expect.poll(() => Math.floor(Date.now() / 1000)).toBeGreaterThan(afterLink + 1);
     timestamp = Math.floor(Date.now() / 1000);
     await button("Choose a direct chat").click();
     await page.getByRole("combobox", { name: "Direct chat" }).click();
     await page.getByRole("option", { name: /12025550102/ }).click();
+    const sent = page.getByRole("checkbox", { name: /Also include texts sent.*12025550102/ });
+    await expect(sent).not.toBeChecked();
     await expect(app.call("inbox.threads", {}, ws)).resolves.toEqual([]);
     await button("Add to Inbox").click();
     await expect(page.getByText("Added one new message.")).toBeVisible();
+    expect(incomingOnly).toEqual([true, true]);
+    await sent.check();
+    await button("Add to Inbox").click();
+    await expect.poll(() => incomingOnly).toEqual([true, true, false]);
+    await expect(sent).not.toBeChecked();
     await button("Open Inbox").click();
     await expect(page.getByText("Are the paper lanterns ready?").first()).toBeVisible();
     await expect(page.getByText("WhatsApp linked device", { exact: true })).toBeVisible();
     await button("+12025550102").click();
+    await expect(page.getByText("Sent from the linked account", { exact: true })).toBeVisible();
+    await expect(page.locator("blockquote")).toContainText("Which order?");
     await expect(
       page.getByText("This linked device is read only. Reply in WhatsApp on your phone."),
     ).toBeVisible();

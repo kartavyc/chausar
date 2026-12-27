@@ -293,13 +293,14 @@ function Item({
   onOpen: () => void;
 }) {
   const name = x.person_name ?? x.subject ?? x.external_thread;
+  const prefix = x.channel === "whatsapp_device" ? t("Sent from the linked account") + " · " : t("You: ");
   return (
     <Row
       lead={<Avatar name={name} />}
       title={name}
       sub={
         <>
-          <div className="truncate">{(x.preview_direction === "out" ? t("You: ") : "") + x.preview}</div>
+          <div className="truncate">{(x.preview_direction === "out" ? prefix : "") + x.preview}</div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-mute">
             <Tag>{channelName(x.channel)}</Tag>
             {account && <span className="max-w-full truncate">{account}</span>}
@@ -342,6 +343,10 @@ function Conversation({
   ...editor
 }: { id: string; account: (id?: string | null) => string | undefined } & EditorProps) {
   const view = useOp("inbox.thread", { id }, { topics: TOPICS });
+  const linked =
+    view.data?.thread.channel === "whatsapp_device"
+      ? new Map(view.data.messages.map((m) => [m.id, m.text]))
+      : undefined;
   const close = useAction("inbox.close");
   const read = useAction("inbox.mark_read", { quiet: true });
   const mayRead = useMay("inbox.mark_read");
@@ -419,6 +424,7 @@ function Conversation({
                 <Bubble
                   key={m.id}
                   m={m}
+                  linked={linked}
                   sentCheck={
                     mailChannel(v.thread.channel) && m.direction === "out" && m.delivery === "uncertain" ? (
                       <CheckSent
@@ -470,11 +476,31 @@ function Conversation({
   );
 }
 
-function Bubble({ m, sentCheck }: { m: InboxMessage; sentCheck?: React.ReactNode }) {
+function Bubble({
+  m,
+  sentCheck,
+  linked,
+}: {
+  m: InboxMessage;
+  sentCheck?: React.ReactNode;
+  linked?: Map<string, string>;
+}) {
+  const meta = m.meta as { reply_to_message_id?: string; reply_basis?: string } | null;
+  const previous = meta?.reply_to_message_id && linked?.get(meta.reply_to_message_id);
   const out = m.direction === "out";
   return (
     <li className={out ? "self-end max-w-[80%]" : "self-start max-w-[80%]"}>
       <div className={out ? "rounded-lg bg-accent-soft px-3 py-2" : "rounded-lg bg-inner px-3 py-2"}>
+        {previous && (
+          <blockquote className="mb-2 border-l-2 border-field pl-2 text-sm text-fg2">
+            <span className="font-medium">
+              {meta?.reply_basis === "quoted"
+                ? t("Quoted message")
+                : t("Previous imported text from the linked account")}
+            </span>
+            <p className="line-clamp-2 wrap-anywhere">{previous}</p>
+          </blockquote>
+        )}
         <p className="whitespace-pre-wrap wrap-anywhere">{m.text}</p>
         {m.attachments.map((file, index) => (
           <p key={index} className="mt-1 text-sm text-fg2 wrap-anywhere">
@@ -484,6 +510,7 @@ function Bubble({ m, sentCheck }: { m: InboxMessage; sentCheck?: React.ReactNode
       </div>
       <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-mute wrap-anywhere">
         <Time at={m.sent_at} />
+        {linked && out && <span>{t("Sent from the linked account")}</span>}
         {out && m.delivery && <StateLabel state={m.delivery} />}
         {!sentCheck && m.error && <span className="text-fail">{said(m.error)}</span>}
         {m.delivery === "queued" && m.scheduled_for != null && <Time at={m.scheduled_for} />}

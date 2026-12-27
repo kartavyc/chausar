@@ -361,9 +361,13 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
             let t = super::thread(c, &ws, id)?;
             let p = t.person_id.as_deref().map(|p| super::person(c, &ws, p)).transpose()?;
             let mut q = c.prepare_cached(&format!(
-                "{MESSAGE_SELECT} WHERE m.thread_id=? ORDER BY m.sent_at, m.received_at"
+                "{MESSAGE_SELECT} WHERE m.thread_id=? AND m.workspace_id=? ORDER BY m.sent_at, m.received_at"
             ))?;
-            let msgs = q.query_map([id], load_message)?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut msgs =
+                q.query_map(params![id, ws], load_message)?.collect::<rusqlite::Result<Vec<_>>>()?;
+            if t.channel == crate::adapters::whatsapp_device::ID && !t.group_chat {
+                crate::adapters::whatsapp_device::replies::link(&mut msgs);
+            }
             let mut f =
                 c.prepare_cached("SELECT * FROM inbox_followups WHERE thread_id=? ORDER BY due_at")?;
             let fu = f.query_map([id], load_followup)?.collect::<rusqlite::Result<Vec<_>>>()?;

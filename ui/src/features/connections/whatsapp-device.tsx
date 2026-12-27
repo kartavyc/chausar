@@ -3,7 +3,7 @@ import type { WhatsAppChat, WhatsAppPairing } from "@/contracts";
 import { asError, useCall, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Select, Status, full } from "@/kit";
+import { Button, Checkbox, Select, Status, full } from "@/kit";
 import { go } from "@/shell/router";
 import { watchPairing } from "./whatsapp-pair";
 
@@ -113,12 +113,14 @@ export function WhatsAppChats({ id }: { id: string }) {
   const workspace = useWorkspace();
   const [rows, set] = useState<WhatsAppChat[]>();
   const [chat, choose] = useState("");
+  const [includeSent, setIncludeSent] = useState(false);
   const [busy, wait] = useState(false);
   const [note, report] = useState("");
   const [added, count] = useState<number>();
   async function run(selected?: string) {
     if (busy) return;
     wait(true);
+    setIncludeSent(false);
     report("");
     count(undefined);
     try {
@@ -127,7 +129,8 @@ export function WhatsAppChats({ id }: { id: string }) {
         set(undefined);
         set(await call("connections.whatsapp_chats", { id }));
       } else {
-        const result = await call("connections.whatsapp_import", { id, chat: selected });
+        const input = { id, chat: selected, ...(includeSent && { include_sent: true }) };
+        const result = await call("connections.whatsapp_import", input);
         count(result.added);
       }
     } catch (e) {
@@ -152,6 +155,7 @@ export function WhatsAppChats({ id }: { id: string }) {
               disabled={busy}
               onChange={(value) => {
                 choose(value === "pick" ? "" : value);
+                setIncludeSent(false);
                 count(undefined);
                 report("");
               }}
@@ -162,10 +166,21 @@ export function WhatsAppChats({ id }: { id: string }) {
             />
             <p className="text-fg2">
               {t(
-                "Only incoming texts since linking. Each check looks at up to 100 recent messages. People and automations with Inbox access in {workspace} can read imported texts. Unlinking keeps them in Inbox.",
+                "By default, only incoming texts since linking are added. Each check looks at up to 100 recent messages. People and automations with Inbox access in {workspace} can read imported texts. Unlinking keeps them in Inbox.",
                 { workspace: workspace.name },
               )}
             </p>
+            {chat && (
+              <Checkbox
+                label={t(
+                  "Also include texts sent from this WhatsApp account to {chat} since linking, just for this import.",
+                  { chat: name(chat) },
+                )}
+                disabled={busy}
+                checked={includeSent}
+                onChange={setIncludeSent}
+              />
+            )}
             <Button size="sm" disabled={!chat || busy} onClick={() => void run(chat)}>
               {t("Add to Inbox")}
             </Button>

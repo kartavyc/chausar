@@ -36,8 +36,13 @@ export const hi = {
   "Choose a direct chat": "निजी चैट चुनें",
   "No incoming direct texts since linking.": "जोड़ने के बाद से कोई निजी टेक्स्ट संदेश नहीं आया है।",
   "Direct chat": "निजी चैट",
-  "Only incoming texts since linking. Each check looks at up to 100 recent messages. People and automations with Inbox access in {workspace} can read imported texts. Unlinking keeps them in Inbox.":
-    "सिर्फ़ जोड़ने के बाद से आए टेक्स्ट। हर जाँच में हाल के अधिकतम 100 संदेश देखे जाते हैं। {workspace} के इनबॉक्स तक पहुँच रखने वाले लोग और ऑटोमेशन जोड़े गए संदेश पढ़ सकते हैं। डिवाइस हटाने पर भी ये इनबॉक्स में रहेंगे।",
+  "By default, only incoming texts since linking are added. Each check looks at up to 100 recent messages. People and automations with Inbox access in {workspace} can read imported texts. Unlinking keeps them in Inbox.":
+    "अपने आप सिर्फ़ डिवाइस जोड़ने के बाद से आए टेक्स्ट जोड़े जाते हैं। हर जाँच में हाल के अधिकतम 100 संदेश देखे जाते हैं। {workspace} के इनबॉक्स तक पहुँच रखने वाले लोग और ऑटोमेशन जोड़े गए संदेश पढ़ सकते हैं। डिवाइस हटाने पर भी ये इनबॉक्स में रहेंगे।",
+  "Also include texts sent from this WhatsApp account to {chat} since linking, just for this import.":
+    "सिर्फ़ इस बार, डिवाइस जोड़ने के बाद से इस WhatsApp खाते से {chat} को भेजे गए टेक्स्ट भी शामिल करें।",
+  "Sent from the linked account": "जुड़े खाते से भेजा गया",
+  "Quoted message": "उद्धृत संदेश",
+  "Previous imported text from the linked account": "जुड़े खाते से भेजा गया पिछला आयातित टेक्स्ट",
   "Add to Inbox": "इनबॉक्स में जोड़ें",
   "Open Inbox": "इनबॉक्स खोलें",
   "This linked device is read only. Reply in WhatsApp on your phone.":

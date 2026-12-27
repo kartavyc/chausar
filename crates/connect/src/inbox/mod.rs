@@ -149,10 +149,10 @@ pub struct Message {
     pub id: String,
     pub thread_id: String,
     pub direction: Direction,
-    /// `owner`, `agent:<id>`, `system:<name>`, or the sender's identity id.
+    /// `owner`, `agent:<id>`, `system:<name>`, `linked_device` or the sender's identity id.
     pub author: String,
     pub identity_id: Option<String>,
-    /// Untrusted when `direction` is `in`.
+    /// Untrusted for incoming messages and texts imported from a linked device.
     pub text: String,
     pub subject: Option<String>,
     pub attachments: Vec<Attachment>,

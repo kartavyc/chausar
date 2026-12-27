@@ -3,6 +3,7 @@
 mod bridge;
 mod inbox;
 mod pair;
+pub(crate) mod replies;
 
 use super::*;
 use crate::connection::{self, Connection, ConnectionState};

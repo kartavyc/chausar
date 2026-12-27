@@ -1,5 +1,7 @@
 //! WAHA over loopback. No WhatsApp account, browser or outgoing messages.
 mod common;
+#[path = "whatsapp_device/replies.rs"]
+mod replies;
 
 use axum::{
     Json, Router,
@@ -37,6 +39,7 @@ struct Mock {
     status: Mutex<Value>,
     qr: Mutex<String>,
     messages: Mutex<Vec<Value>>,
+    expect_sent: AtomicBool,
     pause: AtomicBool,
     entered: Notify,
     resume: Notify,
@@ -96,7 +99,12 @@ async fn chats(
     m.check(headers, &name);
     assert!(chat == "all" || chat == CHAT);
     assert_eq!(q["downloadMedia"], "false");
-    assert_eq!(q["filter.fromMe"], "false");
+    assert_eq!(q["limit"], "100");
+    if chat == CHAT && m.expect_sent.load(Ordering::SeqCst) {
+        assert!(!q.contains_key("filter.fromMe"));
+    } else {
+        assert_eq!(q["filter.fromMe"], "false");
+    }
     assert_eq!(q["filter.timestamp.gte"], (testkit::START / SECOND + 1).to_string());
     // Deliberately ignore the filters. The client must also check the response.
     Json(json!(*m.messages.lock().unwrap()))
@@ -319,6 +327,7 @@ async fn the_key_qr_and_import_are_not_shared_with_other_callers_or_workspaces()
         (PAIR, input.clone()),
         (CHATS, input.clone()),
         (IMPORT, json!({"id":id,"chat":CHAT})),
+        (IMPORT, json!({"id":id,"chat":CHAT,"include_sent":true})),
         ("connections.remove", input.clone()),
         ("connections.repair", input.clone()),
         ("connections.finish", json!({"connection_id":id})),
@@ -369,6 +378,7 @@ async fn the_key_qr_and_import_are_not_shared_with_other_callers_or_workspaces()
     for actor in &denied {
         assert!(actor.call(CHATS, input.clone()).await.is_err());
         assert!(actor.call(IMPORT, json!({"id":id,"chat":CHAT})).await.is_err());
+        assert!(actor.call(IMPORT, json!({"id":id,"chat":CHAT,"include_sent":true})).await.is_err());
         assert!(actor.call("connections.test", input.clone()).await.is_err());
         assert!(
             actor
