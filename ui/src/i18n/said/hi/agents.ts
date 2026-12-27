@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "That follow-up no longer exists.": "वह फ़ॉलो-अप अब मौजूद नहीं है।",
   "The owner changed which agents this person can use.": "मालिक ने इस व्यक्ति के लिए उपलब्ध एजेंट बदल दिए हैं।",
   "List your teammate follow-ups": "टीम के काम के अपने फ़ॉलो-अप देखें",
   "Track a teammate follow-up": "टीम के काम के फ़ॉलो-अप पर नज़र रखें",
