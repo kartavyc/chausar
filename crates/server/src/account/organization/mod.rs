@@ -196,8 +196,8 @@ fn configure(c: &Ctx, input: SetupInput) -> Result<Done> {
             }
         }
         if tx.execute(
-            "DELETE FROM account_sessions WHERE device='host' AND substr(generation,1,?1)=?2",
-            params![GENERATION.len() + 1, format!("{GENERATION}_")],
+            "DELETE FROM account_sessions WHERE device='host' AND substr(generation,1,length(?1))=?1",
+            params![format!("{GENERATION}_")],
         )? > 0
         {
             super::changed(tx, true)?;

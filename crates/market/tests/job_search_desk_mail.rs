@@ -231,7 +231,10 @@ async fn closing_stops_desk_mail_and_only_the_bound_last_letter_can_leave() {
     activity(cutoff);
     call(&c, "careers.tick", json!({})).await;
     assert_eq!(c.call("objects.get", json!({"id": client})).await.unwrap_err().code, Code::NotFound);
-    assert_eq!(call(&c, "careers.candidate", json!({"id": candidate["id"]})).await["name"], "Erased");
+    assert_eq!(
+        call(&c, "careers.candidate", json!({"id": candidate["id"]})).await["candidate"]["name"],
+        "Erased"
+    );
 
     k.shutdown().await;
     std::fs::remove_dir_all(home).unwrap();

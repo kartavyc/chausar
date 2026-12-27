@@ -93,7 +93,10 @@ async fn erasure_requires_the_last_letter_still_linked_at_approval() {
     let err = c.call("approvals.answer", answer(&first, true)).await.unwrap_err();
     assert_eq!(err.code, Code::NotAllowedNow, "{err:?}");
     assert_eq!(call(&c, "objects.get", json!({"id": id})).await["state"], "leaving");
-    assert_eq!(call(&c, "careers.candidate", json!({"id": candidate})).await["name"], "Nisha Rao");
+    assert_eq!(
+        call(&c, "careers.candidate", json!({"id": candidate})).await["candidate"]["name"],
+        "Nisha Rao"
+    );
     call(&c, "approvals.answer", answer(&first, false)).await;
 
     let mut actor = serde_json::from_value(first["actor"].clone()).unwrap();
@@ -217,7 +220,10 @@ async fn erasure_requires_the_last_letter_still_linked_at_approval() {
     .expect("the second closure's letter was sent");
     let error = c.call("approvals.answer", answer(&old_closure, true)).await.unwrap_err();
     assert_eq!(error.code, Code::Conflict, "{error:?}");
-    assert_eq!(call(&c, "careers.candidate", json!({"id": candidate})).await["name"], "Nisha Rao");
+    assert_eq!(
+        call(&c, "careers.candidate", json!({"id": candidate})).await["candidate"]["name"],
+        "Nisha Rao"
+    );
     call(&c, "approvals.answer", answer(&old_closure, false)).await;
 
     let fresh = pending_erase(&c, &flow["id"]).await;
@@ -234,7 +240,7 @@ async fn erasure_requires_the_last_letter_still_linked_at_approval() {
     })
     .await
     .expect("the fresh approval clears the person's records");
-    assert_eq!(call(&c, "careers.candidate", json!({"id": candidate})).await["name"], "Erased");
+    assert_eq!(call(&c, "careers.candidate", json!({"id": candidate})).await["candidate"]["name"], "Erased");
     assert_eq!(c.call("objects.get", json!({"id": id})).await.unwrap_err().code, Code::NotFound);
 
     let other = call(
@@ -244,7 +250,10 @@ async fn erasure_requires_the_last_letter_still_linked_at_approval() {
     )
     .await;
     call(&c, "privacy.forget", json!({"subject": "kai@privacy.example"})).await;
-    assert_eq!(call(&c, "careers.candidate", json!({"id": other["id"]})).await["name"], "Erased");
+    assert_eq!(
+        call(&c, "careers.candidate", json!({"id": other["id"]})).await["candidate"]["name"],
+        "Erased"
+    );
 
     k.shutdown().await;
     let _ = std::fs::remove_dir_all(home);
