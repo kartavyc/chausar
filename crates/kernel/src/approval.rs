@@ -146,7 +146,8 @@ pub(crate) fn ask(tx: &Tx, a: Ask) -> Result<Approval> {
     get(tx, &id)
 }
 
-fn request_digest(ws: &str, actor: &str, tool: &str, input: &Value) -> String {
+/// Fingerprint of the exact request as stored when an approval is created.
+pub fn request_digest(ws: &str, actor: &str, tool: &str, input: &Value) -> String {
     hex::encode(Sha256::digest(format!("{ws}|{actor}|{tool}|{input}").as_bytes()))
 }
 

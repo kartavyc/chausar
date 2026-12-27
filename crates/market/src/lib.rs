@@ -30,6 +30,7 @@ mod desk_mail;
 mod employer_email;
 mod final_notice;
 mod forget_client;
+mod legacy_erasure;
 
 use chausar_kernel::{Kernel, Module, Setup};
 use std::sync::Arc;
@@ -79,6 +80,7 @@ impl Module for Market {
         ops::register(s, self.modules.clone());
         live::register(s);
         forget_client::register(s);
+        legacy_erasure::register(s);
         whose::register(s);
         install::run::register(s);
         install::update::register(s);

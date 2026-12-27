@@ -15,6 +15,8 @@ use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+pub(super) const TOOL: &str = "playbooks.erase_departing_client";
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "EraseDepartingClient")]
@@ -83,7 +85,7 @@ fn preview(c: &Ctx, i: &Input) -> Result<(Notice, Forget)> {
 
 pub(super) fn register(s: &mut Setup) {
     s.ops.add(
-        Op::new(Effect::Delete, "playbooks.erase_departing_client", "Erase a departing candidate")
+        Op::new(Effect::Delete, TOOL, "Erase a departing candidate")
             .describe("Permanently erases the person across Chausar after confirming the job search desk's exact last letter was sent to them.")
             .owners_yes("The job search desk asks before permanently erasing a candidate.")
             .fixed_approval()

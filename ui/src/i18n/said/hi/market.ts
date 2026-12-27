@@ -14,6 +14,16 @@ export const hi: Words = {
     "सेवा छोड़ रहे उम्मीदवार का डेटा मिटाने के लिए नौकरी खोज वर्कफ़्लो इस्तेमाल करें।",
   "The departing candidate or their last letter changed after approval.":
     "मंज़ूरी के बाद सेवा छोड़ रहे उम्मीदवार या उनके आख़िरी पत्र में बदलाव हुआ।",
+  "Finish a past candidate erasure": "उम्मीदवार का डेटा मिटाने की पिछली प्रक्रिया पूरी करें",
+  "Only the workspace owner can finish a past candidate erasure.":
+    "उम्मीदवार का डेटा मिटाने की पिछली प्रक्रिया सिर्फ़ वर्कस्पेस का मालिक पूरी कर सकता है।",
+  "This Desk record could not be matched to a completed erasure and its issued invoice.":
+    "इस डेस्क रिकॉर्ड का मिलान डेटा मिटाने की पूरी हो चुकी प्रक्रिया और उसके जारी बिल से नहीं हो सका।",
+  "Review the original erasure approval and the issued invoice in this workspace. If the records still disagree, review the remaining data with the workspace owner before removing it.":
+    "इस वर्कस्पेस में डेटा मिटाने की मूल मंज़ूरी और जारी बिल की जाँच करें। अगर रिकॉर्ड अब भी मेल न खाएँ, तो बचा हुआ डेटा मिटाने से पहले वर्कस्पेस के मालिक के साथ उसकी समीक्षा करें।",
+  "The database journal is still in use.": "डेटाबेस का जर्नल अभी इस्तेमाल में है।",
+  "Run the cleanup again once other records have finished loading.":
+    "दूसरे रिकॉर्ड लोड हो जाने पर सफ़ाई दोबारा चलाएँ।",
   Erasure: "डेटा मिटाना",
   "Last letter": "आख़िरी पत्र",
   "Permanently erase this person's records, files and correspondence across Chausar. Issued invoices and a do-not-contact fingerprint are kept.":

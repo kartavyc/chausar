@@ -1,5 +1,8 @@
 //! A pending deletion approval is tied to the letter the departing candidate was sent.
 
+#[path = "job_search_forget/legacy.rs"]
+mod legacy;
+
 use chausar_kernel::{Actor, Code, Ctx, Module, testkit};
 use chausar_market::{Market, Modules, check, load, scratch_engine};
 use serde_json::{Value, json};
@@ -300,6 +303,8 @@ async fn erasure_requires_the_last_letter_still_linked_at_approval() {
     assert_eq!(buyer["title"], "Nisha Rao");
     assert_eq!(buyer["archived"], true);
     assert!(buyer["fields"]["email"].is_null());
+
+    legacy::check(&c, id.as_str().unwrap(), candidate.as_str().unwrap(), &fresh["id"], &kept, &buyer).await;
 
     let other = call(
         &c,
