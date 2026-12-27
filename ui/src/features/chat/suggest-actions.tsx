@@ -35,7 +35,7 @@ export function useComposerActions(
   mark: string | undefined,
   typed: string,
   start: number,
-  focus: () => void,
+  returnTo: React.RefObject<HTMLElement | null>,
 ) {
   const [open, setOpen] = useState<{ draft: DraftStore; page: "files" | "apps" }>();
   const files = useStore(draft, (d) => d.files);
@@ -62,13 +62,12 @@ export function useComposerActions(
   const waiting = !!term && (!ready || hits.isFetching || hits.isPending);
   function close() {
     setOpen(undefined);
-    requestAnimationFrame(focus);
   }
   const dialog =
     open?.draft !== draft ? null : open.page === "files" && canBrowse ? (
-      <WorkspacePicker close={close} quote={actions.quote} attach={actions.attach} />
+      <WorkspacePicker returnTo={returnTo} close={close} quote={actions.quote} attach={actions.attach} />
     ) : open.page === "apps" && apps ? (
-      <ConnectionPicker initial="" onClose={close} />
+      <ConnectionPicker initial="" returnTo={returnTo} onClose={close} />
     ) : null;
   const browse: Shortcut = {
     key: "browse-files",
@@ -79,6 +78,7 @@ export function useComposerActions(
     dialog: true,
     pick: () => setOpen({ draft, page: "files" }),
   };
+  const connect = () => setOpen({ draft, page: "apps" });
   const items: Shortcut[] = [];
   if (fileMode) {
     if (ready && !waiting && !hits.error) {
@@ -138,9 +138,17 @@ export function useComposerActions(
         sub: t("Find an app or add a tool server"),
         lead: <Plug size={18} aria-hidden />,
         dialog: true,
-        pick: () => setOpen({ draft, page: "apps" }),
+        pick: connect,
       });
     }
   }
-  return { items, waiting, dialog, fileMode, canSearch: maySearch };
+  return {
+    items,
+    waiting,
+    dialog,
+    fileMode,
+    canSearch: maySearch,
+    browse: canBrowse ? browse.pick : undefined,
+    connect: apps ? connect : undefined,
+  };
 }

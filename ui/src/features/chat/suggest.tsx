@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useId, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { type Agent, type Skill, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { cx, Menu, IconButton, useStore } from "@/kit";
+import { cx, IconButton, useStore } from "@/kit";
 import { BookOpen, X } from "lucide-react";
 import { useMay } from "@/shell/role";
 import { hasSkill } from "@/features/agents/skill-access";
@@ -80,9 +80,7 @@ export function useSuggest(
   const typed = found?.[2]?.toLowerCase() ?? "";
   const start = found ? caret - (found[2]?.length ?? 0) - 1 : 0;
   const dismissed = closed === `${start}${mark}`;
-  const shortcuts = useComposerActions(draft, actions, dismissed ? undefined : mark, typed, start, () =>
-    area.current?.focus(),
-  );
+  const shortcuts = useComposerActions(draft, actions, dismissed ? undefined : mark, typed, start, area);
   const hasTool = useStore(draft, (d) => !!d.tool);
   const tabs = useTabChoice(
     draft,
@@ -215,13 +213,12 @@ export function useSuggest(
       ),
     pin,
     blocked,
-    menu: !pin && !tools.chosen && !tabs.chosen && !disabled && eligible.length > 0 && !skills.error && (
-      <Menu
-        label={t("Use a skill")}
-        trigger={<IconButton icon={BookOpen} label={t("Use a skill")} />}
-        items={eligible.map((s) => ({ label: s.name, hint: s.description, onSelect: () => select(s) }))}
-      />
-    ),
+    browse: shortcuts.browse,
+    connect: shortcuts.connect,
+    skills:
+      !pin && !tools.chosen && !tabs.chosen && !disabled && !skills.error
+        ? eligible.map((s) => ({ label: s.name, hint: s.description, onSelect: () => select(s) }))
+        : [],
     chip: pin && (
       <div className="flex items-center gap-2 border-b border-line px-3 py-1 text-sm">
         <BookOpen size={15} aria-hidden className="shrink-0 text-accent-text" />

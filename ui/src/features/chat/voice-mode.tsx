@@ -39,9 +39,11 @@ export function VoiceMode({
           size="sm"
           disabled={disabled}
           icon={AudioLines}
-          className="rounded-full border-transparent bg-accent-soft text-accent-text"
+          aria-label={t("Voice mode")}
+          title={t("Voice mode")}
+          className="rounded-full border-transparent bg-accent-soft text-accent-text @max-[24rem]/controls:px-2!"
         >
-          {t("Voice mode")}
+          <span className="hidden @min-[24rem]/controls:inline">{t("Voice mode")}</span>
         </Button>
       </D.Trigger>
       {open && (

@@ -21,6 +21,7 @@ import { voiceHi } from "./voice-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  Tools: "टूल",
   "Review for learning": "सीखने के लिए समीक्षा",
   "Review queued": "समीक्षा कतार में है",
   "Review now": "अभी समीक्षा करें",

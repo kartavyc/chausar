@@ -1,6 +1,6 @@
 /** Where the person writes. Used in every conversation and on Home. */
 import { focusList } from "./shortcuts";
-import { ArrowUp, AtSign, Paperclip, Square as StopIcon, X } from "lucide-react";
+import { ArrowUp, Paperclip, Square as StopIcon, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -31,7 +31,7 @@ import { textOf } from "./parts";
 import { VoiceButtons, VoiceLine, useVoice } from "./talk";
 import { NextQuestion } from "./next-question";
 import { VoiceMode } from "./voice-mode";
-import { MeetingButton } from "./meetings";
+import { ComposerTools } from "./composer-tools";
 import { useMay, useOwner } from "@/shell/role";
 import type { Choice, Conversation, MessageSend } from "@/contracts";
 import { Audience } from "./audience";
@@ -45,7 +45,6 @@ import { draftStore, useDraftKey, park, quotedDraft, removeSaved, restore } from
 import { DraftTools } from "./draft-tools";
 import { ChatComputer } from "@/features/computer/chat";
 import { BrowserBeside } from "@/features/browser/beside";
-import { WorkspaceContext } from "./workspace-context";
 export { useDraftText, useSetDraft } from "./drafts";
 export type Draft = {
   text: string;
@@ -517,8 +516,17 @@ export function Composer({
               onClick={() => pick.current?.click()}
             />
           </Tip>
-          {suggest.menu}
-          <WorkspaceContext key={"workspace" + draftKey} quote={quote} attach={attach} />
+          <ComposerTools
+            key={"tools" + draftKey}
+            suggest={suggest}
+            group={team.length > 1}
+            sending={sending}
+            voiceActive={voice.mode !== null || talking}
+            addNotes={(words) => {
+              setText([draftSource.get().text, words].filter(Boolean).join("\n\n"));
+              area.current?.focus();
+            }}
+          />
           {owner && !scratch && (conversationId || areaKey === "new") && (
             <>
               <BrowserBeside
@@ -537,24 +545,8 @@ export function Composer({
             </>
           )}
           <AskScreen shortcut={!!scratch} key={draftKey} disabled={sending} attach={attachSelection} />
-          {(team.length > 1 || suggest.canChoose) && (
-            <IconButton
-              icon={AtSign}
-              label={team.length > 1 ? t("Bring someone in") : t("Choose a file or tool")}
-              onClick={() => suggest.open("@")}
-              disabled={sending}
-            />
-          )}
-          <ChatConnections text={text} />
+          <ChatConnections key={"connect" + draftKey} text={text} />
           <VoiceButtons v={voice} />
-          <MeetingButton
-            key={"meeting" + draftKey}
-            disabled={sending || voice.mode !== null}
-            add={(words) => {
-              setText([draftSource.get().text, words].filter(Boolean).join("\n\n"));
-              area.current?.focus();
-            }}
-          />
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">{under}</div>
           {!scratch && (conversationId || areaKey === "home" || areaKey === "new") && (
             <VoiceMode

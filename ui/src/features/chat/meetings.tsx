@@ -10,7 +10,7 @@ import { ReviewMeeting, duration } from "./meeting-review";
 
 type Draft = (words: string) => void;
 
-export function MeetingButton({ add, disabled }: { add: Draft; disabled: boolean }) {
+export function useMeetingNotes(add: Draft) {
   const [open, show] = useState(false);
   const server = useCurrentServer();
   const ws = useWorkspace();
@@ -18,23 +18,10 @@ export function MeetingButton({ add, disabled }: { add: Draft; disabled: boolean
   const identity = me?.device_id ?? (me?.role === "owner" ? "owner" : null);
   if (!identity) return null;
   const { scope, local } = meetingScope(server, ws.id, identity);
-  return (
-    <>
-      <Button
-        kind="ghost"
-        size="sm"
-        icon={NotebookPen}
-        aria-label={t("Meeting notes")}
-        title={t("Meeting notes")}
-        disabled={disabled}
-        onClick={() => show(true)}
-        className="px-2"
-      >
-        <span className="hidden @min-[36rem]/controls:inline">{t("Meeting notes")}</span>
-      </Button>
-      {open && <Meetings key={scope} scope={scope} local={local} close={() => show(false)} add={add} />}
-    </>
-  );
+  return {
+    item: { label: t("Meeting notes"), icon: NotebookPen, onSelect: () => show(true) },
+    dialog: open && <Meetings key={scope} scope={scope} local={local} close={() => show(false)} add={add} />,
+  };
 }
 
 function Meetings({

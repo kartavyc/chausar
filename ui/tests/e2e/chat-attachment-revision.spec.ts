@@ -5,7 +5,8 @@ import { expect, test } from "./fixtures";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const attach = async (page: Page, name: string) => {
-  await button(page, "Browse workspace").click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Browse workspace", exact: true }).click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: new RegExp(name) })

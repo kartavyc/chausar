@@ -21,23 +21,19 @@ export function ChatConnections({ text, sent = false }: { text: string; sent?: b
       ?.trim();
   const target = directServer(text);
   const request = target ? text.trim() : name;
-  if (sent && !request) return null;
+  if (!request) return null;
   return (
     <>
-      {request ? (
-        <Button
-          size="sm"
-          kind="ghost"
-          icon={Plug}
-          className={sent ? "mt-1" : "narrow:hidden"}
-          onClick={() => setInitial(request)}
-        >
-          {t("Connect an app")}
-        </Button>
-      ) : (
-        <IconButton icon={Plug} label={t("Connect an app")} onClick={() => setInitial("")} />
-      )}
-      {request && !sent && (
+      <Button
+        size="sm"
+        kind="ghost"
+        icon={Plug}
+        className={sent ? "mt-1" : "narrow:hidden"}
+        onClick={() => setInitial(request)}
+      >
+        {t("Connect an app")}
+      </Button>
+      {!sent && (
         <span className="hidden narrow:inline-flex">
           <IconButton icon={Plug} label={t("Connect an app")} onClick={() => setInitial(request)} />
         </span>
@@ -47,7 +43,15 @@ export function ChatConnections({ text, sent = false }: { text: string; sent?: b
   );
 }
 
-export function ConnectionPicker({ initial, onClose }: { initial: string; onClose: () => void }) {
+export function ConnectionPicker({
+  initial,
+  onClose,
+  returnTo,
+}: {
+  initial: string;
+  onClose: () => void;
+  returnTo?: React.RefObject<HTMLElement | null>;
+}) {
   const [query, setQuery] = useState(initial);
   const [browse, setBrowse] = useState(false);
   const [adding, setAdding] = useState<Destination | null>(null);
@@ -69,7 +73,7 @@ export function ConnectionPicker({ initial, onClose }: { initial: string; onClos
       />
     );
   return (
-    <Dialog open title={t("Connect an app")} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open returnTo={returnTo} title={t("Connect an app")} onOpenChange={(o) => !o && onClose()}>
       <div className="space-y-3">
         <SearchField
           aria-label={t("Find an app")}

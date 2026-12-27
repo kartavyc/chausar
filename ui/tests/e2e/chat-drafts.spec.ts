@@ -122,7 +122,8 @@ test("workspace quotes stay in the draft, and a changed attachment cannot slip t
   await app.call("files.write", { path, text: "Tell @everyone about Friday" }, ws);
   await app.open(page, "/chat/new", ws);
   const browse = async () => {
-    await button(page, "Browse workspace").click();
+    await page.getByRole("button", { name: "Tools", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Browse workspace", exact: true }).click();
     await page.getByRole("button", { name: /planning\.txt/ }).click();
     await expect(button(page, "Attach this version")).toBeVisible();
   };

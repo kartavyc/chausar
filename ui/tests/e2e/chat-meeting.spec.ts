@@ -37,7 +37,8 @@ async function microphone(page: Page, wav = "") {
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
 async function begin(page: Page) {
-  await button(page, "Meeting notes").click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Meeting notes", exact: true }).click();
   await expect(button(page, "Record meeting")).toBeDisabled();
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("mic"))).toBeNull();
   await page.getByRole("textbox", { name: /Meeting name/ }).fill("Friday review");
@@ -80,7 +81,8 @@ test("meeting recovery, private audio, manual transcription and reviewed follow-
   await begin(page);
   if (realSpeech) await expect(page.getByText("00:06", { exact: true })).toBeVisible({ timeout: 12_000 });
   await page.reload();
-  await button(page, "Meeting notes").click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Meeting notes", exact: true }).click();
   await page.getByRole("button", { name: /Friday review.*Interrupted/ }).click();
   await expect(page.getByText(/last second may be missing/)).toBeVisible();
   const file = page.waitForEvent("download");
@@ -99,7 +101,8 @@ test("meeting recovery, private audio, manual transcription and reviewed follow-
   await notes.fill("Report due on Monday @team");
   await button(page, "Close").click();
   await page.setViewportSize({ width: 390, height: 844 });
-  await button(page, "Meeting notes").click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Meeting notes", exact: true }).click();
   await page.getByRole("button", { name: /Friday review/ }).click();
   await expect(notes).toHaveValue("Report due on Monday @team");
   await expect(page.getByRole("link", { name: "Download audio" })).toBeVisible();
@@ -107,7 +110,8 @@ test("meeting recovery, private audio, manual transcription and reviewed follow-
   await button(page, "Draft follow-up").click();
   await expect(box).toHaveValue(/^Existing draft.*Draft a follow-up.*Report due on Monday ＠team$/s);
   await expect(page.getByRole("article")).toHaveCount(0);
-  await button(page, "Meeting notes").click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Meeting notes", exact: true }).click();
   await page.getByRole("button", { name: /Friday review/ }).click();
   await button(page, "Delete meeting").click();
   await button(page, "Delete permanently").click();
@@ -166,7 +170,8 @@ test("stopping releases the mic and saved meetings stay in their workspace", asy
   await expect(page.getByText(/speech model is not on this computer/)).toBeVisible();
   await fresh.open(page, "/", await fresh.workspace("Room two"));
   await page.reload();
-  await button(page, "Meeting notes").click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Meeting notes", exact: true }).click();
   await page.getByRole("checkbox", { name: /agreed to be recorded/ }).click();
   await expect(button(page, "Record meeting")).toBeEnabled();
   await expect(page.getByText("Friday review")).toHaveCount(0);

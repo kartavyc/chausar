@@ -1,8 +1,8 @@
-import { Folder, FolderOpen, ChevronLeft } from "lucide-react";
+import { Folder, ChevronLeft } from "lucide-react";
 import { useState } from "react";
 import { useHasAll, useOp, type StoredFile } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, IconButton, Load, SearchField, Time, bytes } from "@/kit";
+import { Button, Dialog, Load, SearchField, Time, bytes } from "@/kit";
 import { useCan } from "@/shell/role";
 import { useAgents } from "@/features/agents/use-agents";
 import { agentName } from "@/features/agents/names";
@@ -12,32 +12,22 @@ import { FileGlyph } from "./parts";
 type Props = { quote: (text: string) => void; attach: (file: StoredFile) => void };
 type Preview = { quote?: never; attach: Props["attach"]; why: (file: StoredFile) => string | undefined };
 
-/** Use a file already in this business, or just a selection without re-uploading anything. */
-export function WorkspaceContext(props: Props) {
-  const [open, show] = useState(false);
-  const available = useWorkspaceFiles();
-  if (!available) return null;
-  return (
-    <>
-      <IconButton label={t("Browse workspace")} icon={FolderOpen} onClick={() => show(true)} />
-      {open && <WorkspacePicker {...props} close={() => show(false)} />}
-    </>
-  );
-}
-
 export function useWorkspaceFiles() {
   const can = useCan();
   const operations = ["files.list", "files.get", "files.preview"] as const;
   return useHasAll(operations) && operations.every(can);
 }
 
-export function WorkspacePicker(props: Props & { close: () => void }) {
+export function WorkspacePicker(
+  props: Props & { close: () => void; returnTo?: React.RefObject<HTMLElement | null> },
+) {
   return (
     <Dialog
       open
       onOpenChange={(open) => {
         if (!open) props.close();
       }}
+      returnTo={props.returnTo}
       title={t("Browse workspace")}
       width="lg"
     >

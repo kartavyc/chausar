@@ -66,7 +66,8 @@ test("connect a custom service from the chat with private credentials separate f
 test("catalogs and public documentation are searchable in chat", async ({ app, page }) => {
   const ws = await app.workspace("Workbench");
   await app.open(page, "/", ws);
-  await page.getByRole("button", { name: "Connect an app" }).first().click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Connect an app", exact: true }).click();
   const search = page.getByLabel("Find an app");
   for (const name of [
     "Zapier",

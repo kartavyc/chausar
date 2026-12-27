@@ -104,7 +104,8 @@ test("the slash picker excludes unavailable skills and never swaps a revision or
   await area.press("Enter");
   await expect(area).toHaveValue("Check the heading");
   await remove.click();
-  await page.getByRole("button", { name: "Use a skill" }).click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Use a skill", exact: true }).click();
   await page.getByRole("menuitem", { name: /review-copy/ }).click();
   await expect(area).toHaveValue("Check the heading");
   await app.call("agents.update", { id: lead.id, skills: [b.id] }, ws);
