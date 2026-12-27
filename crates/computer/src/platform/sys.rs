@@ -1,4 +1,4 @@
-//! The only unsafe code in Chausar's computer control: calls into macOS's accessibility API
+//! The unsafe calls for Mac computer control: calls into macOS's accessibility API
 //! (ApplicationServices) and in-memory capture (CoreGraphics and ScreenCaptureKit).
 //!
 //! Every pointer from a `Copy` or `Create` function is owned and handed straight to a

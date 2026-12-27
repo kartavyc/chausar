@@ -92,6 +92,11 @@ export const hi: Words = {
   "That permission is already on, or not used here.": "वह अनुमति पहले से चालू है, या यहाँ इस्तेमाल नहीं होती।",
   "That point is not inside {name}.": "वह बिंदु {name} के अंदर नहीं है।",
   "That window no longer exists.": "वह विंडो अब नहीं है।",
+  "The action may have reached the Windows app.": "हो सकता है कि Windows ऐप को निर्देश मिल गया हो।",
+  "Windows is locked or its desktop could not be verified.":
+    "Windows लॉक है या उसके डेस्कटॉप की पुष्टि नहीं हो सकी।",
+  "Windows needs a fresh view of the app before another action.":
+    "अगली कार्रवाई से पहले Windows ऐप की मौजूदा स्थिति फिर से देखनी होगी।",
   "The Windows command failed.": "Windows का कमांड नाकाम रहा।",
   "The app did not come to the front.": "ऐप आगे नहीं आया।",
   "The control has changed since this was asked for.": "यह माँगे जाने के बाद कंट्रोल बदल गया है।",

@@ -71,6 +71,8 @@ fn recipient(label: &str) -> bool {
 /// the other fields, what the app says near the control, and what could not be read.
 pub async fn read(c: &Ctx, i: &ActIn, kind: &str) -> Result<Vec<Shown>> {
     let n = native(c)?;
+    let access = crate::desktop::Access::start(c)?;
+    access.require(c, Some(i.pid), None)?;
     let (n2, pid) = (n.clone(), i.pid);
     let app = blocking(move || n2.0.apps()).await?.into_iter().find(|a| a.pid == pid);
     let Some(app) = app else {
@@ -226,12 +228,14 @@ pub async fn read(c: &Ctx, i: &ActIn, kind: &str) -> Result<Vec<Shown>> {
         ));
     }
     out.push(Shown::new("Reach", format!("It acts inside {} with the accounts that are signed in there. Chausar does not see where it goes.", app.name)));
+    access.check(c)?;
     Ok(out)
 }
 
 pub async fn shown_for(c: Ctx, v: Value) -> Result<Vec<Shown>> {
-    let i: ActIn = serde_json::from_value(v.clone())
+    let mut i: ActIn = serde_json::from_value(v.clone())
         .map_err(|e| Error::invalid(format!("That is not a press in an app: {e}")))?;
+    crate::desktop::Access::start(&c)?.resolve(&mut i.r#ref)?;
     read(&c, &i, do_of(&v)).await
 }
 

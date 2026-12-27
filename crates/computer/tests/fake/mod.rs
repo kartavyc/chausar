@@ -4,6 +4,7 @@
 
 use chausar_computer::ComputerModule;
 use chausar_computer::ops::Native;
+use chausar_computer::platform::windows::Session;
 use chausar_computer::platform::{App, Capture, Computer, LiveView, MenuCmd, Node, Permissions, Window};
 use chausar_kernel::{Autonomy, Ctx, Error, Kernel, Module, Result, Setup, testkit};
 use serde_json::json;
@@ -32,6 +33,9 @@ pub struct World {
     pub focus_unreadable: bool,
     pub generation: Option<u64>,
     pub indicator: bool,
+    pub session: Option<Session>,
+    pub during_windows: Option<Box<dyn FnOnce() + Send>>,
+    pub during_press: Option<Box<dyn FnOnce() + Send>>,
     pub during_capture: Option<Box<dyn FnOnce() + Send>>,
 }
 
@@ -64,6 +68,9 @@ impl Default for World {
             focus_unreadable: false,
             generation: None,
             indicator: false,
+            session: None,
+            during_windows: None,
+            during_press: None,
             during_capture: None,
         }
     }
@@ -122,12 +129,15 @@ impl LiveView for Fake {
 }
 
 impl Computer for Fake {
+    fn windows_session(&self) -> Option<Session> {
+        self.0.lock().unwrap().session
+    }
     fn live_view(&self) -> Option<&dyn LiveView> {
         self.0.lock().unwrap().generation.map(|_| self as &dyn LiveView)
     }
     fn permissions(&self) -> Permissions {
         Permissions {
-            platform: "test".into(),
+            platform: if self.windows_session().is_some() { "windows" } else { "test" }.into(),
             verified: false,
             control: true,
             screen: true,
@@ -138,7 +148,14 @@ impl Computer for Fake {
         Ok(vec![self.0.lock().unwrap().app.clone()])
     }
     fn windows(&self) -> Result<Vec<Window>> {
-        Ok(self.0.lock().unwrap().windows.clone())
+        let (windows, pause) = {
+            let mut w = self.0.lock().unwrap();
+            (w.windows.clone(), w.during_windows.take())
+        };
+        if let Some(f) = pause {
+            f();
+        }
+        Ok(windows)
     }
     fn launch(&self, app: &str) -> Result<Option<i32>> {
         self.log(format!("launch {app}"));
@@ -170,6 +187,10 @@ impl Computer for Fake {
         Ok(found)
     }
     fn press(&self, _: i32, r: &str) -> Result<()> {
+        let pause = self.0.lock().unwrap().during_press.take();
+        if let Some(f) = pause {
+            f();
+        }
         self.log(format!("press {r}"));
         Ok(())
     }
@@ -263,7 +284,7 @@ impl Computer for Fake {
     }
 }
 
-struct Swap(Fake, Autonomy);
+pub(crate) struct Swap(pub Fake, pub Autonomy);
 #[async_trait::async_trait]
 impl Module for Swap {
     fn name(&self) -> &'static str {

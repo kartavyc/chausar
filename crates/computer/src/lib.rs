@@ -5,6 +5,7 @@
 mod activity;
 pub mod asks;
 pub mod checked;
+mod desktop;
 pub mod forget;
 pub mod judge;
 pub mod keys;
@@ -60,6 +61,7 @@ impl Module for ComputerModule {
         s.machine::<model::ControlMachine>();
         s.provide(Arc::new(ops::Native(platform::native())));
         s.provide(Arc::new(lists::Lists::default()));
+        s.provide(Arc::new(desktop::Desktop::default()));
         s.provide(Arc::new(checked::Repeats::default()));
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         s.provide(Arc::new(StopChannel(std::sync::Mutex::new(Some(rx)))));
@@ -72,6 +74,7 @@ impl Module for ComputerModule {
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
         sessions::restart(k)?;
+        desktop::restart(k)?;
         sessions::watch(k.clone());
         // Registration also runs for schema generation. Neither that nor a
         // manual-clock fixture should listen to a person's real keyboard.

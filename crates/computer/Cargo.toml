@@ -30,6 +30,9 @@ tracing.workspace = true
 core-foundation = "0.10"
 core-graphics = { version = "0.25", features = ["highsierra", "elcapitan"] }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_RemoteDesktop", "Win32_System_StationsAndDesktops"] }
+
 [build-dependencies]
 cc = "1"
 

@@ -9,8 +9,7 @@ pub mod mac;
 #[cfg(target_os = "macos")]
 mod sys;
 
-// These two only build command lines, so they compile everywhere; neither has been run on its
-// own system yet.
+// These adapters are unverified. Their command builders also compile on other hosts.
 pub mod linux;
 pub mod windows;
 
@@ -122,6 +121,10 @@ pub trait LiveView {
 }
 
 pub trait Computer: Send + Sync {
+    /// None on other platforms. Windows must positively identify an unlocked session.
+    fn windows_session(&self) -> Option<windows::Session> {
+        None
+    }
     fn live_view(&self) -> Option<&dyn LiveView> {
         None
     }

@@ -14101,6 +14101,10 @@
       "crate": "social"
     },
     {
+      "text": "The action may have reached the Windows app.",
+      "crate": "computer"
+    },
+    {
       "text": "The active work changed. Review what is running before stopping.",
       "crate": "agents"
     },
@@ -18649,6 +18653,14 @@
       "crate": "computer"
     },
     {
+      "text": "Windows is locked or its desktop could not be verified.",
+      "crate": "computer"
+    },
+    {
+      "text": "Windows needs a fresh view of the app before another action.",
+      "crate": "computer"
+    },
+    {
       "text": "Windows on screen",
       "crate": "computer"
     },
@@ -20461,6 +20473,11 @@
       "why": "too little fixed text"
     },
     {
+      "text": "Do not repeat it. Wait for input to finish and check the result with computer.tree.",
+      "crate": "computer",
+      "why": "names an operation or shows code: written for an agent"
+    },
+    {
       "text": "File {n}",
       "crate": "outreach",
       "why": "too little fixed text"
@@ -20801,6 +20818,11 @@
       "why": "names an operation or shows code: written for an agent"
     },
     {
+      "text": "Unlock Windows and read the app again with computer.tree.",
+      "crate": "computer",
+      "why": "names an operation or shows code: written for an agent"
+    },
+    {
       "text": "Use Undo merge (objects.unmerge).",
       "crate": "business",
       "why": "names an operation or shows code: written for an agent"
@@ -20888,6 +20910,11 @@
     {
       "text": "Videos render as mp4. Use content.frame for a still.",
       "crate": "content",
+      "why": "names an operation or shows code: written for an agent"
+    },
+    {
+      "text": "Wait for any pending input to finish, then read the app with computer.tree.",
+      "crate": "computer",
       "why": "names an operation or shows code: written for an agent"
     },
     {

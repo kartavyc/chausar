@@ -94,6 +94,22 @@ impl Lists {
         g.1.retain(|l| l.pid != pid);
     }
 
+    pub(crate) fn clear(&self) {
+        self.0.lock().unwrap_or_else(|p| p.into_inner()).1.clear();
+    }
+
+    pub(crate) fn observed(&self, ws: &str, pid: Option<i32>, key: Option<&str>) -> bool {
+        let g = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        g.1.iter().any(|l| {
+            l.ws == ws
+                && !l.seen.is_empty()
+                && pid.is_none_or(|p| p == l.pid)
+                && key.is_none_or(|k| {
+                    k == l.who.bundle_id.as_deref().or(l.who.path.as_deref()).unwrap_or(&l.who.name)
+                })
+        })
+    }
+
     pub fn ids(&self) -> Vec<u64> {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).1.iter().map(|l| l.id).collect()
     }

@@ -1,5 +1,15 @@
 //! Windows, through UI Automation driven by PowerShell. Unverified: written to the documented
-//! API but never run on Windows. It compiles everywhere because it only builds command lines.
+//! API but never run on Windows. Only the session probe needs native bindings.
+
+#[cfg(target_os = "windows")]
+mod session;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Session {
+    Locked,
+    Unknown,
+    Unlocked,
+}
 
 use super::{App, Capture, Computer, Guide, Node, Permissions, Window};
 use chausar_kernel::{Error, Result};
@@ -14,8 +24,8 @@ fn ps(script: &str) -> Result<String> {
         .output()
         .map_err(|e| Error::unavailable("PowerShell is not available.").detail(e))?;
     if !o.status.success() {
-        return Err(Error::unavailable("The Windows command failed.")
-            .detail(String::from_utf8_lossy(&o.stderr).to_string()));
+        // PowerShell diagnostics may quote UI text or the input script.
+        return Err(Error::unavailable("The Windows command failed."));
     }
     Ok(String::from_utf8_lossy(&o.stdout).to_string())
 }
@@ -27,12 +37,18 @@ fn unverified(what: &str) -> Error {
 }
 
 impl Computer for Windows {
+    fn windows_session(&self) -> Option<Session> {
+        #[cfg(target_os = "windows")]
+        return Some(session::current());
+        #[cfg(not(target_os = "windows"))]
+        Some(Session::Unknown)
+    }
     fn permissions(&self) -> Permissions {
         Permissions {
             platform: "windows".into(),
             verified: false,
             control: true,
-            screen: true,
+            screen: false,
             guidance: vec![Guide { permission: "none".into(), steps: "Windows does not ask for these permissions. Apps run as administrator cannot be controlled.".into(), settings_url: None }],
         }
     }
@@ -90,7 +106,7 @@ impl Computer for Windows {
     }
     fn tree(&self, pid: i32, max_nodes: usize) -> Result<Vec<Node>> {
         let script = format!(
-            "{UIA} $root=[System.Windows.Automation.AutomationElement]::RootElement; $c=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty,{pid}); $w=$root.FindFirst('Children',$c); $all=$w.FindAll('Descendants',[System.Windows.Automation.Condition]::TrueCondition); $i=0; $all | Select-Object -First {max_nodes} | ForEach-Object {{ $i++; [pscustomobject]@{{ref=\"w.$i\";role=$_.Current.ControlType.ProgrammaticName;title=$_.Current.Name}} }} | ConvertTo-Json -Compress"
+            "{UIA} $root=[System.Windows.Automation.AutomationElement]::RootElement; $c=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty,{pid}); $w=$root.FindFirst('Children',$c); $all=$w.FindAll('Descendants',[System.Windows.Automation.Condition]::TrueCondition); $i=0; $all | Select-Object -First {max_nodes} | ForEach-Object {{ $i++; [pscustomobject]@{{ref=\"w.$i\";role=$_.Current.ControlType.ProgrammaticName;title=$(if ($_.Current.IsPassword -eq $false) {{ $_.Current.Name }})}} }} | ConvertTo-Json -Compress"
         );
         let v: Value = serde_json::from_str(&ps(&script)?).unwrap_or(Value::Null);
         let list = if v.is_array() { v.as_array().cloned().unwrap_or_default() } else { vec![v] };
@@ -120,12 +136,16 @@ impl Computer for Windows {
     }
     fn type_text(&self, pid: i32, text: &str) -> Result<()> {
         self.focus(pid)?;
+        if self.windows_session() != Some(Session::Unlocked) {
+            return Err(crate::desktop::locked());
+        }
         let escaped: String = text
             .chars()
             .map(|c| if "+^%~(){}[]".contains(c) { format!("{{{c}}}") } else { c.to_string() })
             .collect();
         ps(&format!("{UIA} [System.Windows.Forms.SendKeys]::SendWait('{}')", escaped.replace('\'', "''")))
             .map(|_| ())
+            .map_err(|_| crate::desktop::uncertain())
     }
     fn key(&self, _pid: i32, _combo: &str) -> Result<()> {
         Err(unverified("Pressing keys"))

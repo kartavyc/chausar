@@ -277,7 +277,7 @@ pub(crate) fn register(s: &mut Setup) {
     s.ops.add(
         Op::read("computer.sessions", "Show active computer tasks across workspaces").ui_only(),
         |c: Ctx, _: Empty| async move {
-            let active = c.read(|db| {
+            let mut active = c.read(|db| {
                 let mut q = db.prepare(
                     "SELECT w.id,w.name,c.state,c.app FROM computer_control c
                      JOIN workspaces w ON w.id=c.workspace_id
@@ -297,6 +297,11 @@ pub(crate) fn register(s: &mut Setup) {
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?)
             })?;
+            if crate::desktop::Access::start(&c).is_err() {
+                for task in &mut active {
+                    task.app = None;
+                }
+            }
             let starts = c.k.ext::<Starts>().map_or(0, |s| s.0.load(Ordering::Relaxed));
             let (view_role, view, view_starts) = crate::view::status(&c)?;
             let live_view_available = crate::view::live_available(&c);

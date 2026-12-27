@@ -86,6 +86,7 @@ pub(crate) fn register(s: &mut Setup) {
         Op::read("computer.activity", "Review computer activity in this workspace").ui_only(),
         |c: Ctx, i: ComputerReportIn| async move {
             let ws = c.workspace()?;
+            let private = crate::desktop::Access::start(&c).is_err();
             c.read(|db| {
                 let mut q = db.prepare(
                     "SELECT id,actor,app,action,outcome,at FROM computer_actions
@@ -108,10 +109,16 @@ pub(crate) fn register(s: &mut Setup) {
                                 .unwrap_or("other")
                                 .into(),
                             agent_id: id.map(str::to_string),
-                            app: r.get::<_, Option<String>>(2)?.as_deref().and_then(name).map(str::to_string),
+                            app: r
+                                .get::<_, Option<String>>(2)?
+                                .as_deref()
+                                .filter(|_| !private)
+                                .and_then(name)
+                                .map(str::to_string),
                             action: action(&r.get::<_, String>(3)?),
                             outcome: match r.get::<_, String>(4)?.as_str() {
-                                out @ ("done" | "failed" | "permission missing" | "unchanged") => out,
+                                out @ ("done" | "failed" | "uncertain" | "permission missing"
+                                | "unchanged") => out,
                                 _ => "unknown",
                             }
                             .into(),

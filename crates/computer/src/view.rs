@@ -1,6 +1,7 @@
 //! Only the reviewing host captures pixels. A paired owner can collect a
 //! reviewed picture once, or explicitly request a separate short live view.
 mod live;
+use crate::desktop::Access;
 use crate::model::{ViewEvent, ViewMachine, ViewState};
 use crate::{ops, safety, sessions};
 use base64::Engine;
@@ -101,6 +102,13 @@ struct Display {
 
 fn display(k: &Kernel) -> Result<Arc<Display>> {
     k.ext::<Display>().ok_or_else(|| Error::internal("missing host display"))
+}
+
+pub(crate) fn discard(k: &Kernel) {
+    if let Some(screen) = k.ext::<Display>() {
+        screen.picture.lock().unwrap_or_else(|p| p.into_inner()).take();
+        screen.stream.lock().unwrap_or_else(|p| p.into_inner()).take();
+    }
 }
 
 pub(crate) fn host(c: &Ctx) -> Result<()> {
@@ -255,8 +263,7 @@ pub(crate) fn stop(k: &Kernel, tx: &Tx, ws: Option<&str>, reason: &str) -> Resul
     }
     tx.advance::<ViewMachine>(&s.id, ViewEvent::End, Some(reason))?;
     tx.execute("DELETE FROM computer_views WHERE id=?", [&s.id])?;
-    display(k)?.stream.lock().unwrap_or_else(|p| p.into_inner()).take();
-    display(k)?.picture.lock().unwrap_or_else(|p| p.into_inner()).take();
+    discard(k);
     let action = match reason {
         "denied" => "view_denied",
         "expired" => "view_expired",
@@ -324,12 +331,13 @@ fn request(c: &Ctx, i: ViewRequest) -> Result<ViewTurn> {
 async fn preview(c: &Ctx, i: ViewPreview) -> Result<WindowPicture> {
     host(c)?;
     let n = ops::native(c)?;
+    let access = Access::start(c)?;
     let guard = c.clone();
     let ViewPreview { request, pid, window, live } = i;
     let waiting = pending(live);
     let pending = request.clone();
     c.read(|db| check(c, db, &pending, waiting))?;
-    let (app_key, bytes, target) = ops::blocking(move || {
+    let (app_key, bytes, target) = crate::desktop::read(c, move || {
         let computer = &*n.0;
         let app = computer.apps()?.into_iter().find(|a| a.pid == pid).ok_or_else(changed)?;
         let app_key = safety::key(&app);
@@ -364,7 +372,7 @@ async fn preview(c: &Ctx, i: ViewPreview) -> Result<WindowPicture> {
         preview: new_id("preview"),
         base64: base64::engine::general_purpose::STANDARD.encode(bytes),
     };
-    c.write(|tx| {
+    let result = c.write(|tx| {
         let s = check(c, tx, &request, waiting)?;
         if !sessions::allowed(tx, &s.ws, &app_key)? {
             return Err(changed());
@@ -372,7 +380,12 @@ async fn preview(c: &Ctx, i: ViewPreview) -> Result<WindowPicture> {
         *display(&c.k)?.picture.lock().unwrap_or_else(|p| p.into_inner()) =
             Some(Picture { request, app_key, target, png: png.clone() });
         Ok(png)
-    })
+    });
+    if let Err(e) = access.check(c) {
+        discard(&c.k);
+        return Err(e);
+    }
+    result
 }
 
 fn reviewed<'a>(slot: &'a Option<Picture>, tx: &Tx, s: &Session) -> Result<&'a Picture> {
@@ -402,6 +415,7 @@ pub(crate) fn register(s: &mut Setup) {
         Op::new(Effect::Admin, "computer.view_allow", "Allow the reviewed window request").ui_only(),
         |c: Ctx, i: ViewApproval| async move {
             host(&c)?;
+            Access::start(&c)?;
             c.write(|tx| {
                 let session = check(&c, tx, &i.request, pending(i.live))?;
                 let screen = display(&c.k)?;
@@ -432,11 +446,12 @@ pub(crate) fn register(s: &mut Setup) {
         Op::write("computer.view_frame", "Collect a shared window picture").ui_only(),
         |c: Ctx, i: ViewTurn| async move {
             viewer(&c)?;
+            let access = Access::start(&c)?;
             // Retire a request whose audience changed, even if that change
             // is undone before the next background expiry check.
             expire(&c.k)?;
             let screen = display(&c.k)?;
-            c.write(|tx| {
+            let frame = c.write(|tx| {
                 if current(tx)?.is_some_and(|s| s.state == ViewState::Live) {
                     let session = check(&c, tx, &i, ViewState::Live)?;
                     return live::collect(&screen, tx, &session);
@@ -451,7 +466,9 @@ pub(crate) fn register(s: &mut Setup) {
                     screen.starts.fetch_add(1, Ordering::Relaxed);
                 }
                 Ok(ViewFrame { base64: png.base64 })
-            })
+            });
+            access.check(&c)?;
+            frame
         },
     );
     o.add(

@@ -455,3 +455,25 @@ async fn failed_or_replaced_window_never_substitutes_a_region_or_another_window(
     assert!(viewer.call("computer.view_frame", request).await.is_err());
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn windows_loses_reviewed_pixels_even_after_unlock() {
+    use chausar_computer::platform::windows::Session::{Locked, Unknown, Unlocked};
+    let (k, local, app) = host().await;
+    let viewer = paired(&k, &local);
+    app.0.lock().unwrap().session = Some(Unlocked);
+    let request = ask(&viewer).await;
+    let old = local.call("computer.view_preview", preview(&request)).await.unwrap();
+    let allow = json!({"request":request,"preview":old["preview"]});
+    app.0.lock().unwrap().session = Some(Unknown);
+    assert!(local.call("computer.view_allow", allow.clone()).await.is_err());
+    app.0.lock().unwrap().session = Some(Unlocked);
+    assert!(local.call("computer.view_allow", allow).await.is_err());
+    approve(&local, &request).await;
+    app.0.lock().unwrap().session = Some(Locked);
+    assert!(viewer.call("computer.view_frame", request.clone()).await.is_err());
+    app.0.lock().unwrap().session = Some(Unlocked);
+    assert!(viewer.call("computer.view_frame", request).await.is_err());
+    assert_eq!(sessions(&local).await["view_starts"], 0);
+    k.shutdown().await;
+}

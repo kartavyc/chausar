@@ -130,7 +130,7 @@ pub(super) async fn update(c: &Ctx, i: ViewApproval) -> Result<()> {
     let n = ops::native(c)?;
     // Never hold the writer or the picture slot across native work. A stop
     // that races this frame deletes the session before the second check.
-    let result = ops::blocking(move || {
+    let result = crate::desktop::read(c, move || {
         let bytes = target.picture(&*n.0, true);
         n.0.put_back();
         Ok(base64::engine::general_purpose::STANDARD.encode(bytes?))

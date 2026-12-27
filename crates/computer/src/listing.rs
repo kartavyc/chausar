@@ -44,7 +44,9 @@ const CONTROLS: &[&str] = &[
     "AXDateField",
 ];
 /// Roles that only show words.
-const TEXT: &[&str] = &["AXStaticText", "AXHeading", "AXImage", "AXValueIndicator"];
+// Windows UI Automation supplies ControlType.Text. Keep it read-only so
+// a fresh tree can show actual text without classifying any input controls.
+const TEXT: &[&str] = &["AXStaticText", "AXHeading", "AXImage", "AXValueIndicator", "ControlType.Text"];
 
 /// One line of the list.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
