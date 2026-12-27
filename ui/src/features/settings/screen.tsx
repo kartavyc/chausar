@@ -1,12 +1,13 @@
 import { type ComponentType, useMemo } from "react";
 import { type OpName, useCurrentServer, useOperations } from "@/engine";
 import { t } from "@/i18n";
-import { List, Page, Row, Waiting, cx } from "@/kit";
+import { Button, List, Page, Row, Waiting, cx } from "@/kit";
 import type { ScreenProps } from "@/shell/feature";
 import { useNarrow } from "@/shell/layout";
-import { Link, usePlace } from "@/shell/router";
+import { Link, go, usePlace } from "@/shell/router";
 import { useHostDraft, useOwner } from "@/shell/role";
 import { Account } from "@/features/account/account";
+import { useSettingsComputer } from "@/features/agents/open-computer";
 import { Profiles } from "@/features/browser/profiles";
 import ComputerSettings from "@/features/computer/screen";
 import { RoutineSettings } from "@/features/routines/settings";
@@ -102,7 +103,20 @@ const parts: Part[] = [
   { id: "shortcuts", title: "Shortcuts", Body: Shortcuts },
 ];
 
-export default function SettingsScreen({ params }: ScreenProps) {
+export default function SettingsScreen(props: ScreenProps) {
+  if (!useSettingsComputer())
+    return (
+      <Page title={t("Settings")}>
+        <p role="alert">{t("Choose a computer, then reopen Settings.")}</p>
+        <Button className="mt-3" onClick={() => go("/", { replace: true })}>
+          {t("Go to Home")}
+        </Button>
+      </Page>
+    );
+  return <CurrentSettings {...props} />;
+}
+
+function CurrentSettings({ params }: ScreenProps) {
   const narrow = useNarrow();
   const { data: ops } = useOperations();
   const owner = useOwner();

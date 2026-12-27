@@ -4,6 +4,7 @@ import { paletteHi } from "./palette-hi";
 import { clientKeysHi } from "./client-keys-hi";
 export const hi = {
   ...clientKeysHi,
+  "Choose a computer, then reopen Settings.": "कोई कंप्यूटर चुनें, फिर सेटिंग्स दोबारा खोलें।",
   "Shared workspace naming": "साझा कार्यक्षेत्र का नाम",
   "Offer shared workspace naming?": "साझा कार्यक्षेत्र का नाम बदलने की ज़िम्मेदारी दें?",
   "{email} can rename {workspace} from {device} after accepting.":

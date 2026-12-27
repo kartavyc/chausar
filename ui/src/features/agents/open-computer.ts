@@ -1,3 +1,4 @@
+import { useLayoutEffect } from "react";
 import { rememberHere, useCurrentServer, useWorkspace } from "@/engine";
 import { type Server, selectComputer, servers } from "@/engine/servers";
 import { go, usePlace } from "@/shell/router";
@@ -6,6 +7,7 @@ import { go, usePlace } from "@/shell/router";
 // refresh or copied address carries no authority to switch accounts.
 type Place = { server: Server; workspace?: string };
 type Target = { server: Server; workspace?: string; path: string; message?: string };
+type VisitState = { computerVisit?: string; settingsServer?: string };
 const targets = new Map<string, Target>();
 servers.subscribe(() => {
   for (const [id, { server }] of targets) {
@@ -19,16 +21,18 @@ function matchesAddress(target: Target, path: string, query: URLSearchParams) {
 }
 
 function bookmark(place: Omit<Target, "path">, id: string) {
+  const path = window.location.pathname;
   if (targets.size >= 64) targets.delete(targets.keys().next().value!);
-  targets.set(id, { ...place, path: window.location.pathname });
-  window.history.replaceState({ ...window.history.state, computerVisit: id }, "");
+  targets.set(id, { ...place, path });
+  const settingsServer = path === "/settings" || path.startsWith("/settings/") ? place.server.url : undefined;
+  window.history.replaceState({ ...window.history.state, computerVisit: id, settingsServer }, "");
 }
 
 // Restore Back/Forward only for our own history entries and the same login.
 // Without this, Back could take the original draft link to the other host.
 if (typeof window !== "undefined")
   window.addEventListener("popstate", (event) => {
-    const id = (event.state as { computerVisit?: string } | null)?.computerVisit;
+    const id = (event.state as VisitState | null)?.computerVisit;
     const target = id && targets.get(id);
     if (
       target &&
@@ -66,6 +70,7 @@ export function openComputerAgents(from: Place, server: Server) {
 function visit(from: Place, server: Server, path: string, workspace?: string, message?: string) {
   if (!selectComputer(server)) return false;
   const query = new URLSearchParams(window.location.search);
+  const state = window.history.state as VisitState | null;
   const before = query.get("computer");
   const prior = before && targets.get(before);
   const existing =
@@ -74,11 +79,13 @@ function visit(from: Place, server: Server, path: string, workspace?: string, me
     prior.server.token === from.server.token &&
     (prior.workspace === undefined || prior.workspace === from.workspace) &&
     matchesAddress(prior, window.location.pathname, query) &&
-    window.history.state?.computerVisit === before;
-  bookmark(
-    { ...from, message: existing ? prior.message : undefined },
-    before && existing ? before : crypto.randomUUID(),
-  );
+    state?.computerVisit === before;
+  // An expired Settings entry still belongs to the computer it was opened on.
+  if (!state?.settingsServer)
+    bookmark(
+      { ...from, message: existing ? prior.message : undefined },
+      before && existing ? before : crypto.randomUUID(),
+    );
   if (workspace) rememberHere(server.id, workspace);
   const id = crypto.randomUUID();
   const destination = new URLSearchParams({ computer: id });
@@ -86,6 +93,28 @@ function visit(from: Place, server: Server, path: string, workspace?: string, me
   go(path + "?" + destination);
   bookmark({ server, workspace, message }, id);
   return true;
+}
+
+export function useSettingsComputer() {
+  const place = usePlace();
+  const server = useCurrentServer();
+  const desktop = window.__CHAUSAR__;
+  const state = window.history.state as VisitState | null;
+  const target = state?.computerVisit && targets.get(state.computerVisit);
+  const expected = state?.settingsServer;
+  // After reload, only the desktop's own Settings can reopen automatically.
+  const correct =
+    !expected ||
+    (expected === server.url &&
+      (target
+        ? target.server.token === server.token && target.path === place.path
+        : expected === desktop?.url));
+  useLayoutEffect(() => {
+    if (!desktop || !correct || window.location.pathname !== place.path) return;
+    const entry = window.history.state as VisitState | null;
+    if (!entry?.computerVisit || !targets.has(entry.computerVisit)) bookmark({ server }, crypto.randomUUID());
+  }, [desktop, correct, place, server]);
+  return correct;
 }
 
 export function useCorrectComputer() {
