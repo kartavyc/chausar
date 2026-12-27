@@ -1,14 +1,13 @@
 //! Only an installed window can open the organization's browser. The bundled local engine
 //! holds the verifier and installs the account session after that same window comes back.
+use crate::account_browser::{self, CallError, local_engine, open_browser};
 use crate::engine::{Conn, Engine};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::process::Stdio;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
-use std::time::Duration;
 use tauri::{Manager, Url, WebviewWindow};
 
 #[derive(Default)]
@@ -53,18 +52,6 @@ pub enum ResultState {
     Expired,
     Rejected,
     Failed,
-}
-
-fn local_engine(address: &str) -> bool {
-    Url::parse(address).is_ok_and(|url| {
-        url.scheme() == "http"
-            && matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))
-            && url.path() == "/"
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.query().is_none()
-            && url.fragment().is_none()
-    })
 }
 
 fn authorization_url(address: &str, domain: &str) -> Option<Url> {
@@ -118,55 +105,22 @@ fn authorization_url(address: &str, domain: &str) -> Option<Url> {
 }
 
 fn operation<T: DeserializeOwned>(engine: &Conn, op: &str, input: Value) -> Result<T, &'static str> {
-    if !local_engine(&engine.url) {
-        return Err("local");
-    }
-    let agent = ureq::Agent::config_builder()
-        .proxy(None)
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(5)))
-        .build()
-        .new_agent();
-    let mut response = agent
-        .post(format!("{}/api/op/{op}", engine.url.trim_end_matches('/')))
-        .header("authorization", format!("Bearer {}", engine.token))
-        .send_json(input)
-        .map_err(|_| "engine")?;
-    let body: Value = response.body_mut().with_config().limit(16_384).read_json().map_err(|_| "engine")?;
-    if let Some(value) = body.get("ok") {
-        return serde_json::from_value(value.clone()).map_err(|_| "engine");
-    }
-    Err(match body["error"]["code"].as_str() {
-        Some("conflict") => "busy",
-        Some("not_allowed_now") => "changed",
-        Some("missing") => "setup",
-        Some("not_found") => "unavailable",
-        Some("denied" | "auth_required") => "local",
-        _ => "engine",
+    account_browser::operation(engine, op, input).map_err(|error| match error {
+        CallError::Local => "local",
+        CallError::Engine => "engine",
+        CallError::Rejected(code) => match code.as_str() {
+            "conflict" => "busy",
+            "not_allowed_now" => "changed",
+            "missing" => "setup",
+            "not_found" => "unavailable",
+            "denied" | "auth_required" => "local",
+            _ => "engine",
+        },
     })
 }
 
 fn cancel(attempt: &WindowAttempt) -> Result<ResultState, &'static str> {
     operation(&attempt.engine, "account.organization_cancel", json!({ "attempt": attempt.id }))
-}
-
-fn open_browser(url: Url) -> Result<Arc<AtomicBool>, &'static str> {
-    let mut child = crate::outside_command(url.as_str())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| "browser")?;
-    let failed = Arc::new(AtomicBool::new(false));
-    let result = failed.clone();
-    std::thread::spawn(move || {
-        let status = child.wait();
-        // Explorer may return a nonzero status after handing the URL to the browser.
-        if !cfg!(windows) && !status.is_ok_and(|status| status.success()) {
-            result.store(true, Ordering::Release);
-        }
-    });
-    Ok(failed)
 }
 
 impl SignIn {

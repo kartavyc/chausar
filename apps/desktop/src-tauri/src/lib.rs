@@ -2,6 +2,8 @@
 //! the shell only does native things: the engine process, windows, the menu bar item, a global
 //! shortcut, notifications, deep links, file drops, the dock badge and starting at login.
 
+mod account_browser;
+mod account_passkey;
 mod activity;
 mod app_menu;
 mod awake;
@@ -509,6 +511,7 @@ pub fn run() {
         .manage(chat_drop::Drops::default())
         .manage(updates::Updates::default())
         .manage(Arc::new(organization_sign_in::SignIn::default()))
+        .manage(Arc::new(account_passkey::Passkeys::default()))
         .invoke_handler(permissions::trusted(tauri::generate_handler![
             activity::activity_strip,
             app_menu::desktop_menu,
@@ -532,6 +535,7 @@ pub fn run() {
             notify::take_notice,
             notify::notice_preferences,
             organization_sign_in::desktop_organization_sign_in,
+            account_passkey::desktop_account_passkey,
             page_apps::desktop_page_manage,
             page_apps::desktop_page_window
         ]))
@@ -652,6 +656,7 @@ pub fn run() {
         .on_window_event(|window, event| match event {
             WindowEvent::Destroyed => {
                 organization_sign_in::close_window(window.app_handle(), window.label());
+                account_passkey::close_window(window.app_handle(), window.label());
                 page_apps::closed(window);
                 #[cfg(target_os = "macos")]
                 {
@@ -662,6 +667,7 @@ pub fn run() {
             // Closing the main window hides it: work carries on and the menu bar item stays.
             WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
                 organization_sign_in::close_window(window.app_handle(), window.label());
+                account_passkey::close_window(window.app_handle(), window.label());
                 #[cfg(target_os = "macos")]
                 picture::mac::end_source(window.label());
                 api.prevent_close();

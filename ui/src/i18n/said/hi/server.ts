@@ -511,4 +511,20 @@ export const hi: Words = {
   "Start organization sign-in": "संगठन के खाते से साइन इन शुरू करें",
   "Finish organization sign-in": "संगठन के खाते से साइन इन पूरा करें",
   "Cancel organization sign-in": "संगठन के खाते से साइन इन रद्द करें",
+  "Account passkeys are available to the owner on this computer.":
+    "खाते की पासकी इस कंप्यूटर पर मालिक के लिए उपलब्ध हैं।",
+  "The account changed. Start a new passkey request.": "खाता बदल गया है। नया पासकी अनुरोध शुरू करें।",
+  "Use a recent email sign-in or another passkey for this change.":
+    "इस बदलाव के लिए हाल का ईमेल साइन इन या दूसरी पासकी इस्तेमाल करें।",
+  "There is no passkey for this email account on this computer.":
+    "इस कंप्यूटर पर इस ईमेल खाते के लिए कोई पासकी नहीं है।",
+  "Enter a passkey name with up to 64 characters.": "पासकी का नाम लिखें, जिसमें अधिकतम 64 वर्ण हों।",
+  "Could not open a local page for the passkey.": "पासकी के लिए इस कंप्यूटर पर पेज नहीं खुल सका।",
+  "A passkey request is already in progress. Finish it or cancel it first.":
+    "एक पासकी अनुरोध पहले से चल रहा है। पहले उसे पूरा करें या रद्द करें।",
+  "Check account passkeys on this computer": "इस कंप्यूटर पर खाते की पासकी जाँचें",
+  "Start an account passkey request": "खाते के लिए पासकी अनुरोध शुरू करें",
+  "Finish an account passkey request": "खाते का पासकी अनुरोध पूरा करें",
+  "Cancel an account passkey request": "खाते का पासकी अनुरोध रद्द करें",
+  "Remove a passkey before adding another.": "नई पासकी जोड़ने से पहले एक पासकी हटाएँ।",
 };

@@ -5,6 +5,7 @@ mod deletion;
 mod delivery;
 mod handoff;
 mod organization;
+mod passkey;
 #[cfg(test)]
 mod tests;
 
@@ -216,7 +217,7 @@ fn changed(tx: &Tx, host_changed: bool) -> Result<()> {
 // Remove the binding on demotion too. A later promotion is a different grant.
 pub(super) fn disconnect(tx: &Tx, device: &str) -> Result<()> {
     codes::close(tx, Some(device))?;
-    if tx.execute("DELETE FROM account_sessions WHERE device=?", [device])? > 0 {
+    if tx.execute("DELETE FROM account_sessions WHERE device=?", [device])? > 0 || device == "host" {
         changed(tx, device == "host")?;
     }
     Ok(())
@@ -248,6 +249,7 @@ pub(super) fn on_start(k: &Kernel) -> Result<()> {
             tx.execute("DELETE FROM account_requests WHERE created_at<=?", [restore.noticed_at])?;
         }
         handoff::on_start(tx)?;
+        passkey::on_start(tx)?;
         codes::prune(tx)
     })
 }
@@ -257,6 +259,7 @@ pub(super) fn register(s: &mut Setup) {
     deletion::register(s);
     handoff::register(s);
     organization::register(s);
+    passkey::register(s);
     s.ops.add(
         Op::read("account.status", "Check email sign-in on this device").ui_only(),
         |c: Ctx, _: Empty| async move {

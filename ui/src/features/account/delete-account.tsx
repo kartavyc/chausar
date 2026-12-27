@@ -17,7 +17,9 @@ export function Consequences({ email, count }: { email: string; count: number })
     <div className="space-y-2 break-words">
       <p className="font-medium">{t("Delete the email account for {email} on this server?", { email })}</p>
       <p>
-        {t("This permanently removes the account and its codes. It signs this account out on every device.")}{" "}
+        {t(
+          "This permanently removes the account, its codes and its passkeys. It signs this account out on every device.",
+        )}{" "}
         {tn(count, "You have 1 active session.", "You have {n} active sessions.")}
       </p>
       <p>

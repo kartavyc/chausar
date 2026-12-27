@@ -333,6 +333,9 @@ pub(super) fn verify(c: &Ctx, input: VerifyEmail) -> Result<EmailSession> {
         }
         tx.advance::<EmailCode>(&input.request_id, CodeEvent::Use, None)?;
         super::install_session(tx, device, &email, 30 * DAY, "login")?;
+        if device == "host" {
+            super::passkey::email_proved(tx)?;
+        }
         super::session(tx, device, tx.now)
     })?;
     result.ok_or_else(invalid)

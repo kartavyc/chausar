@@ -1,8 +1,8 @@
 export const hi = {
   "Review account deletion": "खाता मिटाने से पहले जाँचें",
   "Delete the email account for {email} on this server?": "इस सर्वर से {email} का ईमेल खाता मिटाएँ?",
-  "This permanently removes the account and its codes. It signs this account out on every device.":
-    "इससे खाता और उसके कोड हमेशा के लिए मिट जाएँगे। सभी डिवाइस पर इस खाते से साइन आउट हो जाएगा।",
+  "This permanently removes the account, its codes and its passkeys. It signs this account out on every device.":
+    "इससे खाता, उसके कोड और उसकी पासकी हमेशा के लिए मिट जाएँगे। सभी डिवाइस पर इस खाते से साइन आउट हो जाएगा।",
   "You have 1 active session.": "आपका 1 सत्र चालू है।",
   "You have {n} active sessions.": "आपके {n} सत्र चालू हैं।",
   "Workspaces, files, device access, other accounts, subscriptions and credits stay as they are.":
@@ -78,4 +78,31 @@ export const hi = {
     "Google इस संगठन के सत्यापित खाते की पुष्टि नहीं कर सका। अपने काम वाले खाते से कोशिश करें।",
   "Could not finish organization sign-in. Check the connection and try again.":
     "संगठन के खाते से साइन इन पूरा नहीं हुआ। कनेक्शन जाँचें और फिर कोशिश करें।",
+  "Finish or cancel any open passkey request, then try again.":
+    "चल रहा पासकी अनुरोध पूरा करें या रद्द करें, फिर कोशिश करें।",
+  "Sign in again with an email code, or use another passkey.":
+    "ईमेल कोड से फिर साइन इन करें या दूसरी पासकी इस्तेमाल करें।",
+  "This passkey request ended. Start again.": "यह पासकी अनुरोध समाप्त हो गया है। फिर से शुरू करें।",
+  "There is no passkey for this email account on this computer.":
+    "इस कंप्यूटर पर इस ईमेल खाते के लिए कोई पासकी नहीं है।",
+  "The browser could not verify the passkey. Try again.": "ब्राउज़र पासकी की पुष्टि नहीं कर सका। फिर कोशिश करें।",
+  "Could not finish the passkey request. Try again.": "पासकी अनुरोध पूरा नहीं हुआ। फिर कोशिश करें।",
+  "Passkey added": "पासकी जोड़ दी गई",
+  "Passkey removed": "पासकी हटा दी गई",
+  "Passkeys on this computer": "इस कंप्यूटर की पासकी",
+  "Complete the passkey prompt in your browser, then return here.":
+    "ब्राउज़र में पासकी की पुष्टि पूरी करें, फिर यहाँ लौटें।",
+  "Cancelling passkey request…": "पासकी अनुरोध रद्द हो रहा है…",
+  "Starting passkey request…": "पासकी अनुरोध शुरू हो रहा है…",
+  "Use passkeys to sign in to this account from Chausar on this computer. Email codes still work if you lose a passkey.":
+    "इस कंप्यूटर पर चौसर से इस खाते में साइन इन करने के लिए पासकी इस्तेमाल करें। पासकी खो जाने पर ईमेल कोड से साइन इन कर सकते हैं।",
+  "Remove this passkey?": "यह पासकी हटाएँ?",
+  "This removes {name} from your account on this computer.": "इस कंप्यूटर पर आपके खाते से {name} हट जाएगी।",
+  "Remove passkey": "पासकी हटाएँ",
+  "To add or remove a passkey using email, sign out, sign in with a new email code, then return here within five minutes.":
+    "ईमेल से पासकी जोड़ने या हटाने के लिए, साइन आउट करें, नए ईमेल कोड से साइन इन करें और पाँच मिनट के भीतर यहाँ लौटें।",
+  "Remove a passkey before adding another.": "नई पासकी जोड़ने से पहले एक पासकी हटाएँ।",
+  "Passkey name": "पासकी का नाम",
+  "Add passkey": "पासकी जोड़ें",
+  "Sign in with a passkey": "पासकी से साइन इन करें",
 };

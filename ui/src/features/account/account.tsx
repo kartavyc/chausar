@@ -6,6 +6,7 @@ import { CodeField, PersonCheck } from "./code-fields";
 import { DeleteAccount } from "./delete-account";
 import { checkPage } from "./check-page";
 import { OrganizationSignIn } from "./organization-sign-in";
+import { AccountPasskeys } from "./passkeys";
 
 type Pending = Output<"account.request_code"> & { email: string };
 
@@ -20,6 +21,7 @@ export function Account() {
   const session = account?.session;
   const page = checkPage(account?.check_url);
   const configured = !!account?.check_url;
+  const desktop = globalThis.window?.__CHAUSAR__?.platform === "desktop";
   // Older engines cannot guard a write against newer settings. Only offer setup
   // with the revision that came with this form.
   const revision =
@@ -156,8 +158,16 @@ export function Account() {
           <p>{t("Email sign-in needs setup on the computer running Chausar.")}</p>
         )}
         {error && <ErrorNote error={error} />}
-        {account && !status.error && !pending && (!session || now >= session.expires_at) && (
+        {desktop && account && !status.error && !pending && (!session || now >= session.expires_at) && (
           <OrganizationSignIn refresh={() => void status.refetch()} />
+        )}
+        {desktop && account?.can_configure && !status.error && !pending && (
+          <AccountPasskeys
+            accountId={session && now < session.expires_at ? session.account_id : undefined}
+            expiresAt={session?.expires_at}
+            busy={busy}
+            refresh={() => void status.refetch()}
+          />
         )}
         {revision && !status.error && (
           <details key={revision} open={!configured} className="border-t border-line pt-4">
