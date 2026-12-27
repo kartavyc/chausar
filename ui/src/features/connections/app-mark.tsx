@@ -18,7 +18,11 @@ import {
 const groups: [string[], LucideIcon, string][] = [
   [["gmail", "outlook", "email"], Mail, "text-sales bg-sales-tint"],
   [["gcal", "outlook_calendar", "google_calendar"], CalendarDays, "text-mkt bg-mkt-tint"],
-  [["whatsapp", "slack", "discord", "telegram", "facebook_page"], MessageCircle, "text-prod bg-prod-tint"],
+  [
+    ["whatsapp", "whatsapp_device", "slack", "discord", "telegram", "facebook_page"],
+    MessageCircle,
+    "text-prod bg-prod-tint",
+  ],
   [["sheets", "google_sheets"], Sheet, "text-prod bg-prod-tint"],
   [["stripe", "razorpay"], CircleDollarSign, "text-accent-text bg-accent-soft"],
   [["monid", "firecrawl", "exa", "github"], Globe, "text-sales bg-sales-tint"],

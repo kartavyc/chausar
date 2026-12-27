@@ -2429,6 +2429,10 @@ export type ConnectStep = {
   user_code: string;
   expires_at: number;
 } | {
+  step: "qr";
+  connection_id: string;
+  expires_at: number;
+} | {
   step: "done";
   connection_id: string;
   connection: Connection;
@@ -15390,6 +15394,32 @@ export type WeekView = {
   frequent: WeekFrequent[];
 };
 
+export type WhatsAppChat = {
+  chat: string;
+  last_at: number;
+};
+
+export type WhatsAppImport = {
+  id: string;
+  chat: string;
+};
+
+export type WhatsAppImported = {
+  added: number;
+  duplicates: number;
+};
+
+export type WhatsAppPairing = {
+  state: "pending";
+  png?: string | null;
+  remaining_ms: number;
+} | {
+  state: "linked";
+  number: string;
+} | {
+  state: "expired";
+};
+
 export type When = "empty" | {
   equals: string;
 } | {
@@ -17172,6 +17202,12 @@ export interface Ops {
   "connections.start": { input: ConnectionStart; output: ConnectStep };
   /** Check a connection (fetch) */
   "connections.test": { input: ById; output: Connection };
+  /** List recent direct WhatsApp chats (fetch) */
+  "connections.whatsapp_chats": { input: ById; output: WhatsAppChat[] };
+  /** Add a direct WhatsApp chat to Inbox (admin) */
+  "connections.whatsapp_import": { input: WhatsAppImport; output: WhatsAppImported };
+  /** Check WhatsApp device pairing (admin) */
+  "connections.whatsapp_pair": { input: ById; output: WhatsAppPairing };
   /** Describe one connector (read) */
   "connectors.get": { input: ById; output: Manifest };
   /** Find a connector (read) */

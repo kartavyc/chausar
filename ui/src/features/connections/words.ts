@@ -34,6 +34,7 @@ const familiar = [
   "google_calendar",
   "outlook_calendar",
   "whatsapp",
+  "whatsapp_device",
   "sheets",
   "google_sheets",
   "razorpay",

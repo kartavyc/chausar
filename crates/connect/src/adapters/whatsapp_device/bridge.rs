@@ -1,0 +1,204 @@
+//! WAHA's documented Sessions and Chats REST APIs. Never follow redirects,
+//! inherit proxies, expose provider errors, or save session responses in receipts.
+use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use chausar_kernel::{Dispatch, Secret};
+use reqwest::{Client, Method, StatusCode, header::HeaderValue};
+use std::time::Duration;
+
+pub(super) struct Bridge {
+    client: Client,
+    origin: String,
+    name: String,
+}
+
+pub(super) enum Status {
+    Starting,
+    Scan,
+    Working(Identity),
+    Ended,
+}
+
+fn unavailable() -> Error {
+    Error::unavailable("Could not check WhatsApp. Check that WAHA is running locally with GOWS.")
+}
+
+fn refused() -> Error {
+    Error::new(Code::AuthRequired, "WAHA refused access. Check your WAHA API key.")
+}
+
+pub(super) fn key(row: &Connection) -> String {
+    connection::secret_name(&row.id, "api_key")
+}
+
+impl Bridge {
+    pub(super) fn new(row: &Connection, port: u16, secret: &Secret) -> Result<Self> {
+        let mut auth = HeaderValue::from_str(secret.expose()).map_err(|_| refused())?;
+        if port == 0 || secret.expose().is_empty() || secret.expose().len() > 4096 {
+            return Err(refused());
+        }
+        auth.set_sensitive(true);
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert("X-Api-Key", auth);
+        let client = Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .default_headers(headers)
+            .timeout(Duration::from_secs(10))
+            .build()
+            .map_err(|_| unavailable())?;
+        // No caller-selected session, even if a connection came from a workspace file.
+        let digest = crate::content_hash(&json!([row.workspace_id, row.id]));
+        Ok(Self {
+            client,
+            origin: format!("http://127.0.0.1:{port}/api"),
+            name: format!("chausar_{}", &digest[..32]),
+        })
+    }
+
+    pub(super) fn load(ctx: &Ctx, row: &Connection) -> Result<Option<Self>> {
+        let Some(secret) = ctx.k.vault().get(&key(row))? else { return Ok(None) };
+        let port = row.config["port"].as_u64().and_then(|n| u16::try_from(n).ok()).ok_or_else(expired)?;
+        Self::new(row, port, &secret).map(Some)
+    }
+
+    fn session(&self) -> String {
+        format!("{}/sessions/{}", self.origin, self.name)
+    }
+
+    async fn get(&self, url: String, limit: usize) -> Result<Value> {
+        let mut response = self
+            .client
+            .get(url)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .map_err(|_| unavailable())?;
+        match response.status() {
+            StatusCode::NOT_FOUND => return Err(expired()),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => return Err(refused()),
+            StatusCode::OK => {}
+            _ => return Err(unavailable()),
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
+            if body.len() + chunk.len() > limit {
+                return Err(unavailable());
+            }
+            body.extend_from_slice(&chunk);
+        }
+        serde_json::from_slice(&body).map_err(|_| unavailable())
+    }
+
+    pub(super) async fn create(&self, ctx: &Ctx, row: &Connection) -> Result<()> {
+        let request = self.client.post(format!("{}/sessions", self.origin)).json(&json!({
+            "name":self.name,
+            "config": {
+                "gows":{"storage":{
+                    "messages":true, "groups":false, "contacts":false,
+                    "labels":false, "messageSecrets":false,
+                }},
+                "ignore":{"groups":true,"status":true,"broadcast":true,"channels":true}
+            }
+        }));
+        ctx.external(
+            "connections.finish",
+            &format!("whatsapp:create:{}", row.id),
+            "Start WhatsApp device pairing",
+            json!({"connection_id": row.id}),
+            || async {
+                match request.send().await {
+                    Ok(r) if r.status().is_success() => Dispatch::Confirmed(json!({"created":true})),
+                    Ok(r) if matches!(r.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => {
+                        Dispatch::Rejected(refused())
+                    }
+                    Ok(r) if r.status().is_client_error() => Dispatch::Rejected(unavailable()),
+                    Err(e) if e.is_connect() => Dispatch::Rejected(unavailable()),
+                    _ => Dispatch::Unknown(unavailable().message),
+                }
+            },
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// DELETE also logs out and stops a running session. No automatic replays.
+    pub(super) async fn delete(&self, ctx: &Ctx, row: &Connection) -> Result<()> {
+        ctx.external(
+            "connections.remove",
+            &format!("whatsapp:delete:{}", row.id),
+            "Unlink the WhatsApp device",
+            json!({"connection_id":row.id}),
+            || async {
+                match self.client.request(Method::DELETE, self.session()).send().await {
+                    Ok(r) if r.status().is_success() || r.status() == StatusCode::NOT_FOUND => {
+                        Dispatch::Confirmed(json!({"deleted":true}))
+                    }
+                    Ok(r) if r.status().is_client_error() => Dispatch::Rejected(refused()),
+                    _ => Dispatch::Unknown(unavailable().message),
+                }
+            },
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub(super) async fn status(&self) -> Result<Status> {
+        let value = self.get(self.session(), 64 * 1024).await?;
+        if value["name"] != self.name {
+            return Err(expired());
+        }
+        match value["status"].as_str() {
+            Some("STARTING") => Ok(Status::Starting),
+            Some("FAILED" | "STOPPED") => Ok(Status::Ended),
+            Some("PASSKEY_REQUIRED" | "PASSKEY_CONFIRMATION_REQUIRED") => Err(Error::invalid(
+                "WhatsApp needs a passkey or confirmation code. This connection supports QR pairing only. Cancel setup.",
+            )),
+            Some("SCAN_QR_CODE" | "WORKING") if value["engine"]["engine"] != "GOWS" => Err(unavailable()),
+            Some("SCAN_QR_CODE") => Ok(Status::Scan),
+            Some("WORKING") => {
+                let Some(number) = value["me"]["id"].as_str().and_then(|id| id.strip_suffix("@c.us")) else {
+                    return Ok(Status::Starting);
+                };
+                if !(5..=15).contains(&number.len()) || !number.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(expired());
+                }
+                Ok(Status::Working(Identity {
+                    id: number.into(),
+                    name: format!("+{number}"),
+                    handle: Some(format!("+{number}")),
+                    email: None,
+                }))
+            }
+            _ => Err(unavailable()),
+        }
+    }
+
+    pub(super) async fn verify(&self, row: &Connection) -> Result<Identity> {
+        match self.status().await? {
+            Status::Working(who) if row.account.as_ref() == Some(&who) => Ok(who),
+            Status::Starting => Err(unavailable()),
+            _ => Err(expired()),
+        }
+    }
+
+    pub(super) async fn qr(&self) -> Result<String> {
+        let data =
+            self.get(format!("{}/{}/auth/qr?format=image", self.origin, self.name), 256 * 1024).await?;
+        let png = data["data"].as_str().ok_or_else(unavailable)?;
+        if data["mimetype"] != "image/png"
+            || !STANDARD.decode(png).is_ok_and(|b| b.starts_with(b"\x89PNG\r\n\x1a\n"))
+        {
+            return Err(unavailable());
+        }
+        Ok(png.into())
+    }
+
+    pub(super) async fn messages(&self, since: i64, chat: &str) -> Result<Value> {
+        let url = format!(
+            "{}/{}/chats/{chat}/messages?limit=100&downloadMedia=false&filter.fromMe=false&filter.timestamp.gte={since}",
+            self.origin, self.name,
+        );
+        self.get(url, 4 * 1024 * 1024).await
+    }
+}

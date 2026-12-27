@@ -27,7 +27,7 @@ export default function ConnectionsScreen() {
     },
     {
       title: t("Messaging and social"),
-      ids: ["whatsapp", "telegram", "discord", "instagram", "facebook_page", "slack"],
+      ids: ["whatsapp", "whatsapp_device", "telegram", "discord", "instagram", "facebook_page", "slack"],
     },
     { title: t("Research and AI"), ids: ["monid", "exa", "firecrawl", "openai", "gemini"] },
     { title: t("Photo, video and voice"), ids: ["higgsfield", "fal", "replicate", "elevenlabs"] },

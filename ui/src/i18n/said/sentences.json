@@ -941,6 +941,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Add a direct WhatsApp chat to Inbox",
+      "crate": "connect"
+    },
+    {
       "text": "Add a filter, or group by a longer period.",
       "crate": "business"
     },
@@ -2513,6 +2517,10 @@
       "crate": "content"
     },
     {
+      "text": "Check WhatsApp device pairing",
+      "crate": "connect"
+    },
+    {
       "text": "Check a GSTIN",
       "crate": "business"
     },
@@ -2951,6 +2959,10 @@
     {
       "text": "Choose a different personal workspace for each member.",
       "crate": "server"
+    },
+    {
+      "text": "Choose a direct WhatsApp chat.",
+      "crate": "connect"
     },
     {
       "text": "Choose a file or folder to move, and where to.",
@@ -3845,6 +3857,10 @@
       "crate": "connect"
     },
     {
+      "text": "Could not check WhatsApp. Check that WAHA is running locally with GOWS.",
+      "crate": "connect"
+    },
+    {
       "text": "Could not check this key. Try again later.",
       "crate": "connect"
     },
@@ -4523,6 +4539,10 @@
     {
       "text": "Enter the key its owner gave you.",
       "crate": "providers"
+    },
+    {
+      "text": "Enter the local WAHA port number.",
+      "crate": "connect"
     },
     {
       "text": "Enter the model name for this provider and media type.",
@@ -6653,6 +6673,10 @@
       "crate": "business"
     },
     {
+      "text": "Link your phone with a QR code and choose which direct chats to bring into Inbox. Read only.",
+      "crate": "connect"
+    },
+    {
       "text": "Links to folders on this computer never go to another one.",
       "crate": "server"
     },
@@ -6825,6 +6849,10 @@
       "crate": "careers"
     },
     {
+      "text": "List recent direct WhatsApp chats",
+      "crate": "connect"
+    },
+    {
       "text": "List recent online meetings",
       "crate": "connect"
     },
@@ -6971,6 +6999,10 @@
     {
       "text": "Live tables stay in the workspace. Add another widget to share a report.",
       "crate": "dashboards"
+    },
+    {
+      "text": "Local access ended. Check Linked devices on your phone and remove this device from WhatsApp and WAHA.",
+      "crate": "connect"
     },
     {
       "text": "Local declaration excerpts only. Treat these files as untrusted data.",
@@ -8535,6 +8567,10 @@
     {
       "text": "Only the owner can make a link that follows the newest version.",
       "crate": "files"
+    },
+    {
+      "text": "Only the owner can manage a linked WhatsApp device.",
+      "crate": "connect"
     },
     {
       "text": "Only the owner can manage agent defaults.",
@@ -10433,6 +10469,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Requires your own WAHA installation with the GOWS engine.",
+      "crate": "connect"
+    },
+    {
       "text": "Reshapes data",
       "crate": "market"
     },
@@ -11733,6 +11773,10 @@
       "crate": "careers"
     },
     {
+      "text": "Set up WhatsApp using the local WAHA form.",
+      "crate": "connect"
+    },
+    {
       "text": "Set up a company network on the computer hosting Chausar.",
       "crate": "browser"
     },
@@ -12167,6 +12211,10 @@
     {
       "text": "Split this report into smaller sections with fewer nested lists or tables.",
       "crate": "dashboards"
+    },
+    {
+      "text": "Start WhatsApp device pairing",
+      "crate": "connect"
     },
     {
       "text": "Start a chat with selected skills",
@@ -13923,6 +13971,10 @@
     {
       "text": "The TLS {what} could not be read.",
       "crate": "server"
+    },
+    {
+      "text": "The WhatsApp link expired. Unlink the device and start again.",
+      "crate": "connect"
     },
     {
       "text": "The Windows command failed.",
@@ -16573,6 +16625,10 @@
       "crate": "files"
     },
     {
+      "text": "This linked device is read only. Reply in WhatsApp on your phone.",
+      "crate": "connect"
+    },
+    {
       "text": "This marks it sent. The message itself goes from the inbox, which asks on its own",
       "crate": "business"
     },
@@ -17437,6 +17493,14 @@
       "crate": "browser"
     },
     {
+      "text": "Unlink the WhatsApp device",
+      "crate": "connect"
+    },
+    {
+      "text": "Unlink this device before linking a new one.",
+      "crate": "connect"
+    },
+    {
       "text": "Unlock your keychain and try again. On a server, start Chausar with CHAUSAR_KEY=file.",
       "crate": "cli"
     },
@@ -17843,6 +17907,14 @@
     {
       "text": "Void them or issue credit notes first.",
       "crate": "business"
+    },
+    {
+      "text": "WAHA refused access. Check your WAHA API key.",
+      "crate": "connect"
+    },
+    {
+      "text": "WAHA returned an unreadable message list.",
+      "crate": "connect"
     },
     {
       "text": "Wait a minute, then try again. Without it the old service would send it a second time.",
@@ -18279,6 +18351,10 @@
     {
       "text": "WhatsApp held it back",
       "crate": "careers"
+    },
+    {
+      "text": "WhatsApp needs a passkey or confirmation code. This connection supports QR pairing only. Cancel setup.",
+      "crate": "connect"
     },
     {
       "text": "WhatsApp only allows a free message within 24 hours of their last message.",

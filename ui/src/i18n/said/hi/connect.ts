@@ -83,6 +83,33 @@ export const hi: Words = {
   "Twilio refused the request. Check the number and account in Twilio.":
     "Twilio ने अनुरोध अस्वीकार किया। Twilio में नंबर और खाता जाँचें।",
   "Wake this workspace before using phone calls.": "फ़ोन कॉल इस्तेमाल करने से पहले इस कार्यस्थल को जगाएँ।",
+  "Add a direct WhatsApp chat to Inbox": "निजी WhatsApp चैट इनबॉक्स में जोड़ें",
+  "Check WhatsApp device pairing": "WhatsApp डिवाइस का जुड़ाव जाँचें",
+  "Choose a direct WhatsApp chat.": "निजी WhatsApp चैट चुनें।",
+  "Could not check WhatsApp. Check that WAHA is running locally with GOWS.":
+    "WhatsApp जाँच नहीं सके। देखें कि इस कंप्यूटर पर WAHA, GOWS के साथ चल रहा है।",
+  "Enter the local WAHA port number.": "इस कंप्यूटर पर WAHA का पोर्ट नंबर डालें।",
+  "Link your phone with a QR code and choose which direct chats to bring into Inbox. Read only.":
+    "QR कोड से फ़ोन जोड़ें और इनबॉक्स में लाने के लिए निजी चैट चुनें। आप इन्हें सिर्फ़ पढ़ सकते हैं।",
+  "List recent direct WhatsApp chats": "हाल की निजी WhatsApp चैट देखें",
+  "Local access ended. Check Linked devices on your phone and remove this device from WhatsApp and WAHA.":
+    "यहाँ पहुँच बंद हो गई। अपने फ़ोन पर लिंक किए गए डिवाइस जाँचें और इस डिवाइस को WhatsApp और WAHA से हटाएँ।",
+  "Only the owner can manage a linked WhatsApp device.":
+    "केवल मालिक ही लिंक किए गए WhatsApp डिवाइस को संभाल सकते हैं।",
+  "Requires your own WAHA installation with the GOWS engine.":
+    "आपके कंप्यूटर पर GOWS इंजन के साथ WAHA इंस्टॉल होना चाहिए।",
+  "Set up WhatsApp using the local WAHA form.": "इस कंप्यूटर पर WAHA का फ़ॉर्म भरकर WhatsApp जोड़ें।",
+  "Start WhatsApp device pairing": "WhatsApp डिवाइस जोड़ना शुरू करें",
+  "The WhatsApp link expired. Unlink the device and start again.":
+    "WhatsApp लिंक की मियाद खत्म हो गई। डिवाइस हटाकर फिर से शुरू करें।",
+  "This linked device is read only. Reply in WhatsApp on your phone.":
+    "इस डिवाइस पर आप सिर्फ़ पढ़ सकते हैं। जवाब अपने फ़ोन पर WhatsApp में दें।",
+  "Unlink the WhatsApp device": "WhatsApp डिवाइस हटाएँ",
+  "Unlink this device before linking a new one.": "नया डिवाइस जोड़ने से पहले इस डिवाइस को हटाएँ।",
+  "WAHA refused access. Check your WAHA API key.": "WAHA ने पहुँच नहीं दी। अपनी WAHA API कुंजी जाँचें।",
+  "WhatsApp needs a passkey or confirmation code. This connection supports QR pairing only. Cancel setup.":
+    "WhatsApp को पासकी या पुष्टि कोड चाहिए। इस कनेक्शन में सिर्फ़ QR कोड से जोड़ सकते हैं। सेटअप रद्द करें।",
+  "WAHA returned an unreadable message list.": "WAHA से मिली संदेशों की सूची पढ़ नहीं सके।",
   "Check the original Message-ID.": "मूल ईमेल का Message-ID जाँचें।",
   "Check the original Outlook account.": "पहले वाला Outlook खाता जाँचें।",
   "Check the original email account.": "पहले वाला ईमेल खाता जाँचें।",

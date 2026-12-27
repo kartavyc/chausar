@@ -17,6 +17,7 @@ pub mod studio;
 pub mod telegram;
 pub mod web;
 pub mod whatsapp;
+pub(crate) mod whatsapp_device;
 
 pub(crate) use crate::connector::{Batch, Conn, Connector, Identity, Inbound, parse, unknown_verb};
 pub(crate) use crate::manifest::*;
@@ -49,6 +50,7 @@ pub fn all() -> Vec<Arc<dyn Connector>> {
         Arc::new(payments::Stripe::new()),
         Arc::new(telegram::Telegram::new()),
         Arc::new(whatsapp::WhatsApp::new()),
+        Arc::new(whatsapp_device::WhatsAppDevice::new()),
         Arc::new(social::FacebookPage::new()),
         Arc::new(social::Instagram::new()),
     ];

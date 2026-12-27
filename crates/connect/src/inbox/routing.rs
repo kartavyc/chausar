@@ -32,6 +32,9 @@ pub(super) fn recipient(db: &rusqlite::Connection, t: &Thread) -> Result<String>
 /// Bind the reviewed sender and recipient even for an owner-initiated message, where
 /// there may be no separate approval. Names, credential rotation and sync times may change.
 pub(super) fn check(db: &rusqlite::Connection, t: &Thread, expected: Option<&str>) -> Result<String> {
+    if t.channel == crate::adapters::whatsapp_device::ID {
+        return Err(crate::adapters::whatsapp_device::read_only());
+    }
     let dest = recipient(db, t)?;
     let account = if let Some(cid) = &t.connection_id {
         crate::connection::get(db, &t.workspace_id, cid)?.account

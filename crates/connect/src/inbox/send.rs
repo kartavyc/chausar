@@ -212,6 +212,9 @@ pub async fn ready(ctx: &Ctx, i: &SendInput) -> Result<()> {
                 "A reply leaves from the account the conversation came in on, which is not the one given.",
             ));
         }
+        if t.channel == crate::adapters::whatsapp_device::ID {
+            return Err(crate::adapters::whatsapp_device::read_only());
+        }
         let (_, m) = hub.connector(&t.channel)?;
         crate::tools::pick(ctx, &m, t.connection_id.as_deref())?;
         return Ok(());
@@ -247,6 +250,9 @@ fn account(
     m: &crate::manifest::Manifest,
     from: Option<&From>,
 ) -> Result<crate::connection::Connection> {
+    if m.id == crate::adapters::whatsapp_device::ID {
+        return Err(crate::adapters::whatsapp_device::read_only());
+    }
     if let Some(f) = from {
         return crate::tools::pick(ctx, m, Some(&f.connection_id));
     }

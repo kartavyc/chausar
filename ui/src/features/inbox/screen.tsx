@@ -275,6 +275,10 @@ export default function InboxScreen() {
   );
 }
 
+function channelName(channel: string) {
+  return channel === "whatsapp_device" ? t("WhatsApp linked device") : channel;
+}
+
 function Item({
   x,
   selected,
@@ -297,7 +301,7 @@ function Item({
         <>
           <div className="truncate">{(x.preview_direction === "out" ? t("You: ") : "") + x.preview}</div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-mute">
-            <Tag>{x.channel}</Tag>
+            <Tag>{channelName(x.channel)}</Tag>
             {account && <span className="max-w-full truncate">{account}</span>}
             <span className="max-w-full truncate">
               {responsible ? t("With {agent}", { agent: responsible }) : t("Unassigned")}
@@ -363,7 +367,9 @@ function Conversation({
               <p className="mt-1 flex flex-wrap items-center gap-3 text-sm text-mute">
                 <StateLabel state={v.thread.state} />
                 <span className="wrap-anywhere">
-                  {[v.thread.channel, account(v.thread.connection_id)].filter(Boolean).join(" · ")}
+                  {[channelName(v.thread.channel), account(v.thread.connection_id)]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </span>
                 {v.thread.subject && <span className="truncate">{v.thread.subject}</span>}
               </p>
@@ -387,7 +393,10 @@ function Conversation({
             <Section title={t("Customer")}>
               <Facts
                 rows={[
-                  [t("Channels"), v.person.identities.map((i) => `${i.channel}: ${i.address}`).join(", ")],
+                  [
+                    t("Channels"),
+                    v.person.identities.map((i) => `${channelName(i.channel)}: ${i.address}`).join(", "),
+                  ],
                   [t("Messages"), v.person.opted_out_at ? t("Asked not to be contacted") : null],
                   [
                     t("Customer record"),
@@ -449,7 +458,11 @@ function Conversation({
                 saved={v.messages.filter((m) => m.delivery === "draft")}
               />
             ) : (
-              <p role="status">{t("Check the recipient and account before replying.")}</p>
+              <p role="status">
+                {v.thread.channel === "whatsapp_device"
+                  ? t("This linked device is read only. Reply in WhatsApp on your phone.")
+                  : t("Check the recipient and account before replying.")}
+              </p>
             ))}
         </div>
       )}

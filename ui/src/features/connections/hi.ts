@@ -8,6 +8,40 @@ export const hi = {
   "Choose a different account name.": "खाते के लिए कोई दूसरा नाम चुनें।",
   "This name appears when you approve meeting costs. Leave out keys and passwords.":
     "बैठक का खर्च मंज़ूर करते समय यह नाम दिखेगा। कुंजी और पासवर्ड न लिखें।",
+  "Against WAHA documentation": "WAHA के दस्तावेज़ों के अनुसार",
+  "WhatsApp linked device": "WhatsApp से जुड़ा डिवाइस",
+  "Link a device": "डिवाइस जोड़ें",
+  "Checked with a local test bridge only.": "केवल इस कंप्यूटर पर परीक्षण के लिए बनाए गए ब्रिज से जाँचा गया है।",
+  "Local WAHA port": "इस कंप्यूटर पर WAHA का पोर्ट",
+  "Use WAHA on the computer running Chausar.": "जिस कंप्यूटर पर Chausar चल रहा है, उसी पर WAHA इस्तेमाल करें।",
+  "WAHA API key": "WAHA API कुंजी",
+  "Use the key from your own WAHA installation.": "अपने WAHA की कुंजी इस्तेमाल करें।",
+  "Only link your own number. WAHA is unofficial and WhatsApp may restrict your account.":
+    "सिर्फ़ अपना नंबर जोड़ें। WAHA अनौपचारिक है और WhatsApp आपके खाते पर पाबंदी लगा सकता है।",
+  "Run WAHA with GOWS, an API key and local access only. WAHA can read and store chats you don’t import.":
+    "WAHA को GOWS और API कुंजी के साथ चलाएँ और पहुँच इसी कंप्यूटर तक सीमित रखें। WAHA वे चैट भी पढ़ और रख सकता है जिन्हें आप यहाँ नहीं लाते।",
+  "In WhatsApp on your phone, open Linked devices, choose Link a device and scan the code.":
+    "अपने फ़ोन पर WhatsApp में लिंक किए गए डिवाइस खोलें, डिवाइस लिंक करें चुनें और कोड स्कैन करें।",
+  "Linked to {number}": "{number} से जुड़ गया",
+  "Choose a direct chat in Connections to add messages to Inbox.":
+    "इनबॉक्स में संदेश जोड़ने के लिए कनेक्शन में निजी चैट चुनें।",
+  "The QR code expired. Start again to get a new code.":
+    "QR कोड की मियाद खत्म हो गई। नए कोड के लिए फिर से शुरू करें।",
+  "Reconnect to Chausar to check the link.": "लिंक जाँचने के लिए Chausar से फिर जुड़ें।",
+  "WhatsApp pairing QR code": "WhatsApp जोड़ने का QR कोड",
+  "Waiting for your phone. Keep this code private.": "फ़ोन की पुष्टि का इंतज़ार है। यह कोड किसी को न दिखाएँ।",
+  "Checking WhatsApp…": "WhatsApp की जाँच हो रही है…",
+  "WhatsApp ID {id}": "WhatsApp आईडी {id}",
+  "Refresh chats": "चैट फिर से देखें",
+  "Choose a direct chat": "निजी चैट चुनें",
+  "No incoming direct texts since linking.": "जोड़ने के बाद से कोई निजी टेक्स्ट संदेश नहीं आया है।",
+  "Direct chat": "निजी चैट",
+  "Only incoming texts since linking. Each check looks at up to 100 recent messages. People and automations with Inbox access in {workspace} can read imported texts. Unlinking keeps them in Inbox.":
+    "सिर्फ़ जोड़ने के बाद से आए टेक्स्ट। हर जाँच में हाल के अधिकतम 100 संदेश देखे जाते हैं। {workspace} के इनबॉक्स तक पहुँच रखने वाले लोग और ऑटोमेशन जोड़े गए संदेश पढ़ सकते हैं। डिवाइस हटाने पर भी ये इनबॉक्स में रहेंगे।",
+  "Add to Inbox": "इनबॉक्स में जोड़ें",
+  "Open Inbox": "इनबॉक्स खोलें",
+  "This linked device is read only. Reply in WhatsApp on your phone.":
+    "इस डिवाइस पर आप सिर्फ़ पढ़ सकते हैं। जवाब अपने फ़ोन पर WhatsApp में दें।",
   "Reconnect to Chausar to check Gmail.": "Gmail जाँचने के लिए Chausar से फिर जुड़ें।",
   "Gmail paused checks until {time}.": "Gmail ने {time} तक जाँच रोक दी है।",
   "Check now for {account}": "{account} में अभी जाँचें",

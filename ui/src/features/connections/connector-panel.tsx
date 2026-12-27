@@ -1,3 +1,4 @@
+import { PairPhone, WhatsAppChats } from "./whatsapp-device";
 import { GmailSync } from "./gmail-sync";
 import { useEffect, useRef, useState } from "react";
 import type { ConnectorCard, Money, ConnectStep } from "@/contracts";
@@ -69,6 +70,7 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
   const recall = c.id === "recall";
   const duplicate =
     recall && c.connections.some((x) => x.label.trim().toLowerCase() === label.trim().toLowerCase());
+  const device = c.id === "whatsapp_device";
   const route = forConnector(c.id);
   const page = accountPages[c.id];
   const pending = c.connections.some((x) => x.state === "signing_in");
@@ -122,7 +124,7 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
           <Button onClick={() => openPanel("connector", "outlook")}>{t("Outlook")}</Button>
         </div>
       )}
-      {c.connections.length > 0 && (
+      {c.connections.length > 0 && (!device || owner) && (
         <Section title={route ? t("Direct accounts") : t("Accounts")}>
           <List>
             {c.connections.map((x) => (
@@ -177,15 +179,17 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
               }
               busy={direct.isPending}
             >
-              {required
-                ? t("Set up a direct account")
-                : ready
-                  ? t("Connect another account")
-                  : route
-                    ? t("Advanced setup for direct workflows")
-                    : page || keyOnly
-                      ? t("Enter a key")
-                      : t("Other email provider")}
+              {device
+                ? t("Link a device")
+                : required
+                  ? t("Set up a direct account")
+                  : ready
+                    ? t("Connect another account")
+                    : route
+                      ? t("Advanced setup for direct workflows")
+                      : page || keyOnly
+                        ? t("Enter a key")
+                        : t("Other email provider")}
             </Button>
           </div>
         )}
@@ -198,28 +202,32 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
             [
               t("Checked"),
               c.verification === "documented"
-                ? t("Against the official documentation")
+                ? device
+                  ? t("Against WAHA documentation")
+                  : t("Against the official documentation")
                 : c.verification === "untested"
                   ? t("Not tried yet")
                   : t("Not fully checked"),
             ],
-            [t("Note"), c.verification_note],
+            [t("Note"), device ? t("Checked with a local test bridge only.") : c.verification_note],
           ]}
         />
       </details>
-      <Section title={t("What agents may do with it")}>
-        {route && <p className="text-sm text-fg2">{t("These actions apply to direct accounts.")}</p>}
-        <List>
-          {c.verbs.map((v) => (
-            <Row
-              key={v.tool}
-              title={v.title}
-              sub={effectWords(v.effect)}
-              meta={<code className="text-xs text-mute">{v.tool}</code>}
-            />
-          ))}
-        </List>
-      </Section>
+      {!device && (
+        <Section title={t("What agents may do with it")}>
+          {route && <p className="text-sm text-fg2">{t("These actions apply to direct accounts.")}</p>}
+          <List>
+            {c.verbs.map((v) => (
+              <Row
+                key={v.tool}
+                title={v.title}
+                sub={effectWords(v.effect)}
+                meta={<code className="text-xs text-mute">{v.tool}</code>}
+              />
+            ))}
+          </List>
+        </Section>
+      )}
       {!route && !isGoogle(c.id) && c.setup.length > 0 && (
         <Section title={t("How to set it up")}>
           <ol className="list-decimal space-y-2 pl-5 text-fg2">
@@ -234,7 +242,7 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
           <Facts rows={c.scopes.map((s) => [s.scope, said(s.why)])} />
         </Section>
       )}
-      {signing && (
+      {signing && (!device || owner) && (
         <SignIn c={c} initial={signing === "start" ? null : signing} onClose={() => setSigning(null)} />
       )}
     </div>
@@ -285,13 +293,17 @@ function Account({
             }
           >
             {x.state === "ready" && <Belongs x={x} />}
+            {x.connector === "whatsapp_device" && x.state === "ready" && !x.orphaned && (
+              <WhatsAppChats id={id} />
+            )}
             <div className="-mt-1 flex flex-wrap gap-1.5 pb-2">
               {(x.state === "ready" || (x.state === "needs_attention" && x.account)) && (
                 <Button size="sm" busy={test.isPending} onClick={() => test.mutate({ id })}>
                   {t("Check")}
                 </Button>
               )}
-              {["signing_in", "needs_attention", "expired"].includes(x.state) && (
+              {(x.state === "signing_in" ||
+                (x.connector !== "whatsapp_device" && ["needs_attention", "expired"].includes(x.state))) && (
                 <Button
                   kind={x.state === "signing_in" ? "plain" : "primary"}
                   size="sm"
@@ -324,7 +336,11 @@ function Account({
                 busy={remove.isPending}
                 onClick={() => remove.mutate({ id })}
               >
-                {x.state === "signing_in" && !x.account ? t("Cancel setup") : t("Disconnect")}
+                {x.state === "signing_in" && !x.account
+                  ? t("Cancel setup")
+                  : x.connector === "whatsapp_device"
+                    ? t("Unlink")
+                    : t("Disconnect")}
               </Button>
             </div>
           </Row>
@@ -441,6 +457,10 @@ export function SignIn({
       if (next.step === "open_url") window.open(next.url, "_blank", "noopener,noreferrer");
     } catch (e) {
       if (!mounted.current) return;
+      if (c.id === "whatsapp_device") {
+        setProblem(said(asError(e).message));
+        return;
+      }
       const code = typeof e === "string" ? e : asError(e).code;
       setProblem(
         code === "busy"
@@ -510,6 +530,14 @@ export function SignIn({
             send(values);
           }}
         >
+          {c.id === "whatsapp_device" && (
+            <p className="text-sm text-fg2">
+              {t("Only link your own number. WAHA is unofficial and WhatsApp may restrict your account.")}{" "}
+              {t(
+                "Run WAHA with GOWS, an API key and local access only. WAHA can read and store chats you don’t import.",
+              )}
+            </p>
+          )}
           {page && (
             <div className="flex flex-col items-start gap-2 rounded-lg bg-wash p-3">
               <Button type="button" onClick={() => window.open(page, "_blank", "noopener,noreferrer")}>
@@ -536,7 +564,7 @@ export function SignIn({
             </Field>
           ))}
           <Button kind="primary" type="submit" busy={busy}>
-            {t("Connect")}
+            {c.id === "whatsapp_device" ? t("Show QR code") : t("Connect")}
           </Button>
           {shown.reuse && (
             <Button
@@ -552,6 +580,7 @@ export function SignIn({
           )}
         </form>
       )}
+      {shown?.step === "qr" && <PairPhone id={shown.connection_id} close={onClose} />}
       {shown?.step === "open_url" && <Opened step={shown} onClose={onClose} />}
       {shown?.step === "device" && (
         <div className="flex flex-col gap-3">

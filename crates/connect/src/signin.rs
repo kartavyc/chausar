@@ -2,6 +2,7 @@
 
 mod native;
 mod yes;
+use crate::adapters::whatsapp_device;
 use crate::connection::{self, Connection, ConnectionEvent, ConnectionMachine, ConnectionState, secret_name};
 use crate::hub::Hub;
 use crate::manifest::{Field, Manifest, SignIn, SignInKind};
@@ -39,6 +40,8 @@ pub enum Step {
     OpenUrl { connection_id: String, url: String },
     /// Open the address and type the code. The connection becomes ready by itself.
     Device { connection_id: String, verification_uri: String, user_code: String, expires_at: Ms },
+    /// The image is requested separately and is never saved with this step.
+    Qr { connection_id: String, expires_at: Ms },
     Done {
         connection_id: String,
         connection: Connection,
@@ -106,6 +109,12 @@ pub async fn start(ctx: &Ctx, i: ConnectionStart) -> Result<Step> {
     let hub = hub(ctx)?;
     let (_, m) = hub.connector(&i.connector)?;
     let how = method(&m, i.method)?.clone();
+    if m.id == whatsapp_device::ID {
+        whatsapp_device::owner(ctx)?;
+        if i.config.as_ref().is_some_and(|config| config != &json!({})) {
+            return Err(Error::invalid("Set up WhatsApp using the local WAHA form."));
+        }
+    }
     if i.belongs_to.is_some() {
         crate::belongs::require_person(ctx)?;
     }
@@ -204,6 +213,12 @@ async fn proceed(
         ));
     }
     let (_, m) = hub.connector(&c.connector)?;
+    if c.connector == whatsapp_device::ID {
+        whatsapp_device::owner(ctx)?;
+        if c.expires_at.is_some() {
+            return whatsapp_device::begin(ctx, &c, &values).await;
+        }
+    }
     let have = |f: &Field| {
         values.get(&f.name).is_some_and(|v| !v.trim().is_empty())
             || (!f.secret && c.config.get(&f.name).and_then(Value::as_str).is_some_and(|v| !v.is_empty()))
@@ -225,6 +240,9 @@ async fn proceed(
             "These fields are not part of this sign-in: {}.",
             unknown.join(", ")
         )));
+    }
+    if c.connector == whatsapp_device::ID {
+        return whatsapp_device::begin(ctx, &c, &values).await;
     }
     // Store what was given: secrets in the vault, the rest in config.
     let c = ctx.write(|tx| {
@@ -298,6 +316,9 @@ pub async fn test(ctx: &Ctx, id: &str) -> Result<Connection> {
     let ws = ctx.workspace()?;
     let hub = hub(ctx)?;
     let row = ctx.read(|db| connection::get(db, ws, id))?;
+    if row.connector == whatsapp_device::ID {
+        whatsapp_device::owner(ctx)?;
+    }
     if !matches!(row.state, ConnectionState::Ready | ConnectionState::NeedsAttention) {
         return Err(Error::new(
             chausar_kernel::Code::NotAllowedNow,
@@ -320,6 +341,12 @@ pub async fn repair(ctx: &Ctx, id: &str) -> Result<Step> {
     let ws = ctx.workspace()?.to_string();
     let hub = hub(ctx)?;
     let row = ctx.read(|db| connection::get(db, &ws, id))?;
+    if row.connector == whatsapp_device::ID {
+        whatsapp_device::owner(ctx)?;
+        if row.state != ConnectionState::SigningIn {
+            return Err(Error::invalid("Unlink this device before linking a new one."));
+        }
+    }
     if row.state != ConnectionState::SigningIn {
         ctx.write(|tx| tx.advance::<ConnectionMachine>(id, ConnectionEvent::Repair, Some("owner asked")))?;
     }
@@ -344,6 +371,9 @@ pub async fn remove(ctx: &Ctx, id: &str) -> Result<Done> {
     let hub = hub(ctx)?;
     let row = ctx.read(|db| connection::get(db, &ws, id))?;
     let (adapter, _) = hub.connector(&row.connector)?;
+    if row.connector == whatsapp_device::ID {
+        return whatsapp_device::remove(ctx, id).await;
+    }
     hub.pending().retain(|_, p| p.connection_id != row.id);
     if matches!(row.state, ConnectionState::Ready | ConnectionState::NeedsAttention) {
         let conn = hub.conn(ctx, row.clone())?;
@@ -369,6 +399,9 @@ pub fn settings(ctx: &Ctx, i: ConnectionSettings) -> Result<Connection> {
     ctx.write(|tx| {
         let c = connection::get(tx, &ws, &i.id)?;
         let (_, m) = hub.connector(&c.connector)?;
+        if c.connector == whatsapp_device::ID {
+            return Err(Error::invalid("Unlink this device before linking a new one."));
+        }
         let secret = |k: &str| m.sign_in.iter().flat_map(|s| &s.fields).any(|f| f.secret && f.name == k);
         let mut config = c.config.clone();
         for (k, v) in i.config {
@@ -446,10 +479,14 @@ impl JobHandler for DevicePoller {
 
 pub fn register(s: &mut Setup) {
     s.job(DEVICE_JOB, DevicePoller);
+    whatsapp_device::register(s);
     let o = &mut s.ops;
     o.add(
         Op::new(Effect::Admin, "connections.start", "Connect an account")
             .ready(|c: Ctx, v: Value| async move {
+                if v["connector"] == whatsapp_device::ID {
+                    whatsapp_device::owner(&c)?;
+                }
                 // Nobody is asked to agree to what only a person may do.
                 if v.get("belongs_to").is_some_and(|b| !b.is_null()) {
                     crate::belongs::require_person(&c)?;
@@ -522,6 +559,14 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::new(Effect::Admin, "connections.remove", "Disconnect an account")
             .describe("Revoke the grant at the provider where possible and delete the stored credentials.")
+            .ready(|c: Ctx, v: Value| async move {
+                let ws = c.workspace()?;
+                let id = v["id"].as_str().unwrap_or_default();
+                if c.read(|db| connection::get(db, ws, id))?.connector == whatsapp_device::ID {
+                    whatsapp_device::owner(&c)?;
+                }
+                Ok(())
+            })
             // Which account, on which service, with what it was allowed; read from the connection.
             .shows_or(|c: Ctx, v: Value| async move {
                 let ws = c.workspace()?.to_string();
