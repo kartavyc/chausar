@@ -48,6 +48,7 @@ test("each bundled native command remains registered behind the same guard", () 
     "keep_awake",
     "notice_preferences",
     "open_privacy",
+    "pick_element",
     "screen_access",
     "screen_shortcut",
     "select_screen",
