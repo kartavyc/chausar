@@ -118,8 +118,7 @@ pub fn place_with(t: &Transport, path_env: Option<&str>, values: &BTreeMap<Strin
             let files = args
                 .iter()
                 .filter_map(|a| {
-                    let p = Path::new(a);
-                    let p = if p.is_absolute() { p.to_path_buf() } else { dir.clone()?.join(p) };
+                    let p = launch::argument_path(a, dir.as_deref());
                     let real = p.canonicalize().ok().filter(|r| r.is_file())?;
                     Some((real.display().to_string(), file_hash(&real)?))
                 })
@@ -518,7 +517,11 @@ pub fn not_handed_over(title: &str, a: &Asking) -> Error {
 /// Where the server would start now. Reads files, so off the async threads.
 pub async fn here(ctx: &Ctx, s: &McpServer) -> Place {
     let (t, path) = (s.transport.clone(), path_env(ctx, &s.id, &s.transport));
-    let values = ctx.write(|tx| values_of(ctx, tx, &s.id, &t)).unwrap_or_default();
+    let values = if binds_tool_approval(s) {
+        BTreeMap::new()
+    } else {
+        ctx.write(|tx| values_of(ctx, tx, &s.id, &t)).unwrap_or_default()
+    };
     tokio::task::spawn_blocking(move || place_with(&t, path.as_deref(), &values)).await.unwrap_or(
         Place::Address {
             scheme: String::new(),
@@ -528,6 +531,42 @@ pub async fn here(ctx: &Ctx, s: &McpServer) -> Place {
             launch: BTreeMap::new(),
         },
     )
+}
+
+/// With no saved environment, there is no separate secret handover to check the program.
+pub(crate) fn binds_tool_approval(s: &McpServer) -> bool {
+    matches!(&s.transport, Transport::Stdio { env, .. } if env.is_empty())
+}
+
+pub(crate) fn program_fingerprint(place: &Place) -> Option<String> {
+    matches!(place, Place::Program { path: Some(_), sha256: Some(_), .. })
+        .then(|| crate::content_hash(&json!(place)))
+}
+
+pub(crate) fn program_changed() -> Error {
+    Error::conflict("The local MCP program changed.")
+        .recovery("Ask again, and the owner will see it as it is now.")
+}
+
+pub(crate) async fn review_program(
+    ctx: &Ctx,
+    s: &McpServer,
+    input: &serde_json::Value,
+    f: &mut chausar_kernel::Facts,
+) {
+    let place = here(ctx, s).await;
+    let Some(fingerprint) = program_fingerprint(&place) else {
+        f.unread = Some(
+            Error::new(Code::Missing, "The local MCP program could not be checked.")
+                .recovery("Check that the program is installed and the command is right."),
+        );
+        return;
+    };
+    if f.shown.is_empty() {
+        f.shown = chausar_kernel::shown::input_in_words(input);
+    }
+    f.shown.push(Shown::new("Local MCP program", format!("{} [{}]", words(&place), &fingerprint[..12])));
+    f.content = Some(fingerprint);
 }
 
 /// The question as it stands now, or `None` when the secrets may go where the server starts.

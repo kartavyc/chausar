@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Local MCP program": "इस कंप्यूटर का MCP प्रोग्राम",
+  "The local MCP program changed.": "इस कंप्यूटर का MCP प्रोग्राम बदल गया है।",
+  "The local MCP program could not be checked.": "इस कंप्यूटर के MCP प्रोग्राम की जाँच नहीं हो सकी।",
   "MCP address": "MCP पता",
   "This tool declares invalid routing headers.": "इस टूल के रूटिंग हेडर मान्य नहीं हैं।",
   "The tool's routing changed after it was agreed.": "मंज़ूरी मिलने के बाद टूल की रूटिंग बदल गई है।",

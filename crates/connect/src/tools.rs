@@ -597,7 +597,7 @@ impl ToolSource for Tools {
             }
         }
         if name.starts_with("mcp.") {
-            f.object_id = ctx.workspace().ok().and_then(|ws| {
+            let server = ctx.workspace().ok().and_then(|ws| {
                 ctx.read(|db| crate::mcp::list(db, ws)).ok()?.into_iter().find_map(|server| {
                     let tool = server.tools.iter().find(|tool| tool.tool == name)?;
                     if tool.effect == Effect::Send
@@ -611,9 +611,13 @@ impl ToolSource for Tools {
                         f.summary = Some(format!("Use {} on {}", tool.name, server.title));
                     }
                     crate::mcp::routing::review(&server, tool, input, &mut f);
-                    tool.access_id.clone()
+                    f.object_id = tool.access_id.clone();
+                    Some(server)
                 })
             });
+            if let Some(server) = server.filter(crate::mcp_place::binds_tool_approval) {
+                crate::mcp_place::review_program(ctx, &server, input, &mut f).await;
+            }
             return f;
         }
         // What a person reads before a message or post leaves: every part of it, in one place.

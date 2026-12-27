@@ -106,6 +106,11 @@ const MOST_FILES: usize = 5_000;
 const MOST_BYTES: u64 = 50 * 1024 * 1024;
 pub const UNCHECKED: &str = "too large to check";
 
+pub(crate) fn argument_path(arg: &str, cwd: Option<&Path>) -> PathBuf {
+    // A relative file argument is read from the child's working directory.
+    cwd.unwrap_or_else(|| Path::new("")).join(arg)
+}
+
 /// The folders a program loads code from beside it: the folder of each file its arguments name,
 /// and the folder it starts in. Each with a hash of every file in it, or `UNCHECKED`.
 pub fn folders(t: &Transport) -> Vec<(String, String)> {
@@ -114,8 +119,7 @@ pub fn folders(t: &Transport) -> Vec<(String, String)> {
     let mut dirs: Vec<PathBuf> = args
         .iter()
         .filter_map(|a| {
-            let p = Path::new(a);
-            let p = if p.is_absolute() { p.to_path_buf() } else { start.clone()?.join(p) };
+            let p = argument_path(a, start.as_deref());
             let real = p.canonicalize().ok().filter(|r| r.is_file())?;
             real.parent().map(Path::to_path_buf)
         })

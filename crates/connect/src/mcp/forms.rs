@@ -63,6 +63,7 @@ pub(super) struct Session {
     active: Mutex<Active>,
     legacy_sse: bool,
     pub(super) watch: catalog::Watch,
+    pub(super) program: Option<String>,
 }
 pub(super) struct Lease<'a>(&'a Session);
 
@@ -97,6 +98,7 @@ impl Session {
             active: Mutex::default(),
             legacy_sse: matches!(s.transport, Transport::Http { legacy_sse: true, .. }),
             watch: catalog::Watch::new(ctx, s),
+            program: None,
         }
     }
     fn state(&self) -> std::sync::MutexGuard<'_, Active> {

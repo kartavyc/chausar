@@ -507,6 +507,9 @@ impl Manager {
         self.flows.lock().unwrap_or_else(|p| p.into_inner())
     }
     async fn client(&self, ctx: &Ctx, s: &McpServer) -> Result<Arc<Client>> {
+        self.client_for_call(ctx, s, None).await
+    }
+    async fn client_for_call(&self, ctx: &Ctx, s: &McpServer, program: Option<&str>) -> Result<Arc<Client>> {
         s.ensure_enabled()?;
         let mut running = self.running.lock().await;
         // A caller may have waited for another connection while this one was removed or disabled.
@@ -517,9 +520,16 @@ impl Manager {
         {
             return Err(active.require_sign_in());
         }
+        if program.is_some() && !crate::mcp_place::binds_tool_approval(&active) {
+            return Err(crate::mcp_place::program_changed());
+        }
         if let Some(r) = running.get(&s.id) {
             let stale = r.expires.is_some_and(|t| t <= ctx.k.now() + 60 * SECOND);
-            if r.namespace == active.name && !r.client.is_transport_closed() && !stale {
+            if r.namespace == active.name
+                && !r.client.is_transport_closed()
+                && !stale
+                && program.is_none_or(|expected| r.client.service().program.as_deref() == Some(expected))
+            {
                 return Ok(r.client.clone());
             }
             r.client.cancellation_token().cancel();
@@ -536,7 +546,7 @@ impl Manager {
             ));
         }
         let stderr: Arc<Mutex<VecDeque<String>>> = Arc::default();
-        let started = tokio::time::timeout(START_TIMEOUT, start(ctx, &active, stderr.clone())).await;
+        let started = tokio::time::timeout(START_TIMEOUT, start(ctx, &active, stderr.clone(), program)).await;
         let result = match started {
             Ok(Ok(c)) => Ok(c),
             Ok(Err(e)) => Err(e),
@@ -552,6 +562,7 @@ impl Manager {
                 self.retry_at.lock().unwrap_or_else(|p| p.into_inner()).remove(&s.id);
                 Ok(c)
             }
+            Err(e) if program.is_some() && e.code == Code::Conflict => Err(e),
             Err(mut e) => {
                 let tail: Vec<String> =
                     stderr.lock().unwrap_or_else(|p| p.into_inner()).iter().cloned().collect();
@@ -604,6 +615,7 @@ async fn start(
     ctx: &Ctx,
     s: &McpServer,
     stderr: Arc<Mutex<VecDeque<String>>>,
+    program: Option<&str>,
 ) -> Result<(Client, Option<Ms>)> {
     let mut expires = None;
     let vault = ctx.k.vault();
@@ -612,6 +624,10 @@ async fn start(
     crate::mcp_place::check(ctx, s, &place)?;
     match &s.transport {
         Transport::Stdio { command, args, env, cwd } => {
+            let fingerprint = env.is_empty().then(|| crate::mcp_place::program_fingerprint(&place)).flatten();
+            if program.is_some_and(|expected| fingerprint.as_deref() != Some(expected)) {
+                return Err(crate::mcp_place::program_changed());
+            }
             let crate::mcp_place::Place::Program { path: Some(found), .. } = &place else {
                 return Err(Error::missing("program", format!("Could not start \"{command}\"."))
                     .recovery("Check that the program is installed and the command is right."));
@@ -665,7 +681,9 @@ async fn start(
                     }
                 });
             }
-            forms::Session::new(ctx, s).serve(proc).await.map(|c| (c, None)).map_err(|e| {
+            let mut session = forms::Session::new(ctx, s);
+            session.program = fingerprint;
+            session.serve(proc).await.map(|c| (c, None)).map_err(|e| {
                 Error::unavailable(format!("{} started but did not speak MCP.", s.title)).detail(e)
             })
         }
@@ -977,15 +995,27 @@ async fn call_bound(
         _ => return Err(Error::invalid("Give the tool's input as named values.")),
     };
     let parameters = routing::parameters(s, &t.input_schema, Some(&args))?;
-    if let Some(agreed) = ctx.agreed()?
-        && agreed.connector.as_deref() == Some("mcp")
+    let agreed = ctx.agreed()?;
+    let mcp_approval = agreed.as_ref().filter(|a| a.connector.as_deref() == Some("mcp"));
+    let program = if let Some(agreed) = mcp_approval
+        && crate::mcp_place::binds_tool_approval(s)
+    {
+        if agreed.object_id != t.access_id {
+            return Err(crate::mcp_place::program_changed());
+        }
+        Some(agreed.content.as_deref().ok_or_else(crate::mcp_place::program_changed)?)
+    } else {
+        None
+    };
+    if let Some(agreed) = mcp_approval
+        && program.is_none()
         && (parameters.is_some() || agreed.content.is_some())
         && (agreed.object_id != t.access_id || agreed.content != parameters.as_ref().map(|p| p.content(s, t)))
     {
         return Err(routing::changed());
     }
     let run = || async {
-        let client = hub.mcp.client(ctx, s).await?;
+        let client = hub.mcp.client_for_call(ctx, s, program).await?;
         let current = current_catalog(ctx, hub, s, &client).await?;
         // The list may have changed while this waited for the server.
         current.ensure_chosen(name)?;
@@ -1004,6 +1034,15 @@ async fn call_bound(
             && !choice::matches(&pin, &current, t)
         {
             return Err(chausar_kernel::tool_choice::changed());
+        }
+        // The same process can load a script or a neighboring module after discovery.
+        if let Some(expected) = program
+            && (!crate::mcp_place::binds_tool_approval(&current)
+                || crate::mcp_place::program_fingerprint(&crate::mcp_place::here(ctx, &current).await)
+                    .as_deref()
+                    != Some(expected))
+        {
+            return Err(crate::mcp_place::program_changed());
         }
         let schema = result::schema(current_tool)?;
         let _request = client.service().lookup(ctx, s, t);
