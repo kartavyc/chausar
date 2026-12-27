@@ -18,9 +18,9 @@ export function DraftTools({
 }) {
   const [open, show] = useState(false);
   const [deleting, ask] = useState("");
-  const { saved, text, files, skill, tool, replyTo, unsaved } = useStore(source);
+  const { saved, text, files, skill, tool, tab, replyTo, unsaved } = useStore(source);
   const doubtful = saved.some((s) => s.uncertain);
-  const full = Boolean(replyTo !== undefined || text || files.length || skill || tool);
+  const full = Boolean(replyTo !== undefined || text || files.length || skill || tool || tab);
   if (busy || (!save && !saved.length && !unsaved)) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 px-3 pt-2 text-sm text-fg2">
@@ -62,6 +62,11 @@ export function DraftTools({
                   <span className="text-sm font-medium text-fail">{t("Delivery not confirmed")}</span>
                 )}
                 {entry.replyTo !== undefined && <p className="text-sm text-fg2">{t("Reply to a message")}</p>}
+                {entry.tab && (
+                  <p className="truncate text-sm text-fg2">
+                    {t("Browser tab")} · {entry.tab.id.slice(-6)}
+                  </p>
+                )}
                 {entry.tool && (
                   <p className="truncate text-sm text-fg2">
                     {t("Requested tool")} · <SavedTool request={entry.tool} />

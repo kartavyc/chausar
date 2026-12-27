@@ -1,5 +1,7 @@
 import { lessonHi } from "./lesson-hi";
 export const hi = {
+  Mention: "जोड़ें",
+  "Mention tab {n} in this draft": "इस ड्राफ़्ट में टैब {n} जोड़ें",
   "Private tab": "निजी टैब",
   "Company network · No saved sign-ins": "कंपनी का नेटवर्क · सहेजे गए साइन-इन नहीं",
   "No saved sign-ins or history": "साइन-इन और इतिहास सहेजे नहीं जाते",

@@ -31,6 +31,7 @@ export function useOfferDraft(area: Area) {
         current.files.length ||
         current.skill ||
         current.tool ||
+        current.tab ||
         current.unsaved ||
         current.saved.some((s) => s.uncertain)
       ) {
@@ -50,7 +51,7 @@ export function DraftOffer({ area, after }: { area: Area; after: (file: boolean)
   const incoming = forDraft(key);
   const { offer } = useStore(incoming);
   const source = draftStore(key);
-  const { text, files, skill, tool } = useStore(source);
+  const { text, files, skill, tool, tab } = useStore(source);
   if (!offer || offer.key !== key) return null;
   const close = () => incoming.set({});
   const add = () => {
@@ -62,7 +63,7 @@ export function DraftOffer({ area, after }: { area: Area; after: (file: boolean)
   return (
     <div className="my-2 flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-surface p-3">
       <p className="text-sm font-medium">
-        {text || files.length || skill || tool
+        {text || files.length || skill || tool || tab
           ? t("Your current draft is unchanged.")
           : t("Review this question")}
       </p>

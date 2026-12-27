@@ -166,7 +166,7 @@ function Requested({
   const ws = useWorkspace();
   const source = draftStore(useDraftKey(target.area));
   const selected = useStore(source, (state) => state.skill);
-  const tool = useStore(source, (state) => state.tool);
+  const tool = useStore(source, (state) => state.tool || state.tab);
   const query = useOp(
     "market.installation",
     { installation },
@@ -219,7 +219,9 @@ function Requested({
       kind="primary"
       size="sm"
       onClick={() => {
-        source.set((prev) => (prev.skill || prev.tool ? prev : { ...prev, skill: selectedSkill(s, a) }));
+        source.set((prev) =>
+          prev.skill || prev.tool || prev.tab ? prev : { ...prev, skill: selectedSkill(s, a) },
+        );
         target.focus();
       }}
     >

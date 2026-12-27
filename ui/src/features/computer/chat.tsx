@@ -74,7 +74,7 @@ export function ChatComputer({ draft, agent, conversation, disabled, send }: Pro
         ? t("Wait for the work in this chat to finish before starting a computer task.")
         : !hasTools(agent)
           ? t("This agent doesn’t have the tools to use apps. Review its tools in Agents.")
-          : data.files.length || data.skill || data.tool || data.replyTo !== undefined
+          : data.files.length || data.skill || data.tool || data.tab || data.replyTo !== undefined
             ? t(
                 "Use a plain text draft. Set aside the attached items or reply before starting a computer task.",
               )

@@ -1,0 +1,111 @@
+import type { Agent, Profile, Tab } from "@/contracts";
+import type { useCall } from "@/engine";
+import { EngineError } from "@/engine";
+import { t } from "@/i18n";
+import { tabSite } from "@/features/browser/words";
+
+// Only identities are attached to a draft. Owner-facing titles, addresses,
+// profile names, and page contents never belong in a reference.
+export type TabRef = { id: string; profile: string; workspace: string; agent: string };
+export function readTab(tab?: TabRef): TabRef | undefined {
+  if (tab === undefined) return;
+  if (
+    tab &&
+    [tab.id, tab.profile, tab.workspace, tab.agent].every(
+      (value) => typeof value === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(value),
+    ) &&
+    /^tab_[a-zA-Z0-9_-]+$/.test(tab.id)
+  ) {
+    const { id, profile, workspace, agent } = tab;
+    return { id, profile, workspace, agent };
+  }
+  // A damaged draft must not silently turn into a plain message.
+  return { id: "", profile: "", workspace: "", agent: "" };
+}
+
+export function canReadTabs(a: Agent, workspace: string) {
+  return (
+    a.state === "active" &&
+    !a.hidden &&
+    a.workspace_id === workspace &&
+    (!a.tools?.length ||
+      a.tools.some((pattern) =>
+        ["browser.snapshot", "browser.read"].some((name) =>
+          pattern.endsWith("*") ? name.startsWith(pattern.slice(0, -1)) : name === pattern,
+        ),
+      ))
+  );
+}
+
+// Mirror browser::profiles::permits for discovery. The engine still checks
+// every actual page read, including when the message has been queued.
+export function tabRef(a: Agent, profile: Profile | undefined, tab: Tab): TabRef | undefined {
+  if (
+    !profile ||
+    !profile.running ||
+    profile.id !== tab.profile_id ||
+    !tab.live ||
+    tab.state !== "agent" ||
+    tab.dialog ||
+    !tabSite(tab)
+  )
+    return;
+  if (!(
+    profile.kind === "shared" ||
+    (profile.kind === "agent" && profile.agent_id === a.id) ||
+    (profile.kind === "named" && profile.agents?.includes(a.id))
+  ))
+    return;
+  const ref = readTab({ id: tab.id, profile: profile.id, workspace: a.workspace_id, agent: a.id });
+  return ref?.id ? ref : undefined;
+}
+
+/** Plain visible message text, not a new capability or a command to run. */
+export async function mentionText(
+  call: ReturnType<typeof useCall>,
+  ref: TabRef,
+  workspace: string,
+  agent: string | undefined,
+  signal: AbortSignal | undefined,
+  chat?: string,
+) {
+  const error = () =>
+    new EngineError({
+      code: "conflict",
+      message: t("Couldn’t confirm this tab and agent. Review the tab before sending."),
+    });
+  if (!signal || signal.aborted || !ref.id || ref.workspace !== workspace || ref.agent !== agent)
+    throw error();
+  const [a, profiles, tabs, c, person] = await Promise.all([
+    call("agents.get", { id: ref.agent }, signal),
+    call("browser.profiles", {}, signal),
+    call("browser.tabs", {}, signal),
+    chat ? call("conversations.get", { id: chat }, signal) : undefined,
+    call("people.me", {}, signal),
+  ]).catch(() => {
+    throw error();
+  });
+  const tab = tabs.find((x) => x.id === ref.id);
+  if (
+    signal.aborted ||
+    person.role !== "owner" ||
+    !canReadTabs(a, workspace) ||
+    a.id !== ref.agent ||
+    (chat &&
+      (!c ||
+        c.id !== chat ||
+        c.workspace_id !== workspace ||
+        c.kind !== "direct" ||
+        c.state !== "open" ||
+        c.agent_ids.length !== 1 ||
+        c.agent_ids[0] !== a.id)) ||
+    !tab ||
+    !tabRef(
+      a,
+      profiles.find((p) => p.id === ref.profile),
+      tab,
+    )
+  )
+    throw error();
+  return t("Use only browser tab {id} for this request. If it is unavailable, ask me.", { id: ref.id });
+}

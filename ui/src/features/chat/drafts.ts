@@ -1,6 +1,7 @@
 import type { DraftSkill } from "./use-here";
 import { useCallback, useSyncExternalStore } from "react";
 import type { Choice, RequestedTool } from "@/contracts";
+import { readTab, type TabRef } from "./tab-reference";
 import { readTool } from "./tool-choice";
 import { type StoredFile, useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
@@ -22,6 +23,7 @@ type Contents = {
   text: string;
   files: Attached[];
   tool?: RequestedTool;
+  tab?: TabRef;
   skill?: DraftSkill;
   choice?: Choice | null;
 };
@@ -50,12 +52,13 @@ export function hasVolatileDraft() {
 
 // Store only uploaded references. An incomplete upload must never silently
 // disappear on reload. A desktop screen selection stays in memory exclusively.
-function encode({ text, files, choice, skill, tool, replyTo }: Contents) {
+function encode({ text, files, choice, skill, tool, tab, replyTo }: Contents) {
   return {
     text,
     replyTo,
     choice,
     skill,
+    tab: readTab(tab),
     tool: readTool(tool),
     files: files.map(({ key, name, size, mime, file, local }) => ({
       key,
@@ -75,7 +78,7 @@ function read(key: string): State {
       const legacy = JSON.parse(localStorage.getItem("chausar.drafts") ?? "{}")?.[key];
       return typeof legacy === "string" ? { ...blank, text: legacy } : blank;
     }
-    const decode = ({ text, files, choice, skill, tool, replyTo }: Contents): Contents => {
+    const decode = ({ text, files, choice, skill, tool, tab, replyTo }: Contents): Contents => {
       if (typeof text !== "string" || !Array.isArray(files)) throw new TypeError();
       return {
         text,
@@ -86,6 +89,7 @@ function read(key: string): State {
             : typeof replyTo === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(replyTo)
               ? replyTo
               : "",
+        tab: readTab(tab),
         tool: readTool(tool),
         skill:
           skill === undefined
@@ -142,6 +146,7 @@ function active(draft: State) {
   return !!(
     draft.replyTo !== undefined ||
     draft.tool ||
+    draft.tab ||
     draft.skill ||
     draft.text.trim() ||
     draft.files.length ||
@@ -170,7 +175,14 @@ export function draftCount(keyFor: (area: string) => string) {
     const draft = read(key);
     if (draft.unsaved) return null;
     count += draft.saved.length;
-    if (draft.replyTo !== undefined || draft.tool || draft.skill || draft.text.trim() || draft.files.length)
+    if (
+      draft.replyTo !== undefined ||
+      draft.tool ||
+      draft.tab ||
+      draft.skill ||
+      draft.text.trim() ||
+      draft.files.length
+    )
       count++;
   }
   return count;
@@ -223,6 +235,7 @@ export function draftStore(key: string | null): DraftStore {
           next.replyTo === undefined &&
           !next.text &&
           !next.tool &&
+          !next.tab &&
           !next.skill &&
           !next.files.length &&
           !next.saved.length &&
@@ -310,9 +323,9 @@ export function quotedDraft(now: string, words: string) {
 /** Keep the outgoing draft until the engine acknowledges it. Never resend from storage. */
 export function park(source: DraftStore, uncertain = false) {
   const id = crypto.randomUUID();
-  source.set(({ text, files, saved, choice, skill, tool, replyTo }) => ({
+  source.set(({ text, files, saved, choice, skill, tool, tab, replyTo }) => ({
     ...empty(),
-    saved: [{ id, text, files, choice, skill, tool, replyTo, uncertain }, ...saved],
+    saved: [{ id, text, files, choice, skill, tool, tab, replyTo, uncertain }, ...saved],
   }));
   return id;
 }
@@ -326,7 +339,7 @@ export function restore(source: DraftStore, id: string) {
     const entry = d.saved.find((s) => s.id === id);
     if (!entry) return d;
     const saved = d.saved.filter((s) => s.id !== id);
-    if (d.replyTo !== undefined || d.text || d.files.length || d.skill || d.tool)
+    if (d.replyTo !== undefined || d.text || d.files.length || d.skill || d.tool || d.tab)
       saved.unshift({
         id: crypto.randomUUID(),
         text: d.text,
@@ -335,6 +348,7 @@ export function restore(source: DraftStore, id: string) {
         choice: d.choice,
         skill: d.skill,
         tool: d.tool,
+        tab: d.tab,
       });
     return {
       text: entry.text,
@@ -343,6 +357,7 @@ export function restore(source: DraftStore, id: string) {
       choice: entry.choice,
       skill: entry.skill,
       tool: entry.tool,
+      tab: entry.tab,
       saved,
     };
   });

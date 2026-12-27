@@ -115,7 +115,7 @@ export function useToolChoice(
           close={close}
           setup={() => setOpen({ ...picker, setup: true })}
           choose={(request) => {
-            draft.set((d) => (d.tool || d.skill ? d : { ...d, tool: request }));
+            draft.set((d) => (d.tool || d.tab || d.skill ? d : { ...d, tool: request }));
             close();
           }}
         />

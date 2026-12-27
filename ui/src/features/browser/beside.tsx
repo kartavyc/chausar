@@ -1,6 +1,6 @@
 import { ChevronRight, Globe, Hand, Plus } from "lucide-react";
 import { useState } from "react";
-import type { Tab } from "@/contracts";
+import type { Profile, Tab } from "@/contracts";
 import { useAction, useHasAll, useOp, useStatus } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
@@ -24,7 +24,7 @@ const needs = [
 
 // Only mounted for an owner. A chat in another panel or the dock does not own
 // the current route. Replacing its panel could put a page crop in another chat.
-export function BrowserBeside({ chat }: { chat: string }) {
+export function BrowserBeside({ chat, mention }: { chat: string; mention?: Mention }) {
   const { path, query } = usePlace();
   const ready = useHasAll(needs);
   const status = useStatus();
@@ -48,6 +48,7 @@ export function BrowserBeside({ chat }: { chat: string }) {
       />
       {choosing && status.state === "online" && (
         <Picker
+          mention={mention}
           current={current}
           done={(id) => {
             show(false);
@@ -59,7 +60,16 @@ export function BrowserBeside({ chat }: { chat: string }) {
   );
 }
 
-function Picker({ done, current }: { done: (id?: string) => void; current: string | null }) {
+type Mention = (tab: Tab, profile?: Profile) => (() => void) | undefined;
+function Picker({
+  done,
+  current,
+  mention,
+}: {
+  done: (id?: string) => void;
+  current: string | null;
+  mention?: Mention;
+}) {
   const [adding, add] = useState(false);
   const [query, search] = useState("");
   const [changed, notice] = useState(false);
@@ -174,55 +184,76 @@ function Picker({ done, current }: { done: (id?: string) => void; current: strin
                 const asked = tab.state === "asked";
                 const active = current === "browser-tab:" + tab.id;
                 const Icon = asked ? Hand : Globe;
+                const attach =
+                  !profiles.query.error &&
+                  mention?.(
+                    tab,
+                    profiles.query.data?.find((p) => p.id === tab.profile_id),
+                  );
                 return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    disabled={busy}
-                    aria-current={active || undefined}
-                    onClick={() => pick(tab)}
-                    className={cx(
-                      "flex w-full items-center gap-3 rounded-md px-2 py-3 text-left hover:bg-hover disabled:opacity-60",
-                      active && "bg-hover",
-                    )}
-                  >
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-inner text-fg2">
-                      <Icon size={17} aria-hidden />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <bdi className="block truncate font-medium" title={host}>
-                        {host}
-                      </bdi>
-                      <span className="block truncate text-sm text-fg2">
-                        {t("Tab {n}", { n: number })} · <bdi>{profile}</bdi>
-                        {agent && (
-                          <>
-                            {" "}
-                            · <bdi>{agent}</bdi>
-                          </>
-                        )}
-                      </span>
-                    </span>
-                    <span
+                  <div key={tab.id} className="flex min-w-0 items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-current={active || undefined}
+                      onClick={() => pick(tab)}
                       className={cx(
-                        "max-w-[38%] text-right text-sm",
-                        asked ? "font-medium text-accent-text" : "text-fg2",
+                        "flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-3 text-left hover:bg-hover disabled:opacity-60",
+                        active && "bg-hover",
                       )}
                     >
-                      {asked
-                        ? t("Needs you")
-                        : tab.state === "person"
-                          ? t("You have control")
-                          : active
-                            ? t("Watching")
-                            : t("Open")}
-                    </span>
-                    {picking === tab.id ? (
-                      <Spinner />
-                    ) : (
-                      <ChevronRight size={15} aria-hidden className="shrink-0 text-mute" />
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-inner text-fg2">
+                        <Icon size={17} aria-hidden />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <bdi className="block truncate font-medium" title={host}>
+                          {host}
+                        </bdi>
+                        <span className="block truncate text-sm text-fg2">
+                          {t("Tab {n}", { n: number })} · <bdi>{profile}</bdi>
+                          {agent && (
+                            <>
+                              {" "}
+                              · <bdi>{agent}</bdi>
+                            </>
+                          )}
+                        </span>
+                      </span>
+                      <span
+                        className={cx(
+                          "max-w-[38%] text-right text-sm",
+                          asked ? "font-medium text-accent-text" : "text-fg2",
+                        )}
+                      >
+                        {asked
+                          ? t("Needs you")
+                          : tab.state === "person"
+                            ? t("You have control")
+                            : active
+                              ? t("Watching")
+                              : t("Open")}
+                      </span>
+                      {picking === tab.id ? (
+                        <Spinner />
+                      ) : (
+                        <ChevronRight size={15} aria-hidden className="shrink-0 text-mute" />
+                      )}
+                    </button>
+                    {attach && (
+                      <Button
+                        kind="ghost"
+                        size="sm"
+                        disabled={busy}
+                        aria-label={t("Mention tab {n} in this draft", { n: number })}
+                        onClick={() => {
+                          done();
+                          attach();
+                        }}
+                      >
+                        {t("Mention")}
+                      </Button>
                     )}
-                  </button>
+                  </div>
                 );
               })}
             </>

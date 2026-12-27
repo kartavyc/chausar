@@ -24,6 +24,7 @@ export type ComposerActions = {
   quote: (words: string) => void;
   disabled: boolean;
   direct: boolean;
+  tabs: boolean;
 };
 
 /** Only a deliberate @file: prefix searches names. Ordinary text, emails and

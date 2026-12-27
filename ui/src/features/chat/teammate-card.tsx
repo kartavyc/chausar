@@ -172,6 +172,7 @@ function Review({
         before.files.length ||
         before.saved.length ||
         before.tool ||
+        before.tab ||
         before.skill ||
         before.replyTo ||
         before.unsaved ||

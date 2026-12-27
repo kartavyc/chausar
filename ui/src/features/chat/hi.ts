@@ -1,3 +1,4 @@
+import { tabHi } from "./tab-hi";
 import { modelScheduleHi } from "./model-schedule-hi";
 import { sendItemHi } from "./send-item-hi";
 import { dockHi } from "./dock-hi";
@@ -34,6 +35,7 @@ export const hi = {
   "Release Control to open. Escape cancels.": "खोलने के लिए कंट्रोल छोड़ें। रद्द करने के लिए एस्केप दबाएँ।",
   "Use the arrow keys to choose a chat and Enter to open it.":
     "चैट चुनने के लिए तीर वाली कुंजियाँ और खोलने के लिए एंटर दबाएँ।",
+  ...tabHi,
   ...modelScheduleHi,
   ...teammateHi,
   ...dockHi,

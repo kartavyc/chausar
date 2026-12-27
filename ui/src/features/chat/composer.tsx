@@ -17,6 +17,7 @@ import {
   type SendMode,
   type Message,
   asError,
+  useCall,
   useOp,
   useWorkspace,
 } from "@/engine";
@@ -24,6 +25,7 @@ import { t } from "@/i18n";
 import { usePeople } from "@/features/agents/use-agents";
 import { Button, IconButton, Keys, Menu, Spinner, Tip, prefs, toastError, useStore } from "@/kit";
 import { useNarrow } from "@/shell/layout";
+import { mentionText } from "./tab-reference";
 import { useSuggest } from "./suggest";
 import { textOf } from "./parts";
 import { VoiceButtons, VoiceLine, useVoice } from "./talk";
@@ -112,6 +114,7 @@ export function Composer({
   autoFocus?: boolean;
   ref?: Ref<ComposerHandle>;
 }) {
+  const call = useCall();
   const draftKey = useDraftKey(areaKey);
   // A shortcut opens its own question. Never merge it with an existing draft,
   // or copy the question to shared storage before the owner decides to send.
@@ -215,6 +218,7 @@ export function Composer({
       attach,
       quote,
       disabled: side || sending || !!voice.mode,
+      tabs: !scratch && (areaKey === "new" || !!conversationId),
       direct: !conversation || conversation.kind === "direct",
     },
   );
@@ -255,13 +259,15 @@ export function Composer({
   const otherRequest = conversation?.active.some(
     (r) => r.state === "working" && r.requested_by && !mine(r.requested_by),
   );
-  const canSteer = working && !files.length && !side && !otherRequest && !suggest.pin && !suggest.tool;
+  const tab = suggest.tabs.chosen;
+  const canSteer =
+    !tab && working && !files.length && !side && !otherRequest && !suggest.pin && !suggest.tool;
   const save =
     !scratch &&
     !uploading &&
     !sending &&
     !hasLocal &&
-    (replying || text.trim() || files.length || suggest.tool || suggest.pin)
+    (replying || text.trim() || files.length || suggest.tool || tab || suggest.pin)
       ? () => {
           park(draftSource);
           area.current?.focus();
@@ -270,6 +276,8 @@ export function Composer({
   const empty = !text.trim() && !ready.length;
   const send = async (other = false, computer?: { scope: string; id: string }) => {
     if (
+      draftSource.get().tab !== tab ||
+      (computer && tab) ||
       replyBlocked ||
       draftSource.get().replyTo !== replyTo ||
       empty ||
@@ -301,19 +309,26 @@ export function Composer({
       return;
     }
     setSending(true);
+    const signal = tab && suggest.tabs.signal();
     const outgoing = park(draftSource, true);
     try {
+      const attached = computer ? { files: [] } : await attachments();
+      const scope = tab
+        ? await mentionText(call, tab, workspace.id, target?.id, signal, conversationId)
+        : computer?.scope;
       await onSend({
-        text: computer ? text.trim() + "\n\n" + computer.scope : text.trim(),
-        ...(computer ? { files: [] } : await attachments()),
+        text: scope ? text.trim() + "\n\n" + scope : text.trim(),
+        ...attached,
         mode: otherRequest ? "queue" : canSteer ? now : undefined,
-        ...(computer
-          ? { to: [computer.id] }
-          : suggest.pin
-            ? { to: [suggest.pin.agent], skills: [suggest.pin.id], expect_skills: [suggest.pin.revision] }
-            : suggest.tool
-              ? { to: [suggest.tool.agent_id], requested_tool: suggest.tool }
-              : { to }),
+        ...(tab
+          ? { to: [tab.agent] }
+          : computer
+            ? { to: [computer.id] }
+            : suggest.pin
+              ? { to: [suggest.pin.agent], skills: [suggest.pin.id], expect_skills: [suggest.pin.revision] }
+              : suggest.tool
+                ? { to: [suggest.tool.agent_id], requested_tool: suggest.tool }
+                : { to }),
         reply_to: replyTo,
         ...(!conversationId && owner && choice ? { choice } : {}),
       });
@@ -321,7 +336,14 @@ export function Composer({
     } catch (e) {
       const next = draftSource.get();
       if (asError(e).code !== "uncertain") {
-        if (next.replyTo === undefined && !next.text && !next.skill && !next.tool && !next.files.length)
+        if (
+          next.replyTo === undefined &&
+          !next.text &&
+          !next.skill &&
+          !next.tab &&
+          !next.tool &&
+          !next.files.length
+        )
           restore(draftSource, outgoing);
         else
           draftSource.set((d) => ({
@@ -405,6 +427,7 @@ export function Composer({
       <div className="rounded-xl border border-field/60 bg-surface shadow-[0_3px_14px_var(--line-soft)] transition-colors focus-within:border-accent-strong hover:border-field focus-within:hover:border-accent-strong">
         {suggest.chip}
         {suggest.toolChip}
+        {suggest.tabs.chip}
         {suggest.unfinished}
         {replying && (
           <p className="flex items-center gap-2 border-b border-line py-1 pl-3.5 pr-1 text-sm text-fg2">
@@ -496,7 +519,11 @@ export function Composer({
           <WorkspaceContext key={"workspace" + draftKey} quote={quote} attach={attach} />
           {owner && !scratch && (conversationId || areaKey === "new") && (
             <>
-              <BrowserBeside key={"browser" + draftKey} chat={conversationId ?? "new"} />
+              <BrowserBeside
+                key={"browser" + draftKey}
+                chat={conversationId ?? "new"}
+                mention={suggest.tabs.beside}
+              />
               <ChatComputer
                 key={"computer" + draftKey + ":" + target?.id}
                 draft={draftSource}

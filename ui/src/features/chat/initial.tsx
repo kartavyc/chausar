@@ -137,6 +137,7 @@ function busy(d: ReturnType<DraftStore["get"]>) {
     d.text ||
     d.files.length ||
     d.tool ||
+    d.tab ||
     d.skill ||
     d.unsaved ||
     d.saved.some((item) => item.uncertain)
