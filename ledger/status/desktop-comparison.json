@@ -197,9 +197,9 @@
       },
       {
         "id": "OB-agents-033",
-        "status": "partial",
-        "file": "crates/agents/tests/server_experiments.rs",
-        "note": "Background reviews share a daily USD limit with a chosen agent and a separate suggestion opt-in. Changing accounts or models requires consent. Subscription capacity reservation is unavailable without a provider quota bound."
+        "status": "tested",
+        "file": "crates/agents/tests/next_message.rs",
+        "note": "The owner can choose the primary agent, cap daily spend, reserve reported plan capacity and grant separate consent for chat suggestions. Scripted account and model changes retire prior consent. Actual provider accounting remains unverified."
       },
       {
         "id": "OB-agents-034",
@@ -306,8 +306,8 @@
       {
         "id": "OB-messaging-016",
         "status": "partial",
-        "file": "ui/src/features/chat/parts.tsx",
-        "note": "Replies can contain questions and approvals. Phone pushes and browser handoff inside the same card are incomplete."
+        "file": "crates/engine/tests/chat_browser_handoff.rs",
+        "note": "The requesting chat can show a browser takeover and hand-back card for the exact active request and tab. Local engine and component tests cover request matching. Phone push delivery remains open."
       },
       {
         "id": "OB-messaging-017",
@@ -335,9 +335,9 @@
       },
       {
         "id": "OB-messaging-021",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/workspace-search.spec.ts",
-        "note": "Find highlights and navigates the current chat. Command search covers workspace entities and actions. An explicit query can search messages in selected permitted workspaces, open older matches and disregard stale responses. Other entity types are still scoped to the open workspace."
+        "note": "Keyboard search highlights in-chat results and finds agents, channels, files, routines and pages across explicitly selected workspaces on local engines. Commands stay on the active computer. Hindi, stale results, access changes and draft restoration are covered."
       },
       {
         "id": "OB-messaging-022",
@@ -450,8 +450,8 @@
       {
         "id": "OB-workspace-008",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-channel-routing.spec.ts",
-        "note": "Explicit mentions and human-only messages avoid a separate routing call. Group users can inspect a lead recommendation and reasons before specialists answer separately. Removing a specialist invalidates confirmation. Fully automatic routing and root task equivalence remain open."
+        "file": "ui/tests/e2e/chat-automatic-routing.spec.ts",
+        "note": "The owner can opt into a metered lead decision for otherwise unaddressed requests. Explicit mentions and human-only posts bypass it. Integrated specialist assignment and retry verification are pending."
       },
       {
         "id": "OB-workspace-009",
