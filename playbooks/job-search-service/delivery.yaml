@@ -11,7 +11,7 @@ steps:
     title: Choose a person and invite them
     owner: owner
     consumes: [enquiry]
-    produces: [js_client.candidate, js_client.asked_on, js_client.asked_about, js_client.asked_version, invitation]
+    produces: [js_client.email, js_client.service_email_confirmed, js_client.candidate, js_client.asked_on, js_client.asked_about, js_client.asked_version, invitation]
     workflow: desk-round#invite_send
     approval: true
     how: Confirm a private service email in their Candidate file before choosing them on the Job search screen, under Waiting list. The next round ties the records together and prepares the invitation with the exact notice they agree to.
