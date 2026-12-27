@@ -225,7 +225,7 @@ pub async fn approve_many(c: &Ctx, ws: &str, i: ApproveMany, accounts: &[Account
             fingerprint: m.fingerprint,
         };
         let done = match edit::facts(c, ws, &one).await {
-            Ok(f) => c.write(|tx| edit::approve(tx, ws, &one, accounts, &c.actor, &f)),
+            Ok(f) => c.write(|tx| edit::approve(&c.k, tx, ws, &one, accounts, &c.actor, &f)),
             Err(e) => Err(e),
         };
         let problem = match done {

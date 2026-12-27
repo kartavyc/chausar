@@ -5,6 +5,7 @@
 pub mod access;
 pub mod applications;
 pub mod approach;
+mod approach_consent;
 mod booking;
 mod booking_review;
 pub mod candidates;
@@ -262,6 +263,14 @@ impl Module for Careers {
         m: &chausar_kernel::Writing,
     ) -> Result<Option<String>> {
         out::leave_alone(c, ws, m)
+    }
+    fn withheld(
+        &self,
+        c: &chausar_kernel::rusqlite::Connection,
+        ws: &str,
+        m: &chausar_kernel::Releasing,
+    ) -> Result<Option<chausar_kernel::Withheld>> {
+        approach_consent::withheld(c, ws, m)
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
         booking_review::recover(k)?;

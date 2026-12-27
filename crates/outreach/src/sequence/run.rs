@@ -10,7 +10,7 @@
 //! A crash after 2 leaves the step `sending`, which the next start turns into `uncertain`.
 
 use super::store::{self, Seq, Step, fingerprint};
-use super::{Ended, SequenceState, StepEvent, StepMachine, StepState, authority, edit, plan};
+use super::{Ended, SequenceState, StepEvent, StepMachine, StepState, authority, edit, plan, release};
 use crate::outside::{self, Account};
 use crate::preflight::{Block, BlockKind};
 use crate::{limits, settings};
@@ -142,7 +142,7 @@ impl JobHandler for Sender {
                 }
             }
         }
-        let ready = ctx.write(|tx| begin(tx, &p, &accounts, by.is_some(), &m, &facts))?;
+        let ready = ctx.write(|tx| begin(&ctx.k, tx, &p, &accounts, by.is_some(), &m, &facts))?;
         let (true, Some(by)) = (ready, by) else { return Outcome::done() };
         let answer = ctx.clone().with_actor(by).call(authority::SEND, m).await;
         // Being shut down mid-send: say nothing now. The next start finds it `sending`.
@@ -227,6 +227,7 @@ fn trouble(tx: &Tx, s: &Seq, st: &Step, why: &str) -> Result<()> {
 
 /// Every check, at the last moment, in one transaction. `true`: `message` goes now.
 fn begin(
+    k: &Kernel,
     tx: &Tx,
     p: &Payload,
     accounts: &[Account],
@@ -267,6 +268,13 @@ fn begin(
         edit::void(tx, &s, if fits { Some(&st.id) } else { None }, why)?;
         super::refresh(tx, &s.id, None)?;
         tx.execute("UPDATE outreach_sequences SET reason=? WHERE id=?", params![why, s.id])?;
+        return Ok(false);
+    }
+    // Somebody else's yes can be taken back after the owner gave theirs.
+    if let Some(why) = release::withheld(k, tx, &s, &st, Some(&from.label))? {
+        edit::void(tx, &s, Some(&st.id), why.why())?;
+        super::refresh(tx, &s.id, None)?;
+        tx.execute("UPDATE outreach_sequences SET reason=? WHERE id=?", params![why.why(), s.id])?;
         return Ok(false);
     }
     // What it was written on has to still be so, looked at again now, in this same transaction.

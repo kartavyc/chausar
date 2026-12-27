@@ -31,12 +31,7 @@ async fn pass(w: &World, ms: i64) {
 /// Write to somebody new and let it go.
 async fn send(w: &World, r: &str, to: &str) -> String {
     let s = w.ok("careers.approach_start", mail(&role(w, r), to)).await["id"].as_str().unwrap().to_string();
-    let v = w.ok("outreach.get", json!({"id": s})).await;
-    w.ok(
-        "careers.approach_approve",
-        json!({"sequence_id": s, "step": 1, "fingerprint": v["steps"][0]["fingerprint"]}),
-    )
-    .await;
+    w.approve_email(&json!(s), 1).await;
     pass(w, 11 * MINUTE).await;
     pass(w, MINUTE).await;
     s
@@ -442,12 +437,7 @@ async fn going_back_repeats_nothing() {
     let third =
         w.ok("careers.approach_start", mail(&role(&w, "m_asha"), "third@orbitlabs.example")).await["id"]
             .clone();
-    let v = w.ok("outreach.get", json!({"id": third})).await;
-    w.ok(
-        "careers.approach_approve",
-        json!({"sequence_id": third, "step": 1, "fingerprint": v["steps"][0]["fingerprint"]}),
-    )
-    .await;
+    w.approve_email(&third, 1).await;
     let t1 = w.ok("outreach.get", json!({"id": first})).await["thread_id"].as_str().unwrap().to_string();
     post.receive(&w.k, "new@orbitlabs.example", Some(&t1), "Happy to talk.", false);
     w.calm().await;

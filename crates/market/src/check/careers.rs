@@ -70,6 +70,14 @@ impl Module for Careers {
     ) -> chausar_kernel::Result<Option<String>> {
         self.0.leave_alone(c, ws, m)
     }
+    fn withheld(
+        &self,
+        c: &chausar_kernel::rusqlite::Connection,
+        ws: &str,
+        m: &chausar_kernel::Releasing,
+    ) -> chausar_kernel::Result<Option<chausar_kernel::Withheld>> {
+        self.0.withheld(c, ws, m)
+    }
     fn waking(
         &self,
         c: &chausar_kernel::rusqlite::Connection,

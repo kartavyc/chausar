@@ -541,6 +541,30 @@ impl World {
     pub async fn says(&self, id: &str, text: &str) -> String {
         self.ok("careers.statement_add", json!({"candidate_id": id, "kind": "chat", "text": text})).await["id"].as_str().unwrap().into()
     }
+    pub async fn approve_email(&self, id: &Value, step: usize) -> Value {
+        let candidate: String = self
+            .k
+            .db()
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT candidate_id FROM careers_outreach WHERE sequence_id=?",
+                    [id.as_str().unwrap()],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap();
+        let s = self.ok("outreach.get", json!({"id": id})).await;
+        self.k.clock().advance(1);
+        let yes = self.says(&candidate, "Yes").await;
+        self.ok(
+            "careers.approach_approve",
+            json!({
+                "sequence_id": id, "step": step, "fingerprint": s["steps"][step - 1]["fingerprint"],
+                "statement_id": yes, "quote": "Yes"
+            }),
+        )
+        .await
+    }
     pub async fn claim(&self, id: &str, text: &str, quote: &str) -> String {
         let s = self.says(id, quote).await;
         self.ok("careers.evidence_add", json!({"candidate_id": id, "kind": "achievement", "text": text, "statement_id": s, "quote": quote})).await["id"].as_str().unwrap().into()

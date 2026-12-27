@@ -17,6 +17,11 @@ pub fn message(s: &Seq, st: &Step) -> Value {
     let mut m = json!({ "text": st.text, "purpose": s.purpose, "key": st.send_key(), "from": { "connection_id": s.connection_id } });
     if let Some(x) = &st.subject {
         m["subject"] = json!(x);
+    } else if super::store::versioned(s)
+        && crate::address::family(&s.channel) == crate::address::Family::Email
+    {
+        // An employer follow-up without a subject should not inherit different words from the inbox.
+        m["subject"] = json!("");
     }
     if let Some(a) = &s.about {
         m["about"] = json!(a);

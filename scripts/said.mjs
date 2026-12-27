@@ -99,6 +99,7 @@ export const SCOPED = [
   { file: "careers/src/strangers.rs", calls: {}, lets: ["why"] },
   { file: "careers/src/topics.rs", calls: {}, lets: ["words"] },
   { file: "careers/src/approach.rs", calls: {}, lets: ["words"] },
+  { file: "careers/src/approach_consent.rs", calls: {}, lets: [], constants: ["MISSING", "ATTACHMENTS"] },
   { file: "careers/src/contacts.rs", calls: {}, lets: ["what"] },
   { file: "careers/src/old_mail.rs", calls: {}, lets: ["line"] },
   { file: "careers/src/inbound.rs", calls: {}, lets: ["words", "what"] },

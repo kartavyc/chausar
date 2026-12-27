@@ -48,7 +48,10 @@ pub use event::{Event, NewEvent, Signal};
 pub use external::{Dispatch, Receipt};
 pub use forget::{Forget, Forgotten, Kept, Known};
 pub use job::{JobCtx, JobHandler, NewJob, Outcome};
-pub use kernel::{Actor, Ctx, Home, Kernel, Module, Options, Reach, Role, Setup, Subscriber, Writing};
+pub use kernel::{
+    Actor, Ctx, Drafted, Home, Kernel, Module, Options, Reach, Releasing, Role, Setup, Subscriber, Withheld,
+    Writing,
+};
 pub use machine::Machine;
 pub use money::Money;
 pub use op::{ById, DONE, Done, Effect, Empty, Facts, Op, ToolSource, ToolSpec};

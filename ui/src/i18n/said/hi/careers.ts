@@ -425,13 +425,21 @@ export const hi: Words = {
   'The application form of "{slug}" on {p} ({link})': '{p} पर "{slug}" का आवेदन फ़ॉर्म ({link})',
   "The calendar was not updated for the interview with {company}: {message}":
     "{company} के इंटरव्यू के लिए कैलेंडर नहीं बदला गया: {message}",
-  "The candidate approved the email to {company}. {how}. Open it in outreach and approve it to send.":
-    "उम्मीदवार ने {company} को जाने वाला ईमेल मंज़ूर किया। {how}। भेजने के लिए इसे आउटरीच में खोलें और मंज़ूर करें।",
+  "The candidate approved the email to {company}. Open it in outreach and approve it to send.":
+    "उम्मीदवार ने {company} को जाने वाला ईमेल मंज़ूर किया। भेजने के लिए इसे आउटरीच में खोलें और मंज़ूर करें।",
+  "Ask them to reply “Yes” to this version. Record their whole reply. If anything changes, ask again.":
+    "उनसे इस संस्करण के लिए ‘हाँ’ में जवाब देने को कहें। उनका पूरा जवाब दर्ज करें। अगर कुछ बदले, तो फिर से पूछें।",
+  "Employer emails with attachments cannot be approved. Prepare the emails without files and ask the candidate again.":
+    "नियोक्ता को फ़ाइलों के साथ भेजे जाने वाले ईमेल मंज़ूर नहीं किए जा सकते। ईमेल बिना फ़ाइलों के तैयार करें और उम्मीदवार से फिर पूछें।",
   "The candidate asked to stop": "उम्मीदवार ने रुकने को कहा",
   "The candidate has not agreed to this: {why}.": "उम्मीदवार इस पर सहमत नहीं हुआ है: {why}।",
   "The candidate has not agreed to this: {why}. Nobody was asked.":
     "उम्मीदवार ने इसके लिए हामी नहीं भरी है: {why}। किसी से पूछा नहीं गया।",
   "The candidate has not approved this exact application.": "उम्मीदवार ने ठीक यही आवेदन मंज़ूर नहीं किया है।",
+  "The candidate has not approved this exact email.": "उम्मीदवार ने ठीक यही ईमेल मंज़ूर नहीं किया है।",
+  "Read it again and approve what it says now.": "इसे फिर पढ़ें और जो अब लिखा है उसे मंज़ूर करें।",
+  "This changed after you read it, so it was not approved.":
+    "आपके पढ़ने के बाद यह बदल गया, इसलिए मंज़ूर नहीं किया गया।",
   "The candidate has not chosen this role.": "उम्मीदवार ने यह पद नहीं चुना है।",
   "The candidate has not confirmed anything yet, so there is nothing to write from.":
     "उम्मीदवार ने अभी कुछ पक्का नहीं किया है, इसलिए लिखने के लिए कोई आधार नहीं है।",

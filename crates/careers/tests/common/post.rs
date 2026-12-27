@@ -97,7 +97,7 @@ impl Post {
         let v = c
             .k
             .ctx(Actor::system("inbox"), Some(c.workspace()?))
-            .call("outreach.preflight", json!({"channel": channel, "to": l.to, "text": l.text, "subject": i["subject"], "reply_to_thread": l.thread, "purpose": i["purpose"], "about": i["about"], "from": i["from"]}))
+            .call("outreach.preflight", json!({"channel": channel, "to": l.to, "text": l.text, "subject": i["subject"], "reply_to_thread": l.thread, "purpose": i["purpose"], "about": i["about"], "from": i["from"], "send_key": l.key}))
             .await?;
         if v["ok"] != true {
             self.0.lock().unwrap().held.push(v["blocks"].clone());

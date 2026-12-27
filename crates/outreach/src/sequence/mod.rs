@@ -3,12 +3,13 @@
 //! stops the rest.
 //!
 //! `start` begins one, `edit` is what people and agents do to it, `desk` shows many at once, `plan` decides when the next step is due,
-//! `authority` says on whose say it goes, `run` sends it, `store` reads and writes the rows.
+//! `authority` says on whose say it goes, `release` asks whether somebody else has to agree as well, `run` sends it, `store` reads and writes the rows.
 
 pub mod authority;
 pub mod desk;
 pub mod edit;
 pub mod plan;
+pub mod release;
 pub mod run;
 pub mod start;
 pub mod store;

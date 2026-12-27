@@ -25,12 +25,7 @@ fn start(o: &str, to: &str) -> Value {
     ]})
 }
 async fn approve(w: &World, id: &str, step: usize) -> Value {
-    let s = w.ok("outreach.get", json!({"id": id})).await;
-    w.ok(
-        "careers.approach_approve",
-        json!({"sequence_id": id, "step": step, "fingerprint": s["steps"][step - 1]["fingerprint"]}),
-    )
-    .await
+    w.approve_email(&json!(id), step).await
 }
 /// Time passes and the outreach jobs run. Real seconds are needed because the runner looks once a second.
 async fn pass(w: &World, ms: i64) {
@@ -115,11 +110,12 @@ async fn an_agent_passes_on_a_yes_and_only_a_person_lets_it_go() {
     let (w, post) = desk().await;
     let (p, o) = writing(&w, "Deepa Roy", "+447700900043").await;
     let s = approach(&w, &o, RAVI).await;
-    let yes = w.says(&p.id, "Yes, send the email to Ravi").await;
+    w.k.clock().advance(1);
+    let yes = w.says(&p.id, "Yes").await;
     let run = w.agent("run_d");
     w.ok("careers.run_pin", json!({"run_id": "run_d", "candidate_id": p.id})).await;
     let print = w.ok("outreach.get", json!({"id": s["id"]})).await["steps"][0]["fingerprint"].clone();
-    let r = w.as_(&run, "careers.approach_approve", json!({"sequence_id": s["id"], "step": 1, "fingerprint": print, "statement_id": yes, "quote": "send the email to Ravi"})).await.unwrap();
+    let r = w.as_(&run, "careers.approach_approve", json!({"sequence_id": s["id"], "step": 1, "fingerprint": print, "statement_id": yes, "quote": "Yes"})).await.unwrap();
     assert_eq!((r["approved"].clone(), r["waiting_for"].clone()), (json!(false), json!("owner")));
     pass(&w, HOUR).await;
     assert!(post.left(RAVI).is_empty());

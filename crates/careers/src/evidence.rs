@@ -51,7 +51,7 @@ pub struct Statement {
     /// it cannot stand for their yes.
     pub sure: bool,
 }
-fn statement(r: &Row) -> rusqlite::Result<Statement> {
+pub(crate) fn statement(r: &Row) -> rusqlite::Result<Statement> {
     Ok(Statement {
         id: r.get("id")?,
         candidate_id: r.get("candidate_id")?,

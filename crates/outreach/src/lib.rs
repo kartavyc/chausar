@@ -103,6 +103,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "outreach", version: 7, sql: include_str!("schema_7.sql") },
     Migration { module: "outreach", version: 8, sql: include_str!("schema_8.sql") },
     Migration { module: "outreach", version: 9, sql: include_str!("schema_9.sql") },
+    Migration { module: "outreach", version: 10, sql: include_str!("schema_10.sql") },
 ];
 
 /// The outreach module. Add it to the engine assembly.

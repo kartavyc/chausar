@@ -278,6 +278,42 @@ pub struct Writing<'a> {
     pub about: Option<(&'a str, &'a str)>,
 }
 
+/// One exact message somebody wants to let go: looked at when it is approved, and again when it leaves.
+pub struct Releasing<'a> {
+    pub to: &'a crate::address::Address,
+    /// The record (type, id) it is written for.
+    pub about: Option<(&'a str, &'a str)>,
+    /// What it says it is for.
+    pub purpose: &'a str,
+    /// Files go with it.
+    pub files: bool,
+    /// The prepared message this is. `None`: written straight into the inbox.
+    pub prepared: Option<Drafted<'a>>,
+}
+/// A message prepared in a sequence, as it is now.
+pub struct Drafted<'a> {
+    pub sequence: &'a str,
+    /// Names these exact words, recipient, account and time in this revision. Changing any of it, or
+    /// changing it and back again, gives another.
+    pub version: &'a str,
+    pub revised_at: Ms,
+}
+/// Why a message may not be let go, by whoever and in whatever way it is approved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Withheld {
+    /// Somebody whose yes it needs has not given it for exactly this.
+    NotYet(String),
+    /// No yes can let it go as it is. It has to be changed first.
+    Never(String),
+}
+impl Withheld {
+    pub fn why(&self) -> &str {
+        match self {
+            Withheld::NotYet(w) | Withheld::Never(w) => w,
+        }
+    }
+}
+
 /// A feature area. Implement in its own crate and list it in `chausar-cli`'s engine assembly.
 #[async_trait::async_trait]
 pub trait Module: Send + Sync {
@@ -331,6 +367,13 @@ pub trait Module: Send + Sync {
     /// through its own door. Answer from the state of your records, in the owner's words. An error
     /// stops the message.
     fn leave_alone(&self, _c: &Connection, _ws: &str, _m: &Writing) -> Result<Option<String>> {
+        Ok(None)
+    }
+    /// Why this exact message may not be let go, besides what outreach checks itself: such as a yes that
+    /// somebody other than the owner has to give. Asked in the transaction that approves a message,
+    /// one by one or many at once, and again in the one that takes it on its way, so no other door
+    /// leads round it. An error stops the message.
+    fn withheld(&self, _c: &Connection, _ws: &str, _m: &Releasing) -> Result<Option<Withheld>> {
         Ok(None)
     }
     /// What would start in workspace `ws` if it woke now: agents that may act without asking, live
@@ -531,6 +574,16 @@ impl Kernel {
             if let Some(why) =
                 x.leave_alone(c, ws, m).map_err(|e| e.detail(format!("asking {}", x.name())))?
             {
+                return Ok(Some(why));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The first reason any module has why this exact message may not be let go. See `Module::withheld`.
+    pub fn withheld(&self, c: &Connection, ws: &str, m: &Releasing) -> Result<Option<Withheld>> {
+        for x in self.modules() {
+            if let Some(why) = x.withheld(c, ws, m).map_err(|e| e.detail(format!("asking {}", x.name())))? {
                 return Ok(Some(why));
             }
         }

@@ -24,7 +24,7 @@ pub(crate) mod shown;
 mod timer;
 pub mod watch;
 mod whatsapp;
-pub use guard::SendGuard;
+pub use guard::{EmailSend, SendGuard};
 
 use chausar_kernel::db::{enum_col, json_col};
 use chausar_kernel::rusqlite::{self, OptionalExtension, params};

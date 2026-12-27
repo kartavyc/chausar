@@ -112,14 +112,7 @@ async fn invitation(w: &World, post: &Post, sent: &Value) -> Value {
         .await;
     let id = &sequence["id"];
     for step in 1..=2 {
-        let current = w.ok("outreach.get", json!({"id": id})).await;
-        w.ok(
-            "careers.approach_approve",
-            json!({
-                "sequence_id": id, "step": step, "fingerprint": current["steps"][step - 1]["fingerprint"]
-            }),
-        )
-        .await;
+        w.approve_email(id, step).await;
     }
     w.k.clock().advance(11 * MINUTE);
     testkit::eventually("approved email in the local inbox", || !post.left(RECRUITER).is_empty()).await;

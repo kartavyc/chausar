@@ -21,12 +21,12 @@ const MAX_STEPS: usize = 3;
 const CLAIM: Ms = 14 * DAY;
 
 /// Every reason this candidate may not write to this address.
-fn blocks(c: &Connection, o: &opportunities::Opportunity, to: &str, now: Ms) -> Result<Vec<Block>> {
+fn blocks(c: &Connection, ws: &str, o: &opportunities::Opportunity, to: &str, now: Ms) -> Result<Vec<Block>> {
     let mut out: Vec<Block> = guard::sending(c, &o.candidate_id, to, Some(&o.company))?.into_iter().collect();
-    if opt(c, "SELECT 1 FROM careers_sends WHERE candidate_id=?1 AND recipient=?2 UNION SELECT 1 FROM careers_outreach WHERE candidate_id=?1 AND recipient=?2", [&o.candidate_id, to], |_| Ok(()))?.is_some() {
+    if opt(c, "SELECT 1 FROM careers_sends WHERE workspace_id=?1 AND candidate_id=?2 AND recipient=?3 UNION SELECT 1 FROM careers_outreach WHERE workspace_id=?1 AND candidate_id=?2 AND recipient=?3", [ws, &o.candidate_id, to], |_| Ok(()))?.is_some() {
         out.push(Block::new("already_contacted", "This candidate has already written to this person."));
     }
-    if opt(c, "SELECT 1 FROM careers_outreach WHERE candidate_id!=? AND recipient=? AND ended_at IS NULL AND created_at>?", params![o.candidate_id, to, now - CLAIM], |_| Ok(()))?.is_some() {
+    if opt(c, "SELECT 1 FROM careers_outreach WHERE workspace_id=? AND candidate_id!=? AND recipient=? AND ended_at IS NULL AND created_at>?", params![ws, o.candidate_id, to, now - CLAIM], |_| Ok(()))?.is_some() {
         out.push(Block::new("claimed", "Someone else we help is writing to this person now."));
     }
     Ok(out)
@@ -79,7 +79,7 @@ pub struct ReplyRead {
     pub intent: Intent,
 }
 
-const PURPOSE: &str = "job_application";
+pub(crate) const PURPOSE: &str = "job_application";
 /// Tell outreach what this kind of message is, once: unasked, allowed by email without prior
 /// agreement, and refused until we know whom the candidate wants left alone.
 async fn purpose(c: &Ctx, candidate: &str) -> Result<()> {
@@ -119,7 +119,7 @@ async fn start(c: &Ctx, i: Start) -> Result<Prepared> {
         let o = opportunities::get(db, &i.opportunity_id)?;
         crate::conflicts::clear_of(db, &o.id)?;
         let w = crate::candidates::get(db, &o.candidate_id)?;
-        let b = blocks(db, &o, &to, now)?;
+        let b = blocks(db, &ws, &o, &to, now)?;
         Ok((o, w, b))
     })?;
     if let Some(b) = stop.into_iter().next() {
@@ -199,13 +199,13 @@ async fn start(c: &Ctx, i: Start) -> Result<Prepared> {
 }
 async fn approve(c: &Ctx, i: ApproveStep) -> Result<Value> {
     let ws = c.workspace()?.to_string();
-    let (oid, to, made): (String, String, Ms) = c
+    let (oid, to): (String, String) = c
         .read(|db| {
             opt(
                 db,
-                "SELECT opportunity_id, recipient, created_at FROM careers_outreach WHERE sequence_id=?",
-                [&i.sequence_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                "SELECT opportunity_id, recipient FROM careers_outreach WHERE workspace_id=? AND sequence_id=? AND ended_at IS NULL",
+                [&ws, &i.sequence_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
         })?
         .ok_or_else(|| Error::not_found("email sequence", &i.sequence_id))?;
@@ -218,23 +218,26 @@ async fn approve(c: &Ctx, i: ApproveStep) -> Result<Value> {
         }
         return Err(b.err());
     }
-    let how = c.write(|tx| {
-        let (st, q) = (i.statement_id.as_deref(), i.quote.as_deref());
-        crate::documents::approval(
-            c,
-            tx,
-            &o.candidate_id,
-            st,
-            q,
-            made,
-            &format!("email:{}:{}", i.sequence_id, i.fingerprint),
-        )
-    })?;
+    let value =
+        out::call_as(c, &o.candidate_id, "outreach.get", "Outreach", json!({ "id": i.sequence_id })).await?;
+    let review = crate::approach_consent::review(value, &i)?;
+    c.write(|tx| crate::approach_consent::bind(tx, &ws, &o.candidate_id, &i, &review))?;
     if !matches!(c.actor, Actor::Owner | Actor::Person { .. }) {
         // Outreach lets only a person release a message. The candidate's yes is kept and put in
         // front of the owner; it is not used to get around that.
         c.write(|tx| {
-            todo(tx, &ws, Some(&o.candidate_id), "release_email", &format!("release:{}:{}", i.sequence_id, i.fingerprint), &format!("The candidate approved the email to {}. {how}. Open it in outreach and approve it to send.", o.company), json!({"sequence_id": i.sequence_id, "step": i.step, "fingerprint": i.fingerprint}))
+            todo(
+                tx,
+                &ws,
+                Some(&o.candidate_id),
+                "release_email",
+                &format!("release:{}:{}", i.sequence_id, i.fingerprint),
+                &format!(
+                    "The candidate approved the email to {}. Open it in outreach and approve it to send.",
+                    o.company
+                ),
+                json!({"sequence_id": i.sequence_id, "step": i.step, "fingerprint": i.fingerprint}),
+            )
         })?;
         return Ok(json!({"approved": false, "waiting_for": "owner"}));
     }

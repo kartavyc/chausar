@@ -243,7 +243,7 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
     // lock through dispatch and recording the provider id (also used by imports).
     let _link = hub.sign_in_lock(&row.id).lock_owned().await;
     ctx.read(|db| check(db, ws, &i, ctx.k.now()))?;
-    send::preflight(&ctx, &t, &i.text, None, &json!({"purpose":"reply"}), &i.to, &row.id).await?;
+    send::preflight(&ctx, &t, &i.text, None, &json!({"purpose":"reply"}), &i.to, (&row.id, None)).await?;
     let id = ctx.write(|tx| {
         check(tx, ws, &i, tx.now)?;
         claim(tx, &t, &key, &i)
@@ -266,7 +266,7 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
                     let latest = thread(db, ws, &t.id)?;
                     assist::check_revision(db, &latest, &i.reply_revision, Some(&id))?;
                     quiet_hours(db, &latest, ctx.k.now())?;
-                    guard::last_look(&ctx, db, device::ID, &i.to, Some("reply"))
+                    guard::last_look(&ctx, db, device::ID, &i.to, Some("reply"), None)
                 }) {
                     return Dispatch::Rejected(e);
                 }

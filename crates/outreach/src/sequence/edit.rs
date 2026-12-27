@@ -4,13 +4,14 @@
 use super::store::{self, ApprovalMode, Seq, Step, fingerprint, whole_fingerprint};
 use super::{
     Ended, SequenceEvent, SequenceMachine, SequenceState, StepEvent, StepMachine, StepState, authority, plan,
+    release,
 };
 use crate::address::{Address, Family, family};
 use crate::outside::Account;
 use crate::preflight::{self, Asked, Block, BlockKind, PreflightInput, Verdict};
 use crate::{From, settings};
 use chausar_kernel::rusqlite::params;
-use chausar_kernel::{Actor, Code, Ctx, DAY, Error, Facts, HOUR, Ms, Result, Tx, new_id};
+use chausar_kernel::{Actor, Code, Ctx, DAY, Error, Facts, HOUR, Kernel, Ms, Result, Tx, new_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -282,6 +283,9 @@ pub fn judge(
     let m = as_message(s, st);
     let who = Address::parse(&s.address, Some(&s.channel));
     let mine = store::InFlight {
+        sequence: s.id.clone(),
+        step: st.id.clone(),
+        versioned: store::versioned(s),
         send_key: st.send_key(),
         exact: s.address.clone(),
         connection_id: s.connection_id.clone(),
@@ -319,6 +323,7 @@ pub fn as_message(s: &Seq, st: &Step) -> PreflightInput {
         purpose: Some(s.purpose.clone()),
         about: s.about.clone(),
         reply_to_thread: s.thread_id.clone(),
+        send_key: None,
         evidence: s.evidence.clone(),
         timezone: s.timezone.clone(),
     }
@@ -342,11 +347,11 @@ fn only_while_col(all: &[crate::condition::Condition]) -> Result<Option<String>>
 pub(crate) fn add_step(tx: &Tx, ws: &str, seq: &str, n: u32, s: &StepInput) -> Result<()> {
     crate::condition::check_write(tx, ws, &s.only_while)?;
     tx.execute(
-        "INSERT INTO outreach_steps(id,workspace_id,sequence_id,n,state,subject,text,after_days,working_days,after_hours,at_ms,template,timing,only_while,files,attempt,tries,created_at,updated_at) VALUES(?,?,?,?,'draft',?,?,?,?,?,?,?,?,?,?,0,0,?,?)",
+        "INSERT INTO outreach_steps(id,workspace_id,sequence_id,n,state,subject,text,after_days,working_days,after_hours,at_ms,template,timing,only_while,files,attempt,tries,created_at,updated_at,revised_at) VALUES(?1,?2,?3,?4,'draft',?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,0,0,?15,?15,?15)",
         params![
             new_id("stp"), ws, seq, n, s.subject.as_deref().map(str::trim).filter(|x| !x.is_empty()), s.text, s.after_days, s.working_days,
             s.after_hours, s.at, s.template.as_ref().map(serde_json::to_string).transpose()?, s.timing.as_deref().map(str::trim).filter(|x| !x.is_empty()),
-            only_while_col(&s.only_while)?, files_col(&s.attached)?, tx.now, tx.now
+            only_while_col(&s.only_while)?, files_col(&s.attached)?, tx.now
         ],
     )?;
     Ok(())
@@ -377,6 +382,7 @@ pub fn void(tx: &Tx, s: &Seq, only: Option<&str>, why: &str) -> Result<u32> {
 /// `accounts` are the ones connected right now, so a changed account is never approved unseen.
 /// The caller has made sure that a person is asking.
 pub fn approve(
+    k: &Kernel,
     tx: &Tx,
     ws: &str,
     i: &OutreachApprove,
@@ -433,6 +439,10 @@ pub fn approve(
         if !wrong.is_empty() {
             return Err(refusal(&wrong));
         }
+        // The owner's yes does not stand in for somebody else's.
+        if let Some(why) = release::withheld(k, tx, &s, st, sender)? {
+            return Err(release::refused(&why));
+        }
         let due = due[st.n as usize - 1].unwrap_or(tx.now).max(tx.now);
         let each = due + i64::from(set.approval_hours) * HOUR;
         let until = if i.step.is_some() {
@@ -469,7 +479,7 @@ pub fn undo(tx: &Tx, ws: &str, i: &OneStep) -> Result<()> {
     super::refresh(tx, &s.id, None)
 }
 
-pub fn revise(tx: &Tx, ws: &str, i: &OutreachRevise, hands: &[String]) -> Result<()> {
+pub fn revise(k: &Kernel, tx: &Tx, ws: &str, i: &OutreachRevise, hands: &[String]) -> Result<()> {
     let s = store::get_in(tx, ws, &i.id)?;
     open(&s)?;
     authority::wrote(tx, &s.id, hands)?;
@@ -554,6 +564,20 @@ pub fn revise(tx: &Tx, ws: &str, i: &OutreachRevise, hands: &[String]) -> Result
     }
     // Approved as a whole, so changed as a whole. One by one, only the changed message is affected.
     let only = if s.approval == ApprovalMode::Each { touched.as_deref() } else { None };
+    if store::versioned(&s) && (s.approval == ApprovalMode::Sequence || touched.is_some()) {
+        tx.execute(
+            "UPDATE outreach_steps SET revision=revision+1, revised_at=?1 WHERE sequence_id=?2 AND state IN ('draft','approved') AND (?3 IS NULL OR id=?3)",
+            params![tx.now, s.id, only],
+        )?;
+    }
+    // Only what was written now: files on another message are taken off one message at a time.
+    if i.step.is_some() || i.text.is_some() {
+        let last = steps.len() as u32 + 1;
+        release::possible(k, tx, &s, |st| match &touched {
+            Some(id) => &st.id == id,
+            None => st.n == last,
+        })?;
+    }
     if s.approval == ApprovalMode::Sequence || touched.is_some() {
         void(tx, &s, only, "the text changed")?;
     }

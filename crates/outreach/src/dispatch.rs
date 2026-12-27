@@ -4,17 +4,19 @@
 
 use crate::address::{Address, consent_channel};
 use crate::{consent, limits, preflight, settings};
+use chausar_connect::inbox::EmailSend;
 use chausar_kernel::rusqlite::Connection;
-use chausar_kernel::{Code, Error, Ms, Result};
+use chausar_kernel::{Code, Ctx, Error, Result};
 
 pub fn last_look(
+    ctx: &Ctx,
     c: &Connection,
-    ws: &str,
     channel: &str,
     to: &str,
     purpose: Option<&str>,
-    now: Ms,
+    email: Option<&EmailSend<'_>>,
 ) -> Result<()> {
+    let ws = ctx.workspace()?;
     let code = settings::code(c, ws)?;
     let who = Address::parse_in(to, Some(channel), code.as_deref())?;
     if preflight::barred_on(c, ws, channel, &who)?.is_some() {
@@ -27,21 +29,27 @@ pub fn last_look(
     }
     let name = consent::purpose_name(purpose.unwrap_or("direct"))?;
     let purpose = settings::purpose(c, ws, &name)?;
-    let channel = consent_channel(channel);
+    let consent_channel = consent_channel(channel);
     let exact = who.exact();
     let q = consent::Question {
         purpose: &purpose.name,
-        channel: Some(&channel),
+        channel: Some(&consent_channel),
         exact_key: Some(&exact),
         about: None,
         version: None,
-        now,
+        now: ctx.k.now(),
     };
     let answer = consent::check(c, ws, Some(&who), &q)?;
     // As in `preflight`: what they wrote after saying stop may still be answered.
     if answer.withdrawn && limits::last_heard(c, ws, &who.key())? <= answer.record.and_then(|r| r.evidence.at)
     {
         return Err(stopped(Error::new(Code::Denied, "They asked not to be contacted.")));
+    }
+    if let Some(email) = email
+        && let Some(why) =
+            crate::sequence::release::at_dispatch(&ctx.k, c, ws, channel, &who, &purpose.name, email)?
+    {
+        return Err(crate::sequence::release::refused(&why));
     }
     Ok(())
 }

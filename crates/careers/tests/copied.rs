@@ -35,12 +35,7 @@ async fn approve(w: &World, r: &str, to: &str) -> String {
         .as_str()
         .unwrap()
         .to_string();
-    let v = w.ok("outreach.get", json!({"id": s})).await;
-    w.ok(
-        "careers.approach_approve",
-        json!({"sequence_id": s, "step": 1, "fingerprint": v["steps"][0]["fingerprint"]}),
-    )
-    .await;
+    w.approve_email(&json!(s), 1).await;
     s
 }
 /// What the kernel writes when it notices a copy put back.

@@ -41,6 +41,9 @@ pub struct PreflightInput {
     pub basis: Option<About>,
     #[serde(default)]
     pub reply_to_thread: Option<String>,
+    /// The inbox's dispatch key. A prepared employer email must match the actual send.
+    #[serde(default)]
+    pub send_key: Option<String>,
     /// Facts the message relies on. Prices and percentages not found here are pointed out.
     #[serde(default)]
     pub evidence: Vec<String>,

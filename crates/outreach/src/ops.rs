@@ -3,7 +3,7 @@
 use crate::address::Address;
 use crate::preflight::{self, Asked, PreflightInput, Verdict};
 use crate::sequence::store::{self, OutreachList, OutreachPage, Sequence};
-use crate::sequence::{authority, desk, edit, start as begin};
+use crate::sequence::{authority, desk, edit, release, start as begin};
 use crate::settings::{self, Exclusions, LimitsSave, Purpose, Settings};
 use crate::{erase, is_person, limits, outside, person_only, rules};
 use chausar_kernel::{Actor, ById, Code, Ctx, Effect, Empty, Error, Facts, Op, Result, Setup};
@@ -37,7 +37,11 @@ pub async fn show(c: &Ctx, id: &str) -> Result<Sequence> {
         let mut v = store::view(db, s.clone(), from.map(|a| a.label.as_str()), now)?;
         for (shown, st) in v.steps.iter_mut().zip(store::steps(db, id)?) {
             if matches!(st.state, crate::sequence::StepState::Draft | crate::sequence::StepState::Approved) {
-                shown.checks = Some(edit::judge(db, &s, &st, &accounts, now, true)?);
+                let mut checks = edit::judge(db, &s, &st, &accounts, now, true)?;
+                if let Some(why) = release::withheld(&c.k, db, &s, &st, from.map(|a| a.label.as_str()))? {
+                    release::show(&mut checks, &why);
+                }
+                shown.checks = Some(checks);
             }
         }
         Ok(v)
@@ -90,7 +94,16 @@ async fn preflight(c: &Ctx, mut i: PreflightInput) -> Result<Verdict> {
         let who = preflight::recipient(tx, &ws, &i);
         let flying = if sending { store::in_flight(tx, &ws, &i.text)? } else { vec![] };
         let exact = who.as_ref().ok().map(crate::address::Address::text);
-        let mine = flying.iter().find(|f| Some(&f.exact) == exact.as_ref());
+        let same_recipient = |f: &&store::InFlight| Some(&f.exact) == exact.as_ref();
+        let mine = flying
+            .iter()
+            .filter(same_recipient)
+            .find(|f| {
+                i.send_key.as_deref() == Some(f.send_key.as_str())
+                    && i.from.as_ref().and_then(|a| a.connection_id.as_deref())
+                        == Some(f.connection_id.as_str())
+            })
+            .or_else(|| flying.iter().filter(same_recipient).find(|f| !f.versioned));
         let mut m = i.clone();
         if let Some(f) = mine {
             (m.purpose, m.about, m.evidence, m.timezone) =
@@ -111,6 +124,22 @@ async fn preflight(c: &Ctx, mut i: PreflightInput) -> Result<Verdict> {
             && let Some(why) = preflight::leave_alone(&c.k, tx, &ws, a, m.about.as_ref())?
         {
             v.stop("not_now", preflight::BlockKind::Setup, why);
+        }
+        if let Ok(a) = &who
+            && let Some(why) = match mine.filter(|f| f.versioned) {
+                Some(f) => release::flying(&c.k, tx, f, &accounts)?,
+                None => release::direct(
+                    &c.k,
+                    tx,
+                    &ws,
+                    a,
+                    i.about.as_ref().map(release::about),
+                    &crate::consent::purpose_name(i.purpose.as_deref().unwrap_or("direct"))?,
+                    false,
+                )?,
+            }
+        {
+            release::show(&mut v, &why);
         }
         if sending
             && v.ok
@@ -165,7 +194,9 @@ async fn start(c: &Ctx, mut i: begin::OutreachStart) -> Result<Sequence> {
         let (id, existing) = begin::start(tx, &ws, i, &account, &accounts, basis, client.as_ref())?;
         if !existing {
             authority::wrote(tx, &id, &c.hands(tx)?)?;
-            authority::allowed(tx, &store::get(tx, &id)?, &facts)?;
+            let s = store::get(tx, &id)?;
+            authority::allowed(tx, &s, &facts)?;
+            release::possible(&c.k, tx, &s, |_| true)?;
         }
         Ok((id, existing))
     })?;
@@ -297,6 +328,11 @@ pub fn register(s: &mut Setup) {
                 let found = c.read(|db| {
                     let s = store::get_in(db, &ws, &m.id)?;
                     let st = store::steps(db, &s.id)?.into_iter().find(|x| x.id == m.step);
+                    if let Some(st) = &st
+                        && let Some(why) = release::withheld(&c.k, db, &s, st, m.sender.as_deref())?
+                    {
+                        release::show(&mut m.checks, &why);
+                    }
                     Ok(st.map(|st| (s, st)))
                 })?;
                 if let Some((s, st)) = found {
@@ -316,7 +352,7 @@ pub fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             let accounts = outside::accounts(&c).await?;
             let facts = edit::facts(&c, &ws, &i).await?;
-            c.write(|tx| edit::approve(tx, &ws, &i, &accounts, &c.actor, &facts))?;
+            c.write(|tx| edit::approve(&c.k, tx, &ws, &i, &accounts, &c.actor, &facts))?;
             show(&c, &i.id).await
         },
     );
@@ -367,7 +403,7 @@ pub fn register(s: &mut Setup) {
                 let connector = outside::accounts(&c).await?.into_iter().find(|a| a.id == connection).map_or(channel_of.clone(), |a| a.connector);
                 i.attached = Some(chausar_connect::attach::resolve(&c, &connector, files).await?);
             }
-            c.write(|tx| edit::revise(tx, &ws, &i, &c.hands(tx)?))?;
+            c.write(|tx| edit::revise(&c.k, tx, &ws, &i, &c.hands(tx)?))?;
             show(&c, &i.id).await
         },
     );

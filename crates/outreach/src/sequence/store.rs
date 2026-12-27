@@ -102,6 +102,10 @@ pub struct Step {
     pub message_id: Option<String>,
     pub receipt_id: Option<String>,
     pub problem: Option<String>,
+    /// Goes up with every change to it.
+    pub revision: u32,
+    /// When it came to say what it says now.
+    pub revised_at: Ms,
 }
 impl Step {
     /// Names this one real-world message for `inbox.send` and for the limits.
@@ -185,6 +189,8 @@ fn load_step(r: &Row) -> rusqlite::Result<Step> {
         message_id: r.get("message_id")?,
         receipt_id: r.get("receipt_id")?,
         problem: r.get("problem")?,
+        revision: r.get("revision")?,
+        revised_at: r.get("revised_at")?,
     })
 }
 type Rows<T> = rusqlite::Result<Vec<T>>;
@@ -292,6 +298,9 @@ pub fn active(c: &Connection, ws: Option<&str>) -> Result<Vec<Seq>> {
 /// A step that is on its way right now, for `inbox.send`'s own check of the same message.
 #[derive(Debug, Clone)]
 pub struct InFlight {
+    pub sequence: String,
+    pub step: String,
+    pub versioned: bool,
     pub send_key: String,
     pub exact: String,
     pub connection_id: String,
@@ -319,7 +328,10 @@ pub fn in_flight(c: &Connection, ws: &str, text: &str) -> Result<Vec<InFlight>> 
         let (seq, step, attempt, timed, only_while) = r?;
         let s = get(c, &seq)?;
         Ok(InFlight {
+            versioned: versioned(&s),
+            sequence: seq,
             send_key: format!("outreach:{step}:{attempt}"),
+            step,
             exact: s.address,
             connection_id: s.connection_id,
             purpose: s.purpose,
@@ -339,6 +351,22 @@ pub fn digest(v: &Value) -> String {
 /// Exactly what the person approving sees: from whom, to whom, the subject and every character of
 /// the text. Change any of it and the approval no longer fits.
 pub fn fingerprint(s: &Seq, st: &Step, sender: Option<&str>) -> String {
+    let content = content_fingerprint(s, st, sender);
+    if versioned(s) {
+        digest(&json!([5, s.id, st.id, st.revision, st.n, st.after_days, st.working_days, content]))
+    } else {
+        content
+    }
+}
+
+/// Candidate approval uses the same version the owner reviewed, even after an edit is undone.
+pub fn versioned(s: &Seq) -> bool {
+    s.purpose == "job_application"
+        || (crate::address::family(&s.channel) == crate::address::Family::Email
+            && s.about.as_ref().is_some_and(|a| a.kind == "candidate"))
+}
+
+fn content_fingerprint(s: &Seq, st: &Step, sender: Option<&str>) -> String {
     // The files that go with it, by name and by what is in them, are part of what is approved.
     if !st.files.is_empty() {
         let files: Vec<Value> =
@@ -409,7 +437,7 @@ pub fn fingerprint(s: &Seq, st: &Step, sender: Option<&str>) -> String {
 pub fn whole_fingerprint(s: &Seq, steps: &[Step], sender: Option<&str>) -> String {
     let rest: Vec<Value> = steps
         .iter()
-        .filter(|st| matches!(st.state, StepState::Draft | StepState::Approved))
+        .filter(|st| st.state == StepState::Draft || (!versioned(s) && st.state == StepState::Approved))
         .map(|st| {
             json!([st.n, st.after_days, st.working_days, st.after_hours, st.at, fingerprint(s, st, sender)])
         })
@@ -472,6 +500,9 @@ pub struct SequenceStep {
     pub due_at: Option<Ms>,
     /// Pass this to `outreach.approve` to approve exactly this message.
     pub fingerprint: String,
+    /// When it came to say what it says now.
+    #[serde(default)]
+    pub revised_at: Ms,
     pub approved_by: Option<String>,
     pub approved_at: Option<Ms>,
     pub approved_until: Option<Ms>,
@@ -538,6 +569,7 @@ pub fn view(c: &Connection, s: Seq, sender: Option<&str>, now: Ms) -> Result<Seq
                 .clone()
                 .filter(|_| st.sending_at.is_some() && st.state != StepState::Draft)
                 .unwrap_or_else(|| fingerprint(&s, st, sender)),
+            revised_at: st.revised_at,
             id: st.id.clone(),
             n: st.n,
             state: st.state,

@@ -694,15 +694,32 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
     // The thread's own account, or a clear error about it: never another one.
     let (_, man) = hub.connector(&t.channel)?;
     let row = crate::tools::pick(ctx, &man, t.connection_id.as_deref())?;
-    preflight(ctx, &t, &m.text, m.subject.as_ref(), &m.meta, &to, &row.id).await.inspect_err(|e| {
-        let _ = ctx.write(|tx| {
-            tx.execute("UPDATE inbox_outbox SET error=? WHERE id=?", params![e.message, id])?;
-            if state == OutboxState::Queued {
-                tx.advance::<OutboxMachine>(id, OutboxEvent::Discard, Some("blocked by outreach checks"))?;
-            }
-            Ok(())
-        });
-    })?;
+    let email_key: Option<String> = if EMAIL.contains(&t.channel.as_str()) {
+        Some(ctx.read(|db| {
+            Ok(db.query_row(
+                "SELECT key FROM inbox_outbox WHERE workspace_id=? AND id=?",
+                params![ws, id],
+                |r| r.get(0),
+            )?)
+        })?)
+    } else {
+        None
+    };
+    preflight(ctx, &t, &m.text, m.subject.as_ref(), &m.meta, &to, (&row.id, email_key.as_deref()))
+        .await
+        .inspect_err(|e| {
+            let _ = ctx.write(|tx| {
+                tx.execute("UPDATE inbox_outbox SET error=? WHERE id=?", params![e.message, id])?;
+                if state == OutboxState::Queued {
+                    tx.advance::<OutboxMachine>(
+                        id,
+                        OutboxEvent::Discard,
+                        Some("blocked by outreach checks"),
+                    )?;
+                }
+                Ok(())
+            });
+        })?;
     // Our own Message-ID, so an unclear result can be looked up in Sent instead of sent twice.
     let mut meta = m.meta.clone();
     // The words are the ones read just now and agreed to: a template's, filled in from the account.
@@ -756,9 +773,21 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
         return done(ctx.read(|c| super::message(c, &ws, id))?);
     }
     let row_id = row.id.clone();
+    let email = email_key.as_deref().map(|key| super::guard::EmailSend {
+        key,
+        from: &row_id,
+        thread: &t.id,
+        about: m.meta["about"]["type"].as_str().zip(m.meta["about"]["id"].as_str()),
+        subject: m.subject.as_deref().or(t.subject.as_deref()).unwrap_or_default(),
+        text: &loaded.text,
+        has_files: !loaded.files.is_empty(),
+    });
     // Reading a template's words and keeping the receipt take time: look once more as it leaves.
-    let still =
-        || ctx.read(|db| super::guard::last_look(ctx, db, &t.channel, &to, m.meta["purpose"].as_str()));
+    let still = || {
+        ctx.read(|db| {
+            super::guard::last_look(ctx, db, &t.channel, &to, m.meta["purpose"].as_str(), email.as_ref())
+        })
+    };
     let result = crate::tools::run_checked(ctx, &hub, row, "send", input, &still).await;
     ctx.write(|tx| {
         match &result {
@@ -818,7 +847,7 @@ pub(super) async fn preflight(
     subject: Option<&String>,
     meta: &Value,
     to: &str,
-    from: &str,
+    (from, send_key): (&str, Option<&str>),
 ) -> Result<()> {
     let ws = ctx.workspace()?;
     if ctx.k.ops().get("outreach.preflight").is_none() {
@@ -839,6 +868,9 @@ pub(super) async fn preflight(
     }
     if let Some(a) = meta.get("about").filter(|v| !v.is_null()) {
         input["about"] = a.clone();
+    }
+    if let Some(key) = send_key {
+        input["send_key"] = json!(key);
     }
     if input["purpose"].is_null() {
         input.as_object_mut().map(|o| o.remove("purpose"));
