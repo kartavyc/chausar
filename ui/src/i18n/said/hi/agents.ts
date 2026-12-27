@@ -13,7 +13,7 @@ export const hi: Words = {
   "Background review settings changed. Check them and try again.":
     "बैकग्राउंड समीक्षा की सेटिंग बदल गई है। उसे जाँचकर फिर कोशिश करें।",
   "Agree to background reviews and set a daily limit in US dollars.":
-    "बैकग्राउंड समीक्षा की अनुमति दें और अमेरिकी डॉलर में रोज़ की सीमा तय करें।",
+    "बैकग्राउंड समीक्षा की अनुमति दें और US डॉलर में रोज़ की सीमा तय करें।",
   "The agent or its AI changed. Review the current choice and agree again.":
     "एजेंट या उसकी AI बदल गई है। मौजूदा चुनाव देखकर फिर अनुमति दें।",
   "Show a private review notice": "निजी समीक्षा की सूचना दिखाएँ",

@@ -747,7 +747,6 @@ export const hi: Words = {
   "{title} failed to start a moment ago.": "{title} अभी कुछ देर पहले शुरू नहीं हो सका।",
   "{title} had a problem.": "{title} में एक समस्या हुई।",
   "{title} is switched off.": "{title} बंद है।",
-  "{title} reported an error.": "{title} ने एक गड़बड़ी बताई।",
   "{title} started but did not speak MCP.": "{title} शुरू तो हुआ पर MCP नहीं बोला।",
   "{value} is missing a credential.": "{value} में कोई क्रेडेंशियल नहीं है।",
   "{what} cannot be read, so nothing was sent.": "{what} पढ़ा नहीं जा सकता, इसलिए कुछ नहीं भेजा गया।",
