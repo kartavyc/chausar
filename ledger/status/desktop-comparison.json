@@ -821,9 +821,9 @@
       },
       {
         "id": "OB-browser-019",
-        "status": "partial",
-        "file": "crates/browser/src/hub.rs",
-        "note": "Idle cleanup protects watched tabs and human handoffs. Check for unfinished edits in an unattended page and its frames before stopping a profile, including when a frame disappears."
+        "status": "tested",
+        "file": "crates/browser/tests/browser/idle.rs",
+        "note": "Idle cleanup asks live pages and child frames whether editable text exists, including open shadow trees. Only a boolean leaves the page. Incomplete checks keep the profile open and explicit stop still works. Local Chrome and detached-frame fixtures. Prefilled text may delay cleanup. Sensitive fields and closed shadow trees are excluded."
       },
       {
         "id": "OB-browser-020",

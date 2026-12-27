@@ -13,7 +13,19 @@ import { useState, useRef } from "react";
 import { type Agent, type Run, useAction, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, ContextMenu, IconButton, List, Load, Menu, Page, Row, Section, StateLabel, full } from "@/kit";
+import {
+  Button,
+  ContextMenu,
+  IconButton,
+  List,
+  Load,
+  Menu,
+  Page,
+  Row,
+  Section,
+  StateLabel,
+  full,
+} from "@/kit";
 import { useOwner } from "@/shell/role";
 import { go, useQueryValue } from "@/shell/router";
 import { AgentDefaults } from "./defaults";
@@ -227,7 +239,7 @@ function Member({
                 {delay.until && <> · {t("Until {time}", { time: full(delay.until) })}</>}
               </>
             ) : (
-              (waiting ?? busy)?.title ?? about(a)
+              ((waiting ?? busy)?.title ?? about(a))
             )}
           </>
         }
