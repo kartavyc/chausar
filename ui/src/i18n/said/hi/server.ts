@@ -5,6 +5,8 @@ export const hi: Words = {
   "The OpenAI-compatible API requires a loopback address.": "OpenAI संगत API के लिए लूपबैक पता ज़रूरी है।",
   "Use --addr 127.0.0.1:4680 or turn off --openai-compat.":
     "--addr 127.0.0.1:4680 का इस्तेमाल करें या --openai-compat बंद करें।",
+  "Remote computers and their private disks stay with the engine and provider that set them up.":
+    "रिमोट कंप्यूटर और उनकी निजी डिस्क उसी इंजन और प्रदाता के पास रहती हैं जिन्होंने उन्हें सेट किया था।",
   "Waiting for the team member.": "टीम सदस्य के जवाब का इंतज़ार है।",
   "The team member accepted.": "टीम सदस्य ने स्वीकार कर लिया।",
   "The offer was cancelled.": "प्रस्ताव रद्द कर दिया गया।",

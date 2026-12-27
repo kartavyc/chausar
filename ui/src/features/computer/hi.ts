@@ -1,4 +1,17 @@
 export const hi = {
+  "Remote computers": "रिमोट कंप्यूटर",
+  "Ask your engine administrator to connect a remote computer provider.":
+    "अपने इंजन के व्यवस्थापक से रिमोट कंप्यूटर प्रदाता जोड़ने को कहें।",
+  "A private computer belongs to one agent. Agents on the shared computer can work together in its shared folder. Switching keeps files on their original disks.":
+    "निजी कंप्यूटर एक एजेंट का होता है। साझा कंप्यूटर के एजेंट उसके साझा फ़ोल्डर में साथ काम कर सकते हैं। कंप्यूटर बदलने पर फ़ाइलें अपनी मूल डिस्क पर रहती हैं।",
+  "No remote computer": "कोई रिमोट कंप्यूटर नहीं",
+  "Private computer": "निजी कंप्यूटर",
+  "Shared computer": "साझा कंप्यूटर",
+  "Private computer for {name}": "{name} का निजी कंप्यूटर",
+  "Files stay on the remote disk when the computer stops.": "कंप्यूटर बंद होने पर फ़ाइलें रिमोट डिस्क पर रहती हैं।",
+  "{percent}% of disk used": "डिस्क का {percent}% इस्तेमाल हुआ",
+  "This provider charges for compute while the computer runs.": "कंप्यूटर चलने पर यह प्रदाता कंप्यूटिंग का शुल्क लेता है।",
+  "This provider can charge while the computer is stopped.": "कंप्यूटर बंद होने पर भी यह प्रदाता शुल्क ले सकता है।",
   "Check Computer control in Settings on the computer running Chausar.":
     "जिस कंप्यूटर पर Chausar चल रहा है, उसकी सेटिंग में कंप्यूटर नियंत्रण जाँचें।",
   "Screen capture is unavailable on the computer running Chausar.":

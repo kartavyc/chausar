@@ -9,6 +9,7 @@ import { useAccess, useOpenApps } from "./access";
 import { ComputerHost, useComputerSessions } from "./session";
 import { WindowSharing } from "./view";
 import { StopShortcut } from "./shortcut";
+import { RemoteMachines } from "./remote-machines";
 import { useNarrow } from "@/shell/layout";
 import { said } from "@/i18n/said";
 import {
@@ -39,9 +40,17 @@ const words: StateWords = {
 export default function ComputerSettings() {
   const sessions = useComputerSessions();
   const sharing = useHas("computer.view_request");
-  if (!sharing) return <LocalSettings />;
   return (
-    <Load query={sessions}>{(s) => (s.view_role === "host" ? <LocalSettings /> : <WindowSharing />)}</Load>
+    <>
+      {sharing ? (
+        <Load query={sessions}>
+          {(s) => (s.view_role === "host" ? <LocalSettings /> : <WindowSharing />)}
+        </Load>
+      ) : (
+        <LocalSettings />
+      )}
+      <RemoteMachines />
+    </>
   );
 }
 

@@ -2,6 +2,41 @@ import type { Words } from "../../said-match";
 
 /** What the computer crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Ask the engine administrator to check the remote computer provider.":
+    "इंजन के व्यवस्थापक से रिमोट कंप्यूटर प्रदाता की जाँच करने को कहें।",
+  "Assign an agent before starting this remote computer.": "रिमोट कंप्यूटर चालू करने से पहले किसी एजेंट को उससे जोड़ें।",
+  "Change remote computer power": "रिमोट कंप्यूटर चालू या बंद करें",
+  "Choose a UTF-8 text file no larger than 128 KB.": "128 KB तक की UTF-8 टेक्स्ट फ़ाइल चुनें।",
+  "Choose a file path inside the remote computer folder.": "रिमोट कंप्यूटर के फ़ोल्डर के अंदर का फ़ाइल पथ चुनें।",
+  "Choose an agent.": "एक एजेंट चुनें।",
+  "Choose an agent’s remote computer": "एजेंट का रिमोट कंप्यूटर चुनें",
+  "List folders and files on the assigned computer": "असाइन किए गए कंप्यूटर के फ़ोल्डर और फ़ाइलें देखें",
+  "List remote computers": "रिमोट कंप्यूटर देखें",
+  "Only the assigned agent or the owner can use this computer.":
+    "यह कंप्यूटर सिर्फ़ असाइन किया गया एजेंट या मालिक इस्तेमाल कर सकता है।",
+  "Only the owner can manage remote computers.": "सिर्फ़ मालिक रिमोट कंप्यूटर प्रबंधित कर सकता है।",
+  "Prepare remote computer folders": "रिमोट कंप्यूटर के फ़ोल्डर तैयार करें",
+  "Read a file from the assigned computer": "असाइन किए गए कंप्यूटर से फ़ाइल पढ़ें",
+  "Restore the original remote computer provider on this engine.":
+    "इस इंजन पर मूल रिमोट कंप्यूटर प्रदाता फिर से जोड़ें।",
+  "See the assigned remote computer": "असाइन किया गया रिमोट कंप्यूटर देखें",
+  "Start a remote computer": "रिमोट कंप्यूटर चालू करें",
+  "Starting a remote computer can use paid compute.": "रिमोट कंप्यूटर चालू करने पर कंप्यूटिंग का शुल्क लग सकता है।",
+  "Stop a remote computer": "रिमोट कंप्यूटर बंद करें",
+  "That remote computer assignment no longer exists.": "वह रिमोट कंप्यूटर अब असाइन नहीं है।",
+  "That remote computer no longer exists.": "वह रिमोट कंप्यूटर अब मौजूद नहीं है।",
+  "That remote file no longer exists.": "वह रिमोट फ़ाइल अब मौजूद नहीं है।",
+  "That remote folder no longer exists.": "वह रिमोट फ़ोल्डर अब मौजूद नहीं है।",
+  "The assigned remote computer changed.": "असाइन किया गया रिमोट कंप्यूटर बदल गया है।",
+  "The private computer has no shared folder.": "निजी कंप्यूटर में साझा फ़ोल्डर नहीं है।",
+  "The remote computer provider is unavailable.": "रिमोट कंप्यूटर प्रदाता उपलब्ध नहीं है।",
+  "This computer’s original provider is unavailable.": "इस कंप्यूटर का मूल प्रदाता उपलब्ध नहीं है।",
+  "This workspace cannot use remote computers now.": "यह कार्यक्षेत्र अभी रिमोट कंप्यूटर इस्तेमाल नहीं कर सकता।",
+  "Use a request key and no more than 128 KB of text.": "अनुरोध कुंजी दें और अधिकतम 128 KB टेक्स्ट इस्तेमाल करें।",
+  "Wait for the assigned remote computer to be ready.": "असाइन किए गए रिमोट कंप्यूटर के तैयार होने का इंतज़ार करें।",
+  "Wait for the remote computer to finish stopping.": "रिमोट कंप्यूटर के पूरी तरह बंद होने का इंतज़ार करें।",
+  "Write a file on the assigned remote computer": "असाइन किए गए रिमोट कंप्यूटर पर फ़ाइल लिखें",
+  "Write a file to the assigned computer": "असाइन किए गए कंप्यूटर पर फ़ाइल लिखें",
   "A window sharing request is already open on the computer running Chausar.":
     "जिस कंप्यूटर पर Chausar चल रहा है, वहाँ विंडो साझा करने का एक अनुरोध पहले से खुला है।",
   "Another task is using the computer running Chausar. Wait for it to finish.":
