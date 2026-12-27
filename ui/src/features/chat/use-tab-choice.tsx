@@ -5,11 +5,18 @@ import { useHasAll, useOp, useWorkspace } from "@/engine";
 import { agentName, cleanText } from "@/features/agents/names";
 import { tabSite } from "@/features/browser/words";
 import { t } from "@/i18n";
-import { IconButton, useStore } from "@/kit";
+import { IconButton, store, useStore } from "@/kit";
 import { useOwner } from "@/shell/role";
 import type { DraftStore } from "./drafts";
 import type { Shortcut } from "./suggest-actions";
 import { canReadTabs, tabRef, type TabRef } from "./tab-reference";
+
+// Multiple chat windows and the new-chat recipient picker can disagree with the URL.
+// The browser panel may observe the mounted composer's target, never change it.
+const recipients = store<Map<DraftStore, string>>(null, new Map());
+export function useTabRecipient(draft: DraftStore) {
+  return useStore(recipients, (m) => m.get(draft));
+}
 
 type TabOption = Shortcut & { tab?: TabRef };
 
@@ -40,6 +47,18 @@ export function useTabChoice(
   }, [draft, workspace, target?.id, owner]);
   const chosen = useStore(draft, (d) => d.tab);
   const canChoose = !!owner && supported && enabled && !!target && canReadTabs(target, workspace);
+  const recipient = canChoose && target && canReadTabs(target, workspace, true) ? target.id : undefined;
+  useLayoutEffect(() => {
+    if (!recipient) return;
+    recipients.set((m) => new Map(m).set(draft, recipient));
+    return () => {
+      recipients.set((m) => {
+        const copy = new Map(m);
+        copy.delete(draft);
+        return copy;
+      });
+    };
+  }, [draft, recipient]);
   const mode = canChoose && !chosen && mark === "@" && typed.startsWith("tab:");
   const checking = canChoose && (mode || !!chosen);
   const profiles = useOp("browser.profiles", {}, { enabled: checking, topics: ["browser_profiles"] });
@@ -75,6 +94,7 @@ export function useTabChoice(
           });
   const row =
     chosen &&
+    (!chosen.elements || !!recipient) &&
     rows.find(
       ({ ref }) =>
         ref.id === chosen.id &&
@@ -135,9 +155,13 @@ export function useTabChoice(
                 <bdi>{row.site}</bdi> · <bdi>{row.description}</bdi>
               </span>
               <span className="block text-xs text-fg2">
-                {t("Only the tab ID is added. {name} can read the live page with existing permissions.", {
-                  name: agentName(target),
-                })}
+                {chosen.elements
+                  ? t("{name} will get your notes and element references only. Access stays the same.", {
+                      name: agentName(target),
+                    })
+                  : t("Only the tab ID is added. {name} can read the live page with existing permissions.", {
+                      name: agentName(target),
+                    })}
               </span>
             </>
           ) : (
@@ -145,6 +169,11 @@ export function useTabChoice(
               {pending
                 ? t("Checking tabs…")
                 : t("This tab is unavailable to this agent. Remove it or hand it back.")}
+            </span>
+          )}
+          {chosen.elements && (
+            <span className="block text-xs wrap-anywhere">
+              {chosen.elements.map((e, i) => t("Element {n}", { n: i + 1 }) + " [" + e.ref + "]").join(" · ")}
             </span>
           )}
         </span>

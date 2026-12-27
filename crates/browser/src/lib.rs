@@ -10,6 +10,7 @@ pub mod chrome;
 mod chrome_panel;
 pub mod classify;
 mod defaults;
+mod elements;
 pub mod empty;
 pub mod forget;
 pub mod gate;
@@ -72,6 +73,7 @@ impl Module for BrowserModule {
         s.provide(Arc::new(hub::Hub::default()));
         ops::register(s);
         defaults::register(s);
+        elements::register(s);
         batch::register(s);
         pictures::register(s);
         private::register(s);

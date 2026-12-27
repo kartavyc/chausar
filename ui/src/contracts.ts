@@ -1357,6 +1357,22 @@ export type BrowserDefault = {
   available: boolean;
 };
 
+export type BrowserElement = {
+  ref: string;
+  /** Compare this again before using a ref. It conveys no access. */
+  stamp: string;
+  role: string;
+  label: string;
+  /** Left, top, width and height as fractions of the live viewport. */
+  rect: number[];
+};
+
+export type BrowserElements = {
+  untrusted: boolean;
+  items: BrowserElement[];
+  truncated: boolean;
+};
+
 export type BrowserReceipt = {
   step: number;
   id: string;
@@ -16466,6 +16482,8 @@ export interface Ops {
   "browser.downloads": { input: ListIn2; output: Download[] };
   /** Drag on the page (act) */
   "browser.drag": { input: DragIn; output: Done2 };
+  /** Pick a page element (read) */
+  "browser.elements": { input: TabIn; output: BrowserElements };
   /** Go forward (act) */
   "browser.forward": { input: TabIn; output: Done2 };
   /** Hand a tab back (write) */

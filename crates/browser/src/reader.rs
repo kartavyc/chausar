@@ -32,19 +32,20 @@ pub struct ReaderPage {
     truncated: bool,
 }
 
-fn unavailable() -> Error {
+pub(crate) fn unavailable() -> Error {
     Error::new(Code::Conflict, "The page is changing or unavailable.")
         .recovery("Wait for the page to finish loading and try again.")
 }
 
 // Both the loader and URL matter. A reload may look identical, and a history change may reuse
 // the loader. Never attribute text captured during a navigation to the previous site.
-async fn frame(t: &LiveTab) -> Result<(String, String, String)> {
+pub(crate) async fn frame(t: &LiveTab) -> Result<(String, String, String)> {
     let tree = t.cdp.call(Some(&t.session), "Page.getFrameTree", json!({})).await?;
     let frame = &tree["frameTree"]["frame"];
     let field =
         |name: &str| frame[name].as_str().filter(|s| !s.is_empty()).map(String::from).ok_or_else(unavailable);
-    Ok((field("id")?, field("loaderId")?, field("url")?))
+    let url = field("url")? + frame["urlFragment"].as_str().unwrap_or("");
+    Ok((field("id")?, field("loaderId")?, url))
 }
 
 async fn capture(t: &LiveTab, frame_id: &str) -> Result<Capture> {

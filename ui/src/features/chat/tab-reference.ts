@@ -6,7 +6,15 @@ import { tabSite } from "@/features/browser/words";
 
 // Only identities are attached to a draft. Owner-facing titles, addresses,
 // profile names, and page contents never belong in a reference.
-export type TabRef = { id: string; profile: string; workspace: string; agent: string };
+export type ElementRef = { ref: string; stamp: string };
+export const elementLimit = 8;
+export type TabRef = {
+  id: string;
+  profile: string;
+  workspace: string;
+  agent: string;
+  elements?: ElementRef[];
+};
 export function readTab(tab?: TabRef): TabRef | undefined {
   if (tab === undefined) return;
   if (
@@ -17,20 +25,41 @@ export function readTab(tab?: TabRef): TabRef | undefined {
     /^tab_[a-zA-Z0-9_-]+$/.test(tab.id)
   ) {
     const { id, profile, workspace, agent } = tab;
-    return { id, profile, workspace, agent };
+    if (tab.elements === undefined) return { id, profile, workspace, agent };
+    if (
+      Array.isArray(tab.elements) &&
+      tab.elements.length > 0 &&
+      tab.elements.length <= elementLimit &&
+      tab.elements.every(
+        (e) =>
+          e &&
+          typeof e.ref === "string" &&
+          /^e[1-9]\d{0,9}$/.test(e.ref) &&
+          typeof e.stamp === "string" &&
+          /^[0-9a-f]{64}$/.test(e.stamp),
+      ) &&
+      new Set(tab.elements.map((e) => e.ref)).size === tab.elements.length
+    )
+      return {
+        id,
+        profile,
+        workspace,
+        agent,
+        elements: tab.elements.map(({ ref, stamp }) => ({ ref, stamp })),
+      };
   }
   // A damaged draft must not silently turn into a plain message.
   return { id: "", profile: "", workspace: "", agent: "" };
 }
 
-export function canReadTabs(a: Agent, workspace: string) {
+export function canReadTabs(a: Agent, workspace: string, snapshotOnly = false) {
   return (
     a.state === "active" &&
     !a.hidden &&
     a.workspace_id === workspace &&
     (!a.tools?.length ||
       a.tools.some((pattern) =>
-        ["browser.snapshot", "browser.read"].some((name) =>
+        (snapshotOnly ? ["browser.snapshot"] : ["browser.snapshot", "browser.read"]).some((name) =>
           pattern.endsWith("*") ? name.startsWith(pattern.slice(0, -1)) : name === pattern,
         ),
       ))
@@ -89,7 +118,7 @@ export async function mentionText(
   if (
     signal.aborted ||
     person.role !== "owner" ||
-    !canReadTabs(a, workspace) ||
+    !canReadTabs(a, workspace, !!ref.elements) ||
     a.id !== ref.agent ||
     (chat &&
       (!c ||
@@ -107,5 +136,31 @@ export async function mentionText(
     )
   )
     throw error();
-  return t("Use only browser tab {id} for this request. If it is unavailable, ask me.", { id: ref.id });
+  const scope = t("Use only browser tab {id} for this request. If it is unavailable, ask me.", {
+    id: ref.id,
+  });
+  if (!ref.elements) return scope;
+  // Do this after checking access. No page content or fingerprint goes into chat.
+  const picks = readTab(ref)?.elements;
+  const fresh = await call("browser.elements", { tab: ref.id }, signal).catch(() => undefined);
+  if (
+    signal.aborted ||
+    !picks ||
+    !fresh ||
+    !picks.every((e) => fresh.items.some((x) => x.ref === e.ref && x.stamp === e.stamp))
+  )
+    throw new EngineError({
+      code: "conflict",
+      message: t("The page changed. Remove the tab and pick the elements again. Your words are still here."),
+    });
+  const refs = picks.map((e, i) => t("Element {n}", { n: i + 1 }) + " [" + e.ref + "]").join(", ");
+  return (
+    scope +
+    "\n" +
+    refs +
+    "\n" +
+    t(
+      "Check these references in a fresh browser.snapshot. If anything changed, ask me. This note gives no new permissions.",
+    )
+  );
 }

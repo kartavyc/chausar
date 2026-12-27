@@ -69,7 +69,7 @@ fn render(
     session: &str,
     nodes: &[Value],
     out: &mut String,
-    budget: usize,
+    picked: &[i64],
     visible: &mut HashSet<String>,
 ) -> (usize, bool) {
     use std::collections::HashMap;
@@ -81,7 +81,7 @@ fn render(
     let mut stack: Vec<(&Value, usize, String)> = vec![(root, 0, String::new())];
     const LABEL: &str = "\u{0}label";
     while let Some((n, depth, parent_name)) = stack.pop() {
-        if out.len() > budget {
+        if out.len() > SNAPSHOT_MAX {
             return (count, true);
         }
         let role = n["role"]["value"].as_str().unwrap_or("");
@@ -91,7 +91,17 @@ fn render(
         let mut this_name = parent_name.clone();
         let skip_text =
             role == "StaticText" && (name.is_empty() || parent_name == LABEL || parent_name.contains(&name));
-        if !ignored && !skip_text && !(transparent(role) && name.is_empty()) && role != "InlineTextBox" {
+        // Prose normally needs no wrapper. Keep a paragraph's ref in subsequent snapshots
+        // once it is addressable from the picker, just above the text it identifies.
+        let marked = role == "paragraph"
+            && n["backendDOMNodeId"].as_i64().is_some_and(|id| {
+                picked.contains(&id) || refs.by_node.contains_key(&(session.to_owned(), id))
+            });
+        if !ignored
+            && !skip_text
+            && (marked || !transparent(role) || !name.is_empty())
+            && role != "InlineTextBox"
+        {
             let mut line = format!(
                 "{}- {}",
                 "  ".repeat(depth),
@@ -155,6 +165,16 @@ fn render(
     (count, false)
 }
 
+/// Use exactly the same outline, cut-off and node identities as an agent's next snapshot.
+/// Do not issue a sequence stamp or collect links from the page while pointing.
+pub(crate) async fn picker_refs(t: &LiveTab, frame: &str, picked: &[i64]) -> Result<(HashSet<String>, bool)> {
+    let ax = t.cdp.call(Some(&t.session), "Accessibility.getFullAXTree", json!({"frameId":frame})).await?;
+    let nodes = ax["nodes"].as_array().ok_or_else(crate::reader::unavailable)?;
+    let mut visible = HashSet::new();
+    let (_, cut) = render(t, &t.session, nodes, &mut String::new(), picked, &mut visible);
+    Ok((visible, cut))
+}
+
 pub async fn snapshot(t: &LiveTab) -> Result<Snapshot> {
     let (url, title) = location(t).await?;
     let mut out = String::new();
@@ -190,7 +210,7 @@ pub async fn snapshot(t: &LiveTab) -> Result<Snapshot> {
             let _ = writeln!(out, "\nframe {furl}:");
             frame_urls.push(furl.clone());
         }
-        let (n, cut) = render(t, &t.session, &nodes, &mut out, SNAPSHOT_MAX, &mut visible);
+        let (n, cut) = render(t, &t.session, &nodes, &mut out, &[], &mut visible);
         refs += n;
         truncated |= cut;
     }
@@ -216,7 +236,7 @@ pub async fn snapshot(t: &LiveTab) -> Result<Snapshot> {
         };
         let nodes = ax["nodes"].as_array().cloned().unwrap_or_default();
         let _ = writeln!(out, "\nframe {}:", f.url);
-        let (n, cut) = render(t, &f.session, &nodes, &mut out, SNAPSHOT_MAX, &mut visible);
+        let (n, cut) = render(t, &f.session, &nodes, &mut out, &[], &mut visible);
         refs += n;
         truncated |= cut;
     }

@@ -8465,6 +8465,10 @@
       "crate": "server"
     },
     {
+      "text": "Only the owner can pick a page element.",
+      "crate": "browser"
+    },
+    {
       "text": "Only the owner can refresh calendar accounts.",
       "crate": "connect"
     },
@@ -9087,6 +9091,10 @@
     {
       "text": "Personality",
       "crate": "agents"
+    },
+    {
+      "text": "Pick a page element",
+      "crate": "browser"
     },
     {
       "text": "Picture of the page",

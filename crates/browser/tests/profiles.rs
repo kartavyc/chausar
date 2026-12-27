@@ -486,3 +486,40 @@ async fn tab_selection_is_reserved_for_the_owner_and_does_not_open_windows() {
         assert!(chausar_browser::hub::Hub::of(&k).unwrap().running_profiles().is_empty());
     }
 }
+
+#[tokio::test]
+async fn element_picker_is_owner_only_and_never_restores_a_browser() {
+    for level in LEVELS {
+        let k = kernel(level).await;
+        let id = owner(&k, "browser.profile_create", json!({"name": "Test"})).await.unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        tab_in(&k, "tab_stopped", &id);
+        owner(&k, "browser.profile_agents", json!({"id":id,"agents":["agt_1"]})).await.unwrap();
+        let input = json!({"tab":"tab_stopped"});
+        let flow = k.ctx(
+            Actor::Workflow { workflow_id: "wf_1".into(), run_id: "run_1".into(), step: None, reach: None },
+            Some(&testkit::first_workspace(&k)),
+        );
+        let paired = |role| {
+            k.ctx(
+                Actor::Person { device_id: "dev_fixture".into(), role },
+                Some(&testkit::first_workspace(&k)),
+            )
+        };
+        for other in [
+            testkit::agent(&k, "agt_1"),
+            testkit::agent(&k, "agt_2"),
+            flow,
+            paired(chausar_kernel::Role::Viewer),
+            paired(chausar_kernel::Role::Member),
+        ] {
+            let e = other.call("browser.elements", input.clone()).await.unwrap_err();
+            assert_eq!(e.code, Code::Denied, "{level:?}: {e:?}");
+        }
+        let error = owner(&k, "browser.elements", input).await.unwrap_err();
+        assert_eq!(error.code, Code::Conflict);
+        assert!(!chausar_browser::hub::Hub::of(&k).unwrap().is_running(&id));
+    }
+}

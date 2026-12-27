@@ -11,6 +11,7 @@ import { EditProfile } from "./profiles";
 import { useTeaching } from "./teach-live";
 import type { Action } from "./lesson";
 import { PictureButton } from "./picture";
+import { ElementButton } from "./elements";
 import { AskPage } from "./ask-page";
 import { ReaderButton } from "./reader";
 import { AgentChanged, Held, SiteLine } from "./sites";
@@ -140,6 +141,7 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
         {live && mine && teaching.controls}
         {live && <ReaderButton tab={tab.id} compact={compact} pause={pause} />}
         {live && <PictureButton tab={tab} ready={!!frame} />}
+        {live && <ElementButton tab={tab} frame={frame} compact={compact} />}
         {live && <AskPage image={img} ready={!!frame} compact={compact} />}
         {live &&
           (mine ? (
@@ -259,7 +261,7 @@ function Bar({
         setTyped(null);
       }}
     >
-      {!compact && (
+      {(!compact || canDrive) && (
         <>
           <IconButton
             icon={ArrowLeft}

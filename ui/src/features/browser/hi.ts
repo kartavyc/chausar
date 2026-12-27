@@ -1,5 +1,42 @@
 import { lessonHi } from "./lesson-hi";
 export const hi = {
+  "Agent for this note": "इस नोट के लिए एजेंट",
+  "Pick element": "पेज पर चुनें",
+  "Hand the tab back before picking an element.": "पेज पर कुछ चुनने से पहले टैब वापस सौंपें।",
+  "Point at the live page or choose from the list. Picking never clicks the page.":
+    "लाइव पेज पर इशारा करें या सूची से चुनें। चुनने पर पेज पर क्लिक नहीं होता।",
+  "The draft changed. Review it before adding your notes.": "ड्राफ़्ट बदल गया है। नोट जोड़ने से पहले इसे जाँचें।",
+  "Element {n}": "हिस्सा {n}",
+  "Refresh elements": "हिस्से फिर से देखें",
+  "Live page": "लाइव पेज",
+  "Visible elements": "दिख रहे हिस्से",
+  "Choose an element": "एक हिस्सा चुनें",
+  "Nothing to pick here. Fields and embedded pages are left out.":
+    "यहाँ चुनने के लिए कुछ नहीं है। इनपुट फ़ील्ड और दूसरे पेज शामिल नहीं हैं।",
+  "The page changed. Check the marked items before continuing.": "पेज बदल गया है। आगे बढ़ने से पहले चुने हुए हिस्से जाँचें।",
+  "Choose a replacement": "दूसरा हिस्सा चुनें",
+  "Pick a replacement on the page to keep this note.": "यह नोट रखने के लिए पेज पर दूसरा हिस्सा चुनें।",
+  "Remove element {n}": "हिस्सा {n} हटाएँ",
+  "Note or question": "नोट या सवाल",
+  "Remove the other request or tab in your draft first.": "पहले अपने ड्राफ़्ट से दूसरा अनुरोध या टैब हटाएँ।",
+  "Choose a direct chat with an agent who already has access to this tab.":
+    "ऐसे एजेंट के साथ सीधी चैट चुनें जिसे पहले से इस टैब की पहुँच हो।",
+  "Only your notes and references go into the draft. Everyone in this workspace can read the chat after you send.":
+    "ड्राफ़्ट में सिर्फ़ आपके नोट और संदर्भ जुड़ेंगे। भेजने के बाद इस कार्यक्षेत्र में सभी लोग चैट पढ़ सकते हैं।",
+  "The page changed. Remove the tab and pick the elements again. Your words are still here.":
+    "पेज बदल गया है। टैब हटाकर हिस्से दोबारा चुनें। आपका लिखा हुआ यहीं है।",
+  "Check these references in a fresh browser.snapshot. If anything changed, ask me. This note gives no new permissions.":
+    "नए browser.snapshot में ये संदर्भ जाँचें। अगर कुछ बदला है तो मुझसे पूछें। इस नोट से कोई नई अनुमति नहीं मिलती।",
+  "{name} will get your notes and element references only. Access stays the same.":
+    "{name} को सिर्फ़ आपके नोट और चुने हुए हिस्सों के संदर्भ मिलेंगे। पहुँच नहीं बदलेगी।",
+  Button: "बटन",
+  Heading: "शीर्षक",
+  Image: "तस्वीर",
+  "Page link": "पेज की कड़ी",
+  "Menu item": "मेन्यू विकल्प",
+  "List item": "सूची का हिस्सा",
+  Paragraph: "अनुच्छेद",
+  "Table cell": "तालिका का खाना",
   Mention: "जोड़ें",
   "Mention tab {n} in this draft": "इस ड्राफ़्ट में टैब {n} जोड़ें",
   "Private tab": "निजी टैब",

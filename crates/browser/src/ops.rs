@@ -2502,7 +2502,7 @@ pub fn register(s: &mut Setup) {
             hub(&c)?.gate(&c.k, &ws, &t.profile_id)?.seen(&t.id);
             // Handing back opens nothing (rule 4, finding 7).
             // Refs from before the person's changes are stale.
-            *lock(&t.refs) = hub::Refs::default();
+            lock(&t.refs).invalidate();
             if t.watching.load(Ordering::SeqCst) > 0 {
                 let _ = screencast(&t, false).await;
             }

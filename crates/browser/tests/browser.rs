@@ -3,6 +3,8 @@
 
 #[path = "browser/default_profile.rs"]
 mod default_profile;
+#[path = "browser/elements.rs"]
+mod elements;
 mod fixture;
 #[path = "browser/sequence.rs"]
 mod sequence;

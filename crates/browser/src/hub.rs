@@ -38,11 +38,17 @@ pub struct Refs {
     pub by_ref: HashMap<String, NodeRef>,
     pub by_node: HashMap<(String, i64), String>,
     next: u32,
-    // A new document (even at the same address) or hand-back discards both.
+    // A new document (even at the same address) or hand-back discards the old identities.
     pub(crate) document: Arc<()>,
+    pub(crate) picker_id: std::sync::OnceLock<String>,
     pub(crate) batch: Option<crate::batch::Stamp>,
 }
 impl Refs {
+    // A queued message may refer to a previous page. Do not recycle its numbers.
+    pub(crate) fn invalidate(&mut self) {
+        *self = Self { next: self.next, ..Self::default() };
+    }
+
     /// The same element keeps the same ref for as long as the page keeps it.
     pub fn assign(&mut self, session: &str, backend: i64, role: &str, name: &str) -> String {
         if let Some(r) = self.by_node.get(&(session.to_string(), backend)) {
@@ -871,6 +877,15 @@ async fn handle(
                 }
             }
         }
+        "Page.navigatedWithinDocument" => {
+            // A single-page app can keep the same nodes while showing another record.
+            if let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, s))
+                && p["frameId"] == t.target
+            {
+                lock(&t.refs).invalidate();
+                k.signal(Some(ws), &t.id, "navigated", json!({}));
+            }
+        }
         "Page.frameNavigated" => {
             let f = &p["frame"];
             let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, s)) else {
@@ -892,7 +907,7 @@ async fn handle(
                 let url = f["url"].as_str().unwrap_or("");
                 *lock(&t.url) = url.into();
                 *lock(&t.dialog) = None;
-                *lock(&t.refs) = Refs::default();
+                lock(&t.refs).invalidate();
                 if url.starts_with("http") || url.starts_with("file") {
                     k.db().write(|tx| {
                         tx.execute("INSERT INTO browser_history(tab_id,workspace_id,url,title,at) VALUES(?,?,?,'',?)", params![t.id, ws, url, tx.now])?;

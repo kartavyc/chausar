@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the browser crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Only the owner can pick a page element.": "सिर्फ़ मालिक पेज का हिस्सा चुन सकते हैं।",
+  "Pick a page element": "पेज का हिस्सा चुनें",
   "Ask the owner to choose another browser profile for this agent.":
     "मालिक से इस एजेंट के लिए दूसरी ब्राउज़र प्रोफ़ाइल चुनने को कहें।",
   "Check an agent’s default browser profile": "एजेंट की डिफ़ॉल्ट ब्राउज़र प्रोफ़ाइल देखें",
