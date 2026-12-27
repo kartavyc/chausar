@@ -36,6 +36,26 @@ pub fn everywhere(c: &Ctx, id: &str, why: &str) -> Result<Forgotten> {
     Ok(out)
 }
 
+/// Published desk versions and approvals already waiting may still name the general operation.
+pub fn require_desk_notice(c: &Ctx) -> Result<()> {
+    let Some(id) = c.actor.workflow_id() else { return Ok(()) };
+    if c.k.ops().get("workflows.get").is_none() {
+        return Ok(());
+    }
+    let ws = c.workspace()?;
+    if c.read(|db| {
+        Ok(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workflows WHERE workspace_id=? AND id=? AND origin='playbook:job-search-service')",
+            [ws, id],
+            |r| r.get::<_, bool>(0),
+        )?)
+    })? {
+        return Err(Error::new(Code::NotAllowedNow, "The job search desk must check the last letter before erasing a candidate.")
+            .recovery("Update the job search playbook and run the erasure workflow again."));
+    }
+    Ok(())
+}
+
 /// Text that can mention anybody: an employer's contact, a referee, a colleague.
 #[rustfmt::skip]
 const MENTIONS: &[(&str, &str, &[&str])] = &[

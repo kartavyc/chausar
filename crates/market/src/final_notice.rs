@@ -43,14 +43,16 @@ pub(super) async fn confirmed(c: &Ctx, pb: &Playbook, ctx: &Value) -> bool {
     }
     // The record's pointers can be edited, and Outreach can revise a draft before it goes.
     // Require the final letter itself, even if some other reply to this person was confirmed.
-    let Ok(letter) = runtime::render(pb, "last-letter", ctx) else {
-        return false;
-    };
-    if step["subject"].as_str() != letter.subject.as_deref().map(str::trim) || step["text"] != letter.body {
+    if !step["text"].as_str().is_some_and(|text| matches_letter(pb, ctx, step["subject"].as_str(), text)) {
         return false;
     }
     let Some(receipt_id) = step["receipt_id"].as_str() else {
         return false;
     };
     c.call("receipts.get", json!({"id": receipt_id})).await.is_ok_and(|r| r["state"] == "confirmed")
+}
+
+pub(super) fn matches_letter(pb: &Playbook, ctx: &Value, subject: Option<&str>, text: &str) -> bool {
+    runtime::render(pb, "last-letter", ctx)
+        .is_ok_and(|letter| subject == letter.subject.as_deref().map(str::trim) && text == letter.body)
 }

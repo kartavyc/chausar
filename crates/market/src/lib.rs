@@ -27,6 +27,7 @@ pub mod whose;
 mod desk_mail;
 mod employer_email;
 mod final_notice;
+mod forget_client;
 
 use chausar_kernel::{Kernel, Module, Setup};
 use std::sync::Arc;
@@ -73,6 +74,7 @@ impl Module for Market {
         s.record_stage(employer_email::check_stage);
         ops::register(s, self.modules.clone());
         live::register(s);
+        forget_client::register(s);
         whose::register(s);
         install::run::register(s);
         install::update::register(s);

@@ -599,8 +599,10 @@ pub fn register(s: &mut Setup) {
     s.ops.add(
         Op::new(Effect::Delete, "careers.candidate_erase", "Erase a candidate's personal data")
             .describe("Clears them from every part of Chausar, with the files they gave and the ones made for them. Says what is kept and why. Cannot be undone.")
-            .facts(|v| Facts { object_id: v["id"].as_str().map(Into::into), summary: Some("Erase a candidate's personal data for good".into()), ..Default::default() }),
+            .facts(|v| Facts { object_id: v["id"].as_str().map(Into::into), summary: Some("Erase a candidate's personal data for good".into()), ..Default::default() })
+            .ready(|c, _| async move { crate::forget::require_desk_notice(&c) }),
         |c: Ctx, i: Reason| async move {
+            crate::forget::require_desk_notice(&c)?;
             access::check(&c, &i.id, "careers.candidate_erase")?;
             crate::forget::everywhere(&c, &i.id, &i.why)
         },

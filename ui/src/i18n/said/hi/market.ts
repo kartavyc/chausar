@@ -2,6 +2,22 @@ import type { Words } from "../../said-match";
 
 /** What the market crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Erase a departing candidate": "सेवा छोड़ रहे उम्मीदवार का डेटा मिटाएँ",
+  "The job search desk asks before permanently erasing a candidate.":
+    "नौकरी खोज डेस्क उम्मीदवार का डेटा हमेशा के लिए मिटाने से पहले पूछती है।",
+  "The departing candidate needs a confirmed send receipt for their exact last letter.":
+    "सेवा छोड़ रहे उम्मीदवार को भेजे गए उसी आख़िरी पत्र की पुष्टि ज़रूरी है।",
+  "Check the desk record, the linked candidate and the last letter, then start erasure again.":
+    "डेस्क रिकॉर्ड, उससे जुड़े उम्मीदवार और आख़िरी पत्र की जाँच करें, फिर डेटा मिटाने की प्रक्रिया दोबारा शुरू करें।",
+  "Use the job search workflow to erase a departing candidate.":
+    "सेवा छोड़ रहे उम्मीदवार का डेटा मिटाने के लिए नौकरी खोज वर्कफ़्लो इस्तेमाल करें।",
+  "The departing candidate or their last letter changed after approval.":
+    "मंज़ूरी के बाद सेवा छोड़ रहे उम्मीदवार या उनके आख़िरी पत्र में बदलाव हुआ।",
+  Candidate: "उम्मीदवार",
+  Erasure: "डेटा मिटाना",
+  "Last letter": "आख़िरी पत्र",
+  "Permanently erase this person's records, files and correspondence across Chausar. Issued invoices and a do-not-contact fingerprint are kept.":
+    "चौसर में इस व्यक्ति के रिकॉर्ड, फ़ाइलें और पत्राचार हमेशा के लिए मिटाएँ। जारी किए गए बिल और दोबारा संपर्क रोकने वाला पहचान चिह्न रखा जाएगा।",
   "Use the job search workflow to record this employer email stage.":
     "नियोक्ता के ईमेल का यह चरण दर्ज करने के लिए नौकरी खोज का वर्कफ़्लो इस्तेमाल करें।",
   "The linked email does not have the exact question or approval needed for this stage.":

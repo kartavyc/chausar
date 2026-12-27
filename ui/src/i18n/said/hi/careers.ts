@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the careers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The job search desk must check the last letter before erasing a candidate.":
+    "उम्मीदवार का डेटा मिटाने से पहले नौकरी खोज डेस्क को आख़िरी पत्र की जाँच करनी होगी।",
+  "Update the job search playbook and run the erasure workflow again.":
+    "नौकरी खोज प्लेबुक अपडेट करें और डेटा मिटाने वाला वर्कफ़्लो दोबारा चलाएँ।",
   "That client no longer exists.": "वह ग्राहक अब मौजूद नहीं है।",
   "Verify the candidate's private service email and confirm it in their Candidate file before preparing a new message.":
     "नया संदेश तैयार करने से पहले उम्मीदवार के निजी सेवा ईमेल की जाँच करें और उनकी उम्मीदवार फ़ाइल में उसकी पुष्टि करें।",

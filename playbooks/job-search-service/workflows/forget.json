@@ -101,10 +101,11 @@
     "kind": "tool",
     "title": "Erase them everywhere",
     "config": {
-     "tool": "careers.candidate_erase",
+     "tool": "playbooks.erase_departing_client",
      "input": {
-      "id": "{{ item.fields.candidate }}",
-      "why": "They left and were told what is erased."
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "candidate": "{{ item.fields.candidate }}"
      }
     },
     "on_error": "branch",
