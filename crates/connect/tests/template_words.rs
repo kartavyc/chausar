@@ -290,7 +290,16 @@ async fn every_sending_verb_shows_everything_it_is_given() {
                 let text = def["type"] == "string"
                     || def["type"].as_array().is_some_and(|t| t.iter().any(|x| x == "string"));
                 if text && !matches!(field.as_str(), "connection_id" | "key") {
-                    let marker = format!("zz-{field}-zz");
+                    // Mail validates all three recipient lists before it builds the review.
+                    // Keep a distinct, valid mailbox in each so we test the review itself.
+                    let marker = if matches!(m.id.as_str(), "gmail" | "outlook" | "mail")
+                        && v.name == "send"
+                        && matches!(field.as_str(), "to" | "cc" | "bcc")
+                    {
+                        format!("zz-{field}-zz@example.test")
+                    } else {
+                        format!("zz-{field}-zz")
+                    };
                     input.insert(field.clone(), json!(marker));
                     markers.push(marker);
                 }
