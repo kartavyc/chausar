@@ -1693,6 +1693,10 @@
       "crate": "plans"
     },
     {
+      "text": "Ask the team to verify a candidate's payment",
+      "crate": "careers"
+    },
+    {
       "text": "Ask them to answer yes if they agree, or ask the owner to record it.",
       "crate": "careers"
     },
@@ -2913,10 +2917,6 @@
       "crate": "connect"
     },
     {
-      "text": "Check whether a candidate's payment arrived",
-      "crate": "careers"
-    },
-    {
       "text": "Check whether a workflow ends up starting itself.",
       "crate": "workflows"
     },
@@ -2931,6 +2931,10 @@
     {
       "text": "Check who can read workspace chats",
       "crate": "server"
+    },
+    {
+      "text": "Check with the payment provider before confirming payment for {name}.",
+      "crate": "careers"
     },
     {
       "text": "Check wording before it goes to a candidate or an employer",
@@ -19955,10 +19959,6 @@
     {
       "text": "{name} on this computer",
       "crate": "computer"
-    },
-    {
-      "text": "{name} says they paid, and the payment provider has no record of it.",
-      "crate": "careers"
     },
     {
       "text": "{name} stopped before it finished.",

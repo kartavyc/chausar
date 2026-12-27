@@ -249,23 +249,31 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: TermSay| async move { say(&c, i.term, i.candidate_id.as_deref()) },
     );
     s.ops.add(
-        Op::write("careers.payment_check", "Check whether a candidate's payment arrived").describe("Confirms only from the payment provider's own record. What the candidate says, or a screenshot, is not proof."),
+        Op::write("careers.payment_check", "Ask the team to verify a candidate's payment").describe(
+            "Flags the payment for a team member to verify with the provider. This local check cannot confirm payment from a record, reference or screenshot.",
+        ),
         |c: Ctx, i: PaymentAsk| async move {
             crate::access::check(&c, &i.candidate_id, "careers.payment_check")?;
-            let ws = c.workspace()?.to_string();
-            // Read with this module's own authority: the question is whether a receipt exists.
-            let sys = c.clone().with_actor(Actor::system("careers"));
-            let rec = match &i.payment_id {
-                Some(id) => crate::db::maybe(&sys, "objects.get", json!({ "id": id })).await.ok().flatten(),
-                None => None,
-            };
-            let name: String = c.read(|db| Ok(db.query_row("SELECT name FROM careers_candidates WHERE id=?", [&i.candidate_id], |r| r.get(0))?))?;
-            let ok = rec.as_ref().is_some_and(|r| r["type"] == "payment" && r["state"] == "cleared" && r["fields"]["method"] == "payment_link" && r["fields"]["reference"].as_str().is_some_and(|p| !p.is_empty()));
-            if ok {
-                return Ok(PaymentAnswer { confirmed: true, text: "The payment provider confirms this payment.".into() });
-            }
-            c.write(|tx| crate::flags::raise(tx, &ws, Some(&i.candidate_id), "money", "payment_claim", &format!("{name} says they paid, and the payment provider has no record of it.")))?;
-            Ok(PaymentAnswer { confirmed: false, text: "We have not received a confirmation from the payment provider yet. A team member will check.".into() })
+            let ws = c.workspace()?;
+            // A manual link entry clears immediately. link_status is an unsaved Fetch, and
+            // create_link receipts omit the provider account. Confirmation needs a trusted
+            // creation record for this workspace and candidate plus an authenticated paid
+            // result matching the live account, provider, link, amount and currency.
+            c.write(|tx| {
+                let name = crate::candidates::name(tx, &i.candidate_id)?;
+                crate::flags::raise(
+                    tx,
+                    ws,
+                    Some(&i.candidate_id),
+                    "money",
+                    "payment_claim",
+                    &format!("Check with the payment provider before confirming payment for {name}."),
+                )
+            })?;
+            Ok(PaymentAnswer {
+                confirmed: false,
+                text: "We haven't verified this payment yet. A team member will check with the payment provider.".into(),
+            })
         },
     );
     s.ops.add(

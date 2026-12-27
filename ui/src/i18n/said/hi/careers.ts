@@ -95,7 +95,7 @@ export const hi: Words = {
     "पहले देखें कि टेस्ट व्यक्ति को संदेश और ईमेल मिला, और दोनों सही थे।",
   "Check that roles are still advertised": "जाँचें कि पद अब भी विज्ञापित हैं",
   "Check them again, then import.": "उन्हें फिर जाँचें, फिर लाएँ।",
-  "Check whether a candidate's payment arrived": "जाँचें कि उम्मीदवार का भुगतान पहुँचा या नहीं",
+  "Ask the team to verify a candidate's payment": "टीम से उम्मीदवार के भुगतान की पुष्टि करने को कहें",
   "Check wording before it goes to a candidate or an employer": "उम्मीदवार या नियोक्ता को जाने से पहले शब्द जाँचें",
   "Choose how a candidate approves emails": "चुनें कि उम्मीदवार ईमेल कैसे मंज़ूर करे",
   "Choose one from your WhatsApp account, with its language.": "अपने WhatsApp खाते से एक चुनें, उसकी भाषा के साथ।",
@@ -621,8 +621,10 @@ export const hi: Words = {
   "{name} is being helped, but there is no record that they agreed. Nothing is sent until there is.":
     "{name} की मदद हो रही है, पर उनकी सहमति का कोई रिकॉर्ड नहीं है। जब तक रिकॉर्ड न हो, कुछ नहीं भेजा जाता।",
   "{name} is paused or asked us to stop.": "{name} रुके हुए हैं या उन्होंने हमें रुकने को कहा है।",
-  "{name} says they paid, and the payment provider has no record of it.":
-    "{name} कहते हैं कि उन्होंने पैसे दे दिए, और भुगतान सेवा के पास इसका कोई रिकॉर्ड नहीं है।",
+  "Check with the payment provider before confirming payment for {name}.":
+    "{name} के भुगतान की पुष्टि करने से पहले भुगतान सेवा से जाँच करें।",
+  "We haven't verified this payment yet. A team member will check with the payment provider.":
+    "हमने अभी इस भुगतान की पुष्टि नहीं की है। टीम का एक सदस्य भुगतान सेवा से जाँच करेगा।",
   "{name}'s agreement was recorded but missing from their record. It has been copied over.":
     "{name} की सहमति दर्ज थी पर उनके रिकॉर्ड में नहीं थी। उसे वहाँ लिख दिया गया है।",
   "{name}, applying as themselves through the form; none of your accounts is used":

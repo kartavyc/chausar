@@ -174,6 +174,44 @@ async fn interview(w: &World, p: &Ready, opportunity: &str, reply: &Value) -> Va
     id.clone()
 }
 
+// A fictional receipt amount in the owner's books. No service price is configured.
+const RECEIVED: i64 = 12_345;
+
+async fn record_receipt(w: &World) -> Value {
+    let candidates = w.ok("objects.query", json!({"type": "candidate"})).await;
+    let candidate = only(&candidates["rows"]);
+    let payment = w
+        .ok(
+            "money.payment_record",
+            json!({
+                "method": "payment_link", "reference": "manual-entry-41",
+                "amount_minor": RECEIVED, "currency": "INR"
+            }),
+        )
+        .await;
+    w.ok("objects.link", json!({"from": candidate["id"], "rel": "payment", "to": payment["id"]})).await;
+    payment["id"].clone()
+}
+
+async fn check_receipt(w: &World, p: &Ready, id: &Value) {
+    let payments = w.ok("objects.query", json!({"type": "payment"})).await;
+    assert_eq!(only(&payments["rows"])["id"], *id);
+    let saved = w.ok("objects.get", json!({"id": id, "links": true})).await;
+    let link = only(&saved["links"]);
+    assert_eq!(link["rel"], "payment");
+    assert_eq!(link["direction"], "in");
+    let candidates = w.ok("objects.query", json!({"type": "candidate"})).await;
+    assert_eq!(link["id"], only(&candidates["rows"])["id"]);
+    let summary = w.ok("money.summary", json!({})).await;
+    assert_eq!(summary["received"]["INR"]["minor"], RECEIVED);
+    assert_eq!(only(&summary["received"]["INR"]["ids"]), id);
+
+    // The owner can record a payment without proving what the provider received.
+    let check = w.ok("careers.payment_check", json!({"candidate_id": p.id, "payment_id": id})).await;
+    assert_eq!(check["confirmed"], false, "{check}");
+    assert_eq!(w.flags("money").await.len(), 1);
+}
+
 async fn customer_records(w: &World, sent: &Value, reply: &Value, booked: &Value) {
     // Outreach names the customer's business record, which has its own id.
     let records = |kind: &str| w.ok("objects.query", json!({"type": kind}));
@@ -234,6 +272,7 @@ async fn one_application_and_its_reply_reach_the_numbers_screen_once() {
     let reply = invitation(&w, &post, &sent).await;
     let meeting = interview(&w, &p, &opportunity, &reply).await;
     let report = w.ok("careers.report", json!({"candidate_id": p.id, "in_week_of": w.now()})).await;
+    let payment = record_receipt(&w).await;
 
     let workspace = w.c.workspace().unwrap().to_string();
     let (at, providers) = (w.now(), w.o.clone());
@@ -289,5 +328,6 @@ async fn one_application_and_its_reply_reach_the_numbers_screen_once() {
     assert_eq!(numbers["applications_reported"], 0);
     let figures = w.ok("careers.figures", json!({})).await;
     assert_eq!(figures["stages"], json!([{"stage": "interview", "people": [{"id": p.id, "name": NAME}]}]));
+    check_receipt(&w, &p, &payment).await;
     w.k.shutdown().await;
 }

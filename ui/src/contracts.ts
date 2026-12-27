@@ -17154,7 +17154,7 @@ export interface Ops {
   "careers.page_link": { input: Of; output: Link2 };
   /** Turn off a candidate's private link (write) */
   "careers.page_revoke": { input: Of; output: Done };
-  /** Check whether a candidate's payment arrived (write) */
+  /** Ask the team to verify a candidate's payment (write) */
   "careers.payment_check": { input: PaymentAsk; output: PaymentAnswer };
   /** Read the rules of the service (read) */
   "careers.policy": { input: Empty; output: Policy2 | null };

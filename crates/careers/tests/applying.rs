@@ -476,14 +476,47 @@ async fn ac_046_an_unset_term_is_never_stated() {
 async fn ac_047_only_the_providers_record_confirms_a_payment() {
     let w = Make { business: true, ..Default::default() }.go().await;
     let p = w.ready("Omar Qureshi", "+447700900072").await;
-    w.says(&p.id, "I have paid, here is the screenshot").await;
+    let claim = w.says(&p.id, "I have paid, here is the screenshot").await;
+    w.o.forget();
     let r = w.ok("careers.payment_check", json!({"candidate_id": p.id})).await;
     assert_eq!(r["confirmed"], false);
+    assert!(r["text"].as_str().unwrap().contains("will check"));
     assert_eq!(w.flags("money").await.len(), 1);
-    // A payment someone typed in by hand is not the provider's receipt either.
-    let r = w.ok("careers.payment_check", json!({"candidate_id": p.id, "payment_id": "pay_typed_in"})).await;
-    assert_eq!(r["confirmed"], false);
-    assert_eq!(w.flags("money").await.len(), 1);
+    let missing =
+        w.ok("careers.payment_check", json!({"candidate_id": p.id, "payment_id": "pay_typed_in"})).await;
+    assert_eq!(missing, r);
+
+    // Money clears a manual link entry immediately, even when the only evidence is the claim itself.
+    let payment = w
+        .ok(
+            "money.payment_record",
+            json!({
+                "amount_minor": 10000, "currency": "INR", "method": "payment_link",
+                "reference": "plink_example", "evidence": claim
+            }),
+        )
+        .await;
+    let record = json!({"id": payment["id"]});
+    let before = w.ok("objects.get", record.clone()).await;
+    assert_eq!(before["type"], "payment");
+    assert_eq!(before["state"], "cleared");
+    assert_eq!(before["fields"]["method"], "payment_link");
+    assert_eq!(before["fields"]["reference"], "plink_example");
+    let other = w.person("Pari Shah", "+447700900079").await;
+    for candidate in [&p.id, &other] {
+        let check = w
+            .ok("careers.payment_check", json!({"candidate_id": candidate, "payment_id": payment["id"]}))
+            .await;
+        assert_eq!(check, r);
+    }
+    assert_eq!(w.ok("objects.get", record).await, before);
+    assert_eq!(w.o.reached(), 0);
+    let flags = w.flags("money").await;
+    assert_eq!(flags.len(), 2);
+    for candidate in [&p.id, &other] {
+        let flag = flags.iter().find(|f| f["candidate_id"] == *candidate).unwrap();
+        assert!(flag["summary"].as_str().unwrap().contains("with the payment provider"));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
