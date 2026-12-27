@@ -25,6 +25,7 @@ import { FindSetting } from "./find-setting";
 import { useSettingsAccess } from "./target";
 import { BrowserLanguage } from "./browser-language";
 import { IntegrationInventory } from "./integration-inventory";
+import { CalendarReminderSettings } from "@/features/calendar/reminders";
 
 /** `owner`: only the owner's device sees it; everything in it is the owner's to do. */
 type Part = { id: string; title: string; needs?: OpName; owner?: boolean; Body: ComponentType };
@@ -33,6 +34,13 @@ const parts: Part[] = [
   { id: "usage", title: "AI usage", needs: "usage.summary", owner: true, Body: Usage },
   { id: "billing", title: "Plans and credits", needs: "billing.connection", owner: true, Body: Billing },
   { id: "routines", title: "Routines", needs: "routines.list", owner: true, Body: RoutineSettings },
+  {
+    id: "calendar-reminders",
+    title: "Private meeting reminders",
+    needs: "calendar.private_reminders",
+    owner: true,
+    Body: CalendarReminderSettings,
+  },
   { id: "workspace", title: "Workspace", Body: WorkspaceSettings },
   {
     id: "integration-inventory",

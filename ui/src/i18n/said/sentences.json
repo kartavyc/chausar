@@ -3281,6 +3281,10 @@
       "crate": "connect"
     },
     {
+      "text": "Choose a calendar for private meeting reminders",
+      "crate": "connect"
+    },
+    {
       "text": "Choose a connected AI.",
       "crate": "providers"
     },
@@ -3826,6 +3830,10 @@
     },
     {
       "text": "Choose up to 100 calendar entries.",
+      "crate": "connect"
+    },
+    {
+      "text": "Choose up to 20 calendars for private reminders.",
       "crate": "connect"
     },
     {
@@ -9541,6 +9549,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner can manage private calendar reminders.",
+      "crate": "connect"
+    },
+    {
       "text": "Only the owner can manage servers.",
       "crate": "server"
     },
@@ -11337,6 +11349,14 @@
       "crate": "connect"
     },
     {
+      "text": "Refresh private meeting reminders",
+      "crate": "connect"
+    },
+    {
+      "text": "Refresh the calendar list or reconnect the calendar account.",
+      "crate": "connect"
+    },
+    {
       "text": "Refresh the calendars on one account",
       "crate": "connect"
     },
@@ -12671,6 +12691,10 @@
     {
       "text": "See people and unread direct messages",
       "crate": "server"
+    },
+    {
+      "text": "See private meeting reminders",
+      "crate": "connect"
     },
     {
       "text": "See saved booking checks",
@@ -16978,6 +17002,10 @@
     },
     {
       "text": "The selected calendar is busy at that time. Choose another time or clear the overlap.",
+      "crate": "connect"
+    },
+    {
+      "text": "The selected calendar is no longer accessible.",
       "crate": "connect"
     },
     {

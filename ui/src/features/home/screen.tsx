@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useHas, useOp, useWorkspace } from "@/engine";
 import { language, locale, t } from "@/i18n";
-import { Page, prefs, useNow } from "@/kit";
+import { Page, Section, prefs, useNow } from "@/kit";
 import { Ask } from "./ask";
 import { usePrimary } from "./primary";
 import { UseComputer } from "@/features/computer/start";
@@ -27,6 +27,8 @@ import { MyWork, useMyWork } from "@/features/work/mine";
 import { Week } from "@/features/plans/week";
 import { useCan } from "@/shell/role";
 import { BackgroundLine, BackgroundTrouble } from "@/features/activity/background";
+import { MeetingReminderRows, useCalendarReminders } from "@/features/calendar/reminders";
+import { Link } from "@/shell/router";
 
 /** Task states that are over: nothing left for the person to do. */
 const SETTLED = new Set(["done", "cancelled", "failed"]);
@@ -38,6 +40,8 @@ export default function Home() {
   const now = useNow();
   const can = useCan();
   const reminders = useReplyReminders(now);
+  const meetings = useCalendarReminders();
+  const dueMeetings = meetings.isEnabled ? (meetings.data?.reminders ?? []).filter((row) => row.due) : [];
   // Counted as the sections below show them, so the heading and the page tell one story.
   const week = useOp("plans.week", {}, { enabled: can("plans.week"), topics: ["plans", "tasks"] });
   const work = week.isEnabled ? (week.data?.work ?? []) : [];
@@ -72,7 +76,8 @@ export default function Home() {
     !yours.length &&
     !next.data?.length &&
     !aside &&
-    !reminders.items.length;
+    !reminders.items.length &&
+    !dueMeetings.length;
   const fresh = useEmptyWorkspace() && talks && room;
   // Bring recent conversations into the main column on a quiet day only.
   // Active requests, the earning plan and the person's own tasks stay first.
@@ -120,7 +125,7 @@ export default function Home() {
                           .filter((i) => i.state === "review" || !i.evidence.some((id) => updated.has(id)))
                           .length
                       : 0),
-                  aside: aside + reminders.items.length,
+                  aside: aside + reminders.items.length + dueMeetings.length,
                 }}
                 fresh={fresh}
                 continuing={Boolean(resume)}
@@ -130,6 +135,18 @@ export default function Home() {
               {can("workflows.questions") && <OpenQuestions />}
               {can("jobs.list") && <BackgroundTrouble />}
               <ReplyReminders items={reminders.items} />
+              {dueMeetings.length > 0 && (
+                <Section
+                  title={t("Meeting reminders due")}
+                  aside={
+                    <Link to="/calendar?reminders=1" className="text-accent-text hover:underline">
+                      {t("Private meeting reminders")}
+                    </Link>
+                  }
+                >
+                  <MeetingReminderRows reminders={dueMeetings} />
+                </Section>
+              )}
               {resume && <ContinuePlan step={resume} />}
               <MyWork tasks={mine} />
               {talks && <Ask home={home} fresh={fresh} />}

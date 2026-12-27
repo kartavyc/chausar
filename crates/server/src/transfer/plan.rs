@@ -106,6 +106,8 @@ pub const FATES: &[(&str, Fate)] = &[
     ("cal_booking_checks", THIS_COMPUTER),
     ("cal_calendars", Data),
     ("cal_events", Data),
+    ("cal_reminder_sources", THIS_COMPUTER),
+    ("cal_reminders", THIS_COMPUTER),
     ("careers_access", Power("mode: what an agent may do in careers", Asleep)),
     ("careers_applications", Power("approved: an application the owner agreed to send", Asleep)),
     (

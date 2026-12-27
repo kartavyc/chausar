@@ -443,6 +443,11 @@ pub struct EventDelete {
 #[derive(Deserialize, JsonSchema)]
 pub struct NoInput {}
 
+#[derive(Deserialize, JsonSchema)]
+pub(super) struct CalendarList {
+    pub cursor: Option<String>,
+}
+
 impl GoogleCalendar {
     pub fn new() -> Self {
         let mut m = manifest(
@@ -460,7 +465,7 @@ impl GoogleCalendar {
                 scope("email", "Show the connected address."),
             ],
             vec![
-                verb::<NoInput>(
+                verb::<CalendarList>(
                     "calendars",
                     "List Google calendars",
                     Effect::Fetch,
@@ -588,6 +593,18 @@ fn from_google(ws: &str, v: &Value) -> RemoteEvent {
         conference,
         revision: v["etag"].as_str().map(str::to_owned),
         conference_digest: None,
+        reminder_meeting: v["attendees"].as_array().is_some_and(|attendees| {
+            !attendees.iter().any(|a| a["self"] == true && a["responseStatus"] == "declined")
+                && attendees.iter().any(|a| {
+                    a["self"] != true
+                        && a["resource"] != true
+                        && a["email"].as_str().is_some_and(|email| !email.trim().is_empty())
+                })
+        }) && !matches!(v["visibility"].as_str(), Some("private" | "confidential"))
+            && !matches!(
+                v["eventType"].as_str(),
+                Some("outOfOffice" | "focusTime" | "workingLocation" | "birthday")
+            ),
     };
     crate::calendar::attendance::stamp(ws, &mut event);
     event
@@ -624,9 +641,15 @@ impl Connector for GoogleCalendar {
         let b = c.base();
         match verb {
             "calendars" => {
+                let i: CalendarList = parse(input)?;
                 let v = c
                     .bearer_json(|t| {
-                        c.http().get(format!("{b}/users/me/calendarList")).bearer_auth(t.expose())
+                        let request =
+                            c.http().get(format!("{b}/users/me/calendarList")).bearer_auth(t.expose());
+                        match &i.cursor {
+                            Some(cursor) => request.query(&[("pageToken", cursor)]),
+                            None => request,
+                        }
                     })
                     .await?;
                 let cals: Vec<RemoteCalendar> = v["items"]
@@ -646,7 +669,7 @@ impl Connector for GoogleCalendar {
                         color: x["backgroundColor"].as_str().map(str::to_string),
                     })
                     .collect();
-                Ok(json!({ "calendars": cals }))
+                Ok(json!({ "calendars": cals, "next": v["nextPageToken"] }))
             }
             "events" => {
                 let i: Events = parse(input)?;

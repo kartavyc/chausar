@@ -31,7 +31,7 @@ fn unavailable() -> Error {
         .recovery("Check the account and refresh its calendar list.")
 }
 
-fn direct(row: &Connection) -> bool {
+pub(super) fn direct(row: &Connection) -> bool {
     matches!(row.connector.as_str(), "gcal" | "outlook_calendar")
         && row.state == ConnectionState::Ready
         && row.belongs_to.is_none()
@@ -76,14 +76,25 @@ pub(super) fn external(db: &rusqlite::Connection, ws: &str, cal: &Calendar) -> R
     id.filter(|v| !v.trim().is_empty()).ok_or_else(unavailable)
 }
 
-async fn list(ctx: &Ctx, row: &Connection) -> Result<Vec<RemoteCalendar>> {
-    let mut v = crate::tools::run(ctx, &hub(ctx)?, row.clone(), "calendars", json!({})).await?;
-    let cals: Vec<RemoteCalendar> =
-        serde_json::from_value(v["calendars"].take()).map_err(|_| unavailable())?;
-    if cals.iter().any(|c| c.external_id.trim().is_empty()) {
-        return Err(unavailable());
+pub(super) async fn list(ctx: &Ctx, row: &Connection) -> Result<Vec<RemoteCalendar>> {
+    let hub = hub(ctx)?;
+    let mut pages = super::ingest::Pages::default();
+    let mut calendars = Vec::new();
+    loop {
+        super::verify_sync_read(ctx, row)?;
+        let input = pages.cursor().map_or_else(|| json!({}), |cursor| json!({"cursor":cursor}));
+        let mut page = crate::tools::run(ctx, &hub, row.clone(), "calendars", input).await?;
+        let cals: Vec<RemoteCalendar> =
+            serde_json::from_value(page["calendars"].take()).map_err(|_| unavailable())?;
+        if cals.iter().any(|c| c.external_id.trim().is_empty()) {
+            return Err(unavailable());
+        }
+        calendars.extend(cals);
+        pages.advance(&page["next"])?;
+        if pages.complete() {
+            return Ok(calendars);
+        }
     }
-    Ok(cals)
 }
 
 /// Discover only the names on one explicitly chosen account. No inbox, no event import.

@@ -25,6 +25,7 @@ import { useQueryValue } from "@/shell/router";
 import { AttendanceDialog } from "./attendance";
 import { BookingCheck, useBookingChecks } from "./booking";
 import { FreeTime, MoveEvent, local } from "./free";
+import { CalendarReminderSettings, reminderOps } from "./reminders";
 
 const DAY = 86_400_000;
 const TOPICS = ["calendar", "cal_events", "connections"];
@@ -40,10 +41,12 @@ const hm = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "2
 export default function CalendarScreen() {
   const [view, setView] = useQueryValue("view");
   const [at, setAt] = useQueryValue("week");
+  const [reminders, setReminders] = useQueryValue("reminders");
   const [booking, setBooking] = useState<{ slot?: Slot } | null>(null);
   const [finding, setFinding] = useState(false);
   const [attendance, setAttendance] = useState<true | CalendarEvent>();
   const owner = useOwner();
+  const hasReminders = useHasAll(reminderOps);
   const hasAttendance = useHasAll([
     "calendar.attendance_settings",
     "calendar.attendance_history",
@@ -64,6 +67,9 @@ export default function CalendarScreen() {
       width="full"
       actions={
         <div className="flex flex-wrap gap-2">
+          {owner && hasReminders && (
+            <Button onClick={() => setReminders("1")}>{t("Private meeting reminders")}</Button>
+          )}
           {pickAttendance && <Button onClick={() => setAttendance(true)}>{t("Meeting attendance")}</Button>}
           <Button onClick={() => setFinding(true)}>{t("Find free time")}</Button>
           <Button kind="primary" onClick={() => setBooking({})}>
@@ -125,6 +131,16 @@ export default function CalendarScreen() {
         />
       )}
       {booking && <Book slot={booking.slot} onClose={() => setBooking(null)} />}
+      {reminders === "1" && owner && hasReminders && (
+        <Dialog
+          open
+          width="lg"
+          title={t("Private meeting reminders")}
+          onOpenChange={(open) => !open && setReminders(null)}
+        >
+          <CalendarReminderSettings />
+        </Dialog>
+      )}
       {attendance && (
         <AttendanceDialog
           event={attendance === true ? undefined : attendance}

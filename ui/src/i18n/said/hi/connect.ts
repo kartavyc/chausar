@@ -2,6 +2,14 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Refresh the calendar list or reconnect the calendar account.":
+    "कैलेंडर की सूची ताज़ा करें या कैलेंडर खाता फिर से जोड़ें।",
+  "Choose up to 20 calendars for private reminders.": "निजी रिमाइंडर के लिए ज़्यादा से ज़्यादा 20 कैलेंडर चुनें।",
+  "Only the owner can manage private calendar reminders.": "कैलेंडर के निजी रिमाइंडर सिर्फ़ मालिक बदल सकते हैं।",
+  "The selected calendar is no longer accessible.": "चुना हुआ कैलेंडर अब नहीं देखा जा सकता।",
+  "Choose a calendar for private meeting reminders": "बैठकों के निजी रिमाइंडर के लिए कैलेंडर चुनें",
+  "Refresh private meeting reminders": "बैठकों के निजी रिमाइंडर ताज़ा करें",
+  "See private meeting reminders": "बैठकों के निजी रिमाइंडर देखें",
   "Ask again, and the owner will see it as it is now.": "फिर से पूछें; मालिक इसे अब जैसा है वैसा देखेंगे।",
   "View integration inventory": "इंटीग्रेशन का ब्योरा देखें",
   "Only the owner can view the integration inventory.": "इंटीग्रेशन का ब्योरा सिर्फ़ मालिक देख सकते हैं।",

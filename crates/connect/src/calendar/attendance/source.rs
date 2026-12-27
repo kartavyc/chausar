@@ -81,12 +81,7 @@ fn unavailable() -> Error {
 pub(super) fn connected(db: &Db, ws: &str, id: &str) -> Result<(Calendar, Connection)> {
     let cal = calendar(db, ws, id)?;
     let row = connection::get(db, ws, cal.connection_id.as_deref().ok_or_else(unavailable)?)?;
-    if !matches!(row.connector.as_str(), "gcal" | "outlook_calendar")
-        || row.state != connection::ConnectionState::Ready
-        || row.orphaned
-        || row.belongs_to.is_some()
-        || row.account.as_ref().is_none_or(|a| a.id.trim().is_empty())
-    {
+    if !managed::direct(&row) {
         return Err(unavailable());
     }
     Ok((cal, row))

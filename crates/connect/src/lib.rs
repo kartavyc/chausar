@@ -105,7 +105,12 @@ impl Module for Connect {
     }
     fn migrations(&self) -> Vec<Migration> {
         // The address memory of `chausar_net` lives with connect.
-        MIGRATIONS.iter().chain(chausar_net::seen::MIGRATIONS).cloned().collect()
+        MIGRATIONS
+            .iter()
+            .chain(chausar_net::seen::MIGRATIONS)
+            .cloned()
+            .chain([calendar::reminders::MIGRATION])
+            .collect()
     }
     fn register(&self, s: &mut Setup) {
         s.provide(self.hub.clone());
@@ -165,6 +170,7 @@ impl Module for Connect {
         let _ = self.home.set(k.home().root().to_path_buf());
         k.db().write(inbox::completion::recover)?;
         poll::schedule_all(k)?;
+        calendar::reminders::schedule_all(k)?;
         Ok(())
     }
 }

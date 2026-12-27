@@ -16,8 +16,10 @@ use std::sync::Arc;
 
 pub(crate) mod attendance;
 mod check;
+mod ingest;
 pub mod managed;
 use managed::Change;
+pub(crate) mod reminders;
 mod yes;
 
 chausar_kernel::machine! {
@@ -98,6 +100,8 @@ pub struct RemoteEvent {
     pub revision: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conference_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reminder_meeting: bool,
 }
 fn yes() -> bool {
     true
@@ -466,6 +470,10 @@ fn verify_sync(db: &rusqlite::Connection, ws: &str, row: &crate::connection::Con
     Ok(())
 }
 
+fn verify_sync_read(ctx: &Ctx, row: &crate::connection::Connection) -> Result<()> {
+    ctx.read(|db| verify_sync(db, ctx.workspace()?, row))
+}
+
 /// Pull calendars and events from every connected calendar service.
 pub async fn sync(ctx: &Ctx, i: SyncInput) -> Result<Vec<Calendar>> {
     let ws = ctx.workspace()?.to_string();
@@ -479,10 +487,7 @@ pub async fn sync(ctx: &Ctx, i: SyncInput) -> Result<Vec<Calendar>> {
         if row.orphaned || row.belongs_to.is_some() || !m.verbs.iter().any(|v| v.name == "calendars") {
             continue;
         }
-        let cals: Vec<RemoteCalendar> = serde_json::from_value(
-            crate::tools::run(ctx, &hub, row.clone(), "calendars", json!({})).await?["calendars"].take(),
-        )
-        .map_err(|_| managed::changed())?;
+        let cals = managed::list(ctx, &row).await?;
         for rc in cals {
             if rc.external_id.trim().is_empty() {
                 return Err(managed::changed());
@@ -500,26 +505,10 @@ pub async fn sync(ctx: &Ctx, i: SyncInput) -> Result<Vec<Calendar>> {
                 )?;
                 Ok(tx.query_row("SELECT id FROM cal_calendars WHERE workspace_id=? AND connection_id=? AND external_id=?", params![ws, row.id, rc.external_id], |r| r.get::<_, String>(0))?)
             })?;
-            let mut cursor: Option<String> = None;
-            let mut seen = std::collections::HashSet::new();
+            let mut pages = ingest::Pages::default();
             loop {
                 ctx.read(|db| verify_sync(db, &ws, &row))?;
-                let mut input = json!({ "calendar_id": rc.external_id, "from": from, "to": to });
-                if let Some(c) = &cursor {
-                    input["cursor"] = json!(c);
-                }
-                let mut page = crate::tools::run(ctx, &hub, row.clone(), "events", input).await?;
-                let events: Vec<RemoteEvent> =
-                    serde_json::from_value(page["events"].take()).map_err(|_| managed::changed())?;
-                cursor = match page.get("next") {
-                    None | Some(Value::Null) => None,
-                    Some(Value::String(next))
-                        if !next.trim().is_empty() && seen.len() < 19 && seen.insert(next.clone()) =>
-                    {
-                        Some(next.clone())
-                    }
-                    _ => return Err(managed::changed()),
-                };
+                let events = pages.events(ctx, &row, &rc.external_id, from, to).await?;
                 ctx.write(|tx| {
                     verify_sync(tx, &ws, &row)?;
                     let current = calendar(tx, &ws, &cal_id)?;
@@ -529,18 +518,13 @@ pub async fn sync(ctx: &Ctx, i: SyncInput) -> Result<Vec<Calendar>> {
                         return Err(managed::changed());
                     }
                     for e in &events {
-                        if e.external_id.trim().is_empty()
-                            || (!e.cancelled && (e.start_at == 0 || e.end_at <= e.start_at))
-                        {
-                            return Err(managed::changed());
-                        }
                         if let Some(id) =
                             upsert(tx, &ws, &cal_id, e, &tz, &format!("sync:{}", row.connector))?
                         {
                             check::synced(ctx, tx, &ws, &id, e)?;
                         }
                     }
-                    if cursor.is_none() {
+                    if pages.complete() {
                         tx.execute(
                             "UPDATE cal_calendars SET synced_at=? WHERE id=?",
                             params![tx.now, cal_id],
@@ -548,7 +532,7 @@ pub async fn sync(ctx: &Ctx, i: SyncInput) -> Result<Vec<Calendar>> {
                     }
                     Ok(())
                 })?;
-                if cursor.is_none() {
+                if pages.complete() {
                     break;
                 }
             }
@@ -928,6 +912,7 @@ pub fn register(s: &mut Setup) {
     s.machine::<CalendarEventMachine>();
     check::register(s);
     attendance::register(s);
+    reminders::register(s);
     let o = &mut s.ops;
     o.add(Op::read("calendar.calendars", "List calendars"), |c: Ctx, _: chausar_kernel::Empty| async move {
         let ws = c.workspace()?.to_string();

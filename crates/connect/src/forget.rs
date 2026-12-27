@@ -316,6 +316,7 @@ pub fn forget(tx: &Tx, f: &Forget, home: Option<&Path>) -> Result<Vec<Kept>> {
     scrub_table_with(tx, "inbox_identities", "id", &["name"], w, &who)?;
     scrub_table_with(tx, "cal_events", "id", &["title", "description", "location", "attendees"], w, &who)?;
     scrub_table_with(tx, "cal_calendars", "id", &["name"], w, &who)?;
+    scrub_table_with(tx, "cal_reminders", "id", &["title"], w, &who)?;
     // An account that was theirs sends nothing until a person says whose it is.
     crate::belongs::orphan(tx, ws, &f.ids())?;
     tx.emit(NewEvent::new(ws, "inbox", "cleared", ws, serde_json::json!({})))?;

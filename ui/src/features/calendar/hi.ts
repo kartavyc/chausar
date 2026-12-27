@@ -1,4 +1,19 @@
 export const hi = {
+  "Private meeting reminders": "बैठकों के निजी रिमाइंडर",
+  "Choose calendars for the next two days. Reminders appear on Home when a meeting starts.":
+    "अगले दो दिनों की बैठकों के लिए कैलेंडर चुनें। बैठक शुरू होने पर होम पर रिमाइंडर दिखेगा।",
+  "Connect Google Calendar or Outlook": "Google Calendar या Outlook जोड़ें",
+  "Calendar account": "कैलेंडर खाता",
+  "Refresh calendar list": "कैलेंडर की सूची ताज़ा करें",
+  "Calendars for reminders": "रिमाइंडर के कैलेंडर",
+  "Refresh reminders": "रिमाइंडर ताज़ा करें",
+  "Calendar access is unavailable": "कैलेंडर देखने की अनुमति नहीं है",
+  "Could not check this calendar": "इस कैलेंडर की जाँच नहीं हो सकी",
+  "Checking calendar": "कैलेंडर की जाँच हो रही है",
+  "Upcoming meeting reminders": "आने वाली बैठकों के रिमाइंडर",
+  "No upcoming meeting reminders": "आने वाली किसी बैठक का रिमाइंडर नहीं है",
+  "Meeting reminders due": "अभी की बैठकों के रिमाइंडर",
+  "Untitled meeting": "बिना नाम की बैठक",
   "Choose Skip for this meeting to withdraw its approval.": "मंज़ूरी वापस लेने के लिए इस बैठक के लिए छोड़ें चुनें।",
   "This meeting was already requested from a calendar.":
     "कैलेंडर से इस बैठक में शामिल होने का अनुरोध पहले ही भेजा गया था।",

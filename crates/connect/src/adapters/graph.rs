@@ -336,7 +336,7 @@ impl OutlookCalendar {
                 scope("offline_access", "Stay signed in without asking every hour."),
             ],
             vec![
-                verb::<NoInput>(
+                verb::<super::google::CalendarList>(
                     "calendars",
                     "List Outlook calendars",
                     Effect::Fetch,
@@ -470,6 +470,14 @@ fn from_graph(ws: &str, v: &Value) -> RemoteEvent {
         },
         revision: v["changeKey"].as_str().map(str::to_owned),
         conference_digest: None,
+        reminder_meeting: v["responseStatus"]["response"] != "declined"
+            && matches!(v["sensitivity"].as_str(), None | Some("normal" | "personal"))
+            && v["attendees"].as_array().is_some_and(|attendees| {
+                attendees.iter().any(|a| {
+                    a["type"] != "resource"
+                        && a["emailAddress"]["address"].as_str().is_some_and(|email| !email.trim().is_empty())
+                })
+            }),
     };
     crate::calendar::attendance::stamp(ws, &mut event);
     event
@@ -484,11 +492,18 @@ impl Connector for OutlookCalendar {
         me(c).await
     }
     async fn call(&self, c: &Conn, verb: &str, input: Value) -> Result<Value> {
-        use super::google::{EventDelete, EventWrite, Events};
+        use super::google::{CalendarList, EventDelete, EventWrite, Events};
         let b = c.base();
         match verb {
             "calendars" => {
-                let v = get(c, &format!("{b}/me/calendars")).await?;
+                let i: CalendarList = parse(input)?;
+                let list = format!("{b}/me/calendars");
+                let url = match i.cursor {
+                    None => list,
+                    Some(url) if url.strip_prefix(&list).is_some_and(|s| s.starts_with('?')) => url,
+                    Some(_) => return Err(crate::calendar::managed::changed()),
+                };
+                let v = get(c, &url).await?;
                 let cals: Vec<RemoteCalendar> = v["value"]
                     .as_array()
                     .ok_or_else(crate::calendar::managed::changed)?
@@ -502,7 +517,7 @@ impl Connector for OutlookCalendar {
                         color: x["hexColor"].as_str().filter(|s| !s.is_empty()).map(str::to_string),
                     })
                     .collect();
-                Ok(json!({ "calendars": cals }))
+                Ok(json!({ "calendars": cals, "next": v["@odata.nextLink"] }))
             }
             "events" => {
                 let i: Events = parse(input)?;
