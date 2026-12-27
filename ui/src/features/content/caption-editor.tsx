@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Plus, Split, Trash2 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CaptionStyle, ContentProject } from "@/contracts";
 import { useAction } from "@/engine";
 import { t } from "@/i18n";
@@ -128,12 +128,22 @@ export function CaptionEditor({
     words.current?.focus();
     words.current?.select();
   }
+  // Select the new value as soon as React installs it. A frame callback can
+  // arrive after the first keystroke and select that character a second time.
+  const focusOnChange = useRef(false);
+  useLayoutEffect(() => {
+    if (focusOnChange.current) {
+      focusOnChange.current = false;
+      focus();
+    }
+  });
   function jump(i: number, target = lines[i]) {
     if (!target) return;
+    if (target === active) focus();
+    else focusOnChange.current = true;
     select(i);
     const start = millis(target.start);
     if (start >= 0 && start < total) seek.current?.(start);
-    requestAnimationFrame(focus);
   }
   function update(change: Partial<CaptionLine>) {
     if (!active) return;

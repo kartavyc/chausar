@@ -49,6 +49,7 @@ test("correct an existing caption by keyboard, set timing and check actual subti
   await text.press("End");
   await text.press("ControlOrMeta+a");
   await page.keyboard.type("Sunday at noon");
+  await expect(text).toHaveValue("Sunday at noon");
   await text.press("Control+Enter");
   await expect(editor).toBeHidden();
   await expect(captions.getByText("Sunday at noon")).toBeVisible();
