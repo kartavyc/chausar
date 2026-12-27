@@ -7118,6 +7118,11 @@ export type MeetingLine = {
 
 export type MeetingPhase = "requested" | "joining" | "waiting" | "in_call" | "denied" | "recording" | "left" | "finished" | "failed" | "expired" | "unknown";
 
+export type MeetingReconcile = {
+  id: string;
+  bot: string;
+};
+
 export type MeetingReply = {
   id: string;
   message: string;
@@ -7159,6 +7164,7 @@ export type MeetingVisit = {
   connection_id: string;
   requested_at: number;
   bot?: string | null;
+  terminal?: MeetingPhase | null;
 };
 
 export type MemberRooms = {
@@ -17762,6 +17768,8 @@ export interface Ops {
   "meetings.leave": { input: ById; output: Done };
   /** List recent online meetings (read) */
   "meetings.list": { input: Empty; output: MeetingVisit[] };
+  /** Verify a missing Recall.ai participant (fetch) */
+  "meetings.reconcile": { input: MeetingReconcile; output: MeetingVisit };
   /** Reply to everyone in the meeting (send) */
   "meetings.reply": { input: MeetingReply; output: MeetingReplyResult };
   /** Review a meeting link and account (read) */

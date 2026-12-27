@@ -5,6 +5,7 @@ import { asError, type EngineError, useCall, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, ErrorNote, Field, Input, Load, Select } from "@/kit";
 import { openPanel } from "@/shell/panel";
+import { RecoverParticipant } from "./meeting-reconcile";
 
 // Call directly. Expiring links, transcripts and drafts have no place in a query or mutation cache.
 function useRequest() {
@@ -244,7 +245,8 @@ function describe(phase: MeetingStatus["phase"]) {
   }
 }
 
-function Participant({ visit, back }: { visit: MeetingVisit; back: () => void }) {
+function Participant({ visit: initial, back }: { visit: MeetingVisit; back: () => void }) {
+  const [visit, setVisit] = useState(initial);
   const call = useCall();
   const { busy, error, run } = useRequest();
   const [status, setStatus] = useState<MeetingStatus>();
@@ -253,12 +255,17 @@ function Participant({ visit, back }: { visit: MeetingVisit; back: () => void })
   const [draft, write] = useState("");
   const [approved, approve] = useState<string>();
   const [outcome, setOutcome] = useState<"accepted" | "duplicate">();
+  const ended = ["finished", "failed", "left", "expired"];
   const id = visit.id;
   const token = status?.reply_review;
   function check() {
     approve(undefined);
     setStatus(undefined);
-    void run(async () => setStatus(await call("meetings.status", { id })));
+    void run(async () => {
+      const current = await call("meetings.status", { id });
+      setStatus(current);
+      if (ended.includes(current.phase)) setVisit({ ...visit, terminal: current.phase });
+    });
   }
   function reply() {
     if (!token || !approved || !draft.trim()) return;
@@ -283,7 +290,8 @@ function Participant({ visit, back }: { visit: MeetingVisit; back: () => void })
     });
   }
   const requested = leaving || status?.leave_requested;
-  const canLeave = status?.can_leave ?? true;
+  const phase = status?.phase ?? visit.terminal;
+  const canLeave = status?.can_leave ?? !visit.terminal;
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -293,18 +301,22 @@ function Participant({ visit, back }: { visit: MeetingVisit; back: () => void })
         </Button>
       </div>
       {!visit.bot ? (
-        <p role="alert">
-          {t("The participant is unconfirmed. Check Recall.ai and Activity before trying again.")}
-        </p>
+        <>
+          <RecoverParticipant
+            busy={busy}
+            verify={(bot) => void run(async () => setVisit(await call("meetings.reconcile", { id, bot })))}
+          />
+          {error && <ErrorNote error={error} />}
+        </>
       ) : (
         <>
           <p role="status" className="font-medium">
-            {status ? describe(status.phase) : t("Request accepted. Entry is not confirmed.")}
+            {phase ? describe(phase) : t("Request accepted. Entry is not confirmed.")}
           </p>
           <p className="text-sm text-fg2 wrap-anywhere">
             {t("Recall.ai participant {id}", { id: visit.bot })}
           </p>
-          {requested && !["finished", "failed", "left", "expired"].includes(status?.phase ?? "") && (
+          {requested && !ended.includes(phase ?? "") && (
             <p>{t("Leave requested. Check the status or ask the host to remove Chausar.")}</p>
           )}
           <div className="flex flex-wrap gap-2">

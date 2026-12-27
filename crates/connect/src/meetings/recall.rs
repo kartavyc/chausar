@@ -90,25 +90,30 @@ fn unavailable() -> Error {
         .data(json!({"connector":"recall"}))
 }
 
-pub(super) fn account(c: &Ctx, id: &str) -> Result<(Api, String)> {
+// The region alone cannot distinguish two Recall workspaces. Bind the receipt to
+// the original connection, endpoint and sealed credential without exposing its revision.
+pub(super) fn account_in(
+    c: &Ctx,
+    db: &chausar_kernel::rusqlite::Connection,
+    id: &str,
+) -> Result<(Api, String)> {
     let ws = c.workspace()?;
-    c.read(|db| {
-        let row = connection::get(db, ws, id)?;
-        if row.connector != "recall"
-            || row.state != connection::ConnectionState::Ready
-            || row.belongs_to.is_some()
-            || row.orphaned
-        {
-            return Err(unavailable());
-        }
-        let (token, revision) =
-            c.k.vault().versioned_in(db, &connection::secret_name(id, "token"))?.ok_or_else(unavailable)?;
-        let api = Api::new(&row, token)?;
-        if row.account.is_none_or(|a| a.id != api.region) {
-            return Err(unavailable());
-        }
-        Ok((api, revision))
-    })
+    let row = connection::get(db, ws, id)?;
+    if row.connector != "recall"
+        || row.state != connection::ConnectionState::Ready
+        || row.belongs_to.is_some()
+        || row.orphaned
+    {
+        return Err(unavailable());
+    }
+    let (token, revision) =
+        c.k.vault().versioned_in(db, &connection::secret_name(id, "token"))?.ok_or_else(unavailable)?;
+    let api = Api::new(&row, token)?;
+    if row.account.is_none_or(|a| a.id != api.region) {
+        return Err(unavailable());
+    }
+    let binding = crate::content_hash(&json!([ws, id, api.base, revision]));
+    Ok((api, binding))
 }
 
 pub(super) fn create(link: &Url) -> Value {

@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Verify a missing Recall.ai participant": "जिस Recall.ai प्रतिभागी की जानकारी नहीं मिली, उसकी पुष्टि करें",
+  "Recall.ai could not verify this participant for this visit. Check the original account and participant ID.":
+    "Recall.ai इस बैठक के लिए प्रतिभागी की पुष्टि नहीं कर सका। पहले वाला खाता और प्रतिभागी की ID जाँचें।",
+  "This participant has already left the meeting.": "यह प्रतिभागी बैठक छोड़ चुका है।",
   "Review one reply to the meeting": "बैठक में भेजने से पहले जवाब जाँचें",
   "A participant was already requested for this room. Check its status first.":
     "इस बैठक के लिए पहले ही प्रतिभागी बुलाया गया है। पहले उसकी स्थिति जाँचें।",

@@ -24,12 +24,38 @@ to an hour and each wait to five minutes. These limits do not quote or cap the b
   only on request. A signed link never receives a Recall key. Save a text copy explicitly
   before captions expire. Local microphone recordings remain separate.
 
-The most recent 100 visits come from workspace receipts. A receipt identifies a room by
-a hash and stores the provider participant ID when confirmed. It omits the invite, passcode,
-reply text, signed URLs and transcript. The same room requires a fresh review and a
-confirmed end to its last visit. An uncertain request blocks repeats until checked in
-Recall.ai and reconciled in Activity. No automatic join, response, model call or forwarding
-is part of this flow.
+## Recovering a missing participant ID
+
+If the join response was lost, open **Recent online meetings** and select the unconfirmed
+visit. In the original Recall.ai account, check the room and request time. Copy that visit’s
+bot ID into **Recall.ai bot ID** and choose **Verify and link participant**. This also works
+after marking the request done in Activity. **Check status** shows whether the participant
+entered the room. If you cannot identify the visit, check with the host or Recall.ai. Only
+mark a request not done in Activity if you have verified that it did not happen.
+
+The owner-only `meetings.reconcile` operation reads that one bot. It cannot create a bot,
+request departure or submit a reply. New requests carry a random visit reference in Recall
+metadata. Recovery matches that reference, the room, the bot ID and the original connection,
+endpoint and credential binding. Before saving, it checks that the receipt, attempt and
+account still match and that another visit has not claimed the bot. It settles an uncertain
+receipt and saves the ID in one transaction. A missing or mismatched answer leaves it alone.
+
+Older requests have no visit reference. For those, Recall must report the original bot
+name and a creation time within one minute of the request for the ID the owner supplied.
+A retried request, a later credential replacement or insufficient evidence blocks recovery.
+
+## Another visit to the same room
+
+Use **Check status** before disconnecting the old account. A leave acknowledgement,
+waiting room or unknown status keeps the room blocked. A verified terminal phase stays
+on the join receipt across restarts and account removal. The next **Review meeting** is
+local and requires that evidence. Review the new link and account, confirm consent and
+approve charges again. Concurrent requests for that visit share the same receipt key.
+
+The most recent 100 visits come from workspace receipts. The receipt retains a room hash,
+account binding, visit reference, confirmed participant ID and verified end where available.
+It omits the invite, passcode, key, reply text, signed URLs and transcript. There is no
+automatic join, response, model call or forwarding.
 
 The operation tests and browser tests use fictional credentials and a scripted loopback
 server. Only debug builds support that origin. Normal account setup accepts a fixed Recall region.

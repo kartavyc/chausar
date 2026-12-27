@@ -1,21 +1,22 @@
 //! A participant belongs to its join receipt. The provider owns the live state, read on
 //! demand. Closing a window never creates a new bot or loses the reference to the old one.
+mod join;
 mod link;
+mod participant;
 mod recall;
 mod transcript;
 
+use participant::{Session, session};
 pub(crate) use recall::connector;
 
 use crate::content_hash;
 use chausar_kernel::{
     Actor, ById, Code, Ctx, DONE, Dispatch, Done, Effect, Empty, Error, Ms, Op, Receipt, Result, Setup,
-    external::{self, ReceiptState},
-    rusqlite::{OptionalExtension, params},
+    external, rusqlite::params,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 fn owner(c: &Ctx) -> Result<&str> {
     if c.actor != Actor::Owner {
@@ -52,6 +53,7 @@ struct MeetingVisit {
     connection_id: String,
     requested_at: Ms,
     bot: Option<String>,
+    terminal: Option<MeetingPhase>,
 }
 
 fn visit(r: &Receipt) -> Result<MeetingVisit> {
@@ -67,7 +69,8 @@ fn visit(r: &Receipt) -> Result<MeetingVisit> {
         platform: field("platform")?,
         connection_id: field("connection_id")?,
         requested_at: r.created_at,
-        bot: r.response.as_ref().and_then(|v| v["bot"].as_str()).map(str::to_owned),
+        bot: participant::bot_id(r).map(|id| id.to_string()),
+        terminal: participant::terminal(r),
     })
 }
 
@@ -83,142 +86,7 @@ fn visits(c: &Ctx) -> Result<Vec<MeetingVisit>> {
     })
 }
 
-fn previous(c: &Ctx, ws: &str, room: &str) -> Result<Option<Receipt>> {
-    c.read(|db| {
-        let id = db
-            .query_row(
-                "SELECT id FROM receipts WHERE workspace_id=? AND tool='meetings.join'
-             AND state IN ('sending','confirmed','uncertain') AND json_extract(request,'$.room')=?
-             ORDER BY created_at DESC, rowid DESC LIMIT 1",
-                [ws, room],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()?;
-        id.map(|id| external::get(db, &id)).transpose()
-    })
-}
-
-struct Plan {
-    display: MeetingReview,
-    key: String,
-    previous: Option<Receipt>,
-    request: Value,
-    body: Value,
-}
-
-fn prepare(c: &Ctx, i: &MeetingRequest) -> Result<Plan> {
-    let ws = owner(c)?;
-    let link = link::parse(ws, &i.link)?;
-    let (api, revision) = recall::account(c, &i.connection_id)?;
-    let previous = previous(c, ws, &link.room)?;
-    if let Some(r) = &previous
-        && r.state != ReceiptState::Confirmed
-    {
-        return Err(external::uncertain(r));
-    }
-    // One key for the room, even across devices, accounts and different invite parameters.
-    // Only a fresh review after the last participant leaves can start a new occurrence.
-    let after = previous.as_ref().map_or("first", |r| r.id.as_str());
-    let key = format!("meeting:join:{}:{after}", link.room);
-    let body = recall::create(&link.url);
-    let request = json!({"room":link.room,"platform":link.platform,"connection_id":i.connection_id,
-        "region":api.region,"everyone_agreed":true,"confirm_cost":true});
-    let review = content_hash(&json!([revision, key, request, body]));
-    Ok(Plan {
-        display: MeetingReview { platform: link.platform.into(), region: api.region, review },
-        key,
-        previous,
-        request,
-        body,
-    })
-}
-
-async fn join(c: &Ctx, i: MeetingJoin) -> Result<MeetingVisit> {
-    owner(c)?;
-    if !i.everyone_agreed || !i.confirm_cost {
-        return Err(Error::new(
-            Code::Denied,
-            "Get everyone’s permission and approve Recall.ai charges for this meeting.",
-        ));
-    }
-    let plan = prepare(c, &i.meeting)?;
-    if plan.display.review != i.review {
-        return Err(Error::conflict("The meeting or account changed. Review the link again."));
-    }
-    if let Some(r) = plan.previous {
-        let session = session(c, &r.id)?;
-        let status = session.api.get(session.bot).await?;
-        if !phase(&status).ended() {
-            return Err(Error::conflict(
-                "A participant was already requested for this room. Check its status first.",
-            ));
-        }
-    }
-    let receipt = c
-        .external(
-            "meetings.join",
-            &plan.key,
-            "Ask Recall.ai to join one meeting and capture captions",
-            plan.request.clone(),
-            || async {
-                // The previous session check or receipt write may have raced a key repair.
-                let current = recall::account(c, &i.meeting.connection_id);
-                match current {
-                    Ok((api, revision))
-                        if api.region == plan.display.region
-                            && content_hash(&json!([revision, plan.key, plan.request, plan.body]))
-                                == i.review =>
-                    {
-                        api.post("", Some(plan.body)).await
-                    }
-                    _ => Dispatch::Rejected(Error::conflict(
-                        "The meeting or account changed. Review the link again.",
-                    )),
-                }
-            },
-        )
-        .await?;
-    if receipt.request != plan.request {
-        return Err(Error::conflict(
-            "A participant was already requested for this room. Check its status first.",
-        ));
-    }
-    visit(&receipt)
-}
-
-struct Session {
-    api: recall::Api,
-    bot: Uuid,
-    review: String,
-}
-
-fn session(c: &Ctx, id: &str) -> Result<Session> {
-    let ws = owner(c)?;
-    let r = c.read(|db| {
-        let missing = || Error::new(Code::NotFound, "This meeting is not in this workspace.");
-        let r = external::get(db, id).map_err(|_| missing())?;
-        if r.workspace_id.as_deref() != Some(ws) || r.tool != "meetings.join" {
-            return Err(missing());
-        }
-        Ok(r)
-    })?;
-    let v = visit(&r)?;
-    let bot = v
-        .bot
-        .and_then(|b| Uuid::parse_str(&b).ok())
-        .filter(|_| r.state == ReceiptState::Confirmed)
-        .ok_or_else(|| {
-            Error::conflict("The participant is unconfirmed. Check Recall.ai and the receipt in Activity.")
-        })?;
-    let (api, revision) = recall::account(c, &v.connection_id)?;
-    if r.request["region"] != api.region {
-        return Err(Error::conflict("Reconnect the original Recall.ai account to check this meeting."));
-    }
-    let review = content_hash(&json!([ws, id, v.connection_id, api.region, revision, bot.to_string()]));
-    Ok(Session { api, bot, review })
-}
-
-#[derive(Serialize, JsonSchema)]
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum MeetingPhase {
     Requested,
@@ -237,6 +105,11 @@ enum MeetingPhase {
 impl MeetingPhase {
     fn ended(&self) -> bool {
         matches!(self, Self::Left | Self::Finished | Self::Failed | Self::Expired)
+    }
+
+    // Status checks can finish out of order, including after a newer visit starts.
+    fn may_advance_to(self, next: Self) -> bool {
+        self == next || next == Self::Expired || self == Self::Left && next.ended()
     }
 }
 
@@ -282,7 +155,7 @@ fn leaving(c: &Ctx, id: &str) -> Result<bool> {
 }
 
 async fn status(c: &Ctx, id: &str, s: Session) -> Result<MeetingStatus> {
-    let bot = s.api.get(s.bot).await?;
+    let bot = s.read(c, id).await?;
     let phase = phase(&bot);
     let leave_requested = leaving(c, id)?;
     let can_leave = !phase.ended() && !leave_requested;
@@ -330,7 +203,7 @@ fn approval(participant: &str, body: &Value) -> String {
 
 fn review_reply(c: &Ctx, i: MeetingDraft) -> Result<String> {
     let session = session(c, &i.id)?;
-    if session.review != i.participant || leaving(c, &i.id)? {
+    if session.terminal.is_some() || session.review != i.participant || leaving(c, &i.id)? {
         return Err(Error::conflict("Check the participant again before replying."));
     }
     Ok(approval(&session.review, &reply_body(&i.message)?))
@@ -364,7 +237,8 @@ async fn reply(c: &Ctx, i: MeetingReply) -> Result<MeetingReplyResult> {
             async {
                 match session(c, &i.id) {
                     Ok(s)
-                        if approval(&s.review, &body) == i.review
+                        if s.terminal.is_none()
+                            && approval(&s.review, &body) == i.review
                             && matches!(leaving(c, &i.id), Ok(false)) =>
                     {
                         s.api.post(&format!("{}/send_chat_message/", s.bot), Some(body)).await
@@ -380,6 +254,9 @@ async fn reply(c: &Ctx, i: MeetingReply) -> Result<MeetingReplyResult> {
 
 async fn leave(c: &Ctx, id: &str) -> Result<Done> {
     let original = session(c, id)?;
+    if original.terminal.is_some() {
+        return Err(Error::conflict("This participant has already left the meeting."));
+    }
     c.external(
         "meetings.leave",
         &format!("meeting:leave:{id}"),
@@ -387,7 +264,7 @@ async fn leave(c: &Ctx, id: &str) -> Result<Done> {
         json!({"meeting":id}),
         || async {
             match session(c, id) {
-                Ok(s) if original.review == s.review => {
+                Ok(s) if s.terminal.is_none() && original.review == s.review => {
                     s.api.post(&format!("{}/leave_call/", s.bot), None).await
                 }
                 _ => Dispatch::Rejected(Error::conflict(
@@ -407,11 +284,15 @@ pub(super) fn register(s: &mut Setup) {
     );
     s.ops.add(
         Op::read("meetings.review", "Review a meeting link and account").ui_only(),
-        |c: Ctx, i: MeetingRequest| async move { Ok(prepare(&c, &i)?.display) },
+        |c: Ctx, i: MeetingRequest| async move { join::review(&c, &i) },
     );
     s.ops.add(
         Op::new(Effect::Spend, "meetings.join", "Join a meeting with Recall.ai").ui_only(),
-        |c: Ctx, i: MeetingJoin| async move { join(&c, i).await },
+        |c: Ctx, i: MeetingJoin| async move { join::join(&c, i).await },
+    );
+    s.ops.add(
+        Op::new(Effect::Fetch, "meetings.reconcile", "Verify a missing Recall.ai participant").ui_only(),
+        |c: Ctx, i: participant::MeetingReconcile| async move { participant::reconcile(&c, i).await },
     );
     s.ops.add(
         Op::new(Effect::Fetch, "meetings.status", "Check a meeting participant").ui_only(),
@@ -421,7 +302,7 @@ pub(super) fn register(s: &mut Setup) {
         Op::new(Effect::Fetch, "meetings.transcript", "Review meeting captions and speakers").ui_only(),
         |c: Ctx, i: ById| async move {
             let s = session(&c, &i.id)?;
-            let data = s.api.get(s.bot).await?;
+            let data = s.read(&c, &i.id).await?;
             transcript::fetch(&s.api, &data).await
         },
     );

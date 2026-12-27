@@ -1,6 +1,8 @@
 //! The real operations and vault, a local HTTP script, no provider or meeting account.
 #![cfg(debug_assertions)]
 mod common;
+#[path = "meetings/recovery.rs"]
+mod recovery;
 
 use axum::{
     Json, Router,
@@ -13,12 +15,20 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 const BOT: &str = "91d60b3c-7198-45bf-8485-6a02b48669b1";
+const NEXT: &str = "c17b368d-3529-4278-b978-ff9419cc3213";
 const INVITE: &str = "https://us01web.zoom.us/j/123456789?pwd=fictionalPasscode";
 const KEY: &str = "fictional-local-meeting-key";
 const REPLY: &str = "The paper planets arrive on Tuesday.";
 
+#[derive(Default)]
+struct PendingRead {
+    started: tokio::sync::Notify,
+    resume: tokio::sync::Notify,
+}
+
 #[derive(Clone)]
 struct Script {
+    pause: Arc<Mutex<Option<Arc<PendingRead>>>>,
     base: String,
     status: Arc<Mutex<Value>>,
     posts: Arc<Mutex<Vec<(String, Value)>>>,
@@ -49,6 +59,7 @@ impl Script {
 async fn setup() -> (Kernel, Ctx, Script, Value) {
     let mut script = Script {
         base: String::new(),
+        pause: Default::default(),
         status: Default::default(),
         reads: Default::default(),
         posts: Default::default(),
@@ -83,8 +94,14 @@ async fn setup() -> (Kernel, Ctx, Script, Value) {
             if uri.path() == "/api/v1/bot/" && uri.query().is_some_and(|q| q.starts_with("metadata__chausar_check=")) {
                 return (StatusCode::OK,Json(json!({"count":0,"results":[],"next":null,"previous":null})));
             }
-            if uri.path() == format!("/api/v1/bot/{BOT}/") {
-                return (StatusCode::OK,Json(s.status.lock().unwrap().clone()));
+            if [BOT, NEXT].iter().any(|id| uri.path() == format!("/api/v1/bot/{id}/")) {
+                let data = s.status.lock().unwrap().clone();
+                let pause = s.pause.lock().unwrap().take();
+                if let Some(p) = pause {
+                    p.started.notify_one();
+                    p.resume.notified().await;
+                }
+                return (StatusCode::OK,Json(data));
             }
             (StatusCode::NOT_FOUND,Json(Value::Null))
         }
@@ -130,12 +147,14 @@ async fn real_wire_format_only_the_reviewed_join_reply_leave_and_private_caption
     assert_eq!(s.count(), 1);
     assert_eq!(visit["bot"], BOT);
     assert!(c.call("meetings.join", request).await.is_err());
+    let marker = s.post(0).1["metadata"]["chausar_visit"].clone();
+    assert!(uuid::Uuid::parse_str(marker.as_str().unwrap()).is_ok());
     assert_eq!(
         s.post(0),
         (
             "/api/v1/bot/".into(),
             json!({
-                "meeting_url":INVITE,"bot_name":"Chausar (taking notes)",
+                "meeting_url":INVITE,"bot_name":"Chausar (taking notes)","metadata":{"chausar_visit":marker},
                 "recording_config":{"video_mixed_mp4":null,"video_mixed_layout":"audio_only","participant_events":null,"meeting_metadata":null,
                     "transcript":{"provider":{"meeting_captions":{}}},"retention":{"type":"timed","hours":24}},
                 "automatic_leave":{"waiting_room_timeout":300,"noone_joined_timeout":300,"in_call_not_recording_timeout":300,"in_call_recording_timeout":3600}
@@ -144,7 +163,7 @@ async fn real_wire_format_only_the_reviewed_join_reply_leave_and_private_caption
     );
     let mut alias = meeting.clone();
     alias["link"] = json!("https://zoom.us/j/123456789");
-    assert_eq!(c.call("meetings.join", approved(&c, &alias).await).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(c.call("meetings.review", alias).await.unwrap_err().code, Code::Conflict);
     assert_eq!(c.call("meetings.list", json!({})).await.unwrap(), json!([visit]));
     let id = json!({"id":visit["id"]});
     for (provider, expected) in [
@@ -172,7 +191,7 @@ async fn real_wire_format_only_the_reviewed_join_reply_leave_and_private_caption
     let mut edit = reply.clone();
     edit["message"] = json!("Changed after approval");
     assert_eq!(c.call("meetings.reply", edit).await.unwrap_err().code, Code::Conflict);
-    s.state("call_ended", json!([]));
+    s.state("recording_permission_denied", json!([]));
     assert_eq!(c.call("meetings.reply", reply.clone()).await.unwrap_err().code, Code::Conflict);
     assert_eq!(s.count(), 1);
     s.state("in_call_recording", json!([]));
@@ -215,7 +234,9 @@ async fn real_wire_format_only_the_reviewed_join_reply_leave_and_private_caption
         assert!(!in_db(&k, secret), "meeting data escaped into storage");
     }
     // Recurring links work only after a terminal provider state and a new review.
-    c.call("meetings.join", approved(&c, &meeting).await).await.unwrap();
+    s.answer(StatusCode::CREATED, json!({"id":NEXT}));
+    let next = c.call("meetings.join", approved(&c, &meeting).await).await.unwrap();
+    assert_eq!(next["bot"], NEXT);
     assert_eq!(s.count(), 4);
     k.shutdown().await;
 }
@@ -244,28 +265,9 @@ async fn unclear_create_never_repeats_even_with_another_link_or_new_review() {
     }
 }
 
-#[tokio::test]
-async fn one_workspace_one_owner_even_under_standing_authority_or_credential_changes() {
-    let (k, c, s, meeting) = setup().await;
-    let request = approved(&c, &meeting).await;
-    let visit = c.call("meetings.join", request.clone()).await.unwrap();
-    let id = json!({"id":visit["id"]});
-    s.state("in_call_recording", json!([]));
-    let recording = c.call("meetings.status", id.clone()).await.unwrap();
-    let draft = json!({"id":visit["id"],"participant":recording["reply_review"],"message":REPLY});
-    let reviewed = c.call("meetings.review_reply", draft.clone()).await.unwrap();
-    let reply = json!({"id":visit["id"],"review":reviewed,"message":REPLY,"confirm_everyone":true});
-    let calls = [
-        ("meetings.review", meeting.clone()),
-        ("meetings.join", request),
-        ("meetings.status", id.clone()),
-        ("meetings.transcript", id.clone()),
-        ("meetings.review_reply", draft),
-        ("meetings.reply", reply.clone()),
-        ("meetings.leave", id.clone()),
-    ];
+fn other_actors(k: &Kernel, c: &Ctx) -> Vec<Ctx> {
     let mut actors = vec![
-        testkit::agent(&k, "agent_n"),
+        testkit::agent(k, "agent_n"),
         k.ctx(Actor::System { name: "housekeeping".into() }, c.workspace().ok()),
     ];
     for role in [Role::Viewer, Role::Member] {
@@ -282,8 +284,32 @@ async fn one_workspace_one_owner_even_under_standing_authority_or_credential_cha
             c.workspace().ok(),
         ));
     }
+    actors
+}
+
+#[tokio::test]
+async fn one_workspace_one_owner_even_under_standing_authority_or_credential_changes() {
+    let (k, c, s, meeting) = setup().await;
+    let request = approved(&c, &meeting).await;
+    let visit = c.call("meetings.join", request.clone()).await.unwrap();
+    let id = json!({"id":visit["id"]});
+    s.state("in_call_recording", json!([]));
+    let recording = c.call("meetings.status", id.clone()).await.unwrap();
+    let draft = json!({"id":visit["id"],"participant":recording["reply_review"],"message":REPLY});
+    let reviewed = c.call("meetings.review_reply", draft.clone()).await.unwrap();
+    let reply = json!({"id":visit["id"],"review":reviewed,"message":REPLY,"confirm_everyone":true});
+    let calls = [
+        ("meetings.review", meeting.clone()),
+        ("meetings.reconcile", json!({"id":visit["id"],"bot":BOT})),
+        ("meetings.join", request),
+        ("meetings.status", id.clone()),
+        ("meetings.transcript", id.clone()),
+        ("meetings.review_reply", draft),
+        ("meetings.reply", reply.clone()),
+        ("meetings.leave", id.clone()),
+    ];
     let before = s.reads();
-    for actor in actors {
+    for actor in other_actors(&k, &c) {
         assert!(actor.call("meetings.list", json!({})).await.is_err());
         for (op, input) in &calls {
             assert!(actor.call(op, input.clone()).await.is_err());
@@ -295,7 +321,9 @@ async fn one_workspace_one_owner_even_under_standing_authority_or_credential_cha
         assert_eq!(other.call(op, input.clone()).await.unwrap_err().code, Code::NotFound);
     }
     assert_eq!(s.reads(), before);
-    let reviewed = approved(&c, &meeting).await;
+    let mut another = meeting.clone();
+    another["link"] = json!("https://zoom.us/j/777123456");
+    let reviewed = approved(&c, &another).await;
     let cid = meeting["connection_id"].as_str().unwrap();
     k.db()
         .write(|tx| k.vault().put(tx, &format!("connection:{cid}:token"), &Secret::new("another-fake-key")))

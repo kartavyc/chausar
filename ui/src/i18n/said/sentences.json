@@ -10009,6 +10009,10 @@
       "crate": "connect"
     },
     {
+      "text": "Recall.ai could not verify this participant for this visit. Check the original account and participant ID.",
+      "crate": "connect"
+    },
+    {
       "text": "Recall.ai did not return a readable meeting record.",
       "crate": "connect"
     },
@@ -16789,6 +16793,10 @@
       "crate": "market"
     },
     {
+      "text": "This participant has already left the meeting.",
+      "crate": "connect"
+    },
+    {
       "text": "This person asked to be forgotten, so Chausar does not contact them.",
       "crate": "kernel"
     },
@@ -17923,6 +17931,10 @@
     {
       "text": "Variations are made from designs.",
       "crate": "content"
+    },
+    {
+      "text": "Verify a missing Recall.ai participant",
+      "crate": "connect"
     },
     {
       "text": "Version",

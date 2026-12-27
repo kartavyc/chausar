@@ -46,6 +46,12 @@ export const meetingHi = {
   "Could not confirm the participant’s status.": "प्रतिभागी की स्थिति की पुष्टि नहीं हो सकी।",
   "The participant is unconfirmed. Check Recall.ai and Activity before trying again.":
     "प्रतिभागी की पुष्टि बाकी है। फिर कोशिश करने से पहले Recall.ai और गतिविधि में जाँचें।",
+  "We have no participant ID for this visit. Check the meeting and request time in the original Recall.ai account.":
+    "इस बार के लिए प्रतिभागी की ID नहीं मिली। पहले वाले Recall.ai खाते में बैठक और अनुरोध का समय जाँचें।",
+  "Recall.ai bot ID": "Recall.ai बॉट ID",
+  "Copy the bot ID for this visit. Checking it will not request another participant.":
+    "इस बार की बॉट ID कॉपी करें। इसे जाँचने पर किसी और प्रतिभागी को नहीं बुलाया जाएगा।",
+  "Verify and link participant": "प्रतिभागी की पुष्टि करके जोड़ें",
   "Recall.ai participant {id}": "Recall.ai प्रतिभागी {id}",
   "Leave requested. Check the status or ask the host to remove Chausar.":
     "बैठक छोड़ने का अनुरोध किया है। स्थिति जाँचें या होस्ट से चौसर को हटाने के लिए कहें।",

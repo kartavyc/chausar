@@ -2,7 +2,7 @@
 //! The receipt groups aliases of the same room without keeping its link or passcode.
 use crate::content_hash;
 use chausar_kernel::{Error, Result};
-use serde_json::json;
+use serde_json::{Value, json};
 use url::Url;
 
 pub(super) struct Link {
@@ -77,9 +77,56 @@ pub(super) fn parse(ws: &str, raw: &str) -> Result<Link> {
     Ok(Link { url, platform, room: content_hash(&json!([ws, platform, code])) })
 }
 
+/// Recall may report the invitation or its parsed platform and meeting ID. Never
+/// use a password, tenant, display name or query string as the room identity.
+pub(super) fn matches_room(ws: &str, meeting: &Value, request: &Value) -> bool {
+    let matches = |platform: &str, room: &str| request["platform"] == platform && request["room"] == room;
+    if let Some(raw) = meeting.as_str() {
+        return parse(ws, raw).is_ok_and(|link| matches(link.platform, &link.room));
+    }
+    let platform = match meeting["platform"].as_str() {
+        Some("google_meet") => "Google Meet",
+        Some("zoom") => "Zoom",
+        Some("microsoft_teams") => "Microsoft Teams",
+        _ => return false,
+    };
+    let id = match &meeting["meeting_id"] {
+        Value::String(s) => s.clone(),
+        Value::Number(n) if n.is_u64() => n.to_string(),
+        _ => return false,
+    };
+    let id = if platform == "Microsoft Teams" {
+        id.replace("%3A", ":").replace("%3a", ":").replace("%40", "@")
+    } else {
+        id
+    };
+    matches(platform, &content_hash(&json!([ws, platform, id])))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn provider_room_ids_are_scoped_to_platform_and_workspace() {
+        for (url, platform, id) in [
+            ("https://zoom.us/j/123456789?pwd=example", "zoom", json!(123456789)),
+            ("https://meet.google.com/abc-defg-hij", "google_meet", json!("abc-defg-hij")),
+            ("https://teams.cloud.microsoft/meet/123456789", "microsoft_teams", json!("123456789")),
+            (
+                "https://teams.microsoft.com/l/meetup-join/19%3ameeting_Example%40thread.v2/0",
+                "microsoft_teams",
+                json!("19:meeting_Example@thread.v2"),
+            ),
+        ] {
+            let link = parse("ws", url).unwrap();
+            let request = json!({"platform":link.platform, "room":link.room});
+            let data = json!({"platform":platform, "meeting_id":id});
+            assert!(matches_room("ws", &data, &request));
+            assert!(!matches_room("another", &data, &request));
+            assert!(!matches_room("ws", &json!({"platform":"other", "meeting_id":id}), &request));
+        }
+    }
+
     #[test]
     fn only_attendee_links_and_one_room_across_passcodes_and_aliases() {
         for link in [
