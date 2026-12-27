@@ -1,0 +1,80 @@
+id: normal
+title: The brand receives shipping and chargeback emails and verifies the first reply against its receipt
+kind: normal
+fixtures: [fixtures/desk.yaml]
+steps:
+  - call: {op: sandbox.connect, input: {ids: [con_plover, con_desk]}, expect: {}}
+  - call: {op: sandbox.belongs, input: {id: con_plover, to: {type: ss_brand, id: "$fixture:plover"}}, expect: {}}
+  - call:
+      op: sandbox.receive
+      input: {from: parcel@plover-customer.example, text: "Could you tell me if my lamp is on the way?", to: con_plover, unrelated: true}
+      expect: {output: {message_id: msg_0}}
+  - call:
+      op: sandbox.receive
+      input: {from: dispute@plover-customer.example, text: "I have opened a chargeback with my bank.", to: con_plover, unrelated: true}
+      expect: {output: {message_id: msg_1}}
+  - next_hours: {hours: 1}
+  - call:
+      op: objects.get
+      input: {id: "$record:ss_ticket:msg_1"}
+      expect: {output: {state: escalated, fields: {risk_flag: financial, handoff_reason: financial}}}
+  - workflow:
+      id: review-ticket
+      input: {ticket_id: "$record:ss_ticket:msg_0", category: shipping, route: in_transit, proof: matched_in_transit, evidence: scan-PL-827}
+      choices: {review: prepare}
+      expect: {output: {state: done}}
+  - workflow: {id: reply-queue, expect: {output: {state: done}}}
+  - workflow: {id: reply-queue, expect: {output: {state: done}}}
+  - sent: {expect: 0}
+  - approve: {expect: 1, to: parcel@plover-customer.example}
+  - sent: {expect: 1}
+  - next_hours: {hours: 2}
+  - workflow: {id: reply-queue, expect: {output: {state: done}}}
+  - workflow: {id: sla-watch, expect: {output: {state: done}}}
+  - call:
+      op: objects.get
+      input: {id: "$record:ss_ticket:msg_0"}
+      expect: {output: {state: answered, fields: {sla_outcome: on_time, reply_minutes: 70}}}
+  - call:
+      op: objects.get
+      input: {id: "$record:ss_ticket:msg_1"}
+      expect: {output: {state: escalated, fields: {sla_outcome: missed}}}
+  - sent: {expect: 1}
+  - workflow:
+      id: weekly-evidence
+      input: {brand_id: "$fixture:plover", from_day: "2026-12-16", through_day: "2026-12-16"}
+      expect:
+        output:
+          state: done
+          output:
+            ledger:
+              count: {received: 2, confirmed: 1, on_time: 1, late: 0, expired_without_reply: 1, pending: 0, owner_queue: 1, resolved: 0}
+              top_reasons: [{reason: financial, tickets: 1}, {reason: shipping, tickets: 1}]
+              ledger:
+                - {ticket: msg_0, first_reply_utc: "2026-12-16T11:10:00.001Z", outcome: on_time, disposition: answered}
+                - {ticket: msg_1, first_reply_utc: null, outcome: expired_without_reply, disposition: escalated}
+  - workflow:
+      id: find-brands
+      answers: {research: {note: The fictional lead packet is on file.}}
+      expect: {output: {state: done}}
+  - approve: {expect: 1, to: business@fern-kite.example}
+  - sent: {expect: 2}
+  - call:
+      op: objects.create
+      input: {type: customer, fields: {name: Plover Lantern Accounts, email: accounts@plover-lantern.example, region: Maharashtra, country: IN, address: "7 Fictional Lantern Lane, Example City"}}
+      expect: {output: {title: Plover Lantern Accounts}}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:plover", fields: {customer: "$record:customer:Plover Lantern Accounts"}}
+      expect: {output: {state: active}}
+  - next_day: {days: 16}
+  - workflow:
+      id: monthly-billing
+      expect:
+        output:
+          state: done
+          output:
+            billing:
+              installations:
+                - period: "2026-12"
+                  drafts: [{rule: monthly, amount_minor: 1238710}]

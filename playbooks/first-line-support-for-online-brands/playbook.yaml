@@ -1,0 +1,31 @@
+format: 1
+id: first-line-support-for-online-brands
+version: 1.0.0
+title: First-line support for online brands
+summary: Receive support email in a brand-owned inbox, verify order evidence, review each exact first response and show the owner which queues need action.
+category: ecommerce
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+requires: {engine: ">=0.1", modules: [business, agents, workflows, outreach, dashboards]}
+parameters:
+  - {id: desk_name, question: What name appears on your own prospect emails?, kind: text, sample: Parcel Desk, shareable: false}
+  - {id: market, question: Which market should the researcher look in?, kind: text, sample: Indian small direct-to-consumer retailers}
+  - {id: desk_mailbox, question: Which of your own mailboxes contacts prospective brands?, kind: connection, sample: con_desk}
+  - {id: monthly_fee, question: What is your agreed monthly fee for one queue?, kind: money, sample: "24000"}
+  - {id: part_months, question: How do you charge the first and last month?, kind: select, options: [full, by_days], sample: by_days}
+  - {id: terms_days, question: How many days is the invoice payable in?, kind: integer, default: 14}
+  - {id: tax_treatment, question: Which tax treatment has your accountant confirmed?, kind: select, options: [none, igst, cgst_sgst], sample: none}
+  - {id: tax_rate, question: What tax rate has your accountant confirmed?, kind: percent, required: false, sample: "18"}
+  - {id: service_code, question: Which service code should be on taxable invoices?, kind: text, required: false, sample: "998599"}
+permissions:
+  - {id: public-research, title: Read public brand sites, why: Check the brand’s own support and hiring pages before creating a lead., rule: allow, tools: [web.fetch], agents: [queue-researcher], count_per_day: 12}
+  - {id: invoice-review, title: Approve each exact invoice before issue, why: The owner checks the client terms and capacity before issuing a payable document., rule: ask, tools: [money.invoice_issue]}
+  - {id: no-direct-mail, title: Drafts wait in Outreach, why: Agents have no authority to send email from either the desk or a brand., rule: deny, tools: [inbox.send], agents: [queue-researcher, support-reviewer]}
+sources:
+  - {id: support-overload, title: How are you handling customer support once it grows past you personally?, publisher: Shopify Community, url: "https://community.shopify.com/t/how-are-you-handling-customer-support-once-it-grows-past-you-personally/660734", review_by: "2027-06-30", supports: The December 2026 research note identifies founder overload as a hiring trigger. The discussion is qualitative.}
+  - {id: support-audit, title: Outsourcing Shopify customer service, publisher: Wishup, url: "https://www.wishup.co/blog/blog-outsource-shopify-customer-service/", review_by: "2027-06-30", supports: The research note describes this vendor’s approach to reviewing a recent queue by enquiry type before outsourcing.}
+  - {id: freshworks, title: Freshdesk pricing, publisher: Freshworks, url: "https://www.freshworks.com/products/what-is-freshdesk/pricing/", review_by: "2027-06-30", supports: The provider lists per-seat helpdesk plans. Confirm the plan and price when scoping a pilot.}
+  - {id: chatwoot, title: Chatwoot project and helpdesk documentation, publisher: Chatwoot, url: "https://github.com/chatwoot/chatwoot", review_by: "2027-06-30", supports: The research note lists a self-hosted helpdesk as an alternative for shared inbox staffing. No connector or edition entitlement is assumed here.}
+changes: ["1.0.0. Add inbox intake, reviewed first responses, owner handoff and SLA evidence."]

@@ -1,0 +1,103 @@
+steps:
+  - id: capture
+    title: Capture an inbound email
+    owner: owner
+    consumes: [ss_brand.inbound_route, ss_brand.sla_hours]
+    produces: [ss_ticket.inbound_id, ss_ticket.thread_ref, ss_ticket.sender, ss_ticket.arrived, ss_ticket.arrived_day, ss_ticket.due, ss_ticket.risk_flag, ss_ticket.brand]
+    workflow: mail-intake#create
+    how: Check the dedicated brand mailbox matches the Chausar connection and preserve the original inbox and message references. Leave the customer’s words in the inbox.
+    if_fails: Check the latest connector sync and reconcile source messages with the tickets. Manage the queue in its original mailbox until intake is working again.
+  - id: review
+    title: Review policy, sender and order evidence
+    owner: owner
+    consumes: [capture, ss_brand.policy_revision]
+    produces: [ss_ticket.category, ss_ticket.reply_kind, ss_ticket.proof_kind, ss_ticket.evidence_ref, ss_ticket.reviewed_policy, ss_ticket.handoff_reason, ss_ticket.handed_at]
+    workflow: review-ticket#review
+    checks: [evidence_review]
+    approval: true
+    how: Read the original conversation and verify the checkout email and current carrier scan in the scoped store seat. For a decision beyond the desk, choose handoff and contact the duty owner.
+    if_fails: Ask for limited order verification or hand the ticket back to the brand. Recheck any active thread or newer reply before approving.
+  - id: prepare
+    title: Prepare one exact brand-owned first reply
+    owner: owner
+    consumes: [review]
+    produces: []
+    workflow: reply-queue#prepare_transit
+    checks: [safe_route, safe_words]
+    approval: true
+    how: Open the Outreach draft and verify the subject, exact body, original sender, sending brand and latest policy revision. Release only the message you reviewed.
+    if_fails: Stop the draft, record the reason and resolve the blocked sender or missing evidence before any reply. Check the Sent folder on an uncertain receipt.
+  - id: keep-evidence
+    title: Reconcile confirmed first replies and pending work
+    owner: owner
+    consumes: [prepare]
+    produces: [ss_ticket.confirmed_at, ss_ticket.receipt_ref, ss_ticket.sla_outcome, ss_ticket.reply_minutes]
+    workflow: record-reply#record
+    how: Open the send receipt, compare its timestamp with the ticket deadline, then run the weekly evidence workflow for that brand and received-date range.
+    if_fails: Carry uncertain or unrecorded outcomes into the weekly review. Check the same mailbox’s Sent folder before correcting the record or retrying any send.
+  - id: finish
+    title: Confirm who resolved the customer issue
+    owner: owner
+    consumes: [keep-evidence]
+    produces: [ss_ticket.resolution_ref]
+    how: Record the brand helpdesk resolution reference and close the ticket only when the brand confirms the outcome.
+    if_fails: Keep it visible for the next shift and ask the duty owner for an explicit disposition.
+checks:
+  - id: safe_route
+    title: The current policy and evidence permit this reply
+    applies_to: ss_ticket
+    kind: rule
+    severity: block
+    rule: "state == 'ready' and brand.state == 'active' and fields.risk_flag == 'routine' and not empty(fields.sender) and not empty(fields.reviewed_policy) and fields.reviewed_policy == brand.policy_revision and ((fields.reply_kind == 'in_transit' and fields.category == 'shipping' and fields.proof_kind == 'matched_in_transit' and not empty(fields.evidence_ref)) or (fields.reply_kind == 'verify_order' and fields.proof_kind == 'unverified' and in(fields.category, ['shipping', 'returns'])) or (fields.reply_kind == 'return_details' and fields.category == 'returns' and fields.proof_kind == 'general'))"
+    fail: Hold the draft and ask the reviewer to check the route, order evidence and current policy.
+  - id: safe_words
+    title: The text leaves order, payment and private details out
+    applies_to: message
+    kind: rule
+    severity: block
+    rule: "not any_of(lower(text), ['https://', 'http://', 'refund approved', 'will issue a refund', 'card number', 'password', 'address on file', 'arrive by', 'guarantee']) and not contains(lower(text), lower(fields.sender)) and (empty(fields.evidence_ref) or not contains(lower(text), lower(fields.evidence_ref)))"
+    fail: Use the approved template and keep internal references out of the customer message.
+  - id: evidence_review
+    title: The reviewer checked identity, recency and the risk of the next action
+    applies_to: ss_ticket
+    kind: judge
+    severity: warn
+    rubric:
+      - Confirm the original inbound sender and checked order belong together before disclosing shipment status.
+      - Confirm the current carrier scan supports the route or move the ticket to identification or handoff.
+      - Check that refund, chargeback, product safety and privacy decisions have a duty owner.
+    fail: The duty reviewer must settle the evidence before the reply can be released.
+evidence:
+  - {id: intake-source, kind: record, what: Original inbox thread and message IDs with the time received and reply deadline., proves: A real arrival exists and the first-reply clock is reproducible., required_for: [capture, review]}
+  - {id: route-review, kind: record, what: Reviewed policy and evidence reference plus the timestamp of any owner handoff., proves: The decision and escalation stayed with the correct people., required_for: [review]}
+  - {id: first-reply, kind: receipt, what: Outreach receipt ID and timestamp for the exact confirmed send., proves: A first response actually left the brand mailbox., required_for: [keep-evidence]}
+exceptions:
+  - id: verification
+    when: The sender cannot be matched or gives several conflicting order references.
+    handled_by: owner
+    action: Use the limited verification reply for a routine enquiry. Hand suspicious or multi-party messages to the brand without order details.
+  - id: duty-queue
+    when: A chargeback, privacy request, injury report, legal threat, refund or other exception needs the brand.
+    handled_by: owner
+    action: Read the original thread and use the duty rota immediately. Record the time the brand actually took ownership in its helpdesk.
+    detect: {type: ss_ticket, state: escalated}
+    raise_after_hours: 1
+  - id: sla-overrun
+    when: The recorded first-reply deadline passed without a confirmed send.
+    handled_by: owner
+    action: Reconcile Sent and the ticket receipt first. Move unstaffed work to the backup and review the arrival and approval timestamps.
+    detect: {type: ss_ticket, if: "fields.sla_outcome == 'missed'"}
+  - id: changed-policy
+    when: A ready reply was reviewed against an older policy revision.
+    handled_by: owner
+    action: Hold the Outreach draft and reassess the customer’s current request before writing again.
+    detect: {type: ss_ticket, state: ready, if: "fields.reviewed_policy != brand.policy_revision"}
+  - id: wrong-answer
+    when: A reply has already left and the brand finds an error.
+    handled_by: owner
+    action: Verify the sent text and correct it in the original thread under the brand’s authority. Log the review or policy error and keep the original receipt for the incident review.
+first_delivery:
+  - Configure each dedicated mailbox and mark which brand belongs to it. Check that no two active brands share an inbound route.
+  - Confirm the read-only order seat, current policy revision, customer processing instructions, duty owner and coverage hours before activation.
+  - Replay synthetic shipping, missing-order and hard escalation emails. Verify the timestamps and prove that withholding approval leaves the outbox empty.
+  - Compare the first live queue’s total with the original mailbox and reconcile the first weekly SLA ledger to the confirmed receipts.

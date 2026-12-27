@@ -1,0 +1,5 @@
+routines:
+  - {id: find-brands, title: Look for support desk leads, schedule: {weekly: tuesday, at: "09:15"}, do: {workflow: find-brands}, why: A small weekly batch gives the owner time to read the source and the exact intro.}
+  - {id: prepare-responses, title: Prepare reviewed first replies, schedule: {cron: "10 * * * *"}, do: {workflow: reply-queue}, why: Assembling drafts each hour keeps reviewed tickets visible even if the reviewer misses a manual run.}
+  - {id: overdue-tickets, title: Mark overdue first replies, schedule: {cron: "25 * * * *"}, do: {workflow: sla-watch}, why: The ledger records elapsed misses even if no outbound message was prepared.}
+  - {id: invoice-drafts, title: Draft monthly invoices, schedule: {monthly: 1, at: "10:30"}, do: {workflow: monthly-billing}, why: The operator checks the covered month before issuing a draft in Money.}

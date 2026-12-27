@@ -1,0 +1,33 @@
+id: recent-message
+title: A new email holds the pending shipping response, even when its conversation ID differs
+kind: edge
+fixtures: [fixtures/recent-message.yaml]
+steps:
+  - call: {op: sandbox.connect, input: {ids: [con_ember, con_desk]}, expect: {}}
+  - call: {op: sandbox.belongs, input: {id: con_ember, to: {type: ss_brand, id: "$fixture:ember"}}, expect: {}}
+  - workflow: {id: reply-queue, expect: {output: {state: done}}}
+  - call: {op: outreach.about, input: {type: ss_ticket, id: "$fixture:outbound"}, expect: {output: {waiting: 1, sent: 0}}}
+  - call:
+      op: sandbox.receive
+      input: {from: "sales-desk@ember-customer.example", to: con_desk, unrelated: true, text: "This is a desk inquiry outside the brand queue."}
+      expect: {}
+  - call:
+      op: sandbox.receive
+      input: {from: "lamp@ember-customer.example", to: con_ember, unrelated: true, text: "Following up on my earlier request about the parcel."}
+      expect: {}
+  - next_hours: {hours: 1}
+  - call:
+      op: objects.get
+      input: {id: "$fixture:outbound"}
+      expect: {output: {state: escalated, fields: {handoff_reason: "A newer inbound email changed the conversation. Inspect the source thread."}}}
+  - call:
+      op: objects.query
+      input: {type: ss_ticket, where: [{field: brand, op: eq, value: "$fixture:ember"}, {field: risk_flag, op: eq, value: coordination}]}
+      expect: {output: {total: 1, rows: [{state: escalated, fields: {handoff_reason: coordination}}]}}
+  - call:
+      op: objects.query
+      input: {type: ss_ticket, where: [{field: sender, op: eq, value: "sales-desk@ember-customer.example"}]}
+      expect: {output: {total: 0}}
+  - call: {op: outreach.about, input: {type: ss_ticket, id: "$fixture:outbound"}, expect: {output: {sent: 0, sequences: [{state: attention, sent: 0}]}}}
+  - approve: {expect: 0, to: lamp@ember-customer.example}
+  - sent: {expect: 0}

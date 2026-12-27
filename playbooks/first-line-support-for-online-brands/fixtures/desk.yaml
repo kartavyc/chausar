@@ -1,0 +1,25 @@
+note: Synthetic tenant, invoicing contact and prospective business. All addresses use reserved example domains.
+records:
+  - ref: plover
+    type: ss_brand
+    state: active
+    fields:
+      brand_name: Plover Lantern Goods
+      business_email: office@plover-lantern.example
+      inbound_route: con_plover
+      duty_owner: Brand duty owner and store lead
+      policy_revision: returns-2026-12
+      sla_hours: 2
+      monthly_capacity: 180
+      processor_ok: true
+      wants_email: true
+      can_read_orders: true
+      restricted_offer: false
+  - ref: prospect
+    type: ss_brand
+    state: found
+    fields:
+      brand_name: Fern Kite Studio
+      business_email: business@fern-kite.example
+      source_page: https://fern-kite.example/careers
+      signal: a hiring notice for part-time email support

@@ -1,0 +1,18 @@
+id: duplicate
+title: A new policy holds an outstanding reply and another queue pass cannot recreate it
+kind: duplicate
+fixtures: [fixtures/other-queues.yaml]
+steps:
+  - call: {op: sandbox.connect, input: {ids: [con_chalk]}, expect: {}}
+  - call: {op: sandbox.belongs, input: {id: con_chalk, to: {type: ss_brand, id: "$fixture:chalk"}}, expect: {}}
+  - check: {id: safe_route, record: blocked, expect: pass}
+  - workflow: {id: reply-queue, expect: {output: {state: done}}}
+  - workflow: {id: reply-queue, expect: {output: {state: done}}}
+  - call: {op: outreach.about, input: {type: ss_ticket, id: "$fixture:blocked"}, expect: {output: {waiting: 1, sent: 0}}}
+  - call: {op: objects.update, input: {id: "$fixture:chalk", fields: {policy_revision: returns-r4}}, expect: {}}
+  - call: {op: outreach.prepared, input: {}, expect: {output: {messages: [{checks: {blocks: [{code: condition_changed}]}}]}}}
+  - approve: {expect: 1, to: return@chalk-customer.example}
+  - next_hours: {hours: 2}
+  - workflow: {id: reply-queue, expect: {output: {state: done}}}
+  - call: {op: sandbox.outbox, input: {to: return@chalk-customer.example}, expect: {output: {count: 0}}}
+  - sent: {expect: 0}

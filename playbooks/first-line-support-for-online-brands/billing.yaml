@@ -1,0 +1,12 @@
+due_days: terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+invoices:
+  - {id: monthly, title: Covered email queue, every: month, for: {type: ss_brand, bill_to: customer, if: "state == 'active'"}, components: [desk_fee], message: invoice-ready}
+terms: The fee is for agreed coverage and ticket capacity. The owner confirms the invoice terms before issuing it.
+late:
+  - The owner reconciles payment and contacts the client directly from the desk mailbox.
+  - Agree any coverage pause with the client and hand over all open tickets before changing the queue.
+disputes: Compare the billed month with the coverage agreement and the volume ledger. Use the accounting credit process for an agreed correction.
+tax: The owner’s accountant confirms the treatment and any required service code before the first invoice.

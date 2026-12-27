@@ -1,0 +1,367 @@
+{
+  "id": "review-ticket",
+  "title": "Review a ticket’s route and source",
+  "summary": "The duty reviewer confirms a limited reply route based on the original inbox and the brand’s read-only policy evidence, or sends the decision to the brand.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start for the desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "ticket",
+        "kind": "tool",
+        "title": "Load the ticket and revision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.ticket_id }}"
+          }
+        },
+        "position": {
+          "x": 250,
+          "y": 0
+        }
+      },
+      {
+        "id": "fresh",
+        "kind": "condition",
+        "title": "Unreviewed support ticket?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.ticket.output.type }}",
+              "op": "eq",
+              "to": "ss_ticket"
+            },
+            {
+              "value": "{{ nodes.ticket.output.state }}",
+              "op": "eq",
+              "to": "received"
+            }
+          ]
+        },
+        "position": {
+          "x": 500,
+          "y": 0
+        }
+      },
+      {
+        "id": "brand",
+        "kind": "tool",
+        "title": "Read the current approved brand policy revision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.ticket.output.fields.brand }}"
+          }
+        },
+        "position": {
+          "x": 750,
+          "y": 0
+        }
+      },
+      {
+        "id": "proposal",
+        "kind": "code",
+        "title": "Validate the proposed category, evidence and route",
+        "config": {
+          "code": "const {category, route, proof, evidence, reason} = input;\nconst validCategory = [\"shipping\", \"returns\", \"product\", \"billing\", \"complaint\", \"legal\", \"safety\", \"privacy\", \"other\"].includes(category);\nconst routine = input.risk === \"routine\" && validCategory && (\n  (route === \"in_transit\" && category === \"shipping\" && proof === \"matched_in_transit\" && !!evidence.trim()) ||\n  (route === \"verify_order\" && [\"shipping\", \"returns\"].includes(category) && proof === \"unverified\") ||\n  (route === \"return_details\" && category === \"returns\" && proof === \"general\")\n);\nreturn {allowed: input.active && routine, category: validCategory ? category : \"other\",\n  reason: reason.trim() || \"This request needs a brand decision or additional source evidence.\"};",
+          "input": {
+            "category": "{{ trigger.category }}",
+            "route": "{{ trigger.route }}",
+            "proof": "{{ trigger.proof }}",
+            "evidence": "{{ trigger.evidence | default('', true) }}",
+            "reason": "{{ trigger.reason | default('', true) }}",
+            "risk": "{{ nodes.ticket.output.fields.risk_flag }}",
+            "active": "{{ nodes.brand.output.state == 'active' }}"
+          }
+        },
+        "position": {
+          "x": 1000,
+          "y": 0
+        }
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "The route satisfies queue policy?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.proposal.output.result.allowed }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 1250,
+          "y": 0
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Check current order facts and the original message",
+        "config": {
+          "question": "Review {{ nodes.ticket.output.fields.inbound_id }} in its original inbox before preparing {{ trigger.route }}.",
+          "details": "Open inbox conversation {{ nodes.ticket.output.fields.thread_ref }} and check the latest customer message. Confirm the recipient {{ nodes.ticket.output.fields.sender }} and policy revision {{ nodes.brand.output.fields.policy_revision }}. Order evidence supplied for this decision: {{ trigger.evidence | default('Identification or general enquiry only', true) }}. A status needs a recent carrier acceptance scan and sender/order match. Use handoff for an exception, another sender, a newer message or changed evidence.",
+          "choices": [
+            {
+              "id": "prepare",
+              "label": "Accept this route"
+            },
+            {
+              "id": "handoff",
+              "label": "Give to the duty owner"
+            },
+            {
+              "id": "hold",
+              "label": "Keep for more review"
+            }
+          ]
+        },
+        "position": {
+          "x": 1500,
+          "y": 0
+        }
+      },
+      {
+        "id": "accepted",
+        "kind": "tool",
+        "title": "Record the reviewed route with the exact source revision",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.ticket.output.id }}",
+            "fields": {
+              "category": "{{ nodes.proposal.output.result.category }}",
+              "reply_kind": "{{ trigger.route }}",
+              "proof_kind": "{{ trigger.proof }}",
+              "evidence_ref": "{{ trigger.evidence | default('', true) }}",
+              "reviewed_policy": "{{ nodes.brand.output.fields.policy_revision }}"
+            },
+            "version": "{{ nodes.ticket.output.version }}"
+          }
+        },
+        "position": {
+          "x": 1750,
+          "y": 0
+        }
+      },
+      {
+        "id": "route",
+        "kind": "tool",
+        "title": "Mark ready for an exact Outreach draft",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.ticket.output.id }}",
+            "event": "route"
+          }
+        },
+        "position": {
+          "x": 2000,
+          "y": 0
+        }
+      },
+      {
+        "id": "reason",
+        "kind": "tool",
+        "title": "Write the owner queue entry",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.ticket.output.id }}",
+            "fields": {
+              "category": "{{ nodes.proposal.output.result.category }}",
+              "handoff_reason": "{{ nodes.proposal.output.result.reason }}",
+              "handed_at": "{{ now }}"
+            },
+            "version": "{{ nodes.ticket.output.version }}"
+          }
+        },
+        "position": {
+          "x": 1500,
+          "y": 160
+        }
+      },
+      {
+        "id": "handoff",
+        "kind": "tool",
+        "title": "Ask the duty owner to take the case",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.ticket.output.id }}",
+            "event": "handoff"
+          }
+        },
+        "position": {
+          "x": 1750,
+          "y": 160
+        }
+      },
+      {
+        "id": "ready",
+        "kind": "end",
+        "title": "Ready for exact review in Outreach",
+        "config": {
+          "result": {
+            "state": "ready"
+          }
+        },
+        "position": {
+          "x": 2250,
+          "y": 0
+        }
+      },
+      {
+        "id": "escalated",
+        "kind": "end",
+        "title": "Owner queue entry saved",
+        "config": {
+          "result": {
+            "state": "escalated"
+          }
+        },
+        "position": {
+          "x": 2000,
+          "y": 160
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "No change to this ticket",
+        "config": {
+          "result": {
+            "state": "held"
+          }
+        },
+        "position": {
+          "x": 750,
+          "y": 160
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "ticket"
+      },
+      {
+        "from": "ticket",
+        "to": "fresh"
+      },
+      {
+        "from": "fresh",
+        "to": "brand",
+        "port": "yes"
+      },
+      {
+        "from": "fresh",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "brand",
+        "to": "proposal"
+      },
+      {
+        "from": "proposal",
+        "to": "eligible"
+      },
+      {
+        "from": "eligible",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "eligible",
+        "to": "reason",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "accepted",
+        "port": "prepare"
+      },
+      {
+        "from": "review",
+        "to": "reason",
+        "port": "handoff"
+      },
+      {
+        "from": "review",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "accepted",
+        "to": "route"
+      },
+      {
+        "from": "route",
+        "to": "ready"
+      },
+      {
+        "from": "reason",
+        "to": "handoff"
+      },
+      {
+        "from": "handoff",
+        "to": "escalated"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "ticket_id",
+        "label": "Support ticket ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "category",
+        "label": "Category, such as shipping or returns",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "route",
+        "label": "Route: in_transit, verify_order, return_details or handoff",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "proof",
+        "label": "Evidence result: matched_in_transit, unverified or general",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "evidence",
+        "label": "Internal order scan or policy reference",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "reason",
+        "label": "Safe reason to show the duty owner",
+        "kind": "text",
+        "required": false
+      }
+    ]
+  }
+}

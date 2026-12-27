@@ -1,0 +1,3 @@
+connectors:
+  - {id: mail, title: Dedicated email inboxes, why: The brand inbox brings customer email and is the only sender for that brand. The desk mailbox contacts prospective brands., tools: [], manual: Have the owner monitor the original inbox if its sync is unavailable. Pause automated drafts until the brand connection and ownership are confirmed.}
+  - {id: web, title: Public brand sites, why: Read the brand’s own pages to confirm a business contact and a staffing signal., tools: [web.fetch], optional: true, manual: Open the brand’s public page yourself and enter the observed source and published business address.}

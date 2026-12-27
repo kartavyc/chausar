@@ -1,0 +1,168 @@
+{
+  "id": "sla-watch",
+  "title": "Record expired first-reply targets",
+  "summary": "Check deadline and receipt fields against the same engine clock. Preserve handoffs and count expired unconfirmed replies separately.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start for the desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "pending",
+        "kind": "tool",
+        "title": "Earliest overdue tickets without an SLA result",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "ss_ticket",
+            "where": [
+              {
+                "field": "due",
+                "op": "lte",
+                "value": "{{ now }}"
+              },
+              {
+                "field": "sla_outcome",
+                "op": "empty",
+                "value": null
+              }
+            ],
+            "limit": 100,
+            "sort": [
+              {
+                "field": "due",
+                "dir": "asc"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 250,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Check each matching ticket",
+        "config": {
+          "items": "{{ nodes.pending.output.rows }}"
+        },
+        "position": {
+          "x": 500,
+          "y": 0
+        }
+      },
+      {
+        "id": "unsent",
+        "kind": "condition",
+        "title": "No confirmed first response?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ item.fields.confirmed_at }}",
+              "op": "empty",
+              "to": null
+            }
+          ]
+        },
+        "position": {
+          "x": 750,
+          "y": 0
+        }
+      },
+      {
+        "id": "missed",
+        "kind": "tool",
+        "title": "Record the elapsed deadline with optimistic revision",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ item.id }}",
+            "fields": {
+              "sla_outcome": "missed"
+            },
+            "version": "{{ item.version }}"
+          }
+        },
+        "on_error": "branch",
+        "position": {
+          "x": 1000,
+          "y": 0
+        }
+      },
+      {
+        "id": "skipped",
+        "kind": "end",
+        "title": "The ticket already has confirmed evidence or changed during the check",
+        "config": {
+          "result": {
+            "result": "skip"
+          }
+        },
+        "position": {
+          "x": 1000,
+          "y": 160
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Checked expired target queue",
+        "config": {
+          "result": {
+            "checked": "{{ nodes.pending.output.total }}"
+          }
+        },
+        "position": {
+          "x": 750,
+          "y": 160
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "pending"
+      },
+      {
+        "from": "pending",
+        "to": "each"
+      },
+      {
+        "from": "each",
+        "to": "unsent",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "unsent",
+        "to": "missed",
+        "port": "yes"
+      },
+      {
+        "from": "unsent",
+        "to": "skipped",
+        "port": "no"
+      },
+      {
+        "from": "missed",
+        "to": "skipped",
+        "port": "error"
+      }
+    ]
+  }
+}

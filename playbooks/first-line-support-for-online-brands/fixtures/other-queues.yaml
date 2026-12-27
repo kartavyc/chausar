@@ -1,0 +1,55 @@
+note: Synthetic queues for missing-order and replay tests. These brands and addresses are fictional.
+records:
+  - ref: penny
+    type: ss_brand
+    state: active
+    fields:
+      brand_name: Penny Fig Studio
+      inbound_route: con_penny
+      duty_owner: Queue supervisor
+      policy_revision: shipping-r9
+      sla_hours: 4
+      monthly_capacity: 30
+      processor_ok: true
+      wants_email: true
+      can_read_orders: true
+  - ref: chalk
+    type: ss_brand
+    state: active
+    fields:
+      brand_name: Chalk Finch Market
+      inbound_route: con_chalk
+      duty_owner: Weekend queue supervisor
+      policy_revision: returns-r3
+      sla_hours: 4
+      monthly_capacity: 30
+      processor_ok: true
+      wants_email: true
+      can_read_orders: true
+  - ref: unverified
+    type: ss_ticket
+    fields:
+      brand: penny
+      inbound_id: penny-verify
+      thread_ref: penny-thread
+      sender: parcel@penny-customer.example
+      arrived: "2026-12-16T10:00:00Z"
+      due: "2026-12-16T14:00:00Z"
+      arrived_day: "2026-12-16"
+      risk_flag: routine
+  - ref: blocked
+    type: ss_ticket
+    state: ready
+    fields:
+      brand: chalk
+      inbound_id: chalk-ready
+      thread_ref: chalk-thread
+      sender: return@chalk-customer.example
+      arrived: "2026-12-16T10:00:00Z"
+      due: "2026-12-16T14:00:00Z"
+      arrived_day: "2026-12-16"
+      risk_flag: routine
+      category: returns
+      proof_kind: general
+      reply_kind: return_details
+      reviewed_policy: returns-r3

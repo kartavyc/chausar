@@ -1,0 +1,60 @@
+{
+  "id": "monthly-billing",
+  "title": "Draft the previous month’s fees",
+  "summary": "Build invoice drafts from the agreed fee and covered days. The owner checks each draft in Money and controls issue and delivery.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start for the desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "drafts",
+        "kind": "tool",
+        "title": "Create monthly fee drafts from billing rules",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}"
+          }
+        },
+        "position": {
+          "x": 250,
+          "y": 0
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Monthly invoice drafting checked",
+        "config": {
+          "result": {
+            "billing": "{{ nodes.drafts.output }}"
+          }
+        },
+        "position": {
+          "x": 500,
+          "y": 0
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "drafts"
+      },
+      {
+        "from": "drafts",
+        "to": "done"
+      }
+    ]
+  }
+}

@@ -1,0 +1,75 @@
+customer:
+  who: Independent online retailers that already have an order system and a dedicated customer support inbox.
+  size: A founder-led team with one queue and a named backup on the brand side.
+  where: English-language email support for Indian direct-to-consumer brands.
+  buyer: The founder or operations lead who owns the inbox, policies and refunds.
+  signals:
+    - A courier disruption leaves dispatch enquiries unanswered while the owner checks orders one at a time.
+    - The owner is hiring seasonal queue coverage or has started logging repeat complaints about slow replies.
+  not_for:
+    - Stores that cannot grant least-privilege access or name an accountable duty owner.
+    - Stores that require voice, regulated product advice, fake replies or refund authority for the desk.
+problem:
+  statement: Order-status tickets and return requests land in the same inbox as disputes. A missed first reply looks like silence even when the warehouse is working on the order.
+  cost: Each repeat enquiry takes another lookup, and urgent cases compete with routine requests for the founder’s attention.
+  alternatives:
+    - Hire a support operator to work directly in the brand’s helpdesk.
+    - Buy a helpdesk seat and keep queue staffing in-house. See the Freshworks pricing reference.
+outcome:
+  statement: Give each recorded email an accountable disposition and show which first replies actually left before the agreed deadline.
+  measured_by: [tickets_received, first_replies, sla_on_time, owner_queue, first_reply_misses]
+offer:
+  name: First-line email support desk
+  summary: Review a dedicated email queue, verify order evidence before drafting, and hand sensitive decisions to the brand owner.
+  deliverables:
+    - {what: An inbox-linked ticket with a received timestamp, elapsed-hours deadline and risk route, by: [mail-intake]}
+    - {what: A first response prepared from a limited template and queued for exact review in the brand’s mailbox, by: [review-ticket, reply-queue]}
+    - {what: An owner queue and timestamped ledger that distinguishes a prepared response, a confirmed first reply and an escalation, by: [record-reply, weekly-evidence]}
+  includes:
+    - {what: A monthly invoice draft for the agreed capacity, by: [monthly-billing]}
+  excludes:
+    - Voice, chat and social channels, store changes, refunds, cancellation, and payment or identity investigation.
+    - Legal, health or product-safety advice, and continuous on-call coverage outside the signed staffing schedule.
+  cycle: Check the queue during the signed coverage hours. Measure elapsed time from inbox receipt, including overnight, and review one evidence batch each week.
+  pilot: Replay a scrubbed queue slice and review every draft with the brand before connecting the live inbox. Count actual order-lookup and review minutes.
+pricing:
+  model: Fixed monthly capacity for one email queue up to the agreed inbound volume. Discuss overflow before accepting another capacity band.
+  components:
+    - id: desk_fee
+      label: First-line email support
+      kind: recurring
+      price: monthly_fee
+      part_month: part_months
+      when: Billed after the service month for active brands, with the agreed treatment for part months.
+  guidance:
+    - Count unique inbound contacts in the same way as the pilot ledger. Discuss unusually long cases and channel additions before quoting.
+    - Customer refunds and credits stay in the brand’s order system and never enter the service fee.
+economics:
+  assumptions:
+    - {id: monthly_tickets, label: Tickets per covered month, value: 180, unit: tickets, source: estimate, note: Replace with the unique ticket count from a month of the same queue.}
+    - {id: minutes_per_ticket, label: Average handling and first review time, value: 8, unit: minutes, source: estimate, note: Time the first fifty tickets including identity checks and escalation notes.}
+    - {id: hourly_labour, label: Loaded reviewer cost per hour, value: 450, unit: rupees per hour, source: estimate, note: Replace with the actual labour and overhead for the people covering the inbox.}
+    - {id: monthly_tools, label: Seats and tooling per client, value: 1200, unit: rupees, source: estimate, note: Use the first monthly statements and allocate shared costs by active brands.}
+  formulas:
+    - {id: review_hours, label: Monthly handling hours, expr: a.monthly_tickets * a.minutes_per_ticket / 60, unit: hours}
+    - {id: service_cost, label: Monthly direct cost, expr: f.review_hours * a.hourly_labour + a.monthly_tools, unit: rupees}
+    - {id: contribution, label: Monthly contribution, expr: params.monthly_fee - f.service_cost, unit: rupees}
+  sensitivity:
+    - Courier outages raise the lookup minutes and concurrent workload. Recheck staffing against the hourly arrival curve of the pilot.
+    - Second channels and long dispute threads need their own staffing estimate before a quote.
+limits:
+  - id: minimum-order-details
+    kind: privacy
+    rule: Use a scoped brand inbox and read-only order seat. Disclose shipment status only after the checkout identity and order match.
+    handling: Record an internal evidence reference and a match decision. Retain the original message in the inbox instead of copying it into the ledger. An unmatched sender receives only a verification request.
+    sources: [support-audit, chatwoot]
+    enforced_by: [safe_route, safe_words]
+  - id: brand-only-financial-decisions
+    kind: professional
+    rule: Refunds, chargebacks, threats, unsafe products and any regulated advice belong to the brand owner.
+    handling: The ticket moves to the owner queue. No order changes, refund amounts, fault admissions or compensation promises are generated by the desk.
+    sources: [support-audit, support-overload]
+    enforced_by: [safe_route, safe_words, evidence_review]
+check_before_relying:
+  - The research note cites secondary coverage of India’s data protection rules. Confirm obligations and retention with the brand’s adviser and agree processing instructions before any live record arrives.
+  - The staffing plan and first-reply target are proposed per brand after measuring the pilot. Vendor-reported ticket mixes and quoted seat prices are not baseline evidence.

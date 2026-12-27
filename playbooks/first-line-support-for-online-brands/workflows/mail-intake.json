@@ -1,0 +1,548 @@
+{
+  "id": "mail-intake",
+  "title": "Receive a support email",
+  "summary": "Admit direct inbound email from exactly one active brand route and preserve only the source references and deadline. Obvious high-risk issues move straight to the duty queue.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start on the recorded event",
+        "config": {
+          "on": "event",
+          "topic": "inbox",
+          "event": "received",
+          "where": [
+            {
+              "field": "channel",
+              "op": "in",
+              "value": [
+                "mail",
+                "gmail",
+                "outlook",
+                "imap"
+              ]
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "screen",
+        "kind": "code",
+        "title": "Screen source metadata",
+        "config": {
+          "code": "const e = input.event;\nconst automatic = e.automatic || e.delivery_failure || e.group || e.opted_out ||\n  (e.auto_submitted && e.auto_submitted !== \"no\") || e.x_autoreply ||\n  /^(bulk|list|junk)$/i.test(String(e.precedence || \"\"));\nconst email = String(e.from || \"\").trim().toLowerCase();\nreturn {accepted: !automatic && Boolean(e.connection_id && e.identity_id && e.thread_id && e.message_id) &&\n  /^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$/.test(email), email};",
+          "input": {
+            "event": "{{ trigger.data }}"
+          }
+        },
+        "position": {
+          "x": 250,
+          "y": 0
+        }
+      },
+      {
+        "id": "admitted",
+        "kind": "condition",
+        "title": "Direct mail with an inbox identity?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.screen.output.result.accepted }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 500,
+          "y": 0
+        }
+      },
+      {
+        "id": "brand",
+        "kind": "tool",
+        "title": "Find the active brand for this inbox",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "ss_brand",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "active"
+              },
+              {
+                "field": "inbound_route",
+                "op": "eq",
+                "value": "{{ trigger.data.connection_id }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 750,
+          "y": 0
+        }
+      },
+      {
+        "id": "unique",
+        "kind": "condition",
+        "title": "Exactly one active brand?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.brand.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 1000,
+          "y": 0
+        }
+      },
+      {
+        "id": "repeat",
+        "kind": "tool",
+        "title": "Was this inbox message already admitted?",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "ss_ticket",
+            "where": [
+              {
+                "field": "inbound_id",
+                "op": "eq",
+                "value": "{{ trigger.data.message_id }}"
+              }
+            ],
+            "limit": 1,
+            "include_archived": true
+          }
+        },
+        "position": {
+          "x": 1250,
+          "y": 0
+        }
+      },
+      {
+        "id": "fresh",
+        "kind": "condition",
+        "title": "New source message?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.repeat.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 1500,
+          "y": 0
+        }
+      },
+      {
+        "id": "prior",
+        "kind": "tool",
+        "title": "Look for a ticket in this brand’s original thread",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "ss_ticket",
+            "where": [
+              {
+                "field": "brand",
+                "op": "eq",
+                "value": "{{ nodes.brand.output.rows.0.id }}"
+              },
+              {
+                "field": "thread_ref",
+                "op": "eq",
+                "value": "{{ trigger.data.thread_id }}"
+              }
+            ],
+            "limit": 2,
+            "include_archived": true
+          }
+        },
+        "position": {
+          "x": 1750,
+          "y": 0
+        }
+      },
+      {
+        "id": "correspondent",
+        "kind": "tool",
+        "title": "Look for open work for this correspondent in the same brand",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "ss_ticket",
+            "where": [
+              {
+                "field": "brand",
+                "op": "eq",
+                "value": "{{ nodes.brand.output.rows.0.id }}"
+              },
+              {
+                "field": "sender",
+                "op": "eq",
+                "value": "{{ nodes.screen.output.result.email }}"
+              },
+              {
+                "field": "state",
+                "op": "in",
+                "value": [
+                  "received",
+                  "ready",
+                  "answered",
+                  "escalated"
+                ]
+              }
+            ],
+            "limit": 1
+          }
+        },
+        "position": {
+          "x": 2000,
+          "y": 0
+        }
+      },
+      {
+        "id": "classify",
+        "kind": "code",
+        "title": "Set the deadline and safety signal",
+        "config": {
+          "code": "if (!Number.isSafeInteger(input.arrived)) throw new Error(\"The inbox event did not give a received timestamp.\");\nconst hours = Number(input.hours);\nif (!Number.isInteger(hours) || hours < 1 || hours > 168) throw new Error(\"Set one through 168 elapsed SLA hours on the brand.\");\nconst text = ((input.subject || \"\") + \" \" + (input.preview || \"\")).toLowerCase();\nlet risk = \"routine\";\nif (/\\b(injur(?:y|ed)|unsafe|poison|burn(?:ed|s)?|allergic|recall|chok(?:e|ing))\\b/.test(text)) risk = \"safety\";\nelse if (/\\b(lawyer|legal notice|lawsuit|sue|consumer court|journalist|press inquiry)\\b/.test(text)) risk = \"legal\";\nelse if (/\\b(charge[ -]?back|refund|fraud|cancel my|stolen card|payment dispute)\\b/.test(text)) risk = \"financial\";\nelse if (/\\b(delete my data|data breach|wrong address|change my address|privacy request|someone else.s order)\\b/.test(text)) risk = \"privacy\";\nelse if (input.prior > 0 || input.correspondent > 0 || input.has_files) risk = \"coordination\";\nreturn {risk, arrived: input.arrived, day: new Date(input.arrived).toISOString().slice(0,10),\n  due: input.arrived + hours * 3600000};",
+          "input": {
+            "arrived": "{{ trigger.at }}",
+            "subject": "{{ trigger.data.subject }}",
+            "preview": "{{ trigger.data.preview }}",
+            "has_files": "{{ trigger.data.has_files | default(false, true) }}",
+            "hours": "{{ nodes.brand.output.rows.0.fields.sla_hours }}",
+            "prior": "{{ nodes.prior.output.total }}",
+            "correspondent": "{{ nodes.correspondent.output.total }}"
+          }
+        },
+        "position": {
+          "x": 2250,
+          "y": 0
+        }
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Keep the inbound source and deadline",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "ss_ticket",
+            "source": "connector:email",
+            "fields": {
+              "brand": "{{ nodes.brand.output.rows.0.id }}",
+              "inbound_id": "{{ trigger.data.message_id }}",
+              "thread_ref": "{{ trigger.data.thread_id }}",
+              "sender": "{{ nodes.screen.output.result.email }}",
+              "arrived": "{{ nodes.classify.output.result.arrived }}",
+              "arrived_day": "{{ nodes.classify.output.result.day }}",
+              "due": "{{ nodes.classify.output.result.due }}",
+              "risk_flag": "{{ nodes.classify.output.result.risk }}"
+            }
+          }
+        },
+        "position": {
+          "x": 2500,
+          "y": 0
+        }
+      },
+      {
+        "id": "risk",
+        "kind": "condition",
+        "title": "Routine and new conversation?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.classify.output.result.risk }}",
+              "op": "eq",
+              "to": "routine"
+            }
+          ]
+        },
+        "position": {
+          "x": 2750,
+          "y": 0
+        }
+      },
+      {
+        "id": "flag",
+        "kind": "tool",
+        "title": "Record the handoff reason and time",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.create.output.id }}",
+            "fields": {
+              "handoff_reason": "{{ nodes.classify.output.result.risk }}",
+              "handed_at": "{{ now }}"
+            }
+          }
+        },
+        "position": {
+          "x": 3000,
+          "y": 0
+        }
+      },
+      {
+        "id": "handoff",
+        "kind": "tool",
+        "title": "Move this ticket to the duty queue",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.create.output.id }}",
+            "event": "handoff"
+          }
+        },
+        "position": {
+          "x": 3250,
+          "y": 0
+        }
+      },
+      {
+        "id": "ready_before",
+        "kind": "tool",
+        "title": "Find a previous draft about this original conversation",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "ss_ticket",
+            "where": [
+              {
+                "field": "brand",
+                "op": "eq",
+                "value": "{{ nodes.brand.output.rows.0.id }}"
+              },
+              {
+                "field": "sender",
+                "op": "eq",
+                "value": "{{ nodes.screen.output.result.email }}"
+              },
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "ready"
+              }
+            ],
+            "limit": 100
+          }
+        },
+        "position": {
+          "x": 3500,
+          "y": 0
+        }
+      },
+      {
+        "id": "each_pending",
+        "kind": "each",
+        "title": "Revoke earlier ready decisions for this conversation",
+        "config": {
+          "items": "{{ nodes.ready_before.output.rows }}"
+        },
+        "position": {
+          "x": 3750,
+          "y": 0
+        }
+      },
+      {
+        "id": "hold_old",
+        "kind": "tool",
+        "title": "Record a newer inbound event on the earlier ticket",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ item.id }}",
+            "fields": {
+              "handoff_reason": "A newer inbound email changed the conversation. Inspect the source thread.",
+              "handed_at": "{{ now }}"
+            },
+            "version": "{{ item.version }}"
+          }
+        },
+        "position": {
+          "x": 4000,
+          "y": 0
+        }
+      },
+      {
+        "id": "handoff_old",
+        "kind": "tool",
+        "title": "Withdraw the earlier release decision",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "handoff"
+          }
+        },
+        "position": {
+          "x": 4250,
+          "y": 0
+        }
+      },
+      {
+        "id": "kept",
+        "kind": "end",
+        "title": "Inbound ticket captured",
+        "config": {
+          "result": {
+            "result": "admitted"
+          }
+        },
+        "position": {
+          "x": 3000,
+          "y": 160
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Duty owner must inspect the original conversation",
+        "config": {
+          "result": {
+            "result": "owner_queue"
+          }
+        },
+        "position": {
+          "x": 4000,
+          "y": 160
+        }
+      },
+      {
+        "id": "ignored",
+        "kind": "end",
+        "title": "Outside the dedicated support route or already admitted",
+        "config": {
+          "result": {
+            "result": "ignored"
+          }
+        },
+        "position": {
+          "x": 750,
+          "y": 160
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "screen"
+      },
+      {
+        "from": "screen",
+        "to": "admitted"
+      },
+      {
+        "from": "admitted",
+        "to": "brand",
+        "port": "yes"
+      },
+      {
+        "from": "admitted",
+        "to": "ignored",
+        "port": "no"
+      },
+      {
+        "from": "brand",
+        "to": "unique"
+      },
+      {
+        "from": "unique",
+        "to": "repeat",
+        "port": "yes"
+      },
+      {
+        "from": "unique",
+        "to": "ignored",
+        "port": "no"
+      },
+      {
+        "from": "repeat",
+        "to": "fresh"
+      },
+      {
+        "from": "fresh",
+        "to": "prior",
+        "port": "yes"
+      },
+      {
+        "from": "fresh",
+        "to": "ignored",
+        "port": "no"
+      },
+      {
+        "from": "prior",
+        "to": "correspondent"
+      },
+      {
+        "from": "correspondent",
+        "to": "classify"
+      },
+      {
+        "from": "classify",
+        "to": "create"
+      },
+      {
+        "from": "create",
+        "to": "risk"
+      },
+      {
+        "from": "risk",
+        "to": "kept",
+        "port": "yes"
+      },
+      {
+        "from": "risk",
+        "to": "flag",
+        "port": "no"
+      },
+      {
+        "from": "flag",
+        "to": "handoff"
+      },
+      {
+        "from": "handoff",
+        "to": "ready_before"
+      },
+      {
+        "from": "ready_before",
+        "to": "each_pending"
+      },
+      {
+        "from": "each_pending",
+        "to": "hold_old",
+        "port": "item"
+      },
+      {
+        "from": "hold_old",
+        "to": "handoff_old"
+      },
+      {
+        "from": "each_pending",
+        "to": "held",
+        "port": "done"
+      }
+    ]
+  }
+}

@@ -1,0 +1,76 @@
+types:
+  - name: ss_brand
+    title: Support brand
+    plural: Support brands
+    title_field: brand_name
+    description: A retail brand and its approved inbound support route, commercial contact and versioned support policy.
+    fields:
+      - {name: brand_name, title: Brand, kind: text, required: true}
+      - {name: business_email, title: Business email, kind: email, sensitive: true}
+      - {name: source_page, title: Public source, kind: url}
+      - {name: signal, title: Why this brand, kind: text}
+      - {name: wants_email, title: Email coverage fits, kind: boolean}
+      - {name: can_read_orders, title: Scoped order access available, kind: boolean}
+      - {name: restricted_offer, title: Needs excluded work, kind: boolean}
+      - {name: inbound_route, title: Dedicated inbound connection ID, kind: text, sensitive: true}
+      - {name: duty_owner, title: Duty owner and backup, kind: text, sensitive: true}
+      - {name: policy_revision, title: Approved policy revision, kind: text}
+      - {name: sla_hours, title: First-reply target in elapsed hours, kind: integer}
+      - {name: monthly_capacity, title: Agreed monthly ticket capacity, kind: integer}
+      - {name: processor_ok, title: Processing terms signed, kind: boolean}
+      - {name: customer, title: Customer for invoicing, kind: relation, to: customer}
+    states:
+      states:
+        - {name: found, explain: The research is ready to check against the brand’s own public page.}
+        - {name: contacted, explain: An introductory note is recorded and the founder can respond.}
+        - {name: pilot, explain: The owner is checking the queue and policy alongside permissions before activation.}
+        - {name: active, explain: The dedicated mailbox is eligible for intake.}
+        - {name: closed, explain: The owner ended the engagement or declined this lead., final: true}
+      transitions:
+        - {from: found, event: contact, to: contacted, by: [owner, system]}
+        - {from: found, event: decline, to: closed, by: [owner]}
+        - {from: contacted, event: agree_pilot, to: pilot, by: [owner]}
+        - {from: contacted, event: decline, to: closed, by: [owner]}
+        - {from: pilot, event: activate, to: active, guard: "fields.processor_ok == true and fields.can_read_orders == true and fields.wants_email == true and fields.restricted_offer != true and not empty(fields.inbound_route) and not empty(fields.duty_owner) and not empty(fields.policy_revision) and fields.sla_hours >= 1 and fields.sla_hours <= 168 and fields.monthly_capacity > 0", by: [owner]}
+        - {from: pilot, event: decline, to: closed, by: [owner]}
+        - {from: active, event: end, to: closed, by: [owner]}
+  - name: ss_ticket
+    title: Support ticket
+    plural: Support tickets
+    title_field: inbound_id
+    description: One screened inbound email. Source references point to the brand mailbox. First-reply and escalation evidence are recorded separately.
+    fields:
+      - {name: brand, title: Brand, kind: relation, to: ss_brand, required: true}
+      - {name: inbound_id, title: Inbox message ID, kind: text, required: true}
+      - {name: thread_ref, title: Inbox conversation ID, kind: text, sensitive: true}
+      - {name: sender, title: Reply recipient from inbox, kind: email, sensitive: true}
+      - {name: arrived, title: Received time, kind: datetime, required: true}
+      - {name: due, title: First reply due, kind: datetime, required: true}
+      - {name: arrived_day, title: Received day, kind: date, required: true}
+      - {name: risk_flag, title: Intake safety signal, kind: select, options: [routine, financial, legal, safety, privacy, coordination], required: true}
+      - {name: category, title: Reviewed category, kind: select, options: [shipping, returns, product, billing, complaint, legal, safety, privacy, other]}
+      - {name: reply_kind, title: Approved response route, kind: select, options: [in_transit, verify_order, return_details]}
+      - {name: proof_kind, title: Order evidence result, kind: select, options: [matched_in_transit, unverified, general]}
+      - {name: evidence_ref, title: Read-only lookup or policy reference, kind: text, sensitive: true}
+      - {name: reviewed_policy, title: Policy revision reviewed, kind: text}
+      - {name: handoff_reason, title: Reason sent to the duty owner, kind: text}
+      - {name: handed_at, title: Added to the owner queue, kind: datetime}
+      - {name: confirmed_at, title: Confirmed first send, kind: datetime}
+      - {name: receipt_ref, title: Confirming send receipt ID, kind: text, sensitive: true}
+      - {name: reply_minutes, title: Elapsed whole minutes to first confirmed send, kind: integer}
+      - {name: sla_outcome, title: First reply deadline result, kind: select, options: [on_time, late, missed]}
+      - {name: resolution_ref, title: Owner resolution reference, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: received, explain: An inbound customer email is ready for source and policy review.}
+        - {name: ready, explain: The reviewer has accepted the route. Outreach still requires exact approval.}
+        - {name: answered, explain: The first send has a receipt. The brand still owns resolution.}
+        - {name: escalated, explain: The duty owner needs to act. Any ready draft is held.}
+        - {name: closed, explain: The duty owner has recorded an outcome in the source system., final: true}
+      transitions:
+        - {from: received, event: route, to: ready, guard: "fields.risk_flag == 'routine' and not empty(fields.reply_kind) and not empty(fields.reviewed_policy) and not empty(fields.sender)", by: [owner, system]}
+        - {from: received, event: handoff, to: escalated, guard: "not empty(fields.handoff_reason) and not empty(fields.handed_at)", by: [owner, system]}
+        - {from: ready, event: handoff, to: escalated, guard: "not empty(fields.handoff_reason) and not empty(fields.handed_at)", by: [owner, system]}
+        - {from: ready, event: confirm_send, to: answered, guard: "not empty(fields.receipt_ref) and not empty(fields.confirmed_at)", by: [owner, system]}
+        - {from: answered, event: resolve, to: closed, guard: "not empty(fields.resolution_ref)", by: [owner]}
+        - {from: escalated, event: resolve, to: closed, guard: "not empty(fields.resolution_ref)", by: [owner]}

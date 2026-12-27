@@ -1,0 +1,189 @@
+{
+  "id": "weekly-evidence",
+  "title": "Build a brand’s first-reply evidence",
+  "summary": "Return a date-bounded, privacy-minimised ledger for one brand with top reasons, outstanding handoffs, late sends and unconfirmed cases. Review before sharing.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start for the desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "brand",
+        "kind": "tool",
+        "title": "Verify the selected support brand",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.brand_id }}"
+          }
+        },
+        "position": {
+          "x": 250,
+          "y": 0
+        }
+      },
+      {
+        "id": "valid_brand",
+        "kind": "condition",
+        "title": "Selected record is a brand?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.brand.output.type }}",
+              "op": "eq",
+              "to": "ss_brand"
+            }
+          ]
+        },
+        "position": {
+          "x": 500,
+          "y": 0
+        }
+      },
+      {
+        "id": "tickets",
+        "kind": "tool",
+        "title": "Read one brand’s received cohort",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "ss_ticket",
+            "where": [
+              {
+                "field": "brand",
+                "op": "eq",
+                "value": "{{ nodes.brand.output.id }}"
+              },
+              {
+                "field": "arrived_day",
+                "op": "gte",
+                "value": "{{ trigger.from_day }}"
+              },
+              {
+                "field": "arrived_day",
+                "op": "lte",
+                "value": "{{ trigger.through_day }}"
+              }
+            ],
+            "limit": 1000,
+            "sort": [
+              {
+                "field": "arrived_day",
+                "dir": "asc"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 750,
+          "y": 0
+        }
+      },
+      {
+        "id": "make",
+        "kind": "code",
+        "title": "Calculate the ledger and priority reasons",
+        "config": {
+          "code": "const {from, through, rows, total} = input;\nconst isoDay = /^\\d{4}-\\d{2}-\\d{2}$/;\nif (!isoDay.test(from) || !isoDay.test(through) || through < from)\n  throw new Error(\"Give the first and last received days in YYYY-MM-DD order.\");\nif (rows.length !== total) throw new Error(\"The selected cohort exceeds the ledger limit. Run smaller ranges and reconcile one report before sharing.\");\nconst now = Date.parse(input.now);\nconst count = {received: rows.length, confirmed: 0, on_time: 0, late: 0, expired_without_reply: 0, pending: 0, owner_queue: 0, resolved: 0};\nconst reasons = {};\nconst stamp = (value) => value == null ? null : new Date(value).toISOString();\nconst ledger = rows.map(({fields: f, state}) => {\n  const reason = f.category || (f.risk_flag === \"routine\" ? \"unreviewed\" : f.risk_flag);\n  reasons[reason] = (reasons[reason] || 0) + 1;\n  const confirmed = f.confirmed_at != null && Boolean(f.receipt_ref);\n  const outcome = confirmed ? (f.confirmed_at <= f.due ? \"on_time\" : \"late\") :\n    (f.due <= now ? \"expired_without_reply\" : \"pending\");\n  count[outcome] += 1;\n  if (confirmed) count.confirmed += 1;\n  if (state === \"escalated\") count.owner_queue += 1;\n  if (state === \"closed\") count.resolved += 1;\n  return {ticket: f.inbound_id, category: reason, received_utc: stamp(f.arrived), due_utc: stamp(f.due), first_reply_utc: stamp(f.confirmed_at),\n    disposition: state, handoff_utc: stamp(f.handed_at), outcome};\n});\nconst top_reasons = Object.entries(reasons).sort((a,b) => (b[1] - a[1]) || a[0].localeCompare(b[0]))\n  .slice(0,5).map(([reason, tickets]) => ({reason, tickets}));\nreturn {brand: input.brand, from, through, count, top_reasons, ledger};",
+          "input": {
+            "brand": "{{ nodes.brand.output.title }}",
+            "through": "{{ trigger.through_day }}",
+            "total": "{{ nodes.tickets.output.total }}",
+            "rows": "{{ nodes.tickets.output.rows }}",
+            "now": "{{ now }}",
+            "from": "{{ trigger.from_day }}"
+          }
+        },
+        "position": {
+          "x": 1000,
+          "y": 0
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Private ledger ready for the owner",
+        "config": {
+          "result": {
+            "ledger": "{{ nodes.make.output.result }}"
+          }
+        },
+        "position": {
+          "x": 1250,
+          "y": 0
+        }
+      },
+      {
+        "id": "refused",
+        "kind": "end",
+        "title": "Select a support brand",
+        "config": {
+          "result": {
+            "result": "wrong_brand"
+          }
+        },
+        "position": {
+          "x": 750,
+          "y": 160
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "brand"
+      },
+      {
+        "from": "brand",
+        "to": "valid_brand"
+      },
+      {
+        "from": "valid_brand",
+        "to": "tickets",
+        "port": "yes"
+      },
+      {
+        "from": "valid_brand",
+        "to": "refused",
+        "port": "no"
+      },
+      {
+        "from": "tickets",
+        "to": "make"
+      },
+      {
+        "from": "make",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "brand_id",
+        "label": "Support brand ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "from_day",
+        "label": "First received day",
+        "kind": "date",
+        "required": true
+      },
+      {
+        "id": "through_day",
+        "label": "Last received day",
+        "kind": "date",
+        "required": true
+      }
+    ]
+  }
+}

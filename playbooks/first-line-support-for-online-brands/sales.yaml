@@ -1,0 +1,55 @@
+channels:
+  - id: public-business-inquiry
+    title: Brand hiring and trade enquiries
+    why: A brand hiring inbox help has an immediate coverage need and may publish a suitable business address.
+    steps:
+      - Read the hiring or brand operations page and the business enquiries page.
+      - Log one public observation and its source URL, and review each first message before sending.
+    limits: [One note per business. Use addresses designated for business inquiries. Honor a stop.]
+    needs: [web]
+    messages: [brand-intro]
+  - id: invited-referral
+    title: Introductions from fulfilment partners and founder communities
+    why: A partner may have seen the queue overwhelm a client after a shipping incident.
+    steps:
+      - Offer a queue audit method publicly where permitted. Move to private contact only if invited.
+      - Ask the brand to send a scrubbed sample after the scope call.
+    limits: [Take no customer records in a referral. Respect group and marketplace messaging rules.]
+    messages: [pilot-setup]
+research:
+  - {id: signal, step: Identify an observable hiring or support coverage signal., source: The brand’s public job or help page, fills: [ss_brand.signal, ss_brand.source_page], rule: Write the page’s actual observation without claiming the queue is neglected.}
+  - {id: contact, step: Find a suitable business enquiries mailbox., source: The brand’s own contact page, fills: [ss_brand.business_email, ss_brand.brand_name], rule: Leave the address blank if it is personal or guessed or designated for consumers.}
+  - {id: scope, step: Confirm email coverage and scoped lookup access along with sensitive topics., source: The scope call with the buyer, fills: [ss_brand.wants_email, ss_brand.can_read_orders, ss_brand.restricted_offer], rule: Record confirmed answers and flag excluded work for a decline.}
+qualification:
+  type: ss_brand
+  rules:
+    - {id: email_queue, when: "fields.wants_email == true", points: 4, reason: The requested service covers the brand’s email inbox.}
+    - {id: order_access, when: "fields.can_read_orders == true", points: 4, reason: The owner can grant order lookup without refund or mutation rights.}
+    - {id: named_owner, when: "not empty(fields.duty_owner)", points: 2, reason: A named duty owner can take unresolved and high-risk tickets.}
+  disqualify:
+    - {id: excluded_work, when: "fields.restricted_offer == true", reason: The buyer requires work outside first-line support. This includes refund authority and regulated advice.}
+  tiers:
+    - {id: pilot_ready, min: 8, action: Agree the scrubbed pilot and verify escalation coverage.}
+    - {id: needs_scope, min: 0, action: Confirm scope and access before quoting capacity.}
+process:
+  - {id: source, state: ss_brand.found, goal: Verify the contact and hiring signal., actions: [Read the source page and prepare one note.], owner: queue-researcher, messages: [brand-intro], wait_days: 7, exit: Prepare the intro or decline the lead.}
+  - {id: scope, state: ss_brand.contacted, goal: Establish queue volume and access., actions: [Review inbound replies in the desk mailbox and record the result of the scope call.], owner: owner, wait_days: 14, exit: Agree a pilot when invited or close the lead.}
+  - {id: pilot, state: ss_brand.pilot, goal: Check all intake and response controls with a scrubbed slice., actions: [Record the approved policies and ask the buyer to name their duty owner.], owner: owner, messages: [pilot-setup], wait_days: 14, exit: Activate only after form answers and access are confirmed.}
+  - {id: serve, state: ss_brand.active, goal: Cover the contracted queue and review evidence., actions: [Review the weekly evidence and staffing against arrivals.], owner: owner, exit: End service at the agreed date and revoke access.}
+onboarding:
+  type: ss_brand
+  message: pilot-setup
+  form:
+    - {field: inbound_route, label: Dedicated inbox connection ID, valid: "not empty(value)", sample: con_kite, missing: Connect the brand’s dedicated support mailbox and copy its connection ID., sensitive: true}
+    - {field: duty_owner, label: Duty owner and backup, valid: "not empty(value)", sample: Brand duty owner and store lead, missing: Name who takes urgent issues and who covers when they are away., sensitive: true}
+    - {field: policy_revision, label: Approved support policy revision, valid: "not empty(value)", sample: shipping-returns-2026-12, missing: Give the approved revision of the shipping and returns instructions.}
+    - {field: sla_hours, label: First-reply target elapsed hours, valid: "value >= 1 and value <= 168", sample: 8, missing: Agree a target from one through 168 elapsed hours.}
+    - {field: monthly_capacity, label: Monthly capacity, valid: "value > 0", sample: 180, missing: Agree a monthly ticket limit based on the pilot.}
+    - {field: processor_ok, label: Written processing terms accepted, valid: "value == true", sample: true, missing: Agree written processing and retention terms first.}
+  required:
+    - {id: seats, what: Brand mailbox ownership and read-only store seat, why: The source route and the sender both need separate verification., how: Connect the brand inbox and mark it as belonging to the brand. Use a scoped order lookup seat., until: Keep the brand in pilot status and use fictional data.}
+    - {id: policy, what: "Shipping, returns and escalation policy", why: A desk reviewer needs to know when a statement is current and when the owner must act., how: Register a revision plus duty schedule and backup in the brand’s controlled folder., until: Do not admit live tickets or prepare customer drafts.}
+retention:
+  - {id: evidence-review, when: "state == 'active'", action: Compare overdue first replies with arrival peaks and discuss who can cover the gaps.}
+upsell:
+  - {id: knowledge-pack, when: "state == 'active'", action: Offer a separately scoped help-centre pack when repeated shipping or returns questions appear in the weekly evidence.}

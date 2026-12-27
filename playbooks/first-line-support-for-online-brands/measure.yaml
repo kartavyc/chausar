@@ -1,0 +1,21 @@
+metrics:
+  - {id: tickets_received, title: Tickets received, definition: Admitted inbound emails counted once per inbox message ID., query: {type: ss_ticket, measures: [{fn: count, as: count}]}, per: brand, period: arrived_day, unit: count, good: up}
+  - {id: first_replies, title: Confirmed first replies, definition: Tickets with a confirmed in-window or late first response., query: {type: ss_ticket, where: [{field: sla_outcome, op: in, value: [on_time, late]}], measures: [{fn: count, as: count}]}, per: brand, period: arrived_day, unit: count, good: up}
+  - {id: sla_on_time, title: First replies on time, definition: Confirmed first sends at or before the target., query: {type: ss_ticket, where: [{field: sla_outcome, op: eq, value: on_time}], measures: [{fn: count, as: count}]}, per: brand, period: arrived_day, unit: count, good: up}
+  - {id: owner_queue, title: Awaiting a brand decision, definition: Unresolved owner handoffs. Count the open owner queue separately from acknowledgement., query: {type: ss_ticket, where: [{field: state, op: eq, value: escalated}], measures: [{fn: count, as: count}]}, unit: count, good: down}
+  - {id: first_reply_misses, title: Missed first-reply deadlines, definition: Late first send or an expired ticket still lacking a confirmed reply., query: {type: ss_ticket, where: [{field: sla_outcome, op: in, value: [late, missed]}], measures: [{fn: count, as: count}]}, per: brand, period: arrived_day, unit: count, good: down}
+dashboards:
+  - id: support-desk
+    title: Support desk
+    pages:
+      - id: queue
+        title: First replies and handoffs
+        widgets:
+          - {id: tickets, kind: stat, title: Tickets received, metric: tickets_received, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: answered, kind: stat, title: First replies confirmed, metric: first_replies, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: on-time, kind: stat, title: On time, metric: sla_on_time, layout: {x: 8, y: 0, w: 4, h: 2}}
+          - {id: misses, kind: stat, title: Missed targets, metric: first_reply_misses, layout: {x: 0, y: 2, w: 4, h: 2}}
+          - {id: duty, kind: stat, title: Brand decision needed, metric: owner_queue, layout: {x: 4, y: 2, w: 4, h: 2}}
+improvement:
+  - {id: staffing, cadence: weekly, reads: [first_replies, first_reply_misses, owner_queue], question: Where did receipt or review stall or wait for the duty owner?, who: owner, may_change: [Adjust staffing and backup coverage after checking the deadline evidence.]}
+  - {id: articles, cadence: monthly, reads: [tickets_received, sla_on_time], question: Which repeat ticket reason merits a policy or help-centre update?, who: owner, may_change: [Propose one policy-backed article and compare the share of tickets on that reason after publishing.]}

@@ -1,0 +1,246 @@
+{
+  "id": "record-reply",
+  "title": "Record the first confirmed customer reply",
+  "summary": "The Outreach sent event identifies a sequence. Read the exact first-step receipt and its sent timestamp before giving the ticket SLA credit.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start on the recorded event",
+        "config": {
+          "on": "event",
+          "topic": "outreach",
+          "event": "sent",
+          "where": [
+            {
+              "field": "about.type",
+              "op": "eq",
+              "value": "ss_ticket"
+            },
+            {
+              "field": "purpose",
+              "op": "eq",
+              "value": "reply"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "ticket",
+        "kind": "tool",
+        "title": "Read the actual ticket before reconciling",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.data.about.id }}"
+          }
+        },
+        "position": {
+          "x": 250,
+          "y": 0
+        }
+      },
+      {
+        "id": "sequence",
+        "kind": "tool",
+        "title": "Read the first message’s receipt",
+        "config": {
+          "tool": "outreach.get",
+          "input": {
+            "id": "{{ trigger.data.sequence_id }}"
+          }
+        },
+        "position": {
+          "x": 500,
+          "y": 0
+        }
+      },
+      {
+        "id": "actual",
+        "kind": "condition",
+        "title": "First confirmation with a receipt?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.sequence.output.steps.0.state }}",
+              "op": "eq",
+              "to": "sent"
+            },
+            {
+              "value": "{{ nodes.sequence.output.steps.0.receipt_id }}",
+              "op": "not_empty",
+              "to": null
+            },
+            {
+              "value": "{{ nodes.sequence.output.steps.0.sent_at }}",
+              "op": "not_empty",
+              "to": null
+            },
+            {
+              "value": "{{ nodes.ticket.output.fields.confirmed_at }}",
+              "op": "empty",
+              "to": null
+            }
+          ]
+        },
+        "position": {
+          "x": 750,
+          "y": 0
+        }
+      },
+      {
+        "id": "clock",
+        "kind": "code",
+        "title": "Calculate elapsed minutes and first-reply outcome",
+        "config": {
+          "code": "const {sent, arrived, due} = input;\nif (![sent, arrived, due].every(Number.isSafeInteger) || sent < arrived || due < arrived)\n  throw new Error(\"Reconcile the original timestamps before crediting the first reply.\");\nreturn {minutes: Math.floor((sent - arrived)/60000), outcome: sent <= due ? \"on_time\" : \"late\"};",
+          "input": {
+            "sent": "{{ nodes.sequence.output.steps.0.sent_at }}",
+            "arrived": "{{ nodes.ticket.output.fields.arrived }}",
+            "due": "{{ nodes.ticket.output.fields.due }}"
+          }
+        },
+        "position": {
+          "x": 1000,
+          "y": 0
+        }
+      },
+      {
+        "id": "record",
+        "kind": "tool",
+        "title": "Save only confirmed first-reply evidence",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.ticket.output.id }}",
+            "fields": {
+              "confirmed_at": "{{ nodes.sequence.output.steps.0.sent_at }}",
+              "receipt_ref": "{{ nodes.sequence.output.steps.0.receipt_id }}",
+              "reply_minutes": "{{ nodes.clock.output.result.minutes }}",
+              "sla_outcome": "{{ nodes.clock.output.result.outcome }}"
+            },
+            "version": "{{ nodes.ticket.output.version }}"
+          }
+        },
+        "position": {
+          "x": 1250,
+          "y": 0
+        }
+      },
+      {
+        "id": "still_ready",
+        "kind": "condition",
+        "title": "Is this still an open first-reply case?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.ticket.output.state }}",
+              "op": "eq",
+              "to": "ready"
+            }
+          ]
+        },
+        "position": {
+          "x": 1500,
+          "y": 0
+        }
+      },
+      {
+        "id": "answered",
+        "kind": "tool",
+        "title": "Record first response without closing the issue",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.ticket.output.id }}",
+            "event": "confirm_send"
+          }
+        },
+        "position": {
+          "x": 1750,
+          "y": 0
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Receipt reconciled",
+        "config": {
+          "result": {
+            "result": "confirmed"
+          }
+        },
+        "position": {
+          "x": 1750,
+          "y": 160
+        }
+      },
+      {
+        "id": "skip",
+        "kind": "end",
+        "title": "No new confirmed receipt",
+        "config": {
+          "result": {
+            "result": "unconfirmed"
+          }
+        },
+        "position": {
+          "x": 1000,
+          "y": 160
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "ticket"
+      },
+      {
+        "from": "ticket",
+        "to": "sequence"
+      },
+      {
+        "from": "sequence",
+        "to": "actual"
+      },
+      {
+        "from": "actual",
+        "to": "clock",
+        "port": "yes"
+      },
+      {
+        "from": "actual",
+        "to": "skip",
+        "port": "no"
+      },
+      {
+        "from": "clock",
+        "to": "record"
+      },
+      {
+        "from": "record",
+        "to": "still_ready"
+      },
+      {
+        "from": "still_ready",
+        "to": "answered",
+        "port": "yes"
+      },
+      {
+        "from": "still_ready",
+        "to": "done",
+        "port": "no"
+      },
+      {
+        "from": "answered",
+        "to": "done"
+      }
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+note: Synthetic brand and pending parcel reply for the new-message hold scenario.
+records:
+  - ref: ember
+    type: ss_brand
+    state: active
+    fields:
+      brand_name: Ember Bell Studio
+      inbound_route: con_ember
+      duty_owner: Ember queue owner and backup
+      policy_revision: support-r2
+      sla_hours: 8
+      monthly_capacity: 50
+      processor_ok: true
+      wants_email: true
+      can_read_orders: true
+  - ref: outbound
+    type: ss_ticket
+    state: ready
+    fields:
+      brand: ember
+      inbound_id: ember-open
+      thread_ref: ember-original-thread
+      sender: lamp@ember-customer.example
+      arrived: "2026-12-16T10:00:00Z"
+      due: "2026-12-16T18:00:00Z"
+      arrived_day: "2026-12-16"
+      risk_flag: routine
+      category: shipping
+      reply_kind: in_transit
+      proof_kind: matched_in_transit
+      evidence_ref: scan-EM-13
+      reviewed_policy: support-r2

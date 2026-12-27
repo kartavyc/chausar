@@ -1,0 +1,30 @@
+id: missing-information
+title: An unverified order is never given shipment status, and a missing mailbox cannot be bypassed
+kind: missing_information
+fixtures: [fixtures/other-queues.yaml]
+steps:
+  - form: {answers: {inbound_route: con_penny, duty_owner: Queue supervisor, policy_revision: shipping-r9, sla_hours: 0, monthly_capacity: 30}, expect: {missing: [processor_ok], invalid: [sla_hours]}}
+  - call: {op: sandbox.connect, input: {ids: [con_penny]}, expect: {}}
+  - call: {op: sandbox.belongs, input: {id: con_penny, to: {type: ss_brand, id: "$fixture:penny"}}, expect: {}}
+  - render: {message: invoice-ready, record: penny, expect: {contains: [Penny Fig Studio]}}
+  - render: {message: pilot-setup, record: penny, expect: {contains: [Penny Fig Studio, share of the days]}}
+  - check: {id: safe_route, record: unverified, expect: fail}
+  - check: {id: safe_words, message: verify-order, record: unverified, expect: pass}
+  - workflow:
+      id: review-ticket
+      input: {ticket_id: "$fixture:unverified", category: shipping, route: verify_order, proof: unverified}
+      choices: {review: prepare}
+      expect: {output: {state: done}}
+  - workflow: {id: reply-queue, expect: {output: {state: done}}}
+  - approve: {expect: 1, to: parcel@penny-customer.example}
+  - call:
+      op: sandbox.outbox
+      input: {to: parcel@penny-customer.example, contains: "carrier has the parcel"}
+      expect: {output: {count: 0}}
+  - call:
+      op: objects.get
+      input: {id: "$fixture:blocked"}
+      expect: {output: {state: escalated}}
+  - next_hours: {hours: 1}
+  - call: {op: objects.get, input: {id: "$fixture:unverified"}, expect: {output: {state: answered, fields: {sla_outcome: late}}}}
+  - sent: {expect: 1}
