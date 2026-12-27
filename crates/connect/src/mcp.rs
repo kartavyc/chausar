@@ -707,6 +707,9 @@ async fn start(
                     .map_err(|e| legacy_sse::initialize_error(s, e));
             }
             let mut cfg = StreamableHttpClientTransportConfig::with_uri(url.clone())
+                // A lost session is ambiguous after dispatch. Never automatically
+                // replay a tool call against a new, unreviewed session.
+                .reinit_on_expired_session(false)
                 .max_json_response_size(result::WIRE_LIMIT)
                 .max_sse_event_size(result::WIRE_LIMIT);
             if let Some((t, _)) = oauth {

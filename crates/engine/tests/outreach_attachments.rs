@@ -32,19 +32,24 @@ impl Connector for LocalMail {
 #[tokio::test(flavor = "multi_thread")]
 async fn candidate_mail_dispatch_requires_the_approved_workspace_file() {
     let mail = Arc::new(LocalMail { gmail: Gmail::new(), sent: Mutex::default() });
-    let k = testkit::kernel(vec![
-        Box::new(Connect::with(vec![mail.clone()])),
-        Box::new(chausar_files::FilesModule::default()),
-        Box::new(chausar_business::Business),
-        Box::new(chausar_outreach::Outreach),
-        Box::new(Careers {
-            timers: false,
-            bases: Bases::all_at("http://127.0.0.1:0"),
-            submitters: vec![],
-            bridge: None,
-        }),
-    ])
-    .await;
+    // Begin in daytime UTC so a scheduled visit is outside the nightly quiet hours.
+    let k = testkit::open(
+        testkit::temp_home(),
+        chausar_kernel::Clock::manual(testkit::START + 6 * HOUR),
+        vec![
+            Box::new(Connect::with(vec![mail.clone()])),
+            Box::new(chausar_files::FilesModule::default()),
+            Box::new(chausar_business::Business),
+            Box::new(chausar_outreach::Outreach),
+            Box::new(Careers {
+                timers: false,
+                bases: Bases::all_at("http://127.0.0.1:0"),
+                submitters: vec![],
+                bridge: None,
+            }),
+        ],
+    );
+    k.start().await.unwrap();
     let c = testkit::owner(&k);
     c.write(|tx| {
         tx.execute(
@@ -86,7 +91,7 @@ async fn candidate_mail_dispatch_requires_the_approved_workspace_file() {
             )
             .await
             .unwrap();
-        assert_eq!(approved["steps"][0]["state"], "approved");
+        assert_eq!(approved["steps"][0]["state"], "approved", "{approved}");
         // Claim the step without running its scheduled job. The real preflight and final send
         // guard then see the same state as when the job would call inbox.send.
         let id = step["id"].as_str().unwrap();

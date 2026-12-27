@@ -28,26 +28,6 @@ fn subscription_expiry(status: &Value) -> Option<SignInExpiry> {
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_explicit_subscription_metadata_for_an_authenticated_sign_in_counts() {
-        let mut status = json!({"state":"authenticated","expiresAt":700,"resetAt":800});
-        assert!(subscription_expiry(&status).is_none());
-        status["_meta"] = json!({"chausar.dev/subscriptionSignIn":{"signedInAt":100,"expiresAt":"700"}});
-        assert!(subscription_expiry(&status).is_none());
-        status["_meta"]["chausar.dev/subscriptionSignIn"]["expiresAt"] = json!(700);
-        let stamp = subscription_expiry(&status).unwrap();
-        assert!(stamp.is_current(100));
-        assert!(!stamp.is_current(99));
-        assert!(!stamp.is_current(700));
-        status["state"] = json!("unauthenticated");
-        assert!(subscription_expiry(&status).is_none());
-    }
-}
-
 impl Acp {
     fn not_installed(&self) -> Health {
         let mut fix = Fix::new(FixKind::Install, format!("Install {}", self.about.name));
@@ -197,5 +177,25 @@ impl Backend for Acp {
     }
     async fn clear(&self) {
         let _ = std::fs::remove_dir_all(&self.place);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_explicit_subscription_metadata_for_an_authenticated_sign_in_counts() {
+        let mut status = json!({"state":"authenticated","expiresAt":700,"resetAt":800});
+        assert!(subscription_expiry(&status).is_none());
+        status["_meta"] = json!({"chausar.dev/subscriptionSignIn":{"signedInAt":100,"expiresAt":"700"}});
+        assert!(subscription_expiry(&status).is_none());
+        status["_meta"]["chausar.dev/subscriptionSignIn"]["expiresAt"] = json!(700);
+        let stamp = subscription_expiry(&status).unwrap();
+        assert!(stamp.is_current(100));
+        assert!(!stamp.is_current(99));
+        assert!(!stamp.is_current(700));
+        status["state"] = json!("unauthenticated");
+        assert!(subscription_expiry(&status).is_none());
     }
 }

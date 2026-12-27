@@ -260,6 +260,7 @@ steps:
       input: {}
       expect: {"output": {"messages": [{"purpose": "job_application", "recipient": {"address": "dev@orbitlabs.example"}, "checks": {"blocks": [{"code": "yes_missing"}]}}]}}
   - approve: {"expect": 1, "to": "nisha@rao-family.example"}
+  - next_hours: {"hours": 1}
   - call: {"op": "sandbox.outbox", "input": {"to": "dev@orbitlabs.example"}, "expect": {"output": {"count": 0}}}
   - reply: {"from": "nisha@rao-family.example", "text": "Yes", "expect": "reply"}
   - call:
