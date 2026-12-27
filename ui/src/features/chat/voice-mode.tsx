@@ -12,6 +12,7 @@ import { Button, IconButton, Spinner } from "@/kit";
 import { go } from "@/shell/router";
 import { stopMessagePlayback, canHear, canRecord, useVoices, useLatest, canSpeak } from "./voice";
 import { useVoiceCall, type VoiceTarget } from "./voice-call";
+import { MicHelp } from "../settings/media-access";
 import { VoiceSetup } from "./voice-setup";
 import { HoldToTalk } from "./voice-hold";
 import { VoiceInput, speeds, turnHint } from "./voice-input";
@@ -221,6 +222,11 @@ function Studio({ target, close }: { target: VoiceTarget; close: () => void }) {
           <p role="alert" className="pt-3 text-center text-sm text-fail">
             {problem}
           </p>
+        )}
+        {v.blocked && (
+          <div className="mx-auto max-w-md px-3 py-2 text-center">
+            <MicHelp />
+          </div>
         )}
         {v.unspoken && <p className="pt-3 text-center text-sm text-fg2">{v.unspoken}</p>}
         {ready ? (

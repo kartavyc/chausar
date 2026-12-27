@@ -293,8 +293,8 @@ export const hi = {
   "Ask about screen from any app": "किसी भी ऐप से स्क्रीन के बारे में पूछें",
   "Drag to select an area. Esc cancels. Review and cover private details before sending.":
     "हिस्सा चुनने के लिए खींचें। रद्द करने के लिए Esc दबाएँ। भेजने से पहले निजी जानकारी जाँचें और ढकें।",
-  "This shortcut is unavailable. Check other apps or use ⇧⌘S while writing a message.":
-    "यह शॉर्टकट उपलब्ध नहीं है। दूसरे ऐप जाँचें या संदेश लिखते समय ⇧⌘S दबाएँ।",
+  "This shortcut is unavailable. Check other apps or choose Ask about screen in Chat.":
+    "यह शॉर्टकट उपलब्ध नहीं है। दूसरे ऐप जाँचें या चैट में स्क्रीन के बारे में पूछें चुनें।",
   "Quit Chausar to release this shortcut.": "शॉर्टकट को खाली करने के लिए Chausar बंद करें।",
   "The shortcut setting could not be saved on this Mac.": "इस Mac पर शॉर्टकट की सेटिंग सहेजी नहीं जा सकी।",
 

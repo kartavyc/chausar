@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { SettingTarget } from "./target";
 import { t } from "@/i18n";
 import { Section, Segmented, Switch, prefs, useStore } from "@/kit";
+import { DeviceMedia } from "./device-media";
 import { DeviceAccess } from "./device-access";
 import { DeviceConnection } from "./device-connection";
 import { DesktopUpdates } from "./desktop-updates";
@@ -77,6 +78,9 @@ export function ThisDevice() {
           </SettingTarget>
         </div>
       </Section>
+      <SettingTarget className="mb-10 p-3" name="media-access">
+        <DeviceMedia />
+      </SettingTarget>
       <DesktopUpdates />
       <Awake />
       <DeviceConnection />

@@ -25,6 +25,100 @@ pub async fn select_screen(window: tauri::WebviewWindow) -> Result<tauri::ipc::R
     }
 }
 
+// These controls belong to the local Mac, even if a different computer is
+// running the workspace. No permission changes or captures are requested.
+fn trusted_main(label: &str, url: &tauri::Url, focused: bool, visible: bool) -> bool {
+    label == "main" && crate::permissions::local(label, url) && focused && visible
+}
+
+fn ensure_main(window: &tauri::WebviewWindow) -> Result<(), ()> {
+    trusted_main(
+        window.label(),
+        &window.url().map_err(|_| ())?,
+        window.is_focused().unwrap_or(false),
+        window.is_visible().unwrap_or(false),
+    )
+    .then_some(())
+    .ok_or(())
+}
+
+#[tauri::command]
+pub fn screen_access(window: tauri::WebviewWindow) -> Result<bool, ()> {
+    ensure_main(&window)?;
+    #[cfg(target_os = "macos")]
+    {
+        #[link(name = "CoreGraphics", kind = "framework")]
+        unsafe extern "C" {
+            fn CGPreflightScreenCaptureAccess() -> bool;
+        }
+        // SAFETY: No arguments. Preflight only reads this application's state.
+        Ok(unsafe { CGPreflightScreenCaptureAccess() })
+    }
+    #[cfg(not(target_os = "macos"))]
+    Err(())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn pane(permission: &str) -> Result<&'static str, ()> {
+    match permission {
+        "microphone" => Ok("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"),
+        "screen" => Ok("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"),
+        _ => Err(()),
+    }
+}
+
+#[tauri::command]
+pub async fn open_privacy(window: tauri::WebviewWindow, permission: String) -> Result<(), ()> {
+    ensure_main(&window)?;
+    #[cfg(target_os = "macos")]
+    {
+        let url = pane(&permission)?;
+        tauri::async_runtime::spawn_blocking(move || {
+            std::process::Command::new("/usr/bin/open")
+                .arg(url)
+                .status()
+                .map_err(|_| ())?
+                .success()
+                .then_some(())
+                .ok_or(())
+        })
+        .await
+        .map_err(|_| ())?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = permission;
+        Err(())
+    }
+}
+
+#[cfg(test)]
+mod permission_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_active_main_window_can_use_the_two_privacy_panes() {
+        let local = tauri::Url::parse(if cfg!(target_os = "windows") {
+            "http://tauri.localhost/settings"
+        } else {
+            "tauri://localhost/settings"
+        })
+        .unwrap();
+        assert!(trusted_main("main", &local, true, true));
+        assert!(!trusted_main("main", &local, false, true));
+        assert!(!trusted_main("main", &local, true, false));
+        assert!(!trusted_main("compact", &local, true, true));
+        assert!(!trusted_main("main-1", &local, true, true));
+        let remote = tauri::Url::parse("https://team.example.org/").unwrap();
+        assert!(!trusted_main("main", &remote, true, true));
+        assert!(pane("microphone").unwrap().ends_with("?Privacy_Microphone"));
+        assert!(pane("screen").unwrap().ends_with("?Privacy_ScreenCapture"));
+        for input in ["", "http://example.org", "camera", "microphone?screen", "-a"] {
+            assert!(pane(input).is_err());
+        }
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) mod mac {
     use std::fs;

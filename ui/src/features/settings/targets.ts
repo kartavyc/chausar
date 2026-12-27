@@ -25,6 +25,12 @@ export const destinations = [
     section: "this-device",
     words: "agent steps trace activity mcp calls debugging टूल नाम चरण",
   },
+  {
+    id: "media-access",
+    title: "Microphone and screen",
+    section: "this-device",
+    words: "mic input audio dictate voice record permission capture screenshot sound माइक आवाज़ अनुमति स्क्रीन",
+  },
   { id: "language", title: "Language", section: "this-device", words: "English Hindi हिन्दी अँग्रेज़ी" },
   {
     id: "send-key",

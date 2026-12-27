@@ -1,4 +1,35 @@
 export const voiceHi = {
+  "Microphone and screen": "माइक्रोफ़ोन और स्क्रीन",
+  "Voice mode and dictation use this input on this device.":
+    "इस डिवाइस पर बोलकर बातचीत करने और लिखने के लिए यही माइक इस्तेमाल होगा।",
+  "Select an area in Chat. Hide private details and review before sending. This does not give agents control.":
+    "चैट में स्क्रीन का हिस्सा चुनें। निजी जानकारी छिपाकर भेजने से पहले जाँचें। इससे एजेंट को नियंत्रण नहीं मिलता।",
+  "To ask about your screen, attach a screenshot to a message. Hide private details first.":
+    "स्क्रीन के बारे में पूछने के लिए संदेश में स्क्रीनशॉट जोड़ें। पहले निजी जानकारी छिपा लें।",
+  "Open Privacy & Security from System Settings on this Mac.":
+    "इस Mac की System Settings में Privacy & Security खोलें।",
+  "Open screen privacy settings": "स्क्रीन की गोपनीयता सेटिंग खोलें",
+  "Open microphone privacy settings": "माइक की गोपनीयता सेटिंग खोलें",
+  "In System Settings, choose Privacy & Security, then Microphone. Allow Chausar and try again.":
+    "System Settings में Privacy & Security और फिर Microphone चुनें। Chausar को अनुमति दें और दोबारा कोशिश करें।",
+  "Allow Chausar to use your microphone in device privacy settings, then try again.":
+    "डिवाइस की गोपनीयता सेटिंग में Chausar को माइक की अनुमति दें और फिर कोशिश करें।",
+  "Allow microphone access for this site in your browser and for the browser in device settings.":
+    "ब्राउज़र में इस साइट को और डिवाइस की सेटिंग में ब्राउज़र को माइक की अनुमति दें।",
+  "While writing a message": "संदेश लिखते समय",
+  "Set a key for Ask about screen in Settings under Shortcuts.":
+    "सेटिंग में शॉर्टकट खोलकर स्क्रीन के बारे में पूछने की कुंजी तय करें।",
+  "Checking screen access": "स्क्रीन की अनुमति जाँच रहे हैं",
+  "This Mac allows screen access.": "इस Mac पर स्क्रीन देखने की अनुमति है।",
+  "This Mac has not granted screen access.": "इस Mac पर स्क्रीन देखने की अनुमति नहीं मिली है।",
+  "Check screen access in System Settings.": "System Settings में स्क्रीन की अनुमति जाँचें।",
+  "Go to Privacy & Security, then Screen & System Audio Recording. Allow Chausar. Reopen the app if your Mac asks.":
+    "Privacy & Security में Screen & System Audio Recording खोलें। Chausar को अनुमति दें। Mac के कहने पर ऐप फिर खोलें।",
+  "Check screen access again": "स्क्रीन की अनुमति फिर जाँचें",
+  "Check microphone": "माइक जाँचें",
+  "Testing {name}": "{name} की जाँच हो रही है",
+  "Select an area again": "हिस्सा फिर चुनें",
+
   "Dictate into this field": "यहाँ बोलकर लिखें",
   "No speech detected. Try again.": "आवाज़ सुनाई नहीं दी। फिर कोशिश करें।",
   "Could not transcribe on this computer. Try again.": "इस कंप्यूटर पर आवाज़ को लिख नहीं सके। फिर कोशिश करें।",

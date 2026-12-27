@@ -3,7 +3,16 @@ import { t } from "@/i18n";
 import { Button, Segmented, store } from "@/kit";
 import { Ear, micProblem, speechLanguage, type SpeechLanguage } from "./voice";
 import { DictationLanguage } from "./speech-language";
-import { microphoneError } from "./talk";
+import { MicHelp } from "../settings/media-access";
+
+export function microphoneError(err: unknown) {
+  const why = micProblem(err);
+  return why === "blocked"
+    ? t("The microphone is not allowed. Allow it for Chausar in this computer's privacy settings.")
+    : why === "none"
+      ? t("No microphone was found.")
+      : t("The microphone could not be started.");
+}
 
 export function inputError(err: unknown, deviceId: string) {
   return deviceId && micProblem(err) === "none"
@@ -50,6 +59,10 @@ type Input = { hold: boolean; deviceId: string; pause: number; speed: number };
 export const talkKeys = ["V", "T", "K"] as const;
 export type TalkKey = (typeof talkKeys)[number] | "";
 const saved = store<Input>("chausar.voice.input", { hold: false, deviceId: "", pause: 900, speed: 1 });
+export function selectedInput() {
+  const id = saved.get().deviceId;
+  return typeof id === "string" ? id : "";
+}
 const pauses = [600, 900, 1500, 2500, 4000];
 export const speeds = [0.75, 1, 1.25, 1.5, 2];
 export function readingSpeed() {
@@ -67,7 +80,7 @@ export function useVoiceInput() {
     const s = saved.get();
     return {
       hold: s.hold === true,
-      deviceId: typeof s.deviceId === "string" ? s.deviceId : "",
+      deviceId: selectedInput(),
       pause: pauses.includes(s.pause) ? s.pause : 900,
       speed: speeds.includes(s.speed) ? s.speed : 1,
     };
@@ -102,101 +115,6 @@ export function VoiceInput({
   checking: boolean;
   setChecking: (value: boolean) => void;
 }) {
-  const [devices, list] = useState<MediaDeviceInfo[]>([]);
-  const [level, setLevel] = useState(0);
-  const [message, notify] = useState("");
-  const test = useRef<Ear | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const refresh = useCallback(() => {
-    // Some browser views expose only the default input.
-    void navigator.mediaDevices
-      .enumerateDevices?.()
-      .then((items) => {
-        list(items.filter((i) => i.kind === "audioinput" && !!i.deviceId && i.deviceId !== "default"));
-      })
-      .catch(() => list([]));
-  }, []);
-  const stop = useCallback(() => {
-    if (!test.current) return;
-    test.current.stop();
-    test.current = null;
-    clearTimeout(timer.current);
-    setChecking(false);
-    setLevel(0);
-  }, [setChecking]);
-  useEffect(() => {
-    refresh();
-    const media = navigator.mediaDevices;
-    media.addEventListener?.("devicechange", refresh);
-    return () => media.removeEventListener?.("devicechange", refresh);
-  }, [refresh]);
-  useLayoutEffect(() => {
-    const cancel = () => {
-      if (test.current) {
-        stop();
-        notify(t("Microphone test stopped."));
-      }
-    };
-    const hide = () => {
-      if (document.hidden) cancel();
-    };
-    window.addEventListener("pagehide", cancel);
-    window.addEventListener("blur", cancel);
-    document.addEventListener("visibilitychange", hide);
-    return () => {
-      window.removeEventListener("pagehide", cancel);
-      window.removeEventListener("blur", cancel);
-      document.removeEventListener("visibilitychange", hide);
-      stop();
-    };
-  }, [stop]);
-  const check = async () => {
-    if (test.current) {
-      stop();
-      notify(t("Microphone test stopped."));
-      return;
-    }
-    const mic = new Ear();
-    mic.meterOnly = true;
-    test.current = mic;
-    let heard = false;
-    setChecking(true);
-    notify(t("Starting microphone"));
-    mic.onLevel = (value) => {
-      if (test.current !== mic) return;
-      setLevel(value);
-      if (!heard && value > 0.12) {
-        heard = true;
-        notify(t("Sound detected."));
-      }
-    };
-    mic.onEnded = () => {
-      if (test.current !== mic) return;
-      stop();
-      notify(t("Microphone disconnected. Choose another input and try again."));
-    };
-    try {
-      await mic.start(settings.deviceId);
-      if (test.current !== mic) return mic.stop();
-      refresh();
-      notify(t("Checking the microphone for 8 seconds."));
-      timer.current = setTimeout(() => {
-        if (test.current !== mic) return;
-        stop();
-        notify(
-          heard
-            ? t("Sound detected. Microphone off.")
-            : t("No microphone signal. Check mute or choose another input."),
-        );
-      }, 8000);
-    } catch (err) {
-      if (test.current !== mic) return;
-      stop();
-      notify(inputError(err, settings.deviceId));
-      refresh();
-    }
-  };
-  const stale = settings.deviceId && !devices.some((d) => d.deviceId === settings.deviceId);
   return (
     <div className="w-full max-w-md space-y-2 text-sm">
       <div className="flex flex-wrap items-center gap-2">
@@ -253,6 +171,124 @@ export function VoiceInput({
         )}
       </div>
       {!live && <DictationLanguage disabled={checking} value={language} choose={setLanguage} />}
+      <MicrophoneCheck settings={settings} change={change} checking={checking} setChecking={setChecking} />
+    </div>
+  );
+}
+export function MicrophoneCheck({
+  inSettings = false,
+  settings,
+  change,
+  checking,
+  setChecking,
+}: Pick<ReturnType<typeof useVoiceInput>, "settings" | "change"> & {
+  inSettings?: boolean;
+  checking: boolean;
+  setChecking: (value: boolean) => void;
+}) {
+  const [blocked, block] = useState(false);
+  const [actual, label] = useState("");
+  const [devices, list] = useState<MediaDeviceInfo[]>([]);
+  const [level, setLevel] = useState(0);
+  const [message, notify] = useState("");
+  const test = useRef<Ear | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const refresh = useCallback(() => {
+    // Some browser views expose only the default input.
+    void navigator.mediaDevices
+      .enumerateDevices?.()
+      .then((items) => {
+        list(items.filter((i) => i.kind === "audioinput" && !!i.deviceId && i.deviceId !== "default"));
+      })
+      .catch(() => list([]));
+  }, []);
+  const stop = useCallback(() => {
+    if (!test.current) return;
+    test.current.stop();
+    test.current = null;
+    clearTimeout(timer.current);
+    setChecking(false);
+    setLevel(0);
+  }, [setChecking]);
+  useEffect(() => {
+    refresh();
+    const media = navigator.mediaDevices;
+    media.addEventListener?.("devicechange", refresh);
+    return () => media.removeEventListener?.("devicechange", refresh);
+  }, [refresh]);
+  useLayoutEffect(() => {
+    const cancel = () => {
+      if (test.current) {
+        stop();
+        notify(t("Microphone test stopped."));
+      }
+    };
+    const hide = () => {
+      if (document.hidden) cancel();
+    };
+    window.addEventListener("pagehide", cancel);
+    window.addEventListener("blur", cancel);
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      window.removeEventListener("pagehide", cancel);
+      window.removeEventListener("blur", cancel);
+      document.removeEventListener("visibilitychange", hide);
+      stop();
+    };
+  }, [stop]);
+  const check = async () => {
+    if (test.current) {
+      stop();
+      notify(t("Microphone test stopped."));
+      return;
+    }
+    block(false);
+    label("");
+    const mic = new Ear();
+    mic.meterOnly = true;
+    test.current = mic;
+    let heard = false;
+    setChecking(true);
+    notify(t("Starting microphone"));
+    mic.onLevel = (value) => {
+      if (test.current !== mic) return;
+      setLevel(value);
+      if (!heard && value > 0.12) {
+        heard = true;
+        notify(t("Sound detected."));
+      }
+    };
+    mic.onEnded = () => {
+      if (test.current !== mic) return;
+      stop();
+      notify(t("Microphone disconnected. Choose another input and try again."));
+    };
+    try {
+      await mic.start(settings.deviceId);
+      if (test.current !== mic) return mic.stop();
+      refresh();
+      label(mic.inputLabel ?? "");
+      notify(t("Checking the microphone for 8 seconds."));
+      timer.current = setTimeout(() => {
+        if (test.current !== mic) return;
+        stop();
+        notify(
+          heard
+            ? t("Sound detected. Microphone off.")
+            : t("No microphone signal. Check mute or choose another input."),
+        );
+      }, 8000);
+    } catch (err) {
+      if (test.current !== mic) return;
+      stop();
+      block(micProblem(err) === "blocked");
+      notify(inputError(err, settings.deviceId));
+      refresh();
+    }
+  };
+  const stale = settings.deviceId && !devices.some((d) => d.deviceId === settings.deviceId);
+  return (
+    <div className="w-full max-w-md space-y-2 text-sm">
       <div className="flex items-center gap-2">
         <select
           className={selectStyle + " flex-1"}
@@ -260,6 +296,8 @@ export function VoiceInput({
           disabled={checking}
           value={settings.deviceId}
           onChange={(e) => {
+            block(false);
+            label("");
             notify("");
             change({ deviceId: e.target.value });
           }}
@@ -276,12 +314,16 @@ export function VoiceInput({
           {checking ? t("Stop test") : t("Test mic")}
         </Button>
       </div>
+      {actual && checking && (
+        <p className="text-xs break-words text-fg2">{t("Testing {name}", { name: actual })}</p>
+      )}
       {checking && (
         <meter min={0} max={1} value={level} aria-label={t("Microphone level")} className="block w-full" />
       )}
       <p className="text-xs text-fg2" aria-live="polite">
         {message || t("Test sound levels here. No recording, upload or charge.")}
       </p>
+      {blocked && <MicHelp inlineButton={!inSettings} />}
     </div>
   );
 }

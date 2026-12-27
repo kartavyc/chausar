@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { screenAccess, ScreenAccess, ScreenHint } from "../settings/media-access";
 import { useWorkspace } from "@/engine";
 import { CommandKey, useCommands } from "@/shell/commands";
 import { t } from "@/i18n";
@@ -57,6 +58,7 @@ export function AskScreen({
   const workspace = useWorkspace();
   const command = useCommands().find((c) => c.id === "chat.screen");
   const invoke = (window.__TAURI__ as Shell | undefined)?.core?.invoke;
+  const [help, setHelp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [image, setImage] = useState<HTMLImageElement>();
   const [question, setQuestion] = useState("");
@@ -95,6 +97,7 @@ export function AskScreen({
   function reset() {
     ticket.current++;
     setBusy(false);
+    setHelp(false);
     setImage(undefined);
     setMasks([]);
     setDrag(undefined);
@@ -103,11 +106,18 @@ export function AskScreen({
   async function pick(fromShortcut = false) {
     if (!invoke || busy) return;
     setBusy(true);
+    setHelp(false);
     const current = ++ticket.current;
     try {
       const result = await invoke(fromShortcut ? "take_screen_selection" : "select_screen");
       const data = Array.isArray(result) ? new Uint8Array(result).buffer : result;
-      if (!data.byteLength || current !== ticket.current) return;
+      if (current !== ticket.current) return;
+      if (!data.byteLength) {
+        // Escape normally returns an empty selection. Mac permission failures
+        // can look the same. Never repeat the capture or assume access failed.
+        if (!fromShortcut && (await screenAccess()) === false && current === ticket.current) setHelp(true);
+        return;
+      }
       const url = URL.createObjectURL(new Blob([data], { type: "image/png" }));
       try {
         const img = new Image();
@@ -119,12 +129,10 @@ export function AskScreen({
         URL.revokeObjectURL(url);
       }
     } catch {
-      if (current === ticket.current)
-        toast(
-          fromShortcut
-            ? t("This selection expired. Select the area again.")
-            : t("Could not select that area. Check Mac screen recording access or try a smaller area."),
-        );
+      if (current === ticket.current) {
+        if (fromShortcut) toast(t("This selection expired. Select the area again."));
+        else setHelp(true);
+      }
     } finally {
       if (current === ticket.current) setBusy(false);
     }
@@ -160,6 +168,28 @@ export function AskScreen({
         disabled={disabled || busy}
         onClick={() => void pick()}
       />
+      {help && (
+        <Dialog
+          open
+          title={t("Ask about screen")}
+          about={t("Could not select that area. Check Mac screen recording access or try a smaller area.")}
+          onOpenChange={(open) => {
+            if (!open) reset();
+          }}
+          actions={
+            <>
+              <Button kind="ghost" onClick={reset}>
+                {t("Cancel")}
+              </Button>
+              <Button kind="primary" disabled={busy || disabled} onClick={() => void pick()}>
+                {t("Select an area again")}
+              </Button>
+            </>
+          }
+        >
+          <ScreenAccess shortcut={command?.shortcut} />
+        </Dialog>
+      )}
       {image && (
         <Dialog
           open
@@ -212,7 +242,8 @@ export function AskScreen({
               }}
               onLostPointerCapture={() => setDrag(undefined)}
             />
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <ScreenHint shortcut={command?.shortcut} />
               <Button
                 size="sm"
                 icon={Undo2}

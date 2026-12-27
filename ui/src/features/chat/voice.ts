@@ -97,6 +97,10 @@ export class Ear {
     return this.c !== null;
   }
 
+  get inputLabel() {
+    return this.c?.stream.getAudioTracks()[0]?.label?.trim();
+  }
+
   async start(deviceId = "") {
     if (this.c) return;
     // Asked here, when the person pressed the button, and nowhere else.

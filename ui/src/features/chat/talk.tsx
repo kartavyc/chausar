@@ -3,18 +3,11 @@ import { Mic, Square as StopIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { asError, useCall, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Popover, Spinner, toastError, useStore } from "@/kit";
+import { Button, Dialog, Popover, Spinner, toastError, useStore } from "@/kit";
+import { selectedInput, inputError, MicrophoneCheck, useVoiceInput } from "./voice-input";
+import { goToSetting } from "../settings/target";
 import { VoiceSetup } from "./voice-setup";
-import { Ear, base64, canRecord, canHear, listenIn, speechLanguage, micProblem, timings } from "./voice";
-
-export function microphoneError(err: unknown) {
-  const why = micProblem(err);
-  return why === "blocked"
-    ? t("The microphone is not allowed. Allow it for Chausar in this computer's privacy settings.")
-    : why === "none"
-      ? t("No microphone was found.")
-      : t("The microphone could not be started.");
-}
+import { Ear, base64, canRecord, canHear, listenIn, speechLanguage, timings } from "./voice";
 
 export function useVoice({ draftKey, add }: { draftKey: string; add: (text: string) => void }) {
   const preference = useStore(speechLanguage).value;
@@ -78,13 +71,14 @@ export function useVoice({ draftKey, add }: { draftKey: string; add: (text: stri
         })
         .finally(() => setInflight((n) => n - 1));
     };
+    const device = selectedInput();
     try {
-      await e.start();
+      await e.start(device);
       if (ear.current !== e) e.stop();
     } catch (error) {
       if (ear.current !== e) return;
       end();
-      setProblem(microphoneError(error));
+      setProblem(inputError(error, device));
     }
   };
   return {
@@ -133,12 +127,45 @@ export function VoiceButtons({ v }: { v: ReturnType<typeof useVoice> }) {
   );
 }
 
+/** The dock must stay compact. Opening a full settings route here would replace it. */
+function DockInput() {
+  const [open, setOpen] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const { settings, change } = useVoiceInput();
+  return (
+    <>
+      <Button size="sm" onClick={() => setOpen(true)}>
+        {t("Check microphone")}
+      </Button>
+      {open && (
+        <Dialog open onOpenChange={setOpen} title={t("Check microphone")}>
+          <MicrophoneCheck
+            settings={settings}
+            change={change}
+            checking={checking}
+            setChecking={setChecking}
+          />
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 export function VoiceLine({ v }: { v: ReturnType<typeof useVoice> }) {
   if (v.problem)
     return (
-      <p role="alert" className="px-3.5 pt-2 text-sm text-fail">
-        {v.problem}
-      </p>
+      <div className="flex flex-wrap items-center gap-2 px-3.5 pt-2 text-sm">
+        <p role="alert" className="text-fail">
+          {v.problem}
+        </p>
+        {new URLSearchParams(location.search).get("compact") === "1" ? (
+          <DockInput />
+        ) : (
+          <Button size="sm" onClick={() => goToSetting("media-access")}>
+            {t("Check microphone")}
+          </Button>
+        )}
+      </div>
     );
   if (v.stage === "off") return null;
   return (

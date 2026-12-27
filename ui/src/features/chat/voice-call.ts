@@ -12,6 +12,7 @@ import {
   base64,
   Ear,
   languageOf,
+  micProblem,
   listenIn,
   sentences,
   speak,
@@ -52,6 +53,7 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
   const [capture, setCapture] = useState<Capture>("ready");
   const [writing, write] = useState(0);
   const [waiting, wait] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   const [error, fail] = useState("");
   const [unspoken, notice] = useState("");
   const [reading, show] = useState<Reading | null>(null);
@@ -191,6 +193,7 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
   };
   const keyboard = () => {
     stop();
+    setBlocked(false);
     fail("");
     notice("");
     token.current = new AbortController();
@@ -226,6 +229,7 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
         fail(t("Two-minute limit reached. Nothing sent. Try a shorter turn."));
       };
     setCapture("starting");
+    setBlocked(false);
     fail("");
     notice("");
     level([]);
@@ -361,6 +365,7 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
     } catch (err) {
       if (!active()) return;
       mute();
+      setBlocked(startingMic && micProblem(err) === "blocked");
       fail(startingMic ? inputError(err, settings.deviceId) : asError(err).message);
     }
   };
@@ -476,12 +481,14 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
     reset: () => {
       stop();
       setCapture("ready");
+      setBlocked(false);
       fail("");
       notice("");
     },
     capture,
     state,
     levels,
+    blocked,
     error: error || messages.error?.message,
     unspoken,
     speed,

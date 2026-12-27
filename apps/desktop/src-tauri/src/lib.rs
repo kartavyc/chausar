@@ -464,6 +464,8 @@ pub fn run() {
             dock::agent_dock,
             engine,
             screen::select_screen,
+            screen::screen_access,
+            screen::open_privacy,
             screen_key::screen_shortcut,
             screen_key::take_screen_selection,
             secure_key::enter_connection_key,

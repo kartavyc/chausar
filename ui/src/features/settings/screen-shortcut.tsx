@@ -67,7 +67,7 @@ export function ScreenShortcut({
     } catch (reason) {
       setError(
         reason === "conflict"
-          ? t("This shortcut is unavailable. Check other apps or use ⇧⌘S while writing a message.")
+          ? t("This shortcut is unavailable. Check other apps or choose Ask about screen in Chat.")
           : reason === "release"
             ? t("Quit Chausar to release this shortcut.")
             : t("The shortcut setting could not be saved on this Mac."),
