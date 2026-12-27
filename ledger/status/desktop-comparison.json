@@ -179,9 +179,9 @@
       },
       {
         "id": "OB-agents-030",
-        "status": "partial",
-        "file": "crates/agents/tests/team.rs",
-        "note": "Tasks support nested work, replies and cancellation. Check a message passed through two teammates across restart, including a failed final report and a direct reply racing the forwarded result."
+        "status": "tested",
+        "file": "crates/agents/tests/team_relay.rs",
+        "note": "A sender waits across two handoffs. Restart, failure and a direct reply racing the final report return one result. Unrelated notes, late replies and other workspaces cannot close the wait. Tested with scripted local agents."
       },
       {
         "id": "OB-agents-031",
@@ -203,9 +203,9 @@
       },
       {
         "id": "OB-agents-034",
-        "status": "missing",
-        "file": "crates/business/src/initiative.rs",
-        "note": "Home updates and dismissal are screen operations. A private agent operation still needs to restrict the list by requester, reject shared chats and apply changes only to the selected open items."
+        "status": "tested",
+        "file": "crates/engine/tests/private_follow_ups.rs",
+        "note": "In an owner’s direct chat the primary agent sees permitted follow-ups across agents and others see their own. Finishing, dismissing or snoozing one reminder requires a fresh selection and explicit approval. Completion leaves the underlying record open. Home-only travel checks stay private."
       },
       {
         "id": "OB-agents-035",
@@ -383,9 +383,9 @@
       },
       {
         "id": "OB-messaging-029",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-jobs.spec.ts",
-        "note": "The chat list can open waiting work. Verify that selecting the active agent prefers a waiting decision, skips a thread already beside the chat and then finds the newest unread reply without clearing other counts."
+        "status": "tested",
+        "file": "ui/tests/e2e/agent-attention.spec.ts",
+        "note": "Reselecting an agent prioritizes unseen questions, approvals and browser handoffs, then the newest unread reply outside visible panes. English and Hindi tests cover drafts, unread counts and explicit Latest chat. Searches up to 1,000 conversations and 500 runs."
       },
       {
         "id": "OB-messaging-030",
