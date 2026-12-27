@@ -14,7 +14,7 @@ This is everything we would use to look for jobs and write your papers:
 
 {{#each lines}}- {{ item.text }}
 {{/each}}
-Please read it slowly. If all of it is true and nothing important is missing, answer "yes".
+Please read it slowly. If all of it is true and nothing important is missing, reply directly to this email with "yes".
 
 If a line is wrong or missing, tell us which and how it should read. We will change it and show it to you again.
 

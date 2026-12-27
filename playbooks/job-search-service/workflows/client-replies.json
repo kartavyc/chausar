@@ -796,7 +796,24 @@
       "steps": [
        {
         "subject": "{{ nodes.profile_text.output.subject }}",
-        "text": "{{ nodes.profile_text.output.body }}"
+        "text": "{{ nodes.profile_text.output.body }}",
+        "only_while": [
+         {
+          "id": "{{ nodes.client.output.id }}",
+          "field": "asked",
+          "is": "profile"
+         },
+         {
+          "id": "{{ nodes.client.output.id }}",
+          "field": "asked_about",
+          "is": "{{ nodes.card.output.id }}"
+         },
+         {
+          "id": "{{ nodes.client.output.id }}",
+          "field": "asked_version",
+          "is": "{{ nodes.card.output.id }}"
+         }
+        ]
        }
       ],
       "approval": "each",
@@ -807,14 +824,14 @@
      }
     },
     "position": {
-     "x": 240,
+     "x": 360,
      "y": 640
     }
    },
    {
     "id": "profile_asked",
     "kind": "tool",
-    "title": "Note what they were asked",
+    "title": "Note the version to be shown",
     "config": {
      "tool": "objects.update",
      "input": {
@@ -823,8 +840,30 @@
        "asked": "profile",
        "asked_on": "{{ now | date('%Y-%m-%d') }}",
        "asked_about": "{{ nodes.card.output.id }}",
-       "asked_version": ""
+       "asked_version": "{{ nodes.card.output.id }}",
+       "asked_sequence": "",
+       "asked_message_version": ""
       }
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 640
+    }
+   },
+   {
+    "id": "profile_bound",
+    "kind": "tool",
+    "title": "Save the exact question email",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.client.output.id }}",
+      "fields": {
+       "asked_sequence": "{{ nodes.profile_send.output.id if not nodes.profile_send.output.existing else '' }}",
+       "asked_message_version": "{{ nodes.profile_send.output.steps.0.fingerprint if not nodes.profile_send.output.existing else '' }}"
+      },
+      "version": "{{ nodes.profile_asked.output.version }}"
      }
     },
     "position": {
@@ -853,6 +892,168 @@
     "position": {
      "x": 720,
      "y": 640
+    }
+   },
+   {
+    "id": "answers_question",
+    "kind": "condition",
+    "title": "A clear yes to check?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.words.output | trim | lower }}",
+       "op": "in",
+       "to": [
+        "yes",
+        "yes.",
+        "yes!",
+        "yes, that is right",
+        "yes, they are good",
+        "haan",
+        "haan.",
+        "haan!"
+       ]
+      },
+      {
+       "value": "{{ nodes.client.output.fields.asked_sequence | default('') }}",
+       "op": "ne",
+       "to": ""
+      }
+     ]
+    },
+    "position": {
+     "x": 720,
+     "y": 820
+    }
+   },
+   {
+    "id": "direct_answer",
+    "kind": "tool",
+    "title": "Check the sender and the exact question",
+    "config": {
+     "tool": "outreach.verify_direct_answer",
+     "input": {
+      "sequence_id": "{{ nodes.client.output.fields.asked_sequence }}",
+      "fingerprint": "{{ nodes.client.output.fields.asked_message_version | default('') }}",
+      "about": {
+       "type": "js_client",
+       "id": "{{ nodes.client.output.id }}"
+      },
+      "connection_id": "{{ settings.params.desk_mailbox }}",
+      "thread_id": "{{ trigger.data.thread_id }}",
+      "message_id": "{{ trigger.data.message_id }}",
+      "fields": {
+       "asked": "{{ nodes.client.output.fields.asked | default('') }}",
+       "asked_about": "{{ nodes.client.output.fields.asked_about | default('') }}",
+       "asked_version": "{{ nodes.client.output.fields.asked_version | default('') }}"
+      }
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": 820
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "same_question",
+    "kind": "switch",
+    "title": "Which question did they answer?",
+    "config": {
+     "value": "{{ nodes.client.output.fields.asked if nodes.direct_answer.output.verified else 'review' }}",
+     "cases": [
+      {
+       "id": "profile",
+       "label": "The exact profile card",
+       "op": "eq",
+       "to": "profile"
+      },
+      {
+       "id": "papers",
+       "label": "The exact application pack",
+       "op": "eq",
+       "to": "papers"
+      }
+     ]
+    },
+    "position": {
+     "x": 1200,
+     "y": 820
+    }
+   },
+   {
+    "id": "review_version",
+    "kind": "human",
+    "title": "Check what the candidate answered",
+    "config": {
+     "question": "The desk could not verify that {{ nodes.client.output.title }} approved this exact version. Check with them directly. If they confirm the version you showed them, record it in Job search.",
+     "choices": [
+      {
+       "id": "done",
+       "label": "I will handle this reply"
+      },
+      {
+       "id": "recorded",
+       "label": "I verified the answer and recorded it in Job search"
+      }
+     ],
+     "details": "{{ nodes.words.output }}"
+    },
+    "position": {
+     "x": 1440,
+     "y": 820
+    }
+   },
+   {
+    "id": "review_profile",
+    "kind": "condition",
+    "title": "Were they checking their profile?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.client.output.fields.asked }}",
+       "op": "eq",
+       "to": "profile"
+      }
+     ]
+    },
+    "position": {
+     "x": 1680,
+     "y": 820
+    }
+   },
+   {
+    "id": "candidate_after_review",
+    "kind": "tool",
+    "title": "Check the profile after review",
+    "config": {
+     "tool": "careers.profile_confirmation",
+     "input": {
+      "candidate_id": "{{ nodes.client.output.fields.candidate }}",
+      "card_id": "{{ nodes.client.output.fields.asked_about }}"
+     }
+    },
+    "position": {
+     "x": 1920,
+     "y": 820
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "review_confirmed",
+    "kind": "condition",
+    "title": "Did the owner record the profile confirmation?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.candidate_after_review.output.confirmed }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 2160,
+     "y": 820
     }
    },
    {
@@ -907,7 +1108,7 @@
      }
     },
     "position": {
-     "x": 1440,
+     "x": 1680,
      "y": 640
     }
    },
@@ -922,14 +1123,18 @@
       "fields": {
        "asked": "nothing",
        "asked_about": "",
-       "asked_version": ""
-      }
+       "asked_version": "",
+       "asked_sequence": "",
+       "asked_message_version": ""
+      },
+      "version": "{{ nodes.client.output.version }}"
      }
     },
     "position": {
-     "x": 1680,
+     "x": 1440,
      "y": 640
-    }
+    },
+    "on_error": "branch"
    },
    {
     "id": "had_list",
@@ -1166,14 +1371,18 @@
       "fields": {
        "asked": "nothing",
        "asked_about": "",
-       "asked_version": ""
-      }
+       "asked_version": "",
+       "asked_sequence": "",
+       "asked_message_version": ""
+      },
+      "version": "{{ nodes.client.output.version }}"
      }
     },
     "position": {
      "x": 960,
      "y": 960
-    }
+    },
+    "on_error": "branch"
    },
    {
     "id": "apps",
@@ -1999,7 +2208,7 @@
    },
    {
     "from": "profile_text",
-    "to": "profile_send"
+    "to": "profile_asked"
    },
    {
     "from": "complete",
@@ -2066,15 +2275,15 @@
    },
    {
     "from": "profile_send",
-    "to": "profile_asked"
+    "to": "profile_bound"
    },
    {
-    "from": "profile_asked",
+    "from": "profile_bound",
     "to": "done"
    },
    {
     "from": "to_what",
-    "to": "confirm",
+    "to": "answers_question",
     "port": "profile"
    },
    {
@@ -2083,26 +2292,26 @@
    },
    {
     "from": "is_right",
-    "to": "active",
+    "to": "profile_in",
     "port": "yes"
    },
    {
     "from": "confirm",
-    "to": "you",
+    "to": "review_version",
     "port": "error"
    },
    {
     "from": "is_right",
-    "to": "you",
+    "to": "review_version",
     "port": "no"
    },
    {
     "from": "active",
-    "to": "profile_in"
+    "to": "done"
    },
    {
     "from": "profile_in",
-    "to": "done"
+    "to": "active"
    },
    {
     "from": "means",
@@ -2168,7 +2377,7 @@
    },
    {
     "from": "to_what",
-    "to": "papers_words",
+    "to": "answers_question",
     "port": "papers"
    },
    {
@@ -2177,7 +2386,7 @@
    },
    {
     "from": "approve",
-    "to": "you",
+    "to": "review_version",
     "port": "error"
    },
    {
@@ -2404,6 +2613,93 @@
    {
     "from": "no_lies",
     "to": "done"
+   },
+   {
+    "from": "answers_question",
+    "to": "direct_answer",
+    "port": "yes"
+   },
+   {
+    "from": "answers_question",
+    "to": "review_version",
+    "port": "no"
+   },
+   {
+    "from": "direct_answer",
+    "to": "same_question"
+   },
+   {
+    "from": "direct_answer",
+    "to": "review_version",
+    "port": "error"
+   },
+   {
+    "from": "same_question",
+    "to": "confirm",
+    "port": "profile"
+   },
+   {
+    "from": "same_question",
+    "to": "papers_words",
+    "port": "papers"
+   },
+   {
+    "from": "same_question",
+    "to": "review_version",
+    "port": "other"
+   },
+   {
+    "from": "review_version",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "review_version",
+    "to": "review_profile",
+    "port": "recorded"
+   },
+   {
+    "from": "review_profile",
+    "to": "candidate_after_review",
+    "port": "yes"
+   },
+   {
+    "from": "review_profile",
+    "to": "done",
+    "port": "no"
+   },
+   {
+    "from": "candidate_after_review",
+    "to": "review_confirmed"
+   },
+   {
+    "from": "candidate_after_review",
+    "to": "done",
+    "port": "error"
+   },
+   {
+    "from": "review_confirmed",
+    "to": "profile_in",
+    "port": "yes"
+   },
+   {
+    "from": "review_confirmed",
+    "to": "done",
+    "port": "no"
+   },
+   {
+    "from": "profile_in",
+    "to": "done",
+    "port": "error"
+   },
+   {
+    "from": "papers_in",
+    "to": "done",
+    "port": "error"
+   },
+   {
+    "from": "profile_asked",
+    "to": "profile_send"
    }
   ]
  }

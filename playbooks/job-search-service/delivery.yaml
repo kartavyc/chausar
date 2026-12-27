@@ -33,7 +33,7 @@ steps:
     workflow: client-replies#confirm
     approval: true
     how: They get every line the desk holds about them and answer whether it is right. Their yes covers exactly the lines they were shown.
-    if_fails: Anything but a clear yes comes to you. No papers are written from a profile that is not confirmed.
+    if_fails: You review replies that the desk cannot verify as a clear yes to the exact email. Confirm the version with the candidate and record it in Job search before the desk writes any papers.
   - id: find-jobs
     title: Look for jobs
     owner: scout
@@ -61,7 +61,7 @@ steps:
     checks: [may_ask]
     approval: true
     how: A CV and a letter are written from confirmed facts only. Code refuses a line that rests on none, or that holds a figure they did not give. The candidate reads both and says yes to exactly these files.
-    if_fails: Papers with a line that rests on nothing are not sent. The job goes on your list, with the line.
+    if_fails: Papers with an unsupported line go on your list with the line in question. If the desk cannot verify the reply to the exact email, confirm the papers with the candidate and record their answer in Job search.
   - id: hand-over
     title: Hand the application to the candidate to send
     owner: client

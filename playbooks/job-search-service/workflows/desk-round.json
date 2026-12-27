@@ -1389,6 +1389,23 @@
         "files": [
          "{{ nodes.ready_app.output.pack.cv.file_id }}",
          "{{ nodes.ready_app.output.pack.letter.file_id }}"
+        ],
+        "only_while": [
+         {
+          "id": "{{ nodes.file.output.rows.0.id }}",
+          "field": "asked",
+          "is": "papers"
+         },
+         {
+          "id": "{{ nodes.file.output.rows.0.id }}",
+          "field": "asked_about",
+          "is": "{{ nodes.ready_app.output.id }}"
+         },
+         {
+          "id": "{{ nodes.file.output.rows.0.id }}",
+          "field": "asked_version",
+          "is": "{{ nodes.ready_app.output.fingerprint }}"
+         }
         ]
        }
       ],
@@ -1400,14 +1417,14 @@
      }
     },
     "position": {
-     "x": 1200,
+     "x": 1320,
      "y": 1280
     }
    },
    {
     "id": "papers_asked",
     "kind": "tool",
-    "title": "Note what they were asked",
+    "title": "Note the version to be shown",
     "config": {
      "tool": "objects.update",
      "input": {
@@ -1416,8 +1433,30 @@
        "asked": "papers",
        "asked_on": "{{ now | date('%Y-%m-%d') }}",
        "asked_about": "{{ nodes.ready_app.output.id }}",
-       "asked_version": "{{ nodes.ready_app.output.fingerprint }}"
+       "asked_version": "{{ nodes.ready_app.output.fingerprint }}",
+       "asked_sequence": "",
+       "asked_message_version": ""
       }
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 1280
+    }
+   },
+   {
+    "id": "papers_bound",
+    "kind": "tool",
+    "title": "Save the exact question email",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.file.output.rows.0.id }}",
+      "fields": {
+       "asked_sequence": "{{ nodes.papers_send.output.id if not nodes.papers_send.output.existing else '' }}",
+       "asked_message_version": "{{ nodes.papers_send.output.steps.0.fingerprint if not nodes.papers_send.output.existing else '' }}"
+      },
+      "version": "{{ nodes.papers_asked.output.version }}"
      }
     },
     "position": {
@@ -1880,7 +1919,7 @@
    },
    {
     "from": "papers_text",
-    "to": "papers_send"
+    "to": "papers_asked"
    },
    {
     "from": "ready_app",
@@ -1888,10 +1927,10 @@
    },
    {
     "from": "papers_send",
-    "to": "papers_asked"
+    "to": "papers_bound"
    },
    {
-    "from": "papers_asked",
+    "from": "papers_bound",
     "to": "papers_done"
    },
    {
@@ -1963,6 +2002,10 @@
     "from": "notes",
     "to": "not_now",
     "port": "error"
+   },
+   {
+    "from": "papers_asked",
+    "to": "papers_send"
    }
   ],
   "settings": {

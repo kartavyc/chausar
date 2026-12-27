@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the outreach crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Verify a direct answer to an exact message": "किसी खास संदेश के सीधे जवाब की पुष्टि करें",
   '"{n}" is not a timezone.': '"{n}" कोई समय क्षेत्र नहीं है।',
   '"{r}" is not something that can stop a sequence.': '"{r}" ऐसी चीज़ नहीं है जो किसी सिलसिले को रोक सके।',
   "A sequence has at most {max_steps} messages.": "एक सिलसिले में ज़्यादा से ज़्यादा {max_steps} संदेश होते हैं।",

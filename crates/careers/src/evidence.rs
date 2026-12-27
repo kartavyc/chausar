@@ -296,6 +296,11 @@ pub struct ProfileAnswered {
     pub next: Option<String>,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
+struct ProfileConfirmation {
+    candidate_id: String,
+    card_id: String,
+}
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct CvAdd {
     pub candidate_id: String,
     /// A file in the workspace.
@@ -336,9 +341,8 @@ fn pref_lines(c: &Connection, candidate: &str) -> Result<Vec<CardLine>> {
         })
         .collect())
 }
-/// Build the card the candidate checks: every fact with its source.
-pub fn card(tx: &Tx, ws: &str, candidate: &str) -> Result<ProfileCard> {
-    let mut lines: Vec<CardLine> = list(tx, candidate)?
+fn card_lines(db: &Connection, candidate: &str) -> Result<Vec<CardLine>> {
+    let mut lines: Vec<CardLine> = list(db, candidate)?
         .into_iter()
         .filter(|e| e.state != EvidenceState::Rejected)
         .map(|e| CardLine {
@@ -348,11 +352,17 @@ pub fn card(tx: &Tx, ws: &str, candidate: &str) -> Result<ProfileCard> {
             confirmed: e.state == EvidenceState::Confirmed,
         })
         .collect();
-    if lines.is_empty() {
+    lines.extend(pref_lines(db, candidate)?);
+    Ok(lines)
+}
+
+/// Build the card the candidate checks: every fact with its source.
+pub fn card(tx: &Tx, ws: &str, candidate: &str) -> Result<ProfileCard> {
+    let lines = card_lines(tx, candidate)?;
+    if lines.iter().all(|line| line.evidence_id.is_none()) {
         return Err(Error::missing("evidence", "There is nothing to confirm yet.")
             .recovery("Add what the candidate told you first."));
     }
-    lines.extend(pref_lines(tx, candidate)?);
     let body = serde_json::to_string(&lines)?;
     let print = text::sha(&body);
     let id = match opt(
@@ -418,6 +428,16 @@ pub fn means_yes(answer: &str) -> bool {
             || a.starts_with(&format!("yes {y}"))
     }) && !hedge.iter().any(|h| a.contains(h))
 }
+
+fn latest_card(db: &Connection, candidate: &str) -> Result<Option<String>> {
+    opt(
+        db,
+        "SELECT id FROM careers_profile_cards WHERE candidate_id=? ORDER BY shown_at DESC, id DESC LIMIT 1",
+        [candidate],
+        |r| r.get(0),
+    )
+}
+
 pub fn answer_card(
     tx: &Tx,
     ws: &str,
@@ -432,18 +452,14 @@ pub fn answer_card(
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?
     .ok_or_else(|| Error::not_found("profile card", card_id))?;
-    if done.is_some() {
-        return Ok(ProfileAnswered { confirmed: true, next: None });
-    }
-    let newer: Option<String> = opt(
-        tx,
-        "SELECT id FROM careers_profile_cards WHERE candidate_id=? ORDER BY shown_at DESC, id DESC LIMIT 1",
-        [candidate],
-        |r| r.get(0),
-    )?;
-    if newer.as_deref() != Some(card_id) {
+    if latest_card(tx, candidate)?.as_deref() != Some(card_id)
+        || (done.is_none() && serde_json::to_string(&card_lines(tx, candidate)?)? != body)
+    {
         return Err(Error::conflict("The profile changed since that card was shown.")
             .recovery("Show the new card and ask again."));
+    }
+    if done.is_some() {
+        return Ok(ProfileAnswered { confirmed: true, next: None });
     }
     if !means_yes(answer) {
         return Ok(ProfileAnswered { confirmed: false, next: Some("What should change?".into()) });
@@ -605,6 +621,23 @@ pub fn register(s: &mut Setup) {
             access::check(&c, &i.id, "careers.profile_card")?;
             let ws = c.workspace()?.to_string();
             c.write(|tx| card(tx, &ws, &i.id))
+        },
+    );
+    s.ops.add(
+        Op::read("careers.profile_confirmation", "Check whether this profile card was confirmed"),
+        |c: Ctx, i: ProfileConfirmation| async move {
+            access::check(&c, &i.candidate_id, "careers.profile_confirmation")?;
+            let confirmed = c.read(|db| {
+                if latest_card(db, &i.candidate_id)?.as_ref() != Some(&i.card_id) {
+                    return Ok(false);
+                }
+                Ok(db.query_row(
+                    "SELECT confirmed_at IS NOT NULL FROM careers_profile_cards WHERE id=?",
+                    [&i.card_id],
+                    |r| r.get(0),
+                )?)
+            })?;
+            Ok(ProfileAnswered { confirmed, next: None })
         },
     );
     s.ops.add(

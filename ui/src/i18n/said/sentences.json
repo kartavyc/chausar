@@ -3229,6 +3229,10 @@
       "crate": "outreach"
     },
     {
+      "text": "Check whether this profile card was confirmed",
+      "crate": "careers"
+    },
+    {
       "text": "Check who can read workspace chats",
       "crate": "server"
     },
@@ -3843,6 +3847,10 @@
     {
       "text": "Choose the project folder itself.",
       "crate": "agents"
+    },
+    {
+      "text": "Choose the subject of exactly one sent sandbox email.",
+      "crate": "market"
     },
     {
       "text": "Choose the teammate message to react to.",
@@ -20023,6 +20031,10 @@
     {
       "text": "Variations are made from designs.",
       "crate": "content"
+    },
+    {
+      "text": "Verify a direct answer to an exact message",
+      "crate": "outreach"
     },
     {
       "text": "Verify a missing Recall.ai participant",

@@ -28,101 +28,125 @@ model:
     step: 19
     data: {"roles": ["Product Manager"], "cities": ["Bengaluru"], "employer": "Zenith Corp", "site": "zenith.example", "works_now": true, "done": ["I ran the billing product for 3 years", "We cut refund time by 18% using SQL"]}
   - when: "- not_now:"
-    step: 22
+    step: 28
     data: {"intent": "interested", "summary": "She says the profile is right.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 22
+    step: 28
     data: {"intent": "yes", "summary": "She says the profile is right.", "asks_to_stop": false}
   - when: "Orbit Labs"
-    step: 29
+    step: 35
     data: {"grade": "strong", "summary": "They want somebody who has run a billing product, and you have for three years.", "gaps": ["It asks for three days a week in the office."], "reasons": [{"says": "You ran a billing product.", "posting_quote": "You have run a billing or payments product", "evidence_ids": ["$named:I ran the billing product for 3 years"]}, {"says": "You know SQL.", "posting_quote": "SQL is a plus", "evidence_ids": ["$named:We cut refund time by 18% using SQL"]}]}
   - when: "Meridian Foods"
-    step: 29
+    step: 35
     data: {"grade": "good", "summary": "You know how a product is run. The app is for shoppers, which would be new.", "gaps": ["It asks for two years with a consumer app."], "reasons": [{"says": "You ran a product for three years.", "posting_quote": "Own the product roadmap", "evidence_ids": ["$named:I ran the billing product for 3 years"]}]}
   - when: "- not_now:"
-    step: 34
+    step: 40
     data: {"intent": "interested", "summary": "She wants Orbit Labs and not Meridian Foods.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 34
+    step: 40
     data: {"intent": "chooses", "summary": "She wants Orbit Labs and not Meridian Foods.", "asks_to_stop": false}
   - when: "has said which jobs on their list they want"
-    step: 34
+    step: 40
     data: {"wanted": ["$named:Product Manager, Payments at Orbit Labs"], "turned_down": ["$named:Product Manager at Meridian Foods"]}
   - when: "Write the lines of a CV"
-    step: 35
+    step: 41
     data: {"lines": [{"kind": "heading", "text": "Experience", "evidence_ids": []}, {"kind": "claim", "text": "Ran the billing product for 3 years", "evidence_ids": ["$named:I ran the billing product for 3 years"]}, {"kind": "claim", "text": "Cut refund time by 18% using SQL", "evidence_ids": ["$named:We cut refund time by 18% using SQL"]}]}
   - when: "Write a cover letter of four"
-    step: 35
+    step: 41
     data: {"lines": [{"kind": "plain", "text": "Thank you for reading my application.", "evidence_ids": []}, {"kind": "claim", "text": "I ran the billing product for 3 years", "evidence_ids": ["$named:I ran the billing product for 3 years"]}, {"kind": "claim", "text": "We cut refund time by 18% using SQL", "evidence_ids": ["$named:We cut refund time by 18% using SQL"]}, {"kind": "plain", "text": "I would be glad to talk.", "evidence_ids": []}]}
   - when: "- not_now:"
-    step: 38
+    step: 49
     data: {"intent": "interested", "summary": "She says yes to the papers.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 38
+    step: 49
     data: {"intent": "yes", "summary": "She says yes to the papers.", "asks_to_stop": false}
   - when: "- not_now:"
-    step: 41
+    step: 52
     data: {"intent": "interested", "summary": "She sent it herself.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 41
+    step: 52
     data: {"intent": "applied", "summary": "She sent it herself.", "asks_to_stop": false}
   - when: "- not_now:"
-    step: 49
+    step: 60
     data: {"intent": "interested", "summary": "She replies to the earlier letter.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 49
+    step: 60
     data: {"intent": "yes", "summary": "She says yes to the earlier letter.", "asks_to_stop": false}
   - when: "- not_now:"
-    step: 55
+    step: 66
     data: {"intent": "interested", "summary": "She says yes to the email.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 55
+    step: 66
     data: {"intent": "yes", "summary": "She says yes to the email.", "asks_to_stop": false}
   - when: "- talk:"
-    step: 62
+    step: 73
     data: {"intent": "talk", "summary": "They offer Tuesday 22 December at 11:00 by video call.", "asks_to_stop": false}
   - when: "- not_now:"
-    step: 62
+    step: 73
     data: {"intent": "interested", "summary": "They offer Tuesday 22 December at 11:00 by video call.", "asks_to_stop": false}
   - when: "An employer wants to talk to a candidate"
-    step: 62
+    step: 73
     data: {"clear": true, "start": "2026-12-22T11:00", "end": "2026-12-22T11:30", "place": "Video call"}
   - when: "- not_now:"
-    step: 66
+    step: 77
     data: {"intent": "interested", "summary": "She can make it.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 66
+    step: 77
     data: {"intent": "yes", "summary": "She can make it.", "asks_to_stop": false}
   - when: "- not_now:"
-    step: 69
+    step: 80
     data: {"intent": "interested", "summary": "She told them and confirms.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 69
+    step: 80
     data: {"intent": "yes", "summary": "She told them and confirms.", "asks_to_stop": false}
   - when: "Prepare a candidate for an interview"
-    step: 70
+    step: 81
     data: {"strengths": [{"says": "Tell them how you ran the billing product.", "posting_quote": "You have run a billing or payments product", "evidence_ids": ["$named:I ran the billing product for 3 years"]}], "topics": ["the roadmap for billing and refunds", "working in the office three days a week"]}
   - when: "- not_now:"
-    step: 84
+    step: 95
     data: {"intent": "interested", "summary": "She agrees and gives her address.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 84
+    step: 95
     data: {"intent": "yes", "summary": "She agrees and gives her address.", "asks_to_stop": false}
   - when: "has agreed to our fee"
-    step: 84
+    step: 95
     data: {"address": "14 Lake Road, Jayanagar, Bengaluru 560041", "region": "Karnataka"}
   - when: "- not_now:"
-    step: 86
+    step: 97
     data: {"intent": "question", "summary": "She is unhappy and asks for her money back.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 86
+    step: 97
     data: {"intent": null, "summary": "She is unhappy and asks for her money back.", "asks_to_stop": false}
   - when: "- not_now:"
-    step: 96
+    step: 107
     data: {"intent": "interested", "summary": "She found a job and wants to end the service.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 96
+    step: 107
     data: {"intent": "leaves", "summary": "She found a job and wants to end the service.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 22
+    data: {"intent": "interested", "summary": "This reply to check for profile came from an earlier email.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 22
+    data: {"intent": "yes", "summary": "This reply to check for profile came from an earlier email.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 24
+    data: {"intent": "interested", "summary": "This reply to check for profile came from an unverified sender.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 24
+    data: {"intent": "yes", "summary": "This reply to check for profile came from an unverified sender.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 44
+    data: {"intent": "interested", "summary": "This reply to check for papers came from an earlier email.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 44
+    data: {"intent": "yes", "summary": "This reply to check for papers came from an earlier email.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 46
+    data: {"intent": "interested", "summary": "This reply to check for papers came from an unverified sender.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 46
+    data: {"intent": "yes", "summary": "This reply to check for papers came from an unverified sender.", "asks_to_stop": false}
 steps:
   - workflow: {"id": "find-places", "answers": {"look": {"recorded": 2}}, "expect": {}}
   # One note each. The second entry with the same address is dropped, not written to twice.
@@ -176,6 +200,20 @@ steps:
       expect: "reply"
   - answer: {"workflow": "client-replies", "step": "confirm_answers", "choice": "store"}
   - approve: {"expect": 1}
+  # A fresh Yes to the intake questions does not approve the profile we sent later.
+  - reply: {"from": "nisha@rao-family.example", "text": "Yes", "reply_to_subject": "Five questions before we look for you", "expect": "reply"}
+  - answer: {"workflow": "client-replies", "step": "review_version", "choice": "done"}
+  # The right reply headers and address do not count without an independent sender check.
+  - reply: {"from": "nisha@rao-family.example", "text": "Yes", "unverified": true, "expect": "reply"}
+  - answer: {"workflow": "client-replies", "step": "review_version", "choice": "done"}
+  - call:
+      op: "objects.get"
+      input: {"id": "$record:js_client:Nisha Rao"}
+      expect: {"output": {"state": "joining", "fields": {"asked": "profile"}}}
+  - call:
+      op: "careers.candidate"
+      input: {"id": "$record:candidate:Nisha Rao"}
+      expect: {"output": {"profile_confirmed_at": null}}
   - reply: {"from": "nisha@rao-family.example", "text": "Yes, that is right", "expect": "reply"}
   - call:
       op: "objects.query"
@@ -219,6 +257,15 @@ steps:
   - workflow: {"id": "desk-round", "expect": {}}
   - workflow: {"id": "desk-round", "expect": {}}
   - approve: {"expect": 1}
+  # A fresh Yes to the old profile email does not approve these papers.
+  - reply: {"from": "nisha@rao-family.example", "text": "Yes", "reply_to_subject": "Is this you? Please check your profile", "expect": "reply"}
+  - answer: {"workflow": "client-replies", "step": "review_version", "choice": "done"}
+  - reply: {"from": "nisha@rao-family.example", "text": "Yes", "unverified": true, "expect": "reply"}
+  - answer: {"workflow": "client-replies", "step": "review_version", "choice": "done"}
+  - call:
+      op: "careers.applications"
+      input: {"candidate_id": "$record:candidate:Nisha Rao"}
+      expect: {"output": [{"state": "ready"}]}
   - reply: {"from": "nisha@rao-family.example", "text": "Yes, they are good", "expect": "reply"}
   - workflow: {"id": "desk-round", "expect": {}}
   - approve: {"expect": 1}

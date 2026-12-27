@@ -15,7 +15,7 @@ Your papers for {{ job.title }} at {{ job.company }} are attached. Every line ab
 {{#if len(job.checklist) > 0}}Please have this ready, the form may ask for it:
 {{#each job.checklist}}- {{ item }}
 {{/each}}
-{{/if}}Please read both. If you would be glad to be asked about every line, answer "yes". If something should change, tell us what.
+{{/if}}Please read both. If you would be glad to be asked about every line, reply directly to this email with "yes". If something should change, tell us what.
 
 They go nowhere until you say yes, and after that it is you who sends them.
 

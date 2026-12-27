@@ -1030,13 +1030,19 @@ async fn step_run(k: &Kernel, run: &mut Run<'_>, i: usize, step: &TestStep) {
                 .count();
             run.ok(n == *expect, i, || format!("{n} messages were sent, expected {expect}"));
         }
-        TestStep::Reply { from, text, expect, unrelated } => {
+        TestStep::Reply { from, text, expect, unrelated, reply_to_subject, unverified } => {
             if k.ops().get("sandbox.receive").is_none() || k.ops().get("outreach.start").is_none() {
                 return run.block(i, "answering needs the outreach module and the sandbox mailboxes".into());
             }
+            // A reply is a later delivery, even when the sandbox clock was parked at the send.
+            k.clock().advance(1);
             let c = chausar_kernel::testkit::owner(k);
             let id = match c
-                .call("sandbox.receive", json!({"from": from, "text": text, "unrelated": unrelated}))
+                .call(
+                    "sandbox.receive",
+                    json!({"from": from, "text": text, "unrelated": unrelated,
+                    "reply_to_subject": reply_to_subject, "unverified": unverified}),
+                )
                 .await
             {
                 Ok(v) => v["message_id"].as_str().unwrap_or_default().to_string(),

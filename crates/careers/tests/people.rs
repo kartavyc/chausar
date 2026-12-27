@@ -255,6 +255,13 @@ async fn ac_010_the_profile_shows_sources_and_waits_for_a_yes() {
     assert_eq!(a["confirmed"], false);
     w.later(30 * HOUR).await;
     assert_eq!(w.stage(&id).await, "opted_in");
+    w.claim(&id, "I tracked stock for three warehouses", "I tracked stock for three warehouses").await;
+    let old = &card["id"];
+    let stale = w
+        .no("careers.profile_answer", json!({"candidate_id": id, "card_id": old, "answer": "looks right"}))
+        .await;
+    assert_eq!(stale.code, Code::Conflict);
+    let card = w.ok("careers.profile_card", json!({"id": id})).await;
     let a = w
         .ok(
             "careers.profile_answer",
@@ -263,6 +270,11 @@ async fn ac_010_the_profile_shows_sources_and_waits_for_a_yes() {
         .await;
     assert_eq!(a["confirmed"], true);
     assert_eq!(w.stage(&id).await, "onboarded");
+    for (card_id, confirmed) in [(old, false), (&card["id"], true)] {
+        let checked =
+            w.ok("careers.profile_confirmation", json!({"candidate_id": id, "card_id": card_id})).await;
+        assert_eq!(checked["confirmed"], confirmed);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

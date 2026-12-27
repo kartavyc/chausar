@@ -2,15 +2,18 @@
 
 use super::classify::{Letter, ReplyKind, classify, own_words};
 use super::{ReplyState, handle, intent};
+use crate::sequence::StepState;
 use crate::sequence::start::checked_intents;
 use crate::sequence::store::{self, Intent};
 use crate::{About, person_only};
+use chausar_connect::inbox::direct_email::{self, SenderAuthentication};
 use chausar_kernel::rusqlite::{Connection, params};
 use chausar_kernel::{Ctx, DONE, Error, Ms, Op, Result, Setup, enum_col, json_col};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ClassifyReply {
@@ -95,6 +98,56 @@ pub struct MatchReply {
     /// The sequence it answers. Leave out when it answers none of them.
     #[serde(default)]
     pub sequence_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DirectAnswer {
+    sequence_id: String,
+    /// The fingerprint of the only message, saved when the question was prepared.
+    fingerprint: String,
+    about: About,
+    /// The exact record fields the question was sent under, such as what the recipient reviewed.
+    fields: BTreeMap<String, Value>,
+    connection_id: String,
+    thread_id: String,
+    message_id: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+struct DirectAnswerCheck {
+    verified: bool,
+}
+
+fn verify_direct_answer(c: &Ctx, i: &DirectAnswer) -> Result<bool> {
+    let ws = c.workspace()?;
+    let Some(authentication) = c.k.ext::<SenderAuthentication>() else { return Ok(false) };
+    let now = c.k.now();
+    c.read(|db| {
+        let s = store::get_in(db, ws, &i.sequence_id)?;
+        if s.about.as_ref() != Some(&i.about) || s.connection_id != i.connection_id {
+            return Ok(false);
+        }
+        let steps = store::steps(db, &s.id)?;
+        let [step] = steps.as_slice() else { return Ok(false) };
+        if step.state != StepState::Sent || step.approved_fingerprint.as_deref() != Some(&i.fingerprint) {
+            return Ok(false);
+        }
+        // These values were covered by the approval of the outgoing email. The current record
+        // alone cannot tell us which version the candidate was shown.
+        if i.fields.is_empty()
+            || !i.fields.iter().all(|(field, value)| {
+                step.only_while.iter().any(|k| k.id == i.about.id && &k.field == field && &k.is == value)
+            })
+            || crate::condition::broken(db, ws, &step.only_while)?.is_some()
+        {
+            return Ok(false);
+        }
+        let (Some(original), Some(receipt)) = (&step.message_id, &step.receipt_id) else {
+            return Ok(false);
+        };
+        Ok(direct_email::reply(&authentication, db, ws, &i.thread_id, &i.message_id, &s.address, now)?
+            .is_some_and(|r| r.original.id == *original && r.original.receipt_id.as_ref() == Some(receipt)))
+    })
 }
 
 async fn classify_reply(c: &Ctx, i: ClassifyReply) -> Result<Classified> {
@@ -224,6 +277,10 @@ fn replies(db: &Connection, ws: &str, i: &RepliesQuery) -> Result<Vec<Heard>> {
 
 pub fn register(s: &mut Setup) {
     let o = &mut s.ops;
+    o.add(
+        Op::read("outreach.verify_direct_answer", "Verify a direct answer to an exact message"),
+        |c: Ctx, i: DirectAnswer| async move { Ok(DirectAnswerCheck { verified: verify_direct_answer(&c, &i)? }) },
+    );
     o.add(
         Op::read("outreach.classify_reply", "Say what kind of reply this is")
             .describe("Whether a message is a bounce, an automatic answer, a complaint, a request to stop or a person's reply, decided in code. For a reply, also which of the given meanings fits, when an agent can tell.")

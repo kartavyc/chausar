@@ -58,10 +58,12 @@ types:
         title: Last question to them
         kind: select
         options: [nothing, agreement, answers, profile, choice, papers, email, time, interview, fee]
-        help: A yes is only ever taken as the answer to this one question.
+        help: The question the desk is waiting on. A profile or papers answer also needs to name the exact email.
       - {name: asked_on, title: Asked on, kind: date}
       - {name: asked_about, title: Asked about, kind: text, help: "The exact profile card, application, email or interview they were shown."}
-      - {name: asked_version, title: Version they were shown, kind: text, help: "The fingerprint of the papers or employer email shown to them."}
+      - {name: asked_version, title: Version they were shown, kind: text, help: "The profile card ID or fingerprint of the papers or employer email shown to them."}
+      - {name: asked_sequence, title: Outreach sequence for the question, kind: text}
+      - {name: asked_message_version, title: Version of the question email, kind: text}
       - {name: last_report, title: Last week reported, kind: text}
       - {name: fee_agreed_on, title: Agreed to the fee on, kind: date}
       - {name: fee_words, title: The fee in the words they agreed to, kind: long_text}

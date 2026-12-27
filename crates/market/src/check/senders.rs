@@ -96,6 +96,18 @@ struct Any(Value);
 #[derive(Serialize, JsonSchema)]
 struct Out(Value);
 
+#[derive(Deserialize, JsonSchema)]
+struct Receive {
+    from: String,
+    text: String,
+    to: Option<String>,
+    #[serde(default)]
+    unrelated: bool,
+    reply_to_subject: Option<String>,
+    #[serde(default)]
+    unverified: bool,
+}
+
 /// A conversation as the real inbox gives it, as far as a check has it. Typed, so that a workflow's
 /// step can name the messages in it and be checked doing so.
 #[derive(Serialize, JsonSchema)]
@@ -515,7 +527,8 @@ impl Senders {
 
     /// Someone answers the last message we sent them, writes first to `to`, or starts a separate
     /// email conversation with `unrelated`.
-    fn receive(&self, c: &Ctx, from: &str, text: &str, to: Option<&str>, unrelated: bool) -> Result<String> {
+    fn receive(&self, c: &Ctx, i: &Receive) -> Result<String> {
+        let (from, text) = (i.from.as_str(), i.text.as_str());
         let ws = c.workspace()?.to_string();
         let mut b = self.state.lock().map_err(Error::internal)?;
         let n = b.messages.len().max(b.issued);
@@ -527,7 +540,7 @@ impl Senders {
                     m.address == from
                 }
         };
-        let (thread, subject, channel, connection, parent) = match to {
+        let (thread, subject, channel, connection, parent) = match i.to.as_deref() {
             Some(acc) => {
                 let Some(conn) = b.connections.iter().find(|x| x["id"] == acc) else {
                     return Err(Error::not_found("connection", acc));
@@ -542,7 +555,18 @@ impl Senders {
                 (thread, None, ch, Some(acc.to_string()), None)
             }
             None => {
-                let last = b.messages.iter().rev().filter(same_sender).find(|m| m.out && m.receipt.is_some());
+                let mut sent =
+                    b.messages.iter().rev().filter(same_sender).filter(|m| m.out && m.receipt.is_some());
+                let last = if let Some(subject) = i.reply_to_subject.as_deref() {
+                    let mut named = sent.filter(|m| m.subject.as_deref() == Some(subject));
+                    let last = named.next();
+                    if last.is_none() || named.next().is_some() {
+                        return Err(Error::invalid("Choose the subject of exactly one sent sandbox email."));
+                    }
+                    last
+                } else {
+                    sent.next()
+                };
                 let Some(last) = last else {
                     return Err(Error::invalid(format!(
                         "Nothing was sent to {from}, so there is nothing to answer. To write first, name the account (to)."
@@ -557,7 +581,7 @@ impl Senders {
                 )
             }
         };
-        let (thread, subject, parent) = if unrelated {
+        let (thread, subject, parent) = if i.unrelated {
             if channel != "mail" {
                 return Err(Error::invalid("Only sandbox email can start an unrelated conversation."));
             }
@@ -609,7 +633,7 @@ impl Senders {
             }
             data["thread_id"] = json!(m.thread);
             tx.emit(NewEvent::new(&ws, "inbox", "received", &m.thread, data))?;
-            if let Some((mail, account)) = m.mail.as_ref().zip(m.connection.as_ref()) {
+            if !i.unverified && let Some((mail, account)) = m.mail.as_ref().zip(m.connection.as_ref()) {
                 self.authenticated
                     .lock()
                     .map_err(Error::internal)?
@@ -750,16 +774,10 @@ impl Module for Senders {
         o.add(
             Op::write("sandbox.receive", "A sandbox answer arrives")
                 .describe("For the playbook check only: someone answers the last message sent to them. With `unrelated: true`, an email opens a new conversation."),
-            move |c: Ctx, i: Any| {
+            move |c: Ctx, i: Receive| {
                 let b = b.clone();
                 async move {
-                    let id = b.receive(
-                        &c,
-                        i.0["from"].as_str().unwrap_or_default(),
-                        i.0["text"].as_str().unwrap_or_default(),
-                        i.0["to"].as_str(),
-                        i.0["unrelated"].as_bool().unwrap_or_default(),
-                    )?;
+                    let id = b.receive(&c, &i)?;
                     Ok(Out(json!({"message_id": id})))
                 }
             },

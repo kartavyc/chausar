@@ -4,6 +4,7 @@ import type { Words } from "../../said-match";
 export const hi: Words = {
   "Verify the candidate's private service email and confirm it in their Candidate file before preparing a new message.":
     "नया संदेश तैयार करने से पहले उम्मीदवार के निजी सेवा ईमेल की जाँच करें और उनकी उम्मीदवार फ़ाइल में उसकी पुष्टि करें।",
+  "Choose the subject of exactly one sent sandbox email.": "सैंडबॉक्स से भेजे गए किसी एक ईमेल का विषय चुनें।",
   "The conversation belongs to another sandbox mailbox.": "यह बातचीत सैंडबॉक्स के किसी और मेलबॉक्स की है।",
   "Only sandbox email can start an unrelated conversation.": "नई बातचीत सिर्फ़ सैंडबॉक्स के ईमेल से शुरू की जा सकती है।",
   "Create the missing record type or fields in Records, then check again.":

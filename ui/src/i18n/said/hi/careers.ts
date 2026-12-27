@@ -6,6 +6,7 @@ export const hi: Words = {
     "नियोक्ताओं को ईमेल भेजने से पहले इस उम्मीदवार को एक जुड़ा हुआ ईमेल खाता सौंपें।",
   "The open draft uses a different mailbox. Stop it before preparing a replacement.":
     "खुला मसौदा किसी दूसरे मेलबॉक्स का इस्तेमाल करता है। नया मसौदा बनाने से पहले इसे रोकें।",
+  "Check whether this profile card was confirmed": "जाँचें कि इस प्रोफ़ाइल कार्ड की पुष्टि हुई थी या नहीं",
   "The job posting changed after this application was prepared.":
     "आवेदन तैयार होने के बाद नौकरी का विज्ञापन बदल गया।",
   "This job is no longer open for applications.": "इस नौकरी के लिए अब आवेदन नहीं लिए जा रहे हैं।",

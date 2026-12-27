@@ -235,6 +235,12 @@ pub enum TestStep {
         /// Start a new email conversation instead of replying to the last message.
         #[serde(default, skip_serializing_if = "is_false")]
         unrelated: bool,
+        /// Reply to a sent email with this subject instead of the last message.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reply_to_subject: Option<String>,
+        /// The sender address is only a claim in the email, without an independent attestation.
+        #[serde(default, skip_serializing_if = "is_false")]
+        unverified: bool,
     },
 }
 fn is_false(value: &bool) -> bool {
