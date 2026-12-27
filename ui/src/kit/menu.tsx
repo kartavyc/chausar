@@ -31,7 +31,7 @@ type Parts = Pick<
 >;
 const look = cx(
   panelLook,
-  "anim-pop min-w-48 max-w-80 overflow-auto p-1 max-h-[min(28rem,var(--radix-popper-available-height))]",
+  "anim-menu min-w-48 max-w-80 overflow-auto p-1 max-h-[min(28rem,var(--radix-popper-available-height))]",
 );
 const row =
   "flex select-none items-center gap-2.5 rounded-sm px-2 py-1.5 outline-none data-highlighted:bg-hover data-disabled:opacity-45 touch:py-2.5";
@@ -130,8 +130,6 @@ export function Menu({
       <M.Trigger asChild>{trigger}</M.Trigger>
       <M.Portal>
         <M.Content
-          // A controlled menu can remain mounted during its exit animation.
-          inert={open === false}
           aria-label={label}
           align={align}
           side={side}

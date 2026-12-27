@@ -167,6 +167,34 @@ test("drag and keyboard order survive reload and moves reject cycles and deep su
   await expect(group("Press").getByRole("listitem").first()).toHaveText(before!);
 });
 
+test("switching folder menus by keyboard leaves only the current menu", async ({ app, page }) => {
+  const ws = await app.workspace("Print studio");
+  await app.open(page, "/files", ws);
+  const { button, menu, create } = sidebar(page);
+  await create("Layouts");
+  await create("Sketches");
+  await create("Proofs", "Sketches");
+
+  // Hold any menu exit animation so overlap cannot disappear before the assertions.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addStyleTag({
+    content: '[role="menu"][data-state="closed"] { animation-play-state: paused !important; }',
+  });
+
+  await button("Sketches").press("Shift+F10");
+  await expect(menu("Rename folder")).toBeVisible();
+  await expect(menu("Move to folder")).toBeVisible();
+  await button("Proofs").press("Shift+F10");
+  await expect(menu("Rename folder")).toBeVisible();
+  await expect(menu("Move to folder")).toBeVisible();
+  await expect(page.getByRole("menu")).toHaveAccessibleName("More for Proofs");
+  await expect(menu("New subfolder")).toBeFocused();
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(button("More for Proofs")).toBeFocused();
+});
+
 test("direct navigation preserves pair-specific drafts and a new login sees only its own layout", async ({
   app,
   page,

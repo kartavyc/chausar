@@ -86,9 +86,10 @@
   .pad-safe-bottom {
     padding-bottom: env(safe-area-inset-bottom);
   }
-  /* Tooltips leave the keyboard layer stack immediately when dismissed. */
+  /* Menus and tooltips release their keyboard layer on close, without an exit animation. */
   .anim-pop[data-state="open"],
   .anim-pop[data-state="delayed-open"],
+  .anim-menu[data-state="open"],
   .anim-tip[data-state="delayed-open"] {
     animation: pop-in 120ms var(--ease-out);
   }
