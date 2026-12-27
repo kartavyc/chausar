@@ -339,3 +339,50 @@ test("a paired viewer reaches allowed chats, never sees new-chat actions, hidden
     await viewerPage.close();
   }
 });
+
+test("looking around works across workspaces and each keeps its own draft", async ({ page, fresh }) => {
+  const first = await fresh.workspace("Kaveri Crafts");
+  await fresh.workspace("Deccan Press");
+  await fresh.open(page, "/", first);
+  await page.getByRole("button", { name: "Look around first" }).click();
+  const draft = page.getByRole("textbox", { name: "Draft a request" });
+  const change = async (name: string) => {
+    await page.getByRole("button", { name: /^Workspace: / }).click();
+    await page.getByRole("menuitemcheckbox", { name, exact: true }).click();
+    await expect(page.getByRole("button", { name: "Workspace: " + name })).toBeVisible();
+  };
+  await draft.fill("Prepare a winter catalogue");
+  await change("Deccan Press");
+  await expect(draft).toHaveValue("");
+  await draft.fill("Proof the introduction");
+  await change("Kaveri Crafts");
+  await expect(draft).toHaveValue("Prepare a winter catalogue");
+  await change("Deccan Press");
+  await expect(draft).toHaveValue("Proof the introduction");
+});
+
+test("creating a workspace from a conversation opens its own Home", async ({ page, app }) => {
+  const original = await app.workspace("Willow Press");
+  const { id } = (await app.call("conversations.create", { title: "Proofs" }, original)) as Conversation;
+  await app.open(page, "/chat/" + id, original);
+  await expect(page.locator("[data-chat-main] textarea[data-message]")).toBeVisible();
+  for (const width of [820, 900]) {
+    await page.setViewportSize({ width, height: 760 });
+    const column = page.locator("[data-chat-main]");
+    const button = column.getByRole("button", { name: "Conversations", exact: true });
+    await expect(button).toBeVisible();
+    const bounds = await button.boundingBox();
+    const content = await column.locator(":scope > div:last-child").boundingBox();
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(content!.y);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("button", { name: /^Workspace: / }).click();
+  await page.getByRole("menuitem", { name: "New workspace", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "New workspace" });
+  await dialog.getByLabel("Name", { exact: true }).fill("Banyan Books");
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Workspace: Banyan Books" })).toBeVisible();
+  await expect(page).toHaveURL(app.url + "/");
+  await expect(page.getByRole("heading", { name: "What should we start with?" })).toBeVisible();
+  await expect(app.call("conversations.get", { id }, original)).resolves.toMatchObject({ id });
+});

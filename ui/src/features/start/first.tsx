@@ -16,8 +16,8 @@ import { useRole, useMay } from "@/shell/role";
 export function useFirstStart(): boolean | undefined {
   const { has, query, list } = useProviders();
   const asking = useAsking();
-  const ws = useWorkspace().id;
-  const started = useStore(prefs, (p) => p.lookedAround.includes(ws));
+  // The provider choice is shared. Switching workspaces must leave the sidebar available.
+  const started = useStore(prefs, (p) => p.lookedAround.length > 0);
   // Connecting an AI is the owner's. Somebody who may not is never held at this page.
   const role = useRole();
   const may = useMay("providers.connect");

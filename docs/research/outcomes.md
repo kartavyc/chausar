@@ -5,8 +5,9 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Entry | Try to break the promise | Test | Minimum | Saved evidence |
 | --- | --- | --- | --- | --- |
 | Start → Choose an AI | Explore without connecting. Restore an unsent draft, its file and intended agent after setup. Check a failed connection first. | first-start | 4 | start.png explore.png resumed.png |
-| Sidebar → Your agents | Open the latest chat, filter beyond 200 conversations and change workspaces. Verify the paired reader sees only allowed items. | sidebar-agents | 5 | desktop-folders.png filtered-chat-list.png narrow-hindi-drawer.png |
+| Sidebar → Your agents | Open the latest chat, filter beyond 200 conversations and switch with an unsent draft and create a workspace from chat. Verify that a paired reader sees only allowed items. | sidebar-agents | 7 | desktop-folders.png filtered-chat-list.png narrow-hindi-drawer.png |
 | Agents → Workspace instructions | Check the model request after overriding and resetting a shared style. Protect a newer change while keeping a stale draft. | agent-guidance | 2 | |
+| Agents → Scheduled AI | Run a check-in on a separately selected account, return to agent defaults and repair a retired choice. Confirm other chats keep their settings. | check-in-ai | 3 | |
 | Agents → First task and check-ins | Confirm the draft stays with the chosen agent. Preview a check-in, trigger it manually and pause it. | check-ins | 3 | check-in.png first-task.png |
 | Home → Review work | Filter by money and open the finding. Switch workspace and try as a paired reader. Refresh must read saved findings without launching AI. | home-work-review | 2 | desktop.png phone.png |
 | Inbox → Review files | Change the last file before approval, then reject one midway through another attempt. Never continue past a changed version. | approval-batch | 3 | review.png |
@@ -14,7 +15,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Deliver a file | Verify the exact revision and prior versions. Cancel a reply before it can deliver its file. | chat-deliverable | 3 | handover.png history.png original.png |
 | Chat → Interactive examples | Render the form and table from the agent’s own instructions. Confirm a deliberate send and keep the examples out of unrelated tool requests. | chat-reply-protocol | 2 | |
 | Chat → Temporary question | Ask about active work. Refuse an unsupported question, keep the draft editable while open and verify there is no saved exchange or tool use. | chat-controls | 8 | btw.png |
-| Chat → Side question in a group | Keep the question with the chosen agent. Reject the shortcut outside a conversation. | side-chat | 2 | |
+| Chat → Side question in a group | Keep the question with the chosen agent. Reject the shortcut outside a conversation. | side-chat | 4 | |
 | Chat → Pinned messages | Open the oldest of 101 pins, unpin it and reload. Keep other chats separate. | find-here | 2 | oldest-pin.png |
 | Chat → Sidebar | Delay the chat. Focus a button or search, let it load, then type. The new message field must not take focus. | shortcut-contrast | 4 | |
 | Quick switch | Start parallel helpers and open by keyboard on a narrow sidebar. The visible words must work as the spoken button name. | sidebar-activity | 6 | activity.png |
@@ -49,11 +50,11 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Home → Voice mode | Change the primary agent from another window. The current voice session and saved follow-up stay with the original agent. If that agent disappears before the first turn, nothing goes to the lead. | voice-keyboard | 6 | voice-home-target.png |
 | Home → Paused business | Send a message to the chosen agent while the workspace sleeps. Confirm the queue keeps it and the workspace stays paused until the owner switches it on. | asleep | 2 | asleep.png |
 | Home → Background work | Inspect the reason a job failed, stop a different one, and clear the failure. Check keyboard access and labels in English and Hindi. | background | 2 | |
-| Marketplace → Start with a skill set | Change a skill version or the agent’s access after chat creation. The message stays a draft and nothing runs. | market-set-draft | 6 | ready.png draft.png rejected-revision.png rejected-access.png |
+| Marketplace → Start with a skill set | Change the skill version or access just before Send. Reload and retry with the corrected set. Verify one conversation and one delivery. | market-set-draft | 6 | ready.png draft.png rejected-revision.png rejected-access.png |
 | Work → Hand off a task | Review an optional excerpt. Try a personal result in a shared task and a duplicate follow-up in two windows. Navigate back to the saved draft. | task-handoff | 5 | review.png reassign.png hindi-review.png links.png |
 | Dashboards → Pending decisions | Resolve one elsewhere. Check that a viewer, an export, a snapshot and a presentation cannot see private decisions. | dashboard-decisions | 4 | queue.png detail.png tray.png hindi-review.png |
 | Dashboards → Present figures | Show zero and a long negative figure. Switch to the saved grid and preserve manual positions. | dashboard-presentation | 3 | zero.png positioned.png pair.png grid.png |
-| Dashboards → Read a report | Return newer figures before the page. Preserve the reader’s selection and scroll on identical content. Hide unverified changes. | dashboard-reports | 4 | review-report.png report-1280.png report-390.png |
+| Dashboards → Read a report | Return newer figures before the page. Preserve the reader’s selection and scroll on identical content. Hide unverified changes. | dashboard-reports | 6 | review-report.png report-1280.png report-390.png |
 | Inbox → Uncertain email | Try a rewritten Outlook identifier and an IMAP header match. Require exact evidence or an explicit owner decision. | inbox-sent | 2 | outlook-unknown.png outlook-confirmed-hi.png imap-review.png |
 | Chat → Post to teammates | Change the readers of a draft while offline. Review who can read it and send a team post without starting a reply, even during another task. | chat-team-post | 3 | team-post.png team-change.png team-post-hi.png |
 | Voice → Use an existing model | Cancel, try an invalid file and change workspaces before the picker returns. Never record during setup. The test simulates the native chooser. | voice-model | 5 | model-setup.png model-hi.png |
@@ -91,6 +92,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Files → App Studio | Create two projects and check chat separation. Try an interaction and restore a prior version. Block a stale edit and check a narrow Hindi layout. | app-studio | 3 | |
 | Chat → Browser | Open a tab from a draft, watch it, take control and return it without sharing the page automatically. | chat-browser | 3 | watch.png picker-hi.png |
 | Chat → Online meetings | Select one of two simulated accounts, approve a join and edit a group reply. Reopen, avoid a duplicate and check that a partial transcript carries its warning into the download. | chat-meeting-online | 2 | meeting-consent.png meeting-edited.png |
+| Connections → WhatsApp linked device | Cancel, expire and replace a QR code. Select one direct chat, explicitly import its incoming text and check that unlinking ends access. Uses a local bridge stand-in. | whatsapp-device | 1 | |
 | Inbox → Phone calls | Change a reviewed call and confirm the edited message once. Stop it. Answer an incoming call and verify a stale approval cannot call the speaker back. | phone | 2 | |
 | Customers → Daily follow-ups | Check the source of an overdue promise. Copy an edited draft, complete the promise and check the prompt disappears without sending anything. | customer-brief | 2 | customer-brief.png |
 | Chat → Meeting notes | Review the local transcript before deciding what to share with a chat. | chat-meeting | 4 | review.png local.png |

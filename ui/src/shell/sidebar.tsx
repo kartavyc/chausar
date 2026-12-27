@@ -336,17 +336,18 @@ function WorkspaceSwitcher({ rail }: { rail: boolean }) {
   const [joining, setJoining] = useState(false);
   const [creating, setCreating] = useState(false);
   const makes = useMay("workspaces.create");
+  const switchTo = (id: string) => {
+    if (id === ws.id) return;
+    choose(id);
+    go("/");
+  };
   const items: MenuItem[] = [
     ...(all.data ?? [])
       .filter((w) => w.state === "active")
       .map((w) => ({
         label: workspaceName(w, all.data),
         checked: w.id === ws.id,
-        onSelect: () => {
-          if (w.id === ws.id) return;
-          choose(w.id);
-          go("/");
-        },
+        onSelect: () => switchTo(w.id),
       })),
     "separator",
     // A teammate sees only the workspaces chosen for them, and makes none.
@@ -409,7 +410,7 @@ function WorkspaceSwitcher({ rail }: { rail: boolean }) {
         </div>
       </div>
       {joining && <Join onClose={() => setJoining(false)} />}
-      <WorkspaceDialog open={creating} onOpenChange={setCreating} onCreated={(id) => choose(id)} />
+      <WorkspaceDialog open={creating} onOpenChange={setCreating} onCreated={switchTo} />
     </>
   );
 }

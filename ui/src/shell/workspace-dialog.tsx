@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useAction } from "@/engine";
+import { useQueryClient } from "@tanstack/react-query";
+import { opQuery, useAction, useEngine, type Output } from "@/engine";
 import { t } from "@/i18n";
 import { Button } from "@/kit/button";
 import { Field, Input, Segmented } from "@/kit/field";
@@ -16,8 +17,17 @@ export function WorkspaceDialog({
 }) {
   const [name, setName] = useState("");
   const [kind, setKind] = useState<"business" | "personal">("business");
+  const engine = useEngine();
+  const cache = useQueryClient();
   const create = useAction("workspaces.create", {
     onSuccess: (w) => {
+      // Gate reads the unscoped list. If it still lacks this workspace, it will
+      // select and remember a different one before the create event arrives.
+      const { queryKey } = opQuery(engine, null, "workspaces.list", {});
+      void cache.cancelQueries({ queryKey });
+      cache.setQueryData<Output<"workspaces.list">>(queryKey, (all) =>
+        !all || all.some((space) => space.id === w.id) ? all : [...all, w],
+      );
       onOpenChange(false);
       setName("");
       onCreated(w.id);

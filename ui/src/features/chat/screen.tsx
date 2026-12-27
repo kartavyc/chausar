@@ -6,7 +6,7 @@ import { MessagesSquare, Plus } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { type Conversation, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { ErrorNote, IconButton, Page, Resizer, Sheet, Waiting, prefs, useStore } from "@/kit";
+import { ErrorNote, IconButton, Page, Resizer, Sheet, Waiting, cx, prefs, useStore } from "@/kit";
 import type { ScreenProps } from "@/shell/feature";
 import { useNarrow } from "@/shell/layout";
 import { go, usePlace } from "@/shell/router";
@@ -188,11 +188,10 @@ function Split({ current, children }: { current?: string; children: React.ReactN
           <div data-chat-main="" className="relative min-w-0 flex flex-col flex-1">
             {!narrow && (
               <div
-                className={
-                  split
-                    ? "flex items-center border-b border-line px-2 py-1 gap-1"
-                    : "absolute left-2 top-2 z-10 flex @min-[50rem]:hidden"
-                }
+                className={cx(
+                  "flex items-center gap-1 border-b border-line bg-surface px-2 py-1",
+                  !split && "@min-[50rem]:hidden",
+                )}
               >
                 <IconButton icon={MessagesSquare} label={t("Conversations")} onClick={() => setOpen(true)} />
                 {mayStart && (
