@@ -108,9 +108,20 @@ async function stage(slot: number): Promise<Stage> {
   };
 }
 
+// Tests that kill both engines must leave the worker's shared engine alone.
+async function isolated(slot: number, give: (s: Stage) => Promise<void>) {
+  const s = await stage(slot);
+  try {
+    await give(s);
+  } finally {
+    await s.ai.stop();
+    s.stop();
+  }
+}
+
 /** Reuse the engine and its connection. A test's model behaviour and captured input
  * must never affect another workspace (e.g. "Brief" in a campaign planner prompt). */
-export const test = base.extend<{ fresh: Stage; app: Stage }, { shared: Stage }>({
+export const test = base.extend<{ fresh: Stage; second: Stage; app: Stage }, { shared: Stage }>({
   app: async ({ shared }, give) => {
     shared.ai.turns = [];
     shared.ai.asked = null;
@@ -118,15 +129,9 @@ export const test = base.extend<{ fresh: Stage; app: Stage }, { shared: Stage }>
     await give(shared);
   },
   // oxlint-disable-next-line no-empty-pattern
-  fresh: async ({}, give, info) => {
-    const s = await stage(20 + info.workerIndex);
-    try {
-      await give(s);
-    } finally {
-      await s.ai.stop();
-      s.stop();
-    }
-  },
+  fresh: async ({}, give, info) => isolated(20 + info.workerIndex, give),
+  // oxlint-disable-next-line no-empty-pattern
+  second: async ({}, give, info) => isolated(100 + info.workerIndex, give),
   shared: [
     // oxlint-disable-next-line no-empty-pattern
     async ({}, give, info) => {

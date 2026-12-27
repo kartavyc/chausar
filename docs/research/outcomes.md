@@ -33,6 +33,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Stop | Stop a slow response. Preserve the queue, allow a correction and leave a newer teammate reply alone. | chat-stop-hold | 3 | |
 | Chat → Edit queued message | Save different wording in another window. The older window must retain its edit without overwriting or releasing the new one. | chat-queue-conflict | 1 | conflict.png |
 | Agents → Computers | Switch with number keys. Preserve drafts, personal shortcuts and reader restrictions. | agent-computers | 4 | numbered.png |
+| Chat → Another computer | Close the desktop before a local service records a sample. Crash the worker after confirmation, request the same action again and check the original conversation, one request and one receipt. | remote-continuation | 1 | recovered.png |
 | Browser → Take over | Deny a reader, recover a lost frame and decline a request after restart. | browser-private | 3 | recovered.png |
 | People → Personal and shared rooms | Reload and restart the local engine. Check access codes, two personal spaces and a shared task. One member reading the result must leave it unread for the other. | two-people | 12 | two-members.png shared-task.png one-left.png |
 | Work → Overview | Open a finished task and its evidence. Change the task and check the overview again. | work-overview | 2 | proof.png |

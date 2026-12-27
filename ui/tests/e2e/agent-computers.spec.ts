@@ -1,53 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import type { Page } from "@playwright/test";
-import { test, expect, KEYS, type Stage } from "./fixtures";
-
-async function computers(page: Page, local: Stage, remote: Stage, role: "member" | "viewer") {
-  const here = await local.workspace("Design room");
-  await remote.call("providers.connect", { id: "openai", key: KEYS.good });
-  const there = await remote.workspace("Design room");
-  const hidden = await remote.workspace("Other work");
-  const settings = { name: "Studio", role: "Reviews work", instructions: "Review the brief." };
-  const remoteAgent = (await remote.call("agents.create", settings, there)) as { id: string };
-  await remote.call("agents.create", { ...settings, name: "Private assistant" }, hidden);
-  await local.call("agents.create", settings, here);
-  const { code } = (await remote.call("devices.pair_start", { name: "Desk", role, workspaces: [there] })) as {
-    code: string;
-  };
-  const response = await fetch(remote.url + "/api/pair", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ code, name: "Desk" }),
-  });
-  const { ok } = await response.json();
-  const host = new URL(remote.url).host;
-  const root = new URL("../../../", import.meta.url).pathname;
-  const ui = process.env.CHAUSAR_UI ?? join(root, "ui/dist");
-  const config = JSON.parse(readFileSync(join(root, "apps/desktop/src-tauri/tauri.conf.json"), "utf8"));
-  await page.route("http://tauri.localhost/**", async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    await route.fulfill({
-      path: join(ui, /\.\w+$/.test(path) ? path : "index.html"),
-      headers: { "content-security-policy": config.app.security.csp },
-    });
-  });
-  await page.context().grantPermissions(["local-network-access"], { origin: "http://tauri.localhost" });
-  await page.addInitScript(
-    ({ a, b, ws }) => {
-      Object.assign(window, { __CHAUSAR__: a });
-      if (!localStorage.getItem("chausar.servers"))
-        localStorage.setItem("chausar.servers", JSON.stringify({ servers: [b], current: null }));
-      sessionStorage.setItem("chausar.window-workspace." + new URL(a.url).host, ws);
-    },
-    {
-      a: { url: local.url, token: local.token, platform: "desktop" },
-      b: { id: host, name: "This computer", url: remote.url, token: ok.token },
-      ws: here,
-    },
-  );
-  return { host, here, there, remoteAgent };
-}
+import { test, expect } from "./fixtures";
+import { computers } from "./computers";
 
 test("a selected member starts exactly one new chat on the chosen computer without touching local work", async ({
   app,
