@@ -3186,7 +3186,7 @@
     },
     {
       "text": "Choose an AI that is ready to answer.",
-      "crate": "providers"
+      "crate": "agents"
     },
     {
       "text": "Choose an active agent in this workspace.",
