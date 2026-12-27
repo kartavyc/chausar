@@ -90,8 +90,7 @@ impl Chats {
 
     async fn reviewed_by(&self, c: &Ctx) -> (Value, Value) {
         let review = c.call(PREVIEW, self.source.clone()).await.unwrap();
-        let request =
-            json!({"source":self.source,"revision":review["revision"],"request_id":uuid::Uuid::new_v4()});
+        let request = json!({"source":self.source,"revision":review["revision"],"request_id":uuid::Uuid::new_v4().to_string()});
         (review, request)
     }
 
