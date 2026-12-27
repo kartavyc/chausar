@@ -161,9 +161,9 @@
       },
       {
         "id": "OB-agents-027",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/agent-window.spec.ts",
-        "note": "Use the command menu or Option or Alt + Shift + S outside a text field. Confirmation covers only the work shown. New work needs a fresh confirmation. The shortcut can be changed and is not a system-wide command."
+        "note": "The fixed Option or Alt + Shift + S command and the menu open a confirmation for all active work in this workspace. It preserves the chat draft, checks the workspace and refuses a changed list. The shortcut is local to the focused app and stays out of text fields."
       },
       {
         "id": "OB-agents-028",
@@ -413,9 +413,9 @@
       },
       {
         "id": "OB-workspace-002",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/sidebar-folders.spec.ts",
-        "note": "Personal folders combine people, channels and agents up to three levels. Drag and keyboard moves, separate pins, duplication, cycle rejection and reload are tested. A custom name lasts only for the open session."
+        "note": "Organise agents, channels and people three levels deep. Rename and duplicate folders, drag, pin and move back to Unassigned. Names survive reload for the same login. Damaged data and copied labels cannot reveal another workspace’s names."
       },
       {
         "id": "OB-workspace-003",
@@ -695,9 +695,9 @@
       },
       {
         "id": "OB-providers-024",
-        "status": "partial",
-        "file": "crates/agents/tests/backups.rs",
-        "note": "Backup models have rules against repeating tool actions. Check explicit pool exclusion during background work, stop new use of that account and preserve the interruption details without replaying side effects."
+        "status": "tested",
+        "file": "crates/agents/tests/account_removed.rs",
+        "note": "Two local Claude protocol fixtures exercise removing a busy account. Only eligible work moves to a named backup. A tool action stays recorded and is not replayed. A command that may have run needs the owner to decide."
       },
       {
         "id": "OB-providers-025",
@@ -738,8 +738,8 @@
       {
         "id": "OB-browser-005",
         "status": "partial",
-        "file": "crates/browser/tests/browser.rs",
-        "note": "Tests cover watching a sign-in tab and handing it back. They do not cover a takeover alert on a phone."
+        "file": "crates/browser/tests/browser/settling.rs",
+        "note": "Hand a tab to the owner and back. Merely watching leaves the action and its receipt intact. Taking control withholds new page details during open, annotation or a pending action. A real phone alert has not been tested."
       },
       {
         "id": "OB-browser-006",
@@ -1021,7 +1021,7 @@
         "id": "OB-communications-004",
         "status": "partial",
         "file": "ui/tests/e2e/whatsapp-device.spec.ts",
-        "note": "QR pairing uses a separate local WAHA bridge. Choose a direct chat for incoming texts since linking. Including sent texts needs consent again on each import. Tested with a local bridge stand-in, including expiry, cancellation and unlinking. No live phone, groups, media or outbound sends."
+        "note": "Link through a separate WAHA bridge, choose a direct chat and review the exact text before replying. Local fixtures cover expiry, unlinking and replays. Testing remains for opt-outs during dispatch and a live phone. No groups, media or autonomous replies."
       },
       {
         "id": "OB-communications-005",
@@ -1115,15 +1115,15 @@
       },
       {
         "id": "OB-communications-020",
-        "status": "partial",
-        "file": "crates/connect/src/adapters/mail.rs",
-        "note": "IMAP polling fetches the full source. Add bounded part retrieval for large messages and check that text after an attachment survives or the reader explains what was omitted."
+        "status": "tested",
+        "file": "crates/connect/tests/mail.rs",
+        "note": "A local IMAP server supplies a large multipart message. Read text before and after the attachment, keep file details without downloading the file and mark the body incomplete if a section is missing. Unit tests also cover nested alternatives and unreadable parts."
       },
       {
         "id": "OB-communications-021",
-        "status": "partial",
-        "file": "crates/connect/tests/whatsapp_device/replies.rs",
-        "note": "With consent, a direct thread links a reliably quoted response to its earlier text and an unquoted response to an unambiguous preceding sent text. Sent texts are read-only context. The linked account does not identify a human versus an agent. Live handoff needs verification."
+        "status": "tested",
+        "file": "crates/connect/tests/whatsapp_device/send.rs",
+        "note": "The local linked-device fixture returns the app’s sent message and a later manual reply. The next unquoted reply follows the manual text. An explicit quote still links to the earlier app message. This covers direct chats with consent to read sent texts."
       },
       {
         "id": "OB-communications-022",
@@ -1133,9 +1133,9 @@
       },
       {
         "id": "OB-communications-023",
-        "status": "partial",
-        "file": "ui/src/features/chat/voice-call.ts",
-        "note": "Voice already distinguishes missing input from missing words. Include the selected microphone in the live warning and check recovery after switching devices during a call."
+        "status": "tested",
+        "file": "ui/tests/e2e/voice-hold.spec.ts",
+        "note": "Name the silent input, switch microphones without reopening the old one and retry a held turn after sound produced no words. The local tests use simulated microphone streams and keep cancelled audio private."
       },
       {
         "id": "OB-remote-001",
@@ -1217,9 +1217,9 @@
       },
       {
         "id": "OB-remote-014",
-        "status": "missing",
-        "file": "",
-        "note": "Direct server addresses do not provide a private-only peer network or a selectable signalling service."
+        "status": "partial",
+        "file": "ui/tests/unit/private-network.test.tsx",
+        "note": "Opt in to private desktop destinations. Local checks cover saved servers, invitations, rejoining and file transfer. The policy checks addresses, not the underlying VPN route. Direct engine connections have no selectable signalling service."
       },
       {
         "id": "OB-remote-015",
@@ -1500,14 +1500,14 @@
       {
         "id": "OB-automation-016",
         "status": "partial",
-        "file": "crates/workflows/tests/runs.rs",
-        "note": "A workflow can pause for a person. Check an ordinary question after its provider call has ended, route a late answer to the right run and expire stale cards without reopening secret requests."
+        "file": "ui/tests/e2e/routine-wait.spec.ts",
+        "note": "Answer a routine question in its report chat after a restart. A newer message closes an obsolete question and a stopped run cannot be resumed with a stale answer. There is no dedicated secret-question type."
       },
       {
         "id": "OB-automation-017",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-jobs.spec.ts",
-        "note": "Chat shows a task’s attempts and prerequisites. Verify resuming work from a routine with a different destination updates the original thread in place through success or failure without moving the next scheduled report."
+        "status": "tested",
+        "file": "ui/tests/e2e/routine-wait.spec.ts",
+        "note": "A person or agent can wait for a routine in the current chat. Follow a single card through restart and completion. The agent resumes in that chat. The normal report still goes to its original destination on its existing schedule."
       },
       {
         "id": "OB-automation-018",
@@ -2485,8 +2485,8 @@
         "area": "Voice",
         "name": "Join a meeting and answer the group",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-meeting-recovery.spec.ts",
-        "note": "A lost join can be reconciled against the selected Recall.ai account, room and participant. Tests cover a fresh visit after departure, one reviewed group reply and incomplete transcript exports. Admission, delivery and charges were simulated.",
+        "file": "ui/tests/e2e/chat-meeting-drafts.spec.ts",
+        "note": "A local participant can join, show addressed questions and prepare an answer or private summary. Sending requires review. Approval invalidation, request replay and live meeting behavior still need verification.",
         "upstream": [
           "packages/adapters/src/meetings/meeting-service.ts"
         ]
@@ -2902,9 +2902,9 @@
         "id": "RZ-074",
         "area": "Connections",
         "name": "Restrict a shared server to an organization’s selected tools",
-        "status": "missing",
-        "file": "crates/connect/tests/mcp_import.rs",
-        "note": "Local permissions follow unchanged definitions. No organization-wide list was found that keeps new tools blocked and retains selections through an incomplete discovery response.",
+        "status": "partial",
+        "file": "ui/tests/e2e/tool-selection.spec.ts",
+        "note": "An owner can choose allowed tools for one shared server in a workspace. Adding a new tool does not select it automatically. A single organisation policy across workspaces is still open.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-tool-permissions.ts",
           "apps/web/src/pages/plugins/tool-permissions.tsx"
