@@ -39,13 +39,16 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Trusted sites | Remember one approved HTTPS site for this workspace and login. Check subdomains and misleading addresses separately. | chat-trusted-sites | 3 | |
 | Agents → Workspace instructions | Save, review and apply instructions as separate decisions. Keep edits through a stale revision and isolate folders across workspaces. | agent-workspace-rules | 3 | |
 | Chat → Review a channel request | Keep human posts private from AI. See why each agent was picked, confirm the recipients and recover the draft on a membership change. | chat-channel-routing | 5 | |
+| Chat → Automatic team routing | Opt in as owner, inspect the lead’s choice and open each assigned task and its reply in English and Hindi. | chat-automatic-routing | 2 | |
+| Chat → Address a teammate | Preserve a selected recipient through composition, saved drafts and retries. Stop when the person loses access. | chat-composer-tokens | 3 | |
+| Settings → Privacy | Find earlier erasures by keyboard as owner. Check that a viewer cannot list or repair them. | legacy-erasure | 1 | |
 | Work → Set aside quiet tasks | Opt in to a daily check and restore a quiet task in English and Hindi. | task-set-aside | 2 | |
 | Chat → Review a side task | Decline a proposed task, reject an outdated approval and follow the result of an approved request back from a separate transcript. | chat-proposed-side-work | 3 | |
 | Chat → Teammate replies | Keep a reaction separate from a completed reply. Read the exact image and file version and withhold both after revocation. | teammate-delivery | 2 | |
 | Chat → Memory service | Review the exact turns and destination, share only selected messages, then clear the conversation and observe the service deletion request on loopback. | memory-service | 1 | |
 | Chat → AI for delegated work | Change the next model and backup order without changing the parent chat. Follow a fallback and return in English and Hindi. | chat-model-work | 2 | |
-| Search → Other workspaces | Choose where to search, open the exact matching message and keep results from available workspaces if another is slow. | workspace-search | 2 | |
-| Workflows → Repair a connection | Repair an approval answer, reconnect a Repeat and retain the original connection on an invalid drop. | workflow-connections | 4 | |
+| Search → Other workspaces | Choose where to search, open a matching message or file, preserve the draft and reject stale results or revoked access. | workspace-search | 5 | |
+| Workflows → Repair a connection | Repair an approval answer, reconnect a Repeat and retain the original connection on an invalid drop. | workflow-connections | 5 | |
 | Watching → Product availability | Choose a specific variant, see a local restock alert, restart and stop watching. | product-stock | 1 | |
 | Routines → MCP events | Discover events on a local server, save a paused routine and review the event choice before activation in both languages. | mcp-event-routine | 2 | |
 | Chat → Return a side result | Return an opted-in result in English and Hindi, leave private replies out, move a waiting message to a side chat and keep tab order after reopening. | chat-side-result | 4 | |
