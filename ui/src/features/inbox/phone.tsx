@@ -1,6 +1,6 @@
 import { Phone, PhoneIncoming, PhoneOutgoing } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type {
   PhoneCall,
   PhoneHistory,
@@ -100,12 +100,9 @@ function Desk({ line, refresh }: { line: PhoneLine; refresh: () => void }) {
   const disconnect = useAction("phone.disconnect", { onSuccess: refresh });
   const data = history.data;
   const current = data?.calls.find((row) => row.parties.sid === accepted?.parties.sid);
-  useEffect(() => {
-    // A refreshed list is authoritative for access. Drop the private number
-    // and direct lookup when a call disappears, including after erasure.
-    if (!watch || !data || (current && live(current))) return;
-    show(undefined);
-  }, [watch, data, current]);
+  // Never carry an erased or finished call into the next query. Switch back
+  // to the ordinary list before painting stale details or enabling actions.
+  if (watch && data && (!current || !live(current))) show(undefined);
   const calls = history.error
     ? []
     : (data?.calls.map((row) =>
