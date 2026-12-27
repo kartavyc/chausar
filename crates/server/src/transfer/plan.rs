@@ -301,6 +301,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("outreach_suppressions", Data),
     ("outreach_unplaced", Data),
     ("pairings", ENGINE),
+    ("phone_lines", THIS_COMPUTER),
     ("plan_activations", Power("state: a plan that was being switched on; it needs a new yes here", Asleep)),
     ("plan_changes", Data),
     ("plan_made", Data),

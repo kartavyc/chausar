@@ -1445,6 +1445,10 @@
       "crate": "outreach"
     },
     {
+      "text": "Approve one spoken phone message",
+      "crate": "connect"
+    },
+    {
       "text": "Approve or turn down a website's texts",
       "crate": "content"
     },
@@ -2569,6 +2573,10 @@
       "crate": "content"
     },
     {
+      "text": "Check recent phone calls",
+      "crate": "connect"
+    },
+    {
       "text": "Check replies before marking work finished",
       "crate": "agents"
     },
@@ -2611,6 +2619,10 @@
     {
       "text": "Check that you copied all of it and that it has not been revoked.",
       "crate": "providers"
+    },
+    {
+      "text": "Check the Twilio credentials and voice permissions.",
+      "crate": "connect"
     },
     {
       "text": "Check the account and its search permissions in Connections.",
@@ -2659,6 +2671,10 @@
     {
       "text": "Check the do-not-contact list",
       "crate": "outreach"
+    },
+    {
+      "text": "Check the earlier phone receipt in Activity and Twilio first.",
+      "crate": "connect"
     },
     {
       "text": "Check the earlier run. Use a new key only for a new request.",
@@ -3047,6 +3063,10 @@
     {
       "text": "Choose a voice for ElevenLabs.",
       "crate": "content"
+    },
+    {
+      "text": "Choose a voice number owned by this Twilio account.",
+      "crate": "connect"
     },
     {
       "text": "Choose a way to earn",
@@ -3561,6 +3581,10 @@
       "crate": "business"
     },
     {
+      "text": "Connect a Twilio phone number",
+      "crate": "connect"
+    },
+    {
       "text": "Connect an AI",
       "crate": "market"
     },
@@ -4061,11 +4085,19 @@
       "crate": "server"
     },
     {
+      "text": "Disconnect a phone number",
+      "crate": "connect"
+    },
+    {
       "text": "Disconnect a sandbox mailbox",
       "crate": "market"
     },
     {
       "text": "Disconnect an account",
+      "crate": "connect"
+    },
+    {
+      "text": "Disconnect the current phone line first.",
       "crate": "connect"
     },
     {
@@ -4365,6 +4397,10 @@
       "crate": "careers"
     },
     {
+      "text": "End this phone call",
+      "crate": "connect"
+    },
+    {
       "text": "Ends",
       "crate": "market"
     },
@@ -4413,7 +4449,15 @@
       "crate": "browser"
     },
     {
+      "text": "Enter one different full number starting with + and a single line of up to 300 characters.",
+      "crate": "connect"
+    },
+    {
       "text": "Enter only the token, without spaces or the word Bearer.",
+      "crate": "connect"
+    },
+    {
+      "text": "Enter the Twilio account SID, auth token and full number starting with +.",
       "crate": "connect"
     },
     {
@@ -8021,6 +8065,10 @@
       "crate": "workflows"
     },
     {
+      "text": "One automated service message by phone",
+      "crate": "connect"
+    },
+    {
       "text": "One browser tab",
       "crate": "browser"
     },
@@ -8535,6 +8583,10 @@
     {
       "text": "Only the owner can teach from replies or change learning.",
       "crate": "agents"
+    },
+    {
+      "text": "Only the owner can use phone calls.",
+      "crate": "connect"
     },
     {
       "text": "Only the owner can use this.",
@@ -9497,6 +9549,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Quiet hours are on. Review the call later.",
+      "crate": "connect"
+    },
+    {
       "text": "Quiet hours need times like 21:00 and 07:00.",
       "crate": "business"
     },
@@ -9959,6 +10015,10 @@
     {
       "text": "Record the extra as a separate payment without an invoice, or split it across invoices.",
       "crate": "business"
+    },
+    {
+      "text": "Record their own agreement to a service call at this number first.",
+      "crate": "connect"
     },
     {
       "text": "Record type",
@@ -10430,6 +10490,10 @@
     },
     {
       "text": "Review one reply to the meeting",
+      "crate": "connect"
+    },
+    {
+      "text": "Review one spoken message and its estimated cost",
       "crate": "connect"
     },
     {
@@ -11257,6 +11321,10 @@
       "crate": "careers"
     },
     {
+      "text": "See the connected phone line",
+      "crate": "connect"
+    },
+    {
       "text": "See the do-not-contact list",
       "crate": "outreach"
     },
@@ -11595,6 +11663,10 @@
     {
       "text": "Set up for this computer; set it up again on the other one.",
       "crate": "server"
+    },
+    {
+      "text": "Set up the incoming greeting in Twilio first.",
+      "crate": "connect"
     },
     {
       "text": "Set up two people",
@@ -13241,6 +13313,10 @@
       "crate": "kernel"
     },
     {
+      "text": "That permission or incoming call has already been used.",
+      "crate": "connect"
+    },
+    {
       "text": "That person no longer exists.",
       "crate": "business"
     },
@@ -14383,6 +14459,10 @@
     {
       "text": "The library, named \"{n}\"",
       "crate": "content"
+    },
+    {
+      "text": "The line or call changed. Check it again.",
+      "crate": "connect"
     },
     {
       "text": "The lines of this invoice cannot be read, so nobody was asked.",
@@ -16017,6 +16097,14 @@
       "crate": "browser"
     },
     {
+      "text": "This call has already ended.",
+      "crate": "connect"
+    },
+    {
+      "text": "This call needs a fresh review. Check the number, words and price again.",
+      "crate": "connect"
+    },
+    {
       "text": "This came with a playbook and is not switched on.",
       "crate": "workflows"
     },
@@ -16427,6 +16515,10 @@
     {
       "text": "This number already belongs to {other}.",
       "crate": "careers"
+    },
+    {
+      "text": "This number is on the do-not-contact list.",
+      "crate": "connect"
     },
     {
       "text": "This older message has no confirmed sending account. Check the recipient and write a new reply.",
@@ -16845,6 +16937,10 @@
       "crate": "server"
     },
     {
+      "text": "This workspace has reached ten spoken messages in 24 hours.",
+      "crate": "connect"
+    },
+    {
       "text": "This workspace is already awake.",
       "crate": "kernel"
     },
@@ -17135,6 +17231,22 @@
     {
       "text": "Twenty things are watched already.",
       "crate": "business"
+    },
+    {
+      "text": "Twilio asked us to wait before checking again.",
+      "crate": "connect"
+    },
+    {
+      "text": "Twilio did not quote a voice rate for this call.",
+      "crate": "connect"
+    },
+    {
+      "text": "Twilio did not return the expected call details.",
+      "crate": "connect"
+    },
+    {
+      "text": "Twilio refused the request. Check the number and account in Twilio.",
+      "crate": "connect"
     },
     {
       "text": "Two check-ins do the same work at the same time. Choose one.",
@@ -17711,6 +17823,10 @@
     {
       "text": "Waits",
       "crate": "market"
+    },
+    {
+      "text": "Wake this workspace before using phone calls.",
+      "crate": "connect"
     },
     {
       "text": "Warnings",

@@ -1,0 +1,237 @@
+//! Live observations belong to Twilio. Accept only this account, line, direction,
+//! party and call reference. An outgoing call must also have our own receipt.
+use super::{PhoneLine, changed, load, lock, number, owner, sid, twilio};
+use chausar_kernel::rusqlite::params;
+use chausar_kernel::{Code, Ctx, Dispatch, Error, Facts, Ms, Result};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PhoneParties {
+    pub line_id: String,
+    pub sid: String,
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub(super) struct PhoneCall {
+    pub parties: PhoneParties,
+    pub incoming: bool,
+    pub status: String,
+    pub created_at: Ms,
+    pub seconds: Option<u32>,
+    pub price: Option<String>,
+    pub currency: Option<String>,
+}
+
+impl PhoneCall {
+    fn parse(line: &PhoneLine, row: &Value) -> Option<Self> {
+        let id = row["sid"].as_str()?;
+        let from = row["from"].as_str()?;
+        let to = row["to"].as_str()?;
+        let status = row["status"].as_str()?;
+        if row["account_sid"] != line.account
+            || !sid(id, "CA")
+            || !number(from)
+            || !number(to)
+            || !matches!(
+                status,
+                "queued"
+                    | "ringing"
+                    | "in-progress"
+                    | "completed"
+                    | "busy"
+                    | "no-answer"
+                    | "failed"
+                    | "canceled"
+            )
+        {
+            return None;
+        }
+        let created_at =
+            chrono::DateTime::parse_from_rfc2822(row["date_created"].as_str()?).ok()?.timestamp_millis();
+        let incoming = match row["direction"].as_str()? {
+            "inbound"
+                if line.incoming
+                    && to == line.number
+                    && row["phone_number_sid"] == line.number_sid
+                    && created_at >= line.connected_at =>
+            {
+                true
+            }
+            "outbound-api" if from == line.number => false,
+            _ => return None,
+        };
+        let unit = row["price_unit"].as_str().unwrap_or_default();
+        // Twilio reports debits with a minus sign. Retain their precise decimals.
+        let price = row["price"]
+            .as_str()
+            .map(|p| p.strip_prefix('-').unwrap_or(p))
+            .filter(|p| twilio::rounded_up(p, unit).is_some())
+            .map(str::to_owned);
+        Some(Self {
+            parties: PhoneParties {
+                line_id: line.id.clone(),
+                sid: id.into(),
+                from: from.into(),
+                to: to.into(),
+            },
+            incoming,
+            status: status.into(),
+            created_at,
+            seconds: row["duration"].as_str().and_then(|s| s.parse().ok()),
+            currency: price.as_ref().map(|_| unit.to_owned()),
+            price,
+        })
+    }
+
+    fn belongs(&self, c: &Ctx) -> Result<bool> {
+        let ws = owner(c)?;
+        let p = &self.parties;
+        let other = if self.incoming { &p.from } else { &p.to };
+        if c.k.is_forgotten(ws, std::slice::from_ref(other), None)?[0] {
+            return Ok(false);
+        }
+        if self.incoming {
+            return Ok(true);
+        }
+        c.read(|db| {
+            Ok(db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=? AND tool='phone.speak'
+              AND state='confirmed' AND json_extract(response,'$.parties.sid')=?
+              AND json_extract(response,'$.parties.line_id')=? AND json_extract(response,'$.parties.to')=?)",
+                params![ws, p.sid, p.line_id, p.to],
+                |r| r.get(0),
+            )?)
+        })
+    }
+}
+
+#[derive(Serialize, JsonSchema)]
+pub(super) struct PhoneHistory {
+    calls: Vec<PhoneCall>,
+    unresolved: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(super) struct RecentPhoneCalls {
+    id: String,
+    /// Prefer a direct observation while Twilio's call list catches up.
+    watch: Option<PhoneParties>,
+}
+
+pub(super) async fn recent(c: Ctx, i: RecentPhoneCalls) -> Result<PhoneHistory> {
+    let (l, api) = load(&c, &i.id)?;
+    let mut rows = api.list("From", &l.number).await?;
+    if l.incoming {
+        rows.extend(api.list("To", &l.number).await?);
+    }
+    let mut calls = Vec::new();
+    if let Some(p) = i.watch {
+        let current = checked(&c, &l, &api, &p).await?;
+        calls.push(current);
+    }
+    for call in rows.iter().filter_map(|v| PhoneCall::parse(&l, v)) {
+        if !calls.iter().any(|r| r.parties.sid == call.parties.sid) && call.belongs(&c)? {
+            calls.push(call);
+        }
+    }
+    calls.sort_by_key(|r| std::cmp::Reverse(r.created_at));
+    if super::line(&c)?.as_ref() != Some(&l) {
+        return Err(changed());
+    }
+    Ok(PhoneHistory { calls, unresolved: unresolved(&c)? })
+}
+
+pub(super) fn uncertain() -> Error {
+    Error::new(Code::Uncertain, "Check the earlier phone receipt in Activity and Twilio first.")
+}
+
+pub(super) fn unresolved(c: &Ctx) -> Result<bool> {
+    let ws = owner(c)?;
+    c.read(|db| {
+        let pending = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=?
+                AND tool IN ('phone.speak','phone.end') AND state IN ('sending','uncertain'))",
+            [ws],
+            |r| r.get(0),
+        )?;
+        Ok(pending)
+    })
+}
+
+pub(super) async fn checked(
+    c: &Ctx,
+    l: &PhoneLine,
+    api: &twilio::Api,
+    p: &PhoneParties,
+) -> Result<PhoneCall> {
+    if p.line_id != l.id || (p.from != l.number && p.to != l.number) {
+        return Err(changed());
+    }
+    let row = api.fetch(&p.sid).await?;
+    let current = PhoneCall::parse(l, &row).filter(|v| v.parties == *p).ok_or_else(changed)?;
+    if !current.belongs(c)? {
+        return Err(changed());
+    }
+    Ok(current)
+}
+
+/// A successful HTTP code alone says nothing about which call was changed.
+/// A malformed, redirected, timed-out or server-error response stays uncertain.
+pub(super) async fn submit(
+    req: reqwest::RequestBuilder,
+    l: &PhoneLine,
+    p: &PhoneParties,
+    ending: bool,
+) -> Dispatch {
+    let unknown = || Dispatch::Unknown(uncertain().message);
+    let Ok(r) = req.send().await else { return unknown() };
+    if matches!(r.status().as_u16(), 400 | 401 | 403 | 404 | 422 | 429) {
+        return Dispatch::Rejected(twilio::refused(r.status().as_u16()));
+    }
+    if !r.status().is_success() {
+        return unknown();
+    }
+    let Ok(row) = r.json::<Value>().await else { return unknown() };
+    let Some(call) = PhoneCall::parse(l, &row) else { return unknown() };
+    if call.parties.from != p.from
+        || call.parties.to != p.to
+        || (p.sid.is_empty() && call.incoming)
+        || (!p.sid.is_empty() && call.parties.sid != p.sid)
+        || (ending && matches!(call.status.as_str(), "queued" | "ringing" | "in-progress"))
+    {
+        return unknown();
+    }
+    Dispatch::Confirmed(json!(call))
+}
+
+pub(super) fn facts(v: &Value) -> Facts {
+    Facts {
+        connector: Some("twilio".into()),
+        object_id: v["sid"].as_str().map(Into::into),
+        content: Some(crate::content_hash(v)),
+        ..Default::default()
+    }
+}
+
+pub(super) async fn end(c: Ctx, p: PhoneParties) -> Result<PhoneCall> {
+    let _guard = lock(&c).await?;
+    let (l, api) = load(&c, &p.line_id)?;
+    let current = checked(&c, &l, &api, &p).await?;
+    let status = match current.status.as_str() {
+        "queued" | "ringing" => "canceled",
+        "in-progress" => "completed",
+        _ => return Err(Error::new(Code::NotAllowedNow, "This call has already ended.")),
+    };
+    let req = api.post(Some(&p.sid), &[("Status", status)])?;
+    let receipt = c
+        .external("phone.end", &format!("phone.end:{}", p.sid), "End this phone call", json!(p), || {
+            submit(req, &l, &p, true)
+        })
+        .await?;
+    serde_json::from_value(receipt.response.ok_or_else(changed)?).map_err(|_| changed())
+}

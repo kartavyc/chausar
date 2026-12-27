@@ -8809,6 +8809,68 @@ export type Person4 = {
   name: string;
 };
 
+export type PhoneCall = {
+  parties: PhoneParties;
+  incoming: boolean;
+  status: string;
+  created_at: number;
+  seconds?: number | null;
+  price?: string | null;
+  currency?: string | null;
+};
+
+export type PhoneHistory = {
+  calls: PhoneCall[];
+  unresolved: boolean;
+};
+
+export type PhoneLanguage = "english" | "hindi";
+
+export type PhoneLine = {
+  id: string;
+  account: string;
+  number: string;
+  number_sid: string;
+  incoming: boolean;
+  connected_at: number;
+};
+
+export type PhoneMessage = {
+  line_id: string;
+  peer: string;
+  language: PhoneLanguage;
+  message: string;
+  /** Present only to speak on this live incoming call. Never dial a callback. */
+  incoming_sid?: string | null;
+};
+
+export type PhoneParties = {
+  line_id: string;
+  sid: string;
+  from: string;
+  to: string;
+};
+
+export type PhoneReview = {
+  request: PhoneMessage;
+  account: string;
+  from: string;
+  to: string;
+  spoken: string;
+  rate: string;
+  estimate: Money;
+  consent_id: string;
+  review_id: string;
+  expires_at: number;
+};
+
+export type PhoneSetup = {
+  account: string;
+  auth_token: string;
+  number: string;
+  incoming: boolean;
+};
+
 export type Photo = {
   /** A picture in the content library, cleared for use on the web. */
   asset_id?: string;
@@ -10908,6 +10970,12 @@ export type Receivables = {
   buckets: Record<string, Bucket2[]>;
   /** Oldest first. */
   invoices: Owed[];
+};
+
+export type RecentPhoneCalls = {
+  id: string;
+  /** Prefer a direct observation while Twilio's call list catches up. */
+  watch?: PhoneParties | null;
 };
 
 export type Recommendation = {
@@ -17866,6 +17934,20 @@ export interface Ops {
   "permissions.remove": { input: ById; output: Done };
   /** Save a standing permission (admin) */
   "permissions.save": { input: PolicySave; output: Policy };
+  /** Connect a Twilio phone number (admin) */
+  "phone.connect": { input: PhoneSetup; output: PhoneLine };
+  /** Disconnect a phone number (admin) */
+  "phone.disconnect": { input: ById; output: Done };
+  /** End this phone call (send) */
+  "phone.end": { input: PhoneParties; output: PhoneCall };
+  /** See the connected phone line (read) */
+  "phone.line": { input: Empty; output: PhoneLine | null };
+  /** Check recent phone calls (fetch) */
+  "phone.recent": { input: RecentPhoneCalls; output: PhoneHistory };
+  /** Review one spoken message and its estimated cost (write) */
+  "phone.review": { input: PhoneMessage; output: PhoneReview };
+  /** Approve one spoken phone message (spend) */
+  "phone.speak": { input: PhoneReview; output: PhoneCall };
   /** Say yes to a change in the plan (write) */
   "plans.accept": { input: PlanAnswer; output: Plan };
   /** Switch a plan on (admin) */

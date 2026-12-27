@@ -1,0 +1,294 @@
+//! Only the owner can mint or redeem a review. What the owner saw must match
+//! again, including the exact voice, spoken disclosure, price and consent row.
+use super::calls::{self, PhoneCall, PhoneParties};
+use super::{Api, PhoneLine, changed, load, lock, number, owner};
+use crate::{content_hash, inbox};
+use chausar_kernel::rusqlite::params;
+use chausar_kernel::{Code, Ctx, DAY, Dispatch, Error, Facts, MINUTE, Money, Ms, Result, address, new_id};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum PhoneLanguage {
+    English,
+    Hindi,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PhoneMessage {
+    line_id: String,
+    peer: String,
+    language: PhoneLanguage,
+    message: String,
+    /// Present only to speak on this live incoming call. Never dial a callback.
+    incoming_sid: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PhoneReview {
+    request: PhoneMessage,
+    account: String,
+    from: String,
+    to: String,
+    spoken: String,
+    rate: String,
+    estimate: Money,
+    consent_id: String,
+    review_id: String,
+    expires_at: Ms,
+}
+
+fn no_contact() -> Error {
+    Error::new(Code::Denied, "This number is on the do-not-contact list.")
+}
+
+fn stale() -> Error {
+    Error::conflict("This call needs a fresh review. Check the number, words and price again.")
+}
+
+fn local_checks(c: &Ctx, m: &PhoneMessage) -> Result<()> {
+    let ws = owner(c)?;
+    if c.k.is_held(ws) {
+        return Err(Error::new(Code::NotAllowedNow, "Wake this workspace before using phone calls."));
+    }
+    let key = address::key_in(&m.peer, None)?;
+    c.read(|db| {
+        let settings = inbox::settings(db, ws)?;
+        if m.incoming_sid.is_none()
+            && let Some((from, to)) = settings.quiet_from.zip(settings.quiet_to)
+            && (inbox::rules::Quiet { from, to }).contains(&inbox::timezone(db, ws), c.k.now())
+        {
+            return Err(Error::new(Code::NotAllowedNow, "Quiet hours are on. Review the call later."));
+        }
+        let code = address::calling_code_of(db, ws)?;
+        let mut stmt = db.prepare(
+            "SELECT i.address, i.channel FROM inbox_identities i
+             JOIN inbox_people p ON i.person_id=p.id
+             WHERE p.workspace_id=?1 AND i.workspace_id=?1
+               AND (p.opted_out_at IS NOT NULL OR p.forgotten_at IS NOT NULL)",
+        )?;
+        let rows = stmt.query_map([ws], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        for row in rows {
+            let (raw, channel) = row?;
+            if address::Address::parse_in(&raw, Some(&channel), code).is_ok_and(|a| a.key() == key) {
+                return Err(no_contact());
+            }
+        }
+        Ok(())
+    })
+}
+
+async fn consent(c: &Ctx, m: &PhoneMessage) -> Result<String> {
+    local_checks(c, m)?;
+    let barred = c.call("suppression.check", json!({"addresses":[m.peer],"channel":"call"})).await?;
+    if barred[0]["suppressed"] != false {
+        return Err(no_contact());
+    }
+    let answer =
+        c.call("consent.check", json!({"address":m.peer,"channel":"call","purpose":"service"})).await?;
+    let row = &answer["record"];
+    if answer["allowed"] != true
+        || row["address"] != m.peer
+        || row["channel"] != "call"
+        || row["evidence"]["given_by"] != "person"
+        || row["evidence"]["at"].as_i64().is_none_or(|at| at > c.k.now())
+    {
+        return Err(Error::new(
+            Code::Denied,
+            "Record their own agreement to a service call at this number first.",
+        ));
+    }
+    row["id"].as_str().map(str::to_owned).ok_or_else(stale)
+}
+
+fn available(c: &Ctx, consent_id: &str, m: &PhoneMessage) -> Result<()> {
+    let ws = owner(c)?;
+    if calls::unresolved(c)? {
+        return Err(calls::uncertain());
+    }
+    c.read(|db| {
+        let used: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=? AND tool='phone.speak'
+              AND state='confirmed' AND (key=? OR json_extract(request,'$.incoming_sid')=?))",
+            params![ws, format!("phone.speak:{consent_id}"), m.incoming_sid],
+            |r| r.get(0),
+        )?;
+        if used {
+            return Err(Error::conflict("That permission or incoming call has already been used."));
+        }
+        // A retry or an owner's settlement can confirm an older receipt today.
+        let count: i64 = db.query_row(
+            "SELECT count(*) FROM receipts WHERE workspace_id=? AND tool='phone.speak'
+              AND state='confirmed' AND updated_at>?",
+            params![ws, c.k.now() - DAY],
+            |r| r.get(0),
+        )?;
+        if count >= 10 {
+            return Err(Error::new(
+                Code::RateLimited,
+                "This workspace has reached ten spoken messages in 24 hours.",
+            ));
+        }
+        Ok(())
+    })
+}
+
+async fn quote(
+    c: &Ctx,
+    l: &PhoneLine,
+    api: &Api,
+    m: PhoneMessage,
+    review_id: String,
+    expires_at: Ms,
+) -> Result<PhoneReview> {
+    if !number(&m.peer)
+        || m.peer == l.number
+        || m.message.trim().is_empty()
+        || m.message.chars().count() > 300
+        || m.message.chars().any(|ch| {
+            ch.is_control()
+                || matches!(ch,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'|'\u{fffe}'|'\u{ffff}')
+        })
+    {
+        return Err(Error::invalid(
+            "Enter one different full number starting with + and a single line of up to 300 characters.",
+        ));
+    }
+    let consent_id = consent(c, &m).await?;
+    available(c, &consent_id, &m)?;
+    if api.verify(&l.number, l.incoming).await? != l.number_sid {
+        return Err(changed());
+    }
+    let incoming = m.incoming_sid.is_some();
+    let (rate, estimate) = api.price(l, &m.peer, incoming).await?;
+    let (from, to) = if let Some(id) = &m.incoming_sid {
+        let p = PhoneParties {
+            line_id: l.id.clone(),
+            sid: id.clone(),
+            from: m.peer.clone(),
+            to: l.number.clone(),
+        };
+        let call = calls::checked(c, l, api, &p).await?;
+        if !call.incoming || call.status != "in-progress" {
+            return Err(changed());
+        }
+        (p.from, p.to)
+    } else {
+        (l.number.clone(), m.peer.clone())
+    };
+    let spoken = match m.language {
+        PhoneLanguage::English => format!("This is an automated service message. {}", m.message),
+        PhoneLanguage::Hindi => format!("यह एक स्वचालित सेवा संदेश है। {}", m.message),
+    };
+    Ok(PhoneReview {
+        request: m,
+        account: l.account.clone(),
+        from,
+        to,
+        spoken,
+        rate,
+        estimate,
+        consent_id,
+        review_id,
+        expires_at,
+    })
+}
+
+pub(super) async fn review(c: Ctx, m: PhoneMessage) -> Result<PhoneReview> {
+    let _guard = lock(&c).await?;
+    let (l, api) = load(&c, &m.line_id)?;
+    let q = quote(&c, &l, &api, m, new_id("phr"), c.k.now() + 5 * MINUTE).await?;
+    let ws = owner(&c)?;
+    c.write(|tx| {
+        if tx.execute(
+            "UPDATE phone_lines SET review_hash=? WHERE workspace_id=? AND id=?",
+            params![content_hash(&json!(q)), ws, l.id],
+        )? != 1
+        {
+            return Err(changed());
+        }
+        Ok(q)
+    })
+}
+
+pub(super) fn facts(v: &Value) -> Facts {
+    Facts {
+        recipient: v["request"]["peer"].as_str().map(Into::into),
+        connector: Some("twilio".into()),
+        account: v["account"].as_str().map(Into::into),
+        object_id: v["request"]["line_id"].as_str().map(Into::into),
+        amount: serde_json::from_value(v["estimate"].clone()).ok(),
+        quoted: true,
+        content: Some(content_hash(v)),
+        ..Default::default()
+    }
+}
+
+pub(super) async fn speak(c: Ctx, q: PhoneReview) -> Result<PhoneCall> {
+    let _guard = lock(&c).await?;
+    let ws = owner(&c)?;
+    let (l, api) = load(&c, &q.request.line_id)?;
+    c.write(|tx| {
+        if tx.now >= q.expires_at
+            || tx.execute(
+                "UPDATE phone_lines SET review_hash=NULL WHERE workspace_id=? AND id=? AND review_hash=?",
+                params![ws, l.id, content_hash(&json!(q))],
+            )? != 1
+        {
+            return Err(stale());
+        }
+        Ok(())
+    })?;
+    let m = &q.request;
+    if quote(&c, &l, &api, m.clone(), q.review_id.clone(), q.expires_at).await? != q {
+        return Err(stale());
+    }
+    let (lang, voice) = match m.language {
+        PhoneLanguage::English => ("en-US", "Polly.Joanna"),
+        PhoneLanguage::Hindi => ("hi-IN", "Polly.Aditi"),
+    };
+    let text = q.spoken.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let xml = format!(r#"<Response><Say language="{lang}" voice="{voice}">{text}</Say><Hangup/></Response>"#);
+    let mut form = vec![("Twiml", xml.as_str()), ("TimeLimit", "60")];
+    if m.incoming_sid.is_none() {
+        form.extend([
+            ("From", l.number.as_str()),
+            ("To", m.peer.as_str()),
+            ("Timeout", "25"),
+            ("Record", "false"),
+        ]);
+    }
+    let req = api.post(m.incoming_sid.as_deref(), &form)?;
+    let p = PhoneParties {
+        line_id: l.id.clone(),
+        sid: m.incoming_sid.clone().unwrap_or_default(),
+        from: q.from.clone(),
+        to: q.to.clone(),
+    };
+    let request = json!({"line_id":l.id,"from":q.from,"to":q.to,"incoming_sid":m.incoming_sid,
+        "language":m.language,"content":content_hash(&json!(q.spoken)),"estimate":q.estimate});
+    let receipt = c
+        .external(
+            "phone.speak",
+            &format!("phone.speak:{}", q.consent_id),
+            "One automated service message by phone",
+            request,
+            || async {
+                // Live checks and the receipt itself can take time. No further network
+                // reads between this final consent check and the one permitted POST.
+                match consent(&c, m).await {
+                    Ok(id) if id == q.consent_id && c.k.now() < q.expires_at => {
+                        calls::submit(req, &l, &p, false).await
+                    }
+                    Ok(_) => Dispatch::Rejected(stale()),
+                    Err(e) => Dispatch::Rejected(e),
+                }
+            },
+        )
+        .await?;
+    serde_json::from_value(receipt.response.ok_or_else(changed)?).map_err(|_| changed())
+}

@@ -1,4 +1,74 @@
 export const hi = {
+  "This caller is no longer on the line. No callback will be placed.":
+    "कॉल करने वाला अब लाइन पर नहीं है। उसे वापस कॉल नहीं की जाएगी।",
+  "Review sends both numbers to Twilio for a price. It does not dial.":
+    "खर्च जाँचने के लिए दोनों नंबर Twilio को भेजे जाते हैं। इससे कॉल नहीं लगती।",
+  "Thank you for calling. Please wait for an automated reply. This line cannot hear you.":
+    "कॉल करने के लिए धन्यवाद। कृपया स्वचालित जवाब का इंतज़ार करें। इस लाइन पर आपकी आवाज़ सुनाई नहीं देती।",
+  "No reply is available right now. Goodbye.": "अभी जवाब उपलब्ध नहीं है। नमस्कार।",
+  "In Twilio Console, create a TwiML Bin with these words. On this number, select it under A call comes in and save.":
+    "Twilio Console में इन शब्दों से एक TwiML Bin बनाएँ। इस नंबर के लिए A call comes in में इसे चुनकर सेव करें।",
+  "Twilio answers and charges for incoming calls even when Chausar is closed. Change the route in Twilio to stop answering.":
+    "चौसर बंद रहने पर भी Twilio आने वाली कॉल उठाता है और शुल्क लेता है। कॉल उठाना बंद करने के लिए Twilio में रूट बदलें।",
+  "Use a dedicated Twilio account and a voice number you already own. Twilio charges for calls and speech. No number will be purchased.":
+    "इसके लिए अलग Twilio खाता और अपना मौजूदा वॉइस नंबर इस्तेमाल करें। Twilio कॉल और बोलने के लिए शुल्क लेता है। कोई नंबर नहीं खरीदा जाएगा।",
+  "Account SID": "खाते का SID",
+  "Twilio auth token": "Twilio का ऑथ टोकन",
+  "Saved in the vault on this engine.": "इस इंजन की तिजोरी में सहेजा जाता है।",
+  "Twilio number": "Twilio नंबर",
+  "Start with + and the country code. Use digits without spaces.":
+    "पहले + और देश का कोड लिखें। अंकों के बीच खाली जगह न छोड़ें।",
+  "Show incoming calls and let me reply on the line": "आने वाली कॉल दिखाएँ और मुझे उसी कॉल पर जवाब देने दें",
+  "Verify and connect": "जाँचकर जोड़ें",
+  "Phone calls": "फ़ोन कॉल",
+  Ringing: "घंटी बज रही है",
+  "On the line": "कॉल जारी है",
+  Completed: "कॉल पूरी हुई",
+  "Line busy": "लाइन व्यस्त है",
+  Incoming: "आने वाली कॉल",
+  Outgoing: "की गई कॉल",
+  "From {from} to {to}": "{from} से {to} तक",
+  "{seconds} seconds": "{seconds} सेकंड",
+  "Twilio charge {unit} {price}": "Twilio का शुल्क {unit} {price}",
+  "Call reference": "कॉल की पहचान",
+  "Reply on this call": "इसी कॉल पर जवाब दें",
+  "End call": "कॉल समाप्त करें",
+  "Incoming and outgoing": "आने और जाने वाली कॉल",
+  "Outgoing only": "सिर्फ़ की जाने वाली कॉल",
+  "Refresh calls": "कॉल फिर जाँचें",
+  "A phone request has no confirmed result. Check Twilio and the receipt in Activity before trying again.":
+    "एक फ़ोन अनुरोध का नतीजा पक्का नहीं है। दोबारा कोशिश करने से पहले Twilio और गतिविधि में रसीद जाँचें।",
+  "Recent calls": "हाल की कॉल",
+  "Checks every 5 seconds while open. Completed calls may reach voicemail. Twilio may add the price later.":
+    "खुला रहने पर हर 5 सेकंड में जाँच होती है। पूरी हुई कॉल वॉइसमेल तक भी पहुँच सकती है। Twilio बाद में शुल्क जोड़ सकता है।",
+  "No calls on this line yet.": "इस लाइन पर अभी कोई कॉल नहीं है।",
+  "This removes the token. Active calls, billing and the incoming greeting continue in Twilio.":
+    "इससे टोकन हट जाएगा। चालू कॉल, बिल और आने वाली कॉल का अभिवादन Twilio में जारी रहेंगे।",
+  "Remove phone line": "फ़ोन लाइन हटाएँ",
+  "Disconnect phone line": "फ़ोन लाइन का कनेक्शन हटाएँ",
+  "Reply to the current caller": "अभी कॉल कर रहे व्यक्ति को जवाब दें",
+  "Place one service call": "सेवा के लिए एक कॉल करें",
+  "Twilio voice rate {unit} {rate} per minute. One minute is about {estimate}.":
+    "Twilio की वॉइस दर {unit} {rate} प्रति मिनट है। एक मिनट का अनुमानित खर्च {estimate} है।",
+  "Twilio receives the numbers and words. Speech, taxes and rounding may cost extra. The call ends after the message or at the 60 second limit.":
+    "Twilio को नंबर और शब्द मिलते हैं। बोलने, कर और बिल को पूरा करने का अतिरिक्त शुल्क लग सकता है। संदेश पूरा होने पर या 60 सेकंड में कॉल कट जाएगी।",
+  "Approve and speak on this call": "मंज़ूर करके इसी कॉल पर बोलें",
+  "Approve and call once": "मंज़ूर करके एक बार कॉल करें",
+  "Only for someone who asked for a service call. Twilio reads your message once. There is no microphone or recording.":
+    "सिर्फ़ उनके लिए जिन्होंने सेवा के लिए कॉल माँगी है। Twilio आपका संदेश एक बार पढ़ता है। माइक या रिकॉर्डिंग का इस्तेमाल नहीं होता।",
+  Caller: "कॉल करने वाला",
+  "Number to call": "जिस नंबर पर कॉल करनी है",
+  "Words to speak": "बोले जाने वाले शब्द",
+  "Up to 300 characters. Leave out private information. Caller ID can be misleading.":
+    "अधिकतम 300 अक्षर। निजी जानकारी न दें। दिखाया गया नंबर भ्रामक हो सकता है।",
+  "Review call and cost": "कॉल और खर्च जाँचें",
+  "Back to outgoing calls": "कॉल करने पर वापस जाएँ",
+  "Permission for one service call": "सेवा के लिए एक कॉल की अनुमति",
+  "Only record a new agreement they gave themselves. Each agreement can be used once.":
+    "सिर्फ़ उनकी ख़ुद दी हुई नई सहमति दर्ज करें। हर सहमति एक बार इस्तेमाल की जा सकती है।",
+  "Where they agreed": "उन्होंने कहाँ सहमति दी",
+  "Their exact words": "उनके हूबहू शब्द",
+  "Record agreement": "सहमति दर्ज करें",
   "Check Sent": "भेजे गए ईमेल जाँचें",
   "Gmail Sent · {account}": "Gmail के भेजे गए ईमेल · {account}",
   "Checking for this exact email…": "इसी ईमेल को खोज रहे हैं…",

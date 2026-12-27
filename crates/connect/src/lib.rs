@@ -28,6 +28,7 @@ pub mod mcp_place;
 mod meetings;
 pub mod need;
 pub mod oauth;
+mod phone;
 pub mod poll;
 pub mod signin;
 pub mod tools;
@@ -50,6 +51,7 @@ pub(crate) fn content_hash(v: &serde_json::Value) -> String {
 }
 
 pub const MIGRATIONS: &[Migration] = &[
+    Migration { module: "phone", version: 1, sql: include_str!("phone/line.sql") },
     Migration { module: "connect", version: 1, sql: include_str!("sql/001_connections.sql") },
     Migration { module: "connect", version: 2, sql: include_str!("sql/002_inbox.sql") },
     Migration { module: "connect", version: 3, sql: include_str!("sql/003_calendar.sql") },
@@ -116,6 +118,7 @@ impl Module for Connect {
         directory::register(s);
         poll::register(s);
         inbox::register(s);
+        phone::register(s);
         calendar::register(s);
         s.subscribe("connect.belongs", &["objects"], belongs::Watch);
     }

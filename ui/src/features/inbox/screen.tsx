@@ -38,6 +38,7 @@ import { SavedDraft } from "./saved-draft";
 import { Attach, FileList, useSelection, selections, type Picked } from "./files";
 import { SavedReplies } from "./library";
 import { GmailEntry } from "./gmail";
+import { PhoneEntry } from "./phone";
 import { InboxSettings } from "./settings";
 
 export const TOPICS = ["inbox", "inbox_threads", "inbox_outbox", "inbox_followups", "connections"];
@@ -117,7 +118,12 @@ export default function InboxScreen() {
     <Page
       title={t("Inbox")}
       width="full"
-      actions={<Button onClick={() => setSettings(true)}>{t("Inbox settings")}</Button>}
+      actions={
+        <>
+          <PhoneEntry />
+          <Button onClick={() => setSettings(true)}>{t("Inbox settings")}</Button>
+        </>
+      }
     >
       <div className={cx("mb-4 max-w-full overflow-x-auto", open && "max-lg:hidden")}>
         <div className="w-max">

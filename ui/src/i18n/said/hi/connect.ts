@@ -46,6 +46,43 @@ export const hi: Words = {
     "Recall का क्षेत्र चुनें, जैसे us-west-2, us-east-1, eu-central-1 या ap-northeast-1।",
   "Write one line of plain text, up to 1,000 characters, without angle brackets.":
     "एक पंक्ति में सादा पाठ लिखें। 1,000 अक्षरों से अधिक या कोणीय कोष्ठक न लिखें।",
+  "Approve one spoken phone message": "फ़ोन पर एक संदेश बोलने की मंज़ूरी दें",
+  "Check recent phone calls": "हाल की फ़ोन कॉल जाँचें",
+  "Check the Twilio credentials and voice permissions.": "Twilio में साइन इन की जानकारी और कॉल की अनुमतियाँ जाँचें।",
+  "Check the earlier phone receipt in Activity and Twilio first.":
+    "पहले गतिविधि में पिछली कॉल की रसीद और Twilio जाँचें।",
+  "Choose a voice number owned by this Twilio account.": "इस Twilio खाते का वॉइस नंबर चुनें।",
+  "Connect a Twilio phone number": "Twilio का फ़ोन नंबर जोड़ें",
+  "Disconnect a phone number": "फ़ोन नंबर का कनेक्शन हटाएँ",
+  "Disconnect the current phone line first.": "पहले मौजूदा फ़ोन लाइन का कनेक्शन हटाएँ।",
+  "End this phone call": "यह फ़ोन कॉल समाप्त करें",
+  "Enter one different full number starting with + and a single line of up to 300 characters.":
+    "+ से शुरू होने वाला एक अलग पूरा नंबर और एक पंक्ति में अधिकतम 300 अक्षर लिखें।",
+  "Enter the Twilio account SID, auth token and full number starting with +.":
+    "Twilio खाते का SID, ऑथ टोकन और + से शुरू होने वाला पूरा नंबर डालें।",
+  "One automated service message by phone": "फ़ोन पर एक स्वचालित सेवा संदेश",
+  "Only the owner can use phone calls.": "सिर्फ़ मालिक ही फ़ोन कॉल इस्तेमाल कर सकते हैं।",
+  "Quiet hours are on. Review the call later.": "अभी शांत समय है। बाद में कॉल की जाँच करें।",
+  "Record their own agreement to a service call at this number first.":
+    "पहले इस नंबर पर सेवा के लिए कॉल की उनकी अपनी सहमति दर्ज करें।",
+  "Review one spoken message and its estimated cost": "एक बोले जाने वाले संदेश और उसका अनुमानित खर्च जाँचें",
+  "See the connected phone line": "जुड़ी हुई फ़ोन लाइन देखें",
+  "Set up the incoming greeting in Twilio first.": "पहले Twilio में आने वाली कॉल का अभिवादन सेट करें।",
+  "That permission or incoming call has already been used.":
+    "यह अनुमति या आने वाली कॉल पहले ही इस्तेमाल हो चुकी है।",
+  "The line or call changed. Check it again.": "लाइन या कॉल बदल गई है। फिर जाँचें।",
+  "This call has already ended.": "यह कॉल पहले ही समाप्त हो चुकी है।",
+  "This call needs a fresh review. Check the number, words and price again.":
+    "इस कॉल की फिर से जाँच करनी है। नंबर, शब्द और खर्च दोबारा जाँचें।",
+  "This number is on the do-not-contact list.": "यह नंबर संपर्क न करने की सूची में है।",
+  "This workspace has reached ten spoken messages in 24 hours.":
+    "इस कार्यस्थल में 24 घंटे में दस बोले गए संदेशों की सीमा पूरी हो गई है।",
+  "Twilio asked us to wait before checking again.": "Twilio ने दोबारा जाँचने से पहले इंतज़ार करने को कहा है।",
+  "Twilio did not quote a voice rate for this call.": "Twilio ने इस कॉल की वॉइस दर नहीं बताई।",
+  "Twilio did not return the expected call details.": "Twilio ने कॉल का अपेक्षित विवरण नहीं भेजा।",
+  "Twilio refused the request. Check the number and account in Twilio.":
+    "Twilio ने अनुरोध अस्वीकार किया। Twilio में नंबर और खाता जाँचें।",
+  "Wake this workspace before using phone calls.": "फ़ोन कॉल इस्तेमाल करने से पहले इस कार्यस्थल को जगाएँ।",
   "Check the original Message-ID.": "मूल ईमेल का Message-ID जाँचें।",
   "Check the original Outlook account.": "पहले वाला Outlook खाता जाँचें।",
   "Check the original email account.": "पहले वाला ईमेल खाता जाँचें।",
