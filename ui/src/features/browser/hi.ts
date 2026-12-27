@@ -23,9 +23,15 @@ export const hi = {
   "The reading goes through the connected server to this page. The site may keep it.":
     "इस डिवाइस की जगह जुड़े हुए सर्वर के ज़रिए इस पेज तक जाएगी। साइट इसे सहेज सकती है।",
   "Share once": "एक बार साझा करें",
-  "Share for five minutes": "पाँच मिनट के लिए साझा करें",
+  "Share in this tab for five minutes": "इस टैब में पाँच मिनट के लिए साझा करें",
+  "Share across this agent’s tabs for five minutes": "इस एजेंट के टैब में पाँच मिनट के लिए साझा करें",
+  "Other tabs owned by {agent} can receive new readings for this exact site when you view them on this device.":
+    "इस डिवाइस पर {agent} के दूसरे टैब देखने पर इसी साइट को नई जगह की जानकारी मिल सकती है।",
+  "Location sharing is on for this site in tabs owned by {agent} for up to five minutes on this device.":
+    "इस डिवाइस पर {agent} के टैब में इस साइट के लिए जगह साझा करना अधिकतम पाँच मिनट तक चालू है।",
   "Don’t share": "साझा न करें",
-  "Stop sharing location": "जगह साझा करना बंद करें",
+  "Stop sharing location in this tab": "इस टैब में जगह साझा करना बंद करें",
+  "Stop sharing location across this agent’s tabs": "इस एजेंट के टैब में जगह साझा करना बंद करें",
   "Clear site data": "साइट का डेटा मिटाएँ",
   "Clear site data?": "साइट का डेटा मिटाएँ?",
   "Site data cleared": "साइट का डेटा मिटा दिया गया",

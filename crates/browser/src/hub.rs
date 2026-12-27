@@ -204,6 +204,7 @@ struct Running {
 pub struct Hub {
     running: Mutex<HashMap<String, Arc<Running>>>,
     tabs: Mutex<HashMap<String, Arc<LiveTab>>>,
+    pub(crate) location_grants: crate::location::OriginGrants,
     launching: tokio::sync::Mutex<()>,
     /// New IDs must be visible to the opener before Chrome finishes attaching.
     attaching: Mutex<HashMap<String, tokio::sync::watch::Sender<()>>>,
@@ -1280,6 +1281,9 @@ mod tests;
 
 #[cfg(test)]
 mod view_tests;
+
+#[cfg(test)]
+mod location_tests;
 
 #[cfg(test)]
 mod snapshot_tests;

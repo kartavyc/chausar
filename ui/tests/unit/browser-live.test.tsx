@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Tab } from "@/contracts";
 import { useForeground } from "@/features/browser/foreground";
 import { LiveTab } from "@/features/browser/live";
-import { useLocationConsent } from "@/features/browser/location";
+import { LocationRequest, useLocationConsent } from "@/features/browser/location";
 import { dispatch, Document, type Element } from "./fake-dom";
 
 type Signal = { kind: string; workspace_id: string; channel?: string; data?: unknown };
@@ -35,14 +35,24 @@ vi.mock("@/engine", () => ({
     mutateAsync: (input: unknown) => call(op, input),
     isPending: false,
   }),
-  useSignal: (_: string, f: (s: Signal) => void) => {
+  useSignal: (channel: string | null, f: (s: Signal) => void) => {
     useEffect(() => {
-      listeners.add(f);
-      return () => void listeners.delete(f);
-    }, [f]);
+      if (!channel) return;
+      const receive = (s: Signal) => {
+        if (s.channel === channel) f(s);
+      };
+      listeners.add(receive);
+      return () => void listeners.delete(receive);
+    }, [channel, f]);
   },
 }));
-vi.mock("@/i18n", () => ({ t: (s: string) => s }));
+vi.mock("@/i18n", () => ({
+  t: (s: string, values?: Record<string, string>) =>
+    s.replace(/\{(\w+)\}/g, (key, name: string) => values?.[name] ?? key),
+}));
+vi.mock("@/features/agents/use-agents", () => ({
+  useAgents: () => ({ byId: new Map([["agent", { name: "Sample" }]]) }),
+}));
 vi.mock("@/kit", () => ({
   toast: vi.fn(),
   cx: (...names: unknown[]) => names.filter(Boolean).join(" "),
@@ -323,6 +333,128 @@ it("stops a pending fix when this device's location permission is withdrawn", as
   });
   await act(fix);
   expect(answers).toEqual(["remember", "revoke"]);
+});
+
+function originChoice() {
+  const requests = new Map<string, string>([[tab.id, "first-request"]]);
+  let grant: string | null = null;
+  const answers: { tab: string; choice: string; across_tabs?: boolean; position?: unknown }[] = [];
+  call.mockImplementation(async (op, input) => {
+    if (op === "browser.location_answer") {
+      answers.push(input);
+      if (input.across_tabs && input.choice === "remember") grant = "origin-grant";
+      if (input.across_tabs && input.choice === "revoke") grant = null;
+      if (input.choice !== "revoke") requests.delete(input.tab);
+    }
+    return { origin, request: requests.get(input.tab), origin_scope: { grant } };
+  });
+  const permission = Object.assign(new EventTarget(), { state: "granted" });
+  vi.stubGlobal("navigator", { geolocation: device, permissions: { query: async () => permission } });
+  return { requests, answers, permission };
+}
+
+it("uses a new reading in another visible tab after explicit opt-in and aborts when the choice is revoked", async () => {
+  const { requests, answers } = originChoice();
+  const first = await mount(useConsent);
+  await act(() => void first.get().answer("remember", true));
+  await act(fix);
+  expect(answers.map(({ tab, choice, across_tabs }) => [tab, choice, across_tabs])).toEqual([
+    [tab.id, "remember", true],
+  ]);
+  await first.unmount();
+  expect(answers).toHaveLength(1);
+
+  const secondTab = { ...tab, id: "two" };
+  requests.set(secondTab.id, "second-request");
+  Object.assign(document, { hidden: true });
+  const second = await mount(() => useLocationConsent(secondTab, origin));
+  expect(second.get().originScope?.grant).toBe("origin-grant");
+  expect(device.getCurrentPosition).toHaveBeenCalledTimes(1);
+
+  await act(() => {
+    Object.assign(document, { hidden: false });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(device.getCurrentPosition).toHaveBeenCalledTimes(2);
+  await act(() =>
+    device.getCurrentPosition.mock.lastCall![0]({ coords: { latitude: 1, longitude: 2, accuracy: 4 } }),
+  );
+  expect(answers.at(-1)).toMatchObject({
+    tab: secondTab.id,
+    choice: "reuse",
+    across_tabs: true,
+    grant: "origin-grant",
+    request: "second-request",
+    position: { latitude: 1, longitude: 2, accuracy: 4 },
+  });
+
+  requests.set(secondTab.id, "third-request");
+  await signal("location", {}, secondTab.id);
+  expect(device.getCurrentPosition).toHaveBeenCalledTimes(3);
+  const review = await mount(useConsent);
+  await act(() => review.get().answer("revoke", true));
+  await signal("location", {}, "browser.location");
+  await act(fix);
+  expect(second.get().originScope?.grant).toBeNull();
+  expect(answers.map(({ choice }) => choice)).toEqual(["remember", "reuse", "revoke"]);
+});
+
+it("revokes an across-tab choice when this device withdraws its permission", async () => {
+  const { requests, answers, permission } = originChoice();
+  const first = await mount(useConsent);
+  await act(() => void first.get().answer("remember", true));
+  await act(fix);
+
+  requests.set(tab.id, "next");
+  await signal("location");
+  expect(device.getCurrentPosition).toHaveBeenCalledTimes(2);
+  await act(() => {
+    permission.state = "denied";
+    permission.dispatchEvent(new Event("change"));
+  });
+  await act(fix);
+  expect(answers.map(({ choice, across_tabs }) => [choice, across_tabs])).toEqual([
+    ["remember", true],
+    ["revoke", true],
+  ]);
+});
+
+it("shows the explicit opt-in and lets the owner review and revoke it without a pending request", async () => {
+  const { answers } = originChoice();
+  const page = new Document();
+  const window = Object.assign(new EventTarget(), {
+    document: page,
+    setInterval,
+    clearInterval,
+    HTMLIFrameElement: class {},
+  });
+  page.defaultView = window;
+  vi.stubGlobal("document", page);
+  vi.stubGlobal("window", window);
+  shown = { role: "owner" } as unknown as Tab;
+  const host = page.createElement("div");
+  page.body.appendChild(host);
+  const root = createRoot(host as unknown as HTMLElement);
+  roots.add(root);
+  const find = (label: string) => host.find((e) => e.tagName === "BUTTON" && e.textContent === label)[0]!;
+  const click = (label: string) => act(() => dispatch(host, find(label), "click"));
+  await act(() => root.render(<LocationRequest tab={tab} documentId="document" />));
+  expect(find("Share in this tab for five minutes")).toBeDefined();
+  expect(host.textContent).toContain("Other tabs owned by Sample (agent)");
+  expect(device.getCurrentPosition).not.toHaveBeenCalled();
+
+  await click("Share across this agent’s tabs for five minutes");
+  await act(fix);
+  expect(host.textContent).toContain(origin);
+  expect(host.textContent).toContain("Location sharing is on for this site in tabs owned by Sample (agent)");
+  expect(find("Share once")).toBeUndefined();
+
+  await click("Stop sharing location across this agent’s tabs");
+  expect(host.textContent).toBe("");
+  expect(answers.map(({ choice, across_tabs }) => [choice, across_tabs])).toEqual([
+    ["remember", true],
+    ["revoke", true],
+  ]);
 });
 
 const picture = (id: string) => ({ document: id, data: id, width: 1280, height: 800 });

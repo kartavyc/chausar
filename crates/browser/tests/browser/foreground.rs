@@ -40,7 +40,7 @@ async fn agents_never_borrow_a_view_or_answer_location() {
             ("browser.location", json!({"tab":"one"})),
             (
                 "browser.location_answer",
-                json!({"tab":"one","origin":"https://example.invalid","choice":"remember","request":"made-up","position":{"latitude":0,"longitude":0,"accuracy":10}}),
+                json!({"tab":"one","origin":"https://example.invalid","choice":"remember","across_tabs":true,"request":"made-up","position":{"latitude":0,"longitude":0,"accuracy":10}}),
             ),
             (
                 "browser.site_permission",
