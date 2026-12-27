@@ -265,7 +265,7 @@ function mainFields(
     .map(([k, title]) => [title, show(o.fields[k])] as const);
 }
 
-/** Something done outside. While nobody knows whether it happened, the owner says so right here. */
+/** Something done outside. Show the same recovery choices as in Activity. */
 function ReceiptCard({ id }: { id: string }) {
   const r = useOp("receipts.get", { id });
   if (!r.data) return <Unready q={r} kind="receipt" />;
@@ -276,7 +276,7 @@ function ReceiptCard({ id }: { id: string }) {
       title={said(r.data.summary)}
       state={<StateLabel state={r.data.state} />}
     >
-      {r.data.state === "uncertain" && <Settle receipt={id} attempt={r.data.attempts} />}
+      <Settle receipt={r.data} />
     </Frame>
   );
 }

@@ -361,9 +361,7 @@ export function ApprovalCard({
             ) : (
               a.state === "failed" && !check && <Trouble result={a.result} />
             )}
-            {check && receipt.data?.state === "uncertain" && (
-              <Settle receipt={check} attempt={receipt.data.attempts} />
-            )}
+            {check && receipt.data?.id === check && <Settle receipt={receipt.data} />}
           </>
         ) : !canAnswer ? (
           owner === false && <p className="mt-3 text-sm text-mute">{t("Only the owner can answer this.")}</p>

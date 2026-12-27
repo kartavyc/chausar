@@ -1,13 +1,13 @@
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Code, Facts, Load, StateLabel, Time, full } from "@/kit";
+import { Code, Facts, Load, StateLabel, Time, full } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
-import { Panel, openPanel } from "@/shell/panel";
+import { Panel } from "@/shell/panel";
 import { ReceiptPrice } from "../content/spend";
 import { Settle } from "./settle";
 
-/** Proof of one thing done outside Chausar. If nobody knows whether it happened, the person decides. */
+/** Proof of one thing done outside Chausar. An interrupted action may need an owner decision or provider confirmation. */
 export default function ReceiptPanel({ id }: PanelProps) {
   const receipt = useOp("receipts.get", { id });
   return (
@@ -22,14 +22,7 @@ export default function ReceiptPanel({ id }: PanelProps) {
                 <Time at={r.updated_at} />
               </p>
             </div>
-            {r.state === "uncertain" &&
-              (r.tool === "careers.application_submit" && r.key.startsWith("verified:application:") ? (
-                <Button onClick={() => openPanel("job-application", r.key.split(":")[2]!)}>
-                  {t("Check application status")}
-                </Button>
-              ) : (
-                <Settle receipt={id} attempt={r.attempts} />
-              ))}
+            <Settle receipt={r} />
             <Facts
               rows={[
                 [t("Started"), full(r.created_at)],
