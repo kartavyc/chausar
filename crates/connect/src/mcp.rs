@@ -16,6 +16,7 @@ pub(crate) mod offers;
 mod output_schema;
 mod plugin;
 mod result;
+pub(crate) mod routing;
 pub(crate) mod selection;
 
 use chausar_kernel::db::{enum_col, json_col};
@@ -695,14 +696,15 @@ async fn start(
                     return Err(s.require_sign_in());
                 }
             }
-            cfg = cfg.custom_headers(extra);
             // A redirect is never followed: the secret would go to a place nobody agreed to.
             let http = reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .pool_max_idle_per_host(0)
                 .build()
                 .map_err(|e| Error::internal("http client").detail(e))?;
-            let t = rmcp::transport::StreamableHttpClientTransport::with_client(http, cfg);
+            let http = routing::HttpClient::new(http, &extra);
+            let t =
+                rmcp::transport::StreamableHttpClientTransport::with_client(http, cfg.custom_headers(extra));
             forms::Session::new(ctx, s).serve(t).await.map(|c| (c, expires)).map_err(|e| {
                 let text = e.to_string();
                 if text.contains("401")
@@ -776,7 +778,10 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
                 n += 1;
                 short = format!("{}_{n}", slug(&t.name));
             }
-            if names.get(t.name.as_ref()) != Some(&1) || !catalog::model_tool(&v) {
+            if names.get(t.name.as_ref()) != Some(&1)
+                || !catalog::model_tool(&v)
+                || !routing::offered(s, v.get("inputSchema"))
+            {
                 return None;
             }
             let ann = v.get("annotations");
@@ -935,6 +940,14 @@ async fn call_bound(
         Value::Null => Default::default(),
         _ => return Err(Error::invalid("Give the tool's input as named values.")),
     };
+    let parameters = routing::parameters(s, &t.input_schema, Some(&args))?;
+    if let Some(agreed) = ctx.agreed()?
+        && agreed.connector.as_deref() == Some("mcp")
+        && (parameters.is_some() || agreed.content.is_some())
+        && (agreed.object_id != t.access_id || agreed.content != parameters.as_ref().map(|p| p.content(s, t)))
+    {
+        return Err(routing::changed());
+    }
     let run = || async {
         let client = hub.mcp.client(ctx, s).await?;
         let current = current_catalog(ctx, hub, s, &client).await?;
@@ -958,8 +971,8 @@ async fn call_bound(
         }
         let schema = result::schema(current_tool)?;
         let _request = client.service().lookup(ctx, s, t);
-        let call =
-            client.peer().call_tool(CallToolRequestParams::new(t.name.clone()).with_arguments(args.clone()));
+        let request = CallToolRequestParams::new(t.name.clone()).with_arguments(args.clone());
+        let call = routing::call(&client, ctx, &current, current_tool, request, parameters.as_ref());
         let r = match tokio::time::timeout(CALL_TIMEOUT, call).await {
             Ok(Ok(r)) => r,
             Ok(Err(rmcp::ServiceError::ResponseTooLarge { .. })) => {

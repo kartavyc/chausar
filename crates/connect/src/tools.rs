@@ -599,7 +599,7 @@ impl ToolSource for Tools {
         if name.starts_with("mcp.") {
             f.object_id = ctx.workspace().ok().and_then(|ws| {
                 ctx.read(|db| crate::mcp::list(db, ws)).ok()?.into_iter().find_map(|server| {
-                    let tool = server.tools.into_iter().find(|tool| tool.tool == name)?;
+                    let tool = server.tools.iter().find(|tool| tool.tool == name)?;
                     if tool.effect == Effect::Send
                         && let Some(lines) = crate::mcp::email::review(&server.title, &tool.name, input)
                     {
@@ -610,7 +610,8 @@ impl ToolSource for Tools {
                         // The decision still binds to this tool's distinct access ID.
                         f.summary = Some(format!("Use {} on {}", tool.name, server.title));
                     }
-                    tool.access_id
+                    crate::mcp::routing::review(&server, tool, input, &mut f);
+                    tool.access_id.clone()
                 })
             });
             return f;
