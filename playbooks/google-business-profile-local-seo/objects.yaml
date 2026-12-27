@@ -1,0 +1,137 @@
+types:
+  - name: gps_introduction
+    title: Profile introduction
+    plural: Profile introductions
+    icon: inbox
+    description: An inquiry or owner-authorized introduction submitted to the private sales queue.
+    title_field: location_label
+    fields:
+      - {name: location_label, title: Business and branch label, kind: text, required: true}
+      - {name: email, title: Requested reply address, kind: email, required: true, sensitive: true}
+      - {name: channel_origin, title: Origin of permission, kind: select, options: [inquiry, referral], required: true}
+      - {name: contact_ref, title: Dated permission for one reply, kind: text, sensitive: true}
+      - {name: buying_signal, title: What prompted the request, kind: text}
+    states:
+      states:
+        - {name: new, explain: Incoming permission and business identity await review.}
+        - {name: queued, explain: The associated location exists and one reply was prepared., final: true}
+        - {name: withdrawn, explain: The introduction is closed without a reply., final: true}
+      transitions:
+        - {from: new, event: queue, to: queued, by: [system, owner]}
+        - {from: new, event: withdraw, to: withdrawn, by: [owner]}
+  - name: gps_location
+    title: Profile location
+    plural: Profile locations
+    icon: map-pin
+    description: The scoped relationship, canonical Google listing and permission for one operating location.
+    title_field: location_label
+    fields:
+      - {name: location_label, title: Business and branch label, kind: text, required: true}
+      - {name: introduction, title: Original introduction, kind: relation, to: gps_introduction}
+      - {name: email, title: Authorized private report address, kind: email, required: true, sensitive: true}
+      - {name: channel_origin, title: Origin of inquiry, kind: select, options: [inquiry, referral]}
+      - {name: buying_signal, title: Operational issue reported by the owner, kind: text}
+      - {name: place_key, title: Stable Google place or profile ID, kind: text}
+      - {name: profile_url, title: Canonical Google profile link, kind: url}
+      - {name: operating_model, title: Location type, kind: select, options: [storefront, service_area, ineligible]}
+      - {name: locality, title: City or approved public service area, kind: text}
+      - {name: site_key, title: Normalized operating address including unit and postal code, kind: text, sensitive: true}
+      - {name: identity_case, title: Identity finding, kind: select, options: [clear, distinct_branch, suspected_duplicate, address_conflict]}
+      - {name: presence_ref, title: Dated business presence evidence reference, kind: text, sensitive: true}
+      - {name: identity_ref, title: Dated canonical profile and conflict review reference, kind: text, sensitive: true}
+      - {name: consent_ref, title: Dated scoped client consent and report route, kind: text, sensitive: true}
+      - {name: profile_condition, title: Last observed account status, kind: select, options: [verified, unverified, suspended, pending]}
+      - {name: request_risk, title: Prohibited request screening, kind: select, options: [none, fake_reviews, gated_reviews, ranking_claim, stuffed_name, false_location]}
+      - {name: customer, title: Billing organization, kind: relation, to: organisation}
+      - {name: edit_reservations, title: Owner-reviewed correction reservations, kind: json, sensitive: true}
+    states:
+      states:
+        - {name: inquiry, explain: The owner has asked about one location.}
+        - {name: scoped, explain: The owner is collecting permission and checking the location.}
+        - {name: active, explain: Identity and private scope have been approved.}
+        - {name: held, explain: Work is blocked until the owner clears an access or identity issue.}
+        - {name: closed, explain: The engagement was declined or ended., final: true}
+      transitions:
+        - {from: inquiry, event: scope, to: scoped, by: [owner]}
+        - {from: inquiry, event: close, to: closed, by: [owner]}
+        - {from: scoped, event: activate, to: active, by: [system, owner], guard: "fields.request_risk == 'none' and fields.profile_condition == 'verified' and not empty(fields.consent_ref) and not empty(fields.presence_ref) and not empty(fields.identity_ref)"}
+        - {from: scoped, event: hold, to: held, by: [system, owner]}
+        - {from: scoped, event: close, to: closed, by: [owner]}
+        - {from: active, event: hold, to: held, by: [system, owner]}
+        - {from: active, event: close, to: closed, by: [owner]}
+        - {from: held, event: rescope, to: scoped, by: [owner]}
+        - {from: held, event: close, to: closed, by: [owner]}
+  - name: gps_edit
+    title: Profile correction
+    plural: Profile corrections
+    icon: pencil
+    description: One field, its exact before and proposed values, and evidence for the human review and public result.
+    title_field: label
+    fields:
+      - {name: label, title: Correction label, kind: text, required: true}
+      - {name: location, title: Profile location, kind: relation, to: gps_location, required: true}
+      - {name: field_name, title: Google profile field, kind: select, options: [regular_hours, special_hours, name, address, phone, primary_category, website], required: true}
+      - {name: before_value, title: Exact current Google value, kind: text}
+      - {name: proposed_value, title: Exact proposed value, kind: text}
+      - {name: before_ref, title: Timestamped before capture reference, kind: text, sensitive: true}
+      - {name: corroboration_ref, title: Business source and owner confirmation reference, kind: text, sensitive: true}
+      - {name: approved_packet, title: Frozen exact change and authorization references, kind: json, sensitive: true}
+      - {name: submitted_on, title: Date submitted in Google, kind: date}
+      - {name: submission_ref, title: Operator and Google status or receipt, kind: text, sensitive: true}
+      - {name: visible_on, title: Date checked in the public profile, kind: date}
+      - {name: observed_value, title: Value actually visible, kind: text}
+      - {name: after_ref, title: Timestamped public after capture reference, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: proposed, explain: Exact evidence and change await a human decision.}
+        - {name: approved, explain: The exact packet is approved for a human to apply if still current.}
+        - {name: submitted, explain: A human recorded submission and Google has yet to be confirmed publicly.}
+        - {name: visible, explain: A later public capture matches the approved value., final: true}
+        - {name: abandoned, explain: The proposed or pending correction was superseded or cancelled., final: true}
+      transitions:
+        - {from: proposed, event: approve, to: approved, by: [system, owner], guard: "not empty(fields.approved_packet)"}
+        - {from: approved, event: record_submission, to: submitted, by: [system, owner], guard: "not empty(fields.approved_packet) and not empty(fields.submitted_on) and not empty(fields.submission_ref)"}
+        - {from: submitted, event: confirm_visible, to: visible, by: [system, owner], guard: "not empty(fields.after_ref) and not empty(fields.visible_on) and fields.observed_value == fields.proposed_value"}
+        - {from: proposed, event: abandon, to: abandoned, by: [owner]}
+        - {from: approved, event: abandon, to: abandoned, by: [owner]}
+        - {from: submitted, event: abandon, to: abandoned, by: [owner]}
+  - name: gps_month
+    title: Profile report
+    plural: Profile reports
+    icon: chart
+    description: A closed-month Performance observation and change summary, with an independently reviewed handoff.
+    title_field: label
+    fields:
+      - {name: label, title: Reporting label, kind: text, required: true}
+      - {name: location, title: Profile location, kind: relation, to: gps_location, required: true}
+      - {name: customer, title: Billing organization copied at review, kind: relation, to: organisation}
+      - {name: cycle, title: Commissioned service, kind: select, options: [setup, upkeep], required: true}
+      - {name: quote_ref, title: Accepted fixed-fee quote reference, kind: text, sensitive: true}
+      - {name: month_start, title: First day of the reporting month, kind: date, required: true}
+      - {name: month_end, title: Last day of the reporting month, kind: date, required: true}
+      - {name: source_ref, title: Private export or unavailability note ID, kind: text}
+      - {name: source_mode, title: How counts were obtained, kind: select, options: [performance_export, performance_capture, unavailable]}
+      - {name: definition_set, title: Owner-reviewed Performance definitions and scope version, kind: text}
+      - {name: coverage, title: Coverage in the period, kind: select, options: [full, partial, unavailable]}
+      - {name: source_profile, title: Location ID shown by the source, kind: text}
+      - {name: calls, title: Call button clicks, kind: integer}
+      - {name: directions, title: Direction requests, kind: integer}
+      - {name: website_clicks, title: Website button clicks, kind: integer}
+      - {name: prior, title: Previous delivered report, kind: relation, to: gps_month}
+      - {name: snapshot, title: Reviewed report contents and delivery scope, kind: json, sensitive: true}
+      - {name: comparable_count, title: Number of comparable interaction metrics, kind: integer}
+      - {name: delivery_ref, title: Confirmed private handoff reference, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: collecting, explain: Owner-supplied evidence is being reconciled.}
+        - {name: reviewed, explain: A frozen report was approved for preparation in the outbox.}
+        - {name: queued, explain: The report awaits separate email approval or proof of private handoff.}
+        - {name: delivered, explain: The owner recorded the actual private handoff., final: true}
+        - {name: cancelled, explain: The report was withdrawn or superseded before handoff., final: true}
+      transitions:
+        - {from: collecting, event: review, to: reviewed, by: [system, owner], guard: "not empty(fields.snapshot) and not empty(fields.customer)"}
+        - {from: reviewed, event: queue, to: queued, by: [system, owner]}
+        - {from: queued, event: deliver, to: delivered, by: [owner], guard: "not empty(fields.delivery_ref) and not empty(fields.snapshot)"}
+        - {from: collecting, event: cancel, to: cancelled, by: [owner]}
+        - {from: reviewed, event: cancel, to: cancelled, by: [owner]}
+        - {from: queued, event: cancel, to: cancelled, by: [owner]}

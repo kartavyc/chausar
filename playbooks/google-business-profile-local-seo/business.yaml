@@ -1,0 +1,84 @@
+customer:
+  who: Owner-operated repair shops, salons and other local services whose Google profile supplies calls, directions or website visits.
+  size: One staffed storefront or one service-area business with an authorized decision maker.
+  where: Start with businesses in a city the desk understands and a service area the client can substantiate.
+  buyer: The profile owner or a representative authorized to approve the scope and every proposed change.
+  signals:
+    - Customers report arriving during posted hours and finding the door closed.
+    - A move or ownership handover has left competing profiles or inconsistent addresses.
+    - The owner can see activity in Performance but cannot connect the reporting dates to listing changes.
+  not_for:
+    - Lead-generation profiles, virtual or borrowed addresses, speculative branches, and clients seeking keyword stuffing, paid or gated reviews, or promised rankings.
+problem:
+  statement: A wrong detail can send a customer to a previous location, while an unsupported correction can leave the profile awaiting verification and the real issue unresolved.
+  cost: Staff spend time explaining wrong hours and directions, repeating corrections, and reconciling website and listing changes without a record of what Google actually displayed.
+  alternatives:
+    - Use the Google owner interface and keep the evidence, change history and exports in-house.
+    - Review the local SEO packages in the W3era and Gaurav Tiwari sources for a managed alternative and compare their scope per location.
+outcome:
+  statement: The owner can trace each proposed correction to evidence, tell which corrections are visible, and use each comparable activity signal to decide what to check next.
+  measured_by: [active_locations, locations_on_hold, visible_corrections, reports_delivered, comparable_reports]
+offer:
+  name: Google profile setup and upkeep
+  summary: A private setup review and separately commissioned monthly upkeep for one confirmed profile.
+  deliverables:
+    - what: An evidence-backed location review and a triage route for a duplicate, move or address mismatch.
+      by: [review-location]
+    - what: A human-reviewed change packet and a dated log separating proposed, submitted and publicly confirmed changes.
+      by: [review-edit]
+    - what: A monthly activity report with source dates, coverage, eligible comparisons and a next check.
+      by: [profile-report]
+  includes:
+    - what: Setup can include a first closed-month baseline if the owner has the export; a report with unavailable metrics still shows what to collect.
+      by: [profile-report]
+  excludes:
+    - Claiming profiles, verifying identity, appeal submission, merges, publishing, review solicitation or replies, and automated access to Google's owner tools.
+    - Ranking or review-score promises, competitor reporting, and conversion or revenue attribution from profile interactions.
+  cycle: One setup handoff per location, followed by commissioned upkeep for individual completed calendar months.
+  pilot: Start with one existing profile, one supported correction and one closed reporting month.
+pricing:
+  model: Fixed scope per setup and per commissioned month. No fee varies with position, stars, interactions or revenue.
+  components:
+    - {id: setup, label: Google profile setup review, kind: fixed, price: setup_fee, when: After the first setup report is handed off for the location.}
+    - {id: upkeep, label: Google profile monthly upkeep, kind: fixed, price: upkeep_fee, when: After handoff of the separately commissioned monthly report.}
+  guidance:
+    - Confirm the fixed quote and included field review before scheduling work. A new branch is a separate scope.
+    - Quote exceptional ownership, relocation or suspension evidence work separately only after the owner understands the manual steps. Hold the existing scope while it is blocked.
+economics:
+  assumptions:
+    - {id: setup_minutes, label: Minutes to review identity and build a setup handoff, value: 150, unit: minutes, source: estimate, note: "Time intake, evidence reconciliation and review separately for the first three locations."}
+    - {id: edit_minutes, label: Monthly minutes for edit review and recheck, value: 50, unit: minutes, source: estimate, note: Measure unresolved edits and Google follow-up time separately during the pilot.}
+    - {id: report_minutes, label: Monthly minutes to reconcile Performance and review the report, value: 30, unit: minutes, source: estimate, note: Track the elapsed desk minutes for comparable and incomplete exports separately.}
+    - {id: hourly_cost, label: Loaded desk cost, value: 600, unit: rupees per hour, source: estimate, note: Replace with payroll or billable owner time plus employment costs where applicable.}
+    - {id: tools, label: Tool allocation per handoff, value: 200, unit: rupees, source: estimate, note: Divide actual model and storage receipts by the handoffs that used them.}
+  formulas:
+    - {id: setup_cost, label: Direct setup cost, expr: a.setup_minutes / 60 * a.hourly_cost + a.tools, unit: rupees}
+    - {id: monthly_cost, label: Direct upkeep cost, expr: (a.edit_minutes + a.report_minutes) / 60 * a.hourly_cost + a.tools, unit: rupees}
+    - {id: setup_margin, label: Setup contribution before tax, expr: params.setup_fee - f.setup_cost, unit: rupees}
+    - {id: upkeep_margin, label: Upkeep contribution before tax, expr: params.upkeep_fee - f.monthly_cost, unit: rupees}
+  sensitivity:
+    - A move or suspension can increase owner time without increasing the fixed fee. Track it separately and rescope before committing to further investigation.
+limits:
+  - id: real-business
+    kind: platform
+    rule: Use the real trading name and identify the actual branch or service area before drafting an edit.
+    handling: An owner confirms the matching public sources, checks storefront evidence and waits for identity conflicts to be resolved.
+    sources: [representation, profile-policies]
+    enforced_by: [authorized_profile, inspect_evidence]
+  - id: review-integrity
+    kind: platform
+    rule: Decline fake, incentivized, selectively solicited or quota-driven reviews and requests for misleading ranking claims.
+    handling: Screen at intake and approval, keep review manipulation out of the offer and make no public review actions.
+    sources: [user-content, profile-policies]
+    enforced_by: [authorized_profile, honest_report, inspect_evidence]
+  - id: edit-sequencing
+    kind: ethics
+    rule: As a desk rule, separate sensitive field submissions by at least seven days and resolve any outstanding sensitive change first.
+    handling: Review one exact old and new value per change. The owner checks the independent Google state before proceeding.
+    sources: [representation, suspension-practice]
+    enforced_by: [supported_edit, inspect_evidence]
+check_before_relying:
+  - Check the current profile guidelines, available verification or recovery paths and Performance field definitions in the owner's Google interface before live work. This playbook uses the supplied research and does not establish live access.
+  - Vendor pricing in the research is indicative. Confirm current quotes and measure actual owner time in the first three engagements.
+  - The seven-day separation is a service rule informed by practitioner guidance and gives no assurance about Google's review, verification or restoration decisions.
+  - Route regulated wording to the responsible professional. Ask the owner's accountant to confirm tax treatment and document requirements before issuing invoices.

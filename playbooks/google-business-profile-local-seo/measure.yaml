@@ -1,0 +1,31 @@
+metrics:
+  - {id: active_locations, title: Authorized locations, definition: Locations with an active reviewed scope., query: {type: gps_location, where: [{field: state, op: eq, value: active}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+  - {id: locations_on_hold, title: Locations on hold, definition: "Locations waiting on authority, address or listing evidence.", query: {type: gps_location, where: [{field: state, op: eq, value: held}], measures: [{fn: count, as: count}]}, unit: count, good: down}
+  - {id: visible_corrections, title: Confirmed public corrections, definition: Corrections with a reviewed public after observation matching the approved value., query: {type: gps_edit, where: [{field: state, op: eq, value: visible}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+  - {id: reports_delivered, title: Delivered profile reports, definition: Reviewed reports the owner marked privately handed over., query: {type: gps_month, where: [{field: state, op: eq, value: delivered}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+  - {id: comparable_reports, title: Reports with eligible comparisons, definition: Delivered reports with a matching prior window for at least one measured interaction., query: {type: gps_month, where: [{field: state, op: eq, value: delivered}, {field: comparable_count, op: gt, value: 0}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+dashboards:
+  - id: profile-desk
+    title: Google profile upkeep desk
+    pages:
+      - id: work
+        title: Location and handoff status
+        widgets:
+          - {id: active, kind: stat, title: Authorized locations, metric: active_locations, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: held, kind: stat, title: Locations on hold, metric: locations_on_hold, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: visible, kind: stat, title: Public corrections confirmed, metric: visible_corrections, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: reports, kind: stat, title: Reports delivered, metric: reports_delivered, layout: {x: 0, y: 2, w: 3, h: 2}}
+          - {id: compared, kind: stat, title: Comparable reports, metric: comparable_reports, layout: {x: 3, y: 2, w: 3, h: 2}}
+improvement:
+  - id: handoff-quality
+    cadence: monthly
+    reads: [reports_delivered, comparable_reports, visible_corrections]
+    question: Which exports or after captures were repeatedly missing and how can the owner collect a comparable period?
+    who: owner
+    may_change: [Revise the capture handoff and agree on any new metric definitions with the client.]
+  - id: setup-cost
+    cadence: quarterly
+    reads: [active_locations, locations_on_hold, reports_delivered]
+    question: How much time did disputed addresses or verification add to fixed-fee engagements?
+    who: owner
+    may_change: [Replace pilot time and tool assumptions with timed work and actual receipts before quoting another branch.]

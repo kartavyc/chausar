@@ -1,0 +1,27 @@
+id: "duplicate-branch"
+title: "Repeated listing IDs, normalized shared addresses, separate branch and repeated source"
+kind: "duplicate"
+fixtures: ["fixtures/duplicate-branch.yaml"]
+steps:
+  - {"call": {"op": "objects.create", "input": {"type": "organisation", "fields": {"name": "Brass Finch Billing", "address": "4 Invented Lane, Pune 411045", "region": "Maharashtra"}}, "expect": {"output": {"title": "Brass Finch Billing"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:corner", "fields": {"customer": "$record:organisation:Brass Finch Billing"}}, "expect": {"output": {"state": "scoped"}}}}
+  - {"workflow": {"id": "review-location", "input": {"location_id": "$fixture:corner"}, "choices": {"conflict_review": "hold"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "identity", "state": "done", "output": {"result": {"ok": false, "conflict": true}}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:corner"}, "expect": {"output": {"state": "held"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:copy", "fields": {"customer": "$record:organisation:Brass Finch Billing"}}, "expect": {"output": {"state": "scoped"}}}}
+  - {"workflow": {"id": "review-location", "input": {"location_id": "$fixture:copy"}, "choices": {"conflict_review": "hold"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "identity", "state": "done", "output": {"result": {"ok": false, "conflict": true}}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:copy"}, "expect": {"output": {"state": "held"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:shared", "fields": {"customer": "$record:organisation:Brass Finch Billing"}}, "expect": {"output": {"state": "scoped"}}}}
+  - {"workflow": {"id": "review-location", "input": {"location_id": "$fixture:shared"}, "choices": {"conflict_review": "hold"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "identity", "state": "done", "output": {"result": {"ok": false, "conflict": true}}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:shared"}, "expect": {"output": {"state": "held"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:move", "fields": {"customer": "$record:organisation:Brass Finch Billing"}}, "expect": {"output": {"state": "scoped"}}}}
+  - {"workflow": {"id": "review-location", "input": {"location_id": "$fixture:move"}, "choices": {"conflict_review": "hold"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "identity", "state": "done", "output": {"result": {"ok": false, "conflict": true}}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:move"}, "expect": {"output": {"state": "held"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:separate", "fields": {"customer": "$record:organisation:Brass Finch Billing"}}, "expect": {"output": {"state": "scoped"}}}}
+  - {"workflow": {"id": "review-location", "input": {"location_id": "$fixture:separate"}, "choices": {"review": "activate"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "ready", "state": "done"}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:separate"}, "expect": {"output": {"state": "active"}}}}
+  - {"workflow": {"id": "profile-report", "input": {"report_id": "$fixture:duplicate-one"}, "choices": {"fix": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "state": "done", "output": {"result": {"ok": false, "message": "Another live report covers this month or uses the location’s setup fee. Reconcile the records before review."}}}]}}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:duplicate-two", "event": "cancel"}, "expect": {"output": {"state": "cancelled"}}}}
+  - {"workflow": {"id": "profile-report", "input": {"report_id": "$fixture:different-month"}, "choices": {"fix": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "state": "done", "output": {"result": {"ok": false, "message": "The same evidence ID is assigned to a second period. Check the source date range and give each capture its own reference."}}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:duplicate-one"}, "expect": {"output": {"state": "collecting"}}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 0}}

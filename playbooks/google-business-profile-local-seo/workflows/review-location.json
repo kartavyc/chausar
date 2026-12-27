@@ -1,0 +1,479 @@
+{
+  "id": "review-location",
+  "title": "Review and activate a profile location",
+  "summary": "Resolve eligibility, authority and canonical identity before the desk takes on a location.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start this workflow",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "location",
+        "kind": "tool",
+        "title": "Read the scoped location",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.location_id }}"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 0
+        }
+      },
+      {
+        "id": "scoped",
+        "kind": "condition",
+        "title": "Is it a scoped current location?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.location.output.type }}",
+              "op": "eq",
+              "to": "gps_location"
+            },
+            {
+              "value": "{{ nodes.location.output.state }}",
+              "op": "eq",
+              "to": "scoped"
+            },
+            {
+              "value": "{{ nodes.location.output.archived }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 520,
+          "y": 0
+        }
+      },
+      {
+        "id": "directory",
+        "kind": "tool",
+        "title": "Read the existing location register",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "gps_location",
+            "limit": 500,
+            "where": []
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 0
+        }
+      },
+      {
+        "id": "identity",
+        "kind": "code",
+        "title": "Check evidence and look for another open record for the same place",
+        "config": {
+          "code": "function text(value, max = 180) {\n  return typeof value === 'string' && value.trim() === value && value.length > 0 &&\n    value.length <= max && !/[\\u0000-\\u001f\\u007f]/u.test(value);\n}\nfunction normalized(value) {\n  return String(value || '').normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();\n}\nfunction stop(message, conflict = false) { return {ok: false, message, conflict}; }\nconst {location, directory} = input;\nconst f = location.fields;\nif (location.type !== 'gps_location' || location.archived) {\n  return stop('Select a current Profile location. Archived or unrelated records cannot authorize this work.');\n}\nif (['suspected_duplicate', 'address_conflict'].includes(f.identity_case)) {\n  return stop('An unresolved duplicate or address conflict is recorded. Reconcile the listing IDs and actual branch evidence with the owner before proceeding.', true);\n}\nif (f.request_risk !== 'none' || !['storefront', 'service_area'].includes(f.operating_model)) {\n  return stop('Confirm an eligible real business and close requests for manipulated reviews, rankings, names or locations.');\n}\nif (f.profile_condition !== 'verified') {\n  return stop('The owner must confirm access and a verified profile in Google. Preserve the evidence and wait while verification or recovery is open.');\n}\nif (!['clear', 'distinct_branch'].includes(f.identity_case) || !text(f.presence_ref) ||\n    !text(f.identity_ref) || !text(f.consent_ref) || !f.customer || !text(f.locality) ||\n    !/^[A-Za-z0-9_-]{6,140}$/u.test(f.place_key || '') || !text(f.profile_url, 350) ||\n    !text(f.site_key) || !normalized(f.site_key)) {\n  return stop('Record the scoped permission, bill-to organization, canonical Google ID and link, operating address and both dated evidence references.');\n}\nif (directory.total > directory.rows.length) {\n  return stop('The location register exceeds this run’s review limit. Reconcile a smaller workspace register before continuing.', true);\n}\nconst conflict = directory.rows.some(other => {\n  if (other.id === location.id || other.state === 'closed') return false;\n  const g = other.fields;\n  return f.place_key === g.place_key || f.profile_url === g.profile_url ||\n    normalized(f.site_key) === normalized(g.site_key);\n});\nif (conflict) {\n  return stop('Another open location has this Google ID, profile link or operating address. Reconcile the records and verify separate units before any edit or report.', true);\n}\nreturn {ok: true};\n",
+          "input": {
+            "directory": "{{ nodes.directory.output }}",
+            "location": "{{ nodes.location.output }}"
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 0
+        }
+      },
+      {
+        "id": "identity_ok",
+        "kind": "condition",
+        "title": "Can this profile be used?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.identity.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1300,
+          "y": 0
+        }
+      },
+      {
+        "id": "identity_problem",
+        "kind": "human",
+        "title": "Location must be reconciled",
+        "config": {
+          "question": "{{ nodes.identity.output.result.message }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the location"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 180
+        }
+      },
+      {
+        "id": "conflict",
+        "kind": "condition",
+        "title": "Does the record have an identity conflict?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.identity.output.result.conflict }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 260,
+          "y": 180
+        }
+      },
+      {
+        "id": "conflict_review",
+        "kind": "human",
+        "title": "Hold this branch or address conflict",
+        "config": {
+          "question": "{{ nodes.identity.output.result.message }}",
+          "choices": [
+            {
+              "id": "hold",
+              "label": "Place the location on hold"
+            },
+            {
+              "id": "leave",
+              "label": "Return without activating"
+            }
+          ]
+        },
+        "position": {
+          "x": 520,
+          "y": 180
+        }
+      },
+      {
+        "id": "mark_hold",
+        "kind": "tool",
+        "title": "Record the unresolved identity hold",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.location.output.id }}",
+            "event": "hold"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 180
+        }
+      },
+      {
+        "id": "scope",
+        "kind": "tool",
+        "title": "Render the single-location scope for review",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "scope-quote",
+            "record": "{{ nodes.location.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 180
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Confirm evidence, scope and permission",
+        "config": {
+          "question": "Confirm the real trading name, eligible operating model and canonical listing for {{ nodes.location.output.title }}. Check the owner’s documented permission and agreed private address before activating.",
+          "choices": [
+            {
+              "id": "activate",
+              "label": "Activate this reviewed location"
+            },
+            {
+              "id": "leave",
+              "label": "Keep the location scoped"
+            }
+          ],
+          "details": "{{ nodes.scope.output.body }}"
+        },
+        "position": {
+          "x": 1300,
+          "y": 180
+        }
+      },
+      {
+        "id": "fresh",
+        "kind": "tool",
+        "title": "Check for a change since review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.location.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 360
+        }
+      },
+      {
+        "id": "unchanged",
+        "kind": "condition",
+        "title": "Does the reviewed location still match?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.fresh.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.location.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 260,
+          "y": 360
+        }
+      },
+      {
+        "id": "activate",
+        "kind": "tool",
+        "title": "Activate this location after review",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.location.output.id }}",
+            "event": "activate"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 360
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "auth",
+        "kind": "tool",
+        "title": "Check the active profile authorization",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "authorized_profile",
+            "record": "{{ nodes.location.output.id }}"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 360
+        }
+      },
+      {
+        "id": "auth_ok",
+        "kind": "condition",
+        "title": "Does the activated location have the required evidence?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.auth.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 360
+        }
+      },
+      {
+        "id": "failed_auth",
+        "kind": "tool",
+        "title": "Hold the location after a failed authorization check",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.location.output.id }}",
+            "event": "hold"
+          }
+        },
+        "position": {
+          "x": 1300,
+          "y": 360
+        }
+      },
+      {
+        "id": "ready",
+        "kind": "end",
+        "title": "The reviewed location is ready for scoped work",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 540
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Keep the location out of delivery until the evidence is resolved",
+        "config": {},
+        "position": {
+          "x": 260,
+          "y": 540
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "directory",
+        "to": "identity"
+      },
+      {
+        "from": "identity",
+        "to": "identity_ok"
+      },
+      {
+        "from": "start",
+        "to": "location"
+      },
+      {
+        "from": "location",
+        "to": "scoped"
+      },
+      {
+        "from": "scoped",
+        "to": "directory",
+        "port": "yes"
+      },
+      {
+        "from": "scoped",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "identity_ok",
+        "to": "scope",
+        "port": "yes"
+      },
+      {
+        "from": "identity_ok",
+        "to": "conflict",
+        "port": "no"
+      },
+      {
+        "from": "conflict",
+        "to": "conflict_review",
+        "port": "yes"
+      },
+      {
+        "from": "conflict",
+        "to": "identity_problem",
+        "port": "no"
+      },
+      {
+        "from": "identity_problem",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "conflict_review",
+        "to": "mark_hold",
+        "port": "hold"
+      },
+      {
+        "from": "conflict_review",
+        "to": "hold",
+        "port": "leave"
+      },
+      {
+        "from": "mark_hold",
+        "to": "hold"
+      },
+      {
+        "from": "scope",
+        "to": "review"
+      },
+      {
+        "from": "review",
+        "to": "fresh",
+        "port": "activate"
+      },
+      {
+        "from": "review",
+        "to": "hold",
+        "port": "leave"
+      },
+      {
+        "from": "fresh",
+        "to": "unchanged"
+      },
+      {
+        "from": "unchanged",
+        "to": "activate",
+        "port": "yes"
+      },
+      {
+        "from": "unchanged",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "activate",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "activate",
+        "to": "auth"
+      },
+      {
+        "from": "auth",
+        "to": "auth_ok"
+      },
+      {
+        "from": "auth_ok",
+        "to": "ready",
+        "port": "yes"
+      },
+      {
+        "from": "auth_ok",
+        "to": "failed_auth",
+        "port": "no"
+      },
+      {
+        "from": "failed_auth",
+        "to": "hold"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "location_id",
+        "label": "Scoped location record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

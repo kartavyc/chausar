@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Desk mailbox for private correspondence
+    why: The desk prepares permissioned first replies and approved profile reports to client contacts. It never emails a client’s reviewers or customers.
+    tools: []
+    optional: true
+    manual: "Keep the inquiry routine paused. If the client has separately authorized a private channel and has not withdrawn consent or asked to stop, review the rendered document, share it once yourself and record the handoff. The Google account holder controls all profile actions and supplies redacted evidence separately."

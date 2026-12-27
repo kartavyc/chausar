@@ -1,0 +1,170 @@
+{
+  "note": "All businesses, names, account permissions and evidence references here are fictional.",
+  "records": [
+    {
+      "ref": "corner",
+      "type": "gps_location",
+      "state": "scoped",
+      "fields": {
+        "location_label": "Brass Finch Repair, corner unit",
+        "email": "corner@localdesk.example",
+        "buying_signal": "Customers saw different opening hours at the door.",
+        "place_key": "PlaceFinchA1",
+        "profile_url": "https://maps.google.com/?q=Fictional+PlaceFinchA1",
+        "operating_model": "storefront",
+        "locality": "Pune",
+        "site_key": "Unit 3, 64 Imaginary Street, Pune 411045",
+        "identity_case": "clear",
+        "presence_ref": "Presence review corner",
+        "identity_ref": "Canonical check corner",
+        "consent_ref": "Permission corner dated 2026-12-14",
+        "profile_condition": "verified",
+        "request_risk": "none"
+      }
+    },
+    {
+      "ref": "copy",
+      "type": "gps_location",
+      "state": "scoped",
+      "fields": {
+        "location_label": "Brass Finch Repair, old listing",
+        "email": "copy@localdesk.example",
+        "buying_signal": "Customers saw different opening hours at the door.",
+        "place_key": "PlaceFinchA1",
+        "profile_url": "https://maps.google.com/?q=Fictional+PlaceFinchA1",
+        "operating_model": "storefront",
+        "locality": "Pune",
+        "site_key": "Unit 8, 64 Imaginary Street, Pune 411045",
+        "identity_case": "clear",
+        "presence_ref": "Presence review copy",
+        "identity_ref": "Canonical check copy",
+        "consent_ref": "Permission copy dated 2026-12-14",
+        "profile_condition": "verified",
+        "request_risk": "none"
+      }
+    },
+    {
+      "ref": "shared",
+      "type": "gps_location",
+      "state": "scoped",
+      "fields": {
+        "location_label": "Foxglove Phone Repair",
+        "email": "shared@localdesk.example",
+        "buying_signal": "Customers saw different opening hours at the door.",
+        "place_key": "PlaceFoxA1",
+        "profile_url": "https://maps.google.com/?q=Fictional+PlaceFoxA1",
+        "operating_model": "storefront",
+        "locality": "Pune",
+        "site_key": "unit 3 / 64 IMAGINARY STREET / PUNE 411045",
+        "identity_case": "clear",
+        "presence_ref": "Presence review shared",
+        "identity_ref": "Canonical check shared",
+        "consent_ref": "Permission shared dated 2026-12-14",
+        "profile_condition": "verified",
+        "request_risk": "none"
+      }
+    },
+    {
+      "ref": "move",
+      "type": "gps_location",
+      "state": "scoped",
+      "fields": {
+        "location_label": "Lichen Lab, disputed move",
+        "email": "move@localdesk.example",
+        "buying_signal": "Customers saw different opening hours at the door.",
+        "place_key": "PlaceLichenA1",
+        "profile_url": "https://maps.google.com/?q=Fictional+PlaceLichenA1",
+        "operating_model": "storefront",
+        "locality": "Pune",
+        "site_key": "Unit 99, Sample Street, Pune 411045",
+        "identity_case": "address_conflict",
+        "presence_ref": "Presence review move",
+        "identity_ref": "Canonical check move",
+        "consent_ref": "Permission move dated 2026-12-14",
+        "profile_condition": "verified",
+        "request_risk": "none"
+      }
+    },
+    {
+      "ref": "separate",
+      "type": "gps_location",
+      "state": "scoped",
+      "fields": {
+        "location_label": "Brass Finch Repair, east branch",
+        "email": "separate@localdesk.example",
+        "buying_signal": "Customers saw different opening hours at the door.",
+        "place_key": "PlaceFinchB2",
+        "profile_url": "https://maps.google.com/?q=Fictional+PlaceFinchB2",
+        "operating_model": "storefront",
+        "locality": "Pune",
+        "site_key": "Unit 12, 64 Imaginary Street, Pune 411045",
+        "identity_case": "distinct_branch",
+        "presence_ref": "Presence review separate",
+        "identity_ref": "Canonical check separate",
+        "consent_ref": "Permission separate dated 2026-12-14",
+        "profile_condition": "verified",
+        "request_risk": "none"
+      }
+    },
+    {
+      "ref": "duplicate-one",
+      "type": "gps_month",
+      "fields": {
+        "label": "Report 2026-10 duplicate-one",
+        "location": "separate",
+        "cycle": "upkeep",
+        "quote_ref": "Quote duplicate-one",
+        "month_start": "2026-10-01",
+        "month_end": "2026-10-31",
+        "source_ref": "PERF-duplicate-one",
+        "source_mode": "performance_export",
+        "definition_set": "GBP-interactions-v1",
+        "coverage": "full",
+        "source_profile": "PlaceFinchB2",
+        "calls": 0,
+        "directions": 12,
+        "website_clicks": 30
+      }
+    },
+    {
+      "ref": "duplicate-two",
+      "type": "gps_month",
+      "fields": {
+        "label": "Report 2026-10 duplicate-two",
+        "location": "separate",
+        "cycle": "upkeep",
+        "quote_ref": "Quote duplicate-two",
+        "month_start": "2026-10-01",
+        "month_end": "2026-10-31",
+        "source_ref": "PERF-duplicate-two",
+        "source_mode": "performance_export",
+        "definition_set": "GBP-interactions-v1",
+        "coverage": "full",
+        "source_profile": "PlaceFinchB2",
+        "calls": 0,
+        "directions": 12,
+        "website_clicks": 30
+      }
+    },
+    {
+      "ref": "different-month",
+      "type": "gps_month",
+      "fields": {
+        "label": "Report 2026-11 different-month",
+        "location": "separate",
+        "cycle": "upkeep",
+        "quote_ref": "Quote different-month",
+        "month_start": "2026-11-01",
+        "month_end": "2026-11-30",
+        "source_ref": "PERF-duplicate-one",
+        "source_mode": "performance_export",
+        "definition_set": "GBP-interactions-v1",
+        "coverage": "full",
+        "source_profile": "PlaceFinchB2",
+        "calls": 0,
+        "directions": 12,
+        "website_clicks": 30
+      }
+    }
+  ]
+}

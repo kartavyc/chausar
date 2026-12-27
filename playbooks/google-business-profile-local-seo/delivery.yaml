@@ -1,0 +1,125 @@
+steps:
+  - id: receive-introduction
+    title: Log a permissioned introduction
+    owner: owner
+    consumes: []
+    produces: [gps_introduction.location_label, gps_introduction.email, gps_introduction.channel_origin, gps_introduction.contact_ref, gps_introduction.buying_signal]
+    workflow: find-profile-inquiries#review
+    approval: true
+    how: Record the exact business and branch the person asked about, the reason for the request and the dated permission for one reply to their supplied address.
+    if_fails: Leave the introduction untouched if they did not agree to the reply or if the supplied address conflicts with the owner’s record.
+  - id: scope-location
+    title: Confirm permission and the canonical branch
+    owner: owner
+    consumes: []
+    produces: [gps_location.place_key, gps_location.profile_url, gps_location.operating_model, gps_location.locality, gps_location.site_key, gps_location.identity_case, gps_location.presence_ref, gps_location.identity_ref, gps_location.consent_ref, gps_location.profile_condition, gps_location.request_risk, gps_location.customer]
+    workflow: review-location#identity
+    checks: [authorized_profile, inspect_evidence]
+    approval: true
+    how: Record the business and unit from independent sources such as signage, the current site and redacted occupancy or trading evidence. Confirm the owner and private recipient, compare canonical listing IDs, and record the owner’s status check and dated authorization.
+    if_fails: Hold the location on a duplicate or address conflict and send the responsible owner the two listing IDs through the agreed private channel. Resume from scoped after Google and the owner resolve the ambiguity.
+  - id: propose-field
+    title: Prepare a single-field correction
+    owner: evidence-reviewer
+    consumes: [gps_location.identity_ref, gps_location.presence_ref]
+    produces: [gps_edit.label, gps_edit.location, gps_edit.field_name, gps_edit.before_value, gps_edit.proposed_value, gps_edit.before_ref, gps_edit.corroboration_ref]
+    workflow: review-edit#validate
+    checks: [supported_edit, inspect_evidence]
+    how: Read the owner-supplied dated capture and approved business evidence. Enter one exact public field with its observed value, agreed replacement and the two private references. Record absent public text as “Not shown” with traceable evidence.
+    if_fails: Leave the proposed packet open if any source disagrees or the display is stale. Ask for an owner-reviewed observation and give no instruction to submit.
+  - id: approve-field
+    title: Freeze the exact correction
+    owner: owner
+    consumes: [gps_edit.before_ref, gps_edit.corroboration_ref]
+    produces: [gps_edit.approved_packet]
+    workflow: review-edit#review
+    checks: [supported_edit, inspect_evidence]
+    approval: true
+    how: Confirm listing ID, before and proposed value and the evidence for the real-world change. Review the single frozen packet and hand it to the actual Google account owner.
+    if_fails: Keep the proposed stage. If an approved packet changed, abandon it and re-create a proposal from the current public observation.
+  - id: capture-submission
+    title: Record human submission and later public visibility
+    owner: client
+    consumes: [gps_edit.approved_packet]
+    produces: [gps_edit.submitted_on, gps_edit.submission_ref, gps_edit.visible_on, gps_edit.observed_value, gps_edit.after_ref]
+    workflow: review-edit#submission
+    approval: true
+    how: Apply the reviewed edit in Google if the prior value and permission still match. Supply the submission date and a private status reference. Later open the public listing and capture the exact displayed value and date separately.
+    if_fails: Keep the correction pending if it is under review, was rejected or displays differently. Preserve the last known evidence, pause sensitive edits and have the owner check Google’s status before retrying anything.
+  - id: close-period
+    title: Reconcile the month’s source and metric definitions
+    owner: client
+    consumes: [gps_location.place_key]
+    produces: [gps_month.label, gps_month.location, gps_month.cycle, gps_month.quote_ref, gps_month.month_start, gps_month.month_end, gps_month.source_ref, gps_month.source_mode, gps_month.definition_set, gps_month.coverage, gps_month.source_profile, gps_month.calls, gps_month.directions, gps_month.website_clicks, gps_month.prior]
+    workflow: profile-report#score
+    how: Use an export or dated capture from the authorized location and exact calendar range. Store it privately under the source ID. Record only the interaction figures and their definitions, leaving missing counts empty. Select the earlier delivered report if it may match.
+    if_fails: Correct a range or profile mismatch before review. Record partial or unavailable coverage explicitly and preserve context for any missing field.
+  - id: handoff
+    title: Review, release and record the private report
+    owner: owner
+    consumes: [gps_month.source_ref, gps_location.consent_ref]
+    produces: [gps_month.snapshot, gps_month.comparable_count, gps_month.customer, gps_month.delivery_ref]
+    workflow: profile-report#review
+    checks: [honest_report, inspect_evidence]
+    approval: true
+    how: Review the business status, correction ledger and the report against its source. Approve the report in the workflow, then approve the exact email in Outreach. Verify its sent receipt and record the handoff reference before moving the report to delivered.
+    if_fails: Check the recipient, scope and outbox. A withdrawn or suppressed route is a stop. If only the mailbox is unavailable, share the frozen report once through a separately authorized private route and record the dated receipt.
+  - id: fee-review
+    title: Review the earned fixed fee after handoff
+    owner: owner
+    consumes: [gps_month.delivery_ref, gps_month.quote_ref]
+    produces: []
+    workflow: bill-profile-work#review
+    approval: true
+    how: Run billing for the delivered report after the handoff month closes. Review the fixed fee and tax against the quote and share the issued document privately from Money.
+    if_fails: Keep the draft or leave the report unbilled until the accepted terms, invoice details or handoff proof are resolved.
+checks:
+  - id: authorized_profile
+    title: Active location has scoped permission and an eligible identity
+    applies_to: gps_location
+    kind: rule
+    severity: block
+    rule: "state == 'active' and fields.request_risk == 'none' and fields.profile_condition == 'verified' and in(fields.operating_model, ['storefront', 'service_area']) and in(fields.identity_case, ['clear', 'distinct_branch']) and not empty(fields.consent_ref) and not empty(fields.identity_ref) and not empty(fields.presence_ref) and not empty(fields.place_key) and not empty(fields.customer)"
+    fail: Hold profile work and resolve the permission, eligibility, source evidence or verification status.
+  - id: supported_edit
+    title: Exact correction carries both evidence references
+    applies_to: gps_edit
+    kind: rule
+    severity: block
+    rule: "not empty(fields.before_ref) and not empty(fields.corroboration_ref) and fields.before_ref != fields.corroboration_ref and not empty(fields.before_value) and not empty(fields.proposed_value) and fields.before_value != fields.proposed_value"
+    fail: Collect a dated current observation and independent owner corroboration for the proposed field.
+  - id: honest_report
+    title: The report shows evidence limits and excludes obvious misleading claims
+    applies_to: message
+    kind: rule
+    severity: block
+    rule: "contains(text, 'Coverage:') and contains(text, 'cannot establish search placement') and not any_of(lower(text), ['guaranteed', 'top 3', 'number one ranking', 'buy reviews', 'paid five-star', '100%'])"
+    fail: Restore the source, coverage and attribution language and remove ranking or review manipulation claims.
+  - id: inspect_evidence
+    title: Owner confirms identity, policy and actual result
+    applies_to: gps_location
+    kind: judge
+    severity: warn
+    rubric:
+      - The operator checked the place ID and exact branch or hidden service area against owner-supplied evidence. A similarly named listing is independently documented before proceeding.
+      - An old and new value has traceable support from the actual business. Any Google approval, pending notice and publicly visible result are supported separately.
+      - The private message keeps raw identity proof and credentials out and states what interactions measure. It contains no ranking promises, incentives or selective review requests.
+    fail: Stop at the latest supported point and ask the owner to resolve the missing identity or source evidence.
+evidence:
+  - {id: authorized-location, what: "Dated written scope, owner authority, consented private route and reviewed canonical ID.", proves: Who can decide and which branch the scope covers., kind: record, required_for: [scope-location, approve-field, handoff]}
+  - {id: dated-captures, what: Redacted before and after profile captures and the original Performance export or screenshot., proves: What the listing showed and which metrics were available for the selected dates., kind: file, required_for: [propose-field, capture-submission, close-period]}
+  - {id: decisions, what: Frozen field approval and dated private delivery receipt reference., proves: Exactly what was reviewed and whether the billable handoff occurred., kind: record, required_for: [capture-submission, handoff, fee-review]}
+exceptions:
+  - {id: missing-consent, when: The authority or written private scope is missing or withdrawn., handled_by: owner, action: Hold or close the location and cancel queued reports. Require fresh consent and references before resuming.}
+  - {id: duplicate-or-move, when: Another listing has the same Google ID or address or the business appears to have moved., handled_by: owner, action: Place the record on hold. Confirm the current premises and canonical ID from dated evidence and have the account holder resolve the duplicate or move with Google before rescoping.}
+  - {id: verification, when: Google shows a suspension or a verification requirement., handled_by: owner, action: Stop edits and preserve the status and policy context. The owner handles verification or appeals in Google and records the outcome before asking the desk to reopen.}
+  - {id: pending-edit, when: The approved value still has no matching public capture., handled_by: owner, action: "Check the displayed value, pending status and account notices. Leave it submitted until a dated public capture matches.", raise_after_hours: 168, detect: {type: gps_edit, state: submitted, if: "empty(fields.after_ref)"}}
+  - {id: review-manipulation, when: A buyer asks for review incentives or gating or a promised ranking., handled_by: owner, action: Decline the requested work and close if the buyer will not accept the ordinary evidence-based scope.}
+  - {id: partial-export, when: The export does not fully cover the period or the original metric is missing., handled_by: owner, action: "Keep any observed values labelled and leave unavailable counts empty. Ask for matching full periods before describing activity trends."}
+  - {id: billing-dispute, when: A handoff fee or invoice is disputed., handled_by: owner, action: Pause collection and trace the quote to the approved period and actual delivery receipt before resolving the fee.}
+first_delivery:
+  - Record a permissioned inquiry and review the first reply and the single location’s quote in Chausar.
+  - Confirm the actual business, Google listing ID, operating address and handoff permission from the owner’s documents before activating.
+  - Review one exact correction and show the owner where to record evidence of submission and the public result separately.
+  - Reconcile a closed period to the supplied Performance evidence, inspect the report, and review the exact private email before release.
+  - Record the handoff after checking the receipt. Reconcile the invoice draft with the agreed amount before issuing.

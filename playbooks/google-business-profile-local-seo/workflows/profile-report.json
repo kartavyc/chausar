@@ -1,0 +1,852 @@
+{
+  "id": "profile-report",
+  "title": "Prepare a private profile report",
+  "summary": "Reconcile one closed month, review the exact client report, and prepare one copy for separate send approval.",
+  "main": true,
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start this workflow",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "month",
+        "kind": "tool",
+        "title": "Read the selected report",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.report_id }}"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 0
+        }
+      },
+      {
+        "id": "stage",
+        "kind": "code",
+        "title": "Identify whether the report needs preparing",
+        "config": {
+          "code": "const r = input.month; return r.type === 'gps_month' && !r.archived && ['collecting', 'reviewed'].includes(r.state);",
+          "input": {
+            "month": "{{ nodes.month.output }}"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 0
+        }
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Is this report awaiting review or preparation?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.stage.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 0
+        }
+      },
+      {
+        "id": "location",
+        "kind": "tool",
+        "title": "Read the authorized location",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.month.output.fields.location }}"
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 0
+        }
+      },
+      {
+        "id": "auth",
+        "kind": "tool",
+        "title": "Check permission and current Google status",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "authorized_profile",
+            "record": "{{ nodes.location.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1300,
+          "y": 0
+        }
+      },
+      {
+        "id": "auth_ok",
+        "kind": "condition",
+        "title": "Does the location allow scoped work?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.auth.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 180
+        }
+      },
+      {
+        "id": "directory",
+        "kind": "tool",
+        "title": "Read the existing location register",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "gps_location",
+            "limit": 500,
+            "where": []
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 180
+        }
+      },
+      {
+        "id": "identity",
+        "kind": "code",
+        "title": "Check evidence and look for another open record for the same place",
+        "config": {
+          "code": "function text(value, max = 180) {\n  return typeof value === 'string' && value.trim() === value && value.length > 0 &&\n    value.length <= max && !/[\\u0000-\\u001f\\u007f]/u.test(value);\n}\nfunction normalized(value) {\n  return String(value || '').normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();\n}\nfunction stop(message, conflict = false) { return {ok: false, message, conflict}; }\nconst {location, directory} = input;\nconst f = location.fields;\nif (location.type !== 'gps_location' || location.archived) {\n  return stop('Select a current Profile location. Archived or unrelated records cannot authorize this work.');\n}\nif (['suspected_duplicate', 'address_conflict'].includes(f.identity_case)) {\n  return stop('An unresolved duplicate or address conflict is recorded. Reconcile the listing IDs and actual branch evidence with the owner before proceeding.', true);\n}\nif (f.request_risk !== 'none' || !['storefront', 'service_area'].includes(f.operating_model)) {\n  return stop('Confirm an eligible real business and close requests for manipulated reviews, rankings, names or locations.');\n}\nif (f.profile_condition !== 'verified') {\n  return stop('The owner must confirm access and a verified profile in Google. Preserve the evidence and wait while verification or recovery is open.');\n}\nif (!['clear', 'distinct_branch'].includes(f.identity_case) || !text(f.presence_ref) ||\n    !text(f.identity_ref) || !text(f.consent_ref) || !f.customer || !text(f.locality) ||\n    !/^[A-Za-z0-9_-]{6,140}$/u.test(f.place_key || '') || !text(f.profile_url, 350) ||\n    !text(f.site_key) || !normalized(f.site_key)) {\n  return stop('Record the scoped permission, bill-to organization, canonical Google ID and link, operating address and both dated evidence references.');\n}\nif (directory.total > directory.rows.length) {\n  return stop('The location register exceeds this run’s review limit. Reconcile a smaller workspace register before continuing.', true);\n}\nconst conflict = directory.rows.some(other => {\n  if (other.id === location.id || other.state === 'closed') return false;\n  const g = other.fields;\n  return f.place_key === g.place_key || f.profile_url === g.profile_url ||\n    normalized(f.site_key) === normalized(g.site_key);\n});\nif (conflict) {\n  return stop('Another open location has this Google ID, profile link or operating address. Reconcile the records and verify separate units before any edit or report.', true);\n}\nreturn {ok: true};\n",
+          "input": {
+            "directory": "{{ nodes.directory.output }}",
+            "location": "{{ nodes.location.output }}"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 180
+        }
+      },
+      {
+        "id": "identity_ok",
+        "kind": "condition",
+        "title": "Can this profile be used?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.identity.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 180
+        }
+      },
+      {
+        "id": "identity_problem",
+        "kind": "human",
+        "title": "Location must be reconciled",
+        "config": {
+          "question": "{{ nodes.identity.output.result.message }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the location"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 180
+        }
+      },
+      {
+        "id": "collecting",
+        "kind": "condition",
+        "title": "Is this the first review of the month?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.month.output.state }}",
+              "op": "eq",
+              "to": "collecting"
+            }
+          ]
+        },
+        "position": {
+          "x": 1300,
+          "y": 180
+        }
+      },
+      {
+        "id": "reports",
+        "kind": "tool",
+        "title": "Read the other reports for this location",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "gps_month",
+            "limit": 500,
+            "where": [
+              {
+                "field": "location",
+                "op": "eq",
+                "value": "{{ nodes.location.output.id }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 360
+        }
+      },
+      {
+        "id": "edits",
+        "kind": "tool",
+        "title": "Read the location’s correction evidence",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "gps_edit",
+            "limit": 500,
+            "where": [
+              {
+                "field": "location",
+                "op": "eq",
+                "value": "{{ nodes.location.output.id }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 360
+        }
+      },
+      {
+        "id": "score",
+        "kind": "code",
+        "title": "Validate the source and pair eligible activity counts",
+        "config": {
+          "code": "const {month, location, reports, edits, today} = input;\nconst m = month.fields;\nconst l = location.fields;\nconst dayMs = 86400000;\nconst sources = {performance_export: 'Owner-supplied Google Performance export', performance_capture: 'Owner-supplied Google Performance capture', unavailable: 'Performance unavailable'};\nconst names = {calls: 'Call button clicks', directions: 'Direction requests', website_clicks: 'Website button clicks'};\nconst status = {regular_hours: 'Regular hours', special_hours: 'Special hours', name: 'Trading name',\n  address: 'Public address', phone: 'Public phone', primary_category: 'Primary category', website: 'Website'};\nfunction stop(message) { return {ok: false, message}; }\nfunction ref(value) { return typeof value === 'string' && /^[\\p{L}\\p{N}][\\p{L}\\p{N}._ -]{0,89}$/u.test(value); }\nfunction day(value) {\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/u.test(value || '')) return NaN;\n  const stamp = Date.parse(value + 'T00:00:00Z');\n  return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === value ? stamp : NaN;\n}\nfunction inWindow(value) { return value && value >= m.month_start && value <= m.month_end; }\nfunction count(n) { return Number.isInteger(n) && n >= 0 && n <= 1000000000; }\nfunction rate(n, days) { return (n / days).toFixed(2); }\nconst start = day(m.month_start), end = day(m.month_end);\nif (!Number.isFinite(start) || !Number.isFinite(end) || !m.month_start.endsWith('-01') ||\n    new Date(end + dayMs).getUTCDate() !== 1 || m.month_start.slice(0, 7) !== m.month_end.slice(0, 7) ||\n    m.month_end >= today) {\n  return stop('Choose one closed calendar month from its first date through its last date.');\n}\nif (!ref(m.quote_ref) || !ref(m.source_ref) || !sources[m.source_mode] ||\n    !['full', 'partial', 'unavailable'].includes(m.coverage) ||\n    (m.source_mode === 'unavailable') !== (m.coverage === 'unavailable')) {\n  return stop('Add an accepted quote reference, an export or absence reference, a source method and its actual coverage.');\n}\nif (m.source_mode !== 'unavailable' && (m.source_profile !== l.place_key || !ref(m.definition_set))) {\n  return stop('The source must identify this exact Google profile and the reviewed metric definitions.');\n}\nif (reports.total > reports.rows.length || edits.total > edits.rows.length) {\n  return stop('The report or correction register exceeds the review limit. Reconcile the register before reporting partial rows.');\n}\nfor (const other of reports.rows) {\n  if (other.id === month.id || other.state === 'cancelled') continue;\n  const r = other.fields;\n  if ((r.month_start <= m.month_end && r.month_end >= m.month_start) ||\n      (m.cycle === 'setup' && r.cycle === 'setup')) {\n    return stop('Another live report covers this month or uses the location’s setup fee. Reconcile the records before review.');\n  }\n  if (m.source_ref === (r.snapshot?.data?.source_ref ?? r.source_ref)) {\n    return stop('The same evidence ID is assigned to a second period. Check the source date range and give each capture its own reference.');\n  }\n}\nconst counts = {};\nfor (const key of Object.keys(names)) {\n  const value = m[key];\n  if (value == null) counts[key] = null;\n  else if (!count(value) || m.source_mode === 'unavailable') return stop('Keep unavailable counts empty. Report only whole, non-negative interaction counts from the source.');\n  else counts[key] = value;\n}\nconst days = (end - start) / dayMs + 1;\nconst prior = reports.rows.find(r => r.id === m.prior && r.state === 'delivered' && r.fields.delivery_ref);\nconst p = prior?.fields.snapshot?.data;\nconst comparable = p && p.source_profile === l.place_key && m.source_profile === l.place_key &&\n  p.source_mode === m.source_mode && m.coverage === 'full' && p.coverage === 'full' &&\n  p.definition_set === m.definition_set && day(p.month_end) + dayMs === start &&\n  p.days >= 28 && p.days <= 31 && p.source_ref !== m.source_ref;\nconst metrics = [];\nlet paired = 0;\nfor (const [key, label] of Object.entries(names)) {\n  const value = counts[key];\n  let comparison = 'Comparison withheld.';\n  if (comparable && value !== null && count(p.counts?.[key])) {\n    const previous = p.counts[key];\n    comparison = `Previous: ${previous} (${p.days}-day window). Daily average: ${rate(previous, p.days)} then, ${rate(value, days)} now.`;\n    paired++;\n  }\n  const observed = m.coverage === 'partial' ? ' observed in the' : ' in the';\n  const current = value === null ? 'unavailable' : `${value}${observed} ${days}-day window`;\n  metrics.push({label, key, current, comparison});\n}\nconst changes = [];\nfor (const e of edits.rows) {\n  const f = e.fields;\n  if (!f.approved_packet || f.approved_packet.place !== l.place_key) continue;\n  if (e.state === 'visible' && inWindow(f.visible_on) && f.after_ref) {\n    changes.push(`- ${status[f.field_name]}: confirmed publicly on ${f.visible_on}.`);\n  } else if (inWindow(f.submitted_on) && f.submission_ref) {\n    changes.push(`- ${status[f.field_name]}: submitted on ${f.submitted_on}; there is no public confirmation in this period.`);\n  } else if (['approved', 'submitted'].includes(e.state)) {\n    changes.push(`- ${status[f.field_name]}: awaiting ${e.state === 'approved' ? 'submission' : 'public confirmation'}.`);\n  }\n}\nconst material = changes.slice(0, 10);\nif (material.length < changes.length) material.push(`- The private correction ledger contains ${changes.length - material.length} additional entries.`);\nconst next = edits.rows.some(e => e.state === 'submitted')\n  ? 'Recheck the pending field in the public listing and compare it with the agreed value. Record the check before opening another sensitive edit.'\n  : paired === 0\n    ? 'Save the next full calendar month from this same profile using the same Performance method and definitions. Leave unavailable metrics blank.'\n    : 'Before the next report, cross-check the public opening hours against your website and review the prior and current Performance windows together.';\nconst report = {\n  period: m.month_start.slice(0, 7), location: l.location_label, place: l.place_key,\n  start: m.month_start, end: m.month_end, profile_status: l.profile_condition,\n  corrections: material.join('\\n') || 'No dated submission or public confirmation is recorded for this period.',\n  source: `${sources[m.source_mode]} (${m.source_ref})`,\n  coverage: m.coverage === 'partial' ? 'partial. The counts shown come from incomplete coverage' : m.coverage,\n  metrics, next,\n  comparison_note: paired > 0\n    ? `Matched to ${p.month_start} through ${p.month_end} using the same profile, full coverage and metric definitions. Daily averages account for differing month lengths.`\n    : 'There is no eligible comparison for this report. A prior delivered, adjacent full month with the same profile, source method and metric definitions is needed, with both values available for each comparison.'\n};\nreturn {ok: true, paired, snapshot: {\n  data: {month_start: m.month_start, month_end: m.month_end, days, source_ref: m.source_ref,\n    source_profile: m.source_profile || null, source_mode: m.source_mode, definition_set: m.definition_set || null,\n    coverage: m.coverage, counts, cycle: m.cycle, quote_ref: m.quote_ref},\n  route: {place: l.place_key, consent: l.consent_ref, email: l.email, customer: l.customer},\n  report\n}};\n",
+          "input": {
+            "month": "{{ nodes.month.output }}",
+            "location": "{{ nodes.location.output }}",
+            "reports": "{{ nodes.reports.output }}",
+            "edits": "{{ nodes.edits.output }}",
+            "today": "{{ today }}"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 360
+        }
+      },
+      {
+        "id": "valid",
+        "kind": "condition",
+        "title": "Can this evidence be described accurately?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.score.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 360
+        }
+      },
+      {
+        "id": "fix",
+        "kind": "human",
+        "title": "Report needs correction",
+        "config": {
+          "question": "{{ nodes.score.output.result.message }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the report"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 360
+        }
+      },
+      {
+        "id": "preview",
+        "kind": "tool",
+        "title": "Render the private review copy",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "monthly-evidence",
+            "record": "{{ nodes.month.output.id }}",
+            "with": {
+              "brief": "{{ nodes.score.output.result.snapshot.report }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1300,
+          "y": 360
+        }
+      },
+      {
+        "id": "wording",
+        "kind": "tool",
+        "title": "Check the client copy for the evidence and attribution boundary",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "honest_report",
+            "record": "{{ nodes.month.output.id }}",
+            "text": "{{ nodes.preview.output.body }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 540
+        }
+      },
+      {
+        "id": "wording_ok",
+        "kind": "condition",
+        "title": "Does the draft state what the counts mean?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.wording.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 260,
+          "y": 540
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review the exact report",
+        "config": {
+          "question": "Confirm the dated Google source and coverage, what changed, and the private recipient {{ nodes.location.output.fields.email }}. Remove any private evidence accidentally included in the wording.",
+          "choices": [
+            {
+              "id": "approve",
+              "label": "Approve this report for preparation"
+            },
+            {
+              "id": "hold",
+              "label": "Keep the report in review"
+            }
+          ],
+          "details": "{{ nodes.preview.output.body }}"
+        },
+        "position": {
+          "x": 520,
+          "y": 540
+        }
+      },
+      {
+        "id": "fresh",
+        "kind": "tool",
+        "title": "Recheck the location after human review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.location.output.id }}"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 540
+        }
+      },
+      {
+        "id": "unchanged",
+        "kind": "condition",
+        "title": "Does the location still match the review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.fresh.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.location.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 540
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Freeze the reviewed period and its private delivery scope",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.month.output.id }}",
+            "version": "{{ nodes.month.output.version }}",
+            "fields": {
+              "snapshot": "{{ nodes.score.output.result.snapshot }}",
+              "comparable_count": "{{ nodes.score.output.result.paired }}",
+              "customer": "{{ nodes.location.output.fields.customer }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1300,
+          "y": 540
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "mark_reviewed",
+        "kind": "tool",
+        "title": "Record the human approval",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.month.output.id }}",
+            "event": "review"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 720
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "frozen",
+        "kind": "tool",
+        "title": "Read the approved report and private route",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.month.output.id }}"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 720
+        }
+      },
+      {
+        "id": "route",
+        "kind": "code",
+        "title": "Match the frozen approval to current permission",
+        "config": {
+          "code": "const r = input.month.fields.snapshot?.route;\nconst l = input.location.fields;\nreturn input.month.state === 'reviewed' && !!r && r.place === l.place_key &&\n  r.email === l.email && r.consent === l.consent_ref && r.customer === l.customer;",
+          "input": {
+            "month": "{{ nodes.frozen.output }}",
+            "location": "{{ nodes.location.output }}"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 720
+        }
+      },
+      {
+        "id": "routable",
+        "kind": "condition",
+        "title": "Is the private route still authorized?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.route.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 720
+        }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Render the approved report for the private outbox",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "monthly-evidence",
+            "record": "{{ nodes.month.output.id }}",
+            "with": {
+              "brief": "{{ nodes.frozen.output.fields.snapshot.report }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 720
+        }
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Stage one report for separate send approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.location.output.fields.email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "gps_month",
+              "id": "{{ nodes.month.output.id }}"
+            },
+            "basis": {
+              "type": "gps_location",
+              "id": "{{ nodes.location.output.id }}"
+            },
+            "purpose": "service",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.note.output.subject }}",
+                "text": "{{ nodes.note.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ nodes.month.output.id }}",
+                    "field": "state",
+                    "is": "queued",
+                    "words": "This report remains queued for its first handoff.",
+                    "after_draft": true
+                  },
+                  {
+                    "id": "{{ nodes.location.output.id }}",
+                    "field": "state",
+                    "is": "active",
+                    "words": "The location still has an active scope."
+                  },
+                  {
+                    "id": "{{ nodes.location.output.id }}",
+                    "field": "email",
+                    "is": "{{ nodes.location.output.fields.email }}",
+                    "words": "The report address is unchanged."
+                  },
+                  {
+                    "id": "{{ nodes.location.output.id }}",
+                    "field": "consent_ref",
+                    "is": "{{ nodes.location.output.fields.consent_ref }}",
+                    "words": "The written report permission is unchanged."
+                  },
+                  {
+                    "id": "{{ nodes.location.output.id }}",
+                    "field": "place_key",
+                    "is": "{{ nodes.location.output.fields.place_key }}",
+                    "words": "The location still points to this Google profile."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 1300,
+          "y": 720
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "mark_queued",
+        "kind": "tool",
+        "title": "Record report preparation",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.month.output.id }}",
+            "event": "queue"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 900
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The approved report is in the private outbox",
+        "config": {},
+        "position": {
+          "x": 260,
+          "y": 900
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Keep the existing report state and its evidence",
+        "config": {},
+        "position": {
+          "x": 520,
+          "y": 900
+        }
+      },
+      {
+        "id": "queue_failed",
+        "kind": "end",
+        "title": "Review the outbox error. Resume the reviewed report only after the permission, address or mailbox issue is resolved",
+        "config": {},
+        "position": {
+          "x": 780,
+          "y": 900
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "directory",
+        "to": "identity"
+      },
+      {
+        "from": "identity",
+        "to": "identity_ok"
+      },
+      {
+        "from": "location",
+        "to": "auth"
+      },
+      {
+        "from": "auth",
+        "to": "auth_ok"
+      },
+      {
+        "from": "auth_ok",
+        "to": "directory",
+        "port": "yes"
+      },
+      {
+        "from": "auth_ok",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "identity_problem",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "start",
+        "to": "month"
+      },
+      {
+        "from": "month",
+        "to": "stage"
+      },
+      {
+        "from": "stage",
+        "to": "eligible"
+      },
+      {
+        "from": "eligible",
+        "to": "location",
+        "port": "yes"
+      },
+      {
+        "from": "eligible",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "identity_ok",
+        "to": "collecting",
+        "port": "yes"
+      },
+      {
+        "from": "identity_ok",
+        "to": "identity_problem",
+        "port": "no"
+      },
+      {
+        "from": "collecting",
+        "to": "reports",
+        "port": "yes"
+      },
+      {
+        "from": "collecting",
+        "to": "frozen",
+        "port": "no"
+      },
+      {
+        "from": "reports",
+        "to": "edits"
+      },
+      {
+        "from": "edits",
+        "to": "score"
+      },
+      {
+        "from": "score",
+        "to": "valid"
+      },
+      {
+        "from": "valid",
+        "to": "preview",
+        "port": "yes"
+      },
+      {
+        "from": "valid",
+        "to": "fix",
+        "port": "no"
+      },
+      {
+        "from": "fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "preview",
+        "to": "wording"
+      },
+      {
+        "from": "wording",
+        "to": "wording_ok"
+      },
+      {
+        "from": "wording_ok",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "wording_ok",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "fresh",
+        "port": "approve"
+      },
+      {
+        "from": "review",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "fresh",
+        "to": "unchanged"
+      },
+      {
+        "from": "unchanged",
+        "to": "save",
+        "port": "yes"
+      },
+      {
+        "from": "unchanged",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "save",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "mark_reviewed",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "save",
+        "to": "mark_reviewed"
+      },
+      {
+        "from": "mark_reviewed",
+        "to": "frozen"
+      },
+      {
+        "from": "frozen",
+        "to": "route"
+      },
+      {
+        "from": "route",
+        "to": "routable"
+      },
+      {
+        "from": "routable",
+        "to": "note",
+        "port": "yes"
+      },
+      {
+        "from": "routable",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "note",
+        "to": "queue"
+      },
+      {
+        "from": "queue",
+        "to": "mark_queued"
+      },
+      {
+        "from": "mark_queued",
+        "to": "done"
+      },
+      {
+        "from": "queue",
+        "to": "queue_failed",
+        "port": "error"
+      },
+      {
+        "from": "mark_queued",
+        "to": "hold",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "report_id",
+        "label": "Profile report record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

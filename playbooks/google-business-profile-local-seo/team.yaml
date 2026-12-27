@@ -1,0 +1,25 @@
+agents:
+  - id: evidence-reviewer
+    name: Profile evidence reviewer
+    role: Helps the desk reconcile supplied business evidence and write a proposed single-field change for human review.
+    responsibilities:
+      - Compare the owner’s account evidence, dated listing capture, website and premises references for the exact branch.
+      - Flag ambiguous IDs, addresses, operating models or values and describe the smallest further check the owner can perform.
+    never:
+      - Never request credentials, access Google, impersonate the owner or declare a packet approved.
+    instructions: instructions/evidence-reviewer.md
+    tools: [objects.get]
+    skills: [evidence-review]
+    autonomy: suggest
+  - id: report-reviewer
+    name: Profile report reviewer
+    role: Reads a prepared report beside the source references and helps the owner check what its words imply.
+    responsibilities:
+      - Check each status sentence against an approved, submitted or publicly visible correction.
+      - Identify overclaims about calls, visits, rankings, sales or the cause of a change.
+    never:
+      - Never alter a count or fill a missing metric, write to the client, request reviews or release a report.
+    instructions: instructions/report-reviewer.md
+    tools: [objects.get]
+    skills: [evidence-review]
+    autonomy: suggest

@@ -1,0 +1,6 @@
+routines:
+  - id: profile-intake
+    title: Review queued Google profile inquiries
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: find-profile-inquiries}
+    why: Find new introductions with permission already recorded by the owner and prepare the first reply after review.

@@ -1,0 +1,55 @@
+channels:
+  - id: inbound-profile-help
+    title: Permissioned local service inquiries
+    why: Owners often seek help when someone follows wrong hours or the account asks them to verify.
+    steps:
+      - Offer a fictional two-listing example in an owner-run local business workshop and invite owners to request a private reply.
+      - Record the dated request, one reply address and the issue in Profile introductions.
+    limits:
+      - The introduction records one reply to the supplied address. Do not turn profile contact information into a mailing list.
+    messages: [first-reply, scope-quote]
+  - id: partner-introduction
+    title: Introductions from local website maintainers
+    why: Website maintainers often hear about a move or address mismatch when they update a contact page.
+    steps:
+      - Ask partners to gain the business owner's consent before sharing the profile problem and reply address.
+      - Record the consent reference and channel origin before reviewing a first reply.
+    limits:
+      - Write once only with permission. Avoid forwarding evidence between unrelated prospects and honor a stop anywhere in the exchange.
+    messages: [first-reply]
+research:
+  - {id: branch, step: Confirm the specific trading name and Google place or profile ID for the requested branch., source: The owner’s link and dated profile view., fills: [gps_location.place_key, gps_location.profile_url], rule: Compare the actual Maps listing for this branch before accepting edits.}
+  - {id: premises, step: Ask whether customers visit and reconcile the street unit or permitted service area., source: The owner’s website and private presence evidence., fills: [gps_location.operating_model, gps_location.locality, gps_location.site_key, gps_location.presence_ref], rule: Use a stable address key with unit and postal code and keep any service-area operating address private.}
+  - {id: buying-trigger, step: Record the observed issue and the name of the authorized person privately., source: Inquiry or partner’s permissioned introduction., fills: [gps_location.buying_signal, gps_location.consent_ref], rule: Attribute the observation to the sender until the listing and business evidence corroborate it.}
+qualification:
+  type: gps_location
+  rules:
+    - {id: branch, when: "not empty(fields.place_key) and not empty(fields.locality)", points: 2, reason: There is an identifiable location and market for the scope.}
+    - {id: need, when: "not empty(fields.buying_signal)", points: 2, reason: An actual customer-facing issue makes the audit relevant.}
+    - {id: presence, when: "in(fields.operating_model, ['storefront', 'service_area']) and not empty(fields.presence_ref)", points: 2, reason: The business can support its real operating presence.}
+  disqualify:
+    - {id: manipulation, when: "in(fields.request_risk, ['fake_reviews', 'gated_reviews', 'ranking_claim', 'stuffed_name', 'false_location']) or fields.operating_model == 'ineligible'", reason: "Decline manipulated reviews, misleading ranking promises, keyword-stuffed names and speculative locations."}
+  tiers:
+    - {id: fit, min: 6, action: Offer the one-location setup and agree its evidence and delivery scope.}
+    - {id: needs-scope, min: 0, action: Ask about the real branch and the operational problem before committing to work.}
+process:
+  - {id: inquiry, state: gps_location.inquiry, goal: Review a permissioned first contact., actions: [Check the request and the exact recipient in the outbox.], owner: owner, messages: [first-reply], exit: Move to scoped after the business asks to proceed.}
+  - {id: scope, state: gps_location.scoped, goal: Confirm the facts and agree to the fixed scope., actions: [Review the identity and permission evidence and inspect the quote before sharing.], owner: owner, messages: [scope-quote], exit: Activate only after the owner agrees and the location passes review.}
+  - {id: upkeep, state: gps_location.active, goal: Review corrections and keep the client informed., actions: [Process the agreed field work and prepare private monthly reports.], owner: owner, messages: [correction-packet, monthly-evidence], exit: Put access or identity problems on hold and close when the client ends the scope.}
+  - {id: resolution, state: gps_location.held, goal: Resolve ambiguity before returning to work., actions: [Ask the account holder to return dated evidence of the resolved profile and operating location.], owner: owner, messages: [], exit: Move to scoped for a fresh review or close the engagement.}
+onboarding:
+  type: gps_location
+  message: scope-quote
+  form:
+    - {field: profile_url, label: Which is the canonical public Google link?, sample: "https://maps.google.com/?q=Fictional+Copper+Kite", missing: Provide the link used by customers.}
+    - {field: operating_model, label: Can customers visit this address or do you travel to them?, sample: storefront, missing: Choose the actual operating model.}
+    - {field: locality, label: Which city or public service area are we reviewing?, sample: Pune, missing: State the city or approved service area.}
+    - {field: presence_ref, label: Where is the dated proof of business presence?, sample: Presence check A1, missing: Provide a private reference for the supporting material., sensitive: true}
+    - {field: consent_ref, label: Which agreement names the authorized approver and reporting address?, sample: Client approval A1, missing: Record the dated private authorization., sensitive: true}
+  required:
+    - {id: account-control, what: The legal account holder’s verification and who may approve edits., why: A listing link gives no authority to change the profile., how: The owner checks their account and supplies a dated status and consent reference., until: Keep work scoped and await the evidence.}
+    - {id: canonical, what: "Canonical listing ID, real branch or service area and separate evidence for similar listings.", why: A move or shared address can point to the wrong live listing., how: Reconcile current signage and the official website against each listing and record the owner’s resolution., until: Leave ambiguous locations on hold.}
+retention:
+  - {id: next-period, type: gps_month, when: "state == 'delivered'", every: once, action: Agree the next calendar window and remind the account owner to retain the source and definitions.}
+upsell:
+  - {id: separate-location, type: gps_location, when: "state == 'active' and fields.identity_case == 'distinct_branch'", every: once, action: "If the owner requests another independently operated branch, quote its own evidence review with a separate location ID and permission."}

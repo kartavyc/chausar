@@ -1,0 +1,938 @@
+{
+  "id": "review-edit",
+  "title": "Review one Google profile correction",
+  "summary": "Review an exact correction, record its manual submission and confirm the later public observation separately.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start this workflow",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "edit",
+        "kind": "tool",
+        "title": "Read the selected correction",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.edit_id }}"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 0
+        }
+      },
+      {
+        "id": "stage",
+        "kind": "code",
+        "title": "Identify whether the correction can advance",
+        "config": {
+          "code": "const e = input.edit; return e.type === 'gps_edit' && !e.archived && ['proposed', 'approved', 'submitted'].includes(e.state);",
+          "input": {
+            "edit": "{{ nodes.edit.output }}"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 0
+        }
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Can the current correction advance?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.stage.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 0
+        }
+      },
+      {
+        "id": "location",
+        "kind": "tool",
+        "title": "Read the authorized location",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.edit.output.fields.location }}"
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 0
+        }
+      },
+      {
+        "id": "auth",
+        "kind": "tool",
+        "title": "Check permission and current Google status",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "authorized_profile",
+            "record": "{{ nodes.location.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1300,
+          "y": 0
+        }
+      },
+      {
+        "id": "auth_ok",
+        "kind": "condition",
+        "title": "Does the location allow scoped work?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.auth.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 180
+        }
+      },
+      {
+        "id": "directory",
+        "kind": "tool",
+        "title": "Read the existing location register",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "gps_location",
+            "limit": 500,
+            "where": []
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 180
+        }
+      },
+      {
+        "id": "identity",
+        "kind": "code",
+        "title": "Check evidence and look for another open record for the same place",
+        "config": {
+          "code": "function text(value, max = 180) {\n  return typeof value === 'string' && value.trim() === value && value.length > 0 &&\n    value.length <= max && !/[\\u0000-\\u001f\\u007f]/u.test(value);\n}\nfunction normalized(value) {\n  return String(value || '').normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();\n}\nfunction stop(message, conflict = false) { return {ok: false, message, conflict}; }\nconst {location, directory} = input;\nconst f = location.fields;\nif (location.type !== 'gps_location' || location.archived) {\n  return stop('Select a current Profile location. Archived or unrelated records cannot authorize this work.');\n}\nif (['suspected_duplicate', 'address_conflict'].includes(f.identity_case)) {\n  return stop('An unresolved duplicate or address conflict is recorded. Reconcile the listing IDs and actual branch evidence with the owner before proceeding.', true);\n}\nif (f.request_risk !== 'none' || !['storefront', 'service_area'].includes(f.operating_model)) {\n  return stop('Confirm an eligible real business and close requests for manipulated reviews, rankings, names or locations.');\n}\nif (f.profile_condition !== 'verified') {\n  return stop('The owner must confirm access and a verified profile in Google. Preserve the evidence and wait while verification or recovery is open.');\n}\nif (!['clear', 'distinct_branch'].includes(f.identity_case) || !text(f.presence_ref) ||\n    !text(f.identity_ref) || !text(f.consent_ref) || !f.customer || !text(f.locality) ||\n    !/^[A-Za-z0-9_-]{6,140}$/u.test(f.place_key || '') || !text(f.profile_url, 350) ||\n    !text(f.site_key) || !normalized(f.site_key)) {\n  return stop('Record the scoped permission, bill-to organization, canonical Google ID and link, operating address and both dated evidence references.');\n}\nif (directory.total > directory.rows.length) {\n  return stop('The location register exceeds this run’s review limit. Reconcile a smaller workspace register before continuing.', true);\n}\nconst conflict = directory.rows.some(other => {\n  if (other.id === location.id || other.state === 'closed') return false;\n  const g = other.fields;\n  return f.place_key === g.place_key || f.profile_url === g.profile_url ||\n    normalized(f.site_key) === normalized(g.site_key);\n});\nif (conflict) {\n  return stop('Another open location has this Google ID, profile link or operating address. Reconcile the records and verify separate units before any edit or report.', true);\n}\nreturn {ok: true};\n",
+          "input": {
+            "directory": "{{ nodes.directory.output }}",
+            "location": "{{ nodes.location.output }}"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 180
+        }
+      },
+      {
+        "id": "identity_ok",
+        "kind": "condition",
+        "title": "Can this profile be used?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.identity.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 180
+        }
+      },
+      {
+        "id": "identity_problem",
+        "kind": "human",
+        "title": "Location must be reconciled",
+        "config": {
+          "question": "{{ nodes.identity.output.result.message }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the location"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 180
+        }
+      },
+      {
+        "id": "support",
+        "kind": "tool",
+        "title": "Check the correction's before and source evidence",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "supported_edit",
+            "record": "{{ nodes.edit.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1300,
+          "y": 180
+        }
+      },
+      {
+        "id": "supported",
+        "kind": "condition",
+        "title": "Does each value have distinct evidence?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.support.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 360
+        }
+      },
+      {
+        "id": "ledger",
+        "kind": "tool",
+        "title": "Read this location's correction history",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "gps_edit",
+            "limit": 500,
+            "where": [
+              {
+                "field": "location",
+                "op": "eq",
+                "value": "{{ nodes.location.output.id }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 360
+        }
+      },
+      {
+        "id": "validate",
+        "kind": "code",
+        "title": "Check the exact packet, edit sequence and outcome evidence",
+        "config": {
+          "code": "const {edit, location, ledger, today} = input;\nconst e = edit.fields;\nconst l = location.fields;\nconst labels = {regular_hours: 'Regular hours', special_hours: 'Special hours', name: 'Trading name',\n  address: 'Public address', phone: 'Public phone', primary_category: 'Primary category', website: 'Website'};\nconst sensitive = ['name', 'address', 'phone', 'primary_category', 'website'];\nfunction text(value, max = 180) {\n  return typeof value === 'string' && value.trim() === value && value.length > 0 &&\n    value.length <= max && !/[\\u0000-\\u001f\\u007f]/u.test(value);\n}\nfunction day(value) { return /^\\d{4}-\\d{2}-\\d{2}$/u.test(value || '') ? Date.parse(value + 'T00:00:00Z') : NaN; }\nfunction stop(message) { return {ok: false, message}; }\nif (!labels[e.field_name] || !text(e.before_value, 450) || !text(e.proposed_value, 450) ||\n    e.before_value === e.proposed_value || !text(e.before_ref) || !text(e.corroboration_ref) ||\n    e.before_ref === e.corroboration_ref) {\n  return stop('Give one field with different exact old and proposed values and separate before and corroborating evidence references.');\n}\nif (e.field_name === 'address' && l.operating_model !== 'storefront') {\n  return stop('This service-area profile keeps its operating address private. Escalate an identity or move question to the account owner.');\n}\nif (e.field_name === 'name' && /https?:|www\\.|(?:^|\\s)(?:best|cheapest|#1|number one)(?:\\s|$)/iu.test(e.proposed_value)) {\n  return stop('Review the real-world trading name against signage. Remove marketing claims and website text from the proposed name.');\n}\nif (e.field_name === 'website' && !/^https:\\/\\/[^\\s]+$/u.test(e.proposed_value)) {\n  return stop('Record the owner’s confirmed HTTPS business website.');\n}\nconst details = {\n  place: l.place_key, field: e.field_name, field_label: labels[e.field_name], before: e.before_value,\n  after: e.proposed_value, before_ref: e.before_ref, corroboration_ref: e.corroboration_ref,\n  consent_ref: l.consent_ref, identity_ref: l.identity_ref, presence_ref: l.presence_ref\n};\nif (edit.state !== 'proposed' &&\n    (!e.approved_packet || Object.keys(details).some(key => details[key] !== e.approved_packet[key]))) {\n  return stop('The correction or the location evidence changed after approval. Cancel this packet and review a fresh correction before recording an outcome.');\n}\nif (ledger.total > ledger.rows.length) return stop('The correction ledger exceeds this run’s review limit.');\nconst reservations = l.edit_reservations || {};\nconst slot = sensitive.includes(e.field_name) ? 'sensitive' : e.field_name;\nconst reserved = reservations[slot];\nif (edit.state === 'proposed' && reserved && reserved !== edit.id) {\n  const incumbent = ledger.rows.find(row => row.id === reserved);\n  if (!incumbent || !['visible', 'abandoned'].includes(incumbent.state)) {\n    return stop('Another correction for this field or a sensitive field is outstanding. Resolve it before proceeding.');\n  }\n}\nif (edit.state !== 'submitted') {\n  const anchor = edit.state === 'approved' ? day(e.submitted_on) : day(today);\n  for (const other of ledger.rows) {\n    if (other.id === edit.id || other.state === 'proposed') continue;\n    const g = other.fields;\n    const pending = ['approved', 'submitted'].includes(other.state);\n    if (pending && (g.field_name === e.field_name ||\n        (sensitive.includes(e.field_name) && sensitive.includes(g.field_name)))) {\n      return stop('Another correction for this field or a sensitive field is outstanding. Resolve it before proceeding.');\n    }\n    if (sensitive.includes(e.field_name) && sensitive.includes(g.field_name) &&\n        Number.isFinite(day(g.submitted_on)) && Math.abs(anchor - day(g.submitted_on)) < 7 * 86400000) {\n      return stop('Sensitive submissions for this profile must be at least seven days apart.');\n    }\n  }\n}\nif (edit.state === 'approved' && (!text(e.submission_ref) || e.submission_ref === e.before_ref ||\n    !Number.isFinite(day(e.submitted_on)) || e.submitted_on > today || e.submitted_on < e.approved_packet.approved_on)) {\n  return stop('After manually submitting the approved change, record its actual date and the operator and Google status reference.');\n}\nif (edit.state === 'submitted' && (!text(e.after_ref) || e.after_ref === e.before_ref || e.after_ref === e.submission_ref ||\n    !Number.isFinite(day(e.visible_on)) || e.visible_on < e.submitted_on || e.visible_on > today || e.observed_value !== details.after)) {\n  return stop('A fresh dated public capture must show the exact approved value. Keep pending or different values in the correction queue.');\n}\nreturn {ok: true, reservations: {...reservations, [slot]: edit.id}, packet: {...details, approved_on: today}};\n",
+          "input": {
+            "edit": "{{ nodes.edit.output }}",
+            "location": "{{ nodes.location.output }}",
+            "ledger": "{{ nodes.ledger.output }}",
+            "today": "{{ today }}"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 360
+        }
+      },
+      {
+        "id": "valid",
+        "kind": "condition",
+        "title": "Can this correction advance safely?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.validate.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 360
+        }
+      },
+      {
+        "id": "fix",
+        "kind": "human",
+        "title": "Correction needs evidence or time",
+        "config": {
+          "question": "{{ nodes.validate.output.result.message }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the correction"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 360
+        }
+      },
+      {
+        "id": "phase",
+        "kind": "switch",
+        "title": "Choose the review for the current correction stage",
+        "config": {
+          "value": "{{ nodes.edit.output.state }}",
+          "cases": [
+            {
+              "id": "proposed",
+              "label": "Proposed",
+              "op": "eq",
+              "to": "proposed"
+            },
+            {
+              "id": "approved",
+              "label": "Approved",
+              "op": "eq",
+              "to": "approved"
+            },
+            {
+              "id": "submitted",
+              "label": "Submitted",
+              "op": "eq",
+              "to": "submitted"
+            }
+          ]
+        },
+        "position": {
+          "x": 1300,
+          "y": 360
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Approve this exact old and new value",
+        "config": {
+          "question": "Confirm the correct Google listing, the real-world evidence and this exact old and new value. The account owner submits the correction in Google.",
+          "choices": [
+            {
+              "id": "approve",
+              "label": "Approve exact packet"
+            },
+            {
+              "id": "hold",
+              "label": "Hold for more evidence"
+            }
+          ],
+          "details": "{{ nodes.validate.output.result.packet }}"
+        },
+        "position": {
+          "x": 0,
+          "y": 540
+        }
+      },
+      {
+        "id": "submission",
+        "kind": "human",
+        "title": "Record an edit the owner already submitted",
+        "config": {
+          "question": "Confirm the account owner submitted the exact approved value on {{ nodes.edit.output.fields.submitted_on }}. Check the evidence and Google status before recording it.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Record submission"
+            },
+            {
+              "id": "hold",
+              "label": "Leave the correction approved"
+            }
+          ],
+          "details": "{{ nodes.edit.output.fields.submission_ref }}"
+        },
+        "position": {
+          "x": 260,
+          "y": 540
+        }
+      },
+      {
+        "id": "visible",
+        "kind": "human",
+        "title": "Confirm a fresh public observation",
+        "config": {
+          "question": "Does the dated public capture for {{ nodes.edit.output.fields.visible_on }} show the same Google profile and the exact approved value?",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Record the public result"
+            },
+            {
+              "id": "hold",
+              "label": "Leave the correction pending"
+            }
+          ],
+          "details": "{{ nodes.edit.output.fields.after_ref }}"
+        },
+        "position": {
+          "x": 520,
+          "y": 540
+        }
+      },
+      {
+        "id": "save_packet",
+        "kind": "tool",
+        "title": "Freeze the exact approved values and references",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edit.output.id }}",
+            "version": "{{ nodes.edit.output.version }}",
+            "fields": {
+              "approved_packet": "{{ nodes.validate.output.result.packet }}"
+            }
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 540
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "save_submission",
+        "kind": "tool",
+        "title": "Confirm the reviewed date and submission reference still match",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edit.output.id }}",
+            "version": "{{ nodes.edit.output.version }}",
+            "fields": {
+              "submission_ref": "{{ nodes.edit.output.fields.submission_ref }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 540
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "save_visible",
+        "kind": "tool",
+        "title": "Confirm the reviewed public capture still matches",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edit.output.id }}",
+            "version": "{{ nodes.edit.output.version }}",
+            "fields": {
+              "after_ref": "{{ nodes.edit.output.fields.after_ref }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1300,
+          "y": 540
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "reserve",
+        "kind": "tool",
+        "title": "Reserve this correction slot on the reviewed location",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.location.output.id }}",
+            "version": "{{ nodes.location.output.version }}",
+            "fields": {
+              "edit_reservations": "{{ nodes.validate.output.result.reservations }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 720
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "recheck_packet",
+        "kind": "tool",
+        "title": "Read the location again after human review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.location.output.id }}"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 720
+        }
+      },
+      {
+        "id": "same_packet",
+        "kind": "condition",
+        "title": "Does the location authorization still match the review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.recheck_packet.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.location.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 520,
+          "y": 720
+        }
+      },
+      {
+        "id": "recheck_submission",
+        "kind": "tool",
+        "title": "Read the location again after human review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.location.output.id }}"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 720
+        }
+      },
+      {
+        "id": "same_submission",
+        "kind": "condition",
+        "title": "Does the location authorization still match the review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.recheck_submission.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.location.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 720
+        }
+      },
+      {
+        "id": "recheck_visible",
+        "kind": "tool",
+        "title": "Read the location again after human review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.location.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1300,
+          "y": 720
+        }
+      },
+      {
+        "id": "same_visible",
+        "kind": "condition",
+        "title": "Does the location authorization still match the review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.recheck_visible.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.location.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 900
+        }
+      },
+      {
+        "id": "mark_approved",
+        "kind": "tool",
+        "title": "Record approval for the exact saved change",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edit.output.id }}",
+            "event": "approve"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 900
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "mark_submitted",
+        "kind": "tool",
+        "title": "Record the owner's manual submission",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edit.output.id }}",
+            "event": "record_submission"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 900
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "mark_visible",
+        "kind": "tool",
+        "title": "Record the confirmed public value",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edit.output.id }}",
+            "event": "confirm_visible"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 900
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "packet",
+        "kind": "tool",
+        "title": "Render the approved packet for the account holder",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "correction-packet",
+            "record": "{{ nodes.edit.output.id }}",
+            "with": {
+              "packet": "{{ nodes.validate.output.result.packet }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 900
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Finish this correction review",
+        "config": {},
+        "position": {
+          "x": 1300,
+          "y": 900
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Keep the correction at its current stage",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 1080
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "directory",
+        "to": "identity"
+      },
+      {
+        "from": "identity",
+        "to": "identity_ok"
+      },
+      {
+        "from": "location",
+        "to": "auth"
+      },
+      {
+        "from": "auth",
+        "to": "auth_ok"
+      },
+      {
+        "from": "auth_ok",
+        "to": "directory",
+        "port": "yes"
+      },
+      {
+        "from": "auth_ok",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "identity_problem",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "reserve",
+        "to": "save_packet"
+      },
+      {
+        "from": "reserve",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "recheck_packet",
+        "to": "same_packet"
+      },
+      {
+        "from": "same_packet",
+        "to": "reserve",
+        "port": "yes"
+      },
+      {
+        "from": "same_packet",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "save_packet",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "recheck_submission",
+        "to": "same_submission"
+      },
+      {
+        "from": "same_submission",
+        "to": "save_submission",
+        "port": "yes"
+      },
+      {
+        "from": "same_submission",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "save_submission",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "recheck_visible",
+        "to": "same_visible"
+      },
+      {
+        "from": "same_visible",
+        "to": "save_visible",
+        "port": "yes"
+      },
+      {
+        "from": "same_visible",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "save_visible",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "edit"
+      },
+      {
+        "from": "edit",
+        "to": "stage"
+      },
+      {
+        "from": "stage",
+        "to": "eligible"
+      },
+      {
+        "from": "eligible",
+        "to": "location",
+        "port": "yes"
+      },
+      {
+        "from": "eligible",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "identity_ok",
+        "to": "support",
+        "port": "yes"
+      },
+      {
+        "from": "identity_ok",
+        "to": "identity_problem",
+        "port": "no"
+      },
+      {
+        "from": "support",
+        "to": "supported"
+      },
+      {
+        "from": "supported",
+        "to": "ledger",
+        "port": "yes"
+      },
+      {
+        "from": "supported",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "ledger",
+        "to": "validate"
+      },
+      {
+        "from": "validate",
+        "to": "valid"
+      },
+      {
+        "from": "valid",
+        "to": "phase",
+        "port": "yes"
+      },
+      {
+        "from": "valid",
+        "to": "fix",
+        "port": "no"
+      },
+      {
+        "from": "fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "phase",
+        "to": "review",
+        "port": "proposed"
+      },
+      {
+        "from": "phase",
+        "to": "submission",
+        "port": "approved"
+      },
+      {
+        "from": "phase",
+        "to": "visible",
+        "port": "submitted"
+      },
+      {
+        "from": "phase",
+        "to": "hold",
+        "port": "other"
+      },
+      {
+        "from": "review",
+        "to": "recheck_packet",
+        "port": "approve"
+      },
+      {
+        "from": "submission",
+        "to": "recheck_submission",
+        "port": "confirm"
+      },
+      {
+        "from": "visible",
+        "to": "recheck_visible",
+        "port": "confirm"
+      },
+      {
+        "from": "review",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "submission",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "visible",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "save_packet",
+        "to": "mark_approved"
+      },
+      {
+        "from": "mark_approved",
+        "to": "packet"
+      },
+      {
+        "from": "packet",
+        "to": "done"
+      },
+      {
+        "from": "save_submission",
+        "to": "mark_submitted"
+      },
+      {
+        "from": "mark_submitted",
+        "to": "done"
+      },
+      {
+        "from": "save_visible",
+        "to": "mark_visible"
+      },
+      {
+        "from": "mark_visible",
+        "to": "done"
+      },
+      {
+        "from": "mark_approved",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "mark_submitted",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "mark_visible",
+        "to": "hold",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "edit_id",
+        "label": "Profile correction record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

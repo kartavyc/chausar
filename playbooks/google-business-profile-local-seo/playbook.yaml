@@ -1,0 +1,42 @@
+format: 1
+id: google-business-profile-local-seo
+version: 0.1.0
+title: Google Business Profile and local search upkeep
+summary: Reconcile one Google profile to business evidence, route exact edits through human review, and report what changed alongside comparable owner-supplied activity.
+category: marketing
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+icon: map-pin
+currency: INR
+requires: {engine: ">=0.1", modules: [business, agents, workflows, outreach, dashboards]}
+parameters:
+  - {id: desk_name, kind: text, question: What name should sign your private client correspondence?, sample: Laneway Profile Desk, shareable: false}
+  - {id: desk_mailbox, kind: connection, question: Which desk mailbox may prepare permissioned replies and private reports?, sample: con_desk, shareable: false}
+  - {id: setup_fee, kind: money, question: What fixed fee do you quote for a setup handoff at one location?, sample: "4500"}
+  - {id: upkeep_fee, kind: money, question: What fixed fee do you quote for a commissioned month of upkeep?, sample: "3000"}
+  - {id: due_days, kind: integer, question: How many days does the client have to pay the invoice?, default: 7}
+  - {id: tax_treatment, kind: select, question: What GST treatment has your accountant confirmed?, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, kind: percent, question: What GST rate applies if your accountant confirmed GST?, required: false, sample: "18"}
+  - {id: service_code, kind: text, question: Which HSN or SAC code has your accountant confirmed?, required: false, sample: "998399"}
+  - {id: reverse_charge, kind: boolean, question: Has your accountant confirmed reverse charge?, default: false}
+permissions:
+  - id: approve-private-mail
+    title: Review each private message
+    why: The recipient and exact correspondence must be reviewed before an introduction reply or client report leaves.
+    rule: ask
+    tools: [outreach.start]
+  - id: approve-invoices
+    title: Review invoices before issue
+    why: The service scope, accepted quote and tax treatment belong in the owner's approval.
+    rule: ask
+    tools: [money.invoice_issue]
+sources:
+  - {id: representation, title: Guidelines for representing your business on Google, publisher: Google Business Profile Help, url: "https://support.google.com/business/answer/3038177", review_by: "2027-06-30", supports: "The research cites these guidelines for real-world names, eligibility, business addresses and categories."}
+  - {id: profile-policies, title: Business Profile policies, publisher: Google Business Profile Help, url: "https://support.google.com/business/answer/13762416", review_by: "2027-06-30", supports: "The research identifies Google's profile policies as an owner reference for disputes and account status."}
+  - {id: user-content, title: Maps user-contributed content policy, publisher: Google, url: "https://support.google.com/contributionpolicy/answer/7400114", review_by: "2027-06-30", supports: "The research cites the policy against fake engagement, incentives and selective solicitation of positive reviews."}
+  - {id: suspension-practice, title: Guide to recovering from a Business Profile suspension, publisher: Whitespark, url: "https://whitespark.ca/guides/ultimate-guide-to-recovering-from-gbp-suspension/", review_by: "2027-06-30", supports: "The supplied research uses this practitioner guidance on risky edits and conflicting listing details. Google review times are excluded from the offer."}
+  - {id: package-market, title: Google Business Profile service packages, publisher: W3era, url: "https://www.w3era.com/seo/pricing/gmb-service-packages/", review_by: "2027-06-30", supports: "The supplied research records separate vendor tiers at INR 4,500 and INR 8,000. These are vendor figures, subject to confirmation."}
+  - {id: local-market, title: Local SEO services, publisher: Gaurav Tiwari, url: "https://gauravtiwari.org/services/local-seo-services/", review_by: "2027-06-30", supports: "The supplied research records a one-location managed offer from INR 18,000 per month including GST. Confirm before using it as a benchmark."}
+changes:
+  - "0.1.0: location authorization, identity conflict triage, staged edit review, and private comparable monthly reporting."

@@ -1,0 +1,26 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: profile-setup
+    title: Approved setup review and handoff
+    every: once
+    for: {type: gps_month, bill_to: customer, if: "state == 'delivered' and fields.cycle == 'setup' and not empty(fields.delivery_ref) and not empty(fields.snapshot)"}
+    components: [setup]
+    message: invoice-handoff
+    approval: true
+  - id: profile-upkeep
+    title: Commissioned month of location upkeep
+    every: once
+    for: {type: gps_month, bill_to: customer, if: "state == 'delivered' and fields.cycle == 'upkeep' and not empty(fields.delivery_ref) and not empty(fields.snapshot)"}
+    components: [upkeep]
+    message: invoice-handoff
+    approval: true
+terms: Review an earned fee once per delivered report after its handoff month closes in the ledger. Each month is a separately agreed fixed deliverable and there is no automatic partial-month subscription charge.
+late:
+  - Check the payment ledger and ask the client through the agreed private route if the issued invoice remains unpaid.
+  - Suspend collection conversations while a scope or delivery dispute is open.
+disputes: Compare the approved quote, actual handoff date and receipt with the issued service line. The owner records any adjustment through the Money workflow.
+tax: The business owner selects the service code and tax treatment with their accountant before issuing.

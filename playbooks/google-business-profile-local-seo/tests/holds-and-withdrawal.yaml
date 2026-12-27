@@ -1,0 +1,40 @@
+id: "holds-and-withdrawal"
+title: "Missing permission, policy refusal, changed approval and withheld delivery"
+kind: "missing_information"
+fixtures: ["fixtures/holds-and-withdrawal.yaml"]
+answers: {"tax_treatment": "cgst_sgst"}
+steps:
+  - {"call": {"op": "objects.create", "input": {"type": "organisation", "fields": {"name": "Cedar Lantern Billing", "address": "4 Invented Lane, Pune 411045", "region": "Maharashtra"}}, "expect": {"output": {"title": "Cedar Lantern Billing"}}}}
+  - {"workflow": {"id": "find-profile-inquiries", "input": {}, "expect": {"output": {"state": "done"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:silent"}, "expect": {"output": {"state": "new"}}}}
+  - {"approve": {"expect": 0}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:cedar", "fields": {"customer": "$record:organisation:Cedar Lantern Billing"}}, "expect": {"output": {"state": "scoped"}}}}
+  - {"check": {"id": "authorized_profile", "record": "cedar", "expect": "fail"}}
+  - {"workflow": {"id": "review-location", "input": {"location_id": "$fixture:cedar"}, "choices": {"identity_problem": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "identity", "state": "done", "output": {"result": {"ok": false}}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:cedar"}, "expect": {"output": {"state": "scoped"}}}}
+  - {"check": {"id": "supported_edit", "record": "missing-proof", "expect": "fail"}}
+  - {"workflow": {"id": "review-edit", "input": {"edit_id": "$fixture:missing-proof"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "hold", "state": "done"}]}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:pushy", "fields": {"customer": "$record:organisation:Cedar Lantern Billing"}}, "expect": {"output": {"state": "scoped"}}}}
+  - {"qualify": {"record": "pushy", "expect": {"disqualified": "manipulation"}}}
+  - {"workflow": {"id": "review-location", "input": {"location_id": "$fixture:pushy"}, "choices": {"identity_problem": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "identity", "state": "done", "output": {"result": {"ok": false}}}]}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:pushy", "fields": {"request_risk": "ranking_claim"}}, "expect": {"output": {"fields": {"request_risk": "ranking_claim"}}}}}
+  - {"qualify": {"record": "pushy", "expect": {"disqualified": "manipulation"}}}
+  - {"render": {"message": "scope-quote", "record": "van", "expect": {"contains": ["GST of 18 percent is added", "private reports"]}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:van", "fields": {"customer": "$record:organisation:Cedar Lantern Billing"}}, "expect": {"output": {"state": "scoped"}}}}
+  - {"workflow": {"id": "review-location", "input": {"location_id": "$fixture:van"}, "choices": {"review": "activate"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "ready", "state": "done"}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:van"}, "expect": {"output": {"state": "active"}}}}
+  - {"workflow": {"id": "review-edit", "input": {"edit_id": "$fixture:hidden"}, "choices": {"fix": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "validate", "state": "done", "output": {"result": {"ok": false}}}]}}}}
+  - {"workflow": {"id": "review-edit", "input": {"edit_id": "$fixture:tamper"}, "choices": {"review": "approve"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "packet", "state": "done"}]}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:tamper", "fields": {"proposed_value": "A different unreviewed change", "submitted_on": "2026-12-16", "submission_ref": "Reported Google change"}}, "expect": {"output": {"fields": {"proposed_value": "A different unreviewed change", "submitted_on": "2026-12-16", "submission_ref": "Reported Google change"}}}}}
+  - {"workflow": {"id": "review-edit", "input": {"edit_id": "$fixture:tamper"}, "choices": {"fix": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "validate", "state": "done", "output": {"result": {"ok": false, "message": "The correction or the location evidence changed after approval. Cancel this packet and review a fresh correction before recording an outcome."}}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:tamper"}, "expect": {"output": {"state": "approved"}}}}
+  - {"workflow": {"id": "profile-report", "input": {"report_id": "$fixture:wrong-profile"}, "choices": {"fix": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "state": "done", "output": {"result": {"ok": false}}}]}}}}
+  - {"workflow": {"id": "profile-report", "input": {"report_id": "$fixture:withdrawn"}, "choices": {"review": "approve"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "state": "done", "output": {"result": {"ok": true, "paired": 0}}}, {"node_id": "mark_queued", "state": "done"}]}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:van", "fields": {"consent_ref": "Permission withdrawn by owner"}}, "expect": {"output": {"fields": {"consent_ref": "Permission withdrawn by owner"}}}}}
+  - {"call": {"op": "outreach.prepared", "input": {}, "expect": {"output": {"messages": [{"checks": {"blocks": [{"code": "condition_changed"}]}, "recipient": {"address": "van@localdesk.example"}}]}}}}
+  - {"approve": {"expect": 1, "to": "van@localdesk.example"}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:withdrawn", "event": "cancel"}, "expect": {"output": {"state": "cancelled"}}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:van", "event": "hold"}, "expect": {"output": {"state": "held"}}}}
+  - {"next_day": {"days": 1}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "van@localdesk.example"}, "expect": {"output": {"count": 0}}}}
+  - {"sent": {"expect": 0}}

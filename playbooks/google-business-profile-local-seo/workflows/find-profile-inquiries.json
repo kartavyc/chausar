@@ -1,0 +1,439 @@
+{
+  "id": "find-profile-inquiries",
+  "title": "Review permissioned profile inquiries",
+  "summary": "Find owner-recorded inquiries and referrals, create one location inquiry, and prepare one first reply.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start this workflow",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "intros",
+        "kind": "tool",
+        "title": "Find up to ten new introductions",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "gps_introduction",
+            "limit": 10,
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "new"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Read each incoming request",
+        "config": {
+          "items": "{{ nodes.intros.output.rows }}"
+        },
+        "position": {
+          "x": 520,
+          "y": 0
+        }
+      },
+      {
+        "id": "permission",
+        "kind": "condition",
+        "title": "Is there a recorded reply permission?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ item.fields.contact_ref }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 0
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review permission and the recipient",
+        "config": {
+          "question": "Did {{ item.fields.location_label }} authorize one reply to {{ item.fields.email }}?",
+          "choices": [
+            {
+              "id": "prepare",
+              "label": "Prepare one reply"
+            },
+            {
+              "id": "hold",
+              "label": "Leave untouched"
+            }
+          ],
+          "details": "{{ item.fields.contact_ref }}"
+        },
+        "position": {
+          "x": 1040,
+          "y": 0
+        }
+      },
+      {
+        "id": "known",
+        "kind": "tool",
+        "title": "Find inquiries for the same private address",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "gps_location",
+            "limit": 25,
+            "where": [
+              {
+                "field": "email",
+                "op": "eq",
+                "value": "{{ item.fields.email }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 1300,
+          "y": 0
+        }
+      },
+      {
+        "id": "match",
+        "kind": "code",
+        "title": "Find the original or a repeated location request",
+        "config": {
+          "code": "const {item, known} = input;\nfunction key(text) { return text.normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim(); }\nconst same = known.rows.filter(r => key(r.fields.location_label) === key(item.fields.location_label));\nreturn {can_create: known.total === known.rows.length && same.length === 0,\n  original: same.length === 1 && same[0].fields.introduction === item.id && same[0].state === 'inquiry'};",
+          "input": {
+            "item": "{{ item }}",
+            "known": "{{ nodes.known.output }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 180
+        }
+      },
+      {
+        "id": "new_location",
+        "kind": "condition",
+        "title": "Can a new location inquiry be recorded?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.match.output.result.can_create }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 260,
+          "y": 180
+        }
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Create the scoped inquiry record",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "gps_location",
+            "fields": {
+              "location_label": "{{ item.fields.location_label }}",
+              "email": "{{ item.fields.email }}",
+              "channel_origin": "{{ item.fields.channel_origin }}",
+              "buying_signal": "{{ item.fields.buying_signal | default(none) }}",
+              "introduction": "{{ item.id }}"
+            }
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 180
+        }
+      },
+      {
+        "id": "retry",
+        "kind": "condition",
+        "title": "Does this original inquiry still need its reply?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.match.output.result.original }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 180
+        }
+      },
+      {
+        "id": "location",
+        "kind": "tool",
+        "title": "Look up the unique location linked to this introduction",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "gps_location",
+            "limit": 2,
+            "where": [
+              {
+                "field": "introduction",
+                "op": "eq",
+                "value": "{{ item.id }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 180
+        }
+      },
+      {
+        "id": "one",
+        "kind": "condition",
+        "title": "Is there exactly one location inquiry for this introduction?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.location.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 1300,
+          "y": 180
+        }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Write a first reply that reflects how they asked",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "first-reply",
+            "record": "{{ nodes.location.output.rows.0.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 360
+        }
+      },
+      {
+        "id": "prepare",
+        "kind": "tool",
+        "title": "Queue the first reply for separate send approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.location.output.rows.0.fields.email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "gps_location",
+              "id": "{{ nodes.location.output.rows.0.id }}"
+            },
+            "purpose": "sales",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.note.output.subject }}",
+                "text": "{{ nodes.note.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "contact_ref",
+                    "is": "{{ item.fields.contact_ref }}",
+                    "words": "The introduction permission is unchanged."
+                  },
+                  {
+                    "id": "{{ nodes.location.output.rows.0.id }}",
+                    "field": "email",
+                    "is": "{{ nodes.location.output.rows.0.fields.email }}",
+                    "words": "The requested reply address is unchanged."
+                  },
+                  {
+                    "id": "{{ nodes.location.output.rows.0.id }}",
+                    "field": "state",
+                    "is": "inquiry",
+                    "words": "The location is still an inquiry."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 360
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "queued",
+        "kind": "tool",
+        "title": "Mark the introduction once its reply exists",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "queue"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 360
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Leave this item without another message",
+        "config": {},
+        "position": {
+          "x": 780,
+          "y": 360
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Finish the introduction batch",
+        "config": {},
+        "position": {
+          "x": 1040,
+          "y": 360
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "intros"
+      },
+      {
+        "from": "intros",
+        "to": "each"
+      },
+      {
+        "from": "each",
+        "to": "permission",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "permission",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "permission",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "known",
+        "port": "prepare"
+      },
+      {
+        "from": "review",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "known",
+        "to": "match"
+      },
+      {
+        "from": "match",
+        "to": "new_location"
+      },
+      {
+        "from": "new_location",
+        "to": "create",
+        "port": "yes"
+      },
+      {
+        "from": "new_location",
+        "to": "retry",
+        "port": "no"
+      },
+      {
+        "from": "create",
+        "to": "location"
+      },
+      {
+        "from": "retry",
+        "to": "location",
+        "port": "yes"
+      },
+      {
+        "from": "retry",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "location",
+        "to": "one"
+      },
+      {
+        "from": "one",
+        "to": "note",
+        "port": "yes"
+      },
+      {
+        "from": "one",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "note",
+        "to": "prepare"
+      },
+      {
+        "from": "prepare",
+        "to": "queued"
+      },
+      {
+        "from": "prepare",
+        "to": "hold",
+        "port": "error"
+      }
+    ]
+  }
+}

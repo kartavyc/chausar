@@ -1,0 +1,72 @@
+id: "one-location"
+title: "Permission, submitted and visible edits, comparable and partial reports, and one issued fee"
+kind: "normal"
+fixtures: ["fixtures/one-location.yaml"]
+steps:
+  - {"economics": {"expect": {"setup_cost": 1700, "monthly_cost": 1000, "setup_margin": 2800, "upkeep_margin": 2000}}}
+  - {"workflow": {"id": "find-profile-inquiries", "input": {}, "choices": {"review": "prepare"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "queued", "state": "done"}]}}}}
+  - {"approve": {"expect": 1}}
+  - {"call": {"op": "objects.create", "input": {"type": "organisation", "fields": {"name": "Copper Kite Billing", "address": "4 Invented Lane, Pune 411045", "region": "Maharashtra"}}, "expect": {"output": {"title": "Copper Kite Billing"}}}}
+  - {"qualify": {"record": "kite", "expect": {"tier": "fit", "points": 6}}}
+  - {"render": {"message": "scope-quote", "record": "kite", "expect": {"contains": ["Copper Kite", "4,500", "3,000", "privately"], "absent": ["GST of"]}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:kite", "fields": {"customer": "$record:organisation:Copper Kite Billing"}}, "expect": {"output": {"state": "scoped"}}}}
+  - {"workflow": {"id": "review-location", "input": {"location_id": "$fixture:kite"}, "choices": {"review": "activate"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "ready", "state": "done"}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:kite"}, "expect": {"output": {"state": "active"}}}}
+  - {"workflow": {"id": "review-edit", "input": {"edit_id": "$fixture:hours"}, "choices": {"review": "hold"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "validate", "state": "done", "output": {"result": {"ok": true}}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:hours"}, "expect": {"output": {"state": "proposed"}}}}
+  - {"workflow": {"id": "review-edit", "input": {"edit_id": "$fixture:hours"}, "choices": {"review": "approve"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "packet", "state": "done"}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:hours"}, "expect": {"output": {"state": "approved"}}}}
+  - {"workflow": {"id": "review-edit", "input": {"edit_id": "$fixture:hours"}, "choices": {"fix": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "validate", "state": "done", "output": {"result": {"ok": false}}}]}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:hours", "fields": {"submitted_on": "2026-12-16", "submission_ref": "Google pending CK-SUB01"}}, "expect": {"output": {"fields": {"submitted_on": "2026-12-16", "submission_ref": "Google pending CK-SUB01"}}}}}
+  - {"workflow": {"id": "review-edit", "input": {"edit_id": "$fixture:hours"}, "choices": {"submission": "confirm"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "mark_submitted", "state": "done"}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:hours"}, "expect": {"output": {"state": "submitted"}}}}
+  - {"next_day": {"days": 1}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:hours", "fields": {"visible_on": "2026-12-17", "observed_value": "Sun and Mon 09:00 to 18:00", "after_ref": "Public view CK-A01"}}, "expect": {"output": {"fields": {"visible_on": "2026-12-17", "observed_value": "Sun and Mon 09:00 to 18:00", "after_ref": "Public view CK-A01"}}}}}
+  - {"workflow": {"id": "review-edit", "input": {"edit_id": "$fixture:hours"}, "choices": {"fix": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "validate", "state": "done", "output": {"result": {"ok": false}}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:hours"}, "expect": {"output": {"state": "submitted"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:hours", "fields": {"observed_value": "Mon-Fri 09:00 to 18:00, Sat 09:00 to 13:00", "after_ref": "Public view CK-A02"}}, "expect": {"output": {"fields": {"observed_value": "Mon-Fri 09:00 to 18:00, Sat 09:00 to 13:00", "after_ref": "Public view CK-A02"}}}}}
+  - {"workflow": {"id": "review-edit", "input": {"edit_id": "$fixture:hours"}, "choices": {"visible": "confirm"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "mark_visible", "state": "done"}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:hours"}, "expect": {"output": {"state": "visible"}}}}
+  - {"workflow": {"id": "review-edit", "input": {"edit_id": "$fixture:phone"}, "choices": {"review": "approve"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "packet", "state": "done"}]}}}}
+  - {"workflow": {"id": "review-edit", "input": {"edit_id": "$fixture:category"}, "choices": {"fix": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "validate", "state": "done", "output": {"result": {"ok": false, "message": "Another correction for this field or a sensitive field is outstanding. Resolve it before proceeding."}}}]}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:phone", "fields": {"submitted_on": "2026-12-17", "submission_ref": "Google pending CK-SUB02"}}, "expect": {"output": {"fields": {"submitted_on": "2026-12-17", "submission_ref": "Google pending CK-SUB02"}}}}}
+  - {"workflow": {"id": "review-edit", "input": {"edit_id": "$fixture:phone"}, "choices": {"submission": "confirm"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "mark_submitted", "state": "done"}]}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:phone", "fields": {"visible_on": "2026-12-17", "observed_value": "+91 00000 00120", "after_ref": "Public view CK-A03"}}, "expect": {"output": {"fields": {"visible_on": "2026-12-17", "observed_value": "+91 00000 00120", "after_ref": "Public view CK-A03"}}}}}
+  - {"workflow": {"id": "review-edit", "input": {"edit_id": "$fixture:phone"}, "choices": {"visible": "confirm"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "mark_visible", "state": "done"}]}}}}
+  - {"workflow": {"id": "review-edit", "input": {"edit_id": "$fixture:category"}, "choices": {"fix": "noted"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "validate", "state": "done", "output": {"result": {"ok": false, "message": "Sensitive submissions for this profile must be at least seven days apart."}}}]}}}}
+  - {"next_day": {"days": 1}}
+  - {"workflow": {"id": "bill-profile-work", "input": {"report_id": "$fixture:baseline"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "hold", "state": "done"}]}}}}
+  - {"workflow": {"id": "profile-report", "input": {"report_id": "$fixture:baseline"}, "choices": {"review": "approve"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "state": "done", "output": {"result": {"ok": true, "paired": 0}}}, {"node_id": "mark_queued", "state": "done"}]}}}}
+  - {"approve": {"expect": 1}}
+  - {"workflow": {"id": "profile-report", "input": {"report_id": "$fixture:baseline"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "hold", "state": "done"}]}}}}
+  - {"next_day": {"days": 1}}
+  - {"workflow": {"id": "profile-report", "input": {"report_id": "$fixture:baseline"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "hold", "state": "done"}]}}}}
+  - {"sent": {"expect": 2}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:baseline", "fields": {"delivery_ref": "Stand-in private receipt CK-R01"}}, "expect": {"output": {"fields": {"delivery_ref": "Stand-in private receipt CK-R01"}}}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:baseline", "event": "deliver"}, "expect": {"output": {"state": "delivered"}}}}
+  - {"next_day": {"days": 13}}
+  - {"workflow": {"id": "profile-report", "input": {"report_id": "$fixture:matched"}, "choices": {"review": "approve"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "state": "done", "output": {"result": {"ok": true, "paired": 2}}}, {"node_id": "mark_queued", "state": "done"}]}}}}
+  - {"approve": {"expect": 1}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:matched", "fields": {"delivery_ref": "Stand-in private receipt CK-R02"}}, "expect": {"output": {"fields": {"delivery_ref": "Stand-in private receipt CK-R02"}}}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:matched", "event": "deliver"}, "expect": {"output": {"state": "delivered"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:matched"}, "expect": {"output": {"state": "delivered", "fields": {"comparable_count": 2}}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "kite@localdesk.example", "contains": "Daily average: 0.00 then, 1.00 now."}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "kite@localdesk.example", "contains": "Direction requests: unavailable. Comparison withheld."}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "kite@localdesk.example", "contains": "Regular hours: confirmed publicly on 2026-12-17."}, "expect": {"output": {"count": 1}}}}
+  - {"workflow": {"id": "bill-profile-work", "input": {"report_id": "$fixture:baseline"}, "choices": {"review": "issue", "issue": "approve"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "cover", "state": "done"}, {"node_id": "invoice", "state": "done", "output": {"state": "issued", "fields": {"total": {"minor": 450000, "currency": "INR"}}}}]}}}}
+  - {"workflow": {"id": "bill-profile-work", "input": {"report_id": "$fixture:baseline"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "cover", "state": "done"}]}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "invoice"}, "expect": {"output": {"total": 1}}}}
+  - {"next_day": {"days": 31}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:changed", "fields": {"source_mode": "performance_export", "coverage": "full"}}, "expect": {"output": {"fields": {"source_mode": "performance_export", "coverage": "full"}}}}}
+  - {"workflow": {"id": "profile-report", "input": {"report_id": "$fixture:changed"}, "choices": {"review": "hold"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "state": "done", "output": {"result": {"ok": true, "paired": 0}}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:changed"}, "expect": {"output": {"state": "collecting"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:changed", "fields": {"source_mode": "performance_capture", "coverage": "partial"}}, "expect": {"output": {"fields": {"source_mode": "performance_capture", "coverage": "partial"}}}}}
+  - {"workflow": {"id": "profile-report", "input": {"report_id": "$fixture:changed"}, "choices": {"review": "approve"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "score", "state": "done", "output": {"result": {"ok": true, "paired": 0}}}, {"node_id": "mark_queued", "state": "done"}]}}}}
+  - {"approve": {"expect": 1}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:changed", "fields": {"delivery_ref": "Stand-in private receipt CK-R03"}}, "expect": {"output": {"fields": {"delivery_ref": "Stand-in private receipt CK-R03"}}}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:changed", "event": "deliver"}, "expect": {"output": {"state": "delivered"}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "kite@localdesk.example", "contains": "partial. The counts shown come from incomplete coverage"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "kite@localdesk.example", "contains": "Call button clicks: 19 observed in the 31-day window. Comparison withheld."}, "expect": {"output": {"count": 1}}}}
+  - {"workflow": {"id": "bill-profile-work", "input": {"report_id": "$fixture:matched"}, "choices": {"review": "issue", "issue": "approve"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "cover", "state": "done"}, {"node_id": "invoice", "state": "done", "output": {"state": "issued", "fields": {"total": {"minor": 300000, "currency": "INR"}}}}]}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "invoice"}, "expect": {"output": {"total": 2}}}}
+  - {"sent": {"expect": 4}}
