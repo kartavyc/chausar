@@ -43,7 +43,7 @@ async fn a_same_id_edit_outside_the_creation_window_requires_review_of_the_curre
     let original = incoming("new", PEER, created_at, "Please confirm Tuesday.");
     *g.messages.lock().unwrap() = vec![original.clone()];
     receive(&k, &c).await;
-    poll_through(&k, &c, &id, created_at + 6 * MINUTE);
+    poll_through(&k, &c, &id, created_at + 6 * MINUTE).await;
     let before = view(&c).await;
     let stale_request = review_input(&before, "Tuesday works.");
     let stale_proof = c.call(REVIEW, stale_request.clone()).await.unwrap();

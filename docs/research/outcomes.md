@@ -42,6 +42,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Work → Set aside quiet tasks | Opt in to a daily check and restore a quiet task in English and Hindi. | task-set-aside | 2 | |
 | Chat → Review a side task | Decline a proposed task, reject an outdated approval and follow the result of an approved request back from a separate transcript. | chat-proposed-side-work | 3 | |
 | Chat → Teammate replies | Keep a reaction separate from a completed reply. Read the exact image and file version and withhold both after revocation. | teammate-delivery | 2 | |
+| Chat → Memory service | Review the exact turns and destination, share only selected messages, then clear the conversation and observe the service deletion request on loopback. | memory-service | 1 | |
 | Chat → AI for delegated work | Change the next model and backup order without changing the parent chat. Follow a fallback and return in English and Hindi. | chat-model-work | 2 | |
 | Search → Other workspaces | Choose where to search, open the exact matching message and keep results from available workspaces if another is slow. | workspace-search | 2 | |
 | Workflows → Repair a connection | Repair an approval answer, reconnect a Repeat and retain the original connection on an invalid drop. | workflow-connections | 4 | |
