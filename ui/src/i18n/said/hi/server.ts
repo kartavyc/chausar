@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Review client keys in this workspace": "इस कार्यस्थल की क्लाइंट कुंजियाँ देखें",
+  "Only the owner on this computer can manage client keys.":
+    "क्लाइंट की कुंजियाँ सिर्फ़ इस कंप्यूटर पर मौजूद मालिक सँभाल सकते हैं।",
   "The OpenAI-compatible API requires a loopback address.": "OpenAI संगत API के लिए लूपबैक पता ज़रूरी है।",
   "Use --addr 127.0.0.1:4680 or turn off --openai-compat.":
     "--addr 127.0.0.1:4680 का इस्तेमाल करें या --openai-compat बंद करें।",

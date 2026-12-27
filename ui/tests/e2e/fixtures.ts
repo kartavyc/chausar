@@ -27,7 +27,7 @@ type Connected = { id: string; base_url?: string | null; connected: boolean };
 export const reviewModel = "gpt-4o-mini";
 export const reviewProvider = "review-fixture";
 
-async function stage(slot: number, reviews = false): Promise<Stage> {
+async function stage(slot: number, reviews = false, clientApis = false): Promise<Stage> {
   if (!existsSync(join(ui, "index.html"))) throw new Error("Build the app first: npm run build");
   const bare = mkdtempSync(join(tmpdir(), "chausar-bare-"));
   mkdirSync(join(bare, "bin"));
@@ -36,7 +36,12 @@ async function stage(slot: number, reviews = false): Promise<Stage> {
   if (reviews) ai.models = [reviewModel];
   const world = await (async () => {
     await ai.start();
-    const env: Record<string, string> = { HOME: bare, PATH: "/usr/bin:/bin" };
+    const env: Record<string, string> = {
+      HOME: bare,
+      PATH: "/usr/bin:/bin",
+      CHAUSAR_MCP_CLIENT: String(clientApis),
+      CHAUSAR_OPENAI_COMPAT: String(clientApis),
+    };
     if (reviews) {
       env.CHAUSAR_E2E_REVIEW_STAND_IN_PORT = String(ai.port);
       env.CHAUSAR_KEY = "file";
@@ -129,8 +134,13 @@ async function stage(slot: number, reviews = false): Promise<Stage> {
 }
 
 // Tests that kill both engines must leave the worker's shared engine alone.
-async function isolated(slot: number, give: (s: Stage) => Promise<void>, reviews = false) {
-  const s = await stage(slot, reviews);
+async function isolated(
+  slot: number,
+  give: (s: Stage) => Promise<void>,
+  reviews = false,
+  clientApis = false,
+) {
+  const s = await stage(slot, reviews, clientApis);
   try {
     await give(s);
   } finally {
@@ -142,7 +152,7 @@ async function isolated(slot: number, give: (s: Stage) => Promise<void>, reviews
 /** Reuse the engine and its connection. A test's model behaviour and captured input
  * must never affect another workspace (e.g. "Brief" in a campaign planner prompt). */
 export const test = base.extend<
-  { fresh: Stage; second: Stage; app: Stage; reviewApp: Stage },
+  { fresh: Stage; second: Stage; app: Stage; reviewApp: Stage; clientApiApp: Stage },
   { shared: Stage }
 >({
   app: async ({ shared }, give) => {
@@ -157,6 +167,8 @@ export const test = base.extend<
   second: async ({}, give, info) => isolated(100 + info.workerIndex, give),
   // oxlint-disable-next-line no-empty-pattern
   reviewApp: async ({}, give, info) => isolated(180 + info.workerIndex, give, true),
+  // oxlint-disable-next-line no-empty-pattern
+  clientApiApp: async ({}, give, info) => isolated(220 + info.workerIndex, give, false, true),
   shared: [
     // oxlint-disable-next-line no-empty-pattern
     async ({}, give, info) => {

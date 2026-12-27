@@ -1,6 +1,6 @@
 //! Client keys delegate text-only work as one current reader, in one workspace, with named agents.
 
-use super::{Sessions, hash, random_bytes, task_people};
+use super::{Reach, Sessions, hash, random_bytes, task_people};
 use base64::Engine;
 use chausar_kernel::people::agents::{AgentInWorkspace, AgentLevel};
 use chausar_kernel::rusqlite::{Connection, Row, params};
@@ -51,6 +51,8 @@ struct Issue {
 #[serde(deny_unknown_fields)]
 struct Revoke {
     id: String,
+    /// Desktop Settings revokes only within its open workspace.
+    workspace_id: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -70,11 +72,39 @@ struct Listed {
     id: String,
     name: String,
     device_id: String,
+    device_name: String,
     workspace_id: String,
     bot_ids: BTreeSet<String>,
     created_at: i64,
     revoked_at: Option<i64>,
     reader_grant_active: bool,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct ClientEndpoints {
+    pub(crate) mcp: Option<String>,
+    pub(crate) model: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct ClientKeyGroup {
+    endpoint: Option<String>,
+    keys: Vec<Listed>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct ClientKeyReader {
+    id: String,
+    name: String,
+    /// None means the device has chat access without a per-agent restriction.
+    chat_agents: Option<Vec<String>>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct ClientKeySettings {
+    mcp: ClientKeyGroup,
+    model: ClientKeyGroup,
+    readers: Vec<ClientKeyReader>,
 }
 
 #[derive(Clone)]
@@ -209,12 +239,13 @@ fn issue(c: &Ctx, i: Issue, audience: Audience) -> Result<Issued> {
     Ok(Issued { id, key })
 }
 
-fn list(db: &Connection, audience: Audience) -> Result<Vec<Listed>> {
+fn list(db: &Connection, audience: Audience, workspace: Option<&str>) -> Result<Vec<Listed>> {
     let mut q = db.prepare(
-        "SELECT id,name,device_id,workspace_id,bot_ids,reader_grant,created_at,revoked_at
-                            FROM model_client_keys WHERE audience=? ORDER BY created_at DESC, id",
+        "SELECT k.id,k.name,k.device_id,d.name AS device_name,k.workspace_id,k.bot_ids,k.reader_grant,
+                k.created_at,k.revoked_at FROM model_client_keys k JOIN devices d ON d.id=k.device_id
+         WHERE k.audience=?1 AND (?2 IS NULL OR k.workspace_id=?2) ORDER BY k.created_at DESC, k.id",
     )?;
-    let mut rows = q.query([audience.name()])?;
+    let mut rows = q.query(params![audience.name(), workspace])?;
     let mut list = Vec::new();
     while let Some(row) = rows.next()? {
         let entry = credential(row, audience)?;
@@ -223,6 +254,7 @@ fn list(db: &Connection, audience: Audience) -> Result<Vec<Listed>> {
             id: entry.id,
             name: row.get("name")?,
             device_id: entry.device_id,
+            device_name: row.get("device_name")?,
             workspace_id: entry.workspace_id,
             bot_ids: entry.bot_ids,
             created_at: row.get("created_at")?,
@@ -231,6 +263,41 @@ fn list(db: &Connection, audience: Audience) -> Result<Vec<Listed>> {
         });
     }
     Ok(list)
+}
+
+fn settings(c: &Ctx, reach: &Reach) -> Result<ClientKeySettings> {
+    if !c.is_host_owner() {
+        return Err(Error::new(Code::Denied, "Only the owner on this computer can manage client keys."));
+    }
+    let ws = c.workspace()?;
+    let endpoints = reach.client_endpoints.read().unwrap_or_else(|p| p.into_inner()).clone();
+    c.read(|db| {
+        chausar_kernel::base::workspace(db, ws)?;
+        let mut q = db.prepare(
+            "SELECT id,name FROM devices WHERE role='member' AND revoked_at IS NULL ORDER BY name,id",
+        )?;
+        let mut rows = q.query([])?;
+        let mut readers = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: String = row.get("id")?;
+            if grant(db, &id, ws)?.is_none() {
+                continue;
+            }
+            let chat_agents = c.k.scope_in(db, &id, ws)?.map(|scope| {
+                scope
+                    .0
+                    .into_iter()
+                    .filter_map(|(id, level)| (level >= AgentLevel::Chat).then_some(id))
+                    .collect()
+            });
+            readers.push(ClientKeyReader { id, name: row.get("name")?, chat_agents });
+        }
+        Ok(ClientKeySettings {
+            mcp: ClientKeyGroup { endpoint: endpoints.mcp, keys: list(db, Audience::Mcp, Some(ws))? },
+            model: ClientKeyGroup { endpoint: endpoints.model, keys: list(db, Audience::Model, Some(ws))? },
+            readers,
+        })
+    })
 }
 
 pub(crate) fn mcp_run_current(tx: &Tx, id: &str, ws: &str, agent: &str) -> Result<bool> {
@@ -248,7 +315,16 @@ pub(crate) fn mcp_run_current(tx: &Tx, id: &str, ws: &str, agent: &str) -> Resul
             .is_none_or(|s| s.level(agent) >= AgentLevel::Chat))
 }
 
-pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>) {
+pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
+    s.ops.add(
+        Op::read("devices.client_key_settings", "Review client keys in this workspace")
+            .ui_only()
+            .owner_only(),
+        move |c: Ctx, _: Empty| {
+            let reach = reach.clone();
+            async move { settings(&c, &reach) }
+        },
+    );
     for audience in [Audience::Model, Audience::Mcp] {
         let (issue_op, list_op, revoke_op) = match audience {
             Audience::Model => (
@@ -268,17 +344,23 @@ pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>) {
         });
         s.ops.add(list_op.ui_only().owner_only(), move |c: Ctx, _: Empty| async move {
             host(&c, audience)?;
-            c.read(|db| list(db, audience))
+            c.read(|db| list(db, audience, None))
         });
         let sessions = sessions.clone();
         s.ops.add(revoke_op.ui_only(), move |c: Ctx, i: Revoke| {
             let sessions = sessions.clone();
             async move {
                 host(&c, audience)?;
+                if let Some(workspace) = &i.workspace_id
+                    && c.workspace()? != workspace
+                {
+                    return Err(Error::new(Code::NotFound, "That is not in this workspace."));
+                }
                 let revoked = c.write(|tx| {
                     let count = tx.execute(
-                        "UPDATE model_client_keys SET revoked_at=? WHERE id=? AND revoked_at IS NULL AND audience=?",
-                        params![tx.now, i.id, audience.name()],
+                        "UPDATE model_client_keys SET revoked_at=?1 WHERE id=?2 AND revoked_at IS NULL AND audience=?3
+                         AND (?4 IS NULL OR workspace_id=?4)",
+                        params![tx.now, i.id, audience.name(), i.workspace_id],
                     )?;
                     if count > 0 {
                         if matches!(audience, Audience::Mcp)

@@ -114,6 +114,7 @@ impl Sessions {
 pub struct Reach {
     pub url: RwLock<Option<String>>,
     pub(crate) hosts: RwLock<Vec<String>>,
+    pub(crate) client_endpoints: RwLock<model_keys::ClientEndpoints>,
 }
 
 /// Admits the owner token and paired, unrevoked devices.
@@ -382,7 +383,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
     scim::register(s, sessions.clone());
     chrome::register(s, sessions.clone());
     sign_out::register(s, sessions.clone());
-    model_keys::register(s, sessions.clone());
+    model_keys::register(s, sessions.clone(), reach.clone());
     teams::register(s);
     integration_policy::register(s);
     team_access::register(s);

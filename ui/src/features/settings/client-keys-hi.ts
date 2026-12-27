@@ -1,0 +1,44 @@
+export const clientKeysHi = {
+  "MCP and model API keys": "MCP और मॉडल API की कुंजियाँ",
+  "Client keys for {workspace}": "{workspace} के लिए क्लाइंट कुंजियाँ",
+  "MCP client keys": "MCP क्लाइंट की कुंजियाँ",
+  "MCP clients can start and follow text tasks with the selected agents.":
+    "MCP क्लाइंट चुने गए एजेंटों के साथ लिखित काम शुरू कर सकते हैं और उनकी प्रगति देख सकते हैं।",
+  "MCP endpoint": "MCP का पता",
+  "Create MCP key": "MCP कुंजी बनाएँ",
+  "MCP client key created": "MCP क्लाइंट की कुंजी बन गई",
+  "Copy the key to the MCP client’s bearer token field. This is the only time it is shown.":
+    "कुंजी को MCP क्लाइंट के बेयरर टोकन वाले खाने में कॉपी करें। यह कुंजी सिर्फ़ एक बार दिखाई जाती है।",
+  "Model API keys": "मॉडल API की कुंजियाँ",
+  "OpenAI-compatible clients can chat with the selected agents as models.":
+    "OpenAI के साथ संगत क्लाइंट चुने गए एजेंटों को मॉडल की तरह इस्तेमाल करके उनसे चैट कर सकते हैं।",
+  "Model API base URL": "मॉडल API का मूल URL",
+  "Create model API key": "मॉडल API कुंजी बनाएँ",
+  "Model API key created": "मॉडल API कुंजी बन गई",
+  "Copy the key to the model client’s API key field. This is the only time it is shown.":
+    "कुंजी को मॉडल क्लाइंट के API कुंजी वाले खाने में कॉपी करें। यह कुंजी सिर्फ़ एक बार दिखाई जाती है।",
+  "Endpoint on for this computer": "इस कंप्यूटर पर कनेक्शन चालू है",
+  "Endpoint off": "कनेक्शन बंद है",
+  "Copy endpoint address": "कनेक्शन का पता कॉपी करें",
+  "To use a key, start Chausar on this computer with {setting}.":
+    "कुंजी इस्तेमाल करने के लिए इस कंप्यूटर पर Chausar को {setting} के साथ शुरू करें।",
+  "To create a key, pair a member device with chat access to an active agent in this workspace.":
+    "कुंजी बनाने के लिए ऐसा सदस्य डिवाइस जोड़ें जो इस कार्यस्थल के किसी सक्रिय एजेंट से चैट कर सके।",
+  "Key revoked": "कुंजी रद्द की गई",
+  "Key issued": "कुंजी जारी की गई",
+  "Member access ended": "सदस्य का एक्सेस समाप्त हो गया",
+  "Revoke key": "कुंजी रद्द करें",
+  "No keys in this workspace.": "इस कार्यस्थल में कोई कुंजी नहीं है।",
+  "Client key": "क्लाइंट की कुंजी",
+  "Copy client key": "क्लाइंट की कुंजी कॉपी करें",
+  "This key uses the member device’s chat access to the chosen agents in {workspace}.":
+    "यह कुंजी {workspace} में चुने गए एजेंटों से चैट करने की सदस्य के डिवाइस की अनुमति इस्तेमाल करती है।",
+  "Create key": "कुंजी बनाएँ",
+  "Key name": "कुंजी का नाम",
+  "Use a name that identifies the client.": "ऐसा नाम दें जिससे क्लाइंट की पहचान हो सके।",
+  "Use 80 characters or fewer.": "80 या उससे कम अक्षर इस्तेमाल करें।",
+  "Member device": "सदस्य का डिवाइस",
+  "Agents this key can use": "इस कुंजी से इस्तेमाल किए जा सकने वाले एजेंट",
+  "Revoke {name}?": "{name} रद्द करें?",
+  "Revoking this key ends the client’s access.": "कुंजी रद्द करने से क्लाइंट का एक्सेस समाप्त हो जाएगा।",
+};

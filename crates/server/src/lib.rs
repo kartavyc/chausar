@@ -351,8 +351,15 @@ pub async fn serve(
     let local = listener.local_addr()?;
     if let Some(reach) = app.k.ext::<devices::Reach>() {
         let scheme = if acceptor.is_some() { "https" } else { "http" };
+        let origin = format!("{scheme}://{local}");
+        let loopback = local.ip().is_loopback();
         *reach.hosts.write().unwrap_or_else(|p| p.into_inner()) = cfg.hosts.clone();
-        *reach.url.write().unwrap_or_else(|p| p.into_inner()) = Some(format!("{scheme}://{local}"));
+        *reach.url.write().unwrap_or_else(|p| p.into_inner()) = Some(origin.clone());
+        *reach.client_endpoints.write().unwrap_or_else(|p| p.into_inner()) =
+            devices::model_keys::ClientEndpoints {
+                mcp: (loopback && cfg.mcp_client).then(|| format!("{origin}{}", mcp_client::PATH)),
+                model: (loopback && cfg.openai_compat).then(|| format!("{origin}/v1")),
+            };
     }
     ready(local);
     let stop = app.k.stopping();

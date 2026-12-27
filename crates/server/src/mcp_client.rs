@@ -13,6 +13,7 @@ use chausar_kernel::{Kernel, Result, Tx};
 
 /// The transport binds this request marker. Operation inputs never supply it.
 pub const MCP_REQUEST_PREFIX: &str = "mcp:";
+pub(crate) const PATH: &str = "/mcp/client";
 
 type TaskAgent = fn(&Connection, &str, &str, &str) -> Result<Option<String>>;
 
@@ -29,7 +30,7 @@ pub fn mcp_run_current(tx: &Tx, client: &str, ws: &str, agent: &str) -> Result<b
 
 pub(crate) fn routes(k: Kernel) -> Router {
     Router::new()
-        .route("/mcp/client", post(protocol::handle))
+        .route(PATH, post(protocol::handle))
         .layer(DefaultBodyLimit::max(1024 * 1024))
         .layer(axum::middleware::map_response(|mut r: Response| async move {
             r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));

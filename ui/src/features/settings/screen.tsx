@@ -1,5 +1,5 @@
 import { type ComponentType, useMemo } from "react";
-import { type OpName, useOperations } from "@/engine";
+import { type OpName, useCurrentServer, useOperations } from "@/engine";
 import { t } from "@/i18n";
 import { List, Page, Row, Waiting, cx } from "@/kit";
 import type { ScreenProps } from "@/shell/feature";
@@ -26,10 +26,18 @@ import { useSettingsAccess } from "./target";
 import { BrowserLanguage } from "./browser-language";
 import { TeamIntegrationPolicy } from "./team-integration-policy";
 import { IntegrationInventory } from "./integration-inventory";
+import { ClientKeys } from "./client-keys";
 import { CalendarReminderSettings } from "@/features/calendar/reminders";
 
 /** `owner`: only the owner's device sees it; everything in it is the owner's to do. */
-type Part = { id: string; title: string; needs?: OpName; owner?: boolean; Body: ComponentType };
+type Part = {
+  id: string;
+  title: string;
+  needs?: OpName;
+  owner?: boolean;
+  desktopHost?: boolean;
+  Body: ComponentType;
+};
 const parts: Part[] = [
   { id: "ai", title: "AI", needs: "providers.list", Body: Ai },
   { id: "usage", title: "AI usage", needs: "usage.summary", owner: true, Body: Usage },
@@ -81,6 +89,14 @@ const parts: Part[] = [
   },
   { id: "watching", title: "Watching", needs: "watches.list", Body: Watching },
   { id: "devices", title: "Phones and computers", needs: "devices.list", owner: true, Body: Devices },
+  {
+    id: "client-keys",
+    title: "MCP and model API keys",
+    needs: "devices.client_key_settings",
+    owner: true,
+    desktopHost: true,
+    Body: ClientKeys,
+  },
   { id: "data", title: "Backup and data", needs: "system.backup", Body: Data },
   { id: "servers", title: "Servers", needs: "servers.list", owner: true, Body: Servers },
   { id: "shortcuts", title: "Shortcuts", Body: Shortcuts },
@@ -91,12 +107,18 @@ export default function SettingsScreen({ params }: ScreenProps) {
   const { data: ops } = useOperations();
   const owner = useOwner();
   const keepSetup = useHostDraft() && params.section === "devices";
+  const server = useCurrentServer();
+  const host = window.__CHAUSAR__;
+  const desktopHost = !!host && host.url === server.url && host.token === server.token;
   const here = useMemo(
     () =>
       parts.filter(
-        (p) => (!p.needs || ops?.has(p.needs)) && (!p.owner || owner || (keepSetup && p.id === "devices")),
+        (p) =>
+          (!p.needs || ops?.has(p.needs)) &&
+          (!p.owner || owner || (keepSetup && p.id === "devices")) &&
+          (!p.desktopHost || desktopHost),
       ),
-    [ops, owner, keepSetup],
+    [ops, owner, keepSetup, desktopHost],
   );
   const { ready, rows } = useSettingsAccess();
   const requested = usePlace().query.getAll("show");

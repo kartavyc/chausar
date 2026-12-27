@@ -1,0 +1,369 @@
+import { Plus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import type { Agent } from "@/contracts";
+import { asError, type EngineError, type Output, useAction, useCall, useOp, useWorkspace } from "@/engine";
+import { workspaceName } from "@/engine/workspace-name";
+import { t } from "@/i18n";
+import {
+  Button,
+  Checkbox,
+  CopyButton,
+  Dialog,
+  ErrorNote,
+  Field,
+  Input,
+  List,
+  Load,
+  Section,
+  Select,
+  Time,
+} from "@/kit";
+
+const client = {
+  mcp: {
+    title: "MCP client keys",
+    use: "MCP clients can start and follow text tasks with the selected agents.",
+    address: "MCP endpoint",
+    env: "CHAUSAR_MCP_CLIENT=true",
+    create: "Create MCP key",
+    created: "MCP client key created",
+    copyTo: "Copy the key to the MCP client’s bearer token field. This is the only time it is shown.",
+    issue: "devices.mcp_key_issue",
+    revoke: "devices.mcp_key_revoke",
+  },
+  model: {
+    title: "Model API keys",
+    use: "OpenAI-compatible clients can chat with the selected agents as models.",
+    address: "Model API base URL",
+    env: "CHAUSAR_OPENAI_COMPAT=true",
+    create: "Create model API key",
+    created: "Model API key created",
+    copyTo: "Copy the key to the model client’s API key field. This is the only time it is shown.",
+    issue: "devices.model_key_issue",
+    revoke: "devices.model_key_revoke",
+  },
+} as const;
+
+type Audience = keyof typeof client;
+type Settings = Output<"devices.client_key_settings">;
+type Key = Settings[Audience]["keys"][number];
+type Reader = Settings["readers"][number];
+
+export function ClientKeys() {
+  const workspace = useWorkspace();
+  const spaces = useOp("workspaces.list", {});
+  const agents = useOp("agents.list", { include_archived: true });
+  const settings = useOp(
+    "devices.client_key_settings",
+    {},
+    {
+      topics: ["model_client_keys", "workspaces", "holds"],
+    },
+  );
+  const name = workspaceName(workspace, spaces.data);
+
+  return (
+    <>
+      <p className="mb-4 text-sm text-fg2">{t("Client keys for {workspace}", { workspace: name })}</p>
+      {agents.error && <ErrorNote error={agents.error} onRetry={() => void agents.refetch()} />}
+      <Load query={settings}>
+        {(data) =>
+          (["mcp", "model"] as const).map((audience) => (
+            <KeyGroup
+              key={`${workspace.id}/${audience}`}
+              audience={audience}
+              group={data[audience]}
+              readers={data.readers}
+              agents={agents.data}
+              workspace={name}
+            />
+          ))
+        }
+      </Load>
+    </>
+  );
+}
+
+function KeyGroup({
+  audience,
+  group,
+  readers,
+  agents,
+  workspace,
+}: {
+  audience: Audience;
+  group: Settings[Audience];
+  readers: Reader[];
+  agents: Agent[] | undefined;
+  workspace: string;
+}) {
+  const spec = client[audience];
+  const [creating, setCreating] = useState(false);
+  const [revoking, setRevoking] = useState<Key>();
+  const active = agents?.filter((agent) => agent.state === "active" && !agent.hidden) ?? [];
+  const options = readers
+    .map((reader) => ({
+      ...reader,
+      agents: active.filter((agent) => reader.chat_agents?.includes(agent.id) ?? true),
+    }))
+    .filter((reader) => reader.agents.length > 0);
+  const names = new Map(agents?.map(({ id, name }) => [id, name]));
+
+  return (
+    <Section title={t(spec.title)}>
+      <div className="space-y-3">
+        <p className="text-sm text-fg2">{t(spec.use)}</p>
+        <div className="rounded-md border border-line px-3 py-2 text-sm">
+          <p className="font-medium">
+            {group.endpoint ? t("Endpoint on for this computer") : t("Endpoint off")}
+          </p>
+          {group.endpoint ? (
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 text-fg2">
+              <span>{t(spec.address)}</span>
+              <code className="break-all" dir="ltr">
+                {group.endpoint}
+              </code>
+              <CopyButton text={group.endpoint} label={t("Copy endpoint address")} />
+            </div>
+          ) : (
+            <p className="mt-1 text-fg2">
+              {t("To use a key, start Chausar on this computer with {setting}.", { setting: spec.env })}
+            </p>
+          )}
+        </div>
+        <div>
+          <Button icon={Plus} disabled={options.length === 0} onClick={() => setCreating(true)}>
+            {t(spec.create)}
+          </Button>
+          {agents && options.length === 0 && (
+            <p className="mt-2 text-sm text-fg2">
+              {t(
+                "To create a key, pair a member device with chat access to an active agent in this workspace.",
+              )}
+            </p>
+          )}
+        </div>
+        {group.keys.length ? (
+          <List>
+            {group.keys.map((key) => (
+              <li key={key.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3">
+                <div className="min-w-0 flex-1 wrap-anywhere">
+                  <p className="font-medium">{key.name}</p>
+                  <dl className="text-sm text-fg2">
+                    <div className="flex flex-wrap gap-x-2">
+                      <dt className="font-medium">{t("Member device")}</dt>
+                      <dd>{key.device_name}</dd>
+                    </div>
+                    <div className="flex flex-wrap gap-x-2">
+                      <dt className="font-medium">{t("Agents")}</dt>
+                      <dd>{key.bot_ids.map((id) => names.get(id) ?? id).join(", ")}</dd>
+                    </div>
+                  </dl>
+                  <p className="text-sm text-fg2">
+                    {key.revoked_at != null
+                      ? t("Key revoked")
+                      : key.reader_grant_active
+                        ? t("Key issued")
+                        : t("Member access ended")}
+                    {" · "}
+                    <Time at={key.revoked_at ?? key.created_at} />
+                  </p>
+                </div>
+                {key.revoked_at == null && (
+                  <Button size="sm" onClick={() => setRevoking(key)}>
+                    {t("Revoke key")}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </List>
+        ) : (
+          <p className="text-sm text-fg2">{t("No keys in this workspace.")}</p>
+        )}
+      </div>
+      {creating && (
+        <CreateKey
+          audience={audience}
+          workspace={workspace}
+          readers={options}
+          close={() => setCreating(false)}
+        />
+      )}
+      {revoking && <RevokeKey audience={audience} entry={revoking} close={() => setRevoking(undefined)} />}
+    </Section>
+  );
+}
+
+function CreateKey({
+  audience,
+  workspace,
+  readers,
+  close,
+}: {
+  audience: Audience;
+  workspace: string;
+  readers: (Reader & { agents: Agent[] })[];
+  close: () => void;
+}) {
+  const spec = client[audience];
+  const workspaceId = useWorkspace().id;
+  const call = useCall();
+  const [name, setName] = useState("");
+  const [device, setDevice] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<EngineError>();
+  // Keep the secret in this dialog only, outside the query and mutation caches.
+  const [secret, setSecret] = useState<string>();
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => {
+    if (!secret) return;
+    const hide = () => flushSync(close);
+    window.addEventListener("pagehide", hide);
+    return () => window.removeEventListener("pagehide", hide);
+  }, [close, secret]);
+
+  const reader = readers.find((item) => item.id === device);
+  const choices = reader?.agents ?? [];
+  const botIds = choices.filter(({ id }) => selected.includes(id)).map(({ id }) => id);
+  const trimmed = name.trim();
+  const nameTooLong = Array.from(trimmed).length > 80;
+  const ready = !!reader && botIds.length > 0 && trimmed.length > 0 && !nameTooLong;
+  async function create() {
+    if (pending.current || !ready) return;
+    const request = new AbortController();
+    pending.current = request;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const result = await call(
+        spec.issue,
+        { name: trimmed, device_id: device, workspace_id: workspaceId, bot_ids: botIds },
+        request.signal,
+      );
+      if (!request.signal.aborted) setSecret(result.key);
+    } catch (cause) {
+      if (!request.signal.aborted) setError(asError(cause));
+    } finally {
+      if (!request.signal.aborted) {
+        pending.current = null;
+        setBusy(false);
+      }
+    }
+  }
+
+  if (secret !== undefined) {
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => !open && close()}
+        title={t(spec.created)}
+        about={t(spec.copyTo)}
+        actions={
+          <Button kind="primary" onClick={close}>
+            {t("Done")}
+          </Button>
+        }
+      >
+        <Field label={t("Client key")}>
+          <div className="flex items-center gap-2">
+            <Input
+              value={secret}
+              readOnly
+              autoComplete="off"
+              spellCheck={false}
+              dir="ltr"
+              className="font-mono"
+            />
+            <CopyButton text={secret} label={t("Copy client key")} />
+          </div>
+        </Field>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => !open && !busy && close()}
+      title={t(spec.create)}
+      about={t("This key uses the member device’s chat access to the chosen agents in {workspace}.", {
+        workspace,
+      })}
+      actions={
+        <Button kind="primary" busy={busy} disabled={!ready} onClick={() => void create()}>
+          {t("Create key")}
+        </Button>
+      }
+    >
+      <div className="space-y-4">
+        {error && <ErrorNote error={error} />}
+        <Field
+          label={t("Key name")}
+          hint={t("Use a name that identifies the client.")}
+          error={nameTooLong ? t("Use 80 characters or fewer.") : undefined}
+        >
+          <Input value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
+        </Field>
+        <Field label={t("Member device")}>
+          <Select
+            value={reader?.id}
+            onChange={(id) => {
+              setDevice(id);
+              setSelected([]);
+            }}
+            disabled={busy}
+            options={readers.map((item) => ({
+              value: item.id,
+              label: readers.some((other) => other.id !== item.id && other.name === item.name)
+                ? `${item.name} · ${item.id.slice(-6)}`
+                : item.name,
+            }))}
+          />
+        </Field>
+        {choices.length > 0 && (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-2 font-medium">{t("Agents this key can use")}</legend>
+            {choices.map(({ id, name }) => (
+              <Checkbox
+                key={id}
+                label={name}
+                checked={botIds.includes(id)}
+                disabled={busy}
+                onChange={(checked) =>
+                  setSelected((before) => (checked ? [...before, id] : before.filter((item) => item !== id)))
+                }
+              />
+            ))}
+          </fieldset>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+function RevokeKey({ audience, entry, close }: { audience: Audience; entry: Key; close: () => void }) {
+  const workspace = useWorkspace().id;
+  const revoke = useAction(client[audience].revoke, { quiet: true, onSuccess: close });
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => !open && !revoke.isPending && close()}
+      title={t("Revoke {name}?", { name: entry.name })}
+      about={t("Revoking this key ends the client’s access.")}
+      actions={
+        <Button
+          kind="danger"
+          busy={revoke.isPending}
+          onClick={() => revoke.mutate({ id: entry.id, workspace_id: workspace })}
+        >
+          {t("Revoke key")}
+        </Button>
+      }
+    >
+      {revoke.error && <ErrorNote error={revoke.error} />}
+    </Dialog>
+  );
+}
