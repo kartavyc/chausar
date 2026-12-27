@@ -38,6 +38,13 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Agents → Workspace instructions | Save, review and apply instructions as separate decisions. Keep edits through a stale revision and isolate folders across workspaces. | agent-workspace-rules | 3 | |
 | Chat → Review a channel request | Keep human posts private from AI. See why each agent was picked, confirm the recipients and recover the draft on a membership change. | chat-channel-routing | 5 | |
 | Work → Set aside quiet tasks | Opt in to a daily check and restore a quiet task in English and Hindi. | task-set-aside | 2 | |
+| Chat → Review a side task | Decline a proposed task, reject an outdated approval and follow the result of an approved request back from a separate transcript. | chat-proposed-side-work | 3 | |
+| Chat → Teammate replies | Keep a reaction separate from a completed reply. Read the exact image and file version and withhold both after revocation. | teammate-delivery | 2 | |
+| Chat → AI for delegated work | Change the next model and backup order without changing the parent chat. Follow a fallback and return in English and Hindi. | chat-model-work | 2 | |
+| Search → Other workspaces | Choose where to search, open the exact matching message and keep results from available workspaces if another is slow. | workspace-search | 2 | |
+| Workflows → Repair a connection | Repair an approval answer, reconnect a Repeat and retain the original connection on an invalid drop. | workflow-connections | 4 | |
+| Watching → Product availability | Choose a specific variant, see a local restock alert, restart and stop watching. | product-stock | 1 | |
+| Routines → MCP events | Discover events on a local server, save a paused routine and review the event choice before activation in both languages. | mcp-event-routine | 2 | |
 | Chat → Return a side result | Return an opted-in result in English and Hindi, leave private replies out, move a waiting message to a side chat and keep tab order after reopening. | chat-side-result | 4 | |
 | Chat → Edit queued message | Save different wording in another window. The older window must retain its edit without overwriting or releasing the new one. | chat-queue-conflict | 1 | conflict.png |
 | Agents → Computers | Switch with number keys. Preserve drafts, personal shortcuts and reader restrictions. | agent-computers | 4 | numbered.png |
@@ -112,7 +119,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Marketplace → Browse by task | Widen an empty search to the whole marketplace without losing the query. Return to the original task and verify account-specific recommendations. | market-goals | 2 | payment.png |
 | Marketplace → Discover | Search by outcome, preview the steps and inspect an available update without installing it. | market-discovery | 4 | gallery.png preview.png discover-dark.png |
 | Marketplace → Share | Ask for revisions, share one release, then withdraw it without uninstalling other people’s copies. | market-sharing | 1 | review.png shared.png |
-| Job search → Candidate | Check the source of a profile, decline a role, authorise an application and prepare for an interview with a fictional candidate. | careers | 9 | |
+| Job search → Candidate | Inspect a vacancy’s source, withhold submission when the posting changes, decline a role, authorise an application and prepare for an interview with a fictional candidate. | careers | 10 | |
 | Dashboards → Source records | Update a record while a filtered live table is open and check the result on a narrow screen. | dashboard-records | 2 | live-table.png mobile.png |
 | Start → First connection | Check where a missing creative service takes the user. Verify a new customer appears in both lists. | first-day | 3 | |
 | Chat → Model | Change models while other messages wait. Preserve existing work and the original model on its replies. | chat-model | 7 | pick.png next-model.png |
@@ -164,7 +171,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Desktop → Mac menu | Check the active window, fixed menu entries, view-only restrictions and manual update policy using a simulated native menu. | mac-menu | 2 | |
 | Settings → Verification email | Save from two windows. Refuse a delayed setup and a confirmation based on an old revision. | account-email | 1 | |
 | Chat → Shared desktop window | Switch agents with drafts intact. Stop all work only after checking the active workspace and pending list. | agent-window | 9 | |
-| Careers → Employer outreach | Find the right candidate’s earlier approaches and review an email before approving its delivery to the local mailbox. Check the exact approved drafts, including a later step or a complete sequence. Reject stale wording and attachments on the selected drafts. | careers-employer-emails | 5 | |
+| Careers → Employer outreach | Check a candidate’s earlier approaches and record the exact reply code before approving an email, including when one mailbox serves both roles. Check the exact approved drafts, including a later step or a complete sequence. Reject stale wording and attachments on the selected drafts. | careers-employer-emails | 6 | |
 | Meetings → Draft answers and notes | Review one addressed question and a summary from the local AI service. Keep the answer unsent and notes unchanged until the owner chooses to use them. | chat-meeting-drafts | 1 | |
 | Chat → Microphone | Recover from silence and unrecognised speech, change the input and check that a cancelled recording stays private. | voice-hold | 10 | |
 | Chat → Interrupted action | Lose the service response, restart twice and resolve the exact attempt in the original conversation. Check both decisions and count deliveries. | chat-lost-action | 2 | asked.png settled.png |
