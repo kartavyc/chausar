@@ -5,6 +5,13 @@ export const hi: Words = {
   "Exclude an image from future AI replies": "आगे के AI जवाबों से कोई तस्वीर बाहर रखें",
   "Only the sender can exclude an image.": "सिर्फ़ भेजने वाला ही तस्वीर बाहर रख सकता है।",
   "This attachment changed. Check the message again.": "जोड़ी गई फ़ाइल बदल गई है। संदेश फिर से जाँचें।",
+  "Choose 5 to 10 different requests, each up to 400 characters. Leave out passwords and keys.":
+    "5 से 10 अलग अनुरोध चुनें, हर एक 400 अक्षर तक। पासवर्ड और कुंजियाँ हटा दें।",
+  "Choose an active workspace.": "कोई सक्रिय कार्यक्षेत्र चुनें।",
+  "Only the owner can agree to share these examples.": "सिर्फ़ मालिक इन उदाहरणों को साझा करने की सहमति दे सकते हैं।",
+  "Suggest specialists from reviewed examples": "जाँचे हुए उदाहरणों से विशेषज्ञ सुझाएँ",
+  "The AI account or address changed. Choose the AI again.": "AI का खाता या पता बदल गया है। AI फिर से चुनें।",
+  "The AI could not suggest a specialist. Try a template.": "AI विशेषज्ञ नहीं सुझा पाया। टेम्पलेट आज़माएँ।",
   "See shared agent instructions and style": "एजेंटों के साझा निर्देश और शैली देखें",
   "Change shared agent instructions and style": "एजेंटों के साझा निर्देश और शैली बदलें",
   "Only the owner can manage shared agent instructions and style.":

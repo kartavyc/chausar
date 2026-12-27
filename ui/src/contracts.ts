@@ -13356,6 +13356,22 @@ export type Span = {
   model?: string | null;
 };
 
+export type SpecialistIdea = {
+  name: string;
+  role: string;
+  instructions: string;
+};
+
+export type SpecialistRequest = {
+  provider_id: string;
+  model: string;
+  expected_account?: string | null;
+  expected_address?: string | null;
+  examples: string[];
+  consent: boolean;
+  hindi: boolean;
+};
+
 export type SpeechText = {
   text: string;
   listen: Listen;
@@ -16663,6 +16679,8 @@ export interface Ops {
   "agents.set_guidance": { input: SetAgentGuidance; output: WorkspaceGuidance };
   /** Change an agent’s picture (admin) */
   "agents.set_portrait": { input: SetPortrait; output: string | null };
+  /** Suggest specialists from reviewed examples (write) */
+  "agents.suggest_specialists": { input: SpecialistRequest; output: SpecialistIdea[] };
   /** Agent templates (read) */
   "agents.templates": { input: Empty; output: AgentTemplate[] };
   /** Change an agent (write) */

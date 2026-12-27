@@ -39,6 +39,7 @@ mod side_question;
 pub mod skill;
 pub mod skill_md;
 pub mod sources;
+mod specialists;
 pub mod task;
 pub mod toolbox;
 pub mod types;
@@ -157,6 +158,7 @@ impl Module for Agents {
         side_question::register(s);
         skill::register(s);
         sources::register(s);
+        specialists::register(s);
         task::register(s);
         toolbox::register(s);
         view::register(s);

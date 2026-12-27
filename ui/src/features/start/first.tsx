@@ -1,3 +1,4 @@
+import { SpecialistPicker } from "@/features/specialists/picker";
 import { Example } from "./example";
 import { WelcomeInvites } from "@/shell/join";
 import { Choices } from "./choices";
@@ -62,6 +63,7 @@ export function First() {
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={() => start()}>{t("Look around first")}</Button>
             <Example onChoose={() => start("/?setup=ai")} />
+            <SpecialistPicker onCreated={(id) => start(`/agents/${id}`)} />
           </div>
           <div className="[&>div]:mb-0">
             <WelcomeInvites />

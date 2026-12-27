@@ -2937,6 +2937,10 @@
       "crate": "server"
     },
     {
+      "text": "Choose 5 to 10 different requests, each up to 400 characters. Leave out passwords and keys.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose Codex, Claude Code or a model by its key for this.",
       "crate": "providers"
     },
@@ -3175,6 +3179,10 @@
     {
       "text": "Choose an active workspace of the right kind.",
       "crate": "server"
+    },
+    {
+      "text": "Choose an active workspace.",
+      "crate": "agents"
     },
     {
       "text": "Choose an agent and use a short name and plain instructions.",
@@ -8525,6 +8533,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner can agree to share these examples.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner can allow contact again.",
       "crate": "connect"
     },
@@ -12613,6 +12625,10 @@
       "crate": "agents"
     },
     {
+      "text": "Suggest specialists from reviewed examples",
+      "crate": "agents"
+    },
+    {
       "text": "Suggest the change in a comment instead, or ask the owner to hand it back.",
       "crate": "dashboards"
     },
@@ -14021,11 +14037,19 @@
       "crate": "careers"
     },
     {
+      "text": "The AI account or address changed. Choose the AI again.",
+      "crate": "agents"
+    },
+    {
       "text": "The AI account, model or thinking level for this check-in is unavailable.",
       "crate": "agents"
     },
     {
       "text": "The AI could not answer the side question. Try again later.",
+      "crate": "agents"
+    },
+    {
+      "text": "The AI could not suggest a specialist. Try a template.",
       "crate": "agents"
     },
     {

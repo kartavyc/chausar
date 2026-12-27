@@ -1,3 +1,4 @@
+import { SpecialistPicker } from "@/features/specialists/picker";
 import {
   Brain,
   CirclePause,
@@ -97,6 +98,7 @@ function CurrentTeam() {
       <Load query={query}>
         {() => (
           <>
+            {owner && <SpecialistPicker />}
             {owner && <SharedGuidance />}
             {owner && <AgentDefaults agents={(query.data ?? []).filter((a) => a.state !== "archived")} />}
             {groups.map((g) => (
