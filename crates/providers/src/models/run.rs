@@ -233,8 +233,16 @@ pub(super) async fn review(api: &Api, req: TurnRequest, events: mpsc::Sender<Tur
         official: true,
         review_output_limit: Some(REVIEW_OUTPUT),
     };
-    let mut turn =
-        Turn { api, wire, events, usage: Usage::default(), costed: true, asked: 1, model: None, retries: 0 };
+    let mut turn = Turn {
+        api,
+        wire,
+        events,
+        usage: Usage::default(),
+        costed: true,
+        asked: 1,
+        model: None,
+        mode: Mode::OneRequest,
+    };
     let input_limit = review_input_limit(ask.system.len().saturating_add(text.len()));
     let mut quiet = true;
     let reply = tokio::select! {
