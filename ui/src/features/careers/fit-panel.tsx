@@ -3,10 +3,11 @@ import type { Opportunity } from "@/contracts";
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Load, StateLabel, Status, date } from "@/kit";
+import { Button, Load, StateLabel, Status, date } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
-import { Panel } from "@/shell/panel";
+import { Panel, openPanel } from "@/shell/panel";
 import { Prepare } from "./matching";
+import { usePosting, vacancyMessage } from "./posting-panel";
 import { Answer } from "./shortlist";
 import { GRADE, OPPORTUNITY, TOPICS } from "./words";
 
@@ -21,6 +22,8 @@ export default function FitPanel({ id }: PanelProps) {
 
 function Body({ o }: { o: Opportunity }) {
   const claims = useOp("careers.evidence", { id: o.candidate_id }, { topics: TOPICS });
+  const { data: posting } = usePosting(o.role_id);
+  const roleId = o.role_id;
   const claim = (id: string) => claims.data?.find((e) => e.id === id)?.text;
   return (
     <div className="flex flex-col gap-5">
@@ -69,9 +72,18 @@ function Body({ o }: { o: Opportunity }) {
         </section>
       )}
       {o.decline_reason && <p className="text-fg2">{t("They said no: {why}", { why: o.decline_reason })}</p>}
-      {o.url && <p className="text-sm text-mute wrap-anywhere">{o.url}</p>}
+      {roleId ? (
+        <Button kind="ghost" onClick={() => openPanel("job-posting", roleId)}>
+          {t("Open posting and sources")}
+        </Button>
+      ) : (
+        o.url && <p className="text-sm text-mute wrap-anywhere">{o.url}</p>
+      )}
+      {posting && posting.state !== "open" && <Status tone="trouble">{vacancyMessage("unavailable")}</Status>}
       <Answer o={o} />
-      {o.state === "accepted" && claims.data && <Prepare key={o.id} o={o} claims={claims.data} />}
+      {o.state === "accepted" && claims.data && (!roleId || posting?.state === "open") && (
+        <Prepare key={o.id} o={o} claims={claims.data} />
+      )}
     </div>
   );
 }

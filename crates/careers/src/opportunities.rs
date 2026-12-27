@@ -221,13 +221,19 @@ fn touching_role(c: &Connection, role: &str, states: &str) -> Result<Vec<Opportu
 }
 /// A job left the pool. Candidates hear about it only if they had already been shown it.
 pub fn role_gone(tx: &Tx, ws: &str, role: &str, why: &str) -> Result<()> {
-    for o in touching_role(tx, role, "'found','eligible','shown','accepted','unsuitable'")? {
+    for o in touching_role(tx, role, "'found','eligible','shown','accepted'")? {
         let seen = matches!(o.state, OpportunityState::Shown | OpportunityState::Accepted);
-        close(tx, ws, &o.id, why)?;
-        tx.execute(
-            "UPDATE careers_opportunities SET fit=? WHERE id=?",
-            params![serde_json::to_string(&Reason { code: "role_gone".into(), text: why.into() })?, o.id],
-        )?;
+        if o.state == OpportunityState::Accepted {
+            // Availability belongs to the posting. Keep the candidate's recorded answer.
+            crate::approach::stop_for(tx, ws, &o.id, why)?;
+        } else {
+            close(tx, ws, &o.id, why)?;
+            tx.execute(
+                "UPDATE careers_opportunities SET fit=? WHERE id=?",
+                params![serde_json::to_string(&Reason { code: "role_gone".into(), text: why.into() })?, o.id],
+            )?;
+        }
+        due::tidy(tx, &o.candidate_id)?;
         if seen {
             messages::tell(
                 tx,
@@ -253,7 +259,10 @@ pub fn role_back(tx: &Tx, role: &str) -> Result<()> {
         }
         advance(tx, &o.id, OpportunityEvent::Reopen, Some("advertised again"))?;
         tx.execute("UPDATE careers_opportunities SET fit=NULL, close_reason=NULL WHERE id=?", [&o.id])?;
-        if o.grade.is_some() {
+        if o.decided_at.is_some() && o.interested_at.is_some() && o.decline_reason.is_none() {
+            // Older builds closed accepted roles, but kept the candidate's answer.
+            advance(tx, &o.id, OpportunityEvent::Accept, None)?;
+        } else if o.grade.is_some() {
             advance(tx, &o.id, OpportunityEvent::Grade, None)?;
         }
     }

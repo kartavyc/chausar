@@ -8,8 +8,9 @@ use crate::machines::*;
 use chausar_kernel::rusqlite::{Connection, params};
 use chausar_kernel::{Result, Tx};
 
-/// `about` is the record in the work's key (`apply_yourself:app_x:...`), `since` when it came up.
-pub fn wanted(c: &Connection, who: &str, kind: &str, about: &str, since: i64) -> Result<bool> {
+/// The key identifies the record and, for application notices, the version that was reviewed.
+pub fn wanted(c: &Connection, who: &str, kind: &str, key: &str, since: i64) -> Result<bool> {
+    let about = about(key);
     let stage = || crate::stages::stage(c, who);
     let state = |table: &str| -> Result<Option<String>> {
         opt(c, &format!("SELECT state FROM {table} WHERE id=?"), [about], |r| r.get(0))
@@ -42,12 +43,28 @@ pub fn wanted(c: &Connection, who: &str, kind: &str, about: &str, since: i64) ->
         )?
         .is_some(),
         "prepare" => {
-            state("careers_opportunities")?.as_deref() == Some("accepted")
+            opt(
+                c,
+                "SELECT 1 FROM careers_opportunities o LEFT JOIN careers_roles r ON r.id=o.role_id
+                WHERE o.id=? AND o.state='accepted' AND (o.role_id IS NULL OR r.state='open')",
+                [about],
+                |_| Ok(()),
+            )?
+            .is_some()
                 && !any("SELECT 1 FROM careers_applications WHERE opportunity_id=? AND created_at>=?")?
         }
-        "application_ready" => state("careers_applications")?.as_deref() == Some("ready"),
-        "submit" => state("careers_applications")?.as_deref() == Some("approved"),
-        "apply_yourself" => state("careers_applications")?.as_deref() == Some("handed_over"),
+        "application_ready" | "submit" | "apply_yourself" => {
+            let expected = match kind {
+                "application_ready" => ApplicationState::Ready,
+                "submit" => ApplicationState::Approved,
+                _ => ApplicationState::HandedOver,
+            };
+            crate::applications::find(c, about)?.is_some_and(|a| {
+                let version =
+                    if kind == "submit" { Some(a.fingerprint.as_str()) } else { a.fingerprint.get(..12) };
+                a.state == expected && a.vacancy_problem.is_none() && key.split(':').nth(2) == version
+            })
+        }
         "interview_confirm" => state("careers_interviews")?.as_deref() == Some("scheduled"),
         "second_contact" => state("careers_opportunities")?.as_deref() == Some("resting"),
         k => match k.strip_prefix("nudge_") {
@@ -104,7 +121,7 @@ pub fn tidy(tx: &Tx, who: &str) -> Result<()> {
                 booked == coming(tx, t.data["interview_id"].as_str().unwrap_or_default())?
             }
             "late" => t.data["stage"].as_str() != Some(crate::stages::stage(tx, who)?.as_str()),
-            k => !wanted(tx, who, k, about(&key), t.created_at)?,
+            k => !wanted(tx, who, k, &key, t.created_at)?,
         };
         if gone {
             tx.advance::<TodoMachine>(&t.id, TodoEvent::Finish, Some("it has happened"))?;

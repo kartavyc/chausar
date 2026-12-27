@@ -24,7 +24,11 @@ fn unchanged(ws: &str, a: &Application) -> Result<bool> {
 pub(super) async fn may(c: &Ctx, i: &Submit) -> Result<(Application, Way)> {
     let id = i.id.as_str();
     let ws = c.workspace()?.to_string();
-    let a = c.read(|db| get(db, id))?;
+    let a = c.read(|db| {
+        let a = get(db, id)?;
+        vacancy::require(db, &a)?;
+        Ok(a)
+    })?;
     let refuse = |why: &str| -> Result<Error> {
         access::log(c, &ws, Some(&a.candidate_id), "careers.application_submit", why)?;
         Ok(Error::new(Code::Denied, why.to_string())
@@ -101,6 +105,7 @@ pub async fn submit(c: &Ctx, i: &Submit) -> Result<Application> {
     };
     c.write(|tx| {
         let now = get(tx, id)?;
+        vacancy::require(tx, &now)?;
         if now.fingerprint != a.fingerprint
             || now.approved != a.approved
             || now.route != a.route
@@ -119,6 +124,9 @@ pub async fn submit(c: &Ctx, i: &Submit) -> Result<Application> {
         &format!("Apply for {} at {} for {}", a.pack.title, a.pack.company, who),
         request,
         || async {
+            if let Err(e) = c.read(|db| vacancy::require(db, &get(db, id)?)) {
+                return Dispatch::Rejected(e);
+            }
             let result = match way {
                 Way::Bridge => {
                     if let Err(e) = last_check(c, &ws, &a).await {
@@ -192,6 +200,7 @@ async fn last_check(c: &Ctx, ws: &str, a: &Application) -> Result<()> {
     }
     c.read(|db| {
         let now = get(db, &a.id)?;
+        vacancy::require(db, &now)?;
         let changed = || Error::conflict("This application changed after it was shown.");
         if now.state != ApplicationState::Submitting
             || now.route != "bridge"
@@ -205,21 +214,8 @@ async fn last_check(c: &Ctx, ws: &str, a: &Application) -> Result<()> {
             return Err(changed());
         }
         let o = opportunities::get(db, &a.opportunity_id)?;
-        crate::conflicts::clear_of(db, &o.id)?;
         let role = crate::roles::get(db, o.role_id.as_deref().ok_or_else(changed)?)?;
-        if !matches!(
-            o.state,
-            OpportunityState::Accepted | OpportunityState::Working | OpportunityState::Replied
-        ) || o.candidate_id != a.candidate_id
-            || o.company != a.pack.company
-            || o.title != a.pack.title
-            || o.url != a.pack.link
-            || role.state != RoleState::Open
-            || Some(&role.url) != a.pack.link.as_ref()
-            || role.company != o.company
-            || role.title != o.title
-            || a.pack.cv.is_none()
-        {
+        if o.candidate_id != a.candidate_id || a.pack.cv.is_none() {
             return Err(changed());
         }
         if let Some(b) = guard::sending(db, &a.candidate_id, &role.domain, Some(&role.company))? {

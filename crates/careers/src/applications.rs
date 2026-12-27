@@ -4,10 +4,12 @@
 
 mod bridge;
 mod delivery;
+mod vacancy;
 pub use bridge::Bridge;
 use delivery::may;
 pub(crate) use delivery::recover;
 pub use delivery::submit;
+pub use vacancy::{VacancyProblem, VacancyVersion};
 
 use crate::db::{all, opt, todo};
 use crate::documents::{self, DocKind, LineKind, said_yes};
@@ -60,6 +62,8 @@ pub struct Pack {
     pub letter: Option<Attached>,
     pub answers: Vec<FormAnswer>,
     pub checklist: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vacancy: Option<VacancyVersion>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Application {
@@ -84,6 +88,8 @@ pub struct Application {
     pub submitted_at: Option<Ms>,
     /// When the candidate told us they applied. Not verified.
     pub reported_at: Option<Ms>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vacancy_problem: Option<VacancyProblem>,
     pub created_at: Ms,
 }
 fn row(r: &Row) -> rusqlite::Result<Application> {
@@ -104,12 +110,17 @@ fn row(r: &Row) -> rusqlite::Result<Application> {
         reference: r.get("reference")?,
         submitted_at: r.get("submitted_at")?,
         reported_at: r.get("reported_at")?,
+        vacancy_problem: None,
         created_at: r.get("created_at")?,
     })
 }
-pub fn get(c: &Connection, id: &str) -> Result<Application> {
+pub(super) fn find(c: &Connection, id: &str) -> Result<Option<Application>> {
     opt(c, "SELECT * FROM careers_applications WHERE id=?", [id], row)?
-        .ok_or_else(|| Error::not_found("application", id))
+        .map(|a| vacancy::inspect(c, a))
+        .transpose()
+}
+pub fn get(c: &Connection, id: &str) -> Result<Application> {
+    find(c, id)?.ok_or_else(|| Error::not_found("application", id))
 }
 pub fn of(c: &Connection, candidate: &str) -> Result<Vec<Application>> {
     all(
@@ -117,7 +128,10 @@ pub fn of(c: &Connection, candidate: &str) -> Result<Vec<Application>> {
         "SELECT * FROM careers_applications WHERE candidate_id=? ORDER BY created_at DESC",
         [candidate],
         row,
-    )
+    )?
+    .into_iter()
+    .map(|a| vacancy::inspect(c, a))
+    .collect()
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -125,6 +139,7 @@ pub struct Prepare {
     pub opportunity_id: String,
     pub cv_id: String,
     pub letter_id: Option<String>,
+    pub expected_vacancy_revision: Option<i64>,
     #[serde(default)]
     pub answers: Vec<FormAnswer>,
     /// What the candidate should have ready, when they apply themselves.
@@ -185,29 +200,32 @@ fn check_answers(db: &Connection, ws: &str, o: &Opportunity, answers: &[FormAnsw
 pub fn prepare(tx: &Tx, ws: &str, i: Prepare, caller: &Actor, cfg: &Config) -> Result<Application> {
     let o = opportunities::get(tx, &i.opportunity_id)?;
     crate::conflicts::clear_of(tx, &o.id)?;
-    if !matches!(o.state, OpportunityState::Accepted | OpportunityState::Working | OpportunityState::Replied)
-    {
-        return Err(Error::conflict("The candidate has not chosen this role."));
+    if !vacancy::chosen(&o) {
+        return Err(VacancyProblem::Choice.error());
     }
-    let dom = o
-        .role_id
-        .as_deref()
-        .map(|r| crate::roles::get(tx, r))
-        .transpose()?
-        .map(|r| r.domain)
-        .unwrap_or_default();
-    if let Some(b) = guard::is_employer(tx, &o.candidate_id, &dom, Some(&o.company))? {
+    let role = vacancy::current(tx, &o)?;
+    if role.as_ref().is_some_and(|r| r.state != RoleState::Open) {
+        return Err(VacancyProblem::Unavailable.error());
+    }
+    if let Some(revision) = i.expected_vacancy_revision
+        && role.as_ref().is_none_or(|r| r.revision != revision)
+    {
+        return Err(VacancyProblem::Changed.error());
+    }
+    let dom = role.as_ref().map_or("", |r| r.domain.as_str());
+    if let Some(b) = guard::is_employer(tx, &o.candidate_id, dom, Some(&o.company))? {
         return Err(b.err());
     }
     check_answers(tx, ws, &o, &i.answers)?;
     let pack = Pack {
-        company: o.company.clone(),
-        title: o.title.clone(),
-        link: o.url.clone(),
+        company: role.as_ref().map_or_else(|| o.company.clone(), |r| r.company.clone()),
+        title: role.as_ref().map_or_else(|| o.title.clone(), |r| r.title.clone()),
+        link: role.as_ref().map_or_else(|| o.url.clone(), |r| Some(r.url.clone())),
         cv: Some(attach(tx, &o, &i.cv_id, DocKind::Cv)?),
         letter: i.letter_id.as_deref().map(|l| attach(tx, &o, l, DocKind::CoverLetter)).transpose()?,
         answers: i.answers,
         checklist: i.checklist,
+        vacancy: role.as_ref().map(vacancy::version),
     };
     let body = serde_json::to_string(&pack)?;
     // A manual handoff cannot turn into permission to send after the candidate saw it.
@@ -258,7 +276,7 @@ pub fn prepare(tx: &Tx, ws: &str, i: Prepare, caller: &Actor, cfg: &Config) -> R
         ws,
         &o.candidate_id,
         "application_ready",
-        json!({"title": o.title, "company": o.company}),
+        json!({"title": pack.title, "company": pack.company}),
         &format!("application_ready:{id}:{}", &fp[..12]),
         caller,
     )?;
@@ -294,10 +312,13 @@ pub fn approve(
     cfg: &Config,
 ) -> Result<Application> {
     let a = get(tx, id)?;
-    if a.fingerprint != fingerprint {
+    if a.fingerprint != fingerprint
+        || matches!(a.state, ApplicationState::Withdrawn | ApplicationState::Closed)
+    {
         return Err(Error::conflict("This application changed after it was shown.")
             .recovery("Show the new version and ask again."));
     }
+    vacancy::require(tx, &a)?;
     if a.approved.as_deref() == Some(fingerprint) {
         return Ok(a);
     }
@@ -346,7 +367,7 @@ pub fn approve(
             Some(&a.candidate_id),
             "submit",
             &format!("submit:{id}:{fingerprint}"),
-            &format!("Send the approved application for {} at {}.", o.title, o.company),
+            &format!("Send the approved application for {} at {}.", a.pack.title, a.pack.company),
             json!({ "application_id": id, "fingerprint": fingerprint }),
         )?;
     } else {
@@ -364,7 +385,7 @@ pub fn approve(
             ws,
             &a.candidate_id,
             "apply_yourself",
-            json!({"title": o.title, "company": o.company, "link": a.pack.link}),
+            json!({"title": a.pack.title, "company": a.pack.company, "link": a.pack.link}),
             &format!("apply_yourself:{id}:{}", &fingerprint[..12]),
             caller,
         )?;
@@ -656,13 +677,16 @@ pub fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             c.read(|db| {
                 let apps = all(db, "SELECT a.* FROM careers_applications a JOIN careers_candidates c ON c.id=a.candidate_id WHERE c.workspace_id=? AND a.state IN ('ready','approved') ORDER BY a.updated_at", [&ws], row)?;
-                apps.into_iter()
-                    .map(|a| {
-                        let name: String = db.query_row("SELECT name FROM careers_candidates WHERE id=?", [&a.candidate_id], |r| r.get(0))?;
+                let mut waiting = Vec::new();
+                for a in apps {
+                    let a = vacancy::inspect(db, a)?;
+                    if a.vacancy_problem.is_none() {
+                        let name = crate::candidates::name(db, &a.candidate_id)?;
                         let waiting_for = if a.state == ApplicationState::Ready { "candidate" } else { "owner" };
-                        Ok(Waiting { waiting_for: waiting_for.into(), candidate_name: name, application: a })
-                    })
-                    .collect::<Result<Vec<_>>>()
+                        waiting.push(Waiting { waiting_for: waiting_for.into(), candidate_name: name, application: a });
+                    }
+                }
+                Ok(waiting)
             })
         },
     );
@@ -680,6 +704,7 @@ pub fn register(s: &mut Setup) {
             let ready: Ms = tx.query_row("SELECT updated_at FROM careers_applications WHERE id=?", [&i.id], |r| r.get(0))?;
             let about = format!("application:{}:{}", i.id, i.fingerprint);
             let a = get(tx, &i.id)?;
+            vacancy::require(tx, &a)?;
             if a.route == "bridge" {
                 bridge::candidate_yes(&c, tx, &a, &i, ready, &about)?;
             }

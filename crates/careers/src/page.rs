@@ -93,6 +93,20 @@ fn items(c: &Connection, candidate: &str, now: Ms) -> Result<Vec<PageItem>> {
     }
     for a in applications::of(c, candidate)? {
         let name = format!("{} at {}", a.pack.title, a.pack.company);
+        if let Some(problem) = a.vacancy_problem {
+            let mut choices = vec![("withdraw", "I will not apply", true)];
+            if a.state == ApplicationState::HandedOver {
+                choices.insert(0, ("applied", "I applied", false));
+            }
+            out.push(item(
+                format!("application:{}", a.id),
+                name,
+                vec![problem.error().message],
+                None,
+                &choices,
+            ));
+            continue;
+        }
         match a.state {
             ApplicationState::Ready => {
                 let mut detail = vec![];
@@ -196,11 +210,19 @@ fn items(c: &Connection, candidate: &str, now: Ms) -> Result<Vec<PageItem>> {
         .filter(|o| o.decided_at.is_some_and(|t| now - t < DAY))
     {
         let what = if o.state == OpportunityState::Accepted { "You said go ahead." } else { "You said no." };
+        let role = o.role_id.as_deref().map(|id| crate::roles::get(c, id)).transpose()?;
+        let mut detail = vec![what.into()];
+        let link = if role.as_ref().is_some_and(|r| r.state != RoleState::Open) {
+            detail.push(applications::VacancyProblem::Unavailable.error().message);
+            None
+        } else {
+            role.map(|r| r.url).or(o.url)
+        };
         out.push(item(
             format!("role:{}", o.id),
             format!("{} at {}", o.title, o.company),
-            vec![what.into()],
-            o.url,
+            detail,
+            link,
             &[("undo", "Undo", false)],
         ));
     }

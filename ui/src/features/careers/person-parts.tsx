@@ -8,6 +8,7 @@ import { Button, List, Load, Row, Section, StateLabel, Status, date, money, nice
 import { openPanel } from "@/shell/panel";
 import { MatchJobs } from "./matching";
 import { useCan, useMay, useOwner } from "@/shell/role";
+import { vacancyMessage, vacancyProblem } from "./posting-panel";
 import { ShortlistTools } from "./shortlist";
 import {
   APPLICATION,
@@ -170,16 +171,25 @@ export function Applications({ id }: { id: string }) {
       <Load query={q} empty={none}>
         {(list) => (
           <List>
-            {list.map((a) => (
-              <Row
-                stack
-                key={a.id}
-                title={`${a.pack.title}, ${a.pack.company}`}
-                sub={a.reference ? t("Employer's reference {ref}", { ref: a.reference }) : undefined}
-                meta={<StateLabel state={a.state} words={APPLICATION} />}
-                onOpen={() => openPanel("job-application", a.id)}
-              />
-            ))}
+            {list.map((a) => {
+              const problem = vacancyProblem(a);
+              return (
+                <Row
+                  stack
+                  key={a.id}
+                  title={`${a.pack.title}, ${a.pack.company}`}
+                  sub={a.reference ? t("Employer's reference {ref}", { ref: a.reference }) : undefined}
+                  meta={
+                    problem ? (
+                      <Status tone="trouble">{vacancyMessage(problem)}</Status>
+                    ) : (
+                      <StateLabel state={a.state} words={APPLICATION} />
+                    )
+                  }
+                  onOpen={() => openPanel("job-application", a.id)}
+                />
+              );
+            })}
           </List>
         )}
       </Load>

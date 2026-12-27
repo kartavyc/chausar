@@ -96,6 +96,7 @@ pub struct Posting {
     pub city: String,
     pub remote: Option<&'static str>,
     pub url: String,
+    pub external_id: Option<String>,
     pub posted_at: Option<Ms>,
     pub text: String,
     /// Yearly, in the currency's smallest unit.
@@ -104,8 +105,20 @@ pub struct Posting {
     /// The board's id, when the text needs a second request.
     pub detail: Option<String>,
 }
+impl Posting {
+    pub fn has_url(&self) -> bool {
+        chausar_net::Url::parse(&self.url).is_ok_and(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.host_str().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+        })
+    }
+}
 #[derive(Debug, Default)]
 pub struct Reading {
+    /// The first page or endpoint that supplied the list.
+    pub page: String,
     pub postings: Vec<Posting>,
     pub pages: u32,
     /// The whole list was read.
@@ -185,6 +198,13 @@ fn list<'a>(v: &'a Value, key: &str) -> Result<&'a Vec<Value>, ReadError> {
 fn s(v: &Value) -> String {
     v.as_str().map(|x| x.trim().to_string()).unwrap_or_default()
 }
+fn posting_id(v: &Value) -> Option<String> {
+    v.as_str()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .or_else(|| v.as_u64().map(|id| id.to_string()))
+}
 /// Yearly pay in minor units. Monthly, hourly and unclear figures are left out instead of guessed.
 pub fn yearly(min: &Value, max: &Value, currency: &str, period: &str) -> Option<(i64, i64, String)> {
     let p = period.to_lowercase();
@@ -207,7 +227,8 @@ pub fn yearly(min: &Value, max: &Value, currency: &str, period: &str) -> Option<
 }
 
 async fn greenhouse(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError> {
-    let v = r.json(&format!("{base}/v1/boards/{slug}/jobs?content=true")).await?;
+    let page = format!("{base}/v1/boards/{slug}/jobs?content=true");
+    let v = r.json(&page).await?;
     let postings = list(&v, "jobs")?
         .iter()
         .map(|j| {
@@ -217,6 +238,7 @@ async fn greenhouse(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadE
                 remote: text::remote_of(&format!("{place} {}", s(&j["title"])), None, None),
                 city: place,
                 url: s(&j["absolute_url"]),
+                external_id: posting_id(&j["id"]),
                 // `updated_at` moves with every edit, so it is not a posting date.
                 posted_at: time::parse(&j["first_published"]),
                 text: text::strip_html(&s(&j["content"])),
@@ -226,12 +248,15 @@ async fn greenhouse(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadE
         })
         .collect::<Vec<_>>();
     let complete = v["meta"]["total"].as_u64().is_none_or(|t| t as usize == postings.len());
-    Ok(Reading { postings, pages: 1, complete })
+    Ok(Reading { page, postings, pages: 1, complete })
 }
 
 async fn lever(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError> {
     const STEP: usize = 100;
-    let mut out = Reading::default();
+    let mut out = Reading {
+        page: format!("{base}/v0/postings/{slug}?mode=json&limit={STEP}&skip=0"),
+        ..Default::default()
+    };
     while out.pages < 50 {
         let v = r
             .json(&format!("{base}/v0/postings/{slug}?mode=json&limit={STEP}&skip={}", out.postings.len()))
@@ -250,6 +275,7 @@ async fn lever(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError>
                 remote: text::remote_of(&place, j["workplaceType"].as_str(), None),
                 city: place,
                 url: s(&j["hostedUrl"]),
+                external_id: posting_id(&j["id"]),
                 posted_at: time::parse(&j["createdAt"]),
                 text: body,
                 salary: yearly(
@@ -271,7 +297,8 @@ async fn lever(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError>
 }
 
 async fn ashby(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError> {
-    let v = r.json(&format!("{base}/posting-api/job-board/{slug}?includeCompensation=true")).await?;
+    let page = format!("{base}/posting-api/job-board/{slug}?includeCompensation=true");
+    let v = r.json(&page).await?;
     let postings = list(&v, "jobs")?
         .iter()
         .filter(|j| j["isListed"] != false)
@@ -289,6 +316,7 @@ async fn ashby(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError>
                 remote: text::remote_of(&place, j["workplaceType"].as_str(), j["isRemote"].as_bool()),
                 city: place,
                 url: s(&j["jobUrl"]),
+                external_id: posting_id(&j["id"]),
                 posted_at: time::parse(&j["publishedAt"]),
                 text: s(&j["descriptionPlain"]),
                 salary: yearly(
@@ -302,11 +330,14 @@ async fn ashby(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError>
             }
         })
         .collect();
-    Ok(Reading { postings, pages: 1, complete: true })
+    Ok(Reading { page, postings, pages: 1, complete: true })
 }
 
 async fn smart(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError> {
-    let mut out = Reading::default();
+    let mut out = Reading {
+        page: format!("{base}/v1/companies/{slug}/postings?limit=100&offset=0"),
+        ..Default::default()
+    };
     while out.pages < 50 {
         let v = r
             .json(&format!("{base}/v1/companies/{slug}/postings?limit=100&offset={}", out.postings.len()))
@@ -325,6 +356,7 @@ async fn smart(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError>
                     place["remote"].as_bool(),
                 ),
                 url: format!("https://jobs.smartrecruiters.com/{slug}/{id}"),
+                external_id: posting_id(&j["id"]),
                 posted_at: time::parse(&j["releasedDate"]),
                 field: j["department"]["label"].as_str().map(Into::into),
                 detail: Some(id),
@@ -353,7 +385,8 @@ pub async fn smart_text(r: &Reader, b: &Bases, slug: &str, id: &str) -> Result<S
 }
 
 async fn workable(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError> {
-    let v = r.json(&format!("{base}/api/v1/widget/accounts/{slug}?details=true")).await?;
+    let page = format!("{base}/api/v1/widget/accounts/{slug}?details=true");
+    let v = r.json(&page).await?;
     let postings = list(&v, "jobs")?
         .iter()
         .map(|j| Posting {
@@ -361,17 +394,19 @@ async fn workable(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadErr
             city: s(&j["city"]),
             remote: text::remote_of("", None, j["telecommuting"].as_bool()),
             url: s(&j["url"]),
+            external_id: posting_id(&j["shortcode"]),
             posted_at: time::parse(&j["published_on"]).or_else(|| time::parse(&j["created_at"])),
             text: text::strip_html(&s(&j["description"])),
             field: j["department"].as_str().map(Into::into),
             ..Default::default()
         })
         .collect();
-    Ok(Reading { postings, pages: 1, complete: true })
+    Ok(Reading { page, postings, pages: 1, complete: true })
 }
 
 async fn recruitee(r: &Reader, base: &str) -> Result<Reading, ReadError> {
-    let v = r.json(&format!("{base}/api/offers/")).await?;
+    let page = format!("{base}/api/offers/");
+    let v = r.json(&page).await?;
     let postings = list(&v, "offers")?
         .iter()
         .filter(|j| j["status"].as_str().is_none_or(|x| x == "published"))
@@ -386,6 +421,7 @@ async fn recruitee(r: &Reader, base: &str) -> Result<Reading, ReadError> {
                     j["remote"].as_bool(),
                 ),
                 url: s(&j["careers_url"]),
+                external_id: posting_id(&j["id"]),
                 posted_at: time::parse(&j["published_at"]),
                 text: format!(
                     "{}\n{}",
@@ -405,7 +441,7 @@ async fn recruitee(r: &Reader, base: &str) -> Result<Reading, ReadError> {
             }
         })
         .collect();
-    Ok(Reading { postings, pages: 1, complete: true })
+    Ok(Reading { page, postings, pages: 1, complete: true })
 }
 
 #[cfg(test)]

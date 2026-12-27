@@ -13,6 +13,7 @@ import type { PanelProps } from "@/shell/feature";
 import { Panel, openPanel } from "@/shell/panel";
 import { useCan, useOwner } from "@/shell/role";
 import { AfterYes } from "./after-yes";
+import { type PostingDetail, usePosting, vacancyMessage, vacancyProblem } from "./posting-panel";
 import { type Diff, closed, diff, readBefore, remember } from "./seen";
 import { useTheirYes } from "./their-words";
 import { APPLICATION, TOPICS, first } from "./words";
@@ -29,6 +30,10 @@ export default function ApplicationPanel({ id }: PanelProps) {
 
 function Body({ a }: { a: Application }) {
   const person = useOp("careers.candidate", { id: a.candidate_id }, { topics: TOPICS });
+  const opportunity = useOp("careers.opportunity", { id: a.opportunity_id }, { topics: TOPICS });
+  const roleId = opportunity.data?.role_id;
+  const posting = usePosting(roleId);
+  const problem = vacancyProblem(a);
   const cv = useOp(
     "careers.document",
     { id: a.pack.cv?.document_id ?? "" },
@@ -59,7 +64,11 @@ function Body({ a }: { a: Application }) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
         <StateLabel state={a.state} words={APPLICATION} />
-        <p className="text-fg2 text-pretty">{explain(a, c)}</p>
+        {problem ? (
+          <Status tone="trouble">{vacancyMessage(problem)}</Status>
+        ) : (
+          <p className="text-fg2 text-pretty">{explain(a, c)}</p>
+        )}
         {a.approved_at && (
           <p className="text-sm text-mute">
             {t("Approved {day}", { day: date(a.approved_at) })}
@@ -104,11 +113,50 @@ function Body({ a }: { a: Application }) {
       {a.pack.link && (
         <p className="text-sm text-mute wrap-anywhere">{t("Where it goes: {link}", { link: a.pack.link })}</p>
       )}
-      {a.state === "ready" && c && shown && matches && (
+      {roleId && (
+        <Button kind="ghost" onClick={() => openPanel("job-posting", roleId)}>
+          {t("Open posting and sources")}
+        </Button>
+      )}
+      {problem === "changed" && posting.data?.state === "open" && (
+        <PrepareAgain a={a} job={posting.data} ready={!!shown && matches} />
+      )}
+      {!problem && a.state === "ready" && c && shown && matches && (
         <RecordYes key={`${a.id}:${a.fingerprint}`} a={a} c={c} />
       )}
-      {c && <AfterYes a={a} c={c} ready={!!shown && matches} />}
+      {c && <AfterYes a={a} c={c} ready={!problem && !!shown && matches} />}
     </div>
+  );
+}
+
+function PrepareAgain({ a, job, ready }: { a: Application; job: PostingDetail; ready: boolean }) {
+  const can = useCan();
+  const prepare = useAction("careers.application_prepare", { quiet: true });
+  const cv = a.pack.cv;
+  if (!can("careers.application_prepare") || !cv || job.revision == null) return null;
+  const input = {
+    opportunity_id: a.opportunity_id,
+    cv_id: cv.document_id,
+    letter_id: a.pack.letter?.document_id,
+    answers: a.pack.answers,
+    checklist: a.pack.checklist,
+    expected_vacancy_revision: job.revision,
+  };
+  return (
+    <section className="flex flex-col items-start gap-2 rounded-md border border-line px-3 py-2.5">
+      <h3 className="font-semibold">{t("Current posting")}</h3>
+      <p>{[job.title, job.company, job.city].filter(Boolean).join(" · ")}</p>
+      {job.text && <p className="whitespace-pre-wrap wrap-anywhere text-sm">{job.text}</p>}
+      <p className="text-sm text-fg2">{t("Review the current posting and prepare the application again.")}</p>
+      {prepare.error && <ErrorNote error={prepare.error} />}
+      <Button
+        busy={prepare.isPending}
+        why={!ready && t("Check the documents first")}
+        onClick={() => prepare.mutate(input)}
+      >
+        {t("Prepare again for review")}
+      </Button>
+    </section>
   );
 }
 

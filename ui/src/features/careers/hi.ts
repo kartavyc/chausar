@@ -1,5 +1,23 @@
 /** Hindi for the job-search screens. Sentences the engine writes are in `i18n/said/hi/careers.ts`. */
 export const hi = {
+  "Job posting": "नौकरी का विज्ञापन",
+  "Posting sources": "विज्ञापन के स्रोत",
+  "Careers website": "भर्ती की वेबसाइट",
+  "Added from a posting link": "विज्ञापन के लिंक से जोड़ा गया",
+  "Earlier record": "पुराना रिकॉर्ड",
+  "First seen {first} · Last seen {last}": "पहली बार {first} को देखा · पिछली बार {last} को देखा",
+  "First seen {day}": "पहली बार {day} को देखा",
+  "Last seen {day}": "पिछली बार {day} को देखा",
+  "Removed from this source {day}": "इस स्रोत से {day} को हटाया गया",
+  "Open posting and sources": "विज्ञापन और उसके स्रोत खोलें",
+  "Current posting": "मौजूदा विज्ञापन",
+  "The job posting changed after this application was prepared.":
+    "आवेदन तैयार होने के बाद नौकरी का विज्ञापन बदल गया।",
+  "This job is no longer open for applications.": "इस नौकरी के लिए अब आवेदन नहीं लिए जा रहे हैं।",
+  "The candidate has not chosen this role.": "उम्मीदवार ने यह पद नहीं चुना है।",
+  "Review the current posting and prepare the application again.": "मौजूदा विज्ञापन जाँचें और आवेदन फिर से तैयार करें।",
+  "Check the documents first": "पहले दस्तावेज़ जाँचें",
+  "Prepare again for review": "जाँच के लिए फिर से तैयार करें",
   "Review application": "आवेदन जाँचें",
   Achievement: "उपलब्धि",
   "Add a detail": "जानकारी जोड़ें",

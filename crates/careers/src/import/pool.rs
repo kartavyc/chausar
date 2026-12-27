@@ -74,8 +74,8 @@ pub fn role(r: &mut Run, o: &Row) -> Result<Did> {
     let key = text::posting_key(&url);
     let held = crate::db::opt(
         r.tx,
-        "SELECT id FROM careers_roles WHERE workspace_id=?1 AND (fingerprint=?2 OR id=(SELECT role_id FROM careers_postings WHERE workspace_id=?1 AND posting_key=?3))",
-        [r.ws, &print, &key],
+        "SELECT role_id FROM careers_postings WHERE workspace_id=?1 AND posting_key IN (?2,?3) ORDER BY posting_key=?2 DESC LIMIT 1",
+        [r.ws, &key, &url],
         |x| x.get::<_, String>(0),
     )?;
     if let Some(id) = held {

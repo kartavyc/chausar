@@ -581,6 +581,129 @@ async fn link(w: &World, id: &str) -> String {
         .into()
 }
 
+struct NoSubmission;
+
+#[async_trait::async_trait]
+impl chausar_careers::applications::Submitter for NoSubmission {
+    fn platform(&self) -> chausar_careers::sources::adapters::Platform {
+        chausar_careers::sources::adapters::Platform::Greenhouse
+    }
+
+    async fn submit(
+        &self,
+        _: &chausar_kernel::Ctx,
+        _: &str,
+        _: &chausar_careers::applications::Pack,
+    ) -> Dispatch {
+        panic!("a stale application reached the submission adapter")
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn changed_or_withdrawn_postings_stop_open_reviews_without_erasing_candidate_choices() {
+    let site = common::site::Site::open(common::START).await;
+    let w = Make {
+        site: Some(site.base.clone()),
+        submitters: vec![std::sync::Arc::new(NoSubmission)],
+        ..Default::default()
+    }
+    .go()
+    .await;
+    let board = "https://job-boards.greenhouse.io/orbitlabs";
+    let path = "/greenhouse/v1/boards/orbitlabs/jobs";
+    let feed = |content| {
+        json!({"jobs": [{
+            "id": 4001, "title": "Product Manager", "location": {"name": "Bengaluru"},
+            "absolute_url": format!("{board}/jobs/4001"), "first_published": "{{-2}}", "content": content
+        }]})
+        .to_string()
+    };
+    let original = feed("You will own billing and payments.");
+    site.put(path, 200, &original);
+    let s = w
+        .ok(
+            "careers.sources_add",
+            json!({"company": "Orbit Labs", "company_domain": "orbitlabs.example", "url": board}),
+        )
+        .await;
+    let sweep = || w.ok("careers.sources_sweep", json!({"id": s["id"]}));
+    assert_eq!(sweep().await["added"], 1);
+    w.ok("careers.site_allow", json!({"url": board, "allowed": true, "note": "Test adapter."})).await;
+
+    let p = w.ready("Riya Sen", "+447700900172").await;
+    let q = w.ready("Nikhil Lal", "+447700900173").await;
+    let mut choices = Vec::new();
+    for who in [&p, &q] {
+        w.grades("strong", &who.led);
+        w.ok("careers.match", json!({"candidate_id": who.id})).await;
+        let shortlist = w.ok("careers.shortlist_build", json!({"candidate_id": who.id})).await;
+        choices.push(shortlist["roles"][0]["id"].clone());
+    }
+    let (chosen, declined) = (&choices[0], &choices[1]);
+    let accepted =
+        w.ok("careers.shortlist_answer", json!({"opportunity_id": chosen, "answer": "accept"})).await;
+    let rejected = w
+        .ok(
+            "careers.shortlist_answer",
+            json!({"opportunity_id": declined, "answer": "decline", "reason": "already_applied"}),
+        )
+        .await;
+
+    let a = pack(&w, &p, chosen.as_str().unwrap()).await;
+    let browser = Browser::open(&w).await;
+    let token = link(&w, &p.id).await;
+    let old_page = w.ok("careers.page", json!({"candidate_id": p.id})).await;
+    let app_id = format!("application:{}", a["id"].as_str().unwrap());
+    let review = old_page["view"]["items"].as_array().unwrap().iter().find(|i| i["id"] == app_id).unwrap();
+    let open = || w.ok("careers.application", json!({"id": a["id"]}));
+    let approve = |pack: &Value| json!({"id": pack["id"], "fingerprint": pack["fingerprint"]});
+
+    site.put(path, 200, &feed("You will own growth and reporting."));
+    w.k.clock().advance(HOUR);
+    assert_eq!(sweep().await["closed"], 0);
+    assert_eq!(open().await["vacancy_problem"], "changed");
+    assert_eq!(browser.tap(&token, review, "approve", "").await, 409);
+    assert_eq!(w.no("careers.application_approve", approve(&a)).await.code, Code::Conflict);
+
+    // Returning to the same description still needs a new review of the current vacancy.
+    site.put(path, 200, &original);
+    w.k.clock().advance(HOUR);
+    sweep().await;
+    assert_eq!(open().await["vacancy_problem"], "changed");
+    let prepare = json!({"opportunity_id": chosen, "cv_id": a["pack"]["cv"]["document_id"], "letter_id": a["pack"]["letter"]["document_id"], "checklist": a["pack"]["checklist"]});
+    let refreshed = w.ok("careers.application_prepare", prepare.clone()).await;
+    assert_eq!(refreshed["id"], a["id"]);
+    assert_ne!(refreshed["fingerprint"], a["fingerprint"]);
+    assert_eq!(w.no("careers.application_approve", approve(&a)).await.code, Code::Conflict);
+    let approved = w.ok("careers.application_approve", approve(&refreshed)).await;
+    assert_eq!(approved["state"], "approved");
+
+    site.put(path, 200, "{\"jobs\":[]}");
+    w.k.clock().advance(HOUR);
+    assert_eq!(sweep().await["outcome"], "error");
+    w.k.clock().advance(HOUR);
+    assert_eq!(sweep().await["closed"], 1);
+    let closed = open().await;
+    assert_eq!(closed["vacancy_problem"], "unavailable");
+    assert_eq!(closed["approved"], approved["approved"]);
+    assert_eq!(w.no("careers.application_prepare", prepare.clone()).await.code, Code::Conflict);
+    assert_eq!(w.no("careers.application_submit", approve(&approved)).await.code, Code::Conflict);
+
+    w.ok("careers.application_withdraw", json!({"id": a["id"], "why": "I will not apply."})).await;
+    site.put(path, 200, &original);
+    w.k.clock().advance(HOUR);
+    assert_eq!(sweep().await["added"], 0);
+    assert_eq!(open().await["state"], "withdrawn");
+    assert_eq!(w.no("careers.application_approve", approve(&approved)).await.code, Code::Conflict);
+    let yes = w.ok("careers.opportunity", json!({"id": chosen})).await;
+    let no = w.ok("careers.opportunity", json!({"id": declined})).await;
+    assert_eq!(yes["state"], "accepted");
+    assert_eq!(yes["decided_at"], accepted["decided_at"]);
+    assert_eq!(no["state"], "declined");
+    assert_eq!(no["decline_reason"], rejected["decline_reason"]);
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM receipts WHERE tool='careers.application_submit'"), 0);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_private_page_checks_every_tap_and_ends_when_told() {
     let w = world().await;

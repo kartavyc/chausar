@@ -202,7 +202,11 @@ async fn ac_018_a_human_check_pauses_the_site_and_is_never_worked_around() {
     let asked: Vec<String> = site.asked().into_iter().map(|a| a.0).filter(|a| a != "/robots.txt").collect();
     assert_eq!(asked.first().map(String::as_str), Some("/own"), "{asked:?}");
     assert!(!asked.contains(&"/jobs".to_string()), "{asked:?}");
-    assert_eq!(roles(&w).await.len(), 1);
+    let fallback = roles(&w).await;
+    assert_eq!(fallback.len(), 1);
+    assert_eq!(fallback[0]["platform"], "website");
+    let detail = w.ok("careers.role", json!({"id": fallback[0]["id"]})).await;
+    assert_eq!(detail["sightings"][0]["source_url"], format!("{}/own", site.base));
     assert_eq!(w.ok("careers.sources", json!({})).await[0]["state"], "active");
 }
 
@@ -249,12 +253,70 @@ async fn ac_021_the_same_job_in_three_places_is_one_role() {
         3,
         "both LinkedIn addresses are one posting"
     );
+    let job = w.ok("careers.role", json!({"id": all[0]["id"]})).await;
+    let sightings = job["sightings"].as_array().unwrap();
+    assert_eq!(sightings.len(), 3);
+    assert!(sightings.iter().all(|s| s["source_url"].is_null()));
     for (on, why) in [("", "no usable posting date"), ("2025-11-01", "more than a month ago")] {
         let mut x = add("https://orbitlabs.example/jobs/old", "Data Analyst");
         x["posted_on"] = json!(on);
         let r = w.ok("careers.role_add", x).await;
         assert!(r["added"] == false && r["why"].as_str().unwrap().contains(why), "{r}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_board_keeps_distinct_requisitions_and_traces_an_edited_posting_link() {
+    let (w, site) = World::with_site().await;
+    let s = source(&w, "https://boards.greenhouse.io/orbitlabs").await;
+    let post = |id: u64, url: &str| {
+        json!({
+            "id": id, "title": "Product Manager", "first_published": "{{-2}}",
+            "absolute_url": url, "location": {"name": "Bengaluru"},
+            "content": "Own the billing roadmap and planning process."
+        })
+    };
+    let one = "https://job-boards.greenhouse.io/orbitlabs/jobs/4001";
+    let two = "https://job-boards.greenhouse.io/orbitlabs/jobs/4002";
+    let one_moved = "https://orbitlabs.example/openings/billing";
+    let feed = |a| json!({"jobs": [post(4001, a), post(4002, two)]}).to_string();
+    site.put(GREENHOUSE, 200, &feed(one));
+    assert_eq!(sweep(&w, &s).await["added"], 2);
+    let before = roles(&w).await;
+    let first = before.iter().find(|r| r["url"] == one).unwrap();
+    let second = before.iter().find(|r| r["url"] == two).unwrap();
+    let copied = w
+        .ok(
+            "careers.role_add",
+            json!({
+                "company": "Orbit Labs", "company_domain": "orbitlabs.example",
+                "title": "Product Manager", "city": "Bengaluru", "posted_on": "2026-01-03",
+                "url": "https://boards.greenhouse.io/orbitlabs/jobs/4001?utm_source=share",
+                "text": "Own the billing roadmap and planning process."
+            }),
+        )
+        .await;
+    assert_eq!(copied["added"], false);
+    assert_eq!(copied["role"]["id"], first["id"]);
+    assert_eq!(copied["role"]["revision"], first["revision"], "another sighting is not a revision");
+    w.k.clock().advance(HOUR);
+    site.put(GREENHOUSE, 200, &feed(one_moved));
+    assert_eq!(sweep(&w, &s).await["closed"], 0);
+    let edited = w.ok("careers.role", json!({"id": first["id"]})).await;
+    assert_eq!(edited["url"], one_moved);
+    assert!(edited["revision"].as_i64() > first["revision"].as_i64());
+    assert!(roles(&w).await.iter().any(|r| r["id"] == second["id"] && r["url"] == two));
+    let sightings = edited["sightings"].as_array().unwrap();
+    let source_url = format!("{}{GREENHOUSE}?content=true", site.base);
+    assert!(sightings.iter().any(|s| s["posting_url"] == one_moved
+        && s["source_url"] == source_url
+        && s["withdrawn_at"].is_null()));
+    assert!(
+        sightings
+            .iter()
+            .any(|s| s["posting_url"] == one && s["source_url"] == source_url && s["withdrawn_at"].is_i64())
+    );
+    assert!(sightings.iter().any(|s| s["source_url"].is_null()));
 }
 
 #[tokio::test(flavor = "multi_thread")]

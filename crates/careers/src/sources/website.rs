@@ -26,7 +26,12 @@ pub async fn read(r: &Reader, home: &str) -> Result<Reading, ReadError> {
             "The site asks automated readers to stay out of its careers page.".into(),
         ));
     }
-    let mut out = Reading { postings: postings(&first.body, &first.url), pages: 1, complete: true };
+    let mut out = Reading {
+        page: first.url.clone(),
+        postings: postings(&first.body, &first.url),
+        pages: 1,
+        complete: true,
+    };
     let links = links(&first.body, &first.url);
     let want: Vec<_> = links.iter().filter(|l| allowed(l)).collect();
     for l in want.iter().take(MAX_PAGES) {
@@ -113,6 +118,7 @@ fn posting(j: &Value, at: &str) -> Option<Posting> {
         city,
         remote: text::remote_of(&title, None, Some(remote)),
         url,
+        external_id: None,
         posted_at: time::parse(&j["datePosted"]),
         text: text::strip_html(j["description"].as_str().unwrap_or("")),
         salary: yearly(

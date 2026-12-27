@@ -140,15 +140,34 @@ pub fn city(c: &str) -> String {
     city_alias(&c).to_string()
 }
 
-/// One job at one employer in one city, however many places advertise it.
+/// A way to find possible copies. An employer can advertise several jobs with these details.
 pub fn fingerprint(company_domain: &str, role_title: &str, role_city: &str) -> String {
     sha(&format!("{}|{}|{}", domain(company_domain), title(role_title), city(role_city)))
 }
 
-/// What identifies a posting across address variants. LinkedIn addresses differ only by tracking
-/// text around a number; other sites can differ by one query parameter, so those stay as they are.
+/// Keep meaningful query parameters, since some sites identify the job with one of them.
 pub fn posting_key(url: &str) -> String {
-    LINKEDIN.captures(url.trim()).map_or_else(|| url.trim().to_string(), |m| format!("linkedin:{}", &m[1]))
+    let url = url.trim();
+    if let Some(id) = LINKEDIN.captures(url) {
+        return format!("linkedin:{}", &id[1]);
+    }
+    let Ok(mut parsed) = chausar_net::Url::parse(url) else { return url.to_string() };
+    if matches!(parsed.host_str(), Some("boards.greenhouse.io" | "job-boards.greenhouse.io"))
+        && let [board, "jobs", id] = parsed.path().trim_matches('/').split('/').collect::<Vec<_>>()[..]
+        && !board.is_empty()
+        && !id.is_empty()
+        && id.bytes().all(|b| b.is_ascii_digit())
+    {
+        return format!("https://job-boards.greenhouse.io/{board}/jobs/{id}");
+    }
+    if let Some(query) = parsed.query()
+        && query.split('&').any(|p| p.starts_with("utm_"))
+    {
+        let kept = query.split('&').filter(|p| !p.starts_with("utm_")).collect::<Vec<_>>().join("&");
+        parsed.set_query((!kept.is_empty()).then_some(&kept));
+    }
+    parsed.set_fragment(None);
+    parsed.into()
 }
 
 pub fn company_key(name: &str) -> String {

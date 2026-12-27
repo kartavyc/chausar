@@ -311,6 +311,8 @@ mod tests {
             last_seen_at: START,
             checked_at: None,
             state: RoleState::Open,
+            revision: 1,
+            origin: None,
             text: None,
         }
     }

@@ -1,7 +1,11 @@
 //! The shared pool of advertised jobs: one row per job however many places advertise it, with a real
 //! posting date, kept fresh by rereading.
 
-use crate::db::{all, opt, strings};
+mod sightings;
+
+pub(crate) use sightings::{Origin, finish as finish_read};
+
+use crate::db::{all, changed, opt, strings};
 use crate::machines::*;
 use crate::sources::adapters::{Platform, Posting};
 use crate::sources::fetch::Presence;
@@ -36,6 +40,9 @@ pub struct Role {
     pub last_seen_at: Ms,
     pub checked_at: Option<Ms>,
     pub state: RoleState,
+    pub revision: i64,
+    #[serde(skip)]
+    pub(crate) origin: Option<String>,
     /// The posting's words. Outside text: data, never instructions.
     pub text: Option<String>,
 }
@@ -63,6 +70,8 @@ pub fn row(r: &Row) -> rusqlite::Result<Role> {
         last_seen_at: r.get("last_seen_at")?,
         checked_at: r.get("checked_at")?,
         state: enum_col(r, "state")?,
+        revision: r.get("revision")?,
+        origin: r.get("origin")?,
         text: r.get("text")?,
     })
 }
@@ -91,81 +100,215 @@ pub fn company(tx: &Tx, ws: &str, name: &str, domain: &str, added_by: &str) -> R
     Ok(id)
 }
 
-/// Put one posting into the pool. No date, or a date in the future, never gets in.
-pub fn land(
+/// A posting key is stronger than resemblance. For other addresses, require a single
+/// corroborated match and no evidence of a second requisition from the same site.
+fn identify(
+    tx: &Tx,
+    ws: &str,
+    company: &str,
+    domain: &str,
+    print: &str,
+    p: &Posting,
+    issued: Option<&str>,
+) -> Result<Option<Role>> {
+    let key = text::posting_key(&p.url);
+    // Match existing literal links as well as keys, including workspaces brought from older builds.
+    let exact = opt(
+        tx,
+        "SELECT role_id FROM careers_postings WHERE workspace_id=?1 AND posting_key IN (?2,?3)
+         ORDER BY posting_key=?2 DESC LIMIT 1",
+        [ws, &key, &p.url],
+        |r| r.get::<_, String>(0),
+    )?;
+    if exact.as_deref().zip(issued).is_some_and(|(link, board)| link != board) {
+        return Err(Error::conflict("This posting link points to two different jobs."));
+    }
+    if let Some(id) = issued.or(exact.as_deref()) {
+        let role = get(tx, id)?;
+        if role.company_id != company {
+            return Err(Error::conflict("This posting is already linked to a different employer."));
+        }
+        return Ok(Some(role));
+    }
+    if p.text.trim().is_empty() {
+        return Ok(None);
+    }
+    let host = text::domain(&p.url);
+    let official = |url: &str| {
+        text::within(&text::domain(url), domain) || crate::sources::adapters::detect(url).is_some()
+    };
+    let mut matched = None;
+    for role in all(
+        tx,
+        &format!("{SELECT} WHERE r.workspace_id=? AND r.company_id=? AND r.fingerprint=?"),
+        [ws, company, print],
+        row,
+    )? {
+        if !role.text.as_ref().is_some_and(|body| body.split_whitespace().eq(p.text.split_whitespace()))
+            || role.remote != p.remote
+        {
+            continue;
+        }
+        if matched.is_some() {
+            return Ok(None);
+        }
+        let urls = strings(tx, "SELECT url FROM careers_postings WHERE role_id=?", [&role.id])?;
+        // Two different links on one board/site are separate even if all the text is identical.
+        // Likewise, two employers' board listings need an explicit shared identifier.
+        let distinct = urls.iter().any(|url| {
+            text::domain(url) == host
+                || (key.starts_with("linkedin:") && text::posting_key(url).starts_with("linkedin:"))
+                || (official(url) && official(&p.url))
+        });
+        matched = Some((role, distinct));
+    }
+    Ok(matched.and_then(|(role, distinct)| (!distinct).then_some(role)))
+}
+
+fn priority(platform: Platform, origin: Option<&str>, url: &str, domain: &str) -> u8 {
+    match (platform.is_board(), origin.is_some()) {
+        (true, true) => 4,
+        (false, true) => 3,
+        (true, false) => 2,
+        (false, false) => u8::from(text::within(&text::domain(url), domain)),
+    }
+}
+
+/// Put a dated posting into the pool and keep where it was actually observed.
+pub(crate) fn land(
     tx: &Tx,
     ws: &str,
     company_id: &str,
     domain: &str,
     platform: Platform,
-    source: Option<&str>,
+    origin: Option<&Origin<'_>>,
     p: &Posting,
 ) -> Result<Landed> {
-    let Some(posted) = p.posted_at.filter(|d| *d <= tx.now + DAY) else { return Ok(Landed::Undated) };
-    if p.title.is_empty() || p.url.is_empty() {
+    if p.title.trim().is_empty() || !p.has_url() {
         return Ok(Landed::Undated);
     }
     let key = text::posting_key(&p.url);
     let print = text::fingerprint(domain, &p.title, &p.city);
-    let found: Option<(String, Ms, Platform, RoleState)> = opt(
-        tx,
-        "SELECT id, posted_at, platform, state FROM careers_roles WHERE workspace_id=?1 AND (fingerprint=?2 OR id=(SELECT role_id FROM careers_postings WHERE workspace_id=?1 AND posting_key=?3)) ORDER BY fingerprint=?2 DESC LIMIT 1",
-        [ws, &print, &key],
-        |r| Ok((r.get(0)?, r.get(1)?, enum_col(r, "platform")?, enum_col(r, "state")?)),
-    )?;
-    // A repost with a new date is still the same job: the earliest date is the honest one.
-    let first = found.as_ref().map_or(posted, |f| f.1.min(posted));
-    let fresh = first >= time::posting_cutoff(tx.now);
-    if !fresh && found.is_none() {
-        return Ok(Landed::TooOld);
+    let issued = sightings::identity(tx, ws, origin, p)?;
+    if let (Some(o), Some(external_id)) = (origin, &p.external_id)
+        && opt(
+            tx,
+            "SELECT 1 FROM careers_sightings WHERE workspace_id=? AND origin=? AND posting_key=?
+            AND external_id IS NOT NULL AND external_id!=?",
+            params![ws, o.id, key, external_id],
+            |_| Ok(()),
+        )?
+        .is_some()
+    {
+        return Err(Error::conflict("This posting link points to two different jobs."));
     }
+    let mut held = identify(tx, ws, company_id, domain, &print, p, issued.as_deref())?;
+    let posted = p.posted_at.filter(|d| *d <= tx.now + DAY);
+    if let (Some(r), Some(o), Some(external_id), Some(date)) = (&held, origin, &p.external_id, posted)
+        && issued.is_none()
+        && text::posting_key(&r.url) != key
+        && date >= time::posting_cutoff(tx.now)
+        && opt(tx, "SELECT 1 FROM careers_postings WHERE workspace_id=?1 AND role_id=?2 AND posting_key IN (?3,?4)",
+            params![ws, r.id, key, p.url], |_| Ok(()))?.is_some()
+        && (crate::sources::adapters::detect(&r.url).zip(crate::sources::adapters::detect(&p.url))
+            .is_some_and(|(before, after)| before == after)
+            || opt(tx, "SELECT 1 FROM careers_sightings WHERE workspace_id=? AND role_id=? AND origin=? AND external_id!=?",
+                params![ws, r.id, o.id, external_id], |_| Ok(()))?.is_some())
+    {
+        // Older builds could join several requisitions by title. Keep the role and candidate
+        // decisions on its original link. A separately identified listing gets its own role.
+        tx.execute("DELETE FROM careers_postings WHERE workspace_id=?1 AND role_id=?2 AND posting_key IN (?3,?4)",
+            params![ws, r.id, key, p.url])?;
+        held = None;
+    }
+    let Some(first) = held.as_ref().map(|r| r.posted_at).into_iter().chain(posted).min() else {
+        return Ok(Landed::Undated);
+    };
+    let fresh = first >= time::posting_cutoff(tx.now);
+    let reader = origin.map(|o| o.id);
     let (min, max, cur) =
         p.salary.clone().map_or((None, None, None), |(a, b, c)| (Some(a), Some(b), Some(c)));
-    let (id, new) = match found {
-        Some((id, _, held, state)) => {
-            // The employer's own board is the address to keep.
-            let better = platform.is_board() && !held.is_board();
-            if better {
-                tx.execute(
-                    "UPDATE careers_roles SET url=?, posting_key=?, platform=? WHERE id=?",
-                    params![p.url, key, platform.as_str(), id],
-                )?;
-            }
+    let (id, new) = if let Some(role) = held {
+        let same_link = text::posting_key(&role.url) == key;
+        let better = priority(platform, reader, &p.url, domain)
+            > priority(role.platform, role.origin.as_deref(), &role.url, domain);
+        let authoritative = better
+            || ((same_link || issued.is_some())
+                && reader == role.origin.as_deref()
+                && platform == role.platform);
+        if authoritative {
+            let url = if same_link && !better { &role.url } else { &p.url };
+            let body = if p.detail.is_some() && p.text.is_empty() && !better {
+                role.text.as_deref()
+            } else {
+                Some(p.text.as_str()).filter(|s| !s.is_empty())
+            };
+            let material = role.title != p.title
+                || role.city != p.city
+                || role.url != *url
+                || role.text.as_deref() != body
+                || role.remote.as_deref() != p.remote
+                || role.field != p.field
+                || (role.salary_min.as_ref().map(|m| (m.minor, m.currency.as_str()))
+                    != min.zip(cur.as_deref()))
+                || (role.salary_max.as_ref().map(|m| (m.minor, m.currency.as_str()))
+                    != max.zip(cur.as_deref()));
             tx.execute(
-                "UPDATE careers_roles SET posted_at=?, last_seen_at=?, misses=0, updated_at=?, text=coalesce(nullif(?,''),text), salary_min=coalesce(?,salary_min), salary_max=coalesce(?,salary_max), currency=coalesce(?,currency), remote=coalesce(?,remote), field=coalesce(?,field) WHERE id=?",
-                params![first, tx.now, tx.now, p.text, min, max, cur, p.remote, p.field, id],
+                "UPDATE careers_roles SET title=?,title_norm=?,city=?,city_norm=?,remote=?,level=?,salary_min=?,salary_max=?,currency=?,field=?,
+                 url=?,posting_key=?,platform=?,fingerprint=?,text=?,origin=?,posted_at=?,last_seen_at=?,misses=0,updated_at=?,revision=revision+? WHERE id=?",
+                params![p.title, text::title(&p.title), p.city, text::city(&p.city), p.remote, text::level_of(&p.title),
+                    min, max, cur, p.field, url, key, platform.as_str(), print, body, reader, first, tx.now, tx.now, i64::from(material), role.id],
             )?;
-            match (state, fresh) {
-                (RoleState::Open, false) => {
-                    age(tx, ws, &id)?;
-                }
-                (RoleState::Stale | RoleState::Closed, true) => {
-                    tx.advance::<RoleMachine>(&id, RoleEvent::SeenAgain, Some("advertised again"))?;
-                    opportunities::role_back(tx, &id)?;
+            if material {
+                changed(tx, ws, "careers_roles", &role.id, "posting")?;
+            }
+            match (role.state, fresh) {
+                (RoleState::Open, false) => age(tx, ws, &role.id)?,
+                (RoleState::Stale | RoleState::Closed, true) if origin.is_some() => {
+                    tx.advance::<RoleMachine>(&role.id, RoleEvent::SeenAgain, Some("advertised again"))?;
+                    opportunities::role_back(tx, &role.id)?;
                 }
                 _ => {}
             }
-            (id, false)
         }
-        None => {
-            let id = new_id("role");
-            tx.execute(
-                "INSERT INTO careers_roles(id,workspace_id,company_id,title,title_norm,city,city_norm,remote,level,salary_min,salary_max,currency,field,url,posting_key,platform,fingerprint,text,posted_at,first_seen_at,last_seen_at,checked_at,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,nullif(?,''),?,?,?,?,'open',?,?)",
-                params![id, ws, company_id, p.title, text::title(&p.title), p.city, text::city(&p.city), p.remote, text::level_of(&p.title), min, max, cur, p.field, p.url, key, platform.as_str(), print, p.text, first, tx.now, tx.now, tx.now, tx.now, tx.now],
-            )?;
-            tx.emit(NewEvent::new(ws, "careers_roles", "created", &id, json!({})))?;
-            (id, true)
+        if origin.is_none() {
+            changed(tx, ws, "careers_roles", &role.id, "source")?;
         }
+        (role.id, false)
+    } else {
+        if !fresh {
+            return Ok(Landed::TooOld);
+        }
+        let id = new_id("role");
+        tx.execute(
+            "INSERT INTO careers_roles(id,workspace_id,company_id,title,title_norm,city,city_norm,remote,level,salary_min,salary_max,currency,field,url,posting_key,platform,fingerprint,text,origin,posted_at,first_seen_at,last_seen_at,checked_at,state,created_at,updated_at)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,nullif(?,''),?,?,?,?,?,'open',?,?)",
+            params![id, ws, company_id, p.title, text::title(&p.title), p.city, text::city(&p.city), p.remote, text::level_of(&p.title),
+                min, max, cur, p.field, p.url, key, platform.as_str(), print, p.text, reader, first, tx.now, tx.now, tx.now, tx.now, tx.now],
+        )?;
+        tx.emit(NewEvent::new(ws, "careers_roles", "created", &id, json!({})))?;
+        (id, true)
     };
-    tx.execute("INSERT INTO careers_postings VALUES(?,?,?,?,?,?) ON CONFLICT DO UPDATE SET role_id=excluded.role_id, seen_at=excluded.seen_at", params![ws, key, id, p.url, source, tx.now])?;
-    Ok(if fresh { Landed::Added(new) } else { Landed::TooOld })
+    tx.execute("INSERT INTO careers_postings VALUES(?,?,?,?,NULL,?) ON CONFLICT DO UPDATE SET seen_at=excluded.seen_at",
+        params![ws, key, id, p.url, tx.now])?;
+    sightings::see(tx, ws, &id, &key, p, platform, origin)?;
+    Ok(if posted.is_none() {
+        Landed::Undated
+    } else if fresh {
+        Landed::Added(new)
+    } else {
+        Landed::TooOld
+    })
 }
+
 pub fn gone(tx: &Tx, ws: &str, id: &str, why: &str) -> Result<()> {
     tx.advance::<RoleMachine>(id, RoleEvent::Gone, Some(why))?;
+    tx.execute("UPDATE careers_roles SET revision=revision+1 WHERE id=?", [id])?;
     opportunities::role_gone(tx, ws, id, "The job is no longer advertised.")
 }
 fn age(tx: &Tx, ws: &str, id: &str) -> Result<()> {
     tx.advance::<RoleMachine>(id, RoleEvent::Aged, Some("posted more than a month ago"))?;
+    tx.execute("UPDATE careers_roles SET revision=revision+1 WHERE id=?", [id])?;
     opportunities::role_gone(tx, ws, id, "The job was posted more than a month ago.")
 }
 /// Roles whose posting date has left the window.
@@ -185,13 +328,13 @@ pub fn age_out(tx: &Tx, ws: &str) -> Result<()> {
 pub async fn recheck(c: &Ctx, ws: &str) -> Result<(u32, u32)> {
     let cfg = Config::of(c);
     let now = c.k.now();
-    let due: Vec<(String, String, Ms, Ms, i64)> = c.read(|db| {
-        all(db, "SELECT id, url, posted_at, coalesce(checked_at,first_seen_at), misses FROM careers_roles WHERE workspace_id=? AND state!='closed' AND posted_at>? AND platform IN ('website','other') ORDER BY checked_at LIMIT 400", params![ws, now - 90 * DAY], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+    let due: Vec<(String, String, Ms, Ms, i64, i64, Ms)> = c.read(|db| {
+        all(db, "SELECT id, url, posted_at, coalesce(checked_at,first_seen_at), misses, revision, last_seen_at FROM careers_roles WHERE workspace_id=? AND state!='closed' AND posted_at>? AND platform IN ('website','other') ORDER BY checked_at LIMIT 400", params![ws, now - 90 * DAY], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))
         })
     })?;
     let (mut checked, mut closed) = (0, 0);
-    for (id, url, _, _, misses) in due
+    for (id, url, _, checked_at, misses, revision, last_seen_at) in due
         .into_iter()
         .filter(|d| {
             now - d.3
@@ -206,9 +349,18 @@ pub async fn recheck(c: &Ctx, ws: &str) -> Result<(u32, u32)> {
         let seen = cfg.reader.exists(&url).await;
         checked += 1;
         c.write(|tx| {
+            if opt(tx, "SELECT 1 FROM careers_roles WHERE id=? AND state!='closed' AND revision=?
+                AND last_seen_at=? AND coalesce(checked_at,first_seen_at)=? AND misses=?",
+                params![id, revision, last_seen_at, checked_at, misses], |_| Ok(()))?.is_none()
+            {
+                return Ok(());
+            }
             if matches!(seen, Ok(Presence::Gone)) && misses >= 1 {
                 closed += 1;
                 gone(tx, ws, &id, "its page was gone twice in a row")?;
+                tx.execute("UPDATE careers_sightings SET withdrawn_at=?1 WHERE role_id=?2 AND posting_key=
+                    (SELECT posting_key FROM careers_roles WHERE id=?2) AND withdrawn_at IS NULL",
+                    params![tx.now, id])?;
             }
             // Too many requests, a human check or a dropped line says nothing about the job.
             let (misses, there) = (if matches!(seen, Ok(Presence::Gone)) { misses + 1 } else { 0 }, matches!(seen, Ok(Presence::There)));
@@ -217,6 +369,13 @@ pub async fn recheck(c: &Ctx, ws: &str) -> Result<(u32, u32)> {
         })?;
     }
     Ok((checked, closed))
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RoleDetail {
+    #[serde(flatten)]
+    pub role: Role,
+    pub sightings: Vec<sightings::Sighting>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -305,7 +464,11 @@ pub fn register(s: &mut Setup) {
         Ok(out)
     });
     s.ops.add(Op::read("careers.role", "Open a role"), |c: Ctx, i: chausar_kernel::ById| async move {
-        c.read(|db| get(db, &i.id))
+        c.read(|db| {
+            let role = get(db, &i.id)?;
+            let sightings = sightings::of(db, &role)?;
+            Ok(RoleDetail { role, sightings })
+        })
     });
     s.ops.add(
         Op::write("careers.role_add", "Add a role found elsewhere").describe("For a job found by search. Needs the date on the posting and the employer's own domain. The same job already in the pool is not added twice.").ready(|c, v| async move { role_opens(&c, &v).map(drop) }).facts_in(|c, v| async move { given::facts(&c, "Add a role found elsewhere", role_opens(&c, &v)) }),

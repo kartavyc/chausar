@@ -6,9 +6,9 @@ pub mod fetch;
 pub mod given;
 pub mod website;
 
-use crate::db::{all, count, opt, strings};
+use crate::db::{all, count, opt};
 use crate::machines::*;
-use crate::roles::{self, Landed};
+use crate::roles::{self, Landed, Origin};
 use crate::{Config, text, time};
 use adapters::{Platform, Reading};
 use chausar_kernel::rusqlite::{self, Connection, Row, params};
@@ -20,6 +20,7 @@ use fetch::ReadError;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// How long a site that asked for a human check is left alone.
 const REST: Ms = 7 * DAY;
@@ -46,7 +47,7 @@ pub struct Source {
     pub open_roles: i64,
     pub next_at: Ms,
 }
-const SELECT: &str = "SELECT s.*, c.name AS company, c.domain AS domain, (SELECT count(*) FROM careers_roles r WHERE r.company_id=s.company_id AND r.state='open') AS open_roles FROM careers_sources s JOIN careers_companies c ON c.id=s.company_id";
+const SELECT: &str = "SELECT s.*, c.name AS company, c.domain AS domain, (SELECT count(*) FROM careers_roles r WHERE r.company_id=s.company_id AND r.state='open' AND EXISTS(SELECT 1 FROM careers_sightings p WHERE p.role_id=r.id AND p.withdrawn_at IS NULL AND p.origin IN (s.id, s.id || ':fallback'))) AS open_roles FROM careers_sources s JOIN careers_companies c ON c.id=s.company_id";
 fn row(r: &Row) -> rusqlite::Result<Source> {
     Ok(Source {
         id: r.get("id")?,
@@ -145,35 +146,47 @@ pub async fn sweep(c: &Ctx, id: &str) -> Result<Sweep> {
             .unwrap_or_else(|| given::own_page(&src.domain));
         got = website::read(&cfg.reader, &own).await;
     }
-    if got.is_err() {
+    let fallback = got.is_ok();
+    if !fallback {
         got = adapters::read(&cfg.reader, &cfg.bases, src.platform, &src.slug).await;
     }
-    let mut got = match got {
-        Ok(g) => g,
-        Err(e) => return c.write(|tx| failed(tx, &ws, &src, &e, started)),
-    };
-    if src.platform == Platform::Smartrecruiters {
-        fill_text(c, &cfg, &ws, &src.slug, &mut got).await?;
+    let platform = if fallback { Platform::Website } else { src.platform };
+    if platform == Platform::Smartrecruiters
+        && let Ok(read) = &mut got
+    {
+        fill_text(c, &cfg, &src.slug, read).await;
     }
-    c.write(|tx| landed(tx, &ws, &src, &got, started))
-}
-/// SmartRecruiters lists jobs without their text; fetch it for roles we would keep and do not have.
-async fn fill_text(c: &Ctx, cfg: &Config, ws: &str, slug: &str, got: &mut Reading) -> Result<()> {
-    let cutoff = time::posting_cutoff(c.k.now());
-    let mut left = 30;
-    for p in got.postings.iter_mut().filter(|p| p.posted_at.is_some_and(|d| d >= cutoff)) {
-        let have = c.read(|db| opt(db, "SELECT 1 FROM careers_postings p JOIN careers_roles r ON r.id=p.role_id WHERE p.workspace_id=? AND p.posting_key=? AND r.text IS NOT NULL", [ws, &text::posting_key(&p.url)], |_| Ok(())))?;
-        if have.is_some() || left == 0 {
-            continue;
+    let id = if fallback { format!("{id}:fallback") } else { id.to_string() };
+    c.write(|tx| {
+        let current = get(tx, &src.id)?;
+        if current.state == SourceState::Off {
+            return Err(Error::conflict("This source is turned off."));
         }
-        left -= 1;
-        if let Some(id) = &p.detail
-            && let Ok(t) = adapters::smart_text(&cfg.reader, &cfg.bases, slug, id).await
+        if let Some(latest) = opt(tx,
+            "SELECT started_at FROM careers_sweeps WHERE workspace_id=? AND source_id=? ORDER BY id DESC LIMIT 1",
+            [&ws, &src.id], |r| r.get::<_, Ms>(0))?
+            && latest > started
         {
-            p.text = t;
+            return Err(Error::conflict("A newer read of this source has already finished."));
+        }
+        match got {
+            Ok(got) => landed(tx, &ws, &current, platform, &id, &got, started),
+            Err(e) => failed(tx, &ws, &current, &e, started),
+        }
+    })
+}
+/// SmartRecruiters lists jobs without their text. Recheck details within the read budget
+/// so a changed description can make a reviewed pack stale.
+async fn fill_text(c: &Ctx, cfg: &Config, slug: &str, got: &mut Reading) {
+    let cutoff = time::posting_cutoff(c.k.now());
+    for p in got.postings.iter_mut().filter(|p| p.posted_at.is_some_and(|d| d >= cutoff)).take(30) {
+        if let Some(id) = &p.detail
+            && let Ok(body) = adapters::smart_text(&cfg.reader, &cfg.bases, slug, id).await
+        {
+            p.text = body;
+            p.detail = None;
         }
     }
-    Ok(())
 }
 
 fn record(tx: &Tx, ws: &str, s: &Sweep, started: Ms) -> Result<()> {
@@ -204,7 +217,16 @@ fn failed(tx: &Tx, ws: &str, src: &Source, e: &ReadError, started: Ms) -> Result
     Ok(out)
 }
 const EMPTY: &str = "The list came back empty. It is read again before any role is closed.";
-fn landed(tx: &Tx, ws: &str, src: &Source, got: &Reading, started: Ms) -> Result<Sweep> {
+fn landed(
+    tx: &Tx,
+    ws: &str,
+    src: &Source,
+    platform: Platform,
+    id: &str,
+    got: &Reading,
+    started: Ms,
+) -> Result<Sweep> {
+    let origin = Origin { id, url: &got.page };
     if got.postings.is_empty() && src.last_count.unwrap_or(0) > 0 && src.last_error.as_deref() != Some(EMPTY)
     {
         return failed(tx, ws, src, &ReadError::Refused(EMPTY.into()), started);
@@ -214,11 +236,28 @@ fn landed(tx: &Tx, ws: &str, src: &Source, got: &Reading, started: Ms) -> Result
         error: None,
         pages: got.pages,
         listed: got.postings.len() as u32,
-        complete: got.complete,
+        complete: got.complete && got.postings.iter().all(|p| p.has_url()),
         ..Sweep::failed(&src.id, "read", "")
     };
+    let mut links = BTreeMap::new();
     for p in &got.postings {
-        match roles::land(tx, ws, &src.company_id, &src.domain, src.platform, Some(&src.id), p)? {
+        if let Some(id) = &p.external_id {
+            let key = text::posting_key(&p.url);
+            if let Some(before) = links.insert(id, key.clone())
+                && before != key
+            {
+                return failed(
+                    tx,
+                    ws,
+                    src,
+                    &ReadError::Shape("one job has conflicting posting links".into()),
+                    started,
+                );
+            }
+        }
+    }
+    for p in &got.postings {
+        match roles::land(tx, ws, &src.company_id, &src.domain, platform, Some(&origin), p)? {
             Landed::Added(new) => {
                 s.fresh += 1;
                 s.added += u32::from(new);
@@ -227,16 +266,10 @@ fn landed(tx: &Tx, ws: &str, src: &Source, got: &Reading, started: Ms) -> Result
             Landed::TooOld => s.too_old += 1,
         }
     }
-    if got.complete {
-        // A job this source listed before and does not list now is closed.
-        let before = strings(
-            tx,
-            "SELECT r.id FROM careers_roles r WHERE r.company_id=? AND r.state!='closed' AND r.last_seen_at<? AND EXISTS(SELECT 1 FROM careers_postings p WHERE p.role_id=r.id AND p.source_id=?) AND NOT EXISTS(SELECT 1 FROM careers_postings p WHERE p.role_id=r.id AND p.source_id=? AND p.seen_at>=?)",
-            params![src.company_id, tx.now, src.id, src.id, tx.now],
-        )?;
-        for id in before {
-            roles::gone(tx, ws, &id, "the employer no longer lists it")?;
-            s.closed += 1;
+    if s.complete {
+        s.closed = roles::finish_read(tx, ws, &origin, &got.postings)?;
+        if id == src.id {
+            s.closed += close_legacy(tx, ws, src, got)?;
         }
     }
     tx.advance::<SourceMachine>(&src.id, SourceEvent::Worked, None)?;
@@ -249,6 +282,30 @@ fn landed(tx: &Tx, ws: &str, src: &Source, got: &Reading, started: Ms) -> Result
     tx.execute("UPDATE careers_sources SET errors=0, last_error=NULL, resume_at=NULL, last_read_at=?, last_ok_at=?, last_count=?, next_at=? WHERE id=?", params![tx.now, tx.now, s.listed, tx.now + gap, src.id])?;
     record(tx, ws, &s, started)?;
     Ok(s)
+}
+
+/// Earlier builds kept the source id on some posting links. A complete read of that same board
+/// can still retract them when the link identifies the board, even before it has a new sighting.
+fn close_legacy(tx: &Tx, ws: &str, src: &Source, got: &Reading) -> Result<u32> {
+    let urls: BTreeSet<_> = got.postings.iter().map(|p| text::posting_key(&p.url)).collect();
+    let previous = all(
+        tx,
+        "SELECT DISTINCT r.id,r.url FROM careers_roles r JOIN careers_postings p ON p.role_id=r.id
+        WHERE r.workspace_id=? AND r.origin IS NULL AND r.state!='closed' AND p.source_id=?",
+        [ws, &src.id],
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+    )?;
+    let mut closed = 0;
+    for (id, url) in previous {
+        let same_board =
+            adapters::detect(&url).is_some_and(|(p, board)| p == src.platform && board == src.slug);
+        let same_site = src.platform == Platform::Website && fetch::same_site(&url, &got.page);
+        if (same_board || same_site) && !urls.contains(&text::posting_key(&url)) {
+            roles::gone(tx, ws, &id, "the employer no longer lists it")?;
+            closed += 1;
+        }
+    }
+    Ok(closed)
 }
 
 pub struct SweepJob;

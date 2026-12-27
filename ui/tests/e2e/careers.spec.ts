@@ -61,6 +61,48 @@ test("the owner records a yes for exactly the application on screen", async ({ p
   expect(after.approved).toBe(changed.fingerprint);
 });
 
+test("a vacancy source is visible and a changed posting needs a fresh application review", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Vacancy review");
+  const { app: a } = await waiting(app.call, ws, "ready", {
+    name: "Isha Rao",
+    phone: "+447700900176",
+  });
+  const url = "https://orbitlabs.example/careers/product-manager";
+  await app.open(page, "/careers/jobs", ws);
+  await page.getByRole("button", { name: /Product Manager, Orbit Labs/ }).click();
+  const panel = page.getByRole("complementary").or(page.getByRole("dialog")).last();
+  await expect(panel.getByRole("heading", { name: "Posting sources" })).toBeVisible();
+  await expect(panel.getByRole("link", { name: url })).toHaveAttribute("href", url);
+  await expect(panel.getByText("Added from a posting link")).toBeVisible();
+
+  await page.goto(`${app.url}/careers?panel=job-application:${a.id}`);
+  await expect(panel.getByRole("button", { name: "Record their yes" })).toBeVisible();
+  await app.call(
+    "careers.role_add",
+    {
+      company: "Orbit Labs",
+      company_domain: "orbitlabs.example",
+      title: "Product Manager",
+      city: "Bengaluru",
+      url: `${url}?utm_source=share`,
+      posted_on: new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10),
+      text: "Own pricing and reporting.",
+    },
+    ws,
+  );
+  await expect(panel.getByText("The job posting changed after this application was prepared.")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Record their yes" })).toHaveCount(0);
+  await expect(panel.getByText("Own pricing and reporting.")).toBeVisible();
+  await panel.getByRole("button", { name: "Prepare again for review" }).click();
+  await expect(panel.getByRole("button", { name: "Record their yes" })).toBeVisible();
+  const refreshed = (await app.call("careers.application", { id: a.id }, ws)) as Application;
+  expect(refreshed.fingerprint).not.toBe(a.fingerprint);
+  expect(refreshed.approved).toBeNull();
+});
+
 test("a decision is kept in the owner's words and leaves the list", async ({ page, app }) => {
   const ws = await app.workspace("Switchkar flags");
   await app.call("careers.candidate_create", { name: "Neha Bhatt", phone: "+91 98220 40517" }, ws);

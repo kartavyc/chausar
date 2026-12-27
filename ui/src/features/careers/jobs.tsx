@@ -26,6 +26,7 @@ import {
   when,
 } from "@/kit";
 import { useQueryValue } from "@/shell/router";
+import { openPanel } from "@/shell/panel";
 import { useCan, useOwner } from "@/shell/role";
 import { AddPosting } from "./matching";
 import { Frame } from "./frame";
@@ -199,6 +200,7 @@ function Roles() {
                 stack
                 key={r.id}
                 title={`${r.title}, ${r.company}`}
+                onOpen={() => openPanel("job-posting", r.id)}
                 sub={[
                   r.city,
                   r.remote && t(REMOTE[r.remote] ?? r.remote),

@@ -40,6 +40,7 @@ export default defineFeature({
     "job-fit": () => import("./fit-panel"),
     "job-interview": () => import("./interview-panel"),
     "job-numbers": () => import("./numbers-panel"),
+    "job-posting": () => import("./posting-panel"),
     "job-report": () => import("./report-panel"),
   },
   find: [

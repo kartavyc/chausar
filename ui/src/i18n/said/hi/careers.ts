@@ -2,6 +2,13 @@ import type { Words } from "../../said-match";
 
 /** What the careers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The job posting changed after this application was prepared.":
+    "आवेदन तैयार होने के बाद नौकरी का विज्ञापन बदल गया।",
+  "This job is no longer open for applications.": "इस नौकरी के लिए अब आवेदन नहीं लिए जा रहे हैं।",
+  "Review the current posting and prepare the application again.": "मौजूदा विज्ञापन जाँचें और आवेदन फिर से तैयार करें।",
+  "This posting is already linked to a different employer.": "यह विज्ञापन पहले से किसी दूसरे नियोक्ता से जुड़ा है।",
+  "This posting link points to two different jobs.": "इस विज्ञापन का लिंक दो अलग-अलग नौकरियों से जुड़ा है।",
+  "A newer read of this source has already finished.": "इस स्रोत की एक नई जाँच पहले ही पूरी हो चुकी है।",
   "We could not verify a receipt for this exact application.": "हम इसी आवेदन की रसीद की पुष्टि नहीं कर पाए।",
   "Ask the operator to check the original submission records. Do not send the application again.":
     "संचालक से आवेदन भेजने के मूल रिकॉर्ड जाँचने को कहें। आवेदन दोबारा न भेजें।",

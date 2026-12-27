@@ -127,7 +127,7 @@ pub async fn ready(c: &Ctx, ws: &str, who: &candidates::Candidate, t: &Tell) -> 
             return Ok(Err("it has happened already".into()));
         }
     }
-    if !c.read(|db| due::wanted(db, &who.id, &t.kind, about, 0))? {
+    if !c.read(|db| due::wanted(db, &who.id, &t.kind, &t.key, 0))? {
         return Ok(Err("it has happened already".into()));
     }
     if let Some(why) = c.read(|db| crate::out::shut(db, ws, &who.id))? {

@@ -154,6 +154,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("careers_replies", Data),
     ("careers_reports", Data),
     ("careers_roles", Data),
+    ("careers_sightings", Data),
     ("careers_sends", Data),
     ("careers_settings", Data),
     ("careers_shadow_days", Data),
