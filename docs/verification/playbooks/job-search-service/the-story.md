@@ -1,6 +1,6 @@
 # From the sign-up form to the last letter
 
-Scenario `the-story` (tests/the-story.yaml), 114 steps passed. Every message below left a stand-in mailbox in the playbook check; nothing was sent to anyone real.
+Scenario `the-story` (tests/the-story.yaml), 124 steps passed. Every message below left a stand-in mailbox in the playbook check; nothing was sent to anyone real.
 
 Who wrote what: the letters come from the playbook's own templates, filled in by code from the records. The assistant writes three things in them: why a job may fit and what may be missing, the note to an employer, and the lines of a CV and its letter. Here no model wrote those either: they are scripted in the scenario file, as is what each reply was taken to mean. They show what code lets through, not how well a model writes. Every approval and every choice was made by the scenario in place of the owner; that is a test, not the owner's yes.
 
@@ -162,7 +162,7 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - Purpose: service
 - Prepared by: step 42: the workflow desk-round ran
 - Released by: step 43: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
-- Attached: CV v1 55304b45.pdf (1 KB), Cover letter v1 4df04ba8.pdf (1 KB)
+- Attached: CV v1 af4e955b.pdf (1 KB), Cover letter v1 bfbb57c6.pdf (1 KB)
 
 > Hello Nisha Rao,
 >
@@ -191,7 +191,7 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - Purpose: service
 - Prepared by: step 50: the workflow desk-round ran
 - Released by: step 51: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
-- Attached: CV v1 55304b45.pdf (1 KB), Cover letter v1 4df04ba8.pdf (1 KB)
+- Attached: CV v1 af4e955b.pdf (1 KB), Cover letter v1 bfbb57c6.pdf (1 KB)
 
 > Hello Nisha Rao,
 >
@@ -458,13 +458,13 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - To: nisha@rao-family.example
 - From: con_desk
 - About: js_client Nisha Rao
-- Purpose: reply
+- Purpose: service
 - Prepared by: step 108: the scenario chose "stop" at client-replies's step stop in place of the owner (a test choice, not the owner's)
-- Released by: step 110: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Released by: step 113: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
 
 > Hello Nisha Rao,
 >
-> As you asked, we have stopped. No more jobs are looked for, and nothing more is sent to any employer.
+> We have ended your job search service. No more jobs are looked for, and nothing more is sent to any employer.
 >
 > Once this letter has left we erase your profile, your answers, the papers we made, the list of jobs and our letters to each other from our system. If you want to keep your CV and letters, save them from your mail now.
 >
