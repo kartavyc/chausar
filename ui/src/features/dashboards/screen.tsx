@@ -12,6 +12,7 @@ import { Recent } from "./recent";
 import { AskBox } from "./ask";
 import { RecordPage, useRecordPage } from "./record-page";
 import { Library } from "./library";
+import { DesktopPages } from "./desktop-pages";
 
 export default function DashboardsScreen() {
   return <WorkspaceDashboards key={useWorkspace().id} />;
@@ -75,6 +76,7 @@ function WorkspaceDashboards() {
       width="wide"
       actions={
         <>
+          <DesktopPages />
           <YearReview />
           {start}
         </>

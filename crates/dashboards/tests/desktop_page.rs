@@ -55,6 +55,73 @@ async fn grant(c: &Ctx, target: &mut Value) {
     target["scope"] = preview["scope"].clone();
 }
 
+async fn launcher_access(c: &Ctx, targets: &[&Value]) -> chausar_kernel::Result<Value> {
+    c.call("dashboards.desktop_launcher_access", json!({"targets": targets})).await
+}
+
+fn host_login(k: &Kernel, account: &str, revision: &str) {
+    k.db()
+        .write(|tx| {
+            tx.execute(
+                "INSERT OR IGNORE INTO email_accounts(id,email,created_at) VALUES(?,?,?)",
+                (account, format!("{account}@example.test"), tx.now),
+            )?;
+            tx.execute(
+                "INSERT OR REPLACE INTO account_sessions(device,account_id,started_at,expires_at) VALUES('host',?,?,?)",
+                (account, tx.now, tx.now + 60_000),
+            )?;
+            base::set_setting(tx, "account:desktop_revision", &json!(revision))
+        })
+        .unwrap();
+}
+
+#[tokio::test]
+async fn launcher_management_keeps_ownership_when_the_page_or_dashboard_disappears() {
+    let (k, c, mut missing) = start().await;
+    host_login(&k, "first-owner", "first-login");
+    grant(&c, &mut missing).await;
+    let (account, page_scope) = missing["scope"].as_str().unwrap().split_once(':').unwrap();
+    let mut legacy = missing.clone();
+    legacy["scope"] = json!(page_scope);
+    let access = launcher_access(&c, &[&missing, &legacy]).await.unwrap();
+    assert_eq!(access["account"], account);
+    assert_eq!(access["current"], json!([true, true]));
+    assert!(launcher_access(&agent(&k, "agent"), &[&missing]).await.is_err());
+    assert!(launcher_access(&c.clone().with_paired(true), &[&missing]).await.is_err());
+    assert!(launcher_access(&c.clone().with_remote_origin(true), &[&missing]).await.is_err());
+
+    host_login(&k, "first-owner", "second-login");
+    assert_eq!(
+        launcher_access(&c, &[&missing, &legacy]).await.unwrap(),
+        json!({"account": account, "current": [false, false]})
+    );
+    assert_eq!(view(&c, &missing, true).await.unwrap_err().code, Code::NotFound);
+    let account = account.to_owned();
+    missing.as_object_mut().unwrap().remove("scope");
+    grant(&c, &mut missing).await;
+
+    let board = c.call("dashboards.get", json!({"id": missing["id"]})).await.unwrap();
+    let board = c.call("dashboards.save", json!({
+        "id": board["id"], "version": board["version"], "title": board["title"], "pages": [board["pages"][1]]
+    })).await.unwrap();
+    let mut archived = json!({"id": board["id"], "page": "second", "version": board["version"]});
+    grant(&c, &mut archived).await;
+    assert_eq!(launcher_access(&c, &[&missing, &archived]).await.unwrap()["current"], json!([false, true]));
+    assert_eq!(view(&c, &missing, true).await.unwrap_err().code, Code::NotFound);
+
+    c.call("dashboards.archive", json!({"id": board["id"]})).await.unwrap();
+    let access = launcher_access(&c, &[&missing, &archived]).await.unwrap();
+    assert_eq!(access, json!({"account": account, "current": [false, false]}));
+    assert_eq!(view(&c, &archived, true).await.unwrap_err().code, Code::NotFound);
+
+    c.call("account.sign_out", json!({})).await.unwrap();
+    assert_ne!(launcher_access(&c, &[&missing, &archived]).await.unwrap()["account"], account);
+    host_login(&k, "different-owner", "third-login");
+    let access = launcher_access(&c, &[&missing, &archived]).await.unwrap();
+    assert_ne!(access["account"], account);
+    assert_eq!(access["current"], json!([false, false]));
+}
+
 #[tokio::test]
 async fn shows_only_one_exact_page_and_refuses_ambient_or_stale_access() {
     let (k, c, mut target) = start().await;

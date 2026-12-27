@@ -138,7 +138,11 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
           )}
           {page && <Present d={d} start={page} show={presenting} setShow={present} />}
           {page && <LiveButton dashboard={d} page={page.id} />}
-          {page && <DesktopPages dashboard={d} page={page} />}
+          {page?.id && (
+            <DesktopPages
+              selection={{ target: { id: d.id, page: page.id, version: d.version }, title: page.title }}
+            />
+          )}
           <More d={d} refresh={refresh} openHistory={() => showHistory(true)} />
         </>
       }

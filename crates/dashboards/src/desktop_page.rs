@@ -3,12 +3,12 @@
 mod questions;
 
 use crate::{data, doc::Doc, hash, render, store};
-use chausar_kernel::{Code, Ctx, Error, Kernel, Op, Result, Setup, base, new_id};
+use chausar_kernel::{Code, Ctx, Error, Kernel, Ms, Op, Result, Setup, base, new_id};
 use chausar_server::desktop_questions as desktop;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[derive(Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -41,6 +41,18 @@ struct ViewResult {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct LauncherAccess {
+    targets: Vec<Page>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct LauncherAccessResult {
+    account: String,
+    current: Vec<bool>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Ask {
     target: Page,
     question: String,
@@ -64,36 +76,75 @@ fn checked(
     ws: &str,
     target: &Page,
 ) -> Result<(String, String, crate::doc::Page)> {
-    let workspace = base::workspace(db, ws).map_err(|_| unavailable())?;
-    let mut dashboard = store::get(db, k.now(), ws, &target.id).map_err(|_| unavailable())?;
-    if workspace.state != base::WorkspaceState::Active
-        || dashboard.version != target.version
-        || chausar_kernel::hold::is_held(db, ws)?
-    {
-        return Err(unavailable());
+    PageAccess::read(db, k.now())?.check(db, ws, target)
+}
+
+struct PageAccess {
+    now: Ms,
+    account: String,
+    session: Value,
+}
+
+impl PageAccess {
+    fn read(db: &Connection, now: Ms) -> Result<Self> {
+        let (account, session) = chausar_server::desktop_account_scope(db, now)?;
+        Ok(Self { now, account: hash(&account.to_string()), session })
     }
-    let index = dashboard.pages.iter().position(|page| page.id == target.page).ok_or_else(unavailable)?;
-    let page = dashboard.pages.swap_remove(index);
-    let (account, session) = chausar_server::desktop_account_scope(db, k.now())?;
-    let page_scope = hash(&serde_json::to_string(&(
-        session,
-        ws,
-        workspace.created_at,
-        workspace.updated_at,
-        &dashboard.id,
-        dashboard.created_at,
-        dashboard.version,
-        &dashboard.title,
-        &page,
-    ))?);
-    let scope = format!("{}:{page_scope}", hash(&account.to_string()));
-    let scope = match &target.scope {
-        // Older installations stored only the page and login fingerprint.
-        Some(saved) if *saved == scope || *saved == page_scope => saved.clone(),
-        Some(_) => return Err(unavailable()),
-        None => scope,
-    };
-    Ok((scope, workspace.name, page))
+
+    fn check(&self, db: &Connection, ws: &str, target: &Page) -> Result<(String, String, crate::doc::Page)> {
+        let workspace = base::workspace(db, ws).map_err(|_| unavailable())?;
+        let mut dashboard = store::get(db, self.now, ws, &target.id).map_err(|_| unavailable())?;
+        if workspace.state != base::WorkspaceState::Active
+            || dashboard.version != target.version
+            || chausar_kernel::hold::is_held(db, ws)?
+        {
+            return Err(unavailable());
+        }
+        let index = dashboard.pages.iter().position(|page| page.id == target.page).ok_or_else(unavailable)?;
+        let page = dashboard.pages.swap_remove(index);
+        let page_scope = hash(&serde_json::to_string(&(
+            &self.session,
+            ws,
+            workspace.created_at,
+            workspace.updated_at,
+            &dashboard.id,
+            dashboard.created_at,
+            dashboard.version,
+            &dashboard.title,
+            &page,
+        ))?);
+        let scope = format!("{}:{page_scope}", self.account);
+        let scope = match &target.scope {
+            // Older installations stored only the page and login fingerprint.
+            Some(saved) if *saved == scope || *saved == page_scope => saved.clone(),
+            Some(_) => return Err(unavailable()),
+            None => scope,
+        };
+        Ok((scope, workspace.name, page))
+    }
+}
+
+async fn launcher_access(c: Ctx, i: LauncherAccess) -> Result<LauncherAccessResult> {
+    let ws = host(&c)?;
+    c.read(|db| {
+        let snapshot = db.unchecked_transaction()?;
+        let access = PageAccess::read(&snapshot, c.k.now())?;
+        let mut current = Vec::with_capacity(i.targets.len());
+        for target in i.targets {
+            // A current page only proves access to an installation when its saved scope matches.
+            let available = if target.scope.is_some() {
+                match access.check(&snapshot, ws, &target) {
+                    Ok(_) => true,
+                    Err(e) if e.code == Code::NotFound => false,
+                    Err(e) => return Err(e),
+                }
+            } else {
+                false
+            };
+            current.push(available);
+        }
+        Ok(LauncherAccessResult { account: access.account, current })
+    })
 }
 
 async fn view(c: Ctx, i: View) -> Result<ViewResult> {
@@ -148,6 +199,12 @@ pub(super) fn register(s: &mut Setup) {
         questions::status,
     );
     o.add(Op::read("dashboards.desktop_page", "Read one desktop page").ui_only(), view);
+    o.add(
+        Op::read("dashboards.desktop_launcher_access", "Check desktop launcher access")
+            .ui_only()
+            .owner_only(),
+        launcher_access,
+    );
     o.add(
         Op::write("dashboards.desktop_ask", "Ask about one desktop page").ui_only(),
         |c: Ctx, i: Ask| async move {

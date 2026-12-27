@@ -221,10 +221,31 @@ fn call(engine: &Engine, ws: &str, op: &str, input: Value) -> Result<Value, &'st
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Management {
     Supported,
-    List { workspace: String, target: Target },
+    List { workspace: String, target: Option<Target> },
     Install { workspace: String, target: Target, hindi: bool },
     Open { workspace: String, target: Target, id: String },
-    Revoke { workspace: String, target: Target, id: String },
+    Revoke { workspace: String, target: Option<Target>, id: String },
+}
+
+#[derive(Deserialize)]
+struct LauncherAccess {
+    account: String,
+    current: Vec<bool>,
+}
+
+fn launcher_access(
+    engine: &Engine,
+    workspace: &str,
+    grants: &[Grant],
+) -> Result<LauncherAccess, &'static str> {
+    let targets = grants.iter().map(Grant::input).collect::<Vec<_>>();
+    let result =
+        call(engine, workspace, "dashboards.desktop_launcher_access", json!({ "targets": targets }))?;
+    let access: LauncherAccess = serde_json::from_value(result).map_err(|_| UNAVAILABLE)?;
+    if access.current.len() != grants.len() {
+        return Err(UNAVAILABLE);
+    }
+    Ok(access)
 }
 
 #[tauri::command]
@@ -242,38 +263,35 @@ pub async fn desktop_page_manage(window: WebviewWindow, request: Management) -> 
         let engine = app.state::<Arc<Engine>>();
         let registry = registry(&engine);
         let access = ACCESS.lock().map_err(|_| FAILED)?;
-        let (workspace, target) = match &request {
-            Management::Supported => unreachable!(),
-            Management::List { workspace, target }
-            | Management::Install { workspace, target, .. }
-            | Management::Open { workspace, target, .. }
-            | Management::Revoke { workspace, target, .. } => (workspace, target),
-        };
-        let view = call(
-            &engine,
-            workspace,
-            "dashboards.desktop_page",
-            json!({ "target": target, "render": false }),
-        )?;
-        let scope = view["scope"].as_str().ok_or(UNAVAILABLE)?;
         match &request {
             Management::Supported => unreachable!(),
-            Management::List { .. } => Ok(json!(
-                registry
-                    .entries(workspace, target, scope)?
+            Management::List { workspace, target } => {
+                let grants = registry.entries(workspace, target.as_ref())?;
+                let check = launcher_access(&engine, workspace, &grants)?;
+                let copies = grants
                     .into_iter()
-                    .map(|grant| {
-                        let current = grant.current(target, scope);
+                    .zip(check.current)
+                    .filter(|(grant, current)| grant.manageable(&check.account, *current))
+                    .map(|(grant, current)| {
+                        let current =
+                            current && target.as_ref().is_none_or(|t| t.version == grant.target.version);
                         let title = launcher::name(if current { &grant.title } else { "" }, &grant.id);
                         json!({"id": grant.id, "title": title, "current": current})
                     })
-                    .collect::<Vec<_>>()
-            )),
-            Management::Install { hindi, .. } => {
+                    .collect::<Vec<_>>();
+                Ok(json!(copies))
+            }
+            Management::Install { workspace, target, hindi } => {
+                let view = call(
+                    &engine,
+                    workspace,
+                    "dashboards.desktop_page",
+                    json!({ "target": target, "render": false }),
+                )?;
                 let field = |key| view[key].as_str().ok_or(FAILED).map(str::to_owned);
                 let grant = Grant {
                     id: field("launcher")?,
-                    scope: scope.to_owned(),
+                    scope: field("scope")?,
                     title: field("title")?,
                     target: target.clone(),
                     workspace: workspace.clone(),
@@ -296,20 +314,27 @@ pub async fn desktop_page_manage(window: WebviewWindow, request: Management) -> 
                 }
                 Ok(json!({"id": grant.id}))
             }
-            Management::Open { id, .. } => {
-                let grant = registry.read_matching(id, workspace, target, scope)?;
-                if !grant.current(target, scope) {
+            Management::Open { workspace, target, id } => {
+                let grant = registry.read_in(id, workspace, Some(target))?;
+                if grant.target.version != target.version {
                     return Err(UNAVAILABLE);
                 }
+                call(
+                    &engine,
+                    workspace,
+                    "dashboards.desktop_page",
+                    json!({ "target": grant.input(), "render": false }),
+                )?;
                 drop(access);
                 let handle = app.clone();
                 let id = id.clone();
                 app.run_on_main_thread(move || open(&handle, &id)).map_err(|_| FAILED)?;
                 Ok(Value::Null)
             }
-            Management::Revoke { id, .. } => {
-                let grant = registry.read_matching(id, workspace, target, scope)?;
-                registry.revoke(id)?;
+            Management::Revoke { workspace, target, id } => {
+                let grant = registry.read_in(id, workspace, target.as_ref())?;
+                let check = launcher_access(&engine, workspace, std::slice::from_ref(&grant))?;
+                let removed = registry.revoke(&grant, &check.account, check.current[0], platform, &folder)?;
                 if let Ok(mut sessions) = app.state::<Windows>().0.lock() {
                     sessions.remove(id);
                 }
@@ -317,7 +342,6 @@ pub async fn desktop_page_manage(window: WebviewWindow, request: Management) -> 
                 if let Some(page) = app.get_webview_window(&label(id)) {
                     let _ = page.close();
                 }
-                let removed = platform.remove(&folder, id, &grant.title).is_ok();
                 Ok(json!({"removed": removed}))
             }
         }

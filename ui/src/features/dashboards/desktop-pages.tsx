@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 import { AppWindow } from "lucide-react";
-import { useCurrentServer, useWorkspace } from "@/engine";
+import { useCurrentServer, useEvents, useWorkspace } from "@/engine";
 import { language, t } from "@/i18n";
 import { Button, Dialog, IconButton, Waiting } from "@/kit";
-import type { Dashboard, Page } from "@/contracts";
 
 type Call = <T>(command: string, args: { request: unknown }) => Promise<T>;
 type Copy = { id: string; title: string; current: boolean };
+type Target = { id: string; page: string; version: number };
+type Selection = { target: Target; title: string };
+type Change = { kind: "install"; hindi: boolean } | { kind: "open" | "revoke"; id: string };
 
 function native() {
   return (window.__TAURI__ as { core?: { invoke?: Call } } | undefined)?.core?.invoke;
 }
 
-export function DesktopPages({ dashboard, page }: { dashboard: Dashboard; page: Page }) {
+export function DesktopPages({ selection }: { selection?: Selection }) {
   const server = useCurrentServer();
   const workspace = useWorkspace().id;
   const owner = window.__CHAUSAR__;
@@ -24,6 +26,9 @@ export function DesktopPages({ dashboard, page }: { dashboard: Dashboard; page: 
   );
   const [supported, setSupported] = useState(false);
   const [show, setShow] = useState(false);
+  useEvents((event) => {
+    if (event.topic === "account") setShow(false);
+  });
   useEffect(() => {
     if (!local) return;
     let here = true;
@@ -38,16 +43,15 @@ export function DesktopPages({ dashboard, page }: { dashboard: Dashboard; page: 
       here = false;
     };
   }, [local]);
-  if (!local || !supported || !page.id) return null;
+  if (!local || !supported) return null;
   return (
     <>
       <IconButton icon={AppWindow} label={t("Desktop page launchers")} onClick={() => setShow(true)} />
       {show && (
         <Launchers
-          key={JSON.stringify([workspace, dashboard.id, page.id, dashboard.version])}
+          key={JSON.stringify([workspace, selection?.target])}
           workspace={workspace}
-          target={{ id: dashboard.id, page: page.id, version: dashboard.version }}
-          title={page.title}
+          selection={selection}
           close={() => setShow(false)}
         />
       )}
@@ -55,18 +59,13 @@ export function DesktopPages({ dashboard, page }: { dashboard: Dashboard; page: 
   );
 }
 
-type Target = { id: string; page: string; version: number };
-type Change = { kind: "install"; hindi: boolean } | { kind: "open" | "revoke"; id: string };
-
 function Launchers({
   workspace,
-  target,
-  title,
+  selection,
   close,
 }: {
   workspace: string;
-  target: Target;
-  title: string;
+  selection?: Selection;
   close: () => void;
 }) {
   const [copies, setCopies] = useState<Copy[]>();
@@ -74,11 +73,11 @@ function Launchers({
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [picked, pick] = useState<Copy>();
-  const { id, page, version } = target;
+  const { id, page, version } = selection?.target ?? {};
   const request = useCallback(
     <T,>(fields: { kind: "list" } | Change) =>
       native()!<T>("desktop_page_manage", {
-        request: { workspace, target: { id, page, version }, ...fields },
+        request: { workspace, ...(id === undefined ? {} : { target: { id, page, version } }), ...fields },
       }),
     [workspace, id, page, version],
   );
@@ -110,7 +109,9 @@ function Launchers({
       setCopies(await request<Copy[]>({ kind: "list" }));
     } catch {
       setError(
-        t("The launcher could not be changed. Check that this page is still available and try again."),
+        input.kind === "revoke"
+          ? t("The launcher could not be revoked. Try again.")
+          : t("The launcher could not be changed. Check that this page is still available and try again."),
       );
     } finally {
       setBusy(false);
@@ -122,10 +123,13 @@ function Launchers({
       open
       onOpenChange={(open) => !open && close()}
       title={t("Desktop page launchers")}
-      about={t(
-        "Install a shortcut for “{title}” on this computer. Each shortcut opens only this version of the page.",
-        { title },
-      )}
+      about={
+        selection &&
+        t(
+          "Install a shortcut for “{title}” on this computer. Each shortcut opens only this version of the page.",
+          { title: selection.title },
+        )
+      }
       actions={
         picked ? (
           <>
@@ -141,14 +145,16 @@ function Launchers({
             <Button onClick={close} disabled={busy}>
               {t("Close")}
             </Button>
-            <Button
-              kind="primary"
-              busy={busy}
-              disabled={!copies}
-              onClick={() => void change({ kind: "install", hindi: language() === "hi" })}
-            >
-              {t("Install desktop launcher")}
-            </Button>
+            {selection && (
+              <Button
+                kind="primary"
+                busy={busy}
+                disabled={!copies}
+                onClick={() => void change({ kind: "install", hindi: language() === "hi" })}
+              >
+                {t("Install desktop launcher")}
+              </Button>
+            )}
           </>
         )
       }
@@ -171,6 +177,8 @@ function Launchers({
         </p>
       ) : !copies && !error ? (
         <Waiting />
+      ) : copies?.length === 0 ? (
+        <p className="text-fg2">{t("No desktop launchers to manage.")}</p>
       ) : (
         <ul className="divide-y divide-line">
           {copies?.map((copy) => (
@@ -179,12 +187,14 @@ function Launchers({
                 {copy.title}
                 {!copy.current && <p className="text-sm text-mute">{t("Page access changed")}</p>}
               </div>
-              <Button
-                disabled={busy || !copy.current}
-                onClick={() => void change({ kind: "open", id: copy.id })}
-              >
-                {t("Open launcher")}
-              </Button>
+              {selection && (
+                <Button
+                  disabled={busy || !copy.current}
+                  onClick={() => void change({ kind: "open", id: copy.id })}
+                >
+                  {t("Open launcher")}
+                </Button>
+              )}
               <Button disabled={busy} onClick={() => pick(copy)}>
                 {t("Revoke")}
               </Button>

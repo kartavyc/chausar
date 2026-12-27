@@ -171,5 +171,6 @@ export const hi: Words = {
   "This desktop page is no longer available.": "यह डेस्कटॉप पेज अब उपलब्ध नहीं है।",
   "Open this page on the computer that installed it.": "इस पेज को उस कंप्यूटर पर खोलें जहाँ यह इंस्टॉल हुआ था।",
   "Read one desktop page": "एक डेस्कटॉप पेज पढ़ें",
+  "Check desktop launcher access": "डेस्कटॉप शॉर्टकट की पहुँच जाँचें",
   "Ask about one desktop page": "एक डेस्कटॉप पेज के बारे में पूछें",
 };

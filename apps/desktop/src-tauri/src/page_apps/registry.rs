@@ -1,10 +1,10 @@
-use super::{Ability, FAILED, Target, UNAVAILABLE, valid_id};
+use super::{Ability, FAILED, Platform, Target, UNAVAILABLE, valid_id};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -23,20 +23,17 @@ impl Grant {
         json!({"id": self.target.id, "page": self.target.page, "version": self.target.version, "scope": self.scope})
     }
 
-    pub fn current(&self, target: &Target, scope: &str) -> bool {
-        self.target.version == target.version
-            && (self.scope == scope || scope.split_once(':').is_some_and(|(_, page)| self.scope == page))
+    pub fn manageable(&self, account: &str, current: bool) -> bool {
+        // Legacy grants lack an account binding. Only their exact original page and login prove ownership.
+        match self.scope.split_once(':') {
+            Some((saved, _)) => saved == account,
+            None => current,
+        }
     }
 
-    fn matches(&self, ws: &str, target: &Target, scope: &str) -> bool {
+    fn matches(&self, ws: &str, target: Option<&Target>) -> bool {
         self.workspace == ws
-            && self.target.id == target.id
-            && self.target.page == target.page
-            && match (self.scope.split_once(':'), scope.split_once(':')) {
-                (Some((saved, _)), Some((current, _))) => saved == current,
-                // A legacy grant has no separate account binding. Match only the current page and login.
-                _ => self.current(target, scope),
-            }
+            && target.is_none_or(|target| self.target.id == target.id && self.target.page == target.page)
     }
 }
 
@@ -53,15 +50,9 @@ impl Registry {
         if grant.id == id { Ok(grant) } else { Err(UNAVAILABLE) }
     }
 
-    pub fn read_matching(
-        &self,
-        id: &str,
-        ws: &str,
-        target: &Target,
-        scope: &str,
-    ) -> Result<Grant, &'static str> {
+    pub fn read_in(&self, id: &str, ws: &str, target: Option<&Target>) -> Result<Grant, &'static str> {
         let grant = self.read(id)?;
-        if grant.matches(ws, target, scope) { Ok(grant) } else { Err(UNAVAILABLE) }
+        if grant.matches(ws, target) { Ok(grant) } else { Err(UNAVAILABLE) }
     }
 
     pub fn save(&self, grant: &Grant) -> Result<(), &'static str> {
@@ -79,7 +70,7 @@ impl Registry {
         out.map_err(|_| FAILED)
     }
 
-    pub fn entries(&self, ws: &str, target: &Target, scope: &str) -> Result<Vec<Grant>, &'static str> {
+    pub fn entries(&self, ws: &str, target: Option<&Target>) -> Result<Vec<Grant>, &'static str> {
         let entries = match fs::read_dir(&self.0) {
             Ok(entries) => entries,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
@@ -89,12 +80,23 @@ impl Registry {
             .filter_map(Result::ok)
             .filter_map(|e| e.file_name().into_string().ok())
             .filter_map(|file| self.read(file.strip_suffix(".json")?).ok())
-            .filter(|grant| grant.matches(ws, target, scope))
+            .filter(|grant| grant.matches(ws, target))
             .collect())
     }
 
-    pub fn revoke(&self, id: &str) -> Result<(), &'static str> {
-        fs::remove_file(self.file(id)?).map_err(|_| FAILED)
+    pub fn revoke(
+        &self,
+        grant: &Grant,
+        account: &str,
+        current: bool,
+        platform: Platform,
+        folder: &Path,
+    ) -> Result<bool, &'static str> {
+        if !grant.manageable(account, current) {
+            return Err(UNAVAILABLE);
+        }
+        fs::remove_file(self.file(&grant.id)?).map_err(|_| FAILED)?;
+        Ok(platform.remove(folder, &grant.id, &grant.title).is_ok())
     }
 }
 
@@ -130,56 +132,63 @@ mod tests {
         registry.save(&first).unwrap();
         registry.save(&second).unwrap();
         assert!(!registry.read(&first.id).unwrap().approved.contains(&Ability::Notify));
-        registry.revoke(&first.id).unwrap();
+        assert!(registry.revoke(&first, "first-account", true, Platform::Linux, &root).unwrap());
         assert!(registry.read(&first.id).is_err());
         assert!(registry.read("../desktop-pages").is_err());
-        assert_eq!(registry.entries(&first.workspace, &first.target, &first.scope).unwrap().len(), 1);
+        assert_eq!(registry.entries(&first.workspace, Some(&first.target)).unwrap().len(), 1);
         let remaining = registry.read(&second.id).unwrap();
         assert!(!remaining.approved.contains(&Ability::Ask));
         assert!(remaining.approved.contains(&Ability::Notify));
-        assert!(!remaining.matches("other-workspace", &second.target, &second.scope));
+        assert!(registry.read_in(&remaining.id, "other-workspace", None).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn management_lists_and_selects_only_the_current_accounts_copies() {
+    fn obsolete_copies_can_be_listed_and_removed_only_by_the_installing_account() {
         let (root, registry, first) = fixture("accounts");
+        let folder = root.join("shortcuts");
+        let platform = Platform::Linux;
         let mut second = first.clone();
         second.id = "pageapp_22222222222222222222222222222222".into();
         second.scope = "second-account:second-logins-page".into();
-        registry.save(&first).unwrap();
-        registry.save(&second).unwrap();
-        for (own, other) in [(&first, &second), (&second, &first)] {
-            let visible = registry.entries(&own.workspace, &own.target, &own.scope).unwrap();
+        for grant in [&first, &second] {
+            registry.save(grant).unwrap();
+            platform.write(&folder, &root.join("Chausar"), &grant.id, &grant.title).unwrap();
+        }
+        for (account, own, other) in [("first-account", &first, &second), ("second-account", &second, &first)]
+        {
+            let visible: Vec<_> = registry
+                .entries(&own.workspace, None)
+                .unwrap()
+                .into_iter()
+                .filter(|grant| grant.manageable(account, false))
+                .collect();
             assert_eq!(visible.len(), 1);
             assert_eq!(visible[0].id, own.id);
-            assert!(visible[0].current(&own.target, &own.scope));
-            assert!(registry.read_matching(&other.id, &own.workspace, &own.target, &own.scope).is_err());
+            assert!(registry.revoke(other, account, false, platform, &folder).is_err());
+            assert!(registry.read(&other.id).is_ok());
         }
 
-        // The same account can still revoke an old copy after updating the dashboard or signing in again.
-        let mut updated = first.target.clone();
-        updated.version += 1;
-        let scope = "first-account:page-version-two";
-        let grant = registry.read_matching(&first.id, &first.workspace, &updated, scope).unwrap();
-        assert!(!grant.current(&updated, scope));
-        assert!(!grant.current(&first.target, "first-account:new-login"));
-        registry.revoke(&grant.id).unwrap();
+        let grant = registry.read_in(&first.id, &first.workspace, None).unwrap();
+        assert!(registry.revoke(&grant, "first-account", false, platform, &folder).unwrap());
+        assert!(registry.read(&first.id).is_err());
         assert!(registry.read(&second.id).is_ok());
+        assert!(!folder.join(format!("dev.chausar.{}.desktop", first.id)).exists());
+        assert!(folder.join(format!("dev.chausar.{}.desktop", second.id)).is_file());
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn a_legacy_copy_is_manageable_only_when_its_original_page_and_login_are_current() {
         let (root, registry, mut grant) = fixture("legacy");
-        let scope = std::mem::replace(&mut grant.scope, "page-version-one".into());
+        grant.scope = "page-version-one".into();
         registry.save(&grant).unwrap();
-        let visible = registry.entries(&grant.workspace, &grant.target, &scope).unwrap();
-        assert_eq!(visible.len(), 1);
-        assert!(visible[0].current(&grant.target, &scope));
-        let different = "second-account:second-logins-page";
-        assert!(registry.entries(&grant.workspace, &grant.target, different).unwrap().is_empty());
-        assert!(registry.read_matching(&grant.id, &grant.workspace, &grant.target, different).is_err());
+        let saved = registry.read_in(&grant.id, &grant.workspace, Some(&grant.target)).unwrap();
+        assert!(saved.manageable("first-account", true));
+        assert!(!saved.manageable("first-account", false));
+        assert!(registry.revoke(&saved, "first-account", false, Platform::Linux, &root).is_err());
+        let wrong_page = Target { page: "sibling".into(), ..grant.target.clone() };
+        assert!(registry.read_in(&grant.id, &grant.workspace, Some(&wrong_page)).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 }

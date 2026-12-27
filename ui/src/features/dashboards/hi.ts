@@ -428,10 +428,12 @@ export const hi = {
   "{shown} of {n} groups shown": "{n} में से {shown} समूह दिखाए गए",
   "Desktop page launchers": "पेज के डेस्कटॉप शॉर्टकट",
   "Desktop launchers could not be listed.": "डेस्कटॉप शॉर्टकट की सूची नहीं खुल सकी।",
+  "No desktop launchers to manage.": "प्रबंधित करने के लिए कोई डेस्कटॉप शॉर्टकट नहीं है।",
   "Access was revoked. Remove the leftover shortcut from this computer.":
     "पहुँच हटा दी गई है। इस कंप्यूटर से बचा हुआ शॉर्टकट हटा दें।",
   "The launcher could not be changed. Check that this page is still available and try again.":
     "शॉर्टकट में बदलाव नहीं हो सका। देखें कि पेज उपलब्ध है और फिर कोशिश करें।",
+  "The launcher could not be revoked. Try again.": "शॉर्टकट की पहुँच नहीं हट सकी। फिर कोशिश करें।",
   "Install a shortcut for “{title}” on this computer. Each shortcut opens only this version of the page.":
     "इस कंप्यूटर पर “{title}” का शॉर्टकट इंस्टॉल करें। हर शॉर्टकट पेज का केवल यही संस्करण खोलता है।",
   "Revoke launcher": "शॉर्टकट की पहुँच हटाएँ",
