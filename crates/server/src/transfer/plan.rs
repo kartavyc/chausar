@@ -107,6 +107,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("cal_calendars", Data),
     ("cal_events", Data),
     ("careers_access", Power("mode: what an agent may do in careers", Asleep)),
+    ("careers_applications", Power("approved: an application the owner agreed to send", Asleep)),
     (
         "careers_approach_questions",
         Dropped {
@@ -114,7 +115,6 @@ pub const FATES: &[(&str, Fate)] = &[
             moves: false,
         },
     ),
-    ("careers_applications", Power("approved: an application the owner agreed to send", Asleep)),
     ("careers_availability", Data),
     ("careers_candidates", Data),
     ("careers_clocks", Power("state: a clock that runs out and acts", Asleep)),
@@ -714,4 +714,12 @@ fn route(c: &Connection, t: &str, routed: &BTreeMap<String, Route>) -> Result<Op
         .into_iter()
         .find(|(_, p, _)| routed.contains_key(p))
         .map(|(col, parent, parent_col)| Route::Child { col, parent, parent_col }))
+}
+
+#[test]
+fn transfer_tables_are_strictly_sorted_for_lookup() {
+    for pair in FATES.windows(2) {
+        let (left, right) = (pair[0].0, pair[1].0);
+        assert!(left < right, "transfer table {left} must come before {right} without duplicates");
+    }
 }
