@@ -95,6 +95,19 @@ async fn a_desk_profile_answer_requires_the_authenticated_reply_to_the_current_c
     let input = |h| json!({"candidate_id":p, "card_id":card, "answer":"Yes", "heard":h});
     let assistant = w.at("profile", Autonomy::Autonomous);
     assert_eq!(member(&w).call(PROFILE, input(Value::Null)).await.unwrap_err().code, Code::Denied);
+    let detail = w.ok("careers.candidate", json!({"id": p})).await;
+    let profile = detail["questions"].as_array().unwrap().iter().find(|q| q["kind"] == "profile").unwrap();
+    let answer = |words, heard| json!({"id": profile["id"], "answer": words, "heard": heard});
+    assert_eq!(
+        member(&w)
+            .call("careers.question_answer", answer("Looks right", Value::Null))
+            .await
+            .unwrap_err()
+            .code,
+        Code::Denied
+    );
+    assert_eq!(w.ok("careers.candidate", json!({"id": p})).await["questions"], detail["questions"]);
+    assert_eq!(w.ok("careers.evidence", json!({"id": p})).await[0]["state"], "claimed");
 
     let scheduling = Post::direct_reply(
         &w.c,
@@ -103,6 +116,10 @@ async fn a_desk_profile_answer_requires_the_authenticated_reply_to_the_current_c
         "Yes",
     );
     post.attest(&w.c, scheduling["message_id"].as_str().unwrap(), EMAIL);
+    assert_eq!(
+        member(&w).call("careers.question_answer", answer("Yes", scheduling.clone())).await.unwrap_err().code,
+        Code::Conflict
+    );
     let heard = question(&w, "profile", "profile", card, card, "Yes");
     for wrong in [scheduling, heard.clone()] {
         assert_eq!(assistant.call(PROFILE, input(wrong)).await.unwrap_err().code, Code::Conflict);
@@ -129,7 +146,11 @@ async fn a_desk_profile_answer_requires_the_authenticated_reply_to_the_current_c
         Ok(())
     })
     .unwrap();
-    assert_eq!(assistant.call(PROFILE, input(heard.clone())).await.unwrap()["confirmed"], true);
+    member(&w).call("careers.question_answer", answer("Yes", heard.clone())).await.unwrap();
+    assert_eq!(
+        w.ok("careers.profile_confirmation", json!({"candidate_id":p,"card_id":card})).await["confirmed"],
+        true
+    );
 
     // An older whole yes still cannot confirm the replacement card.
     w.k.clock().advance(2000);

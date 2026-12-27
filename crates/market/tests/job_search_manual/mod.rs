@@ -119,11 +119,46 @@ fn question_cleared(file: &Value) {
     }
 }
 
+async fn desk_caught_up(k: &Kernel) {
+    let through = k.db().last_seq().unwrap();
+    testkit::eventually("the desk to check the recorded approval", || {
+        k.db()
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT seq>=? FROM event_cursors WHERE name='market.candidate_review'",
+                    [through],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap()
+    })
+    .await;
+}
+
+async fn approve_pack(c: &Ctx, file: &Value) -> Value {
+    let statement = call(
+        c,
+        "careers.statement_add",
+        json!({
+            "candidate_id": file["fields"]["candidate"], "kind": "call", "text": "Yes"
+        }),
+    )
+    .await;
+    call(
+        c,
+        "careers.application_approve",
+        json!({
+            "id": file["fields"]["asked_about"], "fingerprint": file["fields"]["asked_version"],
+            "statement_id": statement["id"], "quote": "Yes"
+        }),
+    )
+    .await
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn recorded_profile_uses_the_current_confirmed_card_and_starts_the_desk() {
+async fn a_profile_recorded_in_job_search_starts_the_desk_without_an_inbox_reply() {
     let (k, home, id) = desk("  # A fresh Yes to the intake questions", false).await;
     let c = testkit::owner(&k);
-    let review = reply(&k, &c, "Is this you? Please check your profile").await;
     let file = call(&c, "objects.get", json!({"id": id})).await;
     let candidate = &file["fields"]["candidate"];
     assert_eq!(file["state"], "joining");
@@ -167,11 +202,37 @@ async fn recorded_profile_uses_the_current_confirmed_card_and_starts_the_desk() 
     .await;
     assert_eq!(approved["confirmed"], true);
 
-    answer(&c, &review, "recorded").await;
-    finish(&c, &review).await;
+    desk_caught_up(&k).await;
     let file = call(&c, "objects.get", json!({"id": id})).await;
     assert_eq!(file["state"], "active");
     assert_eq!(file["fields"]["city"], "Mysuru");
+    question_cleared(&file);
+    let weekly = call(
+        &c,
+        "objects.query",
+        json!({
+            "type": "js_client", "where": [{"field": "state", "op": "eq", "value": "active"}]
+        }),
+    )
+    .await;
+    assert!(weekly["rows"].as_array().unwrap().iter().any(|r| r["id"] == id));
+    k.shutdown().await;
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pack_recorded_in_job_search_clears_its_question_without_an_inbox_reply() {
+    let (k, home, id) = desk("  # A fresh Yes to the old profile email", false).await;
+    let c = testkit::owner(&k);
+    let file = call(&c, "objects.get", json!({"id": id})).await;
+    assert_eq!(file["fields"]["asked"], "papers");
+    let app = approve_pack(&c, &file).await;
+    assert_eq!(app["approved"], file["fields"]["asked_version"]);
+    assert_eq!(app["approved_by"], "owner");
+
+    desk_caught_up(&k).await;
+    let file = call(&c, "objects.get", json!({"id": id})).await;
+    assert_eq!(file["state"], "active");
     question_cleared(&file);
     k.shutdown().await;
     std::fs::remove_dir_all(home).unwrap();
@@ -184,20 +245,13 @@ async fn recorded_papers_require_the_same_pack_and_surface_a_conflicting_edit() 
     let subject = "Your papers for Product Manager, Payments at Orbit Labs";
     let file = call(&c, "objects.get", json!({"id": id})).await;
     assert_eq!(file["fields"]["asked"], "papers");
-    let pending = &file["fields"];
     let review = reply(&k, &c, subject).await;
-    let app = call(
-        &c,
-        "careers.application_approve",
-        json!({
-            "id": pending["asked_about"], "fingerprint": pending["asked_version"]
-        }),
-    )
-    .await;
+    call(&c, "objects.update", json!({"id": id, "fields": {"asked_version": "another-version"}})).await;
+    let app = approve_pack(&c, &file).await;
     assert_eq!(app["state"], "handed_over");
     assert_eq!(app["approved_by"], "owner");
+    desk_caught_up(&k).await;
 
-    call(&c, "objects.update", json!({"id": id, "fields": {"asked_version": "another-version"}})).await;
     answer(&c, &review, "recorded").await;
     let recovery = question(&c, "review_recovery").await;
     let current = call(&c, "objects.get", json!({"id": id})).await;

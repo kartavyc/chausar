@@ -1018,7 +1018,7 @@
     "kind": "switch",
     "title": "Which question is still pending?",
     "config": {
-     "value": "{{ nodes.review_client.output.fields.asked if nodes.review_client.output.type == 'js_client' and not nodes.review_client.output.archived and nodes.review_client.output.fields.candidate and nodes.review_client.output.fields.candidate == nodes.client.output.fields.candidate and nodes.review_client.output.fields.asked == nodes.client.output.fields.asked and nodes.review_client.output.fields.asked_about and nodes.review_client.output.fields.asked_version and nodes.review_client.output.state in ['joining', 'active'] else '' }}",
+     "value": "{% set row = nodes.review_client.output %}{% if row.type == 'js_client' and not row.archived and row.fields.candidate and row.fields.candidate == nodes.client.output.fields.candidate %}{% if row.state == 'active' and row.fields.asked == 'nothing' %}settled{% elif row.fields.asked == nodes.client.output.fields.asked and row.fields.asked_about and row.fields.asked_version and row.state in ['joining', 'active'] %}{{ row.fields.asked }}{% endif %}{% endif %}",
      "cases": [
       {
        "id": "profile",
@@ -1031,6 +1031,12 @@
        "label": "The application pack",
        "op": "eq",
        "to": "papers"
+      },
+      {
+       "id": "settled",
+       "label": "The desk question has been cleared",
+       "op": "eq",
+       "to": "settled"
       }
      ]
     },
@@ -2871,6 +2877,11 @@
     "from": "review_question",
     "to": "papers_after_review",
     "port": "papers"
+   },
+   {
+    "from": "review_question",
+    "to": "done",
+    "port": "settled"
    },
    {
     "from": "review_question",

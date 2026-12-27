@@ -20,6 +20,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+#[cfg(test)]
+mod tests;
+
 const LIFE: Ms = 60 * DAY;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -371,7 +374,7 @@ fn act(
                 .and_then(|n| q.options.get(n).map(String::as_str))
                 .or(words)
                 .ok_or_else(|| Error::invalid("Write your answer first."))?;
-            candidates::answered(tx, ws, &q, said, picked, evidence::StatementKind::Page)?;
+            candidates::answered(tx, ws, &q, said, picked, evidence::ProfileReply::Page)?;
         }
     }
     tx.execute("UPDATE careers_candidates SET last_activity_at=? WHERE id=?", params![tx.now, who])?;

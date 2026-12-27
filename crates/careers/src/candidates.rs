@@ -268,22 +268,26 @@ pub enum ApprovalLevel {
 
 /// Keep an answer word for word, and act on it only where a tap has one clear meaning. Anything
 /// typed is read by whoever runs the service, who then quotes it.
-pub fn answered(
+pub(crate) fn answered(
     tx: &Tx,
     ws: &str,
     q: &flags::Question,
     said: &str,
     picked: Option<usize>,
-    kind: evidence::StatementKind,
+    source: evidence::ProfileReply<'_>,
 ) -> Result<evidence::Statement> {
     let who = q.candidate_id.as_str();
-    let s = evidence::add_statement(tx, ws, who, kind, Some(&format!("question:{}", q.id)), said, tx.now)?;
-    if q.kind == "profile"
-        && let Some(card) = q.data["card_id"].as_str()
-        && evidence::answer_card(tx, ws, who, card, said)?.confirmed
-    {
-        return Ok(s);
-    }
+    let reference = format!("question:{}", q.id);
+    let s = match (q.kind.as_str(), q.data["card_id"].as_str()) {
+        ("profile", Some(card)) => {
+            let (answer, s) = evidence::answer_card(tx, ws, who, card, (said, Some(&reference)), source)?;
+            if answer.confirmed {
+                return Ok(s);
+            }
+            s
+        }
+        _ => evidence::add_statement(tx, ws, who, source.kind(), Some(&reference), said, tx.now)?,
+    };
     tx.advance::<QuestionMachine>(&q.id, QuestionEvent::Answer, None)?;
     tx.execute("UPDATE careers_questions SET answer=? WHERE id=?", params![said, q.id])?;
     let slot = picked
@@ -592,8 +596,15 @@ pub fn register(s: &mut Setup) {
                 .ok_or_else(|| Error::not_found("question", &i.id))?;
             access::check(&c, &q.candidate_id, "careers.question_answer")?;
             let ws = c.workspace()?.to_string();
-            heard::require(&c, &q.candidate_id, &i.answer, i.heard.as_ref()).await?;
-            c.write(|tx| answered(tx, &ws, &q, &i.answer, None, evidence::StatementKind::Chat))
+            let reply = evidence::ProfileReply::recorded(
+                &c,
+                &q.candidate_id,
+                &i.answer,
+                i.heard.as_ref(),
+                q.kind == "profile",
+            )
+            .await?;
+            c.write(|tx| answered(tx, &ws, &q, &i.answer, None, reply))
         },
     );
     s.ops.add(

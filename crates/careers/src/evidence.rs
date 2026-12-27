@@ -457,31 +457,108 @@ pub(crate) fn card_for_review(db: &Connection, ws: &str, candidate: &str, id: &s
     Ok(fingerprint.is_some_and(|fp| fp == text::sha(&live)))
 }
 
-pub fn answer_card(
+pub(crate) enum ProfileReply<'a> {
+    Recorded { ctx: &'a Ctx, heard: Option<&'a Heard>, proof: Option<Proof>, desk: bool },
+    Page,
+}
+
+impl<'a> ProfileReply<'a> {
+    pub(crate) async fn recorded(
+        ctx: &'a Ctx,
+        candidate: &str,
+        answer: &str,
+        heard: Option<&'a Heard>,
+        profile: bool,
+    ) -> Result<Self> {
+        let desk = profile && ctx.read(|db| client_consent::manages(db, ctx.workspace()?, candidate))?;
+        let proof = if desk { None } else { heard::require(ctx, candidate, answer, heard).await? };
+        Ok(Self::Recorded { ctx, heard, proof, desk })
+    }
+
+    pub(crate) fn kind(&self) -> StatementKind {
+        match self {
+            Self::Recorded { .. } => StatementKind::Chat,
+            Self::Page => StatementKind::Page,
+        }
+    }
+}
+
+pub(crate) fn answer_card(
     tx: &Tx,
     ws: &str,
     candidate: &str,
     card_id: &str,
-    answer: &str,
-) -> Result<ProfileAnswered> {
-    let (body, done): (String, Option<Ms>) = opt(
+    (answer, reference): (&str, Option<&str>),
+    source: ProfileReply<'_>,
+) -> Result<(ProfileAnswered, Statement)> {
+    let (body, done, ready_at): (String, Option<Ms>, Ms) = opt(
         tx,
-        "SELECT lines, confirmed_at FROM careers_profile_cards WHERE id=? AND candidate_id=?",
-        [card_id, candidate],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        "SELECT lines, confirmed_at, shown_at FROM careers_profile_cards
+         WHERE workspace_id=? AND candidate_id=? AND id=?",
+        [ws, candidate, card_id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?
     .ok_or_else(|| Error::not_found("profile card", card_id))?;
+    let kind = source.kind();
+    let (proof, bind, local) = match source {
+        ProfileReply::Page => (None, false, true),
+        ProfileReply::Recorded { ctx, heard, proof, desk } => {
+            if desk || client_consent::manages(tx, ws, candidate)? {
+                match heard {
+                    Some(h) => {
+                        let authentication = ctx.k.ext::<SenderAuthentication>();
+                        let q = client_consent::Question {
+                            kind: "profile",
+                            id: card_id,
+                            version: card_id,
+                            ready_at,
+                        };
+                        let proof = client_consent::reply(
+                            tx,
+                            ws,
+                            candidate,
+                            q,
+                            h,
+                            answer,
+                            authentication.as_deref(),
+                        )?;
+                        if means_yes(answer) && !client_consent::affirmative(answer, "profile") {
+                            return Err(Error::conflict("Their message is not a clear yes.")
+                                .recovery("Ask them to answer yes, or to approve it on their page."));
+                        }
+                        (Some(proof), true, false)
+                    }
+                    None => {
+                        heard::owner_only(ctx, "record the candidate's approval")?;
+                        (None, false, true)
+                    }
+                }
+            } else {
+                (proof, false, false)
+            }
+        }
+    };
     if latest_card(tx, candidate)?.as_deref() != Some(card_id)
         || (done.is_none() && serde_json::to_string(&card_lines(tx, candidate)?)? != body)
     {
         return Err(Error::conflict("The profile changed since that card was shown.")
             .recovery("Show the new card and ask again."));
     }
+    let said = keep(tx, ws, candidate, kind, reference, answer, tx.now, proof.as_ref())?;
+    if bind && let Some(proof) = proof {
+        client_consent::use_statement(
+            tx,
+            ws,
+            &said.id,
+            &format!("profile:{card_id}"),
+            Some(&proof.message_id),
+        )?;
+    }
     if done.is_some() {
-        return Ok(ProfileAnswered { confirmed: true, next: None });
+        return Ok((ProfileAnswered { confirmed: true, next: None }, said));
     }
     if !means_yes(answer) {
-        return Ok(ProfileAnswered { confirmed: false, next: Some("What should change?".into()) });
+        return Ok((ProfileAnswered { confirmed: false, next: Some("What should change?".into()) }, said));
     }
     let how = format!("They answered \"{}\" to the profile card", text::clip(answer, 80));
     for l in serde_json::from_str::<Vec<CardLine>>(&body)? {
@@ -499,12 +576,18 @@ pub fn answer_card(
         "UPDATE careers_candidates SET profile_confirmed_at=? WHERE id=?",
         params![tx.now, candidate],
     )?;
-    for q in flags::open_questions(tx, candidate)?.into_iter().filter(|q| q.kind == "profile") {
+    for q in flags::open_questions(tx, candidate)?
+        .into_iter()
+        .filter(|q| q.kind == "profile" && q.data["card_id"] == card_id)
+    {
         tx.advance::<QuestionMachine>(&q.id, QuestionEvent::Answer, None)?;
         tx.execute("UPDATE careers_questions SET answer=? WHERE id=?", params![answer, q.id])?;
     }
     stages::profile_confirmed(tx, ws, candidate)?;
-    Ok(ProfileAnswered { confirmed: true, next: None })
+    if local {
+        client_consent::desk_approval(tx, ws, candidate, "profile", card_id, card_id)?;
+    }
+    Ok((ProfileAnswered { confirmed: true, next: None }, said))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -664,37 +747,9 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: ProfileAnswer| async move {
             access::check(&c, &i.candidate_id, "careers.profile_answer")?;
             let ws = c.workspace()?.to_string();
-            let desk = c.read(|db| client_consent::manages(db, &ws, &i.candidate_id))?;
-            let proof = if desk { None } else { heard::require(&c, &i.candidate_id, &i.answer, i.heard.as_ref()).await? };
-            let authentication = c.k.ext::<SenderAuthentication>();
-            c.write(|tx| {
-                let desk = desk || client_consent::manages(tx, &ws, &i.candidate_id)?;
-                let proof = match (desk, &i.heard) {
-                    (true, Some(h)) => {
-                        let ready_at = opt(tx,
-                            "SELECT shown_at FROM careers_profile_cards WHERE workspace_id=? AND candidate_id=? AND id=?",
-                            [&ws, &i.candidate_id, &i.card_id], |r| r.get(0),
-                        )?.ok_or_else(|| Error::not_found("profile card", &i.card_id))?;
-                        let q = client_consent::Question { kind: "profile", id: &i.card_id, version: &i.card_id, ready_at };
-                        let proof = client_consent::reply(tx, &ws, &i.candidate_id, q, h, &i.answer, authentication.as_deref())?;
-                        if means_yes(&i.answer) && !client_consent::affirmative(&i.answer, "profile") {
-                            return Err(Error::conflict("Their message is not a clear yes.")
-                                .recovery("Ask them to answer yes, or to approve it on their page."));
-                        }
-                        Some(proof)
-                    }
-                    (true, None) => {
-                        heard::owner_only(&c, "record the candidate's approval")?;
-                        None
-                    }
-                    (false, _) => proof,
-                };
-                let said = keep(tx, &ws, &i.candidate_id, StatementKind::Chat, None, &i.answer, tx.now, proof.as_ref())?;
-                if desk && let Some(proof) = proof {
-                    client_consent::use_statement(tx, &ws, &said.id, &format!("profile:{}", i.card_id), Some(&proof.message_id))?;
-                }
-                answer_card(tx, &ws, &i.candidate_id, &i.card_id, &i.answer)
-            })
+            let reply = ProfileReply::recorded(&c, &i.candidate_id, &i.answer, i.heard.as_ref(), true).await?;
+            c.write(|tx| answer_card(tx, &ws, &i.candidate_id, &i.card_id, (&i.answer, None), reply)
+                .map(|(out, _)| out))
         },
     );
     s.ops.add(

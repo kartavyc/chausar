@@ -6,7 +6,21 @@ use crate::evidence;
 use crate::heard::{self, Heard, Proof};
 use chausar_connect::inbox::{self, direct_email::SenderAuthentication};
 use chausar_kernel::rusqlite::{Connection, params};
-use chausar_kernel::{Actor, Code, Error, Ms, Result, Tx};
+use chausar_kernel::{Actor, Code, Error, Ms, NewEvent, Result, Tx};
+use serde_json::json;
+
+/// Tell the desk about an approval recorded outside its inbox workflow.
+pub(crate) fn desk_approval(
+    tx: &Tx,
+    ws: &str,
+    candidate: &str,
+    kind: &str,
+    id: &str,
+    version: &str,
+) -> Result<()> {
+    tx.emit(NewEvent::new(ws, "careers_reviews", kind, candidate, json!({"id": id, "version": version})))?;
+    Ok(())
+}
 
 pub(crate) fn manages(db: &Connection, ws: &str, candidate: &str) -> Result<bool> {
     // A service candidate stays one even when the desk's editable file is unlinked or archived.

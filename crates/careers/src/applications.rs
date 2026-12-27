@@ -441,6 +441,9 @@ pub fn approve(
         )?;
     }
     due::tidy(tx, &a.candidate_id)?;
+    if by == "page" || (by == "owner" && matches!(caller, Actor::Owner)) {
+        client_consent::desk_approval(tx, ws, &a.candidate_id, "papers", id, fingerprint)?;
+    }
     get(tx, id)
 }
 /// The candidate says they applied. Recorded as their word, never as a confirmed submission.
