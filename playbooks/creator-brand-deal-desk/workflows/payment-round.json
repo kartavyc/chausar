@@ -1,0 +1,494 @@
+{
+  "id": "payment-round",
+  "title": "Prepare sponsor payment follow-ups",
+  "summary": "Compare invoice and reply evidence to today's date. Prepare no more than three individually approved reminders and stop for any held or uncertain case.",
+  "main": true,
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start the review",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "ledger",
+        "kind": "tool",
+        "title": "Read the receivables ledger",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cbd_receivable",
+            "limit": 1000
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "scan",
+        "kind": "code",
+        "title": "Detect ambiguous invoice numbers and take only collecting rows",
+        "config": {
+          "input": {
+            "ledger": "{{ nodes.ledger.output }}"
+          },
+          "code": "const rows = input.ledger.rows;\nif (input.ledger.total > rows.length) {\n  return {complete: false, candidates: [], reason: \"More than 1,000 receivables are in view. Review the full ledger before resuming outreach.\"};\n}\nconst seen = new Set();\nconst duplicates = new Set();\nconst key = (r) => r.fields.creator + \"|\" + String(r.fields.invoice_no || \"\").trim().toLowerCase();\nfor (const row of rows) {\n  const id = key(row);\n  if (seen.has(id)) duplicates.add(id);\n  seen.add(id);\n}\nreturn {complete: true, candidates: rows.filter((r) => r.state === \"collecting\" && !duplicates.has(key(r))),\n        duplicate_invoices: rows.filter((r) => duplicates.has(key(r))).map((r) => r.fields.invoice_no)};"
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "complete",
+        "kind": "condition",
+        "title": "Did the ledger fit without truncation?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scan.output.result.complete }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Review each unique collecting invoice",
+        "config": {
+          "items": "{{ nodes.scan.output.result.candidates }}",
+          "concurrency": 1
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "invoice",
+        "kind": "tool",
+        "title": "Re-read the current invoice",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ item.id }}"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "ready",
+        "kind": "tool",
+        "title": "Verify invoice routing and ledger evidence",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "invoice-ready",
+            "record": "{{ item.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 200
+        }
+      },
+      {
+        "id": "verified",
+        "kind": "condition",
+        "title": "Is the invoice still ready for follow-up?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.ready.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 200
+        }
+      },
+      {
+        "id": "creator",
+        "kind": "tool",
+        "title": "Read the creator who issued the invoice",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.invoice.output.fields.creator }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 200
+        }
+      },
+      {
+        "id": "deal",
+        "kind": "tool",
+        "title": "Read the deal supporting the invoice",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.invoice.output.fields.deal }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 200
+        }
+      },
+      {
+        "id": "history",
+        "kind": "tool",
+        "title": "Read actual replies and reminder attempts",
+        "config": {
+          "tool": "outreach.about",
+          "input": {
+            "id": "{{ item.id }}",
+            "type": "cbd_receivable",
+            "purpose": "payment_reminder"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 200
+        }
+      },
+      {
+        "id": "decide",
+        "kind": "code",
+        "title": "Apply payment limits, date bands and reply holds",
+        "config": {
+          "input": {
+            "invoice": "{{ nodes.invoice.output }}",
+            "creator": "{{ nodes.creator.output }}",
+            "deal": "{{ nodes.deal.output }}",
+            "history": "{{ nodes.history.output }}",
+            "today": "{{ today }}"
+          },
+          "code": "const f = input.invoice.fields;\nconst deal = input.deal;\nconst sequence = input.history;\nconst hold = (reason) => ({prepare: false, reason});\nconst day = (value) => Date.parse(value + \"T00:00:00Z\") / 86400000;\nconst start = day(f.issued_on);\nconst due = day(f.due_on);\nconst now = day(input.today);\nif (input.creator.archived || deal.archived || input.creator.state !== \"active\" || !input.creator.fields.signer || deal.state !== \"delivered\"\n    || deal.fields.creator !== f.creator || !deal.fields.signed_ref) {\n  return hold(\"Confirm the delivered deal and its issuing creator before contacting finance.\");\n}\nif (!Number.isFinite(start) || !Number.isFinite(due) || !Number.isFinite(now) || start > due || start > now) {\n  return hold(\"Verify the issue and due dates against the issued invoice.\");\n}\nif (!f.gross || !f.cleared || f.gross.currency !== \"INR\" || f.cleared.currency !== \"INR\"\n    || !Number.isSafeInteger(f.gross.minor) || !Number.isSafeInteger(f.cleared.minor)\n    || f.cleared.minor < 0 || f.cleared.minor >= f.gross.minor) {\n  return hold(\"Reconcile the issued INR amount and cleared INR credits in the creator's accounts.\");\n}\nif (sequence.waiting) return hold(\"One draft for this invoice is already awaiting approval.\");\nconst discarded = (s) => s.state === \"stopped\" && s.ended_by === \"by_hand\" && s.sent === 0;\nif (sequence.sequences.some((s) => ![\"finished\", \"replied\"].includes(s.state) && !discarded(s))) {\n  return hold(\"Review the existing outreach, including any stop, bounce or uncertain attempt.\");\n}\nconst acknowledged = f.acknowledged_replies || 0;\nif (sequence.replied !== acknowledged || (acknowledged > 0 && !f.review_note)) {\n  return hold(\"Read and reconcile the sponsor reply before reviewing another reminder.\");\n}\nconst age = now - due;\nif (age < 1) return hold(\"The invoice is still in its agreed payment window.\");\nif (age >= 30 || sequence.sent >= 3) return hold(\"Hand the invoice to the creator for a decision.\");\nconst gap = sequence.last_sent_on ? now - day(sequence.last_sent_on) : Infinity;\nif ((sequence.sent === 1 && (age < 7 || gap < 6)) || (sequence.sent === 2 && (age < 15 || gap < 8))) {\n  return hold(\"Wait for the next reminder date.\");\n}\nreturn {prepare: true, balance: (f.gross.minor - f.cleared.minor) / 100, stage: sequence.sent + 1};"
+        },
+        "position": {
+          "x": 1400,
+          "y": 200
+        }
+      },
+      {
+        "id": "due",
+        "kind": "condition",
+        "title": "Should a reminder be drafted today?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.decide.output.result.prepare }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 400
+        }
+      },
+      {
+        "id": "reminder",
+        "kind": "tool",
+        "title": "Render finance follow up",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "finance-follow-up",
+            "record": "{{ item.id }}",
+            "with": {
+              "balance": "{{ nodes.decide.output.result.balance }}",
+              "stage": "{{ nodes.decide.output.result.stage }}"
+            }
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 400
+        }
+      },
+      {
+        "id": "safe",
+        "kind": "tool",
+        "title": "Check the reminder includes context and no banking instructions",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "safe-reminder",
+            "record": "{{ item.id }}",
+            "text": "{{ nodes.reminder.output.body }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 400
+        }
+      },
+      {
+        "id": "sendable",
+        "kind": "condition",
+        "title": "Did the reminder text pass its check?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.safe.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 400
+        }
+      },
+      {
+        "id": "prepare",
+        "kind": "tool",
+        "title": "Prepare the exact message for creator approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "channel": "email",
+              "address": "{{ nodes.invoice.output.fields.finance_email }}"
+            },
+            "from": {
+              "whose": {
+                "type": "cbd_creator",
+                "id": "{{ nodes.invoice.output.fields.creator }}"
+              }
+            },
+            "about": {
+              "type": "cbd_receivable",
+              "id": "{{ item.id }}"
+            },
+            "basis": {
+              "type": "cbd_receivable",
+              "id": "{{ item.id }}"
+            },
+            "purpose": "payment_reminder",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.reminder.output.subject }}",
+                "text": "{{ nodes.reminder.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "state",
+                    "is": "collecting",
+                    "words": "The creator still has the invoice in payment follow-up"
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "gross",
+                    "is": "{{ nodes.invoice.output.fields.gross }}",
+                    "words": "The issued amount is unchanged"
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "cleared",
+                    "is": "{{ nodes.invoice.output.fields.cleared }}",
+                    "words": "The cleared credits are unchanged"
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "due_on",
+                    "is": "{{ nodes.invoice.output.fields.due_on }}",
+                    "words": "The due date is unchanged"
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "finance_email",
+                    "is": "{{ nodes.invoice.output.fields.finance_email }}",
+                    "words": "The verified payables address is unchanged"
+                  }
+                ]
+              }
+            ],
+            "stop_on": [
+              "archived",
+              "state:settled",
+              "state:closed"
+            ]
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 400
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "unavailable",
+        "kind": "end",
+        "title": "No reminder prepared. Open the preparation error and check the creator mailbox, consent or existing draft",
+        "config": {},
+        "position": {
+          "x": 1400,
+          "y": 400
+        }
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "No reminder prepared. Open the checks and decision for the owner action",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 600
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Round complete. Review the ledger scan for any duplicate invoice numbers",
+        "config": {},
+        "position": {
+          "x": 280,
+          "y": 600
+        }
+      },
+      {
+        "id": "too_many",
+        "kind": "end",
+        "title": "Ledger too large for a complete comparison. Review the full ledger before sending",
+        "config": {},
+        "position": {
+          "x": 560,
+          "y": 600
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "ledger"
+      },
+      {
+        "from": "ledger",
+        "to": "scan"
+      },
+      {
+        "from": "scan",
+        "to": "complete"
+      },
+      {
+        "from": "complete",
+        "to": "each",
+        "port": "yes"
+      },
+      {
+        "from": "complete",
+        "to": "too_many",
+        "port": "no"
+      },
+      {
+        "from": "each",
+        "to": "invoice",
+        "port": "item"
+      },
+      {
+        "from": "invoice",
+        "to": "ready"
+      },
+      {
+        "from": "ready",
+        "to": "verified"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "verified",
+        "to": "creator",
+        "port": "yes"
+      },
+      {
+        "from": "creator",
+        "to": "deal"
+      },
+      {
+        "from": "deal",
+        "to": "history"
+      },
+      {
+        "from": "history",
+        "to": "decide"
+      },
+      {
+        "from": "decide",
+        "to": "due"
+      },
+      {
+        "from": "verified",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "due",
+        "to": "reminder",
+        "port": "yes"
+      },
+      {
+        "from": "reminder",
+        "to": "safe"
+      },
+      {
+        "from": "safe",
+        "to": "sendable"
+      },
+      {
+        "from": "due",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "sendable",
+        "to": "prepare",
+        "port": "yes"
+      },
+      {
+        "from": "sendable",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "prepare",
+        "to": "unavailable",
+        "port": "error"
+      }
+    ],
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    }
+  }
+}

@@ -1,0 +1,667 @@
+{
+  "id": "review-deal",
+  "title": "Review rights and prepare a quote",
+  "summary": "Build a private decision sheet and prepare a quote only for verified enquiries with bounded rights, reconciled conflicts and owner-approved prices.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start the review",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "deal",
+        "kind": "tool",
+        "title": "Read the selected brand deal",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.deal_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "deal_type",
+        "kind": "condition",
+        "title": "Is this a brand deal?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.deal.output.type }}",
+              "op": "eq",
+              "to": "cbd_deal"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "wrong_record",
+        "kind": "end",
+        "title": "Open a record of type Brand deal and run the review again",
+        "config": {},
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "creator",
+        "kind": "tool",
+        "title": "Read the creator's onboarding record",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.deal.output.fields.creator }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "commitments",
+        "kind": "tool",
+        "title": "Read the creator's external category commitments",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cbd_commitment",
+            "where": [
+              {
+                "field": "creator",
+                "op": "eq",
+                "value": "{{ nodes.deal.output.fields.creator }}"
+              },
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "binding"
+              }
+            ],
+            "limit": 1000
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "other_deals",
+        "kind": "tool",
+        "title": "Read the creator's sponsorships",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cbd_deal",
+            "where": [
+              {
+                "field": "creator",
+                "op": "eq",
+                "value": "{{ nodes.deal.output.fields.creator }}"
+              }
+            ],
+            "limit": 1000
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 200
+        }
+      },
+      {
+        "id": "terms",
+        "kind": "tool",
+        "title": "Check the disclosure, approval and payment terms",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "terms-recorded",
+            "record": "{{ nodes.deal.output.id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 200
+        }
+      },
+      {
+        "id": "required_terms",
+        "kind": "condition",
+        "title": "Are the minimum terms recorded?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.terms.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 200
+        }
+      },
+      {
+        "id": "evaluate",
+        "kind": "code",
+        "title": "Compare dated commitments and price each permission",
+        "config": {
+          "input": {
+            "deal": "{{ nodes.deal.output }}",
+            "creator": "{{ nodes.creator.output }}",
+            "commitments": "{{ nodes.commitments.output }}",
+            "others": "{{ nodes.other_deals.output }}"
+          },
+          "code": "const deal = input.deal;\nconst f = deal.fields;\nconst hold = (reason) => ({quote_ready: false, ready_for_production: false, review: {decision: \"Hold\", reason}});\nconst filled = (v) => typeof v === \"string\" && v.trim() !== \"\";\nconst key = (v) => String(v || \"\").trim().toLowerCase();\nconst dated = (v) => /^\\d{4}-\\d{2}-\\d{2}$/.test(v || \"\") && Number.isFinite(Date.parse(v));\nconst window = (a, b) => dated(a) && dated(b) && a <= b ? [a, b] : null;\nconst overlap = (a, b) => a && b && a[0] <= b[1] && b[0] <= a[1];\nconst categoryOverlap = (a, b) => a === \"all\" || b === \"all\" || a === b;\nconst amount = (m) => m && m.currency === \"INR\" && Number.isSafeInteger(m.minor) && m.minor >= 0 ? m.minor : null;\n\nif (deal.archived || ![\"intake\", \"reviewing\"].includes(deal.state)) return hold(\"Move an amended deal back to review before preparing new terms.\");\nif (input.creator.archived || input.creator.state !== \"active\" || !filled(input.creator.fields.restrictions_ref) || !filled(input.creator.fields.rate_card_ref)) {\n  return hold(\"Activate the creator and verify their current commitments and rate card.\");\n}\nif (input.commitments.total > input.commitments.rows.length || input.others.total > input.others.rows.length) {\n  return hold(\"The commitment register exceeds this review's capacity. Compare the full register by hand before making an offer.\");\n}\nif (input.others.rows.some((d) => d.id !== deal.id && key(d.fields.thread_ref) === key(f.thread_ref))) {\n  return hold(\"This creator already has a deal for this enquiry. Reconcile the existing deal before quoting.\");\n}\nconst category = key(f.category_key);\nconst active = window(f.work_from, f.work_until);\nif (!active || !category || category === \"unknown\" || !filled(f.brand_name) || !filled(f.scope_summary)) {\n  return hold(\"Record the brand, deliverable scope, a mapped category and the campaign dates.\");\n}\nif (!Number.isInteger(f.expected_assets) || f.expected_assets < 1 || f.expected_assets > 100 || !Number.isInteger(f.revision_cap) || f.revision_cap < 0) {\n  return hold(\"Agree the numbered schedule and included revision rounds. The desk reviews at most 100 scheduled items.\");\n}\nlet licensed = null;\nif (f.rights_mode === \"creator_only\") {\n  if (f.rights_from || f.rights_until) return hold(\"A creator-only placement cannot also have a brand licence window.\");\n} else if ([\"brand_organic\", \"paid_ads\"].includes(f.rights_mode)) {\n  licensed = window(f.rights_from, f.rights_until);\n  if (!licensed || !filled(f.rights_channels) || !filled(f.rights_territory)) {\n    return hold(\"Specify first and last use, authorized channels and territory for the brand licence.\");\n  }\n} else {\n  return hold(\"Record whether use is creator-only, brand organic or paid advertising.\");\n}\nconst exclusive = window(f.exclusivity_from, f.exclusivity_until);\nif ((f.exclusivity_from || f.exclusivity_until) && !exclusive) return hold(\"Record both exact dates of the proposed category exclusion.\");\nconst exposure = [active, licensed, exclusive];\n\nfor (const r of input.commitments.rows) {\n  const other = r.fields;\n  const period = window(other.occupied_from, other.occupied_until);\n  if (!period || !key(other.category_key)) return hold(\"Correct the incomplete dates or category on a binding commitment.\");\n  if (categoryOverlap(category, key(other.category_key)) && exposure.some((p) => overlap(p, period))) {\n    return hold(\"The proposed dates overlap a binding category commitment (\" + period.join(\" to \") + \"). Review the commitments register privately.\");\n  }\n}\n\nfor (const r of input.others.rows.filter((d) => d.id !== deal.id && [\"production\", \"delivered\"].includes(d.state))) {\n  const other = r.fields;\n  const otherCategory = key(other.category_key);\n  const otherWork = window(other.work_from, other.work_until);\n  const otherRights = window(other.rights_from, other.rights_until);\n  const otherRestriction = window(other.exclusivity_from, other.exclusivity_until);\n  if (!otherCategory || !otherWork || (other.rights_mode !== \"creator_only\" && !otherRights)\n      || ((other.exclusivity_from || other.exclusivity_until) && !otherRestriction)) {\n    return hold(\"A booked deal has incomplete category or dated terms. Check the record before offering overlapping commitments.\");\n  }\n  if (categoryOverlap(category, otherCategory) && (exposure.some((p) => overlap(p, otherRestriction))\n      || [otherWork, otherRights].some((p) => overlap(p, exclusive)))) {\n    return hold(\"The category exclusion would overlap booked work, usage or exclusivity. Check the existing schedule privately.\");\n  }\n}\n\nconst fees = [f.base_fee, f.rights_fee, f.exclusivity_fee].map(amount);\nif (fees.includes(null) || fees[0] <= 0 || !Number.isSafeInteger(fees[0] + fees[1] + fees[2])) {\n  return hold(\"Record all three creator-approved INR fee lines, including an explicit zero when a line is waived.\");\n}\nif ((!licensed && fees[1] !== 0) || (!exclusive && fees[2] !== 0)) {\n  return hold(\"The rate card charges for a right or restriction that is absent from this proposal.\");\n}\n\nconst signed = filled(f.signed_ref);\nconst rights = licensed ? (f.rights_mode === \"paid_ads\" ? \"Paid advertising\" : \"Brand organic reuse\")\n  + \" on \" + f.rights_channels + \" in \" + f.rights_territory + \" from \" + f.rights_from + \" through \" + f.rights_until\n  : \"Creator placement only\";\nconst exclusivity = exclusive ? category + \" from \" + f.exclusivity_from + \" through \" + f.exclusivity_until : \"No category exclusion\";\nreturn {\n  quote_ready: !signed,\n  ready_for_production: signed && deal.state === \"reviewing\",\n  quote: {rights, exclusivity, total: (fees[0] + fees[1] + fees[2]) / 100},\n  review: {\n    decision: signed ? \"Ready for the creator to confirm production\" : \"Ready for quote review\",\n    reason: rights + \". \" + exclusivity + \". No conflict was found in the creator's recorded commitments for those dates. \"\n      + (signed ? \"Compare this review to the signed file before moving the deal to production.\" : \"Production stays on hold until the exact terms are signed and reviewed again.\")\n  }\n};"
+        },
+        "position": {
+          "x": 840,
+          "y": 200
+        }
+      },
+      {
+        "id": "missing_terms",
+        "kind": "tool",
+        "title": "Render terms review",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "terms-review",
+            "record": "{{ nodes.deal.output.id }}",
+            "with": {
+              "review": {
+                "decision": "Hold",
+                "reason": "Verify the sender and record the exact terms, disclosure, approval route and billing trigger. Refer nonstandard clauses to counsel before quoting."
+              }
+            }
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 200
+        }
+      },
+      {
+        "id": "save_missing",
+        "kind": "tool",
+        "title": "Save the private hold decision",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "Creator desk/{{ nodes.deal.output.id }}-terms.md",
+            "text": "{{ nodes.missing_terms.output.body }}"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 200
+        }
+      },
+      {
+        "id": "private_review",
+        "kind": "tool",
+        "title": "Render terms review",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "terms-review",
+            "record": "{{ nodes.deal.output.id }}",
+            "with": {
+              "review": "{{ nodes.evaluate.output.result.review }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 400
+        }
+      },
+      {
+        "id": "save_review",
+        "kind": "tool",
+        "title": "Save the private terms decision",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "Creator desk/{{ nodes.deal.output.id }}-terms.md",
+            "text": "{{ nodes.private_review.output.body }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 400
+        }
+      },
+      {
+        "id": "quote_available",
+        "kind": "condition",
+        "title": "Is an unsigned quote ready for the creator?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.evaluate.output.result.quote_ready }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 400
+        }
+      },
+      {
+        "id": "quote",
+        "kind": "tool",
+        "title": "Render quote",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "quote",
+            "record": "{{ nodes.deal.output.id }}",
+            "with": {
+              "quote": "{{ nodes.evaluate.output.result.quote }}"
+            }
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 400
+        }
+      },
+      {
+        "id": "save_quote",
+        "kind": "tool",
+        "title": "Save the quote draft for the creator",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "Creator desk/{{ nodes.deal.output.id }}-quote.md",
+            "text": "{{ nodes.quote.output.body }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 400
+        }
+      },
+      {
+        "id": "no_quote",
+        "kind": "end",
+        "title": "Use the private terms decision. Review quote files against the current revision before reusing them",
+        "config": {},
+        "position": {
+          "x": 1400,
+          "y": 400
+        }
+      },
+      {
+        "id": "signed_ready",
+        "kind": "condition",
+        "title": "Are the reviewed signed terms ready for the creator's decision?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.evaluate.output.result.ready_for_production }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 600
+        }
+      },
+      {
+        "id": "confirm_production",
+        "kind": "human",
+        "title": "Confirm the signed scope",
+        "config": {
+          "question": "Move {{ nodes.deal.output.title }} to production? Check the exact signed agreement and the current commitments register against the private review before confirming.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Confirm and move the deal"
+            },
+            {
+              "id": "hold",
+              "label": "Keep it for review"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 600
+        }
+      },
+      {
+        "id": "fresh_deal",
+        "kind": "tool",
+        "title": "Re-read the deal after the creator's decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.deal.output.id }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 600
+        }
+      },
+      {
+        "id": "unchanged",
+        "kind": "condition",
+        "title": "Has the deal changed since this review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.fresh_deal.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.deal.output.version }}"
+            },
+            {
+              "value": "{{ nodes.compare_evidence.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 600
+        }
+      },
+      {
+        "id": "record_decision",
+        "kind": "tool",
+        "title": "Record the creator’s decision",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.fresh_deal.output.id }}",
+            "event": "authorise"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 600
+        }
+      },
+      {
+        "id": "changed",
+        "kind": "end",
+        "title": "The deal or its evidence changed during approval. Run the review again",
+        "config": {},
+        "position": {
+          "x": 1400,
+          "y": 600
+        }
+      },
+      {
+        "id": "owner_hold",
+        "kind": "end",
+        "title": "The creator kept the deal for review",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 800
+        }
+      },
+      {
+        "id": "fresh_creator",
+        "kind": "tool",
+        "title": "Recheck creator's onboarding record",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.deal.output.fields.creator }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 800
+        }
+      },
+      {
+        "id": "fresh_commitments",
+        "kind": "tool",
+        "title": "Recheck creator's external category commitments",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cbd_commitment",
+            "where": [
+              {
+                "field": "creator",
+                "op": "eq",
+                "value": "{{ nodes.deal.output.fields.creator }}"
+              },
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "binding"
+              }
+            ],
+            "limit": 1000
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 800
+        }
+      },
+      {
+        "id": "fresh_other_deals",
+        "kind": "tool",
+        "title": "Recheck creator's sponsorships",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cbd_deal",
+            "where": [
+              {
+                "field": "creator",
+                "op": "eq",
+                "value": "{{ nodes.deal.output.fields.creator }}"
+              }
+            ],
+            "limit": 1000
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 800
+        }
+      },
+      {
+        "id": "compare_evidence",
+        "kind": "code",
+        "title": "Check the evidence versions have not changed",
+        "config": {
+          "input": {
+            "creator": {
+              "before": "{{ nodes.creator.output }}",
+              "after": "{{ nodes.fresh_creator.output }}"
+            },
+            "commitments": {
+              "before": "{{ nodes.commitments.output }}",
+              "after": "{{ nodes.fresh_commitments.output }}"
+            },
+            "other_deals": {
+              "before": "{{ nodes.other_deals.output }}",
+              "after": "{{ nodes.fresh_other_deals.output }}"
+            }
+          },
+          "code": "const signature = (value) => {\n  const rows = value.rows;\n  if (!Array.isArray(rows)) return JSON.stringify([value.id, value.version]);\n  if (value.total > rows.length) return null;\n  return JSON.stringify(rows.map((row) => [row.id, row.version]).sort());\n};\nreturn Object.values(input).every(({before, after}) => {\n  const reviewed = signature(before);\n  return reviewed !== null && reviewed === signature(after);\n});"
+        },
+        "position": {
+          "x": 1120,
+          "y": 800
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "deal"
+      },
+      {
+        "from": "deal",
+        "to": "deal_type"
+      },
+      {
+        "from": "deal_type",
+        "to": "wrong_record",
+        "port": "no"
+      },
+      {
+        "from": "deal_type",
+        "to": "creator",
+        "port": "yes"
+      },
+      {
+        "from": "creator",
+        "to": "commitments"
+      },
+      {
+        "from": "commitments",
+        "to": "other_deals"
+      },
+      {
+        "from": "other_deals",
+        "to": "terms"
+      },
+      {
+        "from": "terms",
+        "to": "required_terms"
+      },
+      {
+        "from": "required_terms",
+        "to": "evaluate",
+        "port": "yes"
+      },
+      {
+        "from": "evaluate",
+        "to": "private_review"
+      },
+      {
+        "from": "private_review",
+        "to": "save_review"
+      },
+      {
+        "from": "save_review",
+        "to": "quote_available"
+      },
+      {
+        "from": "required_terms",
+        "to": "missing_terms",
+        "port": "no"
+      },
+      {
+        "from": "missing_terms",
+        "to": "save_missing"
+      },
+      {
+        "from": "save_missing",
+        "to": "no_quote"
+      },
+      {
+        "from": "quote_available",
+        "to": "quote",
+        "port": "yes"
+      },
+      {
+        "from": "quote",
+        "to": "save_quote"
+      },
+      {
+        "from": "confirm_production",
+        "to": "fresh_deal",
+        "port": "confirm"
+      },
+      {
+        "from": "confirm_production",
+        "to": "owner_hold",
+        "port": "hold"
+      },
+      {
+        "from": "unchanged",
+        "to": "record_decision",
+        "port": "yes"
+      },
+      {
+        "from": "unchanged",
+        "to": "changed",
+        "port": "no"
+      },
+      {
+        "from": "quote_available",
+        "to": "signed_ready",
+        "port": "no"
+      },
+      {
+        "from": "signed_ready",
+        "to": "confirm_production",
+        "port": "yes"
+      },
+      {
+        "from": "signed_ready",
+        "to": "no_quote",
+        "port": "no"
+      },
+      {
+        "from": "fresh_deal",
+        "to": "fresh_creator"
+      },
+      {
+        "from": "fresh_creator",
+        "to": "fresh_commitments"
+      },
+      {
+        "from": "fresh_commitments",
+        "to": "fresh_other_deals"
+      },
+      {
+        "from": "fresh_other_deals",
+        "to": "compare_evidence"
+      },
+      {
+        "from": "compare_evidence",
+        "to": "unchanged"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "deal_id",
+        "label": "Brand deal record ID",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    }
+  }
+}

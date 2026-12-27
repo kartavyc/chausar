@@ -1,0 +1,92 @@
+channels:
+  - id: opt-in-introduction
+    title: Introductions from a creator accountant or editor
+    why: Accountants see the collection backlog, and editors see when a scope changes without a written decision.
+    steps:
+      - Give trusted advisers a one-page description of the pilot and ask them to let the creator initiate contact.
+      - Record the creator's chosen email and permission reference on a Permissioned creator enquiry, then confirm permission and run the referral inbox.
+      - Ask the creator to bring one redacted brief and a prior delivery they can discuss.
+    limits:
+      - Work from creator opt-in. Never ask an adviser for an unpaid-invoice list or the creator's rate card.
+    messages: [creator-introduction]
+    needs: [mail]
+  - id: community-intake
+    title: Creator groups where service offers are allowed
+    why: Active creators already discuss ad reuse and late sponsor payments in these groups.
+    steps:
+      - With group permission, share a rights and finance checklist with a way to ask about a pilot.
+      - When asked, log how the enquiry arrived and use the same pilot scope for comparison.
+    limits:
+      - Follow the group's posting rules and avoid private follow-ups to anyone who did not ask about the desk.
+research:
+  - id: find-opt-in
+    step: Record whether the creator contacted the desk directly or through a permissioned introduction.
+    source: Creator's message or an introduction they accepted.
+    fills: [cbd_creator.studio, cbd_creator.source, cbd_intro.studio, cbd_intro.email, cbd_intro.permission_ref]
+    rule: Only record the source they confirmed. Leave unrelated group members out of the desk.
+  - id: verify-fit
+    step: Look at a creator-supplied example to confirm there is prior production and delivery to price.
+    source: The creator's selected sponsored work or a redacted record they share.
+    fills: [cbd_creator.examples]
+    rule: Treat examples as context for the creator's rate card and keep their numbers private.
+  - id: check-boundaries
+    step: Ask who has authority over the sponsorship inbox and whether they expect paid work to be disclosed.
+    source: Creator's intake call and onboarding answers.
+    fills: [cbd_creator.own_inbox, cbd_creator.insists_hidden_ads]
+    rule: Treat any wish to hide paid work as a disqualifier. Never ask for a password.
+qualification:
+  type: cbd_creator
+  rules:
+    - {id: prior-work, when: "not empty(fields.examples)", points: 3, reason: Prior work gives the creator a basis for pricing production.}
+    - {id: inbox-owned, when: "fields.own_inbox == true", points: 3, reason: The creator can grant and revoke sponsorship mailbox access.}
+    - {id: introduction, when: "not empty(fields.source)", points: 1, reason: The path to an opt-in is on record.}
+  disqualify:
+    - {id: hidden-ads, when: "fields.insists_hidden_ads == true", reason: The desk requires approval and evidence of agreed disclosure.}
+  tiers:
+    - {id: suitable, min: 6, action: Offer a one-deal pilot and show the exact work covered.}
+    - {id: gather, min: 3, action: Ask the creator for the missing authority or prior work.}
+    - {id: decline, min: 0, action: Explain what the desk requires to start a pilot.}
+process:
+  - id: listen
+    state: cbd_creator.enquiry
+    goal: Confirm there is one current deal worth reviewing.
+    actions: [Record the source and qualification answers from the first conversation.]
+    owner: deal-reviewer
+    wait_days: 5
+    exit: Move to offered once prior work and inbox control are confirmed, or decline with a clear reason.
+  - id: agree-pilot
+    state: cbd_creator.offered
+    goal: Agree the service scope and collect the records for the first run.
+    actions: [Review the offer with the creator, Record consent and collect the onboarding references.]
+    owner: owner
+    messages: [pilot-scope, onboarding]
+    wait_days: 7
+    exit: Start after the creator supplies records and approves the boundary of the desk, or decline.
+  - id: start-pilot
+    state: cbd_creator.active
+    goal: Put one sponsorship through the desk and agree the handover outcome.
+    actions: [Check the first quote and terms worksheet with the creator, Review the pilot when work and payment status have been handed over.]
+    owner: owner
+    exit: Finish the engagement when the pilot ends and cancel open follow-ups before access is removed.
+onboarding:
+  type: cbd_creator
+  message: onboarding
+  form:
+    - {field: signer, label: Which name signs sponsorship correspondence?, sample: Isha Sen, missing: Give the name that should sign sponsor email., sensitive: true}
+    - {field: examples, label: Which previous sponsored work can we use as context?, sample: Pantry reel and recipe story from November, missing: Supply a prior paid example.}
+    - {field: rate_card_ref, label: Where is your approved rate card and its current version?, sample: Rate card revision 3, missing: Identify the rate card revision the owner approved., sensitive: true}
+    - {field: restrictions_ref, label: Which existing commitments and refused categories did you review?, sample: December commitments review, missing: Review current promises and categories before starting., sensitive: true}
+    - {field: own_inbox, label: Do you control the sponsorship inbox?, sample: true, missing: Confirm whether you can authorize access., valid: "value == true"}
+  required:
+    - {id: thread, what: One original sponsorship enquiry and its current brief, why: The deal must trace to what the sponsor asked for., how: Bring the original message or an owner-forwarded excerpt and keep its local reference., until: Nothing is quoted until the deal is identified and the sender verified.}
+    - {id: account, what: Creator-owned mailbox for sponsor payment follow-up, why: Finance should see the creator's recognized sender., how: Connect email under the creator's own authority and mark that account as belonging to their creator record., until: No sponsor reminders are prepared without a verified mailbox.}
+retention:
+  - id: pilot-review
+    when: "state == 'active'"
+    every: once
+    action: At handover, review one actual invoice route and one licence expiry with the creator. Discuss further work if time and evidence fit.
+upsell:
+  - id: rate-refresh
+    when: "state == 'active' and not empty(fields.rate_card_ref)"
+    every: once
+    action: If the creator repeatedly renegotiates usage or rush requests, offer a rate-card refresh using agreed terms and measured production time.

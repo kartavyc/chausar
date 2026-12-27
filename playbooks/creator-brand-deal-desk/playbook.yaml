@@ -1,0 +1,56 @@
+format: 1
+id: creator-brand-deal-desk
+version: 1.0.0
+title: Creator brand-deal desk
+summary: Check usage rights and exclusivity before work starts, preserve brand acceptance, and follow up on sponsor invoices from the creator's own mailbox.
+category: creators
+tags: [creator, sponsorship, licensing, receivables]
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+icon: briefcase
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+parameters:
+  - {id: desk_mailbox, question: Which desk mailbox may answer creators who asked about the pilot?, kind: connection, sample: con_creator_desk}
+  - {id: pilot_fee, question: What fixed fee do you charge for one deal through the desk?, kind: money, sample: "4800"}
+  - {id: payment_days, question: How many days does the creator have to pay your desk invoice?, kind: integer, default: 14}
+  - {id: tax_treatment, question: Which tax treatment has your accountant confirmed for your desk invoice?, kind: select, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, question: Which GST rate applies to your own desk service if applicable?, kind: percent, required: false, sample: "18"}
+  - {id: service_code, question: What service code did your accountant confirm for GST invoices?, kind: text, required: false, sample: "998599"}
+  - {id: reverse_charge, question: Has your accountant confirmed reverse charge for the desk service?, kind: boolean, default: false}
+permissions: []
+sources:
+  - id: payment-routing
+    title: Decoding the influencer marketing payment problem
+    publisher: MediaBrief
+    url: https://mediabrief.com/exclusive-decoding-the-influencer-marketing-payment-problem/
+    review_by: "2027-06-30"
+    supports: The research note reports that incorrect invoice entities, missing purchase orders and finance routing can delay creator payments.
+  - id: creator-delays
+    title: Payment delays in the creator economy
+    publisher: exchange4media
+    url: https://www.exchange4media.com/influence-zone-news/payment-delays-cripple-creator-economy-will-the-industry-wake-up-141434.html
+    review_by: "2027-06-30"
+    supports: Industry reporting describes delayed payouts as a recurring problem for creators.
+  - id: rate-card
+    title: Instagram brand deal rates in India
+    publisher: FluxNote
+    url: https://fluxnote.io/guides/instagram-brand-deal-rates-india-2026
+    review_by: "2027-06-30"
+    supports: A vendor guide treats usage rights and timing as separate pricing considerations. Its estimates do not set the creator's fees.
+  - id: disclosures
+    title: Influencer advertising FAQs
+    publisher: Advertising Standards Council of India
+    url: https://www.ascionline.in/social/faqs/
+    review_by: "2027-06-30"
+    supports: The research note identifies ASCI guidance as a source for the creator to check when reviewing disclosure.
+  - id: brand-red-flags
+    title: Influencers call out red flags in brand collaborations
+    publisher: exchange4media
+    url: https://www.exchange4media.com/influence-zone-news/behind-the-reels-influencers-call-out-red-flags-in-brand-collaborations-146328.html
+    review_by: "2027-06-30"
+    supports: Reported creator experiences describe disputed arrangements and delayed or missing payment.
+changes: ["1.0.0: Deal intake, documented terms and rights, deliverable acceptance, and bounded payment follow-up."]

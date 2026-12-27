@@ -1,0 +1,392 @@
+{
+  "id": "answer-creators",
+  "title": "Reply to permissioned creator enquiries",
+  "summary": "Create a lead from a creator's verified opt-in enquiry and prepare a single answer for owner approval. Ignore duplicate or withdrawn enquiries.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start the referral inbox",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "intros",
+        "kind": "tool",
+        "title": "Read confirmed permissioned enquiries",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cbd_intro",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "opted_in"
+              }
+            ],
+            "limit": 1000
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "dedupe",
+        "kind": "code",
+        "title": "Keep the original confirmed enquiry per contact",
+        "config": {
+          "input": {
+            "intros": "{{ nodes.intros.output }}"
+          },
+          "code": "const list = input.intros;\nif (list.total > list.rows.length) return {complete: false, rows: []};\nconst ordered = list.rows.slice().sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id));\nconst seen = new Set();\nconst rows = [];\nfor (const intro of ordered) {\n  const email = intro.fields.email.trim().toLowerCase();\n  if (seen.has(email)) continue;\n  seen.add(email);\n  rows.push({id: intro.id, email, studio: intro.fields.studio, reference: intro.fields.permission_ref});\n}\nreturn {complete: true, rows};"
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "whole",
+        "kind": "condition",
+        "title": "Can the entire referral queue be checked?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.dedupe.output.result.complete }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Consider each confirmed creator",
+        "config": {
+          "items": "{{ nodes.dedupe.output.result.rows }}",
+          "concurrency": 1
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "lead",
+        "kind": "tool",
+        "title": "Find a creator already recorded at the supplied address",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cbd_creator",
+            "where": [
+              {
+                "field": "email",
+                "op": "eq",
+                "value": "{{ item.email }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "new",
+        "kind": "condition",
+        "title": "Is this a new creator?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.lead.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 200
+        }
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Record the creator and their opt-in source",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "cbd_creator",
+            "fields": {
+              "studio": "{{ item.studio }}",
+              "email": "{{ item.email }}",
+              "source": "{{ item.reference }}"
+            }
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 200
+        }
+      },
+      {
+        "id": "existing",
+        "kind": "tool",
+        "title": "Find the creator and their recorded opt-in",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cbd_creator",
+            "where": [
+              {
+                "field": "email",
+                "op": "eq",
+                "value": "{{ item.email }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 200
+        },
+        "join": "any"
+      },
+      {
+        "id": "same",
+        "kind": "condition",
+        "title": "Is this one open lead tracked from this enquiry?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.existing.output.total }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.existing.output.rows.0.state }}",
+              "op": "eq",
+              "to": "enquiry"
+            },
+            {
+              "value": "{{ nodes.existing.output.rows.0.fields.source }}",
+              "op": "eq",
+              "to": "{{ item.reference }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 200
+        }
+      },
+      {
+        "id": "text",
+        "kind": "tool",
+        "title": "Write the requested introduction",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "creator-introduction",
+            "record": "{{ nodes.existing.output.rows.0.id }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 200
+        }
+      },
+      {
+        "id": "prepare",
+        "kind": "tool",
+        "title": "Prepare one answer for the desk owner's review",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ item.email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "cbd_creator",
+              "id": "{{ nodes.existing.output.rows.0.id }}"
+            },
+            "purpose": "outreach",
+            "approval": "each",
+            "steps": [
+              {
+                "text": "{{ nodes.text.output.body }}",
+                "subject": "{{ nodes.text.output.subject }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "state",
+                    "is": "opted_in",
+                    "words": "The creator's permission is still confirmed"
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "email",
+                    "is": "{{ item.email }}",
+                    "words": "The creator's opt-in address is unchanged"
+                  },
+                  {
+                    "id": "{{ nodes.existing.output.rows.0.id }}",
+                    "field": "state",
+                    "is": "enquiry",
+                    "words": "The creator is still in the enquiry stage"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 200
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "too_many",
+        "kind": "end",
+        "title": "No replies prepared. Review the entire enquiry queue before resuming",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 400
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Permissioned enquiry review complete",
+        "config": {},
+        "position": {
+          "x": 280,
+          "y": 400
+        }
+      },
+      {
+        "id": "already",
+        "kind": "end",
+        "title": "The creator is already recorded or this is another source. Use the existing relationship",
+        "config": {},
+        "position": {
+          "x": 560,
+          "y": 400
+        }
+      },
+      {
+        "id": "stopped",
+        "kind": "end",
+        "title": "No second reply prepared. Check the existing answer, consent or desk mailbox",
+        "config": {},
+        "position": {
+          "x": 840,
+          "y": 400
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "intros"
+      },
+      {
+        "from": "intros",
+        "to": "dedupe"
+      },
+      {
+        "from": "dedupe",
+        "to": "whole"
+      },
+      {
+        "from": "whole",
+        "port": "yes",
+        "to": "each"
+      },
+      {
+        "from": "whole",
+        "port": "no",
+        "to": "too_many"
+      },
+      {
+        "from": "each",
+        "port": "item",
+        "to": "lead"
+      },
+      {
+        "from": "lead",
+        "to": "new"
+      },
+      {
+        "from": "each",
+        "port": "done",
+        "to": "done"
+      },
+      {
+        "from": "new",
+        "port": "yes",
+        "to": "create"
+      },
+      {
+        "from": "create",
+        "to": "existing"
+      },
+      {
+        "from": "existing",
+        "to": "same"
+      },
+      {
+        "from": "new",
+        "port": "no",
+        "to": "existing"
+      },
+      {
+        "from": "same",
+        "port": "yes",
+        "to": "text"
+      },
+      {
+        "from": "text",
+        "to": "prepare"
+      },
+      {
+        "from": "same",
+        "port": "no",
+        "to": "already"
+      },
+      {
+        "from": "prepare",
+        "port": "error",
+        "to": "stopped"
+      }
+    ],
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    }
+  }
+}

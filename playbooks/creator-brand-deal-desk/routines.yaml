@@ -1,0 +1,11 @@
+routines:
+  - id: sponsor-finance-round
+    title: Review overdue creator invoices
+    schedule: {working_days: true, at: "10:15"}
+    do: {workflow: payment-round}
+    why: Check finance follow-up after the creator has reviewed new replies and credits. Every message waits for approval in the creator's own mailbox.
+  - id: referral-inbox
+    title: Answer creators who opted in
+    schedule: {weekly: tuesday, at: "10:30"}
+    do: {workflow: answer-creators}
+    why: Review new introductions whose permission the owner has confirmed, and prepare one personal answer for approval.

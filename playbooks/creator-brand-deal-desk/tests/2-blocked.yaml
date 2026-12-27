@@ -1,0 +1,95 @@
+id: unclear-terms
+title: Hold elevated rights, a competing commitment and an unverified invoice
+kind: missing_information
+fixtures: [fixtures/pilot.yaml]
+steps:
+  - call:
+      op: objects.create
+      input: {type: customer, fields: {name: Scenario Desk Customer, address: "1 Fictional Studio Lane, Indore 452001", region: Madhya Pradesh}}
+      expect: {}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:studio", fields: {customer: "$record:customer:Scenario Desk Customer"}}
+      expect: {}
+  - call: {op: objects.move, input: {id: "$fixture:studio", event: start}, expect: {output: {state: active}}}
+  - call:
+      op: objects.create
+      input:
+        type: cbd_deal
+        fields:
+          campaign: Wild Fennel pantry launch
+          creator: "$fixture:studio"
+          thread_ref: Fennel enquiry 3
+          brand_name: Wild Fennel
+          terms_ref: Fennel proposal revision 1
+          risk: verified
+          category_key: meal kits
+          work_from: "2027-01-02"
+          work_until: "2027-01-15"
+          rights_mode: paid_ads
+          rights_channels: Instagram ads
+          rights_territory: India
+          rights_from: "2027-01-15"
+          scope_summary: One meal kit reel
+          expected_assets: 1
+          revision_cap: 1
+          disclosure: Brand partnership label agreed.
+          approval_route: Written approval in the campaign thread.
+          payment_terms: Invoice after acceptance.
+          base_fee: {minor: 2500000, currency: INR}
+          rights_fee: {minor: 500000, currency: INR}
+          exclusivity_fee: {minor: 0, currency: INR}
+          special_terms: counsel_required
+      expect: {}
+  - workflow:
+      id: review-deal
+      input: {deal_id: "$record:cbd_deal:Wild Fennel pantry launch"}
+      expect: {output: {steps: [{node_id: required_terms, output: {result: false}}, {node_id: save_missing, state: done}]}}
+  - call:
+      op: objects.update
+      input: {id: "$record:cbd_deal:Wild Fennel pantry launch", fields: {special_terms: standard}}
+      expect: {}
+  - workflow:
+      id: review-deal
+      input: {deal_id: "$record:cbd_deal:Wild Fennel pantry launch"}
+      expect: {output: {steps: [{node_id: evaluate, output: {result: {quote_ready: false, review: {reason: "Specify first and last use, authorized channels and territory for the brand licence."}}}}]}}
+  - call:
+      op: objects.create
+      input:
+        type: cbd_commitment
+        fields:
+          clause: External category clause 6
+          creator: "$fixture:studio"
+          category_key: Meal Kits
+          occupied_from: "2027-01-31"
+          occupied_until: "2027-02-14"
+          evidence_ref: Fictional signed category restriction
+      expect: {}
+  - call:
+      op: objects.update
+      input: {id: "$record:cbd_deal:Wild Fennel pantry launch", fields: {rights_until: "2027-01-31"}}
+      expect: {}
+  - workflow:
+      id: review-deal
+      input: {deal_id: "$record:cbd_deal:Wild Fennel pantry launch"}
+      expect: {output: {steps: [{node_id: evaluate, output: {result: {quote_ready: false, review: {reason: "The proposed dates overlap a binding category commitment (2027-01-31 to 2027-02-14). Review the commitments register privately."}}}}]}}
+  - call:
+      op: objects.create
+      input:
+        type: cbd_receivable
+        fields:
+          invoice_no: CC-129
+          creator: "$fixture:studio"
+          deal: "$fixture:accepted-deal"
+          entity: Unconfirmed billing entity
+          gross: {minor: 200000, currency: INR}
+          cleared: {minor: 0, currency: INR}
+          finance_confirmed: false
+      expect: {}
+  - call:
+      op: playbooks.move
+      input: {installation: "$installation", record: "$record:cbd_receivable:CC-129", event: enable_follow_up}
+      expect: {code: invalid_input}
+  - workflow: {id: payment-round, expect: {}}
+  - approve: {expect: 0}
+  - sent: {expect: 0}

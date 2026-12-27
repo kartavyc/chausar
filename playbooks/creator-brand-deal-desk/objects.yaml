@@ -1,0 +1,186 @@
+types:
+  - name: cbd_creator
+    title: Creator client
+    plural: Creator clients
+    icon: user
+    description: The person buying the desk service and authorizing what it can do with a sponsorship.
+    title_field: studio
+    fields:
+      - {name: studio, title: Creator or studio name, kind: text, required: true}
+      - {name: signer, title: Name the creator signs with, kind: text, sensitive: true}
+      - {name: source, title: How this enquiry reached the desk, kind: text}
+      - {name: email, title: Contact address the creator supplied, kind: email, sensitive: true}
+      - {name: examples, title: Prior paid work supplied or published by the creator, kind: text}
+      - {name: own_inbox, title: Creator controls sponsorship inbox, kind: boolean}
+      - {name: insists_hidden_ads, title: Asks to conceal paid endorsements, kind: boolean}
+      - {name: restrictions_ref, title: Record of the commitments and categories checked with the creator, kind: text, sensitive: true}
+      - {name: rate_card_ref, title: Current owner-approved rate card reference, kind: text, sensitive: true}
+      - {name: customer, title: Customer record for the desk fee, kind: relation, to: customer}
+    states:
+      states:
+        - {name: enquiry, explain: The creator has asked about the desk.}
+        - {name: offered, explain: The desk pilot has been discussed with the creator.}
+        - {name: active, explain: The creator agreed to the scope and has supplied the working records.}
+        - {name: closed, explain: The desk has declined or the creator has ended the engagement., final: true}
+      transitions:
+        - {from: enquiry, event: offer, to: offered, by: [owner], guard: "fields.own_inbox and not empty(fields.examples) and not coalesce(fields.insists_hidden_ads, false)"}
+        - {from: enquiry, event: decline, to: closed, by: [owner]}
+        - {from: offered, event: start, to: active, by: [owner], guard: "not empty(fields.signer) and not empty(fields.restrictions_ref) and not empty(fields.rate_card_ref) and not empty(fields.customer)"}
+        - {from: offered, event: decline, to: closed, by: [owner]}
+        - {from: active, event: finish, to: closed, by: [owner]}
+  - name: cbd_deal
+    title: Brand deal
+    plural: Brand deals
+    icon: briefcase
+    description: One creator enquiry and the current terms revision, grouped by the original inbound thread.
+    title_field: campaign
+    fields:
+      - {name: campaign, title: Campaign name, kind: text, required: true}
+      - {name: creator, title: Creator client, kind: relation, to: cbd_creator, required: true}
+      - {name: thread_ref, title: Original enquiry reference, kind: text, required: true, sensitive: true}
+      - {name: brand_name, title: Brand or agency trading name, kind: text}
+      - {name: terms_ref, title: Exact version of the brief or proposed terms, kind: text, sensitive: true}
+      - {name: risk, title: Owner assessment of identity and request, kind: select, options: [unverified, verified, fee_request, impersonation, restricted_claim]}
+      - {name: category_key, title: Normalized product category from commitments register, kind: text}
+      - {name: work_from, title: Campaign work or publication starts, kind: date}
+      - {name: work_until, title: Campaign work or publication ends, kind: date}
+      - {name: rights_mode, title: Requested usage rights, kind: select, options: [creator_only, brand_organic, paid_ads]}
+      - {name: rights_channels, title: Authorized platforms and placements, kind: text}
+      - {name: rights_territory, title: Authorized territory, kind: text}
+      - {name: rights_from, title: Licensed use starts, kind: date}
+      - {name: rights_until, title: Licensed use ends, kind: date}
+      - {name: exclusivity_from, title: Proposed category exclusivity starts, kind: date}
+      - {name: exclusivity_until, title: Proposed category exclusivity ends, kind: date}
+      - {name: scope_summary, title: Formats and included work for the quote, kind: text}
+      - {name: expected_assets, title: Deliverables on the signed schedule, kind: integer}
+      - {name: revision_cap, title: Included revision rounds per deliverable, kind: integer}
+      - {name: disclosure, title: Disclosures the creator agreed to use, kind: text}
+      - {name: approval_route, title: How the brand approves each version, kind: text}
+      - {name: payment_terms, title: Agreed invoicing trigger and payment terms, kind: text}
+      - {name: base_fee, title: Creator production fee, kind: money}
+      - {name: rights_fee, title: Creator usage fee, kind: money}
+      - {name: exclusivity_fee, title: Creator exclusivity fee, kind: money}
+      - {name: signed_ref, title: Signed exact terms in the creator's file store, kind: text, sensitive: true}
+      - {name: special_terms, title: Rights edits sublicensing AI or other nonstandard clauses, kind: select, options: [standard, counsel_required, counsel_cleared]}
+      - {name: counsel_ref, title: Counsel clearance for the exact signed revision, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: intake, explain: "Check the enquiry, scope and proposed rights before making a quote."}
+        - {name: reviewing, explain: The terms are being reviewed and production is held.}
+        - {name: production, explain: The creator confirmed signed terms and cleared the rights review.}
+        - {name: delivered, explain: The creator confirmed the accepted versions and their evidence.}
+        - {name: declined, explain: This proposal was declined or cancelled., final: true}
+      transitions:
+        - {from: intake, event: review, to: reviewing, by: [owner], guard: "fields.risk == 'verified'"}
+        - {from: intake, event: decline, to: declined, by: [owner]}
+        - {from: reviewing, event: decline, to: declined, by: [owner]}
+        - {from: reviewing, event: authorise, to: production, by: [owner], guard: "fields.risk == 'verified' and not empty(fields.signed_ref) and (fields.special_terms == 'standard' or (fields.special_terms == 'counsel_cleared' and not empty(fields.counsel_ref)))"}
+        - {from: production, event: revisit, to: reviewing, by: [owner]}
+        - {from: production, event: accept_delivery, to: delivered, by: [owner]}
+        - {from: production, event: cancel, to: declined, by: [owner]}
+        - {from: delivered, event: reopen, to: reviewing, by: [owner]}
+  - name: cbd_commitment
+    title: Existing category commitment
+    plural: Existing category commitments
+    icon: calendar
+    description: Previously signed category obligation from outside this desk or a reserved commitment awaiting explicit release.
+    title_field: clause
+    fields:
+      - {name: clause, title: Internal clause reference, kind: text, required: true, sensitive: true}
+      - {name: creator, title: Creator client, kind: relation, to: cbd_creator, required: true}
+      - {name: category_key, title: Normalized category or all, kind: text, required: true}
+      - {name: occupied_from, title: First restricted date, kind: date, required: true}
+      - {name: occupied_until, title: Last restricted date, kind: date, required: true}
+      - {name: evidence_ref, title: Signed clause or consent reference, kind: text, required: true, sensitive: true}
+    states:
+      states:
+        - {name: binding, explain: Review new campaigns against this dated commitment.}
+        - {name: released, explain: The creator has documented the release of this obligation., final: true}
+      transitions:
+        - {from: binding, event: release, to: released, by: [owner]}
+  - name: cbd_asset
+    title: Deal deliverable
+    plural: Deal deliverables
+    icon: file
+    description: One numbered row of the deal's approved schedule, with written approval and actual delivery evidence.
+    title_field: deliverable
+    fields:
+      - {name: deliverable, title: Deliverable, kind: text, required: true}
+      - {name: deal, title: Brand deal, kind: relation, to: cbd_deal, required: true}
+      - {name: slot, title: Item number on the signed schedule, kind: integer, required: true}
+      - {name: due_on, title: Accepted due date, kind: date, required: true}
+      - {name: evidence_version, title: Exact approved file or post version, kind: text, sensitive: true}
+      - {name: rounds_used, title: Revision rounds used, kind: integer}
+      - {name: disclosure_checked, title: Creator checked disclosure on the delivered version, kind: boolean}
+      - {name: delivered_on, title: Actual delivery date, kind: date}
+      - {name: proof_ref, title: Timestamped submission or live evidence reference, kind: text, sensitive: true}
+      - {name: acceptance_ref, title: Written approval and acceptance of that version, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: planned, explain: This item is on the signed schedule.}
+        - {name: in_review, explain: A version is with the authorized brand reviewer.}
+        - {name: accepted, explain: The exact delivered version and its acceptance were logged.}
+      transitions:
+        - {from: planned, event: submit, to: in_review, by: [owner]}
+        - {from: in_review, event: accept, to: accepted, by: [owner], guard: "fields.disclosure_checked and not empty(fields.evidence_version) and not empty(fields.proof_ref) and not empty(fields.acceptance_ref) and not empty(fields.delivered_on)"}
+        - {from: in_review, event: revise, to: planned, by: [owner]}
+        - {from: accepted, event: reopen, to: in_review, by: [owner]}
+  - name: cbd_receivable
+    title: Creator receivable
+    plural: Creator receivables
+    icon: receipt
+    description: A sponsor invoice the creator issued elsewhere, with verified finance routing and a reconciled statement balance.
+    title_field: invoice_no
+    fields:
+      - {name: invoice_no, title: Issued invoice number, kind: text, required: true}
+      - {name: creator, title: Creator client whose mailbox may write, kind: relation, to: cbd_creator, required: true}
+      - {name: deal, title: Brand deal, kind: relation, to: cbd_deal, required: true}
+      - {name: entity, title: Exact bill-to legal entity, kind: text}
+      - {name: po_ref, title: PO number or written no-PO approval, kind: text}
+      - {name: finance_email, title: Verified invoice routing address, kind: email, sensitive: true}
+      - {name: finance_confirmed, title: Creator verified the entity and recipient using known channels, kind: boolean}
+      - {name: issue_ref, title: Issued invoice copy and submission confirmation, kind: text, sensitive: true}
+      - {name: issued_on, title: Issue date from the invoice, kind: date}
+      - {name: due_on, title: Due date from the invoice, kind: date}
+      - {name: gross, title: Total on the issued invoice, kind: money}
+      - {name: cleared, title: Cumulative amount matched to ledger evidence, kind: money}
+      - {name: reconciliation_ref, title: Redacted ledger reconciliation reference, kind: text, sensitive: true}
+      - {name: acknowledged_replies, title: Count of reply threads the creator has reviewed, kind: integer}
+      - {name: review_note, title: Dispute promise or correction with evidence, kind: text, sensitive: true}
+      - {name: settled_on, title: Final cleared credit date, kind: date}
+      - {name: days_to_clear, title: Days from issue to cleared payment, kind: integer}
+    states:
+      states:
+        - {name: verify, explain: The issued document and finance routing still need review.}
+        - {name: collecting, explain: The creator released a verified invoice for bounded payment follow-up.}
+        - {name: held, explain: "A dispute, promise, address change or payment needs an owner decision."}
+        - {name: settled, explain: The creator has evidence that the amount was fully cleared.}
+        - {name: closed, explain: Routine follow-up ended without full collection., final: true}
+      transitions:
+        - {from: verify, event: enable_follow_up, to: collecting, by: [owner], guard: "fields.finance_confirmed and not empty(fields.po_ref) and not empty(fields.issue_ref) and not empty(fields.reconciliation_ref) and fields.gross > 0 and coalesce(fields.cleared, -1) >= 0 and fields.cleared < fields.gross"}
+        - {from: verify, event: abandon, to: closed, by: [owner]}
+        - {from: collecting, event: hold, to: held, by: [owner]}
+        - {from: collecting, event: settle, to: settled, by: [owner], guard: "fields.gross > 0 and fields.cleared == fields.gross and not empty(fields.reconciliation_ref) and not empty(fields.settled_on) and coalesce(fields.days_to_clear, -1) >= 0"}
+        - {from: held, event: resume, to: collecting, by: [owner], guard: "fields.finance_confirmed and not empty(fields.review_note) and fields.cleared < fields.gross"}
+        - {from: held, event: settle, to: settled, by: [owner], guard: "fields.gross > 0 and fields.cleared == fields.gross and not empty(fields.reconciliation_ref) and not empty(fields.settled_on) and coalesce(fields.days_to_clear, -1) >= 0"}
+        - {from: held, event: close, to: closed, by: [owner]}
+        - {from: settled, event: reopen, to: held, by: [owner]}
+  - name: cbd_intro
+    title: Permissioned creator enquiry
+    plural: Permissioned creator enquiries
+    icon: mail
+    description: One introduction or enquiry where the creator gave permission to answer by email.
+    title_field: studio
+    fields:
+      - {name: studio, title: Name supplied by the creator, kind: text, required: true}
+      - {name: email, title: Creator's explicitly supplied email, kind: email, required: true, sensitive: true}
+      - {name: permission_ref, title: Original opt-in or introduction reference, kind: text, required: true, sensitive: true}
+    states:
+      states:
+        - {name: verify, explain: Check that the creator asked you to contact them about the desk.}
+        - {name: opted_in, explain: The owner confirmed the creator's permission to answer.}
+        - {name: withdrawn, explain: Do not prepare any reply from this introduction., final: true}
+      transitions:
+        - {from: verify, event: confirm_permission, to: opted_in, by: [owner]}
+        - {from: verify, event: decline, to: withdrawn, by: [owner]}
+        - {from: opted_in, event: withdraw, to: withdrawn, by: [owner]}

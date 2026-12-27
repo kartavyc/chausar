@@ -1,0 +1,67 @@
+id: duplicate-evidence
+title: Reject duplicate enquiries, deliverable slots and invoice identifiers
+kind: duplicate
+fixtures: [fixtures/pilot.yaml]
+steps:
+  - call:
+      op: objects.create
+      input: {type: customer, fields: {name: Duplicate Scenario Customer, address: "1 Fictional Studio Lane, Indore 452001", region: Madhya Pradesh}}
+      expect: {}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:studio", fields: {customer: "$record:customer:Duplicate Scenario Customer"}}
+      expect: {}
+  - call: {op: objects.move, input: {id: "$fixture:studio", event: start}, expect: {output: {state: active}}}
+  - call:
+      op: objects.create
+      input:
+        type: cbd_deal
+        fields:
+          campaign: Citrus Pantry duplicate
+          creator: "$fixture:studio"
+          thread_ref: "  citrus enquiry 18 "
+          brand_name: Citrus Pantry
+          terms_ref: Same enquiry
+          risk: verified
+          special_terms: standard
+          disclosure: Paid partnership label
+          approval_route: Written approval
+          payment_terms: Invoice after acceptance
+      expect: {}
+  - workflow:
+      id: review-deal
+      input: {deal_id: "$record:cbd_deal:Citrus Pantry duplicate"}
+      expect: {output: {steps: [{node_id: evaluate, output: {result: {quote_ready: false, review: {reason: "This creator already has a deal for this enquiry. Reconcile the existing deal before quoting."}}}}]}}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:story", fields: {slot: 1}}
+      expect: {}
+  - workflow:
+      id: check-delivery
+      input: {deal_id: "$fixture:accepted-deal"}
+      expect: {output: {steps: [{node_id: compare, output: {result: {reason: "Hold billing. Number every signed item once; the schedule has a duplicate or out-of-range slot."}}}]}}
+  - call:
+      op: objects.create
+      input:
+        type: cbd_receivable
+        fields:
+          invoice_no: cc-118
+          creator: "$fixture:studio"
+          deal: "$fixture:accepted-deal"
+          entity: Juniper Jar Foods Private Limited
+          po_ref: JJ-221
+          finance_email: payables@juniper-jars.example
+          finance_confirmed: true
+          issue_ref: Duplicate of CC-118
+          issued_on: "2026-12-01"
+          due_on: "2026-12-25"
+          gross: {minor: 3000000, currency: INR}
+          cleared: {minor: 1000000, currency: INR}
+          reconciliation_ref: Redacted Juniper ledger 1
+      expect: {}
+  - call: {op: objects.move, input: {id: "$record:cbd_receivable:cc-118", event: enable_follow_up}, expect: {output: {state: collecting}}}
+  - workflow:
+      id: payment-round
+      expect: {output: {steps: [{node_id: scan, output: {result: {duplicate_invoices: [CC-118, cc-118]}}}]}}
+  - approve: {expect: 0}
+  - sent: {expect: 0}

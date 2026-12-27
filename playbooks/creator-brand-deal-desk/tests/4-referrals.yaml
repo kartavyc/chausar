@@ -1,0 +1,26 @@
+id: permissioned-enquiry
+title: Reply once to an opted-in creator and skip the unconfirmed introduction
+kind: edge
+steps:
+  - call:
+      op: objects.create
+      input: {type: cbd_intro, fields: {studio: Gallery Apron Studio, email: enquiries@gallery-apron.example, permission_ref: Creator requested desk information in the referral thread}}
+      expect: {}
+  - call:
+      op: objects.create
+      input: {type: cbd_intro, fields: {studio: No Reply Studio, email: team@no-reply-studio.example, permission_ref: Unconfirmed editor introduction}}
+      expect: {}
+  - call:
+      op: objects.move
+      input: {id: "$record:cbd_intro:Gallery Apron Studio", event: confirm_permission}
+      expect: {output: {state: opted_in}}
+  - call: {op: sandbox.connect, input: {ids: [con_creator_desk]}, expect: {}}
+  - workflow: {id: answer-creators, expect: {}}
+  - workflow: {id: answer-creators, expect: {}}
+  - approve: {expect: 1}
+  - sent: {expect: 1}
+  - call: {op: sandbox.outbox, input: {to: enquiries@gallery-apron.example, contains: "You asked to hear about the brand-deal desk"}, expect: {output: {count: 1}}}
+  - call: {op: sandbox.outbox, input: {to: team@no-reply-studio.example}, expect: {output: {count: 0}}}
+  - workflow: {id: answer-creators, expect: {}}
+  - approve: {expect: 0}
+  - sent: {expect: 1}

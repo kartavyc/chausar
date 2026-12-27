@@ -1,0 +1,113 @@
+note: All people, brands, inboxes, agreement references and deals here are invented.
+records:
+  - ref: studio
+    type: cbd_creator
+    state: offered
+    fields:
+      studio: Cardamom Counter Studio
+      signer: Isha Sen
+      source: Opt-in referral from a fictional creator editor
+      examples: November pantry reel
+      own_inbox: true
+      insists_hidden_ads: false
+      rate_card_ref: Cardamom rate card revision 3
+      restrictions_ref: Reviewed commitments register for December
+  - ref: proposed
+    type: cbd_deal
+    state: reviewing
+    fields:
+      campaign: Citrus Pantry launch
+      creator: studio
+      thread_ref: Citrus enquiry 18
+      brand_name: Citrus Pantry
+      terms_ref: Citrus brief revision 2
+      risk: verified
+      category_key: food storage
+      work_from: "2026-12-17"
+      work_until: "2026-12-22"
+      rights_mode: paid_ads
+      rights_channels: Instagram feed ads
+      rights_territory: India
+      rights_from: "2026-12-22"
+      rights_until: "2027-01-22"
+      scope_summary: One recipe reel and one story
+      expected_assets: 2
+      revision_cap: 1
+      disclosure: Creator will mark both placements as paid partnerships.
+      approval_route: Campaign lead approves each version by email.
+      payment_terms: Invoice after written acceptance of both placements.
+      base_fee: 26000
+      rights_fee: 6000
+      exclusivity_fee: 0
+      special_terms: standard
+  - ref: accepted-deal
+    type: cbd_deal
+    state: production
+    fields:
+      campaign: Juniper Jar recipe launch
+      creator: studio
+      thread_ref: Juniper enquiry 4
+      brand_name: Juniper Jar
+      terms_ref: Juniper brief revision 3
+      risk: verified
+      category_key: pantry ingredients
+      work_from: "2026-11-19"
+      work_until: "2026-11-27"
+      rights_mode: creator_only
+      scope_summary: One recipe reel and one story
+      expected_assets: 2
+      revision_cap: 1
+      disclosure: Agreed paid partnership label on both placements.
+      approval_route: Confirm the exact version by email.
+      payment_terms: Invoice on written acceptance of both placements.
+      base_fee: 30000
+      rights_fee: 0
+      exclusivity_fee: 0
+      signed_ref: Juniper signed agreement revision 3
+      special_terms: standard
+  - ref: reel
+    type: cbd_asset
+    state: accepted
+    fields:
+      deliverable: Juniper recipe reel
+      deal: accepted-deal
+      slot: 1
+      due_on: "2026-11-26"
+      delivered_on: "2026-11-26"
+      rounds_used: 1
+      evidence_version: reel-v2
+      disclosure_checked: true
+      proof_ref: Reel proof 26 Nov
+      acceptance_ref: Juniper approval 41
+  - ref: story
+    type: cbd_asset
+    state: accepted
+    fields:
+      deliverable: Juniper recipe story
+      deal: accepted-deal
+      slot: 2
+      due_on: "2026-11-26"
+      delivered_on: "2026-11-27"
+      rounds_used: 0
+      evidence_version: story-v1
+      disclosure_checked: true
+      proof_ref: Story proof 27 Nov
+      acceptance_ref: Juniper approval 43
+  - ref: invoice
+    type: cbd_receivable
+    state: collecting
+    fields:
+      invoice_no: CC-118
+      creator: studio
+      deal: accepted-deal
+      entity: Juniper Jar Foods Private Limited
+      po_ref: JJ-221
+      finance_email: payables@juniper-jars.example
+      finance_confirmed: true
+      issue_ref: CC-118 PDF and submission receipt
+      issued_on: "2026-12-01"
+      due_on: "2026-12-15"
+      gross: 30000
+      cleared: 10000
+      reconciliation_ref: Redacted Juniper ledger 1
+      acknowledged_replies: 0

@@ -1,0 +1,111 @@
+id: pilot
+title: Quote through delivery and reconciled payment follow-up
+kind: normal
+fixtures: [fixtures/pilot.yaml]
+model:
+  - when: "- not_now:"
+    data: {intent: other, summary: Finance disputes part of the invoice., asks_to_stop: false}
+steps:
+  - qualify: {record: studio, expect: {tier: suitable, points: 7}}
+  - economics: {expect: {labour: 1462.5, total_cost: 1662.5, contribution: 3137.5}}
+  - render: {message: pilot-scope, record: studio, expect: {contains: ["One sponsorship for Cardamom Counter Studio", "₹4,800"]}}
+  - render: {message: onboarding, record: studio, expect: {contains: ["approved rate card revision", "mailbox you control"]}}
+  - call:
+      op: objects.create
+      input: {type: customer, fields: {name: Cardamom Desk Customer, address: "1 Fictional Studio Lane, Indore 452001", region: Madhya Pradesh}}
+      expect: {output: {title: Cardamom Desk Customer}}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:studio", fields: {customer: "$record:customer:Cardamom Desk Customer"}}
+      expect: {}
+  - call: {op: objects.move, input: {id: "$fixture:studio", event: start}, expect: {output: {state: active}}}
+  - render:
+      message: pilot-invoice-note
+      record: studio
+      with: {invoice: {fields: {number: "TEST-301", issue_date: "2026-12-16", due_date: "2026-12-30", total: 4800}}}
+      expect: {contains: ["TEST-301", "16 December 2026", "30 December 2026", "₹4,800"]}
+  - check: {id: terms-recorded, record: proposed, expect: pass}
+  - workflow:
+      id: review-deal
+      input: {deal_id: "$fixture:proposed"}
+      expect: {output: {steps: [{node_id: evaluate, output: {result: {quote_ready: true, quote: {total: 32000}}}}, {node_id: save_quote, state: done}]}}
+  - render:
+      message: quote
+      record: proposed
+      with: {quote: {rights: Paid advertising on Instagram feed ads in India, exclusivity: No category exclusion, total: 32000}}
+      expect: {contains: ["₹26,000", "₹6,000", "₹32,000", "No category exclusion"]}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:proposed", fields: {signed_ref: Citrus signed agreement revision 2}}
+      expect: {}
+  - workflow:
+      id: review-deal
+      input: {deal_id: "$fixture:proposed"}
+      choices: {confirm_production: confirm}
+      expect: {output: {steps: [{node_id: evaluate, output: {result: {quote_ready: false, review: {decision: Ready for the creator to confirm production}}}}, {node_id: record_decision, output: {state: production}}]}}
+  - check: {id: asset-evidence, record: reel, expect: pass}
+  - workflow:
+      id: check-delivery
+      input: {deal_id: "$fixture:accepted-deal"}
+      choices: {confirm_delivery: confirm}
+      expect: {output: {steps: [{node_id: compare, output: {result: {items: [{slot: 1, version: reel-v2, late: false}, {slot: 2, version: story-v1, late: true}]}}}, {node_id: save_handoff, state: done}, {node_id: record_decision, output: {state: delivered}}]}}
+  - check: {id: invoice-ready, record: invoice, expect: pass}
+  - check: {id: safe-reminder, record: invoice, message: finance-follow-up, with: {balance: 20000, stage: 1}, expect: pass}
+  - call: {op: sandbox.connect, input: {ids: [con_cardamom]}, expect: {}}
+  - call:
+      op: sandbox.belongs
+      input: {id: con_cardamom, to: {type: cbd_creator, id: "$fixture:studio"}}
+      expect: {}
+  - workflow: {id: payment-round, expect: {}}
+  - workflow: {id: payment-round, expect: {}}
+  - approve: {expect: 1}
+  - sent: {expect: 1}
+  - call: {op: sandbox.outbox, input: {to: payables@juniper-jars.example, contains: "The balance in my records is ₹20,000"}, expect: {output: {count: 1}}}
+  - next_day: {days: 1}
+  - workflow: {id: payment-round, expect: {}}
+  - approve: {expect: 0}
+  - sent: {expect: 1}
+  - next_day: {days: 5}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:invoice", fields: {cleared: {minor: 1750000, currency: INR}, reconciliation_ref: Redacted Juniper ledger 2}}
+      expect: {}
+  - workflow: {id: payment-round, expect: {}}
+  - approve: {expect: 1}
+  - call: {op: sandbox.outbox, input: {to: payables@juniper-jars.example, contains: "The balance in my records is ₹12,500"}, expect: {output: {count: 1}}}
+  - reply: {from: payables@juniper-jars.example, text: We dispute the balance because the campaign approval was not on file., expect: reply}
+  - next_day: {days: 8}
+  - workflow:
+      id: payment-round
+      expect: {output: {steps: [{node_id: decide, output: {result: {prepare: false, reason: "Read and reconcile the sponsor reply before reviewing another reminder."}}}]}}
+  - approve: {expect: 0}
+  - call: {op: playbooks.move, input: {installation: "$installation", record: "$fixture:invoice", event: hold}, expect: {output: {state: held}}}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:invoice", fields: {acknowledged_replies: 1, review_note: Finance accepted the original version approval and asked the creator to check the remittance.}}
+      expect: {}
+  - call: {op: playbooks.move, input: {installation: "$installation", record: "$fixture:invoice", event: resume}, expect: {output: {state: collecting}}}
+  - workflow:
+      id: payment-round
+      expect: {output: {steps: [{node_id: decide, output: {result: {prepare: true, balance: 12500, stage: 3}}}, {node_id: prepare, state: done}]}}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:invoice", fields: {cleared: {minor: 3000000, currency: INR}, reconciliation_ref: Redacted Juniper ledger 3, settled_on: "2026-12-30", days_to_clear: 29}}
+      expect: {}
+  - call:
+      op: outreach.prepared
+      input: {}
+      expect: {output: {messages: [{checks: {ok: false, blocks: [{code: condition_changed}]} }]}}
+  - call: {op: playbooks.move, input: {installation: "$installation", record: "$fixture:invoice", event: settle}, expect: {output: {state: settled}}}
+  - workflow: {id: payment-round, expect: {}}
+  - sent: {expect: 2}
+  - call: {op: sandbox.outbox, input: {to: payables@juniper-jars.example}, expect: {output: {count: 2}}}
+  - next_day: {days: 2}
+  - call:
+      op: playbooks.bill
+      input: {installation: "$installation", record: "$fixture:studio", rule: desk-pilot}
+      expect: {output: {installations: [{drafts: [{amount_minor: 480000}]}]}}
+  - call:
+      op: playbooks.bill
+      input: {installation: "$installation", record: "$fixture:studio", rule: desk-pilot}
+      expect: {output: {installations: [{drafts: [{already: true}]}]}}

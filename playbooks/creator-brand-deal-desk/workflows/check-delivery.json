@@ -1,0 +1,402 @@
+{
+  "id": "check-delivery",
+  "title": "Check the signed deliverable schedule",
+  "summary": "Match every numbered requirement to its exact approved version and acceptance, and save a private handoff or a clear blocker.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start the review",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "deal",
+        "kind": "tool",
+        "title": "Read the selected brand deal",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.deal_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "deal_type",
+        "kind": "condition",
+        "title": "Is this a brand deal?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.deal.output.type }}",
+              "op": "eq",
+              "to": "cbd_deal"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "wrong_record",
+        "kind": "end",
+        "title": "Open a record of type Brand deal and run the review again",
+        "config": {},
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "assets",
+        "kind": "tool",
+        "title": "Read the numbered schedule",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cbd_asset",
+            "where": [
+              {
+                "field": "deal",
+                "op": "eq",
+                "value": "{{ nodes.deal.output.id }}"
+              }
+            ],
+            "limit": 101,
+            "sort": [
+              {
+                "field": "slot",
+                "dir": "asc"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "compare",
+        "kind": "code",
+        "title": "Match every signed slot and its evidence",
+        "config": {
+          "input": {
+            "deal": "{{ nodes.deal.output }}",
+            "assets": "{{ nodes.assets.output }}",
+            "today": "{{ today }}"
+          },
+          "code": "const deal = input.deal;\nconst hold = (reason) => ({reason, items: [], ready_to_record: false});\nconst f = deal.fields;\nif (deal.archived || ![\"production\", \"delivered\"].includes(deal.state) || !f.signed_ref) {\n  return hold(\"Hold delivery review until the creator confirms the signed scope and clears production.\");\n}\nconst count = f.expected_assets;\nif (!Number.isInteger(count) || count < 1 || count > 100 || !Number.isInteger(f.revision_cap) || f.revision_cap < 0) {\n  return hold(\"Confirm the signed scope, revision cap and numbered schedule before billing.\");\n}\nif (input.assets.total !== count || input.assets.rows.length !== count) {\n  return hold(\"Hold billing. The signed schedule calls for \" + count + \" items and the desk found \" + input.assets.total + \".\");\n}\nconst seen = new Set();\nconst items = [];\nfor (const a of input.assets.rows) {\n  const d = a.fields;\n  const slot = d.slot;\n  if (!Number.isInteger(slot) || slot < 1 || slot > count || seen.has(slot)) {\n    return hold(\"Hold billing. Number every signed item once; the schedule has a duplicate or out-of-range slot.\");\n  }\n  if (!Number.isInteger(d.rounds_used) || d.rounds_used < 0 || d.rounds_used > f.revision_cap) {\n    return hold(\"Hold billing. Check the allowed revisions for item \" + slot + \" against the signed change record.\");\n  }\n  if (a.state !== \"accepted\" || d.disclosure_checked !== true || !d.proof_ref || !d.acceptance_ref\n      || !d.evidence_version || !d.delivered_on || d.delivered_on > input.today) {\n    return hold(\"Hold billing. Item \" + slot + \" is missing valid delivery, disclosure or written acceptance evidence.\");\n  }\n  seen.add(slot);\n  items.push({slot, asset: d.deliverable, version: d.evidence_version, due: d.due_on, delivered: d.delivered_on,\n    proof: d.proof_ref, acceptance: d.acceptance_ref, late: d.delivered_on > d.due_on});\n}\nreturn {ready_to_record: deal.state === \"production\", reason: \"All \" + items.length + \" signed schedule items have matching evidence. The creator can check the invoice trigger in the agreement.\", items};"
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "handoff",
+        "kind": "tool",
+        "title": "Render delivery handoff",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "delivery-handoff",
+            "record": "{{ nodes.deal.output.id }}",
+            "with": {
+              "handoff": "{{ nodes.compare.output.result }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 200
+        }
+      },
+      {
+        "id": "save_handoff",
+        "kind": "tool",
+        "title": "Save the handoff for the creator",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "Creator desk/{{ nodes.deal.output.id }}-delivery.md",
+            "text": "{{ nodes.handoff.output.body }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 200
+        }
+      },
+      {
+        "id": "complete_evidence",
+        "kind": "condition",
+        "title": "Is complete evidence ready for the creator's decision?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.compare.output.result.ready_to_record }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 200
+        }
+      },
+      {
+        "id": "confirm_delivery",
+        "kind": "human",
+        "title": "Confirm the accepted work",
+        "config": {
+          "question": "Mark {{ nodes.deal.output.title }} delivered? Verify the accepted versions, disclosure and approvals in the private handoff before confirming.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Confirm and move the deal"
+            },
+            {
+              "id": "hold",
+              "label": "Keep it for review"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 200
+        }
+      },
+      {
+        "id": "fresh_deal",
+        "kind": "tool",
+        "title": "Re-read the deal after the creator's decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.deal.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 200
+        }
+      },
+      {
+        "id": "unchanged",
+        "kind": "condition",
+        "title": "Has the deal changed since this review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.fresh_deal.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.deal.output.version }}"
+            },
+            {
+              "value": "{{ nodes.compare_evidence.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 200
+        }
+      },
+      {
+        "id": "record_decision",
+        "kind": "tool",
+        "title": "Record the creator’s decision",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.fresh_deal.output.id }}",
+            "event": "accept_delivery"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 400
+        }
+      },
+      {
+        "id": "changed",
+        "kind": "end",
+        "title": "The deal or its evidence changed during approval. Run the review again",
+        "config": {},
+        "position": {
+          "x": 280,
+          "y": 400
+        }
+      },
+      {
+        "id": "owner_hold",
+        "kind": "end",
+        "title": "The creator kept the deal for review",
+        "config": {},
+        "position": {
+          "x": 560,
+          "y": 400
+        }
+      },
+      {
+        "id": "handoff_only",
+        "kind": "end",
+        "title": "Read the private handoff for acceptance evidence and any block",
+        "config": {},
+        "position": {
+          "x": 840,
+          "y": 400
+        }
+      },
+      {
+        "id": "fresh_assets",
+        "kind": "tool",
+        "title": "Recheck numbered schedule",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cbd_asset",
+            "where": [
+              {
+                "field": "deal",
+                "op": "eq",
+                "value": "{{ nodes.deal.output.id }}"
+              }
+            ],
+            "limit": 101,
+            "sort": [
+              {
+                "field": "slot",
+                "dir": "asc"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 400
+        }
+      },
+      {
+        "id": "compare_evidence",
+        "kind": "code",
+        "title": "Check the evidence versions have not changed",
+        "config": {
+          "input": {
+            "assets": {
+              "before": "{{ nodes.assets.output }}",
+              "after": "{{ nodes.fresh_assets.output }}"
+            }
+          },
+          "code": "const signature = (value) => {\n  const rows = value.rows;\n  if (!Array.isArray(rows)) return JSON.stringify([value.id, value.version]);\n  if (value.total > rows.length) return null;\n  return JSON.stringify(rows.map((row) => [row.id, row.version]).sort());\n};\nreturn Object.values(input).every(({before, after}) => {\n  const reviewed = signature(before);\n  return reviewed !== null && reviewed === signature(after);\n});"
+        },
+        "position": {
+          "x": 1400,
+          "y": 400
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "deal"
+      },
+      {
+        "from": "deal",
+        "to": "deal_type"
+      },
+      {
+        "from": "deal_type",
+        "to": "wrong_record",
+        "port": "no"
+      },
+      {
+        "from": "deal_type",
+        "to": "assets",
+        "port": "yes"
+      },
+      {
+        "from": "assets",
+        "to": "compare"
+      },
+      {
+        "from": "compare",
+        "to": "handoff"
+      },
+      {
+        "from": "handoff",
+        "to": "save_handoff"
+      },
+      {
+        "from": "confirm_delivery",
+        "to": "fresh_deal",
+        "port": "confirm"
+      },
+      {
+        "from": "confirm_delivery",
+        "to": "owner_hold",
+        "port": "hold"
+      },
+      {
+        "from": "unchanged",
+        "to": "record_decision",
+        "port": "yes"
+      },
+      {
+        "from": "unchanged",
+        "to": "changed",
+        "port": "no"
+      },
+      {
+        "from": "save_handoff",
+        "to": "complete_evidence"
+      },
+      {
+        "from": "complete_evidence",
+        "to": "confirm_delivery",
+        "port": "yes"
+      },
+      {
+        "from": "complete_evidence",
+        "to": "handoff_only",
+        "port": "no"
+      },
+      {
+        "from": "fresh_deal",
+        "to": "fresh_assets"
+      },
+      {
+        "from": "fresh_assets",
+        "to": "compare_evidence"
+      },
+      {
+        "from": "compare_evidence",
+        "to": "unchanged"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "deal_id",
+        "label": "Brand deal record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

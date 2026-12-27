@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Creator-owned sponsor mailbox
+    why: A sponsor finance contact sees the creator's established sender for invoice follow-up.
+    optional: true
+    tools: []
+    manual: Review sponsor emails in the creator's own inbox. Until that mailbox is connected and assigned to the creator record, the desk prepares no payment emails.

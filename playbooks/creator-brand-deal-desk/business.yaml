@@ -1,0 +1,78 @@
+customer:
+  who: Independent Instagram or YouTube creators in India who negotiate and invoice sponsors themselves.
+  size: A creator or small studio with prior paid work and an inbox they control.
+  where: India
+  buyer: The creator or studio owner who signs brand terms and confirms cleared credits.
+  signals:
+    - A new brief includes paid amplification or category exclusivity and the creator already has sponsor commitments.
+    - Brands approve work in chat but finance insists on a different entity or a purchase order when the invoice arrives.
+    - Invoices, revisions and permission expiry are tracked in separate inbox threads.
+  not_for:
+    - Creators seeking undisclosed advertising, scripted false testimonials or bought engagement.
+    - Clients who want the desk to sign, issue payments or resolve contract disputes on their behalf.
+problem:
+  statement: A production quote can quietly become an ad licence, or an approved post can stay unpaid because approval and finance evidence never meet.
+  cost: Unpriced reuse or unexpected exclusivity limits future work. Reconstructing approval or invoice routing delays collection and consumes production time.
+  alternatives:
+    - A do-it-yourself rate card and spreadsheet can price a post but leave clause evidence and sponsor finance follow-up to the creator.
+    - A marketplace can handle payments for deals inside that marketplace. Direct sponsorships still need the creator's own record.
+outcome:
+  statement: Match each quote to priced rights, each deliverable to the exact version the buyer accepted, and each reminder to a verified balance.
+  measured_by: [signed_deals, accepted_assets, invoices_after_45_days, time_to_clear]
+offer:
+  name: One-deal desk pilot
+  summary: Bring one inbound sponsorship and follow it from the brief through delivery evidence and the sponsor's payment decision.
+  deliverables:
+    - {what: A quote worksheet and a dated usage and conflict review for the creator's approval., by: [scope, rights]}
+    - {what: A delivery and acceptance packet tied to the signed schedule., by: [delivery-proof]}
+    - {what: A receivable record and a bounded series of approved finance follow-ups., by: [invoice-routing, collection]}
+  includes:
+    - {what: A handover page showing active rights and cases that need an owner decision., by: [rights, handoff]}
+  excludes:
+    - Filming, editing and posting the creator's content.
+    - Legal advice, signatures, creator invoice issuance, tax filings, bank access or handling funds.
+    - Prospecting for brand sponsors and scraping or automating social DMs.
+  cycle: One agreed pilot covering a single sponsorship. Review ongoing work after checking the cost and evidence from the pilot.
+  pilot: Begin with one existing sponsor enquiry and its current terms version.
+pricing:
+  model: Fixed once-per-client pilot fee for one sponsorship. Agree any later project separately.
+  components:
+    - {id: pilot, label: One-deal desk pilot, kind: fixed, price: pilot_fee}
+  guidance:
+    - Price for time spent reading terms, verifying versions and routing the invoice, including the likely rework.
+    - Keep creator sponsorship fees and desk invoices in separate ledgers. The desk does not take a share of sponsor receipts.
+economics:
+  assumptions:
+    - {id: review_minutes, label: Terms and rights review per pilot, value: 70, unit: minutes, source: estimate, note: Time the first five terms reviews from first read to creator decision.}
+    - {id: admin_minutes, label: Delivery and finance follow-up per pilot, value: 65, unit: minutes, source: estimate, note: Log review and follow-up minutes separately for each pilot; include owner escalations.}
+    - {id: hourly_cost, label: Loaded operator cost per hour, value: 650, unit: INR, source: estimate, note: Replace with paid staff and owner time cost averaged over the pilot cohort.}
+    - {id: run_cost, label: Workspace compute and documents per pilot, value: 200, unit: INR, source: estimate, note: Read the measured run charges and divide shared overhead by pilots served.}
+  formulas:
+    - {id: labour, label: Estimated labour cost, expr: "round((a.review_minutes + a.admin_minutes) * a.hourly_cost / 60, 2)", unit: INR}
+    - {id: total_cost, label: Estimated direct delivery cost, expr: "f.labour + a.run_cost", unit: INR}
+    - {id: contribution, label: Estimated pilot contribution, expr: "params.pilot_fee - f.total_cost", unit: INR}
+  sensitivity:
+    - Separate the handling time for a clean brief and a disputed deal. If exceptions dominate the pilot hours, reduce scope or reprice future work at renewal.
+check_before_relying:
+  - Confirm the creator's required disclosure wording and placement under the current ASCI and applicable consumer rules. Apply the creator's documented instructions.
+  - Ask counsel to confirm the definition and enforceability of every nonstandard restriction and rights grant. Category matching only compares terms the creator has mapped.
+  - Ask the creator's accountant to verify their invoicing and withholding treatment and any collection deadlines. The playbook uses the actual due date on the issued invoice and makes no statutory claim.
+limits:
+  - id: disclosure
+    kind: ethics
+    rule: The desk requires the creator to agree a disclosure and confirm it on the delivered version.
+    handling: Hold the deliverable and ask the creator for evidence of the corrected version if disclosure cannot be verified.
+    sources: [disclosures]
+    enforced_by: [asset-evidence]
+  - id: rights
+    kind: professional
+    rule: The creator signs the agreement and resolves ambiguous or expansive rights with their adviser.
+    handling: Hold perpetual, undefined or nonstandard terms until counsel clearance is recorded against the signed version.
+    sources: [rate-card, brand-red-flags]
+    enforced_by: [terms-recorded]
+  - id: verified-payee
+    kind: privacy
+    rule: Only use finance routing confirmed by the creator through a known channel. Keep account details in the creator's accounting system.
+    handling: Verify the entity and PO or written waiver, and keep a redacted reconciliation reference. Ask finance for an invoice status or remittance reference.
+    sources: [payment-routing]
+    enforced_by: [invoice-ready, safe-reminder]

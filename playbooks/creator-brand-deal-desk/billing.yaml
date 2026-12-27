@@ -1,0 +1,17 @@
+due_days: payment_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: desk-pilot
+    title: One-deal desk pilot
+    every: once
+    for: {type: cbd_creator, bill_to: customer, if: "state == 'active'"}
+    components: [pilot]
+    message: pilot-invoice-note
+terms: Draft the agreed pilot fee once after the activation month closes. The sponsor's invoice and every sponsor receipt remain in the creator's accounting system.
+late:
+  - If the creator's desk invoice is overdue, the owner reviews and follows up separately from the sponsor's invoice.
+disputes: Match the service invoice to the accepted pilot scope and deal handover. Refer fee corrections to your accountant.
+tax: Use the desk's accountant-confirmed tax settings for the pilot. The creator checks the sponsor invoice's tax and withholding with their own accountant.

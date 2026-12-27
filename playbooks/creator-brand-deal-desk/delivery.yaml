@@ -1,0 +1,136 @@
+steps:
+  - id: intake
+    title: Verify and link the sponsoring enquiry
+    owner: owner
+    consumes: [cbd_creator, original inbound thread]
+    produces: [cbd_deal.campaign, cbd_deal.thread_ref, cbd_deal.brand_name, cbd_deal.risk]
+    how: Record the original thread reference once for this creator. Verify the brand or agency through a known route, and record the risk assessment before relying on any inbound claim.
+    if_fails: Keep dubious replies private. Decline registration fees, attempts to collect credentials and requests to hide sponsorship. Preserve the relevant evidence without following links.
+  - id: scope
+    title: Price production and permissions separately
+    owner: owner
+    consumes: [cbd_creator.rate_card_ref, exact brand brief]
+    produces: [cbd_deal.terms_ref, cbd_deal.work_from, cbd_deal.work_until, cbd_deal.category_key, cbd_deal.scope_summary, cbd_deal.base_fee, cbd_deal.rights_fee, cbd_deal.exclusivity_fee]
+    workflow: review-deal#save_quote
+    how: Enter the creator's approved amounts from the rate card, with zero on a line only when they deliberately waive it. Run the review to get a quote draft and check it with the creator in the original thread.
+    if_fails: Ask for the missing deliverables or dates. If the brand only offers exposure, use the creator's minimum and let the creator decline rather than offering a binding rate.
+  - id: rights
+    title: Check terms and undisclosed conflicts before production
+    owner: owner
+    consumes: [cbd_deal.terms_ref, cbd_creator.restrictions_ref, current commitments and booked deals]
+    produces: [cbd_deal.rights_mode, cbd_deal.rights_channels, cbd_deal.rights_territory, cbd_deal.rights_from, cbd_deal.rights_until, cbd_deal.exclusivity_from, cbd_deal.exclusivity_until, cbd_deal.expected_assets, cbd_deal.revision_cap, cbd_deal.disclosure, cbd_deal.approval_route, cbd_deal.payment_terms, cbd_deal.signed_ref, cbd_deal.special_terms, cbd_deal.counsel_ref, cbd_commitment.clause, cbd_commitment.category_key, cbd_commitment.occupied_from, cbd_commitment.occupied_until, cbd_commitment.evidence_ref]
+    workflow: review-deal#save_review
+    checks: [terms-recorded]
+    approval: true
+    how: Map the category in the commitments register. Compare work, licensed use and any mutually exclusive periods. If a new category exclusion is proposed, compare it with conflicting work and licensed use already booked. Run the review after every material change. Only the creator signs and confirms the exact reviewed revision.
+    if_fails: Keep production on hold until the window or scope changes, the conflict is resolved in writing, or counsel supplies clearance for the exact revision. Do not disclose the other sponsor or its terms.
+  - id: delivery-proof
+    title: Match acceptance to each signed deliverable
+    owner: delivery-reconciler
+    consumes: [cbd_deal.signed_ref, signed delivery schedule, brand feedback]
+    produces: [cbd_asset.deliverable, cbd_asset.slot, cbd_asset.due_on, cbd_asset.evidence_version, cbd_asset.rounds_used, cbd_asset.disclosure_checked, cbd_asset.delivered_on, cbd_asset.proof_ref, cbd_asset.acceptance_ref]
+    workflow: check-delivery#save_handoff
+    checks: [asset-evidence]
+    how: Enter one record per numbered schedule item. Confirm the approved revision and timestamped submission or live proof. Run the delivery review to confirm all slots and identify late items. Check the evidence before marking the deal delivered.
+    if_fails: Stop the disputed item and keep the approved version. The creator agrees and records any variation before exceeding the revision cap. Reopen an item if a post is removed or changed.
+  - id: invoice-routing
+    title: Verify the issued invoice and the sponsor's finance route
+    owner: owner
+    consumes: [signed invoicing trigger, delivery handoff, issued invoice]
+    produces: [cbd_receivable.invoice_no, cbd_receivable.entity, cbd_receivable.po_ref, cbd_receivable.finance_email, cbd_receivable.finance_confirmed, cbd_receivable.issue_ref, cbd_receivable.issued_on, cbd_receivable.due_on, cbd_receivable.gross]
+    checks: [invoice-ready]
+    how: The creator issues the invoice in their accounting system after the signed billing trigger is met. Check the legal entity, verified payables address and PO requirement via a known contact, then record the issued document and invoice submission reference.
+    if_fails: Leave the receivable in verify. If the sponsor changes entity or PO, hold the old record and the correspondence while the creator checks which document to void or reissue.
+  - id: collection
+    title: Follow up the verified balance
+    owner: owner
+    consumes: [cbd_receivable, ledger reconciliation, sponsor replies]
+    produces: [cbd_receivable.cleared, cbd_receivable.reconciliation_ref, cbd_receivable.acknowledged_replies, cbd_receivable.review_note, sponsor outreach history]
+    workflow: payment-round#prepare
+    checks: [invoice-ready, safe-reminder]
+    approval: true
+    how: Reconcile credits before running the round. The desk prepares at most three reminders using the unpaid balance, due date and verified finance address. Check the message, sender and fresh ledger before approving each. A reply pauses further drafts until the owner reads and records its outcome.
+    if_fails: Put promises, disputes, bounces, suspected fraud and changed routing on hold. A stop request or uncertain send goes to the owner. A disconnected creator mailbox keeps the reminder from being prepared.
+  - id: handoff
+    title: Close settled work or hand over the exception
+    owner: owner
+    consumes: [rights review, delivery handoff, receivable record, verified ledger]
+    produces: [cbd_receivable.settled_on, cbd_receivable.days_to_clear, owner decision]
+    how: Hand over the signed terms, delivery evidence, invoice and status. Record a settlement date and calendar days from invoice issue only after matching the full amount. Keep the expiry date visible for the creator and close stale draft outreach at the end of the engagement.
+    if_fails: Give the creator a private evidence list for an adviser or for a commercial resolution. Keep any unresolved balance visible and stop routine contact after the reminder limit or at day thirty.
+checks:
+  - id: terms-recorded
+    title: Disclosure and approval route are recorded
+    applies_to: cbd_deal
+    kind: rule
+    severity: block
+    rule: "fields.risk == 'verified' and not empty(fields.terms_ref) and not empty(fields.disclosure) and not empty(fields.approval_route) and not empty(fields.payment_terms) and (fields.special_terms == 'standard' or (fields.special_terms == 'counsel_cleared' and not empty(fields.counsel_ref)))"
+    fail: Complete the approval, disclosure and payment terms, or record the counsel decision before opening production.
+  - id: asset-evidence
+    title: Accepted work has version, disclosure, proof and sign-off
+    applies_to: cbd_asset
+    kind: rule
+    severity: block
+    rule: "state == 'accepted' and fields.disclosure_checked == true and not empty(fields.evidence_version) and not empty(fields.proof_ref) and not empty(fields.acceptance_ref) and not empty(fields.delivered_on)"
+    fail: Find the acceptance for the actual delivered version and verify disclosure before billing.
+  - id: invoice-ready
+    title: Verified finance and positive reconciled balance
+    applies_to: cbd_receivable
+    kind: rule
+    severity: block
+    rule: "state == 'collecting' and fields.finance_confirmed == true and not empty(fields.finance_email) and not empty(fields.entity) and not empty(fields.po_ref) and not empty(fields.issue_ref) and not empty(fields.reconciliation_ref) and not empty(fields.issued_on) and not empty(fields.due_on) and fields.gross > 0 and coalesce(fields.cleared, -1) >= 0 and fields.cleared < fields.gross"
+    fail: Verify the invoice, finance route and matched ledger amounts before contact.
+  - id: safe-reminder
+    title: Payment follow-up has invoice context and no banking instructions
+    applies_to: message
+    kind: rule
+    severity: block
+    rule: "contains(text, fields.invoice_no) and contains(lower(text), 'remittance reference') and not any_of(lower(text), ['ifsc', 'upi', 'account number', 'routing number', 'bank account', 'password', 'otp'])"
+    fail: Remove sensitive data and verify that the reminder requests only invoice status or remittance reference.
+evidence:
+  - {id: inbound, kind: record, what: Original message reference and creator verification, proves: The sponsor enquiry is authentic and unique for this creator., required_for: [intake, scope]}
+  - {id: contract, kind: file, what: Signed exact agreement and any approved changes with references in the creator's secure store, proves: The scope and permission dates the creator agreed to., required_for: [rights, delivery-proof]}
+  - {id: accepted-work, kind: reply, what: Exact submitted version and written brand acceptance for each slot, proves: The deliverable and its acceptance trigger are supported., required_for: [delivery-proof, invoice-routing]}
+  - {id: accounting, kind: record, what: "Issued invoice, submission and redacted ledger references", proves: "The issuer, due date and verified amount still receivable.", required_for: [collection, handoff]}
+  - {id: follow-up, kind: receipt, what: Outreach history and delivery receipts from the creator's mailbox, proves: "The exact text, recipient, time and outcome for each approved reminder.", required_for: [collection]}
+exceptions:
+  - id: suspicious-enquiry
+    when: A request requires an advance registration fee, impersonates a brand or asks for unsupported claims.
+    handled_by: owner
+    action: Verify through an independently known contact if appropriate. Decline without opening links or paying, and keep the receipt of the enquiry for the creator.
+    detect: {type: cbd_deal, state: intake, if: "in(fields.risk, ['fee_request', 'impersonation', 'restricted_claim'])"}
+  - id: clause-conflict
+    when: An overlapping restriction, undefined category or material licence change blocks the terms review.
+    handled_by: owner
+    action: Keep the review private and hold production. Ask for narrower dates, a new scope or written release; refer ambiguous terms to counsel.
+  - id: missing-acceptance
+    when: A numbered deliverable is overdue or the brand contests the approved version.
+    handled_by: owner
+    action: Compare the disputed version and approval log, pause the next step, and record written acceptance or an agreed change.
+    detect: {type: cbd_asset, state: in_review, if: "days_since(fields.due_on) > 0"}
+  - id: bad-routing
+    when: Finance changes the bill-to entity or asks for a PO you have not seen.
+    handled_by: owner
+    action: Hold the receivable and any pending message. Confirm with the sponsor's known representative; reissue only in accounting with the correct documentation.
+    detect: {type: cbd_receivable, state: verify}
+  - id: payment-dispute
+    when: The sponsor promises payment, disputes the work, or claims the invoice was already paid.
+    handled_by: owner
+    action: Read and verify the reply, set the invoice to held and add the supporting reference. Resume only after the creator confirms the resolution and records the reviewed reply count.
+    detect: {type: cbd_receivable, state: held}
+  - id: collection-limit
+    when: The invoice reaches thirty days past due with an open balance.
+    handled_by: owner
+    action: Stop routine contact and give the creator the agreement, approved work, issued invoice and follow-up history for their decision. The desk sends no formal notices or public call-outs.
+    detect: {type: cbd_receivable, state: collecting, if: "days_since(fields.due_on) >= 30"}
+  - id: expiring-use
+    when: An active or delivered sponsorship's licence expiry approaches.
+    handled_by: owner
+    action: Check the signed scope and record whether the creator requests proof that paid placements stopped or agrees a separately priced extension.
+    detect: {type: cbd_deal, state: delivered, if: "not empty(fields.rights_until) and days_until(fields.rights_until) >= 0 and days_until(fields.rights_until) <= 7"}
+first_delivery:
+  - Confirm the creator's inbox control, sponsorship rate card, existing obligations and refusal boundaries.
+  - Record a single verified inbound enquiry and run the quote and terms review before any commitment.
+  - Verify approved versions and disclosure proof for every signed item, then run the handoff.
+  - Compare the issued invoice, legal entity, due date and verified finance channel to the original agreement before enabling follow-up.
+  - Review the first follow-up draft with the creator and check that a changed ledger balance or a dispute holds it.

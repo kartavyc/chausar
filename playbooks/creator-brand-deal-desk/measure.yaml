@@ -1,0 +1,65 @@
+metrics:
+  - id: signed_deals
+    title: Deals cleared to produce
+    definition: Deals in production or delivered after exact signed terms were confirmed.
+    query: {type: cbd_deal, where: [{field: state, op: in, value: [production, delivered]}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: accepted_assets
+    title: Accepted deliverables
+    definition: Schedule items whose accepted version and evidence were recorded.
+    query: {type: cbd_asset, where: [{field: state, op: eq, value: accepted}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: invoices_after_45_days
+    title: Open invoices more than 45 days overdue
+    definition: Count of invoices still collecting or held after 45 days. Review gross and matched credits on the queue for the actual balance.
+    query: {type: cbd_receivable, where: [{field: state, op: in, value: [collecting, held]}], measures: [{fn: count, as: count}]}
+    filter: "not empty(fields.due_on) and days_since(fields.due_on) > 45"
+    unit: count
+    good: down
+  - id: time_to_clear
+    title: Mean days from issue to cleared payment
+    definition: Mean calendar days entered from the original issue date to final cleared payment, on settled records only.
+    query: {type: cbd_receivable, where: [{field: state, op: eq, value: settled}], measures: [{fn: avg, field: days_to_clear, as: average}]}
+    unit: days
+    good: down
+  - id: held_invoices
+    title: Receivables held for review
+    definition: Invoices on hold while the creator reviews a reply, routing issue or reconciliation.
+    query: {type: cbd_receivable, where: [{field: state, op: eq, value: held}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+dashboards:
+  - id: creator-desk
+    title: Creator deal desk
+    pages:
+      - id: sponsorships
+        title: Sponsorships
+        widgets:
+          - {id: signed, title: Deals cleared to produce, kind: stat, metric: signed_deals, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: accepted, title: Accepted deliverables, kind: stat, metric: accepted_assets, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: payment-time, title: Mean days to cleared payment, kind: stat, metric: time_to_clear, layout: {x: 8, y: 0, w: 4, h: 2}}
+          - id: rights-calendar
+            title: Usage rights and deal status
+            kind: table
+            query: {type: cbd_deal, where: [{field: state, op: in, value: [reviewing, production, delivered]}], sort: [{field: rights_until, dir: asc}]}
+            layout: {x: 0, y: 2, w: 12, h: 4}
+          - id: payment-queue
+            title: Finance verification, balances and decisions
+            kind: queue
+            query: {type: cbd_receivable, where: [{field: state, op: in, value: [verify, collecting, held]}], sort: [{field: due_on, dir: asc}]}
+            layout: {x: 0, y: 6, w: 12, h: 5}
+improvement:
+  - id: scope-review
+    cadence: monthly
+    reads: [signed_deals, accepted_assets]
+    question: Which rights requests or revision rounds take time the rate card does not cover?
+    who: owner
+    may_change: [Update the creator-approved categories or fee lines for future quotes after reviewing actual work.]
+  - id: finance-review
+    cadence: monthly
+    reads: [invoices_after_45_days, time_to_clear, held_invoices]
+    question: How often do payment holds start with PO and routing errors versus delivery disputes?
+    who: owner
+    may_change: [Adjust the onboarding and pre-invoice checklist with the creator's consent.]
