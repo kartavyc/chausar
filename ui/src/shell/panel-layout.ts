@@ -49,7 +49,7 @@ function remove(groups: PanelGroup[], key: string) {
     if (index < 0) return [group];
     const tabs = group.tabs.filter((tab) => tab.key !== key);
     if (!tabs.length) return [];
-    const active = group.active === key ? tabs[Math.min(index, tabs.length - 1)]!.key : group.active;
+    const active = group.active === key ? tabs[Math.max(0, index - 1)]!.key : group.active;
     return [{ ...group, tabs, active }];
   });
 }
@@ -60,6 +60,7 @@ export function usePanelLayout(
   key: string | null,
   navigate: (key: string | null) => void,
   memory: PanelMemory,
+  inChat: boolean,
 ) {
   const [stored, set] = useState<Layout>(() => memory.load() ?? { key, groups: key ? open([], key) : [] });
   const notes = memory.notes;
@@ -92,11 +93,14 @@ export function usePanelLayout(
       };
     });
 
-  const select = (id: string) =>
-    commit(
-      groups.map((group) => (panelTab(group, id) ? { ...group, active: id } : group)),
-      id,
-    );
+  const select = (id: string) => {
+    // Chat tabs can own a temporary question or a draft. Elsewhere, returning
+    // to a kept item dismisses the unkept preview in the same group.
+    const next = inChat
+      ? groups.map((group) => (panelTab(group, id) ? { ...group, active: id } : group))
+      : open(groups, id);
+    commit(next, id);
+  };
   const point = (id: string) => {
     if (id !== key) commit(groups, id);
   };

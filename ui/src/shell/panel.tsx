@@ -72,7 +72,7 @@ export function WindowPanels({
   const allowed =
     !tab || (may(me, tab.read) && (!(tab.owner || found?.feature.ownerOnly) || me?.role === "owner"));
   const eligible = (found || launch) && tab && allowed && (kind !== "chat-panes" || choosing) ? value : null;
-  const layout = usePanelLayout(eligible, navigate, memory);
+  const layout = usePanelLayout(eligible, navigate, memory, !!chat);
   const roomy = useRoomy();
   const width = useStore(prefs, (p) => p.panelWidth);
   const outer = useRef<HTMLElement>(null);
