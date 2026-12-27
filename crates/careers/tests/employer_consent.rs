@@ -45,6 +45,74 @@ async fn question(w: &World, s: &Value, n: Option<usize>, direct: bool) -> Value
 }
 
 #[tokio::test]
+async fn a_desk_signup_with_a_phone_can_prepare_an_employer_draft_with_email_only_consent() {
+    let w = Make { post: Some(Post::default()), ..Default::default() }.go().await;
+    let phone = "+447700900142";
+    let email = "asha@private.example";
+    w.ok(
+        "careers.lead_submit",
+        json!({"name": "Asha Nair", "phone": phone, "is_adult": true, "form": {"email": "asha@signup.example"}}),
+    )
+    .await;
+    w.ok("careers.lead_score", json!({})).await;
+    let lead = w.ok("careers.leads", json!({})).await[0].clone();
+    w.ok(
+        "objects.type_save",
+        json!({"name": "js_client", "title": "Candidate file", "plural": "Candidate files", "title_field": "name", "fields": [
+            {"key": "name", "title": "Name", "kind": "text"},
+            {"key": "ref", "title": "Reference", "kind": "text"},
+            {"key": "email", "title": "Service email", "kind": "email"},
+            {"key": "service_email_confirmed", "title": "Confirmed email", "kind": "boolean"}
+        ]}),
+    )
+    .await;
+    w.ok(
+        "objects.create",
+        json!({"type": "js_client", "fields": {
+            "name": "Asha Nair", "ref": lead["ref"], "email": email, "service_email_confirmed": true
+        }}),
+    )
+    .await;
+    let picked = w.ok("careers.lead_pick", json!({"id": lead["id"]})).await;
+    assert_eq!(picked["phone"], phone);
+    assert_eq!(picked["email"], email);
+    let id = picked["id"].as_str().unwrap().to_owned();
+    w.ok(
+        "careers.candidate_opt_in",
+        json!({"id": id, "words": "Yes", "notice": "We will write to you by email about your job search.",
+            "notice_version": "1", "channel": "email"}),
+    )
+    .await;
+    for (address, channel, allowed) in [(email, "email", true), (phone, "whatsapp", false)] {
+        let consent = w.ok(
+            "consent.check",
+            json!({"address": address, "about": {"type": "candidate", "id": id}, "purpose": "service", "channel": channel}),
+        ).await;
+        assert_eq!(consent["allowed"], allowed);
+    }
+
+    let led = w
+        .claim(&id, "Managed the billing product for 3 years", "I managed the billing product for 3 years")
+        .await;
+    let cut = w.claim(&id, "Cut refund time by 18% using SQL", "We cut refund time by 18% using SQL").await;
+    w.prefer(&id, "roles", json!(["Product Manager"]), "I want product manager jobs").await;
+    w.prefer(&id, "cities", json!(["Bengaluru"]), "Bengaluru only").await;
+    let statement = w.says(&id, "I work at Zenith Corp now").await;
+    w.ok(
+        "careers.employer_set",
+        json!({"candidate_id": id, "domains": [{"domain": "zenith.example", "name": "Zenith Corp"}],
+            "statement_id": statement, "quote": "I work at Zenith Corp now"}),
+    )
+    .await;
+    w.confirm_profile(&id).await;
+    let opportunity = w.chosen(&Ready { id, led, cut }, "Orbit Labs").await;
+
+    let draft = approach(&w, &opportunity).await;
+    assert_eq!(draft["state"], "needs_approval");
+    assert_eq!(draft["steps"][0]["state"], "draft");
+}
+
+#[tokio::test]
 async fn preparation_and_candidate_consent_require_the_candidates_assigned_mailbox() {
     let (w, candidate, role) = desk().await;
     let other = w.ready("Neha Bhatt", "+447700900157").await;

@@ -50,9 +50,19 @@ pub async fn connector(c: &Ctx, who: &candidates::Candidate) -> Result<String> {
 }
 /// Whether the candidate agreed to this use. No record, or no way to check, means no.
 pub async fn consented(c: &Ctx, who: &candidates::Candidate, purpose: &str) -> Result<(bool, String)> {
-    // Before they join, the only record is what they ticked on the form, kept under their number.
+    consented_at(c, who, purpose, who.phone.as_deref().or(who.email.as_deref()), channel(who)).await
+}
+
+pub(super) async fn consented_at(
+    c: &Ctx,
+    who: &candidates::Candidate,
+    purpose: &str,
+    address: Option<&str>,
+    channel: &str,
+) -> Result<(bool, String)> {
+    // Before they join, the only record is what they ticked on the form, kept under their address.
     let about = who.consent_at.map(|_| json!({"type": "candidate", "id": who.id}));
-    let q = json!({"address": who.phone.as_ref().or(who.email.as_ref()), "about": about, "purpose": purpose, "channel": channel(who)});
+    let q = json!({"address": address, "about": about, "purpose": purpose, "channel": channel});
     let v = need(c, "consent.check", "Checking consent", q).await?;
     Ok((v["allowed"] == true, v["why"].as_str().unwrap_or("there is no record of consent").to_string()))
 }

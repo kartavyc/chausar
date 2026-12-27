@@ -6,7 +6,9 @@
 use crate::db::{all, opt, todo};
 use crate::guard::{self, Block};
 use crate::machines::*;
-use crate::{access, approach_mailbox, flags, lint, messages, opportunities, out, stages, time};
+use crate::{
+    access, approach_mailbox, flags, lint, messages, opportunities, out, service_email, stages, time,
+};
 use chausar_kernel::address::Address;
 use chausar_kernel::rusqlite::{Connection, params};
 use chausar_kernel::{
@@ -237,8 +239,17 @@ async fn start(c: &Ctx, i: Start, claims: &ClaimLocks) -> Result<Prepared> {
                 .data(json!({ "findings": f })));
         }
     }
-    let (ok, why) =
-        messages::consented(&c.clone().with_actor(Actor::system("careers")), &who, "service").await?;
+    let sys = c.clone().with_actor(Actor::system("careers"));
+    // The desk asks for approval by email and its enrollment consent covers that address.
+    let (ok, why) = match c.read(|db| service_email::for_candidate(db, &ws, &who.id))? {
+        Some(confirmed) => {
+            if !confirmed.matches_email(who.email.as_deref()) {
+                return Err(service_email::check_file());
+            }
+            messages::consented_at(&sys, &who, "service", Some(&confirmed.email), "email").await?
+        }
+        None => messages::consented(&sys, &who, "service").await?,
+    };
     if !ok {
         return Err(Error::new(Code::NotAllowedNow, format!("The candidate has not agreed to this: {why}.")));
     }
