@@ -2,6 +2,41 @@ import { learningHi } from "./learning-hi";
 import { usageHi } from "./usage-hi";
 import { paletteHi } from "./palette-hi";
 export const hi = {
+  "Company directories": "कंपनी की डायरेक्टरियाँ",
+  "Connect a directory": "डायरेक्टरी जोड़ें",
+  "Disconnect {name}?": "क्या {name} को अलग करें?",
+  "This deletes the directory list, cancels unused codes and signs out every device paired through this directory.":
+    "इससे डायरेक्टरी की सूची मिट जाएगी, बचे हुए कोड रद्द होंगे और इस डायरेक्टरी के ज़रिए जुड़े सभी डिवाइस साइन आउट हो जाएँगे।",
+  "Use SCIM to manage a list of members. Verify each person before giving them a pairing code. Turning off a member signs out their directory devices.":
+    "सदस्यों की सूची SCIM से सँभालें। जोड़ने का कोड देने से पहले हर व्यक्ति की पहचान जाँचें। किसी सदस्य को बंद करने पर डायरेक्टरी से जुड़े उनके डिवाइस साइन आउट हो जाएँगे।",
+  "Replace token": "टोकन बदलें",
+  "Waiting for the directory to send members.": "डायरेक्टरी से सदस्यों की सूची आने का इंतज़ार है।",
+  Inactive: "निष्क्रिय",
+  "Replace the token for {name}": "{name} का टोकन बदलें",
+  "Create token": "टोकन बनाएँ",
+  "Use this server’s HTTPS address with /scim/v2 as the base path. Copy this bearer token to your directory now. It will only appear once.":
+    "इस सर्वर के HTTPS पते के बाद /scim/v2 लगाकर मूल पता बनाएँ। यह बेयरर टोकन अभी अपनी डायरेक्टरी में कॉपी करें। यह सिर्फ़ एक बार दिखेगा।",
+  "Copy token": "टोकन कॉपी करें",
+  "Directory name": "डायरेक्टरी का नाम",
+  "Business workspace": "कारोबार का कार्यक्षेत्र",
+  "Paired members can work only in this workspace. This does not set up company sign-in.":
+    "जुड़े हुए सदस्य सिर्फ़ इसी कार्यक्षेत्र में काम कर सकते हैं। इससे कंपनी का साइन इन चालू नहीं होता।",
+  "Create a business workspace first.": "पहले कारोबार का कार्यक्षेत्र बनाएँ।",
+  "The old token will stop working immediately. Paired devices will stay connected.":
+    "पुराना टोकन तुरंत काम करना बंद कर देगा। जुड़े हुए डिवाइस जुड़े रहेंगे।",
+  "Pair a device": "डिवाइस जोड़ें",
+  "Member access to {workspace} only. Verify the person independently and share the code privately.":
+    "सदस्य को सिर्फ़ {workspace} की पहुँच मिलेगी। व्यक्ति की पहचान अलग से जाँचें और कोड सिर्फ़ उन्हें दें।",
+  "Device name shown in the workspace": "कार्यक्षेत्र में दिखने वाला डिवाइस का नाम",
+  "Directory device": "डायरेक्टरी का डिवाइस",
+  "Directory connected": "डायरेक्टरी जुड़ी",
+  "Directory disconnected": "डायरेक्टरी अलग हुई",
+  "Directory token replaced": "डायरेक्टरी का टोकन बदला",
+  "Directory pairing code issued": "डायरेक्टरी का डिवाइस जोड़ने का कोड बना",
+  "Directory member enabled": "डायरेक्टरी का सदस्य सक्रिय हुआ",
+  "Directory member disabled": "डायरेक्टरी का सदस्य निष्क्रिय हुआ",
+  "Directory member deleted": "डायरेक्टरी का सदस्य हटाया गया",
+  "Directory device signed out": "डायरेक्टरी का डिवाइस साइन आउट हुआ",
   "These versions of Chausar cannot connect. Update the app and server.":
     "चौसर के ये संस्करण आपस में जुड़ नहीं सकते। ऐप और सर्वर को अपडेट करें।",
   "Access history": "ऐक्सेस का इतिहास",

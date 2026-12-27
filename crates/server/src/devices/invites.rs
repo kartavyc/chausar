@@ -68,6 +68,12 @@ pub(super) fn by_hash(db: &Connection, digest: &str, now: i64) -> Result<Option<
         .query_row(
             "SELECT id,name,role,workspaces,expires_at,team_room,team_source,chrome_grant IS NOT NULL FROM pairings
          WHERE code_hash=? AND used_at IS NULL AND expires_at>?
+         AND (scim_user IS NULL OR (role='member' AND chrome_grant IS NULL AND team_room IS NULL
+           AND team_source IS NULL AND EXISTS(
+             SELECT 1 FROM scim_users u JOIN scim_directories d ON d.id=u.directory
+             JOIN workspaces w ON w.id=d.room AND w.kind='business' AND w.state='active'
+             WHERE u.id=pairings.scim_user AND u.state='active' AND u.revision=pairings.scim_revision
+             AND pairings.workspaces=json_array(d.room))))
          AND (chrome_grant IS NULL OR chrome_grant=(SELECT revision FROM chrome_access WHERE enabled=1))",
             params![digest, now],
             |r| {

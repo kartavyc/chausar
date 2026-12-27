@@ -6,10 +6,12 @@
 
 mod audience;
 pub(crate) mod chrome;
+pub(crate) mod connections;
 mod direct;
 pub(crate) mod history;
 pub(crate) mod invites;
 pub use audience::{check_upload, team_access};
+pub(crate) mod scim;
 mod sign_out;
 pub(crate) mod task_people;
 pub(crate) mod team_access;
@@ -135,7 +137,10 @@ impl DeviceGate {
             .read(|c| {
                 Ok(c.query_row(
                     "SELECT id, role, last_seen_at FROM devices
-                     WHERE token_hash=? AND revoked_at IS NULL AND (platform IS ?) = ?",
+                     WHERE token_hash=? AND revoked_at IS NULL AND (platform IS ?) = ?
+                     AND (scim_user IS NULL OR (role='member' AND EXISTS (
+                       SELECT 1 FROM scim_users u JOIN scim_directories d ON d.id=u.directory
+                       WHERE u.id=devices.scim_user AND u.state='active' AND devices.workspaces=json_array(d.room))))",
                     params![h, chrome::PLATFORM, panel],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
@@ -166,6 +171,9 @@ pub struct Device {
     /// Identifies the invitation that was redeemed. Never a code, key or credential.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pairing_id: Option<String>,
+    /// Only the directory can provision access. This device cannot change scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directory_managed: Option<bool>,
     /// A saved team's personal room explicitly confirmed for this device.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team_room: Option<String>,
@@ -274,6 +282,7 @@ fn load(r: &chausar_kernel::rusqlite::Row) -> chausar_kernel::rusqlite::Result<D
     let owner = role == "owner";
     Ok(Device {
         pairing_id: None,
+        directory_managed: r.get::<_, Option<String>>("scim_user")?.map(|_| true),
         team_room: r.get("team_room")?,
         id: r.get("id")?,
         name: r.get("name")?,
@@ -350,6 +359,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
     })));
     s.member_write(crate::teammates::member_can_write);
     history::register(s);
+    scim::register(s, sessions.clone());
     chrome::register(s, sessions.clone());
     sign_out::register(s, sessions.clone());
     teams::register(s);
@@ -474,6 +484,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
                     every: i.every,
                 });
                 let n = c.write(|tx| {
+                    scim::require_unmanaged(tx, &i.id)?;
                     let prior = history::current(tx, &i.id)?;
                     if let Some(w) = crate::teammates::on_role_change(tx, &i.id, i.role, choice.as_ref())? {
                         team_access::change(tx, &i.id, i.role, &w)?;
@@ -620,8 +631,11 @@ pub async fn pair(
             .map(|n| n.chars().take(80).collect::<String>())
             .unwrap_or_else(|| "New device".into());
         tx.execute(
-            "INSERT INTO devices(id,name,role,platform,token_hash,created_at,last_seen_at,last_ip,workspaces,team_room) VALUES(?,?,?,?,?,?,?,?,?,?)",
-            params![id, name, role, platform, hash(&token), tx.now, tx.now, peer.ip().to_string(), workspaces, team_room],
+            "INSERT INTO devices(id,name,role,platform,token_hash,created_at,last_seen_at,last_ip,
+                                 workspaces,team_room,scim_user)
+             VALUES(?,?,?,?,?,?,?,?,?,?,(SELECT scim_user FROM pairings WHERE id=?))",
+            params![id, name, role, platform, hash(&token), tx.now, tx.now, peer.ip().to_string(),
+                    workspaces, team_room, pid],
         )?;
         tx.execute("UPDATE pairings SET used_at=?, device_id=? WHERE id=?", params![tx.now, id, pid])?;
         task_people::additional(tx, &pid, &id)?;

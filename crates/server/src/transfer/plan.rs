@@ -353,6 +353,8 @@ pub const FATES: &[(&str, Fate)] = &[
     ("run_waits", Power("until: an agent waiting to go on by itself", Asleep)),
     ("runs", Power("state: runs under way, which an agent goes on with by itself", Asleep)),
     ("schema_migrations", ENGINE),
+    ("scim_directories", ENGINE),
+    ("scim_users", ENGINE),
     (
         "secrets",
         Stays { why: "Keys and passwords never leave this engine. Sign in again there.", shown: true },

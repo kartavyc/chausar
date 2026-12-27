@@ -1,3 +1,4 @@
+import { Directories } from "./directories";
 import { AccessHistory } from "./access-history";
 import type { ExtraDevice } from "./team-access";
 import { useTicket } from "./ticket";
@@ -87,6 +88,7 @@ export function Devices() {
         </Load>
       </Section>
       <TwoPeople devices={devices.data ?? []} add={setAdding} />
+      <Directories devices={devices.data ?? []} />
       <Known />
       {adding && (
         <Pair
@@ -123,7 +125,14 @@ function DeviceRow({ d }: { d: Device }) {
   return (
     <Row
       title={d.name}
-      sub={[t(roles[d.role].label), seesShort(d, all), d.platform].filter(Boolean).join(" · ")}
+      sub={[
+        t(roles[d.role].label),
+        seesShort(d, all),
+        d.directory_managed && t("Directory device"),
+        d.platform,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
       meta={
         d.live ? (
           <StateLabel state="on" words={{ on: ["done", "Connected now"] }} />
@@ -139,19 +148,23 @@ function DeviceRow({ d }: { d: Device }) {
             trigger={<IconButton icon={Ellipsis} label={t("Change {name}", { name: d.name })} />}
             items={[
               { label: t("Rename"), onSelect: () => setNaming(d.name) },
-              ...(d.role === "owner"
+              ...(d.directory_managed
                 ? []
-                : [{ label: t("Workspaces it sees"), onSelect: () => setSeeing(true) }]),
-              { heading: t("It can") },
-              ...(Object.keys(roles) as Role[]).map((r) => ({
-                label: t(roles[r].label),
-                hint: t(roles[r].hint),
-                checked: d.role === r,
-                onSelect: () =>
-                  r !== "owner" && r !== d.role && (d.role === "owner" || d.before_choosing)
-                    ? setDemoting(r)
-                    : role.mutate({ id: d.id, role: r }),
-              })),
+                : [
+                    ...(d.role === "owner"
+                      ? []
+                      : [{ label: t("Workspaces it sees"), onSelect: () => setSeeing(true) }]),
+                    { heading: t("It can") },
+                    ...(Object.keys(roles) as Role[]).map((r) => ({
+                      label: t(roles[r].label),
+                      hint: t(roles[r].hint),
+                      checked: d.role === r,
+                      onSelect: () =>
+                        r !== "owner" && r !== d.role && (d.role === "owner" || d.before_choosing)
+                          ? setDemoting(r)
+                          : role.mutate({ id: d.id, role: r }),
+                    })),
+                  ]),
               "separator",
               { label: t("Remove"), danger: true, onSelect: () => void remove() },
             ]}

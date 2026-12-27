@@ -2,6 +2,25 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check the directory request.": "डायरेक्टरी का अनुरोध जाँचें।",
+  "Choose a name of up to 80 characters.": "अधिकतम 80 अक्षरों का नाम चुनें।",
+  "Choose an active business workspace for the directory.":
+    "डायरेक्टरी के लिए कारोबार का कोई सक्रिय कार्यक्षेत्र चुनें।",
+  "Choose another name for this directory.": "इस डायरेक्टरी का कोई दूसरा नाम चुनें।",
+  "Connect a company directory": "कंपनी की डायरेक्टरी जोड़ें",
+  "Directory devices can only use their assigned workspace as members.":
+    "डायरेक्टरी के डिवाइस सिर्फ़ तय कार्यक्षेत्र में सदस्य के तौर पर काम कर सकते हैं।",
+  "Directory member not found.": "डायरेक्टरी में सदस्य नहीं मिला।",
+  "Disconnect a company directory": "कंपनी की डायरेक्टरी अलग करें",
+  "Invalid directory token.": "डायरेक्टरी का टोकन मान्य नहीं है।",
+  "Only the owner on this computer can manage directories.":
+    "सिर्फ़ इस कंप्यूटर पर मौजूद मालिक डायरेक्टरियाँ सँभाल सकते हैं।",
+  "Pair a directory member’s device": "डायरेक्टरी के सदस्य का डिवाइस जोड़ें",
+  "Replace a directory token": "डायरेक्टरी का टोकन बदलें",
+  "Review company directories": "कंपनी की डायरेक्टरियाँ देखें",
+  "That directory member already exists.": "यह सदस्य पहले से डायरेक्टरी में है।",
+  "The directory or member changed. Check the list again.": "डायरेक्टरी या सदस्य बदल गया है। सूची फिर से जाँचें।",
+  "This directory is full.": "इस डायरेक्टरी में जगह नहीं बची है।",
   "These versions of Chausar cannot connect. Update the app and server.":
     "चौसर के ये संस्करण आपस में जुड़ नहीं सकते। ऐप और सर्वर को अपडेट करें।",
   "This connection does not support a separate connection check.": "इस कनेक्शन की अलग से जाँच नहीं हो सकती।",

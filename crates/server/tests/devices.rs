@@ -655,3 +655,6 @@ async fn compatible_peers_negotiate_before_any_calls_and_keep_the_legacy_shape()
     }
     k.shutdown().await;
 }
+
+#[path = "devices/scim.rs"]
+mod scim;

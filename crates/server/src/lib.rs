@@ -95,6 +95,7 @@ impl Module for ServerModule {
             Migration { module: "server", version: 8, sql: include_str!("server_8.sql") },
             Migration { module: "server", version: 9, sql: include_str!("server_9.sql") },
             Migration { module: "server", version: 10, sql: include_str!("server_10.sql") },
+            Migration { module: "server", version: 11, sql: include_str!("server_11.sql") },
         ]
     }
     fn register(&self, s: &mut Setup) {
@@ -110,6 +111,7 @@ impl Module for ServerModule {
     async fn start(&self, k: &Kernel) -> Result<()> {
         account::on_start(k)?;
         devices::chrome::on_start(k)?;
+        devices::scim::on_start(k)?;
         let k = k.clone();
         tokio::spawn(async move { moving::settle(&k).await });
         Ok(())
@@ -243,6 +245,7 @@ pub fn router(app: App, extra: &[Box<dyn Routes>], cfg: &Config) -> Router {
                 }))
                 .with_state((app.clone(), limit)),
         )
+        .merge(devices::scim::routes(app.k.clone()))
         .merge(pwa::routes(cfg.ui.clone()))
         .merge(transfer::http::routes(app.clone()));
     for x in extra {
@@ -349,7 +352,7 @@ async fn one_call(
     body: Option<Json<Value>>,
 ) -> Result<impl IntoResponse, ApiError> {
     let Admitted { actor, device } = app.admitted(&headers)?;
-    let panel = if guard::panel(&headers) { Some(devices::chrome::attach(&app.k, &actor)?) } else { None };
+    let connection = devices::connections::attach(&app.k, &actor, guard::panel(&headers))?;
     let ws = headers.get("x-chausar-workspace").and_then(|h| h.to_str().ok());
     let relay = headers.get("x-chausar-relay");
     let ctx = app
@@ -361,7 +364,7 @@ async fn one_call(
         )
         .with_remote_origin(local.is_none() || relay.is_some());
     let call = ctx.call(&name, body.map_or(Value::Null, |b| b.0));
-    let out = match panel {
+    let out = match connection {
         Some(connection) if name != "devices.sign_out" => tokio::select! {
             biased;
             _ = connection.cancelled() => return Err(ApiError(Error::new(Code::AuthRequired,
@@ -452,7 +455,14 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
     // A paired device's sockets close the moment it is revoked, or its role or workspaces change.
     let sessions = app.k.ext::<devices::Sessions>();
     let session = match (&device, &sessions) {
-        (Some(d), Some(s)) => Some(s.open(d)),
+        (Some(d), Some(s)) => {
+            let (id, stop) = s.open(d);
+            if !devices::connections::current(&app.k, d).unwrap_or(false) {
+                s.close(d, id);
+                return;
+            }
+            Some((id, stop))
+        }
         _ => None,
     };
     let revoked = session.as_ref().map(|(_, t)| t.clone()).unwrap_or_default();

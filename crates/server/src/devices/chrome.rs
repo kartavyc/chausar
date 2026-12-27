@@ -118,35 +118,11 @@ pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>) {
     );
 }
 
-// An HTTP request can still be waiting for its answer when access ends.
-// Register before the final check, so a concurrent revoke cannot miss it.
-pub(crate) struct ConnectionGuard {
-    sessions: Arc<Sessions>,
-    device: String,
-    id: u64,
-    stop: tokio_util::sync::CancellationToken,
-}
-
-impl ConnectionGuard {
-    pub(crate) async fn cancelled(&self) {
-        self.stop.cancelled().await;
-    }
-}
-
-impl Drop for ConnectionGuard {
-    fn drop(&mut self) {
-        self.sessions.close(&self.device, self.id);
-    }
-}
-
-pub(crate) fn attach(k: &Kernel, actor: &chausar_kernel::Actor) -> Result<ConnectionGuard> {
+pub(super) fn check_connection(k: &Kernel, actor: &chausar_kernel::Actor) -> Result<()> {
     let denied = || Error::new(Code::Denied, "Pair Chrome with one workspace as a member.");
     let chausar_kernel::Actor::Person { device_id, role: Role::Member } = actor else {
         return Err(denied());
     };
-    let sessions = k.ext::<Sessions>().ok_or_else(denied)?;
-    let (id, stop) = sessions.open(device_id);
-    let guard = ConnectionGuard { sessions, device: device_id.clone(), id, stop };
     let valid: bool = k.db().read(|db| {
         Ok(db.query_row(
             "SELECT EXISTS(SELECT 1 FROM devices d JOIN pairings p ON p.device_id=d.id
@@ -161,5 +137,5 @@ pub(crate) fn attach(k: &Kernel, actor: &chausar_kernel::Actor) -> Result<Connec
     if !valid {
         return Err(denied());
     }
-    Ok(guard)
+    Ok(())
 }

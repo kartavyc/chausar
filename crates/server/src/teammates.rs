@@ -122,6 +122,7 @@ pub fn set(c: &Ctx, i: &SetWorkspaces) -> Result<bool> {
             .optional()?;
         let Some(role) = role else { return Ok(false) };
         let role: Role = serde_json::from_value(Value::String(role)).unwrap_or(Role::Viewer);
+        crate::devices::scim::require_unmanaged(tx, &i.id)?;
         let prior = crate::devices::history::current(tx, &i.id)?;
         let v = stored(tx, role, &i.choice)?;
         crate::devices::team_access::change(tx, &i.id, role, &v)?;

@@ -2829,6 +2829,10 @@
       "crate": "server"
     },
     {
+      "text": "Check the directory request.",
+      "crate": "server"
+    },
+    {
       "text": "Check the do-not-contact list",
       "crate": "outreach"
     },
@@ -3169,6 +3173,10 @@
       "crate": "providers"
     },
     {
+      "text": "Choose a name of up to 80 characters.",
+      "crate": "server"
+    },
+    {
       "text": "Choose a named source for this private note.",
       "crate": "agents"
     },
@@ -3317,6 +3325,10 @@
       "crate": "business"
     },
     {
+      "text": "Choose an active business workspace for the directory.",
+      "crate": "server"
+    },
+    {
       "text": "Choose an active workspace of the right kind.",
       "crate": "server"
     },
@@ -3383,6 +3395,10 @@
     {
       "text": "Choose another model in Settings, AI.",
       "crate": "providers"
+    },
+    {
+      "text": "Choose another name for this directory.",
+      "crate": "server"
     },
     {
       "text": "Choose another name.",
@@ -3847,6 +3863,10 @@
     {
       "text": "Connect a billing provider",
       "crate": "billing"
+    },
+    {
+      "text": "Connect a company directory",
+      "crate": "server"
     },
     {
       "text": "Connect a local billing provider on this computer.",
@@ -4371,6 +4391,18 @@
     {
       "text": "Destination folder",
       "crate": "connect"
+    },
+    {
+      "text": "Directory devices can only use their assigned workspace as members.",
+      "crate": "server"
+    },
+    {
+      "text": "Directory member not found.",
+      "crate": "server"
+    },
+    {
+      "text": "Disconnect a company directory",
+      "crate": "server"
     },
     {
       "text": "Disconnect a device",
@@ -6199,6 +6231,10 @@
     {
       "text": "Internet for its commands",
       "crate": "agents"
+    },
+    {
+      "text": "Invalid directory token.",
+      "crate": "server"
     },
     {
       "text": "Invite it with /invite @yourapp.",
@@ -9117,6 +9153,10 @@
       "crate": "server"
     },
     {
+      "text": "Only the owner on this computer can manage directories.",
+      "crate": "server"
+    },
+    {
       "text": "Only the owner on this computer can set up email sign-in.",
       "crate": "server"
     },
@@ -9538,6 +9578,10 @@
     },
     {
       "text": "Pair Chrome with one workspace as a member.",
+      "crate": "server"
+    },
+    {
+      "text": "Pair a directory member’s device",
       "crate": "server"
     },
     {
@@ -10901,6 +10945,10 @@
       "crate": "providers"
     },
     {
+      "text": "Replace a directory token",
+      "crate": "server"
+    },
+    {
       "text": "Replaced the earlier answer, which is kept in the history.",
       "crate": "careers"
     },
@@ -11030,6 +11078,10 @@
     },
     {
       "text": "Review changes to device access",
+      "crate": "server"
+    },
+    {
+      "text": "Review company directories",
       "crate": "server"
     },
     {
@@ -13573,6 +13625,10 @@
       "crate": "server"
     },
     {
+      "text": "That directory member already exists.",
+      "crate": "server"
+    },
+    {
       "text": "That do-not-contact entry no longer exists.",
       "crate": "outreach"
     },
@@ -14971,6 +15027,10 @@
     {
       "text": "The device sign-in was not started.",
       "crate": "connect"
+    },
+    {
+      "text": "The directory or member changed. Check the list again.",
+      "crate": "server"
     },
     {
       "text": "The disk is full, so Chausar cannot save anything.",
@@ -17082,6 +17142,10 @@
     },
     {
       "text": "This direct message was already sent with a different recipient or text. Check the conversation.",
+      "crate": "server"
+    },
+    {
+      "text": "This directory is full.",
       "crate": "server"
     },
     {

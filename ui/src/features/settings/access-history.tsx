@@ -39,6 +39,14 @@ function History({ close }: { close: () => void }) {
     ["left", t("Signed out")],
     ["removed", t("Access removed")],
     ["chrome", t("Chrome access ended")],
+    ["directory_added", t("Directory connected")],
+    ["directory_removed", t("Directory disconnected")],
+    ["directory_rotated", t("Directory token replaced")],
+    ["directory_invited", t("Directory pairing code issued")],
+    ["directory_active", t("Directory member enabled")],
+    ["directory_inactive", t("Directory member disabled")],
+    ["directory_deleted", t("Directory member deleted")],
+    ["directory_revoked", t("Directory device signed out")],
   ]);
   const term = search.trim().toLocaleLowerCase();
   return (
@@ -73,7 +81,17 @@ function History({ close }: { close: () => void }) {
               .filter(Boolean)
               .join(" → ");
             const by =
-              item.changed_by ?? (["joined", "chrome"].includes(item.kind) ? null : t("Server owner"));
+              item.changed_by ??
+              ([
+                "joined",
+                "chrome",
+                "directory_active",
+                "directory_inactive",
+                "directory_deleted",
+                "directory_revoked",
+              ].includes(item.kind)
+                ? null
+                : t("Server owner"));
             if (![label, item.device, by, scopes].some((v) => v?.toLocaleLowerCase().includes(term)))
               return [];
             return [

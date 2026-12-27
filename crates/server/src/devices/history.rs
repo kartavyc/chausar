@@ -91,6 +91,10 @@ pub(super) fn confirmed(tx: &Tx, c: &Ctx, id: &str) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn directory(tx: &Tx, kind: &str, label: &str) {
+    record(add(tx, kind, label, None, None, None));
+}
+
 fn add(
     tx: &Tx,
     kind: &str,
