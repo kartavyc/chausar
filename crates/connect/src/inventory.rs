@@ -21,25 +21,25 @@ enum IntegrationKind {
 struct IntegrationInventoryRow {
     kind: IntegrationKind,
     provider: Option<String>,
-    connected_members: u64,
-    shared: u64,
+    connected_members: i64,
+    shared: i64,
 }
 
 #[derive(Serialize, JsonSchema)]
 struct IntegrationInventory {
     workspaces: usize,
     connected_members: usize,
-    shared: u64,
+    shared: i64,
     rows: Vec<IntegrationInventoryRow>,
 }
 
-fn counts(c: &Connection, ws: &str, hub: &Hub) -> Result<BTreeMap<(IntegrationKind, Option<String>), u64>> {
+fn counts(c: &Connection, ws: &str, hub: &Hub) -> Result<BTreeMap<(IntegrationKind, Option<String>), i64>> {
     let mut counts = BTreeMap::new();
     let mut apps = c.prepare_cached(
         "SELECT connector, count(*) FROM connections
          WHERE workspace_id=? AND state='ready' AND orphaned=0 GROUP BY connector",
     )?;
-    for row in apps.query_map([ws], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u64>(1)?)))? {
+    for row in apps.query_map([ws], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
         let (id, count) = row?;
         // Imported data can carry an arbitrary connector key. Use only names from the compiled
         // catalogue and group every unknown app together.
@@ -47,7 +47,7 @@ fn counts(c: &Connection, ws: &str, hub: &Hub) -> Result<BTreeMap<(IntegrationKi
         *counts.entry((IntegrationKind::App, name)).or_default() += count;
     }
 
-    let servers: u64 = c.query_row(
+    let servers: i64 = c.query_row(
         "SELECT count(*) FROM mcp_servers s
          WHERE s.workspace_id=? AND s.enabled=1 AND s.state<>'removed'
            AND (s.offer_id IS NULL OR EXISTS(
@@ -91,7 +91,7 @@ fn inventory(c: &Ctx, hub: &Hub) -> Result<Option<IntegrationInventory>> {
             shared: 0,
             rows: Vec::new(),
         };
-        let mut totals = BTreeMap::<_, (u64, u64)>::new();
+        let mut totals = BTreeMap::<_, (i64, i64)>::new();
         for w in workspaces {
             let counts = counts(&snapshot, &w.id, hub)?;
             if w.personal && !counts.is_empty() {

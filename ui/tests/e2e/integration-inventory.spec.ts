@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { DeviceTeam, Pairing } from "../../src/contracts";
-import { expect, test, type Stage } from "./fixtures";
+import { expect, KEYS, test, type Stage } from "./fixtures";
 
 const path = "/settings/integration-inventory";
 
 async function seedTeam(app: Stage) {
+  await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
   const workspace = await app.workspace("Independent workshop");
   const team = (await app.call(
     "devices.team_create",
