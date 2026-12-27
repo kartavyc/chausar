@@ -1529,9 +1529,9 @@
       },
       {
         "id": "OB-automation-021",
-        "status": "unverified",
-        "file": "crates/workflows/tests/crash.rs",
-        "note": "Crash recovery is covered separately. Simulate a saved session timing out before acceptance and check the original run resumes once. A timeout after an external action must never repeat that action."
+        "status": "tested",
+        "file": "crates/engine/tests/routine_reopen.rs",
+        "note": "A scheduled report retries one timed-out restore before acceptance on the same verified personal Codex account and Chausar-owned session, only after confirmed unload. A second timeout, uncertain start, account change, cancellation or prior tool activity prevents replay. Local app-server fixture and restart checks."
       },
       {
         "id": "OB-automation-022",
