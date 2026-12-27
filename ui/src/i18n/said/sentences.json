@@ -1425,6 +1425,10 @@
       "crate": "agents"
     },
     {
+      "text": "Answer a local file request",
+      "crate": "agents"
+    },
+    {
       "text": "Answer a page’s location request",
       "crate": "browser"
     },
@@ -1635,6 +1639,10 @@
     {
       "text": "Ask for less. The limit is 2 MB.",
       "crate": "workflows"
+    },
+    {
+      "text": "Ask for one local file in the first reply to a paired member's direct message.",
+      "crate": "agents"
     },
     {
       "text": "Ask for the report without a password, or as a spreadsheet or CSV.",
@@ -3193,6 +3201,10 @@
       "crate": "content"
     },
     {
+      "text": "Choose a UTF-8 text file up to 200 KB.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose a built-in skill, workflow, dashboard or tool server from the marketplace.",
       "crate": "market"
     },
@@ -3671,6 +3683,10 @@
     {
       "text": "Choose the default AI provider",
       "crate": "providers"
+    },
+    {
+      "text": "Choose the file named in the request.",
+      "crate": "agents"
     },
     {
       "text": "Choose the folder again.",
@@ -7629,6 +7645,14 @@
       "crate": "files"
     },
     {
+      "text": "Local file request declined.",
+      "crate": "agents"
+    },
+    {
+      "text": "Local file submitted once.",
+      "crate": "agents"
+    },
+    {
       "text": "Look after people from here",
       "crate": "careers"
     },
@@ -9889,6 +9913,10 @@
       "crate": "connect"
     },
     {
+      "text": "Other local file shares are waiting. Try again shortly.",
+      "crate": "agents"
+    },
+    {
       "text": "Other records of the business that mention you",
       "crate": "business"
     },
@@ -11365,6 +11393,10 @@
       "crate": "connect"
     },
     {
+      "text": "Request one file by its name, including the extension if it has one.",
+      "crate": "agents"
+    },
+    {
       "text": "Requires your own WAHA installation with the GOWS engine.",
       "crate": "connect"
     },
@@ -11447,6 +11479,10 @@
     {
       "text": "Review a direct WhatsApp reply",
       "crate": "connect"
+    },
+    {
+      "text": "Review a local file request",
+      "crate": "agents"
     },
     {
       "text": "Review a managed server order",
@@ -15549,6 +15585,10 @@
       "crate": "computer"
     },
     {
+      "text": "The conversation belongs to another sandbox mailbox.",
+      "crate": "market"
+    },
+    {
       "text": "The conversation changed. Check the latest messages and who is responsible before continuing.",
       "crate": "connect"
     },
@@ -18059,6 +18099,14 @@
     {
       "text": "This live view no longer has control. Check the tab again.",
       "crate": "browser"
+    },
+    {
+      "text": "This local file request expired.",
+      "crate": "agents"
+    },
+    {
+      "text": "This local file request is no longer open.",
+      "crate": "agents"
     },
     {
       "text": "This mail server cannot move emails safely.",

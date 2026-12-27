@@ -598,6 +598,12 @@ export type Answer2 = {
 };
 
 export type Answer3 = {
+  request: Request;
+  /** Omit to decline the request. */
+  file?: Selected | null;
+};
+
+export type Answer4 = {
   /** Why a record that looks theirs is not, in plain words: it was moved by an agent or workflow. */
   note?: string | null;
   /** What a screen needs to let a person settle it, when `via` is `moved`. */
@@ -607,7 +613,7 @@ export type Answer3 = {
   via?: string | null;
 };
 
-export type Answer4 = {
+export type Answer5 = {
   /** The question. */
   id: string;
   answer: string;
@@ -615,7 +621,7 @@ export type Answer4 = {
   heard?: Heard | null;
 };
 
-export type Answer5 = {
+export type Answer6 = {
   service: Service;
   /** Fresh copies of the old service's databases. Without them, "chausar" is the owner's word alone. */
   folder?: string | null;
@@ -777,8 +783,12 @@ export type ApproveStep = {
   sequence_id: string;
   step?: number | null;
   fingerprint: string;
+  /** The exact question returned by careers.approach_question. */
+  question_id?: string | null;
   statement_id?: string | null;
   quote?: string | null;
+  /** The direct reply in the candidate's email thread. Required for inbox replies. */
+  heard?: Heard | null;
 };
 
 export type ApprovedMany = {
@@ -851,6 +861,15 @@ export type Ask = {
 export type Ask2 = "budget" | "timeline" | "loan" | "visit";
 
 export type Ask3 = {
+  sequence_id: string;
+  step?: number | null;
+  fingerprint: string;
+  language?: Language;
+  /** For the owner's conversation outside the inbox, ask for a reply with the question's code. */
+  direct?: boolean;
+};
+
+export type Ask4 = {
   code: string;
   /** A sentence only a person can stand behind. */
   text: string;
@@ -1074,12 +1093,45 @@ export type AttachmentRevision = {
   sha256: string;
 };
 
+export type AttendanceHistory = {
+  event_id: string;
+  title: string;
+  start_at: number;
+  finding: Finding3;
+};
+
+export type AttendanceReview = {
+  review: string;
+  region: string;
+  title: string;
+  start_at: number;
+  end_at: number;
+  attendees: string[];
+  link: string;
+};
+
+export type AttendanceSettings = {
+  choices: Choices2;
+  repeats: boolean;
+  eligible: boolean;
+  finding?: Finding3 | null;
+};
+
 /** What the text is for. Employers may be told a salary or a notice period; candidates must not be told terms nobody has decided. */
 export type Audience = "candidate" | "employer";
 
 export type AudienceCheck = {
   /** Include a review of current readers in this workspace only. */
   for_post?: boolean;
+};
+
+export type Authorize = {
+  meeting: ReviewInput;
+  review: string;
+  notice_given: boolean;
+  everyone_agreed: boolean;
+  approve_invite: boolean;
+  confirm_cost: boolean;
 };
 
 /** How far an agent may go without being asked. */
@@ -2198,7 +2250,9 @@ export type Choice = {
   effort?: Effort | null;
 };
 
-export type Choice2 = {
+export type Choice2 = "inherit" | "attend" | "skip";
+
+export type Choice3 = {
   /** What tapping it does, such as `accept`. */
   action: string;
   title: string;
@@ -2211,6 +2265,15 @@ export type Choices = {
   default?: Choice | null;
   /** Tried in this order when the default fails. Empty means: do not switch. */
   fallback: Choice[];
+};
+
+export type Choices2 = {
+  event: Choice2;
+  series: Choice2;
+  calendar: Choice2;
+  effective: Choice2;
+  from?: Scope2 | null;
+  seen: string;
 };
 
 export type ChoicesFor = {
@@ -3415,7 +3478,7 @@ export type DesignSet = {
 
 export type Detail = {
   candidate: Candidate;
-  questions: Question[];
+  questions: Question2[];
   history: StageEntry[];
 };
 
@@ -4652,7 +4715,9 @@ export type Finding2 = {
   worth?: Worth | null;
 };
 
-export type Finding3 = {
+export type Finding3 = "scheduled" | "cancelled" | "changed" | "unavailable" | "revoked" | "too_late" | "already_requested" | "requested" | "unconfirmed";
+
+export type Finding4 = {
   /** Such as `promise`, `terms_not_set`, `personal_number`, `other_candidate`, `unconfirmed_number`. */
   code: string;
   message: string;
@@ -5019,7 +5084,7 @@ export type FromTemplate2 = {
 
 export type Gate = {
   checks: Check2[];
-  confirm: Ask3[];
+  confirm: Ask4[];
 };
 
 export type GenKind = "image" | "video" | "voice" | "3d";
@@ -6119,6 +6184,8 @@ export type KnownEvent = {
 };
 
 export type Lang = "en" | "hi";
+
+export type Language = "en" | "hi";
 
 export type LastRestore = {
   last?: Restored | null;
@@ -8009,6 +8076,8 @@ export type MessageAnswer = {
 
 export type MessageAsk = {
   question: string;
+  /** In the first turn of a paired member's direct chat, request one local UTF-8 text file by basename. The person chooses whether to share it. Never include a path. */
+  file_name?: string | null;
   /** Keep the question with people, even on delegated work. */
   person_only?: boolean;
   /** Answers to choose from, best first. */
@@ -9147,7 +9216,7 @@ export type PageItem = {
   title: string;
   detail: string[];
   link?: string | null;
-  choices: Choice2[];
+  choices: Choice3[];
 };
 
 export type PageMeasure = {
@@ -11502,6 +11571,13 @@ export type QueryResult = {
 
 export type Question = {
   id: string;
+  subject: string;
+  text: string;
+  code?: string | null;
+};
+
+export type Question2 = {
+  id: string;
   candidate_id: string;
   kind: string;
   text: string;
@@ -12183,6 +12259,12 @@ export type ReportSave = {
 
 export type Request = {
   id: string;
+  conversation_id: string;
+  message_id: string;
+};
+
+export type Request2 = {
+  id: string;
 };
 
 /** Deliberately has no place for a password, credential, sign-in URL or user-supplied description. The person sees the capabilities and cost from the installed connector. */
@@ -12289,6 +12371,16 @@ export type Resume = {
 };
 
 export type Review = {
+  file_name: string;
+  agent: string;
+  conversation: string;
+  reason: string;
+  expires_at: number;
+  remaining_ms: number;
+  max_bytes: number;
+};
+
+export type Review2 = {
   id: string;
   action: ReviewAction;
   /** Bind this decision to the exact document and review state on screen. */
@@ -12310,6 +12402,11 @@ export type ReviewChat = {
 };
 
 export type ReviewEmailDeletion = Record<string, unknown>;
+
+export type ReviewInput = {
+  event_id: string;
+  connection_id: string;
+};
 
 export type ReviewSelection = {
   provider: string;
@@ -13052,6 +13149,8 @@ export type Scope = {
   object_ids?: string[];
 };
 
+export type Scope2 = "event" | "series" | "calendar";
+
 export type ScopeNote = {
   scope: string;
   why: string;
@@ -13097,7 +13196,7 @@ export type Seen2 = {
   at: number;
   step: CutoverState;
   checks: Check2[];
-  confirm: Ask3[];
+  confirm: Ask4[];
 };
 
 export type SelectIn = {
@@ -13106,6 +13205,17 @@ export type SelectIn = {
   target?: Target | null;
   /** Option labels or values. */
   values: string[];
+};
+
+export type Selected = {
+  name: string;
+  /** Exact UTF-8 bytes encoded as hex so the paired-device record filter treats them as opaque data. */
+  bytes_hex: string;
+};
+
+export type Selection = {
+  calendar_id: string;
+  event_id?: string | null;
 };
 
 /** A press that sends, as `computer.act` hands it on: the press, what kind it is, and why it is judged to send. Declared, so no field outside these reaches the question (safety finding 52). */
@@ -13459,6 +13569,14 @@ export type SetRole = {
   workspaces?: string[] | null;
   /** Every workspace, also those made later. */
   every?: boolean;
+};
+
+export type SetRule = {
+  calendar_id: string;
+  event_id?: string | null;
+  scope: Scope2;
+  choice: Choice2;
+  seen: string;
 };
 
 export type SetServerExperiments = {
@@ -15246,7 +15364,7 @@ export type TextCheck = {
 
 export type TextChecked = {
   ok: boolean;
-  findings: Finding3[];
+  findings: Finding4[];
 };
 
 export type TextIn = {
@@ -17747,7 +17865,7 @@ export interface Ops {
   /** Notes on a tab (read) */
   "browser.annotations": { input: TabIn; output: Annotation[] };
   /** View a private browser approval picture (read) */
-  "browser.approval_picture": { input: Request; output: ApprovalPicture | null };
+  "browser.approval_picture": { input: Request2; output: ApprovalPicture | null };
   /** Ask the owner to take over (act) */
   "browser.ask_person": { input: AskIn; output: Tab };
   /** Go back (act) */
@@ -17886,6 +18004,16 @@ export interface Ops {
   "browser.wait": { input: WaitIn; output: unknown };
   /** Watch a tab live (read) */
   "browser.watch": { input: WatchIn; output: unknown };
+  /** Approve one automatic meeting visit (spend) */
+  "calendar.attendance_authorize": { input: Authorize; output: Done };
+  /** See scheduled meeting attendance (read) */
+  "calendar.attendance_history": { input: Empty; output: AttendanceHistory[] };
+  /** Review one calendar meeting for attendance (fetch) */
+  "calendar.attendance_review": { input: ReviewInput; output: AttendanceReview };
+  /** Choose which calendar meetings to attend (write) */
+  "calendar.attendance_rule": { input: SetRule; output: Choices2 };
+  /** See meeting attendance choices (read) */
+  "calendar.attendance_settings": { input: Selection; output: AttendanceSettings };
   /** Book time (write) */
   "calendar.book": { input: Book; output: CalendarEvent };
   /** See saved booking checks (read) */
@@ -17930,6 +18058,8 @@ export interface Ops {
   "careers.applications_waiting": { input: Empty; output: Waiting[] };
   /** Record that a candidate approved an email (write) */
   "careers.approach_approve": { input: ApproveStep; output: unknown };
+  /** Prepare an employer email approval question (write) */
+  "careers.approach_question": { input: Ask3; output: Question };
   /** Prepare emails to someone at an employer (write) */
   "careers.approach_start": { input: Start; output: Prepared2 };
   /** Record when a candidate is free (write) */
@@ -17969,7 +18099,7 @@ export interface Ops {
   /** Allow an employer despite recent bad news (write) */
   "careers.company_allow": { input: CompanyAllow; output: Done };
   /** Ask a candidate which of two things to go by (write) */
-  "careers.conflict_ask": { input: Raise; output: Question | null };
+  "careers.conflict_ask": { input: Raise; output: Question2 | null };
   /** Look for somebody to write to at an employer (write) */
   "careers.contact_find": { input: Find; output: Found2 };
   /** See the move and what its next step needs (read) */
@@ -18109,7 +18239,7 @@ export interface Ops {
   /** Build the profile card a candidate checks (write) */
   "careers.profile_card": { input: ById; output: ProfileCard };
   /** Record a candidate's answer to a question (write) */
-  "careers.question_answer": { input: Answer4; output: Statement };
+  "careers.question_answer": { input: Answer5; output: Statement };
   /** See whether a renewal may be raised (write) */
   "careers.renewal_check": { input: RenewalAsk; output: Said2 };
   /** List replies that could be about several candidates (read) */
@@ -18135,7 +18265,7 @@ export interface Ops {
   /** Tie an agent run to one candidate (write) */
   "careers.run_pin": { input: Pin; output: Done };
   /** Say which service looks after people after a copy was put back (write) */
-  "careers.service_at_work": { input: Answer5; output: Settled };
+  "careers.service_at_work": { input: Answer6; output: Settled };
   /** See how the two compare (read) */
   "careers.shadow": { input: ById; output: Shadow };
   /** Compare today's records with the old service (write) */
@@ -18297,7 +18427,7 @@ export interface Ops {
   /** Check a key from the Mac secure field (admin) */
   "connections.native_key": { input: NativeKey; output: Done };
   /** Does this record belong to that client (read) */
-  "connections.record_belongs": { input: RecordBelongs; output: Answer3 };
+  "connections.record_belongs": { input: RecordBelongs; output: Answer4 };
   /** Disconnect an account (admin) */
   "connections.remove": { input: ById; output: Done };
   /** Sign in again (admin) */
@@ -18431,7 +18561,7 @@ export interface Ops {
   /** List a project's renders (read) */
   "content.renders": { input: ById; output: Render[] };
   /** Review a project (write) */
-  "content.review": { input: Review; output: ContentProject };
+  "content.review": { input: Review2; output: ContentProject };
   /** Check rights for a use (read) */
   "content.rights_check": { input: RightsCheck; output: Problem[] };
   /** Review generation costs (read) */
@@ -18972,6 +19102,8 @@ export interface Ops {
   "memory.why": { input: ById; output: MemoryWhy };
   /** Answer an agent's question (write) */
   "messages.answer": { input: MessageAnswer; output: Done };
+  /** Answer a local file request (write) */
+  "messages.answer_local_file": { input: Answer3; output: Done };
   /** Answer a teammate's question (write) */
   "messages.answer_teammate": { input: MessageAnswer; output: Done };
   /** Ask the owner a question (read) */
@@ -18988,6 +19120,8 @@ export interface Ops {
   "messages.history": { input: ById; output: MessageEditRow[] };
   /** Read a conversation (read) */
   "messages.list": { input: MessagesList; output: Message[] };
+  /** Review a local file request (read) */
+  "messages.local_file_request": { input: Request; output: Review };
   /** Pin a message (write) */
   "messages.pin": { input: MessagePin; output: Message };
   /** Post to the team without asking an agent (write) */
