@@ -78,6 +78,8 @@ export type Feature = {
   routes: Record<string, Lazy<ScreenProps>>;
   /** Side-panel views by object kind: `{ task: () => import("./task-panel") }`. Open with `openPanel`. */
   panels?: Record<string, Lazy<PanelProps>>;
+  /** Can explain a denied link without receiving any panel or record identifiers. */
+  PanelDenied?: ComponentType;
   /**
    * Takes the whole window until it is no longer needed: the first start. `useNeeded` answers
    * `undefined` while it does not know yet.

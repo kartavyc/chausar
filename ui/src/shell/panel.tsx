@@ -171,9 +171,16 @@ function WindowPanels({ me }: { me?: Me }) {
       {announcement}
     </span>
   );
+  const Denied = me && !allowed && found?.feature.PanelDenied;
   let body = (
     <div className="min-h-0 flex-1">
-      <PanelContent key={value} value={allowed ? value : null} />
+      {Denied ? (
+        <Panel title={t(found!.feature.title)}>
+          <Denied />
+        </Panel>
+      ) : (
+        <PanelContent key={value} value={allowed ? value : null} />
+      )}
     </div>
   );
   if (eligible && roomy) {

@@ -135,13 +135,7 @@ async fn only_current_owners_can_read_the_inventory() {
             ] {
                 tx.execute(
                     "INSERT INTO devices(id,name,role,token_hash,created_at,workspaces) VALUES(?,?,?,?,0,?)",
-                    params![
-                        device,
-                        device,
-                        role,
-                        device,
-                        workspaces.as_str().map(str::to_owned).unwrap_or(workspaces.to_string())
-                    ],
+                    params![device, device, role, device, workspaces],
                 )?;
             }
             Ok(())

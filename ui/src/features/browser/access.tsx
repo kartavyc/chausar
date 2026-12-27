@@ -9,17 +9,20 @@ import { go } from "@/shell/router";
 export function OwnerBrowser({ children }: { children: ReactNode }) {
   const owner = useOwner();
   if (owner === undefined) return <Waiting />;
-  if (!owner)
-    return (
-      <Empty
-        icon={Lock}
-        title={t("Only the owner can view browser sessions")}
-        action={<Button onClick={() => go("/files")}>{t("Open Files")}</Button>}
-      >
-        {t("You can still open files shared in this workspace.")}
-      </Empty>
-    );
+  if (!owner) return <BrowserDenied />;
   return children;
+}
+
+export function BrowserDenied() {
+  return (
+    <Empty
+      icon={Lock}
+      title={t("Only the owner can view browser sessions")}
+      action={<Button onClick={() => go("/files")}>{t("Open Files")}</Button>}
+    >
+      {t("You can still open files shared in this workspace.")}
+    </Empty>
+  );
 }
 
 export function SharedFilesNote({ compact = false }: { compact?: boolean }) {

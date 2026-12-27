@@ -1,3 +1,4 @@
+import { BrowserDenied } from "./access";
 import { BrowserNotices } from "./notices";
 import { Globe } from "lucide-react";
 import { useOp } from "@/engine";
@@ -7,6 +8,7 @@ import { defineFeature, inUse } from "@/shell/feature";
 export default defineFeature({
   id: "browser",
   ownerOnly: true,
+  PanelDenied: BrowserDenied,
   title: "Browser",
   icon: Globe,
   group: "run",
