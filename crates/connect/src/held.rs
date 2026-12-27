@@ -157,6 +157,21 @@ pub fn held(c: &ReadOnly<'_>, f: &Forget) -> Result<Held> {
         t.followups.clone(),
     );
 
+    let watched = list(&t.threads)?;
+    let ids = |sql: &str| -> Result<Vec<String>> {
+        Ok(c.prepare(sql)?
+            .query_map([ws, &watched], |r| r.get(0))?
+            .collect::<chausar_kernel::rusqlite::Result<_>>()?)
+    };
+    h.leave_out(
+        "inbox_reply_watches jobs",
+        "Private reminders to check for your reply",
+        "These are the business’s own plans. The messages themselves are in the file.",
+        ids("SELECT id FROM inbox_reply_watches WHERE workspace_id=?1 AND thread_id IN (SELECT value FROM json_each(?2))
+             UNION ALL SELECT id FROM jobs WHERE workspace_id=?1 AND kind='inbox.reply_deadline'
+             AND json_extract(payload,'$.thread_id') IN (SELECT value FROM json_each(?2))")?,
+    );
+
     // Calendar entries they are on: when and what, not the business's own description.
     let mut described = vec![];
     for e in &t.entries {

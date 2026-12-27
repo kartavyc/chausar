@@ -1,4 +1,27 @@
 export const hi = {
+  "Original email sent {time}": "मूल ईमेल भेजा गया {time}",
+  "Watch for a reply": "जवाब पर नज़र रखें",
+  "Watching for a reply": "जवाब पर नज़र है",
+  "Direct reply": "सीधा जवाब",
+  "Clear approval": "स्पष्ट मंज़ूरी",
+  "What clears the reminder": "किस जवाब पर याद दिलाना बंद करें",
+  "Only a short plain text reply such as “Approved” or “मंज़ूर है” counts. Quoted or conditional answers don’t count.":
+    "सिर्फ़ “Approved” या “मंज़ूर है” जैसा छोटा, सादे पाठ वाला जवाब मान्य है। उद्धरण या शर्त वाले जवाब मान्य नहीं हैं।",
+  "This replaces the current reminder.": "यह मौजूदा रिमाइंडर की जगह लेगा।",
+  "Only a matching reply from this address synced by the deadline clears the Home reminder. This sends nothing and grants no permissions.":
+    "इस पते से तय समय तक सही जवाब यहाँ आने पर ही होम से रिमाइंडर हटेगा। इससे कुछ भेजा नहीं जाता और कोई अनुमति नहीं मिलती।",
+  "Reopen this conversation to review the change": "बदलाव देखने के लिए बातचीत फिर खोलें",
+  "Start watching": "नज़र रखना शुरू करें",
+  "Stop watching and remove reminder": "नज़र रखना बंद करें और रिमाइंडर हटाएँ",
+  "Watch stopped": "नज़र रखना बंद कर दिया",
+  "Earlier reply watches": "जवाब पर नज़र रखने का पिछला रिकॉर्ड",
+  "Reply matched. Reminder cleared.": "सही जवाब मिल गया। रिमाइंडर हटा दिया गया।",
+  "Started {start} · Deadline {end}": "शुरुआत {start} · अंतिम समय {end}",
+  "Reply received {time}": "जवाब मिला {time}",
+  "The original email or account changed. Check the reminder yourself.":
+    "मूल ईमेल या खाता बदल गया। रिमाइंडर खुद जाँचें।",
+  "Deadline passed. The reminder stays on Home.": "तय समय बीत गया। रिमाइंडर होम पर रहेगा।",
+  "The conversation closed or a newer message was sent.": "बातचीत बंद हुई या नया संदेश भेजा गया।",
   "This caller is no longer on the line. No callback will be placed.":
     "कॉल करने वाला अब लाइन पर नहीं है। उसे वापस कॉल नहीं की जाएगी।",
   "Review sends both numbers to Twilio for a price. It does not dial.":

@@ -62,6 +62,7 @@ pub(super) fn register(s: &mut Setup) {
             let ws = c.workspace()?;
             c.write(|tx| {
                 let t=thread(tx,ws,&i.thread_id)?;
+                if watch::current(tx,ws,&t.id)?.is_some() { return Err(changed()); }
                 if t.remind_at != i.previous || t.waiting_on.as_deref()!=Some(&i.waiting_on) {
                     return Err(changed());
                 }

@@ -21,6 +21,7 @@ pub mod send;
 mod sent;
 pub(crate) mod shown;
 mod timer;
+pub mod watch;
 
 use chausar_kernel::db::{enum_col, json_col};
 use chausar_kernel::rusqlite::{self, OptionalExtension, params};

@@ -246,8 +246,9 @@ pub fn forget(tx: &Tx, f: &Forget, home: Option<&Path>) -> Result<Vec<Kept>> {
         "DELETE FROM jobs WHERE workspace_id=?1 AND state IN ('queued','waiting') AND (
            (kind='inbox.follow_up' AND json_extract(payload,'$.id') IN (SELECT value FROM json_each(?2)))
         OR (kind='inbox.dispatch' AND json_extract(payload,'$.message_id') IN (SELECT value FROM json_each(?3)))
-        OR (kind='inbox.resolve' AND json_extract(payload,'$.person_id') IN (SELECT value FROM json_each(?4))))",
-        params![ws, list(&t.followups)?, messages, list(&t.people)?],
+        OR (kind='inbox.resolve' AND json_extract(payload,'$.person_id') IN (SELECT value FROM json_each(?4)))
+        OR (kind='inbox.reply_deadline' AND json_extract(payload,'$.thread_id') IN (SELECT value FROM json_each(?5))))",
+        params![ws, list(&t.followups)?, messages, list(&t.people)?, list(&t.threads)?],
     )?;
     let sent: i64 = tx.query_row(
         "SELECT count(*) FROM inbox_messages WHERE direction='out' AND id IN (SELECT value FROM json_each(?))",

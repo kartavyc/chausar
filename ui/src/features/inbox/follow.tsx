@@ -4,7 +4,8 @@ import type { ThreadView } from "@/contracts";
 import { useAction, useHas, useOp } from "@/engine";
 import { locale, t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Dialog, Field, Input, Textarea, useNow } from "@/kit";
+import { Button, Dialog, Field, Input, Segmented, Textarea, useNow } from "@/kit";
+import { currentWatch, OriginalEmail, WatchHistory } from "./reply-watch";
 import { useMay } from "@/shell/role";
 
 function localInput(at: number) {
@@ -24,7 +25,7 @@ export function dateLabel(at: number) {
 
 export function Follow({ view }: { view: ThreadView }) {
   const { thread, person } = view;
-  const [mode, setMode] = useState<"remind" | "send" | null>(null);
+  const [mode, setMode] = useState<"remind" | "send" | "watch" | null>(null);
   const scheduled = view.follow_ups.filter((f) => f.state === "waiting");
   const held = view.follow_ups
     .filter(
@@ -43,7 +44,9 @@ export function Follow({ view }: { view: ThreadView }) {
     .slice(0, 3);
   const cancel = useAction("inbox.follow_up_cancel");
   const remove = useAction("inbox.remind");
-  const mayRemind = useMay("inbox.remind") && !!thread.waiting_on;
+  const pinned = currentWatch(view);
+  const mayRemind = useMay("inbox.remind") && !!thread.waiting_on && !pinned;
+  const mayWatch = useHas("inbox.watch_reply") && !!view.watch_offer;
   const maySend =
     useMay("inbox.follow_up") &&
     !!thread.waiting_on &&
@@ -58,9 +61,10 @@ export function Follow({ view }: { view: ThreadView }) {
   const now = useNow();
   const on = thread.waiting_on;
   const at = thread.remind_at;
-  if (!scheduled.length && !waiting && !held.length) return null;
+  if (!scheduled.length && !waiting && !held.length && !view.reply_watches?.length) return null;
   return (
     <div className="grid gap-2">
+      <WatchHistory view={view} now={now} dateLabel={dateLabel} />
       {held.length > 0 && (
         <details className="rounded-lg bg-inner p-3 text-sm">
           <summary className="cursor-pointer font-medium">{t("Follow-ups that could not go out")}</summary>
@@ -95,7 +99,7 @@ export function Follow({ view }: { view: ThreadView }) {
       ))}
       {waiting && on && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {at != null && (
+          {at != null && !pinned && (
             <div className="text-sm">
               <p className="flex items-center gap-2 font-medium">
                 <Bell size={15} />
@@ -120,6 +124,11 @@ export function Follow({ view }: { view: ThreadView }) {
                 {t("Remove reminder")}
               </Button>
             )}
+            {mayWatch && (
+              <Button size="sm" onClick={() => setMode("watch")}>
+                {t("Watch for a reply")}
+              </Button>
+            )}
             {maySend && (
               <Button size="sm" onClick={() => setMode("send")}>
                 <CalendarClock size={14} />
@@ -127,7 +136,9 @@ export function Follow({ view }: { view: ThreadView }) {
               </Button>
             )}
           </div>
-          {mode && <Timing key={mode} mode={mode} view={view} message={on} close={() => setMode(null)} />}
+          {mode && (mode !== "watch" || mayWatch) && (
+            <Timing key={mode} mode={mode} view={view} message={on} close={() => setMode(null)} />
+          )}
         </div>
       )}
     </div>
@@ -141,12 +152,17 @@ function Timing({
   close,
 }: {
   view: ThreadView;
-  mode: "remind" | "send";
+  mode: "remind" | "send" | "watch";
   message: string;
   close: () => void;
 }) {
   const { thread, person } = view;
   const send = mode === "send";
+  const watching = mode === "watch";
+  const [offer] = useState(view.watch_offer);
+  const [sent] = useState(() => view.messages.find((m) => m.id === message));
+  const [kind, setKind] = useState<"reply" | "approval">("reply");
+  const watch = useAction("inbox.watch_reply", { onSuccess: close });
   const [previous] = useState(thread.remind_at);
   const [chosen, setWhen] = useState(() =>
     !send && previous && previous > Date.now() ? localInput(previous) : null,
@@ -187,12 +203,15 @@ function Timing({
       : send && !text.trim()
         ? t("Write something first")
         : undefined);
-  const busy = schedule.isPending || remind.isPending;
+  const busy = schedule.isPending || remind.isPending || watch.isPending;
+  const stale = watching && (!offer || view.watch_offer?.version !== offer.version);
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && !busy && close()}
-      title={send ? t("Schedule follow-up") : t("Remind us if nobody replies")}
+      title={
+        watching ? t("Watch for a reply") : send ? t("Schedule follow-up") : t("Remind us if nobody replies")
+      }
     >
       <div className="grid gap-4">
         <div className="rounded-lg bg-inner p-3">
@@ -200,6 +219,13 @@ function Timing({
           <p className="mt-1 text-sm text-fg2 wrap-anywhere">
             {[thread.channel, view.reply_to || thread.external_thread].join(" · ")}
           </p>
+          {watching && offer && (
+            <div className="grid gap-1 text-sm wrap-anywhere">
+              <p>{t("From {account}", { account: offer.mailbox })}</p>
+              <bdi>{offer.subject}</bdi>
+              {sent && <OriginalEmail sent={sent} time={dateLabel(sent.sent_at)} />}
+            </div>
+          )}
           {send && account && (
             <p className="mt-1 text-sm wrap-anywhere">
               {t("From {account}", {
@@ -208,6 +234,27 @@ function Timing({
             </p>
           )}
         </div>
+        {watching && (
+          <div className="grid gap-2">
+            <Segmented
+              label={t("What clears the reminder")}
+              value={kind}
+              onChange={setKind}
+              options={[
+                { value: "reply", label: t("Direct reply") },
+                { value: "approval", label: t("Clear approval") },
+              ]}
+            />
+            {kind === "approval" && (
+              <p className="text-sm text-fg2">
+                {t(
+                  "Only a short plain text reply such as “Approved” or “मंज़ूर है” counts. Quoted or conditional answers don’t count.",
+                )}
+              </p>
+            )}
+            {previous != null && <p className="text-sm">{t("This replaces the current reminder.")}</p>}
+          </div>
+        )}
         {send && (
           <Field label={t("Message to send")}>
             <Textarea disabled={busy} value={text} onChange={(e) => setText(e.target.value)} />
@@ -256,13 +303,17 @@ function Timing({
           </Button>
         )}
         <p className="text-sm text-fg2">
-          {send
+          {watching
             ? t(
-                "Chausar will send these words once unless a new message arrives, you send another reply or you close this conversation first. Quiet hours can delay delivery.",
+                "Only a matching reply from this address synced by the deadline clears the Home reminder. This sends nothing and grants no permissions.",
               )
-            : t(
-                "Everyone in this workspace will see a reminder on Home if there’s still no reply. This sends nothing to the customer.",
-              )}
+            : send
+              ? t(
+                  "Chausar will send these words once unless a new message arrives, you send another reply or you close this conversation first. Quiet hours can delay delivery.",
+                )
+              : t(
+                  "Everyone in this workspace will see a reminder on Home if there’s still no reply. This sends nothing to the customer.",
+                )}
         </p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={close} disabled={busy}>
@@ -271,15 +322,25 @@ function Timing({
           <Button
             kind="primary"
             busy={busy}
-            why={reason}
+            why={stale ? t("Reopen this conversation to review the change") : reason}
             onClick={() => {
-              if (reason || busy) return;
+              if (reason || busy || stale) return;
+              if (watching && offer) {
+                watch.mutate({
+                  thread_id: thread.id,
+                  waiting_on: message,
+                  version: offer.version,
+                  kind,
+                  deadline: at,
+                });
+                return;
+              }
               const input = { thread_id: thread.id, waiting_on: message, at };
               if (send) schedule.mutate({ ...input, route: view.route, text: text.trim() });
               else remind.mutate({ ...input, previous });
             }}
           >
-            {send ? t("Schedule message") : t("Set reminder")}
+            {watching ? t("Start watching") : send ? t("Schedule message") : t("Set reminder")}
           </Button>
         </div>
       </div>

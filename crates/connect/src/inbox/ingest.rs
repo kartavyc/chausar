@@ -33,6 +33,16 @@ pub fn source(c: &Connection) -> String {
 }
 
 pub fn file(tx: &Tx, c: &Connection, items: &[Inbound]) -> Result<Filed> {
+    file_items(tx, c, items, false)
+}
+
+// Only the polling transaction rechecks the connection and cursor after a
+// provider read. Metadata carried by a generic import is never proof of that.
+pub(crate) fn file_poll(tx: &Tx, c: &Connection, items: &[Inbound]) -> Result<Filed> {
+    file_items(tx, c, items, true)
+}
+
+fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Result<Filed> {
     let ws = c.workspace_id.as_str();
     let src = source(c);
     let mode = c.config.get("group_mode").and_then(Value::as_str).unwrap_or("mentions").to_string();
@@ -75,12 +85,17 @@ pub fn file(tx: &Tx, c: &Connection, items: &[Inbound]) -> Result<Filed> {
             "UPDATE inbox_seen SET message_id=? WHERE workspace_id=? AND source=? AND external_id=?",
             params![id, ws, src, it.external_id],
         )?;
+        let keep = super::watch::keep_reminder(tx, c, &thread_id, polled.then_some(it), &id)?;
         // Out-of-order arrivals keep the latest times; the list is ordered by when they wrote.
         tx.execute(
-            "UPDATE inbox_threads SET last_message_at=max(last_message_at,?1), last_inbound_at=max(coalesce(last_inbound_at,0),?1), unread=unread+1, waiting_on=NULL, remind_at=NULL WHERE id=?2",
-            params![it.sent_at, thread_id],
+            "UPDATE inbox_threads SET last_message_at=max(last_message_at,?1), last_inbound_at=max(coalesce(last_inbound_at,0),?1), unread=unread+1,
+             waiting_on=CASE WHEN ?3 THEN waiting_on END, remind_at=CASE WHEN ?3 THEN remind_at END WHERE id=?2",
+            params![it.sent_at, thread_id, keep],
         )?;
-        tx.advance::<ThreadMachine>(&thread_id, ThreadEvent::Received, None)?;
+        if !keep {
+            tx.advance::<ThreadMachine>(&thread_id, ThreadEvent::Received, None)?;
+        }
+        // Any inbound message still cancels a scheduled send, even when a watch ignores it.
         stop_follow_ups(tx, &thread_id, "They replied.")?;
         if new_person {
             tx.enqueue(

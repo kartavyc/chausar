@@ -230,6 +230,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("inbox_people", Data),
     ("inbox_reply_facts", THIS_COMPUTER),
     ("inbox_reply_library", THIS_COMPUTER),
+    ("inbox_reply_watches", THIS_COMPUTER),
     ("inbox_seen", Data),
     ("inbox_settings", Data),
     ("inbox_threads", Power("assigned_agent: the agent that answers a conversation", Asleep)),

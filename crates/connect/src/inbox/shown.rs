@@ -123,9 +123,16 @@ pub fn threads(
         };
         let msgs = list("SELECT id FROM inbox_messages WHERE thread_id=? ORDER BY id")?;
         let fups = list("SELECT id FROM inbox_followups WHERE thread_id=? ORDER BY id")?;
+        let watches =
+            list("SELECT id || ':' || state FROM inbox_reply_watches WHERE thread_id=? ORDER BY id")?;
+        let mut version = format!("{}|{}", msgs.join(","), fups.join(","));
+        if !watches.is_empty() {
+            version.push('|');
+            version.push_str(&watches.join(","));
+        }
         items.push(chausar_kernel::shown::Item {
             id: id.to_string(),
-            version: format!("{}|{}", msgs.join(","), fups.join(",")),
+            version,
             name: who,
             detail: format!("{} messages, {} follow-ups", msgs.len(), fups.len()),
             ..Default::default()

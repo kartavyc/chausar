@@ -43,6 +43,7 @@ pub(super) fn accepted(
             params![at, id, t.id],
         )?;
         super::reminders::cancel_replaced(tx, &t.id, id)?;
+        super::watch::replace(tx, &t.workspace_id, &t.id)?;
         tx.advance::<ThreadMachine>(&t.id, ThreadEvent::Replied, None)?;
     }
     tx.advance::<OutboxMachine>(

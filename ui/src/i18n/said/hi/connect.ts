@@ -2,6 +2,13 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Private reminders to check for your reply": "आपका जवाब जाँचने के लिए निजी रिमाइंडर",
+  "These are the business’s own plans. The messages themselves are in the file.":
+    "ये कारोबार की अपनी योजनाएँ हैं। संदेश फ़ाइल में हैं।",
+  "This email or reminder changed. Review the thread again.": "यह ईमेल या रिमाइंडर बदल गया। बातचीत फिर जाँचें।",
+  "Only the owner can change an email watch.": "ईमेल पर नज़र रखने की सेटिंग सिर्फ़ मालिक बदल सकते हैं।",
+  "Watch for a direct email reply": "ईमेल के सीधे जवाब पर नज़र रखें",
+  "Stop watching and remove this reminder": "नज़र रखना बंद करें और यह रिमाइंडर हटाएँ",
   "Verify a missing Recall.ai participant": "जिस Recall.ai प्रतिभागी की जानकारी नहीं मिली, उसकी पुष्टि करें",
   "Recall.ai could not verify this participant for this visit. Check the original account and participant ID.":
     "Recall.ai इस बैठक के लिए प्रतिभागी की पुष्टि नहीं कर सका। पहले वाला खाता और प्रतिभागी की ID जाँचें।",

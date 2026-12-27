@@ -166,7 +166,7 @@ async fn poll_once(ctx: &Ctx, id: &str, manual_gmail: bool) -> Result<Pass> {
             }
             Err(e) => return Err(e),
         };
-        let filed = ingest::file(tx, &current, &batch.items)?;
+        let filed = ingest::file_poll(tx, &current, &batch.items)?;
         if let Some(cur) = batch.cursor.as_ref() {
             connection::set_cursor(tx, &row.id, cur)?;
         }

@@ -208,10 +208,17 @@ async fn gmail_message(c: &Conn, id: &str, me: &str) -> Result<Option<Inbound>> 
         .map_err(|e| Error::internal("Gmail returned a message that could not be read.").detail(e))?;
     let labels: Vec<&str> =
         v["labelIds"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-    let mut m = email::read(&raw, id.to_string(), v["threadId"].as_str().map(str::to_string), me);
+    let ms = v["internalDate"].as_str().and_then(|s| s.parse().ok());
+    let direct = v["id"] == id
+        && v["threadId"].is_string()
+        && ms.is_some()
+        && labels.contains(&"INBOX")
+        && !labels.iter().any(|l| matches!(*l, "SENT" | "DRAFT" | "SPAM" | "TRASH"));
+    let mut m =
+        email::read_message(&raw, id.to_string(), v["threadId"].as_str().map(str::to_string), me, direct);
     if let Some(m) = &mut m {
         m.ours = m.ours || labels.contains(&"SENT");
-        if let Some(ms) = v["internalDate"].as_str().and_then(|s| s.parse().ok()) {
+        if let Some(ms) = ms {
             m.sent_at = ms;
         }
     }

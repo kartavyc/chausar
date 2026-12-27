@@ -41,7 +41,14 @@ import { GmailEntry } from "./gmail";
 import { PhoneEntry } from "./phone";
 import { InboxSettings } from "./settings";
 
-export const TOPICS = ["inbox", "inbox_threads", "inbox_outbox", "inbox_followups", "connections"];
+export const TOPICS = [
+  "inbox",
+  "inbox_threads",
+  "inbox_outbox",
+  "inbox_followups",
+  "inbox_reply_watches",
+  "connections",
+];
 type Filter = "open" | "waiting" | "closed" | "reminders";
 type Draft = {
   files?: Picked[];

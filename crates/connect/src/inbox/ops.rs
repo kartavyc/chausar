@@ -63,6 +63,9 @@ pub struct ThreadRow {
 }
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ThreadView {
+    #[serde(default)]
+    pub reply_watches: Vec<watch::ReplyWatch>,
+    pub watch_offer: Option<watch::WatchOffer>,
     /// Exact Sent checks available to this owner for this view.
     #[serde(default)]
     pub sent_checks: Vec<super::sent::SentCheck>,
@@ -274,8 +277,9 @@ fn forget_threads(ctx: &Ctx, i: ForgetThreads) -> Result<Value> {
             tx.execute(
                 "DELETE FROM jobs WHERE workspace_id=?1 AND state IN ('queued','waiting') AND (
                    (kind='inbox.follow_up' AND json_extract(payload,'$.id') IN (SELECT value FROM json_each(?2)))
-                OR (kind='inbox.dispatch' AND json_extract(payload,'$.message_id') IN (SELECT value FROM json_each(?3))))",
-                params![ws, fl, ml],
+                OR (kind='inbox.dispatch' AND json_extract(payload,'$.message_id') IN (SELECT value FROM json_each(?3)))
+                OR (kind='inbox.reply_deadline' AND json_extract(payload,'$.thread_id')=?4))",
+                params![ws, fl, ml, id],
             )?;
             tx.execute("DELETE FROM inbox_outbox WHERE id IN (SELECT value FROM json_each(?))", [&ml])?;
             tx.execute(
@@ -356,32 +360,41 @@ fn lift_forgotten(ctx: &Ctx, i: LiftForgotten) -> Result<Person> {
 
 pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
     let ws = ctx.workspace()?.to_string();
-    let (thread, person, messages, follow_ups, reply_to, route, reply_revision, draft_block, sent_checks) =
-        ctx.read(|c| {
-            let t = super::thread(c, &ws, id)?;
-            let p = t.person_id.as_deref().map(|p| super::person(c, &ws, p)).transpose()?;
-            let mut q = c.prepare_cached(&format!(
-                "{MESSAGE_SELECT} WHERE m.thread_id=? AND m.workspace_id=? ORDER BY m.sent_at, m.received_at"
-            ))?;
-            let mut msgs =
-                q.query_map(params![id, ws], load_message)?.collect::<rusqlite::Result<Vec<_>>>()?;
-            if t.channel == crate::adapters::whatsapp_device::ID && !t.group_chat {
-                crate::adapters::whatsapp_device::replies::link(&mut msgs);
-            }
-            let mut f =
-                c.prepare_cached("SELECT * FROM inbox_followups WHERE thread_id=? ORDER BY due_at")?;
-            let fu = f.query_map([id], load_followup)?.collect::<rusqlite::Result<Vec<_>>>()?;
-            let reply = super::routing::recipient(c, &t).ok();
-            let route = super::routing::check(c, &t, None).ok();
-            let (revision, block) = assist::review(c, &t)?;
-            let sent_checks =
-                if matches!(ctx.actor, Actor::Owner) && send::EMAIL.contains(&t.channel.as_str()) {
-                    msgs.iter().filter_map(|m| super::sent::offer(c, &ws, m)).collect()
-                } else {
-                    vec![]
-                };
-            Ok((t, p, msgs, fu, reply, route, revision, block, sent_checks))
-        })?;
+    let (
+        thread,
+        person,
+        messages,
+        follow_ups,
+        reply_to,
+        route,
+        reply_revision,
+        draft_block,
+        sent_checks,
+        reply_watches,
+        watch_offer,
+    ) = ctx.read(|c| {
+        let t = super::thread(c, &ws, id)?;
+        let p = t.person_id.as_deref().map(|p| super::person(c, &ws, p)).transpose()?;
+        let mut q = c.prepare_cached(&format!(
+            "{MESSAGE_SELECT} WHERE m.thread_id=? AND m.workspace_id=? ORDER BY m.sent_at, m.received_at"
+        ))?;
+        let mut msgs = q.query_map(params![id, ws], load_message)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        if t.channel == crate::adapters::whatsapp_device::ID && !t.group_chat {
+            crate::adapters::whatsapp_device::replies::link(&mut msgs);
+        }
+        let mut f = c.prepare_cached("SELECT * FROM inbox_followups WHERE thread_id=? ORDER BY due_at")?;
+        let fu = f.query_map([id], load_followup)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let reply = super::routing::recipient(c, &t).ok();
+        let route = super::routing::check(c, &t, None).ok();
+        let (revision, block) = assist::review(c, &t)?;
+        let sent_checks = if matches!(ctx.actor, Actor::Owner) && send::EMAIL.contains(&t.channel.as_str()) {
+            msgs.iter().filter_map(|m| super::sent::offer(c, &ws, m)).collect()
+        } else {
+            vec![]
+        };
+        let (history, offer) = watch::view(c, &t, matches!(ctx.actor, Actor::Owner))?;
+        Ok((t, p, msgs, fu, reply, route, revision, block, sent_checks, history, offer))
+    })?;
     let mut customer = None;
     if let Some(oid) = person.as_ref().and_then(|p| p.object_id.clone())
         && ctx.k.ops().get("objects.get").is_some()
@@ -390,6 +403,8 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         customer = sys.call("objects.get", json!({ "id": oid, "links": true })).await.ok();
     }
     Ok(ThreadView {
+        reply_watches,
+        watch_offer,
         sent_checks,
         can_attach_files: route.is_some() && outgoing::pinned::available(ctx, &thread),
         thread,
@@ -411,6 +426,7 @@ fn advance_thread(ctx: &Ctx, id: &str, ev: ThreadEvent) -> Result<Thread> {
         super::thread(tx, &ws, id)?;
         if matches!(ev, ThreadEvent::Close) {
             super::ingest::stop_follow_ups(tx, id, "Conversation closed.")?;
+            watch::replace(tx, &ws, id)?;
             tx.execute("UPDATE inbox_threads SET remind_at=NULL, waiting_on=NULL WHERE id=?", [id])?;
         }
         tx.advance::<ThreadMachine>(id, ev, None)?;
@@ -531,6 +547,7 @@ async fn send_facts(ctx: Ctx, v: Value) -> Facts {
 pub fn register(s: &mut Setup) {
     s.job(FOLLOW_UP_JOB, FollowUpTimer);
     super::reminders::register(s);
+    super::watch::register(s);
     super::assist::register(s);
     super::library::register(s);
     super::ingest::register(s);

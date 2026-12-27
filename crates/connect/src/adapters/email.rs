@@ -242,6 +242,16 @@ fn mime(from: &str, from_name: Option<&str>, s: &Send, r: &Recipients, provider:
 
 /// Read a raw message into what the inbox files, with the headers reply matching needs.
 pub fn read(raw: &[u8], external_id: String, thread: Option<String>, ours: &str) -> Option<Inbound> {
+    read_message(raw, external_id, thread, ours, false)
+}
+
+pub(super) fn read_message(
+    raw: &[u8],
+    external_id: String,
+    thread: Option<String>,
+    ours: &str,
+    gmail_inbox: bool,
+) -> Option<Inbound> {
     let m = mail_parser::MessageParser::default().parse(raw)?;
     let from = m.from().and_then(|a| a.first());
     let from_addr = from.and_then(|a| a.address()).unwrap_or_default().to_lowercase();
@@ -268,7 +278,7 @@ pub fn read(raw: &[u8], external_id: String, thread: Option<String>, ours: &str)
             reference: None,
         })
         .collect();
-    Some(Inbound {
+    let mut item = Inbound {
         external_id,
         thread: thread.or_else(|| refs.first().cloned()).or_else(|| message_id.clone()).unwrap_or_default(),
         subject: m.subject().map(str::to_string),
@@ -288,5 +298,11 @@ pub fn read(raw: &[u8], external_id: String, thread: Option<String>, ours: &str)
             "list_unsubscribe": header("List-Unsubscribe"),
         }),
         ..Default::default()
-    })
+    };
+    if gmail_inbox && super::gmail_reply::direct(&m, &from_addr, ours) {
+        item.meta["gmail_direct"] = json!(true);
+        item.meta["written_at"] = json!(item.sent_at);
+        item.meta["plain_only"] = json!(m.parts().len() == 1);
+    }
+    Some(item)
 }
