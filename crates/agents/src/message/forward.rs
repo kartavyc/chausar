@@ -276,7 +276,10 @@ pub(super) fn register(s: &mut Setup) {
         Op::read("messages.forward_preview", "Review a message before forwarding").ui_only(),
         |c: Ctx, i: ForwardSource| async move {
             let ws = c.workspace()?;
-            c.read(|db| review(&c, &db.unchecked_transaction()?, ws, &i, c.k.now()))
+            c.read(|db| {
+                let snapshot = db.unchecked_transaction()?;
+                review(&c, &snapshot, ws, &i, c.k.now())
+            })
         },
     );
     s.ops.add(

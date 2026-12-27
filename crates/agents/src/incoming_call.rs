@@ -43,7 +43,7 @@ struct IncomingCallSetting {
     enabled: bool,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 struct CallTicket {
     id: String,
     expires_at: Ms,
