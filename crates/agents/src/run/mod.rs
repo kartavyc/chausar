@@ -6,6 +6,7 @@
 //! At start, `drive::recover` picks up everything that was in progress.
 
 mod check_in;
+mod codex;
 mod deliverables;
 pub mod drive;
 pub mod flow;

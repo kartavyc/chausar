@@ -1,0 +1,289 @@
+//! Local, read-only evidence for one accepted turn. No discovery, login, model
+//! request, thread resume or fallback. Never return the history or an RPC error.
+use super::{Codex, health, ours, split};
+use crate::ProviderHub;
+use crate::manage::{ProviderKind, ProviderState, store};
+use crate::runtime::{Input, TurnRequest};
+use chausar_kernel::{HOUR, Kernel, Ms, Tx};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+use std::time::Duration;
+
+pub fn lost(error: &chausar_kernel::Error) -> bool {
+    crate::fault::why(error) == Some(crate::fault::reason::LOST)
+}
+
+fn digest(bytes: impl AsRef<[u8]>) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
+
+// The local protocol identifies a personal ChatGPT login by its email.
+// Never infer one from an API key, a plan label, or an organisation seat
+// (several workspaces can share that same email and plan).
+fn identity(response: &Value) -> Option<(String, String)> {
+    let a = &response["account"];
+    let email = a["email"].as_str()?;
+    let (user, domain) = email.split_once('@')?;
+    let plan = a["planType"].as_str()?;
+    if a["type"] != "chatgpt"
+        || response["requiresOpenaiAuth"] != true
+        || user.is_empty()
+        || domain.is_empty()
+        || domain.contains('@')
+        || email.contains([',', ' '])
+        || email.chars().any(char::is_control)
+        || !matches!(plan, "free" | "go" | "plus" | "pro" | "prolite" | "promax")
+        || !a["organization"].is_null()
+        || !a["workspaceName"].is_null()
+    {
+        return None;
+    }
+    Some((digest(a.to_string()), digest(format!("{email}, {}", health::plan(plan)))))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Accepted {
+    account: String,
+    label: String,
+    pub session: String,
+    turn: String,
+    input: String,
+    cwd: String,
+    pub model: Option<String>,
+    pub fresh: bool,
+}
+
+pub(super) fn accepted(
+    account: &Value,
+    req: &TurnRequest,
+    session: &str,
+    turn: &str,
+    fresh: bool,
+    model: Option<String>,
+) -> Option<Accepted> {
+    let (account, label) = identity(account)?;
+    let [Input::Text { text }] = req.input.as_slice() else { return None };
+    if req.output_schema.is_some() || !valid_id(turn) || !valid_id(split(session).0) {
+        return None;
+    }
+    Some(Accepted {
+        account,
+        label,
+        session: session.into(),
+        turn: turn.into(),
+        input: digest(text),
+        cwd: digest(req.cwd.to_str()?),
+        model: model.or_else(|| req.model.clone()),
+        fresh,
+    })
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 256 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+}
+
+impl Accepted {
+    pub fn thread(&self) -> &str {
+        split(&self.session).0
+    }
+    pub fn continues(&self, previous: &Self) -> bool {
+        self.thread() == previous.thread() && self.account == previous.account && self.turn != previous.turn
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Access {
+    provider: String,
+    workspace: String,
+    label: String,
+    connected: Ms,
+    grant: Option<Ms>,
+    home: String,
+}
+
+impl ProviderHub {
+    pub fn is_codex(&self, id: &str) -> bool {
+        self.entry(id).and_then(|e| e.backend).is_some_and(|b| b.codex().is_some())
+    }
+
+    /// Check the exact roster entry, including the generation of the owner's
+    /// grant. A default or another entry with the same label cannot substitute.
+    pub fn codex_access(&self, k: &Kernel, tx: &Tx, workspace: &str, id: &str) -> Option<Access> {
+        let e = self.entry(id)?;
+        let backend = e.backend?;
+        let codex = backend.codex()?;
+        if e.signing_in.lock().ok()?.is_some()
+            || !valid_id(id)
+            || codex
+                .program
+                .as_ref()
+                .is_some_and(|p| p.env.iter().any(|(key, _)| key.eq_ignore_ascii_case("CODEX_HOME")))
+        {
+            return None;
+        }
+        let home = codex.home().canonicalize().ok()?;
+        let root = k.home().root().canonicalize().ok()?;
+        if home != root.join("programs").join(id).join("home") {
+            return None;
+        }
+        let p = store::get(tx, id).ok()?;
+        let label = p.account.as_deref()?;
+        if p.kind != ProviderKind::Program
+            || p.disabled
+            || !p.connected
+            || p.state != ProviderState::Ready
+            || p.answered_at.is_none()
+            || p.known_as.as_ref()? != &store::mark(label)
+            || !(0..=HOUR).contains(&tx.now.checked_sub(p.checked_at?)?)
+        {
+            return None;
+        }
+        let (connected, grant): (Ms, Option<Ms>) = tx
+            .query_row(
+                "SELECT p.connected_at,g.allowed_at FROM providers p JOIN workspaces w ON w.id=?1
+             LEFT JOIN provider_allowed g ON g.workspace_id=w.id AND g.provider_id=p.id
+             WHERE p.id=?2 AND w.state='active' AND (p.workspace_id IS NULL OR p.workspace_id=w.id)",
+                [workspace, id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .ok()?;
+        if grant.is_none() && (p.reach.scoped || store::allowed(tx, id, workspace).ok()? == Some(false)) {
+            return None;
+        }
+        Some(Access {
+            provider: id.into(),
+            workspace: workspace.into(),
+            label: digest(label),
+            connected,
+            grant,
+            home: digest(home.to_str()?),
+        })
+    }
+
+    pub async fn completed_codex_reply(
+        &self,
+        access: &Access,
+        accepted: &Accepted,
+        still_allowed: impl Fn() -> bool,
+    ) -> Option<Reply> {
+        let backend = self.entry(&access.provider)?.backend?;
+        let codex = backend.codex()?;
+        if accepted.label != access.label
+            || !ours(&accepted.session)
+            || !valid_id(accepted.thread())
+            || !valid_id(&accepted.turn)
+            || !still_allowed()
+        {
+            return None;
+        }
+        tokio::time::timeout(Duration::from_secs(15), codex.read_reply(accepted, still_allowed)).await.ok()?
+    }
+}
+
+pub struct Reply {
+    pub item: String,
+    pub text: String,
+    /// IDs only, so a progress message already shown by the live stream
+    /// cannot be mistaken for an incomplete final answer.
+    pub commentary: HashSet<String>,
+}
+
+impl Codex {
+    async fn read_reply(&self, accepted: &Accepted, allowed: impl Fn() -> bool) -> Option<Reply> {
+        let server = self.server().await.ok()?;
+        let revision = *self.changed.borrow();
+        let current = || !server.signing_in() && *self.changed.borrow() == revision && allowed();
+        let same_login = || async {
+            if !current() {
+                return None;
+            }
+            let r = server.call("account/read", json!({"refreshToken":false})).await.ok()?;
+            (identity(&r)?.0 == accepted.account && current()).then_some(())
+        };
+        same_login().await?;
+        let thread = accepted.thread();
+        let meta = server.call("thread/read", json!({"threadId":thread,"includeTurns":false})).await.ok()?;
+        if meta["thread"]["id"] != thread || digest(meta["thread"]["cwd"].as_str()?) != accepted.cwd {
+            return None;
+        }
+        // Never page backwards looking for something that might fit. No other
+        // turn's items are requested, even if the session has years of history.
+        same_login().await?;
+        let latest = server
+            .call(
+                "thread/turns/list",
+                json!({
+                    "threadId":thread,"limit":1,"sortDirection":"desc","itemsView":"notLoaded"
+                }),
+            )
+            .await
+            .ok()?;
+        let [turn] = latest["data"].as_array()?.as_slice() else { return None };
+        if turn["id"] != accepted.turn || turn["status"] != "completed" || !turn["error"].is_null() {
+            return None;
+        }
+        same_login().await?;
+        let page = server
+            .call(
+                "thread/items/list",
+                json!({
+                    "threadId":thread,"turnId":accepted.turn,"limit":100,"sortDirection":"asc"
+                }),
+            )
+            .await
+            .ok()?;
+        let reply = final_reply(&page, accepted)?;
+        same_login().await?;
+        current().then_some(reply)
+    }
+}
+
+fn final_reply(page: &Value, accepted: &Accepted) -> Option<Reply> {
+    if !page.get("nextCursor")?.is_null() {
+        return None;
+    }
+    let mut commentary = HashSet::new();
+    let mut asked = false;
+    let mut answer = None;
+    for entry in page["data"].as_array()? {
+        if entry["turnId"] != accepted.turn {
+            return None;
+        }
+        let item = &entry["item"];
+        match item["type"].as_str()? {
+            "userMessage" => {
+                let [part] = item["content"].as_array()?.as_slice() else { return None };
+                if asked || part["type"] != "text" || digest(part["text"].as_str()?) != accepted.input {
+                    return None;
+                }
+                asked = true;
+            }
+            "agentMessage" if item["phase"] == "commentary" => {
+                if let Some(id) = item["id"].as_str() {
+                    commentary.insert(id.to_string());
+                }
+            }
+            "agentMessage" if item["phase"] == "final_answer" => {
+                let id = item["id"].as_str()?;
+                let text = item["text"].as_str()?;
+                if !asked
+                    || answer.is_some()
+                    || !valid_id(id)
+                    || text.trim().is_empty()
+                    || text.len() > 1_000_000
+                {
+                    return None;
+                }
+                answer = Some((id, text));
+            }
+            _ => {}
+        }
+    }
+    let (id, text) = answer?;
+    if commentary.contains(id) {
+        return None;
+    }
+    Some(Reply { item: id.into(), text: text.into(), commentary })
+}

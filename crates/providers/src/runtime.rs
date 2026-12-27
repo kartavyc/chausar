@@ -193,6 +193,9 @@ pub enum Permit {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TurnEvent {
+    /// Local evidence only. No program can supply this as a serialized event.
+    #[serde(skip)]
+    CodexAccepted(crate::codex::recovery::Accepted),
     /// The session to pass next time, and the model that is really answering.
     Started {
         session: Option<String>,

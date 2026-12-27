@@ -16,7 +16,7 @@ const HELP: &str = "https://developers.openai.com/codex/cli";
 
 /// The plan by the name OpenAI sells it under (learn.chatgpt.com/docs/pricing): Pro has three prices
 /// and one name, and Team became Business.
-fn plan(raw: &str) -> String {
+pub(super) fn plan(raw: &str) -> String {
     let name = match raw {
         "free" => "Free",
         "go" => "Go",

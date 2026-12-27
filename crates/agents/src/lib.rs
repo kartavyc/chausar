@@ -106,6 +106,7 @@ impl Module for Agents {
                 sql: "ALTER TABLE conversations ADD COLUMN next_ai TEXT;",
             },
             Migration { module: "agents", version: 13, sql: include_str!("memory/budget.sql") },
+            Migration { module: "agents", version: 14, sql: include_str!("run/codex.sql") },
         ]
     }
     fn forget(&self, tx: &Tx, f: &Forget) -> Result<Option<Vec<Kept>>> {

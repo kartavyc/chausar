@@ -13,6 +13,7 @@ mod health;
 mod items;
 pub(crate) mod managed;
 mod reach;
+pub mod recovery;
 mod server;
 
 use crate::private::Private;
@@ -438,6 +439,9 @@ impl Runtime for Codex {
         let turn =
             text(&started["turn"]["id"]).ok_or_else(|| fault::protocol(ID, NAME, "turn without an id"))?;
         guard.turn = Some(turn.clone());
+        if let Some(receipt) = recovery::accepted(&account, &req, &session, &turn, fresh, model.clone()) {
+            let _ = events.send(TurnEvent::CodexAccepted(receipt)).await;
+        }
         let mut map = Mapper::of(&turn);
 
         let mut late = vec![];

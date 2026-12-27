@@ -30,6 +30,11 @@ impl Turn<'_> {
     }
     pub(super) fn event(&mut self, e: TurnEvent, s: &Session, told: &Assembled) -> Result<()> {
         match e {
+            TurnEvent::CodexAccepted(accepted) => {
+                if let Some(origin) = self.codex.take() {
+                    crate::run::codex::remember(self.k, &self.run, &self.r.provider_id, origin, accepted)?;
+                }
+            }
             TurnEvent::Started { session, model } => {
                 if session.is_some() {
                     // A new session knows the history it was given and nothing later yet.

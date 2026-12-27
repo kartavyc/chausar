@@ -249,7 +249,7 @@ fn wake(tx: &Tx, p: &Provider) -> Result<()> {
 }
 
 /// Who is signed in, as a short mark. A changed plan behind the comma is still the same account.
-fn mark(account: &str) -> String {
+pub(crate) fn mark(account: &str) -> String {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut h = DefaultHasher::new();
     account.split(", ").next().hash(&mut h);

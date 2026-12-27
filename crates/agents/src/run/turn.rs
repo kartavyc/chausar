@@ -65,6 +65,7 @@ struct Turn<'a> {
     last_words: Option<String>,
     /// A session is on record for this turn.
     had: bool,
+    codex: Option<super::codex::Origin>,
 }
 
 pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationToken) -> Result<()> {
@@ -109,7 +110,14 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         Some(_) => None,
     };
     // Open the turn: from here a restart knows something was in progress.
-    let opened = k.db().write(|tx| open(tx, &run, &r, s))?;
+    let mut codex = None;
+    let opened = k.db().write(|tx| {
+        let opened = open(tx, &run, &r, s)?;
+        if let Some((run, ..)) = &opened {
+            codex = super::codex::open(k, tx, run, &r.provider_id)?;
+        }
+        Ok(opened)
+    })?;
     let Some((run, a, s, told)) = opened else { return Ok(()) };
     live::signal(k, &run, None);
     let mut input = told.input.clone();
@@ -162,6 +170,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         names,
         last_words: None,
         had: s.id.is_some(),
+        codex,
     };
 
     let (events, mut seen) = mpsc::channel(256);
@@ -255,7 +264,12 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if let Ok(e) = &result {
         t.usage = e.usage.clone();
     }
-    hub.report(k, &t.r.provider_id, result.as_ref().err().filter(|e| e.code != Code::Cancelled))?;
+    let lost_codex = t.run.kind == super::RunKind::Chat
+        && hub.is_codex(&t.r.provider_id)
+        && result.as_ref().is_err_and(chausar_providers::codex::recovery::lost);
+    if !lost_codex {
+        hub.report(k, &t.r.provider_id, result.as_ref().err().filter(|e| e.code != Code::Cancelled))?;
+    }
     hub.record(
         k,
         RunUsage {
@@ -278,6 +292,11 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if k.stopping().is_cancelled() {
         // Saved as it stands. The next start finds the turn open and continues it.
         return t.writer.close(MessageEvent::Stop, Some("Chausar was stopped."));
+    }
+    // A dropped app-server stream can hide a completed turn even without
+    // an engine restart. Never let the retry path submit that work again.
+    if lost_codex && over.is_none() && super::codex::recover(k, &t.run).await? {
+        return Ok(());
     }
     match result {
         Ok(e) => match t.ended(&e, &told, &delivered) {
@@ -335,7 +354,10 @@ fn open(tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Option<(Run, Age
             return Ok(None);
         }
     }
-    tx.execute("UPDATE runs SET turn=turn+1, turn_open=1, updated_at=? WHERE id=?", params![tx.now, run.id])?;
+    tx.execute(
+        "UPDATE runs SET turn=turn+1, turn_open=1, codex_provider=NULL, updated_at=? WHERE id=?",
+        params![tx.now, run.id],
+    )?;
     let run = get(tx, &run.id)?;
     if inputs.is_empty() {
         inputs.push(context::Told {

@@ -115,6 +115,9 @@ async fn drive(k: &Kernel, live: &Arc<Live>, id: &str, cancel: &CancellationToke
             }
             RunState::Working => {
                 if run.turn_open {
+                    if super::codex::recover(k, &run).await? {
+                        return Ok(());
+                    }
                     k.db()
                         .write(|tx| interrupted(tx, &run, "Chausar was restarted while you were working."))?;
                     continue;
