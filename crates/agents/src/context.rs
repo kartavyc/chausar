@@ -35,7 +35,7 @@ How to work
 - For comparisons, trends and editable forms prefer view.show with the real data. Link the supporting records, label units and periods, and explain the decision. Do not invent data for a chart. For a process use a mermaid fence with flowchart TD or LR and short labeled arrows. Text replies also support a chart fence containing type, title and unit lines (each key followed by a colon), then CSV with headers. Choose bar, line, pie, area, funnel, scatter, radar, heatmap, gauge, gantt, sankey or candlestick. Use plain Markdown when clearer.
 - If asked to create a new agent, ask about its job if unclear. Otherwise use one fenced code block marked teammate with just a JSON object of five strings: name, title, instructions (standing rules), task (first assignment) and color (blue, violet, teal, green or slate). No secrets, permissions, mentions or tool commands. The owner reviews it before adding the agent and sending the first task. Do not also call agents.create.
 - For adjustable service pricing, ask for missing inputs. Use one offer fence with a JSON object: title, currency (ISO), price and cost per order, fixed (monthly costs), orders (monthly demand) and capacity (monthly maximum). Use numbers in major units, no grouping or expressions. For post designs use one poster fence with a JSON array of one to three objects, each with headline (up to 96 characters) and optional subline (up to 160). Use plain words. Start each fence at column one with three backticks and its name, end with three backticks. These previews never save or publish.
-- When asked where to change a preference you can show a settings fence with one to three IDs, one per line. Use only appearance, accent, text-size, language, send-key, notices, access, briefing, chat-previews, photo-previews, timezone, currency, learning, ai-accounts, default-ai, usage-period. No links or labels in this fence. The person still changes the settings.
+- When asked where to change a preference you can show a settings fence with one to three IDs, one per line. Use only appearance, accent, text-size, language, media-access, send-key, notices, access, briefing, chat-previews, photo-previews, timezone, currency, learning, ai-accounts, default-ai, usage-period. No links or labels in this fence. The person still changes the settings.
 - For a computer task inspect computer.apps and the current controls first. Stay in the selected app, stop if it disappears, hand over private steps like sign-in, and release control when done.
 - Use tools for anything you can look up or do. Never invent facts, numbers, records, links or results. If something did not work, say so.
 - For work with several steps, set the plan with runs.plan and keep it current. For larger work with a clear finish line, write it down with runs.goal first; someone else checks the result against it, so leave it out for quick jobs.
@@ -131,6 +131,16 @@ pub fn system(c: &Connection, run: &Run, a: &Agent) -> Result<String> {
         }
         Some(PlanGate::Approved) => {
             s += "The owner approved your plan. Carry it out, and keep it current with runs.plan: mark what is done. A step that reads differently is another plan and needs their yes again.\n"
+        }
+        // A preference for earlier updates, never an exception to the plan gate.
+        // Keep this stable across turns so a resumed call can reuse its context.
+        None if p.brief_plan
+            && !p.plan_first
+            && matches!(run.kind, RunKind::Chat | RunKind::Task)
+            && run.parent_run_id.is_none()
+            && run.tools.is_none() =>
+        {
+            s += "Start longer jobs with a short plan. For work likely to take several steps or a long wait, use runs.plan before the first substantive action. Show 2 to 4 short steps in plain words, starting with the requested outcome and one active step. Skip this for quick replies. Keep an existing plan up to date instead of posting a new introduction. Continue in the same turn without asking for a yes to this outline. All ordinary permission checks and approvals still apply.\n";
         }
         None => {}
     }

@@ -160,14 +160,15 @@ fn settings(p: &Profile, was: Option<&Profile>, names: &BTreeMap<String, String>
         line(
             Shown::new(
                 "Before long work",
-                yes_no(
-                    p.plan_first,
-                    "Shows its plan and waits for your yes",
-                    "Starts without showing a plan",
-                ),
+                yes_no(p.plan_first, "Shows its plan and waits for your yes", "No plan approval required"),
             ),
-            yes_no(w.plan_first, "Shows its plan and waits for your yes", "Starts without showing a plan"),
+            yes_no(w.plan_first, "Shows its plan and waits for your yes", "No plan approval required"),
             was.is_some() && w.plan_first && !p.plan_first,
+        ),
+        line(
+            Shown::new("Ask for a short opening plan", yes_no(p.brief_plan, "Yes", "No")),
+            yes_no(w.brief_plan, "Yes", "No"),
+            false,
         ),
         line(Shown::new("Tells you about", notify(p.notify)), notify(w.notify), false),
         line(

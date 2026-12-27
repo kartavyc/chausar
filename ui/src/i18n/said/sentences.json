@@ -1489,6 +1489,10 @@
       "crate": "connect"
     },
     {
+      "text": "Ask for a short opening plan",
+      "crate": "agents"
+    },
+    {
       "text": "Ask for less, or save it as a file and pass the file on.",
       "crate": "workflows"
     },

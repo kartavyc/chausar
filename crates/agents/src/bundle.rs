@@ -41,6 +41,7 @@ pub fn as_create(a: &Agent, name: String) -> AgentCreate {
         budget: Some(p.budget),
         notify: Some(p.notify),
         plan_first: Some(p.plan_first),
+        brief_plan: p.brief_plan,
         steer: Some(p.steer),
         origin: None,
     }

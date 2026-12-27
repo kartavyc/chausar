@@ -255,12 +255,14 @@ export type Agent = {
   /** Default limits for each piece of work. */
   budget?: Budget;
   notify?: Notify;
-  /** Show its plan and wait for a yes before long work. */
+  /** Require the owner to approve the plan before making changes. */
   plan_first?: boolean;
   /** New messages join the work in progress instead of waiting their turn. */
   steer?: boolean;
   /** Its folder, relative to the workspace's files. */
   dir?: string;
+  /** Ask the AI to show a short plan at the start of longer work. Does not grant permission. */
+  brief_plan?: boolean;
   /** Only an opaque revision. Pixels are never part of a profile or model tool. */
   portrait?: string | null;
   folder?: string | null;
@@ -327,6 +329,8 @@ export type AgentCreate = {
   plan_first?: boolean | null;
   steer?: boolean | null;
   origin?: string | null;
+  /** Ask for a brief opening plan in longer work. The stricter plan_first still takes priority. */
+  brief_plan?: boolean;
 };
 
 export type AgentDraft = {
@@ -398,6 +402,8 @@ export type AgentUpdate = {
   expected_instructions?: string | null;
   expected_personality?: string | null;
   expected_folder?: string | null;
+  /** Change the opening plan preference without changing the approval requirement. */
+  brief_plan?: boolean | null;
 };
 
 /** An agent as the owner reads it before agreeing. */

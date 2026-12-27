@@ -51,6 +51,9 @@ pub struct AgentCreate {
     pub plan_first: Option<bool>,
     pub steer: Option<bool>,
     pub origin: Option<String>,
+    /// Ask for a brief opening plan in longer work. The stricter plan_first still takes priority.
+    #[serde(default)]
+    pub brief_plan: bool,
 }
 /// Leave a field out to keep it. An empty text clears it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
@@ -103,6 +106,9 @@ pub struct AgentUpdate {
     pub expected_personality: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expected_folder: Option<String>,
+    /// Change the opening plan preference without changing the approval requirement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brief_plan: Option<bool>,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]

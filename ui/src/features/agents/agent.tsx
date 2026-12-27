@@ -134,9 +134,25 @@ function About({ a }: { a: Agent }) {
         <div className="flex flex-col gap-3 pt-1">
           <Switch
             label={t("Show its plan and wait for your yes before it changes anything")}
+            disabled={!owner || update.isPending}
             checked={a.plan_first ?? false}
             onChange={(plan_first) => save({ plan_first })}
           />
+          {a.brief_plan !== undefined && (
+            <Switch
+              label={t("Start longer work with a short plan")}
+              checked={a.brief_plan}
+              disabled={!owner || !!a.plan_first || update.isPending}
+              hint={
+                a.plan_first
+                  ? t("Waiting for your approval takes priority. This choice stays saved.")
+                  : t(
+                      "The AI decides when to show a few steps and keep going. Your usual approvals still apply.",
+                    )
+              }
+              onChange={(brief_plan) => save({ brief_plan })}
+            />
+          )}
           <Switch
             label={t("Read new messages at once instead of after the work in progress")}
             checked={a.steer ?? true}
@@ -182,6 +198,14 @@ function AboutRead({ a }: { a: Agent }) {
           [
             t("Show its plan and wait for the owner's yes before it changes anything"),
             yes(a.plan_first ?? false),
+          ],
+          [
+            t("Start longer work with a short plan"),
+            a.brief_plan === undefined
+              ? null
+              : a.plan_first
+                ? t("Plan approval takes priority")
+                : yes(a.brief_plan),
           ],
           [t("Read new messages at once instead of after the work in progress"), yes(a.steer ?? true)],
           [t("Let commands it runs use the internet"), yes(a.network ?? false)],

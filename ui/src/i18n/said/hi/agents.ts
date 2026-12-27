@@ -451,6 +451,7 @@ export const hi: Words = {
   "Browser profile": "ब्राउज़र प्रोफ़ाइल",
   "AI account": "AI खाता",
   "Budget for each piece of work": "हर काम का बजट",
+  "Ask for a short opening plan": "शुरुआत में छोटी योजना दिखाने को कहें",
   "Before long work": "लंबे काम से पहले",
   "Tells you about": "आपको बताता है",
   "New messages": "नए संदेश",

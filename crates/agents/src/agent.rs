@@ -99,12 +99,15 @@ pub struct Profile {
     /// Default limits for each piece of work.
     pub budget: Budget,
     pub notify: Notify,
-    /// Show its plan and wait for a yes before long work.
+    /// Require the owner to approve the plan before making changes.
     pub plan_first: bool,
     /// New messages join the work in progress instead of waiting their turn.
     pub steer: bool,
     /// Its folder, relative to the workspace's files.
     pub dir: String,
+    /// Ask the AI to show a short plan at the start of longer work. Does not grant permission.
+    #[serde(default)]
+    pub brief_plan: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -375,6 +378,7 @@ pub(crate) fn profile_of(i: &AgentCreate) -> Profile {
         budget: i.budget.clone().unwrap_or_default(),
         notify: i.notify.unwrap_or_default(),
         plan_first: i.plan_first.unwrap_or(false),
+        brief_plan: i.brief_plan,
         steer: i.steer.unwrap_or(true),
         dir: String::new(),
     }
@@ -410,6 +414,7 @@ pub(crate) fn patched(old: &Agent, i: &AgentUpdate) -> (String, Option<String>, 
     p.budget = i.budget.clone().unwrap_or(p.budget);
     p.notify = i.notify.unwrap_or(p.notify);
     p.plan_first = i.plan_first.unwrap_or(p.plan_first);
+    p.brief_plan = i.brief_plan.unwrap_or(p.brief_plan);
     p.steer = i.steer.unwrap_or(p.steer);
     (name, folder, p)
 }

@@ -3,7 +3,9 @@ import { actionHi } from "./action-hi";
 import { profileHi } from "./profile-hi";
 import { computerHi } from "./computer-hi";
 import { exchangeHi } from "./exchange-hi";
+import { briefPlanHi } from "./brief-plan-hi";
 export const hi = {
+  ...briefPlanHi,
   ...memoryBudgetHi,
   ...actionHi,
   ...profileHi,
