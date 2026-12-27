@@ -288,6 +288,53 @@ pub(crate) fn recover(k: &Kernel) -> Result<()> {
     })
 }
 
+fn unproven() -> Error {
+    Error::new(Code::Uncertain, "We could not verify a receipt for this exact application.").recovery(
+        "Ask the operator to check the original submission records. Do not send the application again.",
+    )
+}
+
+/// A copy can lose the link, the receipt itself, or both. A conflicting record is never
+/// treated as a missing one, even if it belongs to a different workspace.
+fn original(db: &Connection, ws: &str, a: &Application, binding: &Value) -> Result<Option<Receipt>> {
+    let id: Option<String> = opt(
+        db,
+        "SELECT id FROM receipts WHERE id=? OR (coalesce(workspace_id,'')=? AND key=?)",
+        params![a.receipt_id, ws, key(a)],
+        |r| r.get(0),
+    )?;
+    let Some(id) = id else { return Ok(None) };
+    let r = external::get(db, &id)?;
+    if a.receipt_id.as_ref().is_some_and(|linked| linked != &id)
+        || r.tool != "careers.application_submit"
+        || r.workspace_id.as_deref() != Some(ws)
+        || r.key != key(a)
+        || r.state != ReceiptState::Uncertain
+        || r.request["binding"] != *binding
+    {
+        return Err(unproven());
+    }
+    Ok(Some(r))
+}
+
+/// The only request on this engine was a status check. Keep the actual evidence without
+/// inventing a dispatch, its time, or its caller. The caller settles this in the same transaction.
+fn recovered_receipt(tx: &Tx, ws: &str, a: &Application, binding: &Value) -> Result<String> {
+    let id = new_id("rct");
+    let request = json!({"operation":"status","binding":binding});
+    let event = json!({
+        "tool": "careers.application_submit",
+        "summary": "Employer receipt recovered from an application status check."
+    });
+    tx.execute(
+        "INSERT INTO receipts(id,workspace_id,tool,key,summary,request,state,attempts,created_at,updated_at)
+         VALUES(?,?,'careers.application_submit',?,?,?,'uncertain',0,?,?)",
+        params![id, ws, key(a), event["summary"].as_str(), request.to_string(), tx.now, tx.now],
+    )?;
+    tx.emit(NewEvent::new(ws, "receipts", "created", &id, event))?;
+    Ok(id)
+}
+
 /// A human assertion cannot settle a managed receipt. Read the original adapter's journal
 /// without sending the pack, then commit the matched proof and application together.
 pub(super) async fn check(c: &Ctx, a: &Application, i: &Settle) -> Result<Application> {
@@ -297,38 +344,35 @@ pub(super) async fn check(c: &Ctx, a: &Application, i: &Settle) -> Result<Applic
     if !Config::of(c).bridge.as_ref().is_some_and(|b| b.supports(ws, &a.pack)) {
         return Err(bridge::offline());
     }
-    if a.state != ApplicationState::Uncertain || !i.arrived || i.reference.is_some() || !unchanged(ws, a)? {
+    if a.state != ApplicationState::Uncertain || !i.arrived || i.reference.is_some() {
         return Err(waiting());
     }
-    let id = a.receipt_id.as_deref().ok_or_else(waiting)?;
+    if !unchanged(ws, a)? || a.approved.as_deref() != Some(&a.fingerprint) {
+        return Err(unproven());
+    }
     let binding = bridge::binding(ws, a);
-    let original = |db: &Connection| -> Result<Receipt> {
-        let r = external::get(db, id)?;
-        if r.tool != "careers.application_submit"
-            || r.workspace_id.as_deref() != Some(ws)
-            || r.key != key(a)
-            || r.state != ReceiptState::Uncertain
-            || r.request["binding"] != binding
-        {
-            return Err(waiting());
-        }
-        Ok(r)
-    };
-    let r = c.read(original)?;
-    let answer = bridge::exchange(c, &binding, None).await?.ok_or_else(|| external::uncertain(&r))?;
-    let reference = bridge::verified(&answer, &binding).ok_or_else(|| external::uncertain(&r))?;
+    let prior = c.read(|db| original(db, ws, a, &binding))?;
+    let uncertain = || prior.as_ref().map_or_else(unproven, external::uncertain);
+    let answer = bridge::exchange(c, &binding, None).await?.ok_or_else(uncertain)?;
+    let reference = bridge::verified(&answer, &binding).ok_or_else(uncertain)?;
     c.write(|tx| {
-        original(tx)?;
         let current = get(tx, &a.id)?;
         if current.receipt_id != a.receipt_id
             || current.state != ApplicationState::Uncertain
+            || current.approved != a.approved
             || !unchanged(ws, &current)?
             || bridge::binding(ws, &current) != binding
         {
             return Err(waiting());
         }
+        let id = match (prior, original(tx, ws, a, &binding)?) {
+            (Some(before), Some(now)) if before.id == now.id && before.attempts == now.attempts => now.id,
+            (None, None) => recovered_receipt(tx, ws, a, &binding)?,
+            _ => return Err(waiting()),
+        };
+        tx.execute("UPDATE careers_applications SET receipt_id=? WHERE id=?", params![id, a.id])?;
         tx.execute("UPDATE receipts SET response=?,error=NULL WHERE id=?", params![answer.to_string(), id])?;
-        external::settle(tx, id, true, Some(reference))?;
+        external::settle(tx, &id, true, Some(reference))?;
         landed(tx, ws, a, reference)?;
         crate::flags::clear_key(tx, ws, &format!("{}:ops:uncertain:{}", a.candidate_id, a.id), "confirmed")?;
         get(tx, &a.id)

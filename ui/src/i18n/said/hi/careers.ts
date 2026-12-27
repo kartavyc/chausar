@@ -2,6 +2,11 @@ import type { Words } from "../../said-match";
 
 /** What the careers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "We could not verify a receipt for this exact application.": "हम इसी आवेदन की रसीद की पुष्टि नहीं कर पाए।",
+  "Ask the operator to check the original submission records. Do not send the application again.":
+    "संचालक से आवेदन भेजने के मूल रिकॉर्ड जाँचने को कहें। आवेदन दोबारा न भेजें।",
+  "Employer receipt recovered from an application status check.":
+    "आवेदन की स्थिति जाँचने पर नियोक्ता की रसीद मिल गई।",
   "The employer’s application connection is unavailable.": "नियोक्ता का आवेदन कनेक्शन उपलब्ध नहीं है।",
   "Ask the operator to check the connection.": "संचालक से कनेक्शन जाँचने को कहें।",
   "Check the interview with {company} before counting it.": "{company} के इंटरव्यू को गिनने से पहले उसकी पुष्टि करें।",

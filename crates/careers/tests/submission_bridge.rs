@@ -313,3 +313,126 @@ async fn a_missing_socket_is_known_to_have_sent_nothing() {
         "failed"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restored_application_without_a_receipt_needs_the_exact_journal_entry() {
+    use chausar_careers::machines::{ApplicationEvent, ApplicationMachine};
+
+    let (w, a, board) = ready().await;
+    // The copy stops between the application transition and the local intent. Only
+    // the adapter's independent journal can tell whether delivery later happened.
+    w.k.db()
+        .write(|tx| {
+            tx.advance::<ApplicationMachine>(a["id"].as_str().unwrap(), ApplicationEvent::Submit, None)?;
+            Ok(())
+        })
+        .unwrap();
+    let w = reopen(w).await;
+    let get = json!({"id":a["id"]});
+    let lost = w.ok("careers.application", get.clone()).await;
+    assert_eq!(lost["state"], "uncertain");
+    assert!(lost["receipt_id"].is_null());
+    assert_eq!(w.flags("ops").await.len(), 1);
+    let status = json!({"id":a["id"],"arrived":true});
+    let binding = json!({
+        "protocol":"chausar.application/1", "workspace":w.c.workspace().unwrap(),
+        "key":format!("verified:application:{}:{}",a["id"].as_str().unwrap(),a["fingerprint"].as_str().unwrap()),
+        "application":a["id"], "candidate":a["candidate_id"], "opportunity":a["opportunity_id"],
+        "posting":JOB, "fingerprint":a["fingerprint"]
+    });
+    let lookup = json!({"operation":"status","binding":binding});
+    let journal = accepted(&lookup);
+    w.no(SUBMIT, exact(&a)).await;
+    w.no(SETTLE, json!({"id":a["id"],"arrived":true,"reference":"CEDAR-41"})).await;
+    w.no(SETTLE, json!({"id":a["id"],"arrived":false})).await;
+    let mut stale = journal.clone();
+    stale["binding"]["workspace"] = json!("elsewhere");
+    for reply in [json!({"status":"unknown"}), stale] {
+        let (result, request) = exchange(&w, &board, SETTLE, status.clone(), |_| reply).await;
+        assert_eq!(request, lookup);
+        let err = result.unwrap_err();
+        assert_eq!(err.code, Code::Uncertain);
+        assert!(err.recovery.unwrap().contains("Do not send"));
+        assert_eq!(w.ok("careers.application", get.clone()).await, lost);
+        assert_eq!(w.one::<i64>("SELECT count(*) FROM receipts WHERE tool='careers.application_submit'"), 0);
+        assert_eq!(w.ok("careers.numbers", json!({})).await["applications_confirmed"], 0);
+    }
+
+    let (result, request) = exchange(&w, &board, SETTLE, status.clone(), |_| journal.clone()).await;
+    assert_eq!(request, lookup);
+    let done = result.unwrap();
+    assert_eq!(done["state"], "submitted");
+    assert_eq!(done["reference"], "CEDAR-41");
+    assert!(w.flags("ops").await.is_empty());
+    let w = reopen(w).await;
+    w.no(SUBMIT, exact(&a)).await;
+    w.no(SETTLE, status).await;
+    let receipt = w.ok("receipts.get", json!({"id":done["receipt_id"]})).await;
+    assert_eq!(receipt["state"], "confirmed");
+    assert_eq!(receipt["request"], lookup);
+    assert_eq!(receipt["response"], journal);
+    assert_eq!(receipt["attempts"], 0);
+    assert_eq!(receipt["key"], binding["key"]);
+    assert_eq!(w.ok("careers.numbers", json!({})).await["applications_confirmed"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_receipt_lost_during_the_lookup_cannot_be_silently_replaced() {
+    let (w, a, board) = ready().await;
+    let (result, request) = exchange(&w, &board, SUBMIT, exact(&a), |_| Value::Null).await;
+    let err = result.unwrap_err();
+    let id = err.data.unwrap()["receipt_id"].as_str().unwrap().to_string();
+    let status = json!({"id":a["id"],"arrived":true});
+    let (result, check) = exchange(&w, &board, SETTLE, status.clone(), |_| {
+        w.k.db()
+            .write(|tx| {
+                tx.execute("DELETE FROM receipts WHERE id=?", [&id])?;
+                Ok(())
+            })
+            .unwrap();
+        accepted(&request)
+    })
+    .await;
+    assert_eq!(check, json!({"operation":"status","binding":request["binding"]}));
+    assert_eq!(result.unwrap_err().code, Code::Conflict);
+    let lost = w.ok("careers.application", json!({"id":a["id"]})).await;
+    assert_eq!(lost["state"], "uncertain");
+    assert_eq!(lost["receipt_id"], id);
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM receipts WHERE tool='careers.application_submit'"), 0);
+
+    // The owner can now check the dangling link afresh. No new submission is made.
+    let (result, again) = exchange(&w, &board, SETTLE, status, |_| accepted(&request)).await;
+    assert_eq!(again, check);
+    let recovered = result.unwrap();
+    assert_ne!(recovered["receipt_id"], id);
+    assert_eq!(recovered["reference"], "CEDAR-41");
+    w.no(SUBMIT, exact(&a)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn losing_the_link_does_not_bypass_a_conflicting_receipt() {
+    let (w, a, board) = ready().await;
+    let (result, request) = exchange(&w, &board, SUBMIT, exact(&a), |_| Value::Null).await;
+    let id = result.unwrap_err().data.unwrap()["receipt_id"].clone();
+    let receipt = w.ok("receipts.get", json!({"id":id})).await;
+    let set_request = |body: &Value| {
+        w.k.db()
+            .write(|tx| {
+                tx.execute("UPDATE careers_applications SET receipt_id=NULL", [])?;
+                tx.execute(
+                    "UPDATE receipts SET request=? WHERE id=?",
+                    [body.to_string(), id.as_str().unwrap().to_string()],
+                )?;
+                Ok(())
+            })
+            .unwrap()
+    };
+    let status = json!({"id":a["id"],"arrived":true});
+    set_request(&json!({"binding":{"candidate":"another"}}));
+    assert_eq!(w.no(SETTLE, status.clone()).await.code, Code::Uncertain);
+    set_request(&receipt["request"]);
+    let (result, check) = exchange(&w, &board, SETTLE, status, |_| accepted(&request)).await;
+    assert_eq!(check, json!({"operation":"status","binding":request["binding"]}));
+    assert_eq!(result.unwrap()["receipt_id"], id);
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM receipts WHERE tool='careers.application_submit'"), 1);
+}
