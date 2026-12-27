@@ -318,7 +318,7 @@ async fn scheduled_refresh_after_restart_alerts_once_and_only_the_owner_can_read
         }
     }
     assert!(
-        call(&c, VIEW, json!({}))["calendars"]
+        call(&c, VIEW, json!({})).await["calendars"]
             .as_array()
             .unwrap()
             .iter()
