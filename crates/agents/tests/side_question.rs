@@ -176,7 +176,7 @@ async fn writing_members_see_shared_notes_only_and_never_each_others_questions()
                 tx.execute(add, rusqlite::params![name, json!([ws]).to_string()])?;
             }
             tx.execute("UPDATE devices SET revoked_at=1 WHERE id='Revoked'", [])?;
-            let post = Part::TeamPost { text: "only-for-humans".into() };
+            let post = Part::TeamPost { text: "only-for-humans".into(), attachments: vec![] };
             for (room, part) in [(&chat, post), (&other, Part::text("another-room"))] {
                 insert(tx, NewMessage::new(&ws, room, &Sender::Owner, vec![part]))?;
             }

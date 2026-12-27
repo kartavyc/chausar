@@ -52,7 +52,7 @@ const KNOWN: &[Row] = &[
 
     ("objects", "created", "A record is added", "type fields:any state source projected_by batch"),
     ("objects", "updated", "A record is changed", "type changed:any source from to projected_by batch"),
-    ("objects", "state", "A record moves to another stage", "type from event to projected_by"),
+    ("objects", "state", "A record moves to another stage", "type from event to projected_by machine reason"),
     ("objects", "linked", "Two records are linked", "type rel to to_type"),
     ("objects", "unlinked", "Two records are no longer linked", "type rel to"),
     ("objects", "archived", "A record is put away", "type"),
