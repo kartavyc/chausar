@@ -2,7 +2,7 @@
 //! detectors current.
 
 use crate::briefings::{self, Briefing};
-use crate::insights::{self, Finding, Insight, Scan};
+use crate::insights::{self, Finding, Insight, InsightEvent, Scan};
 use crate::money::docs;
 use crate::util;
 use chausar_kernel::{
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct ListInput {
-    /// `open acting done dismissed stale`; open and acting when left out.
+    /// `open acting review done dismissed stale`; open, acting and review when left out.
     #[serde(default)]
     pub states: Vec<String>,
     #[serde(default)]
@@ -41,7 +41,7 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::read("insights.list", "Things worth your attention")
             .facts_in(crate::says::of("insights.list"))
-            .describe("Open insights, most serious first, each with its evidence ids and a suggested step."),
+            .describe("Review interrupted steps first. Never repeat them. Open insights follow with evidence and suggested steps."),
         |c: Ctx, i: ListInput| async move {
             let ws = c.workspace()?.to_string();
             let out: Vec<Insight> = c.read(|db| insights::list(db, &ws, &i.states, i.limit.unwrap_or(50)))?;
@@ -53,16 +53,14 @@ pub fn register(s: &mut Setup) {
             .facts_in(crate::says::of("insights.dismiss"))
             .describe("It will not come back unless the situation changes."),
         |c: Ctx, i: Dismiss| async move {
-            let ws = c.workspace()?.to_string();
-            c.write(|tx| insights::dismiss(tx, &ws, &i.id, i.reason.as_deref()))
+            insights::settle(&c, &i.id, InsightEvent::Dismiss, i.reason.as_deref())
         },
     );
     o.add(
         Op::write("insights.resolve", "Mark an insight handled")
             .facts_in(crate::says::of("insights.resolve")),
         |c: Ctx, i: Id| async move {
-            let ws = c.workspace()?.to_string();
-            c.write(|tx| insights::resolve(tx, &ws, &i.id))
+            insights::settle(&c, &i.id, InsightEvent::Resolve, Some("handled by the owner"))
         },
     );
     o.add(

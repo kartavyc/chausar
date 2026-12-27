@@ -10,7 +10,7 @@
 
 mod inside;
 
-use crate::insights::{self, Finding, InsightEvent, InsightMachine, Suggestion};
+use crate::insights::{self, Finding, Suggestion};
 use crate::util;
 use chausar_kernel::machine;
 use chausar_kernel::{
@@ -297,6 +297,33 @@ async fn read(c: &Ctx, w: &Watched) -> Result<Look> {
     Ok(Look { keep, source: w.tool.clone() })
 }
 
+/// Keep the digest stable on a rescan. Each change incorporates the last
+/// occurrence, so even A -> B -> A -> B has three distinct fingerprints. A
+/// baseline from older versions already has a digest and needs no conversion.
+struct Baseline {
+    text: Option<String>,
+    digest: Option<String>,
+}
+
+impl Baseline {
+    fn load(db: &Connection, ws: &str, id: &str) -> Result<Self> {
+        Ok(db.query_row(
+            "SELECT last_text,last_digest FROM watches WHERE workspace_id=? AND id=?",
+            params![ws, id],
+            |r| Ok(Self { text: r.get(0)?, digest: r.get(1)? }),
+        )?)
+    }
+
+    fn next(&self, text: &str) -> String {
+        if self.text.as_deref() == Some(text)
+            && let Some(digest) = &self.digest
+        {
+            return digest.clone();
+        }
+        util::sha256_hex(format!("{}:{text}", self.digest.as_deref().unwrap_or_default()).as_bytes())
+    }
+}
+
 /// Look at one watch now if a day has passed since the last look. Returns whether it raised an
 /// insight. The first look only remembers; a change needs something to compare with.
 pub async fn look(c: &Ctx, id: &str) -> Result<bool> {
@@ -337,6 +364,7 @@ async fn look_when(c: &Ctx, id: &str, asked: bool) -> Result<bool> {
         note(Some(why))?;
         return Ok(false);
     }
+    let baseline = c.read(|db| Baseline::load(db, &ws, id))?;
     let found = match read(c, &w).await {
         Ok(l) => l,
         Err(e) => {
@@ -350,10 +378,10 @@ async fn look_when(c: &Ctx, id: &str, asked: bool) -> Result<bool> {
             return Ok(false);
         }
     };
-    let before: Option<String> =
-        c.read(|db| Ok(db.query_row("SELECT last_text FROM watches WHERE id=?", [id], |r| r.get(0))?))?;
-    let before: Option<BTreeSet<String>> = before.and_then(|b| serde_json::from_str(&b).ok());
-    let digest = util::sha256_hex(serde_json::to_string(&found.keep)?.as_bytes());
+    let before: Option<BTreeSet<String>> =
+        baseline.text.as_deref().and_then(|b| serde_json::from_str(b).ok());
+    let text = serde_json::to_string(&found.keep)?;
+    let digest = baseline.next(&text);
     let added: Vec<&String> = before.as_ref().map(|b| found.keep.difference(b).collect()).unwrap_or_default();
     let removed = before.as_ref().map_or(0, |b| b.difference(&found.keep).count());
     let page = w.tool == "web.fetch";
@@ -408,20 +436,26 @@ async fn look_when(c: &Ctx, id: &str, asked: bool) -> Result<bool> {
     } else {
         Some("No change since the last look.".to_string())
     };
-    // Commit the change and its notification together. A paused watch may
-    // have been switched off while its remote page was loading.
+    // Only the caller that replaces this exact baseline can publish the change.
     c.write(|tx| {
-        if get(tx, &ws, id)?.state != "watching" {
+        let saved = tx.execute(
+            "UPDATE watches SET last_checked_at=?, last_digest=?, last_text=?, last_source=?, last_note=?, updated_at=?
+             WHERE workspace_id=? AND id=? AND state='watching' AND last_digest IS ? AND last_text IS ?",
+            params![now, digest, text, found.source, n, now, ws, id, baseline.digest, baseline.text],
+        )?;
+        if saved == 0 {
             return Ok(false);
         }
         let raised = match finding {
             Some(f) => insights::raise_external(tx, &ws, f)?.is_some(),
-            None => false,
+            None => {
+                // A search only reports additions. Removed results still invalidate its old notice.
+                if removed > 0 {
+                    insights::clear_open(tx, &ws, &format!("watch:{id}"))?;
+                }
+                false
+            }
         };
-        tx.execute(
-            "UPDATE watches SET last_checked_at=?, last_digest=?, last_text=?, last_source=?, last_note=?, updated_at=? WHERE id=?",
-            params![now, digest, serde_json::to_string(&found.keep)?, found.source, n, now, id],
-        )?;
         announce(tx, &ws, id, "looked")?;
         Ok(raised)
     })
@@ -439,9 +473,13 @@ fn look_inside(c: &Ctx, ws: &str, w: &Watched, now: Ms) -> Result<bool> {
     let id = w.id.as_str();
     let now_ms = now;
     c.write(|tx| {
+        if get(tx, ws, id)?.state != "watching" {
+            return Ok(false);
+        }
         let p = util::place(tx, ws)?;
         let today = util::fmt_date(p.day(now));
         let Some(lines) = inside::look(tx, ws, w, &today)? else {
+            insights::clear_open(tx, ws, &format!("watch:{id}"))?;
             let note = "It is no longer there: it was deleted, merged or forgotten.";
             tx.execute(
                 "UPDATE watches SET last_checked_at=?, last_note=?, updated_at=? WHERE id=?",
@@ -450,11 +488,11 @@ fn look_inside(c: &Ctx, ws: &str, w: &Watched, now: Ms) -> Result<bool> {
             announce(tx, ws, id, "looked")?;
             return Ok(false);
         };
-        let before: Option<String> = tx.query_row("SELECT last_text FROM watches WHERE id=?", [id], |r| r.get(0))?;
+        let baseline = Baseline::load(tx, ws, id)?;
         let before: Option<std::collections::BTreeMap<String, String>> =
-            before.and_then(|b| serde_json::from_str(&b).ok());
+            baseline.text.as_deref().and_then(|b| serde_json::from_str(b).ok());
         let text = serde_json::to_string(&lines)?;
-        let digest = util::sha256_hex(text.as_bytes());
+        let digest = baseline.next(&text);
         let changes = before.as_ref().map(|b| inside::changes(b, &lines)).unwrap_or_default();
         let mut raised = false;
         if !changes.is_empty() {
@@ -520,6 +558,7 @@ pub fn wake(tx: &Tx, ws: &str, keep: &chausar_kernel::hold::Keep) -> Result<()> 
     for w in list(tx, ws)?.into_iter().filter(|w| w.state == "watching") {
         if !keep.keeps(&format!("business:watch:{}", w.id)) {
             tx.advance::<WatchMachine>(&w.id, WatchEvent::Pause, Some("not kept when the workspace woke"))?;
+            insights::clear_open(tx, ws, &format!("watch:{}", w.id))?;
         }
     }
     Ok(())
@@ -564,15 +603,7 @@ fn step(c: &Ctx, id: &str, ev: WatchEvent) -> Result<Watched> {
         tx.advance::<WatchMachine>(id, ev, None)?;
         // Asked to stop: what it last told is settled too, and its notice goes with it.
         if !matches!(ev, WatchEvent::Resume) {
-            let open: Vec<String> = {
-                let mut q =
-                    tx.prepare("SELECT id FROM insights WHERE workspace_id=? AND key=? AND state='open'")?;
-                q.query_map(params![ws, format!("watch:{id}")], |r| r.get(0))?
-                    .collect::<rusqlite::Result<_>>()?
-            };
-            for i in open {
-                tx.advance::<InsightMachine>(&i, InsightEvent::Clear, Some("no longer watched"))?;
-            }
+            insights::clear_open(tx, &ws, &format!("watch:{id}"))?;
         }
         announce(tx, &ws, id, "changed")?;
         get(tx, &ws, id)

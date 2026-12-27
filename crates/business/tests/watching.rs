@@ -99,6 +99,37 @@ async fn a_watched_record_tells_each_change_once_with_before_and_after() {
 }
 
 #[tokio::test]
+async fn returning_to_a_seen_value_and_repeating_an_edge_are_new_changes() {
+    let (_k, c) = engine().await;
+    let record = call(&c, "objects.create", json!({"type":"customer","fields":{"name":"Alpha"}})).await;
+    let watch =
+        call(&c, "watches.save", json!({"subject":"Shop","kind":"record","target":record["id"]})).await;
+    let look = json!({"id":watch["id"]});
+    assert_eq!(call(&c, "watches.look", look.clone()).await["raised"], false);
+    let mut previous = "Alpha";
+    let mut ids = Vec::new();
+    // The clock stays still. Even the exact same edge can be new.
+    for name in ["Beta", "Gamma", "Beta", "Gamma"] {
+        call(&c, "objects.update", json!({"id":record["id"],"fields":{"name":name}})).await;
+        assert_eq!(call(&c, "watches.look", look.clone()).await["raised"], true);
+        assert_eq!(call(&c, "watches.look", look.clone()).await["raised"], false);
+        let open = open_watch_insights(&call(&c, "insights.list", json!({})).await);
+        assert_eq!(open.len(), 1);
+        assert!(open[0]["body"].as_str().unwrap().contains(&format!("{previous} → {name}")));
+        assert!(!ids.contains(&open[0]["id"]));
+        ids.push(open[0]["id"].clone());
+        let notices = notices(&c).await;
+        assert_eq!(notices.iter().filter(|n| n["kind"] == "watch").count(), 1);
+        let stale = call(&c, "insights.list", json!({"states":["stale"]})).await;
+        assert_eq!(
+            stale.as_array().unwrap().iter().filter(|i| i["kind"] == "watch_change").count(),
+            ids.len() - 1
+        );
+        previous = name;
+    }
+}
+
+#[tokio::test]
 async fn a_watched_date_says_when_it_moves_and_when_it_comes() {
     let (k, c) = engine().await;
     let p = call(

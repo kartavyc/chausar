@@ -63,6 +63,7 @@ impl Module for Business {
         ws: &str,
         keep: &chausar_kernel::hold::Keep,
     ) -> chausar_kernel::Result<()> {
+        insights::recover(tx, Some(ws))?;
         watch::wake(tx, ws, keep)
     }
     fn name(&self) -> &'static str {
@@ -108,6 +109,7 @@ impl Module for Business {
             }
             // Records from before the engine remembered whose they are belong to whom they belong now.
             whose::note_existing(tx)?;
+            insights::recover(tx, None)?;
             Ok(())
         })?;
         ops_insights::schedule_all(k)?;

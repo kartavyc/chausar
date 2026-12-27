@@ -52,7 +52,7 @@ export default function Home() {
   const yours = work.filter((x) => !x.agent_id && !x.has_person && !SETTLED.has(x.state));
   const next = useOp(
     "insights.list",
-    { states: ["open"], limit: 3 },
+    { states: ["open", "review"], limit: 3 },
     { enabled: can("insights.list"), topics: ["insights"] },
   );
   const said = useOp(
@@ -115,7 +115,9 @@ export default function Home() {
                   next:
                     updated.size +
                     (next.isEnabled
-                      ? (next.data ?? []).slice(0, 3).filter((i) => !i.evidence.some((id) => updated.has(id)))
+                      ? (next.data ?? [])
+                          .slice(0, 3)
+                          .filter((i) => i.state === "review" || !i.evidence.some((id) => updated.has(id)))
                           .length
                       : 0),
                   aside: aside + reminders.items.length,

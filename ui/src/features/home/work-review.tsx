@@ -10,7 +10,7 @@ import { Button, Dialog, ErrorNote, Input, Status, Waiting, clock, cx, date, mon
 import { useOwner } from "@/shell/role";
 import { openPanel } from "@/shell/panel";
 import { Link, go } from "@/shell/router";
-import { Evidence } from "./next";
+import { CheckStep, Evidence } from "./next";
 import { recordPlace } from "./places";
 
 // This is a read of saved findings, never insights.scan (which can ask an agent).
@@ -33,7 +33,7 @@ const waiting = new Set([
   "repeat_buyer_due",
 ]);
 const groups = {
-  all: (i: Insight) => i.state === "open",
+  all: (i: Insight) => i.state === "open" || i.state === "review",
   high: (i: Insight) => i.severity === "high",
   money: (i: Insight) => !!i.worth || financial.has(i.kind),
   waiting: (i: Insight) => waiting.has(i.kind),
@@ -66,7 +66,7 @@ function Review({ close }: { close: () => void }) {
   const engine = useEngine();
   const hasTimes = useHas("briefings.settings");
   const list = useQuery({
-    ...opQuery(engine, ws.id, "insights.list", { states: ["open"], limit }),
+    ...opQuery(engine, ws.id, "insights.list", { states: ["open", "review"], limit }),
     refetchOnMount: "always",
   });
   const times = useQuery({
@@ -191,6 +191,7 @@ function Review({ close }: { close: () => void }) {
                       )}
                   </div>
                   <p className="whitespace-pre-line text-fg2">{said(i.body)}</p>
+                  {i.state === "review" && <CheckStep i={i} close={close} />}
                   <div className="flex flex-wrap items-center gap-2">
                     {groups.high(i) && <Status tone="needs">{t("High priority")}</Status>}
                     <span className="mr-auto text-sm text-mute">

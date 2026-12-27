@@ -72,7 +72,7 @@ export function Briefing({
 }) {
   const q = useOp("briefings.home", { since: since || null }, { topics: TOPICS });
   // The same three Next shows: what it already names is left out here, so nothing is said twice.
-  const next = useOp("insights.list", { states: ["open"], limit: 3 }, { topics: ["insights"] });
+  const next = useOp("insights.list", { states: ["open", "review"], limit: 3 }, { topics: ["insights"] });
   const named = new Set((next.data ?? []).slice(0, 3).flatMap((i) => i.evidence));
   for (const id of updated) named.add(id);
   const data = q.data;

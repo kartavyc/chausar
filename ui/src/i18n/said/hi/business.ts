@@ -2,6 +2,15 @@ import type { Words } from "../../said-match";
 
 /** What the business crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "This step needs a separate approval.": "इस कदम के लिए अलग से मंज़ूरी चाहिए।",
+  "Check the request and its outcome before settling this finding.":
+    "यह मामला निपटाने से पहले अनुरोध और उसका नतीजा जाँचें।",
+  "Chausar could not confirm whether this step happened. It will not run again.":
+    "Chausar पुष्टि नहीं कर सका कि यह कदम पूरा हुआ या नहीं। इसे दोबारा नहीं चलाया जाएगा।",
+  "Check Activity and the original record or service. Mark the finding done if the step happened, or dismiss it if it did not.":
+    "गतिविधि और मूल रिकॉर्ड या सेवा की जाँच करें। अगर कदम पूरा हुआ तो इसे पूरा मानें। नहीं हुआ तो इसे हटा दें।",
+  "The suggested step changed. Review it again.": "सुझाया गया कदम बदल गया है। इसे फिर से जाँचें।",
+  "Only the owner can settle an interrupted step.": "बीच में रुके कदम का नतीजा सिर्फ़ मालिक तय कर सकते हैं।",
   "Ask in a private chat between the owner and one active agent.": "मालिक और एक सक्रिय एजेंट की निजी चैट में पूछें।",
   "Change a private follow-up": "निजी फ़ॉलो-अप बदलें",
   "Choose a future local time that occurs once, in the format YYYY-MM-DD HH:MM.":

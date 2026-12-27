@@ -293,6 +293,23 @@ async fn a_watched_page_raises_a_real_change_once_with_its_source() {
         "Blouse stitching from 650 rupees a piece\nOpen every day of the week\n19 January 2026".into();
     k.clock().advance(DAY);
     assert_eq!(call(&c, "watches.look", json!({"id": id})).await["raised"], false);
+    // The price returns to the dismissed value. The second change replaces the first.
+    for (old, new) in [(650, 700), (700, 650)] {
+        *said.page.lock().unwrap() =
+            format!("Blouse stitching from {new} rupees a piece\nOpen every day of the week");
+        k.clock().advance(DAY);
+        call(&c, "watches.look", json!({"id": id})).await;
+        let list = call(&c, "insights.list", json!({})).await;
+        let changes: Vec<_> =
+            list.as_array().unwrap().iter().filter(|v| v["kind"] == "watch_change").collect();
+        assert_eq!(changes.len(), 1);
+        assert_ne!(changes[0]["id"], i["id"]);
+        let body = changes[0]["body"].as_str().unwrap();
+        let (before, after) = body.split_once("Now:").unwrap();
+        assert!(before.contains(&old.to_string()) && after.contains(&new.to_string()), "{body}");
+    }
+    let stale = call(&c, "insights.list", json!({"states":["stale"]})).await;
+    assert_eq!(stale.as_array().unwrap().len(), 1);
     // Paused: not looked at.
     call(&c, "watches.pause", json!({"id": id})).await;
     *said.page.lock().unwrap() = "Closed for good".into();
@@ -320,4 +337,64 @@ async fn a_market_needs_a_search_service_with_an_allowance() {
             .await
             .is_err()
     );
+}
+
+struct Search(Arc<Mutex<Vec<Value>>>);
+
+#[async_trait::async_trait]
+impl Module for Search {
+    fn name(&self) -> &'static str {
+        "search"
+    }
+
+    fn register(&self, s: &mut Setup) {
+        s.ops.add(Op::read("connections.list", "List connections"), |_: Ctx, _: Value| async {
+            Ok(json!([{"id":"con_sample","state":"ready","connector":"exa"}]))
+        });
+        s.ops.add(Op::read("connections.allowance", "Check allowance"), |_: Ctx, _: Value| async {
+            Ok(json!({"priced":false}))
+        });
+        let results = self.0.clone();
+        s.ops.add(Op::new(Effect::Fetch, "exa.search", "Look up prices"), move |_: Ctx, _: Value| {
+            let results = results.lock().unwrap().clone();
+            async move { Ok(json!({"results":results})) }
+        });
+    }
+}
+
+#[tokio::test]
+async fn search_removals_retire_the_notice_and_a_returning_result_is_new() {
+    let results = Arc::new(Mutex::new(Vec::new()));
+    // No job runner, so Look now is always the only reader of this fixture.
+    let k = testkit::open(
+        testkit::temp_home(),
+        Clock::manual(testkit::START),
+        vec![Box::new(Business), Box::new(Search(results.clone()))],
+    );
+    let c = owner(&k);
+    let w =
+        call(&c, "watches.save", json!({"subject":"Sample prices","kind":"market","query":"sample prices"}))
+            .await;
+    let look = json!({"id":w["id"]});
+    assert_eq!(call(&c, "watches.look", look.clone()).await["raised"], false);
+    let mut ids = Vec::new();
+    for present in [true, false, true] {
+        *results.lock().unwrap() = if present {
+            vec![json!({"title":"New prices","url":"https://sample.test/prices"})]
+        } else {
+            vec![]
+        };
+        k.clock().advance(DAY);
+        assert_eq!(call(&c, "watches.look", look.clone()).await["raised"], present);
+        let list = call(&c, "insights.list", json!({})).await;
+        if present {
+            assert_eq!(list.as_array().unwrap().len(), 1);
+            ids.push(list[0]["id"].clone());
+        } else {
+            assert!(list.as_array().unwrap().is_empty());
+        }
+        k.clock().advance(DAY);
+        assert_eq!(call(&c, "watches.look", look.clone()).await["raised"], false);
+    }
+    assert_ne!(ids[0], ids[1]);
 }

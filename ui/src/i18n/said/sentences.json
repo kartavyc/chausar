@@ -2445,6 +2445,10 @@
       "crate": "files"
     },
     {
+      "text": "Chausar could not confirm whether this step happened. It will not run again.",
+      "crate": "business"
+    },
+    {
       "text": "Chausar could not connect to its browser.",
       "crate": "browser"
     },
@@ -2555,6 +2559,10 @@
     {
       "text": "Chausar's data is busy. Try again in a moment.",
       "crate": "kernel"
+    },
+    {
+      "text": "Check Activity and the original record or service. Mark the finding done if the step happened, or dismiss it if it did not.",
+      "crate": "business"
     },
     {
       "text": "Check Gmail inbox sync",
@@ -2903,6 +2911,10 @@
     {
       "text": "Check the report for missing or mismatched HTML tags.",
       "crate": "dashboards"
+    },
+    {
+      "text": "Check the request and its outcome before settling this finding.",
+      "crate": "business"
     },
     {
       "text": "Check the required fields and limits. Leave out any private details.",
@@ -8895,6 +8907,10 @@
     {
       "text": "Only the owner can search another memory service.",
       "crate": "connect"
+    },
+    {
+      "text": "Only the owner can settle an interrupted step.",
+      "crate": "business"
     },
     {
       "text": "Only the owner can settle what is true.",
@@ -15833,6 +15849,10 @@
       "crate": "business"
     },
     {
+      "text": "The suggested step changed. Review it again.",
+      "crate": "business"
+    },
+    {
       "text": "The summaries of these conversations, and what AI programs kept of them, so it is not repeated: {titles}",
       "crate": "agents"
     },
@@ -17431,6 +17451,10 @@
     {
       "text": "This step is not ready: {what}.{more}",
       "crate": "careers"
+    },
+    {
+      "text": "This step needs a separate approval.",
+      "crate": "business"
     },
     {
       "text": "This step's instructions cannot be read.",

@@ -3,6 +3,10 @@
 //! an insight is keyed by what it is about and fingerprinted by the situation, so it returns only
 //! when the situation changes. When the cause goes away, an open insight goes stale.
 
+mod attempt;
+pub use attempt::act;
+pub(crate) use attempt::recover;
+
 use crate::detectors;
 use chausar_kernel::machine;
 use chausar_kernel::{Code, Ctx, Error, Kernel, Ms, NewEvent, Result, Tx, json_col, new_id};
@@ -17,13 +21,15 @@ machine! {
     states InsightState {
         Open = "open" ("Waiting for you to look."),
         Acting = "acting" ("The suggested step is running."),
+        Review = "review" ("Check whether the suggested step happened. It will not run again."),
         Done = "done" final ("Handled."),
         Dismissed = "dismissed" final ("You said it does not matter. It will not come back unless things change."),
         Stale = "stale" final ("The cause went away on its own."),
     }
-    events InsightEvent { Act = "act", Succeed = "succeed", Fail = "fail", Dismiss = "dismiss", Resolve = "resolve", Clear = "clear" }
+    events InsightEvent { Act = "act", Succeed = "succeed", Fail = "fail", Interrupt = "interrupt", Dismiss = "dismiss", Resolve = "resolve", Clear = "clear" }
     Open: Act => Acting, Dismiss => Dismissed, Resolve => Done, Clear => Stale;
-    Acting: Succeed => Done, Fail => Open;
+    Acting: Succeed => Done, Fail => Open, Interrupt => Review;
+    Review: Resolve => Done, Dismiss => Dismissed;
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -108,20 +114,32 @@ pub fn get(c: &Connection, ws: &str, id: &str) -> Result<Insight> {
         .ok_or_else(|| Error::not_found("insight", id))
 }
 
-/// The order on Home: the most serious first; among equals, the most money at stake; then the one
-/// that has waited longest. Money in different currencies is compared by its minor units, which
-/// only matters for a workspace that bills in more than one.
-pub const ORDER: &str = "CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, coalesce(worth_minor, 0) DESC, created_at ASC";
+/// Interruptions come first, then severity, money at stake in minor units and age.
+pub const ORDER: &str = "CASE state WHEN 'review' THEN 0 ELSE 1 END, CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, coalesce(worth_minor, 0) DESC, created_at ASC";
 
 pub fn list(c: &Connection, ws: &str, states: &[String], limit: usize) -> Result<Vec<Insight>> {
-    let states: Vec<String> =
-        if states.is_empty() { vec!["open".into(), "acting".into()] } else { states.to_vec() };
+    let states: Vec<String> = if states.is_empty() {
+        vec!["open".into(), "acting".into(), "review".into()]
+    } else {
+        states.to_vec()
+    };
     let mut q = c.prepare(&format!(
         "SELECT {COLS} FROM insights WHERE workspace_id=?1 AND state IN (SELECT value FROM json_each(?2))
          ORDER BY {ORDER} LIMIT ?3"
     ))?;
     Ok(q.query_map(params![ws, serde_json::to_string(&states)?, limit.clamp(1, 500) as i64], row)?
         .collect::<rusqlite::Result<_>>()?)
+}
+
+pub(crate) fn clear_open(tx: &Tx, ws: &str, key: &str) -> Result<()> {
+    let older: Vec<String> = {
+        let mut q = tx.prepare("SELECT id FROM insights WHERE workspace_id=? AND key=? AND state='open'")?;
+        q.query_map(params![ws, key], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+    };
+    for id in older {
+        tx.advance::<InsightMachine>(&id, InsightEvent::Clear, Some("the situation changed"))?;
+    }
+    Ok(())
 }
 
 /// Record a finding. Returns the id when this is new (a new thing, or a changed situation).
@@ -140,14 +158,7 @@ pub fn raise(tx: &Tx, ws: &str, f: &Finding) -> Result<Option<String>> {
         )?;
         return Ok(None);
     }
-    // The situation changed: the older open alarm about the same thing is superseded.
-    let older: Vec<String> = {
-        let mut q = tx.prepare("SELECT id FROM insights WHERE workspace_id=? AND key=? AND state='open'")?;
-        q.query_map(params![ws, f.key], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
-    };
-    for id in older {
-        tx.advance::<InsightMachine>(&id, InsightEvent::Clear, Some("the situation changed"))?;
-    }
+    clear_open(tx, ws, &f.key)?;
     let id = new_id("ins");
     tx.execute(
         "INSERT INTO insights(id, workspace_id, kind, key, fingerprint, title, body, severity, evidence, suggestion, reasoning, state, result, seen_count, last_seen_at, created_at, updated_at, worth_minor, worth_currency)
@@ -219,42 +230,30 @@ pub fn raise_external(tx: &Tx, ws: &str, f: Finding) -> Result<Option<String>> {
     raise(tx, ws, &f)
 }
 
-pub fn dismiss(tx: &Tx, ws: &str, id: &str, reason: Option<&str>) -> Result<Insight> {
-    get(tx, ws, id)?;
-    tx.advance::<InsightMachine>(id, InsightEvent::Dismiss, reason)?;
-    get(tx, ws, id)
+pub(crate) fn settle(c: &Ctx, id: &str, event: InsightEvent, reason: Option<&str>) -> Result<Insight> {
+    let ws = c.workspace()?;
+    c.write(|tx| {
+        if get(tx, ws, id)?.state == "review" && !matches!(c.actor, chausar_kernel::Actor::Owner) {
+            return Err(Error::new(Code::Denied, "Only the owner can settle an interrupted step."));
+        }
+        tx.advance::<InsightMachine>(id, event, reason)?;
+        get(tx, ws, id)
+    })
 }
 
-/// Run the insight's suggested operation as the caller, with the caller's permissions.
 /// The insight with the operation its suggestion runs and the whole input it runs with.
 pub async fn step(c: &Ctx, id: &str) -> Result<(Insight, String, Value)> {
     let ws = c.workspace()?.to_string();
     let i = c.read(|db| get(db, &ws, id))?;
+    if i.state == "review" {
+        return Err(attempt::unknown());
+    }
     let s = i.suggestion.clone().ok_or_else(|| {
         Error::new(Code::NotAllowedNow, "This insight has no suggested step.")
             .recovery("Mark it done when you have handled it.")
     })?;
     let input = if s.op == "inbox.draft" { complete_draft(c, s.input).await? } else { s.input };
     Ok((i, s.op, input))
-}
-pub async fn act(c: &Ctx, id: &str) -> Result<Insight> {
-    let ws = c.workspace()?.to_string();
-    let (_, op, input) = step(c, id).await?;
-    c.write(|tx| tx.advance::<InsightMachine>(id, InsightEvent::Act, None).map(|_| ()))?;
-    let r = Box::pin(c.call(&op, input)).await;
-    c.write(|tx| {
-        let (ev, result) = match &r {
-            Ok(v) => (InsightEvent::Succeed, json!({"ok": true, "output": v})),
-            Err(e) => (InsightEvent::Fail, json!({"ok": false, "error": e.message, "code": e.code})),
-        };
-        tx.advance::<InsightMachine>(id, ev, None)?;
-        tx.execute("UPDATE insights SET result=? WHERE id=?", params![result.to_string(), id])?;
-        Ok(())
-    })?;
-    match r {
-        Ok(_) => c.read(|db| get(db, &ws, id)),
-        Err(e) => Err(e),
-    }
 }
 
 /// Email channels a written draft can leave from.
@@ -285,12 +284,6 @@ async fn complete_draft(c: &Ctx, mut input: Value) -> Result<Value> {
         m.insert("from".into(), json!({"connection_id": conn["id"]}));
     }
     Ok(input)
-}
-
-pub fn resolve(tx: &Tx, ws: &str, id: &str) -> Result<Insight> {
-    get(tx, ws, id)?;
-    tx.advance::<InsightMachine>(id, InsightEvent::Resolve, Some("handled by the owner"))?;
-    get(tx, ws, id)
 }
 
 /// Kinds where a written reading adds something the numbers alone do not say.

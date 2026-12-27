@@ -3,10 +3,10 @@ import type { Insight } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { said } from "@/i18n/said";
 import { t } from "@/i18n";
-import { Button, IconButton, List, Popover, Section, money, toast } from "@/kit";
+import { Button, IconButton, List, Popover, Section, full, money, toast } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
-import { useCan } from "@/shell/role";
+import { useCan, useOwner } from "@/shell/role";
 import { type Place, recordPlace } from "./places";
 
 /** Steps that only look at something: they open it instead of running anything. */
@@ -40,16 +40,20 @@ const opens = (i: Insight): Place | null => {
 const open = (p: Place) => (p.panel !== undefined ? openPanel(p.panel, p.id) : go(p.to));
 
 /**
- * Up to three things worth doing next, found in the person's own records. The most serious come
- * first; among equals, the one with the most money at stake; then the one that has waited longest.
+ * Up to three findings. Interrupted actions need review even when another
+ * Home update already mentions the same source.
  */
 export function Next({ updated }: { updated: Set<string> }) {
-  const found = useOp("insights.list", { states: ["open"], limit: 3 }, { topics: ["insights"] });
-  const items = found.data?.slice(0, 3).filter((i) => !i.evidence.some((id) => updated.has(id)));
+  const found = useOp("insights.list", { states: ["open", "review"], limit: 3 }, { topics: ["insights"] });
+  const items = found.data
+    ?.slice(0, 3)
+    .filter((i) => i.state === "review" || !i.evidence.some((id) => updated.has(id)));
   if (!items?.length) return null;
   return (
     <Section title={t("Worth doing next")}>
-      <p className="text-sm text-mute">{t("Most serious first, then the most money at stake")}</p>
+      {!items.some((i) => i.state === "review") && (
+        <p className="text-sm text-mute">{t("Most serious first, then the most money at stake")}</p>
+      )}
       <List>
         {items.map((i) => (
           <Step key={i.id} i={i} />
@@ -74,30 +78,94 @@ function Step({ i }: { i: Insight }) {
         {i.worth && <span className="nums shrink-0 text-sm text-mute">{money(i.worth)}</span>}
       </div>
       <p className="whitespace-pre-line text-sm text-fg2">{said(i.body)}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        {i.suggestion && place ? (
-          <Button size="sm" onClick={() => open(place)}>
-            {said(i.suggestion.title)}
-          </Button>
-        ) : (
-          i.suggestion &&
-          can("insights.act") && (
-            <Button size="sm" busy={act.isPending} onClick={() => act.mutate({ id: i.id })}>
+      {i.state === "review" ? (
+        <>
+          <CheckStep i={i} />
+          <Evidence ids={i.evidence} />
+        </>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          {i.suggestion && place ? (
+            <Button size="sm" onClick={() => open(place)}>
               {said(i.suggestion.title)}
             </Button>
-          )
-        )}
-        <Evidence ids={i.evidence} />
-        {watch && can("watches.remove") && (
-          <Button size="sm" kind="ghost" busy={stop.isPending} onClick={() => stop.mutate({ id: watch })}>
-            {t("Stop watching")}
+          ) : (
+            i.suggestion &&
+            can("insights.act") && (
+              <Button size="sm" busy={act.isPending} onClick={() => act.mutate({ id: i.id })}>
+                {said(i.suggestion.title)}
+              </Button>
+            )
+          )}
+          <Evidence ids={i.evidence} />
+          {watch && can("watches.remove") && (
+            <Button size="sm" kind="ghost" busy={stop.isPending} onClick={() => stop.mutate({ id: watch })}>
+              {t("Stop watching")}
+            </Button>
+          )}
+          {can("insights.dismiss") && (
+            <IconButton
+              size="sm"
+              icon={X}
+              label={t("Not now")}
+              onClick={() => dismiss.mutate({ id: i.id })}
+            />
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** The owner records what they found. Neither answer invokes the suggestion. */
+export function CheckStep({ i, close }: { i: Insight; close?: () => void }) {
+  const owner = useOwner();
+  const can = useCan();
+  const resolve = useAction("insights.resolve");
+  const dismiss = useAction("insights.dismiss");
+  const busy = resolve.isPending || dismiss.isPending;
+  const result = i.result as {
+    error?: unknown;
+    recovery?: unknown;
+    attempt?: { started_at?: unknown };
+  } | null;
+  const started = result?.attempt?.started_at;
+  return (
+    <div className="space-y-2 rounded-lg bg-wait-soft p-3 text-sm">
+      {i.suggestion && <p className="font-medium">{said(i.suggestion.title)}</p>}
+      {typeof started === "number" && Number.isFinite(new Date(started).getTime()) && (
+        <p className="text-fg2">
+          {t("Started at")} · {full(started)}
+        </p>
+      )}
+      <p>
+        {typeof result?.error === "string" ? said(result.error) : t("Check what happened")}{" "}
+        {typeof result?.recovery === "string" && said(result.recovery)}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {can("activity.list") && (
+          <Button
+            size="sm"
+            onClick={() => {
+              close?.();
+              go("/activity");
+            }}
+          >
+            {t("Activity")}
           </Button>
         )}
-        {can("insights.dismiss") && (
-          <IconButton size="sm" icon={X} label={t("Not now")} onClick={() => dismiss.mutate({ id: i.id })} />
+        {owner && (
+          <>
+            <Button size="sm" disabled={busy} onClick={() => resolve.mutate({ id: i.id })}>
+              {t("Mark as done")}
+            </Button>
+            <Button size="sm" disabled={busy} onClick={() => dismiss.mutate({ id: i.id })}>
+              {t("Dismiss")}
+            </Button>
+          </>
         )}
       </div>
-    </li>
+    </div>
   );
 }
 
