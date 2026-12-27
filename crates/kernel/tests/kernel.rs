@@ -245,6 +245,24 @@ async fn external_actions_are_not_repeated() {
     assert_eq!(o.call("demo.send", mail("a@x.in", "bad")).await.unwrap_err().code, Code::InvalidInput);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_manual_settlement_cannot_substitute_for_a_verified_receipt() {
+    let (k, _) = demo().await;
+    let o = owner(&k);
+    let lost = o
+        .external("demo.send", "verified:demo:one", "Example", json!({}), || async {
+            Dispatch::Unknown("No answer".into())
+        })
+        .await
+        .unwrap_err();
+    let id = lost.data.unwrap()["receipt_id"].as_str().unwrap().to_string();
+    for happened in [true, false] {
+        let answer = o.call("receipts.settle", json!({"id":id,"happened":happened})).await;
+        assert_eq!(answer.unwrap_err().code, Code::Conflict);
+    }
+    assert_eq!(k.db().read(|c| external::get(c, &id)).unwrap().state, ReceiptState::Uncertain);
+}
+
 /// A call we stopped listening to (a timeout, a cancelled run) is unknown at once, not at restart.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dropped_external_call_is_uncertain() {

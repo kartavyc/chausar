@@ -3,6 +3,9 @@ import type { Words } from "../../said-match";
 /** What the kernel crate says to the owner, in Hindi. */
 export const hi: Words = {
   "Use experimental features in server settings.": "सर्वर की सेटिंग्स में प्रयोग के लिए उपलब्ध सुविधाएँ खोलें।",
+  "Check the status through the connected service. Do not send it again.":
+    "जुड़ी हुई सेवा से स्थिति जाँचें। इसे दोबारा न भेजें।",
+  "Only the connected service can confirm this receipt.": "केवल जुड़ी हुई सेवा इस रसीद की पुष्टि कर सकती है।",
   "Only one agent can have an hour to save files.":
     "फ़ाइलें सेव करने के लिए एक बार में एक एजेंट को एक घंटे की अनुमति दी जा सकती है।",
   "This tool, account or agent’s access changed. Choose the tool again before sending.":

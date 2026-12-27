@@ -1,34 +1,38 @@
-/**
- * What happens to an application once the person said yes. No way to send on an employer's site
- * ships with Chausar, so normally they apply themselves with the pack and the owner records that
- * they say they did. Sending from here is offered only when the engine routes it so, and the
- * engine checks every rule again before anything leaves.
- */
+/** Only the engine can offer a submission route. The owner must still send the reviewed pack. */
 import { useState } from "react";
 import type { Application, Candidate } from "@/contracts";
 import { useAction } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Field, Input, Segmented, Textarea, toast } from "@/kit";
-import { useCan } from "@/shell/role";
+import { useCan, useOwner } from "@/shell/role";
 import { useTheirWords } from "./their-words";
 import { first } from "./words";
 
-export function AfterYes({ a, c }: { a: Application; c: Candidate }) {
+export function AfterYes({ a, c, ready }: { a: Application; c: Candidate; ready: boolean }) {
   const can = useCan();
+  const owner = useOwner();
+  const send = a.route === "bridge" ? owner : a.route === "direct";
   return (
     <div className="flex flex-col gap-6 border-t border-line pt-5">
-      {a.state === "approved" && a.route === "direct" && can("careers.application_submit") && <Send a={a} />}
+      {a.state === "approved" && send && ready && can("careers.application_submit") && <Send a={a} c={c} />}
       {a.state === "handed_over" && can("careers.application_report") && can("careers.statement_add") && (
         <Applied a={a} c={c} />
       )}
-      {a.state === "uncertain" && can("careers.application_settle") && <Settle a={a} />}
+      {a.state === "uncertain" &&
+        can("careers.application_settle") &&
+        (a.route === "bridge" ? owner && <Check a={a} /> : <Settle a={a} />)}
+      {a.state === "submitted" && a.reference && (
+        <p className="text-sm wrap-anywhere">
+          {t("Employer reference: {reference}", { reference: a.reference })}
+        </p>
+      )}
       {["ready", "approved", "handed_over", "reported", "submitted"].includes(a.state) &&
         can("careers.application_withdraw") && <Withdraw a={a} />}
     </div>
   );
 }
 
-function Send({ a }: { a: Application }) {
+function Send({ a, c }: { a: Application; c: Candidate }) {
   const send = useAction("careers.application_submit", {
     quiet: true,
     onSuccess: () => toast({ title: t("Sent to the employer"), tone: "done" }),
@@ -36,9 +40,18 @@ function Send({ a }: { a: Application }) {
   return (
     <section className="flex flex-col gap-2">
       <h3 className="font-semibold">{t("Send it to {company}", { company: a.pack.company })}</h3>
-      <p className="text-sm text-fg2">
-        {t("Exactly what is shown above goes. If it changed since their yes, it is refused.")}
-      </p>
+      {a.route === "bridge" ? (
+        <p className="text-sm text-fg2">
+          {t("Send {name}’s files and answers once for {job}. The checklist stays here.", {
+            name: c.name,
+            job: a.pack.title,
+          })}
+        </p>
+      ) : (
+        <p className="text-sm text-fg2">
+          {t("Exactly what is shown above goes. If it changed since their yes, it is refused.")}
+        </p>
+      )}
       {send.error && <ErrorNote error={send.error} />}
       <div>
         <Button
@@ -78,6 +91,21 @@ function Applied({ a, c }: { a: Application; c: Candidate }) {
           {t("Record that they applied")}
         </Button>
       </div>
+    </section>
+  );
+}
+
+function Check({ a }: { a: Application }) {
+  const check = useAction("careers.application_settle", { quiet: true });
+  return (
+    <section className="flex flex-col items-start gap-3">
+      <p className="text-sm text-fg2">
+        {t("This checks the employer’s receipt without sending the application again.")}
+      </p>
+      {check.error && <ErrorNote error={check.error} />}
+      <Button busy={check.isPending} onClick={() => check.mutate({ id: a.id, arrived: true })}>
+        {t("Check application status")}
+      </Button>
     </section>
   );
 }

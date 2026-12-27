@@ -1,9 +1,9 @@
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Code, Facts, Load, StateLabel, Time, full } from "@/kit";
+import { Button, Code, Facts, Load, StateLabel, Time, full } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
-import { Panel } from "@/shell/panel";
+import { Panel, openPanel } from "@/shell/panel";
 import { ReceiptPrice } from "../content/spend";
 import { Settle } from "./settle";
 
@@ -22,7 +22,14 @@ export default function ReceiptPanel({ id }: PanelProps) {
                 <Time at={r.updated_at} />
               </p>
             </div>
-            {r.state === "uncertain" && <Settle receipt={id} />}
+            {r.state === "uncertain" &&
+              (r.tool === "careers.application_submit" && r.key.startsWith("verified:application:") ? (
+                <Button onClick={() => openPanel("job-application", r.key.split(":")[2]!)}>
+                  {t("Check application status")}
+                </Button>
+              ) : (
+                <Settle receipt={id} />
+              ))}
             <Facts
               rows={[
                 [t("Started"), full(r.created_at)],

@@ -1,0 +1,315 @@
+//! Switchkar, scenario E. Real receipt, application, permission and restart paths. Only the
+//! operator's private Unix socket is used, with fictional people and no third-party connection.
+#![cfg(unix)]
+mod common;
+
+use base64::{Engine, engine::general_purpose::STANDARD};
+use chausar_careers::applications::Bridge;
+use chausar_kernel::{Autonomy, Code, Home};
+use common::{Make, World};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::UnixListener;
+
+const JOB: &str = "https://job-boards.greenhouse.io/cedarplain/jobs/4001";
+const SUBMIT: &str = "careers.application_submit";
+const SETTLE: &str = "careers.application_settle";
+const APPROVE: &str = "careers.application_approve";
+
+async fn reopen(w: World) -> World {
+    let ws = w.c.workspace().unwrap();
+    let bridge = Bridge::parse(&json!({"board":"cedarplain","workspace":ws}).to_string()).unwrap();
+    let next = Make {
+        bridge: Some(bridge),
+        home: Some(w.k.home().clone()),
+        others: Some(w.o.clone()),
+        at: Some(w.now()),
+        ..Default::default()
+    };
+    w.k.shutdown().await;
+    drop(w);
+    next.go().await
+}
+
+async fn draft(url: &str, allow: bool) -> (World, Value, UnixListener) {
+    // A short temporary path fits Darwin's sockaddr_un.
+    let home = Home::new(
+        std::env::temp_dir().join(format!("job-{}", &uuid::Uuid::new_v4().simple().to_string()[..14])),
+    );
+    let w = reopen(Make { home: Some(home), ..Default::default() }.go().await).await;
+    let listener = UnixListener::bind(w.k.home().root().join("applications.sock")).unwrap();
+    let p = w.ready("Mira Example", "+447700900081").await;
+    w.ok("careers.role_add", json!({
+        "company":"Cedar Plain", "company_domain":"cedarplain.example", "title":"Product Manager",
+        "city":"Bengaluru", "url":url, "posted_on":"2026-01-03", "text":"You will own billing and payments."
+    })).await;
+    w.grades("strong", &p.led);
+    let who = json!({"candidate_id":p.id});
+    w.ok("careers.match", who.clone()).await;
+    let list = w.ok("careers.shortlist_build", who).await;
+    let job = list["roles"][0]["id"].as_str().unwrap();
+    w.ok("careers.shortlist_answer", json!({"opportunity_id":job,"answer":"accept"})).await;
+    if allow {
+        let site =
+            w.ok("careers.site_allow", json!({"url":url,"allowed":true,"note":"Synthetic adapter"})).await;
+        assert_eq!(site["supported"], url == JOB);
+    }
+    let cv = w.cv(&p, job).await;
+    w.ok("careers.document_file", json!({"id":cv["id"]})).await;
+    let a = w
+        .ok(
+            "careers.application_prepare",
+            json!({
+                "opportunity_id":job, "cv_id":cv["id"],
+                "answers":[{"question":"Office?","answer":"Bengaluru"}], "checklist":["Private note"]
+            }),
+        )
+        .await;
+    (w, a, listener)
+}
+fn exact(a: &Value) -> Value {
+    json!({"id":a["id"],"fingerprint":a["fingerprint"]})
+}
+async fn approval(w: &World, a: &Value) -> Value {
+    let mut yes = exact(a);
+    yes["quote"] = json!("Yes");
+    yes["statement_id"] = json!(w.says(a["candidate_id"].as_str().unwrap(), "Yes").await);
+    yes
+}
+async fn ready() -> (World, Value, UnixListener) {
+    let (w, a, board) = draft(JOB, true).await;
+    let approved = w.ok(APPROVE, approval(&w, &a).await).await;
+    assert_eq!(approved["state"], "approved");
+    assert_eq!(approved["route"], "bridge");
+    (w, approved, board)
+}
+fn accepted(req: &Value) -> Value {
+    json!({"binding":req["binding"],"status":"accepted","reference":"CEDAR-41"})
+}
+async fn receive(board: &UnixListener) -> (Value, tokio::net::UnixStream) {
+    let (mut sock, _) = board.accept().await.unwrap();
+    let mut bytes = vec![];
+    sock.read_to_end(&mut bytes).await.unwrap();
+    (serde_json::from_slice(&bytes).unwrap(), sock)
+}
+async fn exchange(
+    w: &World,
+    board: &UnixListener,
+    op: &str,
+    input: Value,
+    reply: impl FnOnce(&Value) -> Value,
+) -> (chausar_kernel::Result<Value>, Value) {
+    let respond = async {
+        let (request, mut sock) = receive(board).await;
+        sock.write_all(reply(&request).to_string().as_bytes()).await.unwrap();
+        sock.shutdown().await.unwrap();
+        request
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(w.as_(&w.c, op, input), respond)
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_the_owner_can_send_the_one_pack_this_candidate_approved() {
+    let (w, a, board) = draft(JOB, true).await;
+    assert_eq!(a["route"], "bridge");
+    let call = exact(&a);
+    w.no(SUBMIT, call.clone()).await;
+    w.no(APPROVE, call.clone()).await;
+    let other = w.person("Asha Example", "+447700900082").await;
+    for (id, words) in [(&other[..], "Yes"), (a["candidate_id"].as_str().unwrap(), "Yes, but wait")] {
+        let mut bad = call.clone();
+        bad["statement_id"] = json!(w.says(id, words).await);
+        bad["quote"] = json!("Yes");
+        w.no(APPROVE, bad).await;
+    }
+    let yes = approval(&w, &a).await;
+    w.ok(APPROVE, yes.clone()).await;
+    let updated = w
+        .ok(
+            "careers.application_prepare",
+            json!({"opportunity_id":a["opportunity_id"],
+        "cv_id":a["pack"]["cv"]["document_id"],"checklist":["Private note"]}),
+        )
+        .await;
+    assert_ne!(updated["fingerprint"], a["fingerprint"]);
+    let mut stale = yes;
+    stale["fingerprint"] = updated["fingerprint"].clone();
+    w.no(APPROVE, stale).await;
+    w.ok(APPROVE, approval(&w, &updated).await).await;
+    w.no(SUBMIT, call).await;
+    for level in [Autonomy::Suggest, Autonomy::Prepare, Autonomy::WithinLimits, Autonomy::Autonomous] {
+        let helper = w.at("run", level);
+        assert_eq!(w.as_(&helper, SUBMIT, exact(&updated)).await.unwrap_err().code, Code::Denied);
+    }
+    assert!(w.waiting().is_empty());
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM receipts WHERE tool='careers.application_submit'"), 0);
+    let (sent, request) = exchange(&w, &board, SUBMIT, exact(&updated), accepted).await;
+    let sent = sent.unwrap();
+    assert_eq!(sent["state"], "submitted");
+    assert_eq!(sent["reference"], "CEDAR-41");
+    assert!(sent["reported_at"].is_null());
+    assert_eq!(request["operation"], "submit");
+    assert_eq!(request["binding"]["posting"], JOB);
+    assert_eq!(request["binding"]["candidate"], a["candidate_id"]);
+    assert_eq!(request["binding"]["fingerprint"], updated["fingerprint"]);
+    let cv = &request["payload"]["files"]["cv"];
+    assert_eq!(cv["sha256"], a["pack"]["cv"]["file_sha"]);
+    let bytes = STANDARD.decode(cv["base64"].as_str().unwrap()).unwrap();
+    assert!(String::from_utf8(bytes).unwrap().contains("Mira Example"));
+    assert!(!request.to_string().contains("Private note"));
+    let w = reopen(w).await;
+    w.no(SUBMIT, exact(&updated)).await;
+    let receipt = w.ok("receipts.get", json!({"id":sent["receipt_id"]})).await;
+    assert_eq!(receipt["state"], "confirmed");
+    assert_eq!(receipt["response"], accepted(&request));
+    assert_eq!(receipt["attempts"], 1);
+    assert!(receipt["request"]["payload"].is_null());
+    assert_eq!(w.ok("careers.numbers", json!({})).await["applications_confirmed"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interrupted_delivery_recovers_only_with_the_same_applicant_job_and_version() {
+    let (w, a, board) = ready().await;
+    let call = exact(&a);
+    // Stop listening while the operator still has the request. Even the application write
+    // after external() is lost. On restart only a status lookup may leave the engine.
+    let (request, stream) = tokio::select! {
+        r=w.as_(&w.c,SUBMIT,call.clone())=>panic!("returned before receipt {r:?}"),
+        got=receive(&board)=>got,
+    };
+    assert_eq!(request["payload"]["answers"], json!([{"question":"Office?","answer":"Bengaluru"}]));
+    drop(stream);
+    let w = reopen(w).await;
+    let get = json!({"id":a["id"]});
+    let lost = w.ok("careers.application", get.clone()).await;
+    assert_eq!(lost["state"], "uncertain");
+    assert!(lost["receipt_id"].is_string());
+    w.no(SUBMIT, call.clone()).await;
+    w.no(SETTLE, json!({"id":a["id"],"arrived":true,"reference":"invented"})).await;
+    w.no(SETTLE, json!({"id":a["id"],"arrived":false})).await;
+    let status = json!({"id":a["id"],"arrived":true});
+    for wrong in ["candidate", "posting", "fingerprint", "key", "application", "reference", "status"] {
+        let (result, check) = exchange(&w, &board, SETTLE, status.clone(), |q| {
+            let mut answer = accepted(q);
+            match wrong {
+                "reference" => answer["reference"] = json!(" "),
+                "status" => answer["status"] = json!("pending"),
+                other => answer["binding"][other] = json!("somebody-else"),
+            }
+            answer
+        })
+        .await;
+        assert_eq!(check, json!({"operation":"status","binding":request["binding"]}));
+        assert_eq!(result.unwrap_err().code, Code::Uncertain);
+        assert_eq!(w.ok("careers.application", get.clone()).await, lost);
+    }
+    assert_eq!(w.ok("careers.numbers", json!({})).await["applications_confirmed"], 0);
+    let (done, check) = exchange(&w, &board, SETTLE, status.clone(), accepted).await;
+    assert_eq!(check["operation"], "status");
+    assert_eq!(done.unwrap()["reference"], "CEDAR-41");
+    let w = reopen(w).await;
+    w.no(SUBMIT, call).await;
+    w.no(SETTLE, status).await;
+    let receipt = w.ok("receipts.get", json!({"id":lost["receipt_id"]})).await;
+    assert_eq!(receipt["attempts"], 1);
+    assert_eq!(receipt["state"], "confirmed");
+    assert_eq!(receipt["response"], accepted(&request));
+    assert_eq!(w.ok("careers.numbers", json!({})).await["applications_confirmed"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wrong_job_in_the_first_reply_never_becomes_proof_or_a_retry() {
+    let (w, a, board) = ready().await;
+    let (r, _) = exchange(&w, &board, SUBMIT, exact(&a), |q| {
+        let mut reply = accepted(q);
+        reply["binding"]["posting"] = json!("https://job-boards.greenhouse.io/cedarplain/jobs/4002");
+        reply
+    })
+    .await;
+    assert_eq!(r.unwrap_err().code, Code::Uncertain);
+    let w = reopen(w).await;
+    w.no(SUBMIT, exact(&a)).await;
+    let lost = w.ok("careers.application", json!({"id":a["id"]})).await;
+    assert_eq!(lost["state"], "uncertain");
+    assert!(lost["reference"].is_null());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn withdrawn_consent_or_site_permission_stops_the_exact_approved_call() {
+    let (w, a, _board) = ready().await;
+    w.ok("careers.site_allow", json!({"url":JOB,"allowed":false})).await;
+    w.no(SUBMIT, exact(&a)).await;
+    w.ok("careers.site_allow", json!({"url":JOB,"allowed":true})).await;
+    w.ok("careers.candidate_opt_out", json!({"id":a["candidate_id"],"why":"STOP"})).await;
+    w.calm().await;
+    w.no(SUBMIT, exact(&a)).await;
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM receipts WHERE tool='careers.application_submit'"), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn permission_for_another_board_or_a_late_allow_keeps_the_handoff_manual() {
+    for (url, allow) in [
+        (JOB, false),
+        ("https://job-boards.greenhouse.io/birch/jobs/4001", true),
+        ("https://jobs.lever.co/cedarplain/4001", true),
+    ] {
+        let (w, a, _board) = draft(url, allow).await;
+        assert_eq!(a["route"], "candidate_applies");
+        w.ok("careers.site_allow", json!({"url":JOB,"allowed":true})).await;
+        let approved = w.ok(APPROVE, exact(&a)).await;
+        assert_eq!(approved["state"], "handed_over");
+        w.no(SUBMIT, exact(&a)).await;
+        let report = w.ok("careers.application_report", json!({"id":a["id"]})).await;
+        assert_eq!(report["state"], "reported");
+        assert!(report["receipt_id"].is_null() && report["reference"].is_null());
+        let n = w.ok("careers.numbers", json!({})).await;
+        assert_eq!(n["applications_confirmed"], 0);
+        assert_eq!(n["applications_reported"], 1);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn restart_finishes_a_committed_receipt_even_if_the_application_write_was_lost() {
+    let (w, a, board) = ready().await;
+    // Interrupt only the final application transaction, after the external receipt commits.
+    w.k.db()
+        .write(|tx| {
+            tx.execute_batch(
+                "CREATE TRIGGER stop_after_proof BEFORE UPDATE OF reference ON careers_applications
+            WHEN NEW.reference IS NOT NULL BEGIN SELECT RAISE(ABORT, 'test interruption'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let (result, _) = exchange(&w, &board, SUBMIT, exact(&a), accepted).await;
+    assert!(result.is_err());
+    assert_eq!(w.one::<String>("SELECT state FROM careers_applications"), "submitting");
+    w.k.db()
+        .write(|tx| {
+            tx.execute_batch("DROP TRIGGER stop_after_proof")?;
+            Ok(())
+        })
+        .unwrap();
+    let w = reopen(w).await;
+    let sent = w.ok("careers.application", json!({"id":a["id"]})).await;
+    assert_eq!(sent["state"], "submitted");
+    assert_eq!(sent["reference"], "CEDAR-41");
+    w.no(SUBMIT, exact(&a)).await;
+    assert_eq!(w.one::<i64>("SELECT attempts FROM receipts WHERE tool='careers.application_submit'"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_missing_socket_is_known_to_have_sent_nothing() {
+    let (w, a, board) = ready().await;
+    drop(board);
+    w.no(SUBMIT, exact(&a)).await;
+    assert_eq!(w.one::<String>("SELECT state FROM careers_applications"), "approved");
+    assert_eq!(
+        w.one::<String>("SELECT state FROM receipts WHERE tool='careers.application_submit'"),
+        "failed"
+    );
+}

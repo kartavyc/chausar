@@ -59,7 +59,7 @@ pub mod wording;
 
 pub use page::Pages;
 
-use applications::Submitter;
+use applications::{Bridge, Submitter};
 use chausar_kernel::{
     Actor, Ctx, DONE, Empty, JobCtx, JobHandler, Kernel, MINUTE, Migration, Module, NewJob, Op, Outcome,
     Result, Setup,
@@ -73,6 +73,7 @@ pub struct Config {
     pub reader: Reader,
     pub bases: Bases,
     pub submitters: Vec<Arc<dyn Submitter>>,
+    pub bridge: Option<Bridge>,
 }
 impl Config {
     pub fn of(c: &Ctx) -> Arc<Config> {
@@ -84,13 +85,13 @@ pub struct Careers {
     /// Run the clock by itself. Tests turn it off and call `careers.tick`.
     pub timers: bool,
     pub bases: Bases,
-    /// Ways to apply on a candidate's behalf. None ship: an owner must allow a site first, and
-    /// everywhere else the candidate applies with the pack.
+    /// Additional adapters supplied by the embedding engine.
     pub submitters: Vec<Arc<dyn Submitter>>,
+    pub bridge: Option<Bridge>,
 }
 impl Default for Careers {
     fn default() -> Self {
-        Self { timers: true, bases: Bases::default(), submitters: vec![] }
+        Self { timers: true, bases: Bases::default(), submitters: vec![], bridge: Bridge::configured() }
     }
 }
 
@@ -170,6 +171,7 @@ impl Module for Careers {
             reader: Reader::new(self.bases.local),
             bases: self.bases.clone(),
             submitters: self.submitters.clone(),
+            bridge: self.bridge.clone(),
         }));
         machines::register(s);
         s.job("careers.call", db::CallJob);
@@ -261,6 +263,7 @@ impl Module for Careers {
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
         booking_review::recover(k)?;
+        applications::recover(k)?;
         if self.timers {
             wind(k, None)?;
         }

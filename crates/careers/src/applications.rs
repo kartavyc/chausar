@@ -2,6 +2,13 @@
 //! has allowed for that site; otherwise the candidate gets the pack and applies. Chausar never
 //! signs in to an employer's system as them.
 
+mod bridge;
+mod delivery;
+pub use bridge::Bridge;
+use delivery::may;
+pub(crate) use delivery::recover;
+pub use delivery::submit;
+
 use crate::db::{all, opt, todo};
 use crate::documents::{self, DocKind, LineKind, said_yes};
 use crate::machines::*;
@@ -59,7 +66,7 @@ pub struct Application {
     pub id: String,
     pub candidate_id: String,
     pub opportunity_id: String,
-    /// `candidate_applies` or `direct`.
+    /// `candidate_applies`, `direct` or `bridge`.
     pub route: String,
     pub state: ApplicationState,
     pub pack: Pack,
@@ -144,7 +151,38 @@ fn attach(c: &Connection, o: &Opportunity, id: &str, kind: DocKind) -> Result<At
         file_sha: d.file_sha,
     })
 }
-pub fn prepare(tx: &Tx, ws: &str, i: Prepare, caller: &Actor) -> Result<Application> {
+fn check_answers(db: &Connection, ws: &str, o: &Opportunity, answers: &[FormAnswer]) -> Result<()> {
+    for a in answers {
+        let found = lint::review(db, ws, &o.candidate_id, &a.answer, lint::Audience::Employer)?;
+        if lint::blocked(&found) {
+            return Err(Error::invalid(format!(
+                "The answer to \"{}\" cannot be used. {}",
+                text::clip(&a.question, 80),
+                lint::say(&found)
+            )));
+        }
+        if !a.evidence_ids.is_empty() {
+            let line = documents::Line {
+                kind: LineKind::Claim,
+                text: a.answer.clone(),
+                evidence_ids: a.evidence_ids.clone(),
+            };
+            if let Some(p) = documents::check(db, &o.candidate_id, DocKind::CoverLetter, Some(o), &[line])?
+                .problems
+                .first()
+            {
+                return Err(Error::invalid(format!(
+                    "The answer to \"{}\" cannot be used. {}",
+                    text::clip(&a.question, 80),
+                    p.why
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn prepare(tx: &Tx, ws: &str, i: Prepare, caller: &Actor, cfg: &Config) -> Result<Application> {
     let o = opportunities::get(tx, &i.opportunity_id)?;
     crate::conflicts::clear_of(tx, &o.id)?;
     if !matches!(o.state, OpportunityState::Accepted | OpportunityState::Working | OpportunityState::Replied)
@@ -161,33 +199,7 @@ pub fn prepare(tx: &Tx, ws: &str, i: Prepare, caller: &Actor) -> Result<Applicat
     if let Some(b) = guard::is_employer(tx, &o.candidate_id, &dom, Some(&o.company))? {
         return Err(b.err());
     }
-    for a in &i.answers {
-        let found = lint::review(tx, ws, &o.candidate_id, &a.answer, lint::Audience::Employer)?;
-        if lint::blocked(&found) {
-            return Err(Error::invalid(format!(
-                "The answer to \"{}\" cannot be used. {}",
-                text::clip(&a.question, 80),
-                lint::say(&found)
-            )));
-        }
-        if !a.evidence_ids.is_empty() {
-            let line = documents::Line {
-                kind: LineKind::Claim,
-                text: a.answer.clone(),
-                evidence_ids: a.evidence_ids.clone(),
-            };
-            if let Some(p) = documents::check(tx, &o.candidate_id, DocKind::CoverLetter, Some(&o), &[line])?
-                .problems
-                .first()
-            {
-                return Err(Error::invalid(format!(
-                    "The answer to \"{}\" cannot be used. {}",
-                    text::clip(&a.question, 80),
-                    p.why
-                )));
-            }
-        }
-    }
+    check_answers(tx, ws, &o, &i.answers)?;
     let pack = Pack {
         company: o.company.clone(),
         title: o.title.clone(),
@@ -198,7 +210,15 @@ pub fn prepare(tx: &Tx, ws: &str, i: Prepare, caller: &Actor) -> Result<Applicat
         checklist: i.checklist,
     };
     let body = serde_json::to_string(&pack)?;
-    let fp = print(&o.id, &body);
+    // A manual handoff cannot turn into permission to send after the candidate saw it.
+    let route = if cfg.bridge.as_ref().is_some_and(|b| b.supports(ws, &pack))
+        && site(tx, ws, &pack)?.is_some_and(|(_, _, allowed)| allowed)
+    {
+        "bridge"
+    } else {
+        "candidate_applies"
+    };
+    let fp = print(ws, route, &o.candidate_id, &o.id, &body);
     let live: Option<Application> = opt(
         tx,
         "SELECT * FROM careers_applications WHERE opportunity_id=? AND state NOT IN ('withdrawn','closed')",
@@ -230,6 +250,7 @@ pub fn prepare(tx: &Tx, ws: &str, i: Prepare, caller: &Actor) -> Result<Applicat
             id
         }
     };
+    tx.execute("UPDATE careers_applications SET route=? WHERE id=?", params![route, id])?;
     tx.advance::<ApplicationMachine>(&id, ApplicationEvent::Ready, None)?;
     stages::fire(tx, ws, &o.candidate_id, StageEvent::Ready, "an application is ready to approve")?;
     messages::tell(
@@ -245,8 +266,12 @@ pub fn prepare(tx: &Tx, ws: &str, i: Prepare, caller: &Actor) -> Result<Applicat
     get(tx, &id)
 }
 
-fn print(opportunity: &str, body: &str) -> String {
-    text::sha(&format!("{opportunity}|{body}"))
+fn print(ws: &str, route: &str, candidate: &str, opportunity: &str, body: &str) -> String {
+    if route == "bridge" {
+        bridge::fingerprint(ws, candidate, opportunity, body)
+    } else {
+        text::sha(&format!("{opportunity}|{body}"))
+    }
 }
 /// Where this posting would be submitted, if the owner allowed it there.
 fn site(c: &Connection, ws: &str, pack: &Pack) -> Result<Option<(Platform, String, bool)>> {
@@ -266,7 +291,7 @@ pub fn approve(
     id: &str,
     fingerprint: &str,
     (by, how, caller): (&str, &str, &Actor),
-    direct: impl Fn(Platform) -> bool,
+    cfg: &Config,
 ) -> Result<Application> {
     let a = get(tx, id)?;
     if a.fingerprint != fingerprint {
@@ -304,9 +329,17 @@ pub fn approve(
     for d in [&a.pack.cv, &a.pack.letter].into_iter().flatten() {
         documents::approve(tx, &d.document_id, &d.fingerprint, how)?;
     }
-    let can = site(tx, ws, &a.pack)?.is_some_and(|(p, _, ok)| ok && direct(p));
+    let can = site(tx, ws, &a.pack)?.is_some_and(|(p, _, ok)| {
+        ok && if a.route == "bridge" {
+            cfg.bridge.as_ref().is_some_and(|b| b.supports(ws, &a.pack))
+        } else {
+            cfg.submitters.iter().any(|s| s.platform() == p)
+        }
+    });
     if can {
-        tx.execute("UPDATE careers_applications SET route='direct' WHERE id=?", [id])?;
+        if a.route != "bridge" {
+            tx.execute("UPDATE careers_applications SET route='direct' WHERE id=?", [id])?;
+        }
         todo(
             tx,
             ws,
@@ -424,7 +457,13 @@ async fn submit_facts(c: Ctx, v: Value) -> Facts {
             connector: Some(p.as_str().into()),
             object_id: Some(a.id.clone()),
             // As it is now. If it changes after a yes, that yes no longer counts.
-            content: Some(print(&a.opportunity_id, &serde_json::to_string(&a.pack)?)),
+            content: Some(print(
+                c.workspace()?,
+                &a.route,
+                &a.candidate_id,
+                &a.opportunity_id,
+                &serde_json::to_string(&a.pack)?,
+            )),
             summary: Some(format!(
                 "Apply on {site} for {who} with {}. The advert is called \"{}\". This exact application: {}",
                 with.join(", "),
@@ -533,106 +572,6 @@ async fn submit_shows(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     Ok(out)
 }
 
-/// Everything that has to hold for this exact application to go out now. Looked at before the owner
-/// is asked, and again when it goes.
-async fn may(c: &Ctx, i: &Submit) -> Result<(Application, Arc<dyn Submitter>)> {
-    let id = i.id.as_str();
-    let ws = c.workspace()?.to_string();
-    let a = c.read(|db| get(db, id))?;
-    let refuse = |why: &str| -> Result<Error> {
-        access::log(c, &ws, Some(&a.candidate_id), "careers.application_submit", why)?;
-        Ok(Error::new(Code::Denied, why.to_string())
-            .recovery("Give the candidate the pack so they can apply themselves."))
-    };
-    let Some((platform, slug, allowed)) = c.read(|db| site(db, &ws, &a.pack))? else {
-        return Err(refuse("There is no supported way to apply on this site for the candidate.")?);
-    };
-    if !allowed {
-        return Err(refuse(&format!(
-            "You have not allowed applications to be sent on {} for \"{slug}\".",
-            platform.as_str()
-        ))?);
-    }
-    let cfg = Config::of(c);
-    let Some(way) = cfg.submitters.iter().find(|s| s.platform() == platform).cloned() else {
-        return Err(refuse("There is no supported way to apply on this site for the candidate.")?);
-    };
-    let body = serde_json::to_string(&a.pack)?;
-    if i.fingerprint != a.fingerprint || print(&a.opportunity_id, &body) != a.fingerprint {
-        return Err(Error::conflict("This application is not the one this was asked for.")
-            .recovery("Open it again and use the fingerprint it has now."));
-    }
-    if a.approved.as_deref() != Some(&a.fingerprint) || a.state != ApplicationState::Approved {
-        return Err(Error::new(
-            Code::NotAllowedNow,
-            "The candidate has not approved this exact application.",
-        ));
-    }
-    // Their page opens with a link, and an assistant may have read the message the link was in.
-    if a.approved_by.as_deref() == Some("page") && !crate::heard::is_person(&c.actor) {
-        return Err(Error::new(
-            Code::Denied,
-            "This was approved on the candidate's page, so you have to send it yourself.",
-        )
-        .recovery("The owner can open it under Applications and send it."));
-    }
-    same_files(c, &a.pack).await?;
-    let who = c.read(|db| crate::candidates::get(db, &a.candidate_id))?;
-    let dom = text::domain(a.pack.link.as_deref().unwrap_or_default());
-    if let Some(b) = c.read(|db| guard::sending(db, &a.candidate_id, &dom, Some(&a.pack.company)))? {
-        if b.code == "employer_unknown" {
-            c.write(|tx| guard::ask_employer(tx, &ws, &a.candidate_id))?;
-        }
-        return Err(b.err());
-    }
-    let (ok, why) =
-        messages::consented(&c.clone().with_actor(Actor::system("careers")), &who, "service").await?;
-    if !ok {
-        return Err(Error::new(Code::NotAllowedNow, format!("The candidate has not agreed to this: {why}.")));
-    }
-    if let Some(why) = c.read(|db| out::shut(db, &ws, &a.candidate_id))? {
-        return Err(Error::new(Code::NotAllowedNow, why));
-    }
-    Ok((a, way))
-}
-pub async fn submit(c: &Ctx, i: &Submit) -> Result<Application> {
-    let (a, way) = may(c, i).await?;
-    let (id, ws) = (i.id.as_str(), c.workspace()?.to_string());
-    let who = c.read(|db| crate::candidates::name(db, &a.candidate_id))?;
-    c.write(|tx| tx.advance::<ApplicationMachine>(id, ApplicationEvent::Submit, None))?;
-    let key = format!("application:{id}:{}", a.fingerprint);
-    let done = out::submit(
-        c,
-        &a.candidate_id,
-        &key,
-        &format!("Apply for {} at {} for {}", a.pack.title, a.pack.company, who),
-        serde_json::to_value(&a.pack)?,
-        || async { way.submit(c, a.pack.link.as_deref().unwrap_or_default(), &a.pack).await },
-    )
-    .await;
-    c.write(|tx| {
-        match &done {
-            Ok(r) => {
-                tx.execute("UPDATE careers_applications SET receipt_id=? WHERE id=?", params![r.id, id])?;
-                let reference = r.response.as_ref().and_then(|v| v["reference"].as_str()).unwrap_or(&r.id).to_string();
-                landed(tx, &ws, &a, &reference)?;
-            }
-            Err(e) if e.code == Code::Uncertain => {
-                let rid = e.data.as_ref().and_then(|d| d["receipt_id"].as_str()).map(str::to_string);
-                tx.execute("UPDATE careers_applications SET receipt_id=? WHERE id=?", params![rid, id])?;
-                tx.advance::<ApplicationMachine>(id, ApplicationEvent::LoseTrack, Some(&e.message))?;
-                crate::flags::raise(tx, &ws, Some(&a.candidate_id), "ops", &format!("uncertain:{id}"), &format!("We cannot tell whether the application to {} arrived. Check with the employer before anything else is sent.", a.pack.company))?;
-            }
-            Err(e) => {
-                tx.advance::<ApplicationMachine>(id, ApplicationEvent::Refuse, Some(&e.message))?;
-            }
-        }
-        Ok(())
-    })?;
-    done?;
-    c.read(|db| get(db, id))
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct Approve {
     pub id: String,
@@ -690,12 +629,17 @@ pub struct AppList {
     pub candidate_id: String,
 }
 
+fn supported(cfg: &Config, ws: &str, platform: &str, slug: &str) -> bool {
+    cfg.bridge.as_ref().is_some_and(|b| b.board(ws, platform, slug))
+        || cfg.submitters.iter().any(|s| s.platform().as_str() == platform)
+}
+
 pub fn register(s: &mut Setup) {
     s.ops.add(Op::write("careers.application_prepare", "Put an application together").describe("Takes documents that passed the evidence check and were written for this role. The candidate then approves this exact pack."), |c: Ctx, i: Prepare| async move {
         let o = c.read(|db| opportunities::get(db, &i.opportunity_id))?;
         access::check(&c, &o.candidate_id, "careers.application_prepare")?;
         let ws = c.workspace()?.to_string();
-        c.write(|tx| prepare(tx, &ws, i, &c.actor))
+        c.write(|tx| prepare(tx, &ws, i, &c.actor, &Config::of(&c)))
     });
     s.ops.add(
         Op::read("careers.applications", "List a candidate's applications"),
@@ -734,9 +678,14 @@ pub fn register(s: &mut Setup) {
         c.write(|tx| {
             // A yes counts from the moment this version was ready to be shown.
             let ready: Ms = tx.query_row("SELECT updated_at FROM careers_applications WHERE id=?", [&i.id], |r| r.get(0))?;
-            let how = documents::approval(&c, tx, &a.candidate_id, i.statement_id.as_deref(), i.quote.as_deref(), ready, &format!("application:{}:{}", i.id, i.fingerprint))?;
+            let about = format!("application:{}:{}", i.id, i.fingerprint);
+            let a = get(tx, &i.id)?;
+            if a.route == "bridge" {
+                bridge::candidate_yes(&c, tx, &a, &i, ready, &about)?;
+            }
+            let how = documents::approval(&c, tx, &a.candidate_id, i.statement_id.as_deref(), i.quote.as_deref(), ready, &about)?;
             let by = if crate::heard::is_person(&c.actor) { "owner" } else { "message" };
-            approve(tx, &ws, &i.id, &i.fingerprint, (by, &how, &c.actor), |p| cfg.submitters.iter().any(|s| s.platform() == p))
+            approve(tx, &ws, &i.id, &i.fingerprint, (by, &how, &c.actor), &cfg)
         })
     });
     s.ops.add(
@@ -798,9 +747,14 @@ pub fn register(s: &mut Setup) {
             .for_team(),
         |c: Ctx, i: Settle| async move {
             let ws = c.workspace()?.to_string();
+            let current = c.read(|db| get(db, &i.id))?;
+            access::check(&c, &current.candidate_id, "careers.application_settle")?;
+            if current.route == "bridge" {
+                return delivery::check(&c, &current, &i).await;
+            }
             c.write(|tx| {
                 let a = get(tx, &i.id)?;
-                if a.state != ApplicationState::Uncertain {
+                if a.route == "bridge" || a.state != ApplicationState::Uncertain {
                     return Err(Error::conflict("This application is not waiting to be settled."));
                 }
                 if let Some(r) = &a.receipt_id {
@@ -829,7 +783,8 @@ pub fn register(s: &mut Setup) {
         let Some((p, slug)) = adapters::detect(&i.url) else {
             return Err(Error::invalid("Applications can only be allowed on a job board Chausar recognises."));
         };
-        let supported = Config::of(&c).submitters.iter().any(|s| s.platform() == p);
+        let cfg = Config::of(&c);
+        let supported = supported(&cfg, &ws, p.as_str(), &slug);
         c.write(|tx| {
             tx.execute(
                 "INSERT INTO careers_submission_sites(id,workspace_id,platform,slug,allowed,note,at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(workspace_id,platform,slug) DO UPDATE SET allowed=excluded.allowed, note=excluded.note, at=excluded.at",
@@ -843,7 +798,8 @@ pub fn register(s: &mut Setup) {
         let out: Vec<Site> = c.read(|db| {
             all(db, "SELECT platform, slug, allowed, note FROM careers_submission_sites WHERE workspace_id=? ORDER BY platform, slug", [&ws], |r| {
                 let platform: String = r.get(0)?;
-                Ok(Site { supported: cfg.submitters.iter().any(|s| s.platform().as_str() == platform), platform, slug: r.get(1)?, allowed: r.get(2)?, note: r.get(3)? })
+                let slug: String = r.get(1)?;
+                Ok(Site { supported: supported(&cfg, &ws, &platform, &slug), platform, slug, allowed: r.get(2)?, note: r.get(3)? })
             })
         })?;
         Ok(out)

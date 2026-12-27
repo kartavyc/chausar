@@ -679,7 +679,14 @@ pub(crate) fn register(s: &mut Setup) {
     o.add(
         Op::write("receipts.settle", "Settle an uncertain action").ui_only(),
         |c: Ctx, i: ReceiptSettle| async move {
-            let r: Receipt = c.write(|tx| external::settle(tx, &i.id, i.happened, i.note.as_deref()))?;
+            let r: Receipt = c.write(|tx| {
+                // A connector that requires provider proof owns reconciliation, even for the owner.
+                let receipt = external::get(tx, &i.id)?;
+                if receipt.key.starts_with("verified:") {
+                    return Err(Error::conflict("Only the connected service can confirm this receipt."));
+                }
+                external::settle(tx, &i.id, i.happened, i.note.as_deref())
+            })?;
             Ok(r)
         },
     );

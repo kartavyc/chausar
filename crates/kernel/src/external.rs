@@ -104,6 +104,11 @@ pub enum Dispatch {
 }
 
 pub fn uncertain(r: &Receipt) -> Error {
+    if r.key.starts_with("verified:") {
+        return Error::new(Code::Uncertain, format!("We can't confirm whether this happened: {}", r.summary))
+            .recovery("Check the status through the connected service. Do not send it again.")
+            .data(serde_json::json!({ "receipt_id": r.id }));
+    }
     Error::new(Code::Uncertain, format!("We can't confirm whether this happened: {}", r.summary))
         .recovery("Check the other service, then mark it as done or not done. Chausar will not repeat it until then.")
         .data(serde_json::json!({ "receipt_id": r.id }))
@@ -113,7 +118,8 @@ impl Ctx {
     /// Perform one external action exactly as many times as we can prove is safe.
     ///
     /// `key` identifies the real-world action (for example `email:{draft_id}:{version}`). A confirmed
-    /// key returns its saved response without calling `f` again.
+    /// key returns its saved response without calling `f` again. Reserve the `verified:` prefix
+    /// for actions that only the owning connector may settle with provider evidence.
     pub async fn external<F, Fut>(
         &self,
         tool: &str,

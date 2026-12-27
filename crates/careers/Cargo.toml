@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 async-trait.workspace = true
 axum.workspace = true
+base64.workspace = true
 chausar-connect = { path = "../connect" }
 chausar-kernel.workspace = true
 chausar-net = { path = "../net" }

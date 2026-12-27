@@ -1629,6 +1629,10 @@
       "crate": "business"
     },
     {
+      "text": "Ask the operator to check the connection.",
+      "crate": "careers"
+    },
+    {
       "text": "Ask the owner a question",
       "crate": "agents"
     },
@@ -2979,6 +2983,10 @@
     {
       "text": "Check the source files, then try again.",
       "crate": "content"
+    },
+    {
+      "text": "Check the status through the connected service. Do not send it again.",
+      "crate": "kernel"
     },
     {
       "text": "Check the symbol or add the matching package.json and type files to Files.",
@@ -8879,6 +8887,10 @@
     {
       "text": "Only the candidate can say this, and there is no message of theirs to show it.",
       "crate": "careers"
+    },
+    {
+      "text": "Only the connected service can confirm this receipt.",
+      "crate": "kernel"
     },
     {
       "text": "Only the creating agent and the workspace owner",
@@ -15142,6 +15154,10 @@
     },
     {
       "text": "The employer and the candidate said different things about this role, and the candidate has not said which to go by.",
+      "crate": "careers"
+    },
+    {
+      "text": "The employer’s application connection is unavailable.",
       "crate": "careers"
     },
     {

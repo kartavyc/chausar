@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the careers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The employer’s application connection is unavailable.": "नियोक्ता का आवेदन कनेक्शन उपलब्ध नहीं है।",
+  "Ask the operator to check the connection.": "संचालक से कनेक्शन जाँचने को कहें।",
   "Check the interview with {company} before counting it.": "{company} के इंटरव्यू को गिनने से पहले उसकी पुष्टि करें।",
   "Record whether the interview took place before adding an outcome.":
     "नतीजा लिखने से पहले दर्ज करें कि इंटरव्यू हुआ या नहीं।",

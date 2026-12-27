@@ -47,6 +47,7 @@ pub struct Others {
     threads: Mutex<BTreeMap<String, Value>>,
     /// Files that were made, with what is in them now.
     pub made: Mutex<BTreeMap<String, String>>,
+    bytes: Mutex<BTreeMap<String, String>>,
     /// How freely each run may act. Anything else has the usual level.
     pub levels: Mutex<BTreeMap<String, Autonomy>>,
     /// Somebody added a guest to every event in the calendar.
@@ -247,7 +248,7 @@ impl Module for Stand {
                     summary: v["text"].as_str().map(Into::into),
                     ..Default::default()
                 }),
-                "inbox.thread" | "files.get" => Op::read(name, name),
+                "inbox.thread" | "files.get" | "files.read" => Op::read(name, name),
                 "calendar.cancel" => Op::write(name, name).facts(move |_| Facts {
                     effect: seen.guests.load(std::sync::atomic::Ordering::SeqCst).then_some(Effect::Delete),
                     ..Default::default()
@@ -295,6 +296,11 @@ impl Module for Stand {
         op(s, "documents.make", |o, _, i| {
             let body = i["content"].as_str().unwrap_or_default();
             let sha = chausar_careers::text::sha(body);
+            use base64::Engine;
+            o.bytes.lock().unwrap().insert(
+                format!("file_{}", &sha[..8]),
+                base64::engine::general_purpose::STANDARD.encode(body),
+            );
             o.made.lock().unwrap().insert(format!("file_{}", &sha[..8]), sha);
             Ok(
                 json!({"id": format!("file_{}", &chausar_careers::text::sha(body)[..8]), "sha256": chausar_careers::text::sha(body), "path": i["path"]}),
@@ -310,6 +316,13 @@ impl Module for Stand {
             });
             op(s, "calendar.cancel", |_, _, _| Ok(json!({})));
         }
+        op(s, "files.read", |o, _, i| {
+            assert_eq!(i["encoding"], "base64");
+            let id = i["id"].as_str().unwrap();
+            let bytes = o.bytes.lock().unwrap().get(id).cloned();
+            let sha = o.made.lock().unwrap().get(id).cloned();
+            Ok(json!({"file":{"id":id,"sha256":sha},"base64":bytes}))
+        });
         op(s, "files.get", |o, _, i| {
             let sha = o.made.lock().unwrap().get(i["id"].as_str().unwrap_or_default()).cloned();
             Ok(json!({"id": i["id"], "path": format!("CVs/{}", i["id"]), "sha256": sha}))
@@ -330,6 +343,7 @@ pub struct World {
 pub struct Make {
     pub site: Option<String>,
     pub submitters: Vec<Arc<dyn Submitter>>,
+    pub bridge: Option<chausar_careers::applications::Bridge>,
     /// Add the real business module, so copies can be looked at.
     pub business: bool,
     pub home: Option<Home>,
@@ -346,7 +360,7 @@ impl Make {
         let o = self.others.unwrap_or_default();
         let bases = self.site.as_deref().map(Bases::all_at).unwrap_or_default();
         let mut m: Vec<Box<dyn Module>> = vec![
-            Box::new(Careers { timers: false, bases, submitters: self.submitters }),
+            Box::new(Careers { timers: false, bases, submitters: self.submitters, bridge: self.bridge }),
             Box::new(Net),
             Box::new(Stand(o.clone(), self.post.is_some(), self.calendar)),
         ];

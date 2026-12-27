@@ -111,9 +111,20 @@ fn items(c: &Connection, candidate: &str, now: Ms) -> Result<Vec<PageItem>> {
                     format!("Check your application: {name}"),
                     detail,
                     a.pack.link.clone(),
-                    &[("approve", "Approve exactly this", false), ("change", "Ask for a change", true)],
+                    &[
+                        (
+                            "approve",
+                            if a.route == "bridge" {
+                                "Approve sending this application"
+                            } else {
+                                "Approve exactly this"
+                            },
+                            false,
+                        ),
+                        ("change", "Ask for a change", true),
+                    ],
                 );
-                i.version = a.fingerprint[..20].into();
+                i.version = if a.route == "bridge" { a.fingerprint } else { a.fingerprint[..20].into() };
                 out.push(i);
             }
             ApplicationState::HandedOver => {
@@ -286,7 +297,7 @@ fn act(
                     key,
                     &a.fingerprint,
                     ("page", &how, &chausar_kernel::Actor::system("careers")),
-                    |p| cfg.submitters.iter().any(|s| s.platform() == p),
+                    cfg,
                 )?),
                 "applied" => drop(applications::report(tx, ws, key, &how)?),
                 "not_applied" => drop(applications::unreport(tx, key)?),

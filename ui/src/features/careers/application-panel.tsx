@@ -104,7 +104,7 @@ function Body({ a }: { a: Application }) {
         <p className="text-sm text-mute wrap-anywhere">{t("Where it goes: {link}", { link: a.pack.link })}</p>
       )}
       {a.state === "ready" && c && <RecordYes a={a} c={c} ready={!!shown && matches} />}
-      {c && <AfterYes a={a} c={c} />}
+      {c && <AfterYes a={a} c={c} ready={!!shown && matches} />}
     </div>
   );
 }
@@ -122,8 +122,8 @@ function asLines(a: Application, cv?: Document, letter?: Document): string[] {
 function explain(a: Application, c?: Candidate): string {
   const name = c ? first(c.name) : t("they");
   if (a.state === "ready")
-    return a.route === "direct"
-      ? t("Waiting for {name} to say yes. Once they do, it is sent to {company} on their site.", {
+    return a.route === "direct" || a.route === "bridge"
+      ? t("After {name} approves this version, the owner can send it to {company}.", {
           name,
           company: a.pack.company,
         })
@@ -139,6 +139,8 @@ function explain(a: Application, c?: Candidate): string {
     return t("{name} says they applied. It is their word until the employer replies.", { name });
   if (a.state === "approved")
     return t("{name} said yes to this exact version. It has not gone anywhere yet.", { name });
+  if (a.state === "uncertain" && a.route === "bridge")
+    return t("The employer has not confirmed this application.");
   if (a.state === "uncertain")
     return t(
       "We cannot tell whether it reached the employer. Check on their site before anything else is done.",
@@ -207,7 +209,8 @@ function Doc({ title, d, same }: { title: string; d: Document; same: boolean }) 
 
 /** For when the candidate said yes to the owner directly, by phone or in a message elsewhere. */
 function RecordYes({ a, c, ready }: { a: Application; c: Candidate; ready: boolean }) {
-  const known = useOwner() !== undefined;
+  const owner = useOwner();
+  const known = owner !== undefined;
   const can = useCan();
   const [words, setWords] = useState("");
   const [how, setHow] = useState<"call" | "chat" | "email">("call");
@@ -217,7 +220,11 @@ function RecordYes({ a, c, ready }: { a: Application; c: Candidate; ready: boole
     onSuccess: () => toast({ title: t("Their yes is recorded"), tone: "done" }),
   });
   const err = note.error ?? yes.error;
-  if (!can("careers.application_approve") || !can("careers.statement_add"))
+  if (
+    (a.route === "bridge" && !owner) ||
+    !can("careers.application_approve") ||
+    !can("careers.statement_add")
+  )
     return known && <p className="text-sm text-mute">{t("Only the owner can record a yes for someone.")}</p>;
   const run = async () => {
     const s = await note.mutateAsync({ candidate_id: c.id, kind: how, text: words.trim() });
@@ -232,6 +239,13 @@ function RecordYes({ a, c, ready }: { a: Application; c: Candidate; ready: boole
           "Record it only for this version, which you have just read. If anything in it changes, they are asked again.",
         )}
       </p>
+      {a.route === "bridge" && (
+        <p className="text-sm text-fg2">
+          {t(
+            "Ask if you may send this exact application. Record their full “Yes” or ask them to approve it on their page.",
+          )}
+        </p>
+      )}
       <Field label={t("How they said it")}>
         <Select
           value={how}

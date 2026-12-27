@@ -302,8 +302,17 @@ export const hi = {
   "Open the CV as a file": "सीवी को फ़ाइल के रूप में खोलें",
   "Open the letter as a file": "कवर लेटर को फ़ाइल के रूप में खोलें",
   they: "वे",
-  "Waiting for {name} to say yes. Once they do, it is sent to {company} on their site.":
-    "{name} की हाँ का इंतज़ार है। हाँ के बाद यह {company} की साइट पर भेजा जाएगा।",
+  "After {name} approves this version, the owner can send it to {company}.":
+    "{name} के इस संस्करण को मंज़ूर करने के बाद मालिक इसे {company} को भेज सकते हैं।",
+  "The employer has not confirmed this application.": "नियोक्ता ने इस आवेदन की पुष्टि नहीं की है।",
+  "Ask if you may send this exact application. Record their full “Yes” or ask them to approve it on their page.":
+    "पूछें कि क्या आप यही आवेदन भेज सकते हैं। उनका पूरा जवाब “हाँ” दर्ज करें या उन्हें अपने पेज पर इसे मंज़ूर करने को कहें।",
+  "Send {name}’s files and answers once for {job}. The checklist stays here.":
+    "{job} के लिए {name} की फ़ाइलें और जवाब एक बार भेजें। जाँच सूची यहीं रहेगी।",
+  "This checks the employer’s receipt without sending the application again.":
+    "आवेदन दोबारा भेजे बिना नियोक्ता की रसीद जाँची जाएगी।",
+  "Check application status": "आवेदन की स्थिति जाँचें",
+  "Employer reference: {reference}": "नियोक्ता का संदर्भ: {reference}",
   "Waiting for {name} to say yes. Once they do, it is handed to them to send to {company} themselves.":
     "{name} की हाँ का इंतज़ार है। हाँ के बाद यह उन्हें दिया जाएगा ताकि वे ख़ुद {company} को भेजें।",
   "{name} has it and sends it to the employer themselves.": "यह {name} के पास है और वे ख़ुद नियोक्ता को भेजते हैं।",
