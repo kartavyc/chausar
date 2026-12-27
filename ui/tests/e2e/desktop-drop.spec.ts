@@ -96,7 +96,9 @@ test("window drops choose one chat even if completion order changes or a pane is
   await expect(side.getByText(/^(slow|fast)\.txt$/)).toHaveText(["slow.txt", "fast.txt"]);
   await expect(main.getByRole("button", { name: /Remove .*\.txt/ })).toHaveCount(1);
   await drop(page, ["/test/no-point.txt"]);
-  await expect(page.getByText("File not added. Open one chat or folder and try again.")).toHaveCount(1);
+  await expect(
+    page.getByText("File not added. Open one chat or folder and try again.", { exact: true }),
+  ).toHaveCount(1);
   await page.screenshot({ path: info.outputPath("split-drops.png") });
   await drop(page, ["/test/chrome.txt"], { x: 0, y: 0 });
   await drop(page, ["/test/outside.txt"], { x: -1, y: 0.5 });
@@ -149,7 +151,9 @@ test("Files accepts a drop only on the open folder, never Trash or a side chat",
   await expect(page.locator("[data-drop-zone]")).toHaveCount(0);
   await drop(page, [make("deleted.txt")], at);
   await drop(page, [make("ambiguous.txt")]);
-  await expect(page.getByText("File not added. Open one chat or folder and try again.")).toBeVisible();
+  await expect(
+    page.getByText("File not added. Open one chat or folder and try again.", { exact: true }),
+  ).toBeVisible();
   await expect(get("Uploads/deleted.txt")).rejects.toThrow();
   await expect(get("Uploads/ambiguous.txt")).rejects.toThrow();
 });
