@@ -18,7 +18,7 @@ for (const happened of [true, false])
     // A killed job can still hold its 30 second lease at startup.
     test.setTimeout(120_000);
     await desk.call("providers.connect", { id: "openai", key: KEYS.good });
-    const { host, there, remoteAgent } = await computers(page, desk, worker, "member");
+    const { host, here, there, remoteAgent } = await computers(page, desk, worker, "member");
     const hits: string[] = [];
     // Every request is counted, whatever its key. Only the first one is left without an answer.
     const service = createServer((req, res) => {
@@ -147,7 +147,7 @@ for (const happened of [true, false])
         expect(hits).toEqual(["card-27", "card-27"]);
         expect(settled).toMatchObject([{ id: receipt!.id, state: "confirmed", attempts: 2 }]);
       }
-      expect(await desk.call("receipts.list", {})).toEqual([]);
+      expect(await desk.call("receipts.list", {}, here)).toEqual([]);
     } finally {
       await owner.close();
       await new Promise<void>((done) => {
