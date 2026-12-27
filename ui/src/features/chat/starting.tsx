@@ -1,3 +1,4 @@
+import { FirstChoices } from "./first-choice";
 import {
   ChartNoAxesCombined,
   Workflow,
@@ -12,11 +13,18 @@ import {
 import { useOwner } from "@/shell/role";
 import { t } from "@/i18n";
 
-export function Starting({ write }: { write: (text: string, file?: boolean) => void }) {
+export function Starting({
+  write,
+  preview,
+}: {
+  preview: boolean;
+  write: (text: string, file?: boolean) => void;
+}) {
   const owner = useOwner();
-  const ideas = [
+  const featured = [
     {
       icon: Sprout,
+      direction: "income" as const,
       label: t("Grow my income"),
       text: t(
         "Ask me one question at a time about my work, skills and free time. Then suggest three things I could sell and how to test demand for each.",
@@ -24,6 +32,7 @@ export function Starting({ write }: { write: (text: string, file?: boolean) => v
     },
     {
       icon: Calculator,
+      direction: "pricing" as const,
       label: t("Test my pricing"),
       text: t(
         "Help me test a price for my service. Ask for my price, costs, demand and capacity, then show the monthly estimate I can adjust here.",
@@ -31,11 +40,14 @@ export function Starting({ write }: { write: (text: string, file?: boolean) => v
     },
     {
       icon: Images,
+      direction: "design" as const,
       label: t("Compare post ideas"),
       text: t(
         "Ask what I sell and who I want to reach. Show three different post designs here so I can choose one to edit. Leave them unpublished.",
       ),
     },
+  ];
+  const ideas = [
     {
       icon: ListChecks,
       label: t("Plan this week"),
@@ -79,19 +91,33 @@ export function Starting({ write }: { write: (text: string, file?: boolean) => v
         "Help me create an agent. Ask what I want to delegate, then propose a teammate and a first assignment I can review here.",
       ),
     });
+  if (!preview) ideas.unshift(...featured);
   return (
-    <div className="mt-4 flex flex-wrap gap-2">
-      {ideas.map(({ icon: Icon, label, text, file }) => (
-        <button
-          key={label}
-          type="button"
-          className="flex items-center gap-2 rounded-full border border-line-strong bg-surface px-3.5 py-2 text-sm text-fg2 hover:bg-accent-soft"
-          onClick={() => write(text, file)}
-        >
-          <Icon size={15} aria-hidden className="text-accent-text" />
-          {label}
-        </button>
-      ))}
+    <div className="mt-4 flex flex-col gap-3">
+      {preview && (
+        <FirstChoices
+          items={featured.map((idea) => ({
+            label: idea.label,
+            icon: idea.icon,
+            direction: idea.direction,
+            preview: idea.text,
+            pick: () => write(idea.text),
+          }))}
+        />
+      )}
+      <div className="flex flex-wrap gap-2">
+        {ideas.map(({ icon: Icon, label, text, file }) => (
+          <button
+            key={label}
+            type="button"
+            className="flex items-center gap-2 rounded-full border border-line-strong bg-surface px-3.5 py-2 text-sm text-fg2 hover:bg-accent-soft"
+            onClick={() => write(text, file)}
+          >
+            <Icon size={15} aria-hidden className="text-accent-text" />
+            {label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

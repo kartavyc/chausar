@@ -1,3 +1,4 @@
+import { FirstChoices, type FirstChoice } from "./first-choice";
 import { useState, type RefObject } from "react";
 import {
   ArrowUpRight,
@@ -185,85 +186,113 @@ function Starts({
     source.set((d) => (busy(d) ? d : { ...d, text }));
     composer.current.focus();
   }
+  const earn = t(
+    "Ask me one question at a time about my skills and available hours. Then suggest one service I could offer and how to find the first customer.",
+  );
+  const brief = t(
+    "Help me write a brief. Ask about the audience, deliverable and deadline, then draft a checklist for review.",
+  );
+  const starters: FirstChoice[] = [];
+  if (explore && !skill) {
+    starters.push({
+      direction: "income",
+      label: t("Explore paid work"),
+      detail: t("Draft a question about my skills"),
+      icon: Route,
+      preview: earn,
+      pick: () => write(earn),
+    });
+    if (browse)
+      starters.push({
+        direction: "file",
+        label: t("Work from a file"),
+        detail: t("Preview, attach or quote"),
+        icon: FolderOpen,
+        preview: t(
+          "Choose a workspace file to preview. Attach that version or add an excerpt to your draft.",
+        ),
+        pick: () => pick(true),
+      });
+    starters.push({
+      direction: "brief",
+      label: t("Draft a brief"),
+      detail: t("Decide what success looks like"),
+      icon: FileText,
+      preview: brief,
+      pick: () => write(brief),
+    });
+  }
   return (
     <>
-      <div className="flex flex-col gap-2 @min-[31rem]:flex-row">
-        {plan ? (
-          <Start
-            icon={Route}
-            label={t("Review your plan")}
-            detail={cleanText(plan.title)}
-            tone="text-accent-text"
-            open={() => go("/plans/" + encodeURIComponent(plan.id))}
-            link
-          />
-        ) : explore ? (
-          <Start
-            icon={Route}
-            label={t("Explore paid work")}
-            detail={t("Draft a question about my skills")}
-            tone="text-accent-text"
-            open={() =>
-              write(
-                t(
-                  "Ask me one question at a time about my skills and available hours. Then suggest one service I could offer and how to find the first customer.",
-                ),
-              )
-            }
-          />
-        ) : (
-          <Start
-            icon={ListChecks}
-            label={t("Break down a task")}
-            detail={t("Draft a request for next steps")}
-            tone="text-accent-text"
-            open={() =>
-              write(
-                t(
-                  "Ask me what I need to finish and by when. Then suggest the first three steps and what I should check at each step.",
-                ),
-              )
-            }
-          />
-        )}
-        {browse && (
-          <Start
-            icon={FolderOpen}
-            label={t("Work from a file")}
-            detail={t("Preview, attach or quote")}
-            tone="text-prod"
-            open={() => pick(true)}
-          />
-        )}
-        {skill && skill.current ? (
-          <Start
-            key={skill.current.id}
-            icon={BookOpen}
-            label={t("Add a skill to your draft")}
-            detail={cleanText(skill.name) + " · " + t("Version {n}", { n: skill.current.version })}
-            tone="text-mkt"
-            open={() => {
-              if (!composer.current) return;
-              source.set((d) => (busy(d) ? d : { ...d, skill: selectedSkill(skill, agent) }));
-              composer.current.focus();
-            }}
-          />
-        ) : (
-          <Start
-            icon={FileText}
-            label={t("Draft a brief")}
-            detail={t("Decide what success looks like")}
-            tone="text-mkt"
-            open={() =>
-              write(
-                t(
-                  "Help me write a brief. Ask about the audience, deliverable and deadline, then draft a checklist for review.",
-                ),
-              )
-            }
-          />
-        )}
-      </div>
+      {starters.length ? (
+        <FirstChoices items={starters} />
+      ) : (
+        <div className="flex flex-col gap-2 @min-[31rem]:flex-row">
+          {plan ? (
+            <Start
+              icon={Route}
+              label={t("Review your plan")}
+              detail={cleanText(plan.title)}
+              tone="text-accent-text"
+              open={() => go("/plans/" + encodeURIComponent(plan.id))}
+              link
+            />
+          ) : explore ? (
+            <Start
+              icon={Route}
+              label={t("Explore paid work")}
+              detail={t("Draft a question about my skills")}
+              tone="text-accent-text"
+              open={() => write(earn)}
+            />
+          ) : (
+            <Start
+              icon={ListChecks}
+              label={t("Break down a task")}
+              detail={t("Draft a request for next steps")}
+              tone="text-accent-text"
+              open={() =>
+                write(
+                  t(
+                    "Ask me what I need to finish and by when. Then suggest the first three steps and what I should check at each step.",
+                  ),
+                )
+              }
+            />
+          )}
+          {browse && (
+            <Start
+              icon={FolderOpen}
+              label={t("Work from a file")}
+              detail={t("Preview, attach or quote")}
+              tone="text-prod"
+              open={() => pick(true)}
+            />
+          )}
+          {skill && skill.current ? (
+            <Start
+              key={skill.current.id}
+              icon={BookOpen}
+              label={t("Add a skill to your draft")}
+              detail={cleanText(skill.name) + " · " + t("Version {n}", { n: skill.current.version })}
+              tone="text-mkt"
+              open={() => {
+                if (!composer.current) return;
+                source.set((d) => (busy(d) ? d : { ...d, skill: selectedSkill(skill, agent) }));
+                composer.current.focus();
+              }}
+            />
+          ) : (
+            <Start
+              icon={FileText}
+              label={t("Draft a brief")}
+              detail={t("Decide what success looks like")}
+              tone="text-mkt"
+              open={() => write(brief)}
+            />
+          )}
+        </div>
+      )}
       <p className="text-center text-xs text-mute">
         {t("Pick a starting point or write your own request. You decide when to send.")}
       </p>

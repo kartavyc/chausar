@@ -1,4 +1,6 @@
 export const hi = {
+  "Ask about my skills and time, one question at a time. Suggest a service I could sell, who would buy it and how to reach my first customer.":
+    "मेरे हुनर और समय के बारे में एक बार में एक सवाल पूछें। सुझाएँ कि मैं कौन सी सेवा बेच सकता हूँ, उसे कौन खरीदेगा और पहले ग्राहक तक कैसे पहुँचूँ।",
   "Today’s work": "आज का काम",
   "Jobs running": "काम चल रहे हैं",
   "1 job running": "1 काम चल रहा है",

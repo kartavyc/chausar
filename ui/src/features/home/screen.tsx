@@ -65,6 +65,18 @@ export default function Home() {
   const talks = useHas("conversations.create") && can("conversations.create");
   const resume = usePlanStep();
   const fresh = useEmptyWorkspace() && talks && !resume;
+  // Bring recent conversations into the main column on a quiet day only.
+  // Active requests, the earning plan and the person's own tasks stay first.
+  const recent =
+    talks && !fresh && can("conversations.list") && can("conversations.get") && can("messages.list");
+  const room =
+    !resume &&
+    !needs.count &&
+    !mine.length &&
+    !yours.length &&
+    !next.data?.length &&
+    !aside &&
+    !reminders.items.length;
   const box = useRef<ComposerHandle>(null);
   return (
     <Page title={t("Home")} width="wide">
@@ -107,6 +119,7 @@ export default function Home() {
                   {fresh ? <Begin box={box} /> : <Ideas box={box} />}
                 </div>
               )}
+              {recent && room && <ContinueWork />}
               <MyWork tasks={mine} />
               {said.isEnabled && <Notices />}
               {can("jobs.list") && <BackgroundTrouble />}
@@ -125,7 +138,7 @@ export default function Home() {
             </div>
           </div>
           <div className="contents min-w-0 @min-[52rem]:block">
-            {talks && !fresh && <ContinueWork earning={resume?.source} />}
+            {recent && !room && <ContinueWork earning={resume?.source} />}
             <div className="order-last min-w-0 border-t border-line pt-5 @min-[52rem]:border-t-0 @min-[52rem]:pt-0">
               <Desk />
             </div>

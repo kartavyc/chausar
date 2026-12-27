@@ -78,7 +78,15 @@ function ComposeTo({ asked }: { asked: string | null }) {
           <Audience />
           {writes && <ImportChat agents={chosen} />}
         </div>
-        {writes && <DraftOffer area="new" after={() => box.current?.focus()} />}
+        {writes && (
+          <DraftOffer
+            area="new"
+            after={(file) => {
+              box.current?.focus();
+              if (file) box.current?.pick();
+            }}
+          />
+        )}
         {!writes ? (
           <LookOnly />
         ) : (
@@ -115,8 +123,9 @@ function ComposeTo({ asked }: { asked: string | null }) {
             />
           ) : (
             <Starting
+              preview={!!only?.lead}
               write={(words, file) => {
-                setDraft(words);
+                if (!setDraft(words, { file })) return;
                 box.current?.focus();
                 if (file) box.current?.pick();
               }}
