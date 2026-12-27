@@ -292,6 +292,12 @@ export function BriefForm({
           chosen={b.asset_ids ?? []}
           onChange={(v) => set("asset_ids", v)}
         />
+        <Pick
+          kind="video"
+          label={t("Videos it may use")}
+          chosen={b.asset_ids ?? []}
+          onChange={(v) => set("asset_ids", v)}
+        />
         {save.error && <ErrorNote error={save.error} />}
       </div>
     </Dialog>
@@ -388,7 +394,7 @@ export default function CampaignBody({ p }: { p: ContentProject }) {
           )}
         </dl>
         {!!brief.asset_ids?.length && (
-          <ul className="mt-3 flex flex-wrap gap-2" aria-label={t("Pictures it may use")}>
+          <ul className="mt-3 flex flex-wrap gap-2" aria-label={t("Campaign pictures and videos")}>
             {brief.asset_ids.map((id) => (
               <li key={id}>
                 <ThumbOf id={id} small />
@@ -452,7 +458,7 @@ function Plan({ p, body }: { p: ContentProject; body: Body }) {
       ) : (
         <p className="text-sm text-fg2">
           {t(
-            "An agent uses your brief, brand kit and pictures to draft a concept, storyboard and campaign assets. Drafting again replaces them.",
+            "An agent uses your brief, brand kit, pictures and videos to draft a concept, storyboard and campaign assets. Drafting again replaces them.",
           )}
         </p>
       )}

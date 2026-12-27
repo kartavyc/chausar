@@ -154,6 +154,7 @@ function ShotForm({
           />
         </Field>
         <Pick one label={t("Picture")} chosen={picture} onChange={setPicture} />
+        <Pick one kind="video" label={t("Video")} chosen={picture} onChange={setPicture} />
         {save.error && <ErrorNote error={save.error} />}
       </div>
     </Dialog>

@@ -329,14 +329,16 @@ export const hi = {
   "What must be said": "जो कहना ज़रूरी है",
   "Prices, legal lines. One per line.": "कीमतें, क़ानूनी पंक्तियाँ। हर पंक्ति में एक।",
   "Pictures it may use": "जिन तस्वीरों का इस्तेमाल हो सकता है",
+  "Videos it may use": "जिन वीडियो का इस्तेमाल हो सकता है",
+  "Campaign pictures and videos": "अभियान की तस्वीरें और वीडियो",
   Storyboard: "स्टोरीबोर्ड",
   "On screen: {text}": "स्क्रीन पर: {text}",
   "Draft it again": "फिर बनाएँ",
   "Draft a plan": "योजना बनवाएँ",
   "Key messages": "मुख्य संदेश",
   Hooks: "शुरुआती पंक्तियाँ",
-  "An agent uses your brief, brand kit and pictures to draft a concept, storyboard and campaign assets. Drafting again replaces them.":
-    "एजेंट ब्रीफ़, ब्रांड किट और तस्वीरों से विचार, स्टोरीबोर्ड और अभियान की सामग्री बनाता है। दोबारा बनवाने पर ये बदल जाते हैं।",
+  "An agent uses your brief, brand kit, pictures and videos to draft a concept, storyboard and campaign assets. Drafting again replaces them.":
+    "एजेंट ब्रीफ़, ब्रांड किट, तस्वीरों और वीडियो से विचार, स्टोरीबोर्ड और अभियान की सामग्री बनाता है। दोबारा बनवाने पर ये बदल जाते हैं।",
   "Campaign assets": "अभियान की सामग्री",
   "Refresh files": "फिर बनाएँ",
   "Create assets": "सामग्री बनाएँ",
