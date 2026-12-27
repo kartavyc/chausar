@@ -18,6 +18,14 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | Content → Compare cuts | Annotate the longer ending and export the feedback without changing the clips. | content-compare | 1 | together.png |
 | Content → Cut from words | Reorder passages, correct captions and inspect the exported media. | content-word-cut | 1 | cut.mp4 |
 | Content → SEO link review | Import real-format local files. Exclude existing body links, switch destinations, recover a missing label, try a broken sitemap and export only checked rows. No website requests. | content-links | 2 | link-review-1440.png link-review-390.png |
+| Home → Start a chat | Preview the request in the selected workspace. Verify the attachment decision on a small screen. | first-choice | 2 | home-first.png chat-pricing-mobile.png |
+| Chat → New task | Keep drafts independent across turns and at narrow widths. Reassign the job, verify the new attempt and check the old receipt. | chat-jobs | 4 | quick-start.png threads.png attempts.png hindi.png |
+| Chat → Review the reply | Leave a plan step open. A completion alert must give way to a review without retrying or exposing private notes. | agent-finish | 1 | finish-check.png |
+| Inbox → Check now | Distinguish a Gmail chat link from inbox access. Resume incomplete setup, switch accounts and try to repeat a paused check. | gmail-sync | 5 | gmail-inbox.png gmail-gap.png gmail-checked.png gmail-pause-hi.png |
+| Marketplace → Skill sets | Select part of a set, check existing installs and interrupt a receipt. Do not send the example or continue on an unresolved install. | market-sets | 4 | discover.png review-small.png |
+| Content → Studio | Review the request before chat or campaign setup. Switch workspace or role and verify that a photo never travels silently. | content-studio-context | 3 | studio-review.png studio-campaign-phone.png |
+| Content → Captions | Split at the playhead, introduce a competing edit, save in Hindi and compare real exported video with the preview. | content-caption-editor | 3 | captioned.mp4 compact.png conflict.png |
+| Marketplace → Photo editor | Compare crops and final pixels, cancel a new edit, switch to a reader and try outdated tool links. | content-photo-editor | 4 | market-create.png photo-editor.png photo-phone-adjustments.png |
 
 ## Repeat locally
 
