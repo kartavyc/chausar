@@ -6,7 +6,9 @@ use rusqlite::{Connection, OptionalExtension};
 use serde_json::json;
 
 fn private_tool(tool: &str) -> bool {
-    tool.starts_with("browser.") || tool.starts_with("phone.")
+    tool.starts_with("browser.")
+        || tool.starts_with("phone.")
+        || matches!(tool, "briefings.private_follow_ups" | "briefings.change_follow_up")
 }
 
 pub(crate) fn private(c: &Ctx, tool: &str) -> bool {

@@ -1790,6 +1790,14 @@ export type Change3 = {
   after?: string | null;
 };
 
+export type ChangeFollowUp = {
+  /** The exact ID returned by briefings.private_follow_ups in this request. */
+  id: string;
+  action: FollowUpAction;
+  /** Only for snooze. Future workspace local time, YYYY-MM-DD HH:MM. */
+  until?: string | null;
+};
+
 export type ChangeIn = {
   id: string;
   text?: string | null;
@@ -4420,6 +4428,8 @@ export type FollowUp = {
   created_at: number;
 };
 
+export type FollowUpAction = "complete" | "dismiss" | "snooze";
+
 export type FollowUpInput = {
   route?: string | null;
   thread_id: string;
@@ -4430,6 +4440,12 @@ export type FollowUpInput = {
   after_hours?: number | null;
   /** Or at this time (Unix ms). */
   at?: number | null;
+};
+
+export type FollowUpPage = {
+  timezone: string;
+  items: PrivateFollowUp[];
+  more: boolean;
 };
 
 export type FollowUpState = "waiting" | "sent" | "stopped";
@@ -10306,6 +10322,19 @@ export type PrivateAction = {
 export type PrivateControl = {
   tab: string;
   action: PrivateAction;
+};
+
+export type PrivateFollowUp = {
+  id: string;
+  agent_id?: string | null;
+  kind: DailyUpdateKind;
+  title: string;
+  on_date?: string | null;
+  received_at?: number | null;
+};
+
+export type PrivateFollowUps = {
+  offset?: number;
 };
 
 export type PrivateFrame = {
@@ -16723,6 +16752,8 @@ export interface Ops {
   "backups.restored": { input: Empty; output: LastRestore };
   /** What changed since a backup (read) */
   "backups.since": { input: ABackup; output: Since2 };
+  /** Change a private follow-up (write) */
+  "briefings.change_follow_up": { input: ChangeFollowUp; output: null };
   /** Review one customer before a call (read) */
   "briefings.customer": { input: ById; output: CustomerBrief };
   /** End of day (read) */
@@ -16739,6 +16770,8 @@ export interface Ops {
   "briefings.primary": { input: Empty; output: PrimaryAgent };
   /** Choose the primary agent and daily updates (write) */
   "briefings.primary_save": { input: ChoosePrimary; output: PrimaryAgent };
+  /** List private follow-ups (read) */
+  "briefings.private_follow_ups": { input: PrivateFollowUps; output: FollowUpPage };
   /** When the daily briefing comes (read) */
   "briefings.settings": { input: Empty; output: BriefingTimesView };
   /** Change when the daily briefing comes (write) */

@@ -76,9 +76,13 @@ const CORE: &[&str] = &[
 /// once, so a restart treats them as changes, and a reviewer may not use them.
 const OWN: &[&str] =
     &["runs.plan", "runs.report", "runs.wait", "view.show", "messages.ask", "market.suggest"];
+pub(crate) const FOLLOW_UPS: &str = "briefings.private_follow_ups";
+pub(crate) const CHANGE_FOLLOW_UP: &str = "briefings.change_follow_up";
 /// Listed up front when the agent may use them; everything else is found with tools.search.
 const HANDY: &[&str] = &[
     crate::own::question::ANSWER,
+    FOLLOW_UPS,
+    CHANGE_FOLLOW_UP,
     "files.list",
     "files.read",
     "files.write",
@@ -142,6 +146,7 @@ pub struct Toolbox {
     /// A user-selected MCP tool narrows discovery, including static MCP catalog operations.
     requested: Option<String>,
     mcp_blocked: bool,
+    private_chat: bool,
     /// Only looks. Used by the reviewer, who must not change what it judges.
     read_only: bool,
     writer: Option<Arc<Writer>>,
@@ -158,6 +163,24 @@ impl Toolbox {
         let (run_id, only) = (run.id.clone(), run.tools.clone());
         let mcp_blocked = ctx.read(|db| crate::queue::request::blocked(db, &run_id))?;
         let requested = ctx.read(|db| crate::queue::request::saved(db, &run_id))?.map(|pin| pin.tool);
+        // Discovery only. The operations recheck the live request and its
+        // permissions before revealing an item and again on approval.
+        let private_chat = writer.is_some()
+            && run.kind == run::RunKind::Chat
+            && run.actor == chausar_kernel::Actor::Owner
+            && !run.computer_blocked
+            && run.parent_run_id.is_none()
+            && only.is_none()
+            && requested.is_none()
+            && !mcp_blocked
+            && ctx.read(|db| {
+                Ok(db
+                    .prepare_cached(
+                        "SELECT 1 FROM conversations WHERE id=? AND workspace_id=? AND kind='direct'
+                 AND parent_id IS NULL AND about IS NULL AND origin='owner' AND state='open'",
+                    )?
+                    .exists([&run.conversation_id, &run.workspace_id])?)
+            })?;
         Ok(Toolbox {
             ctx,
             agent,
@@ -166,11 +189,15 @@ impl Toolbox {
             only,
             requested,
             mcp_blocked,
+            private_chat,
             read_only: writer.is_none(),
             writer,
         })
     }
     fn within(&self, name: &str) -> bool {
+        if matches!(name, FOLLOW_UPS | CHANGE_FOLLOW_UP) && !self.private_chat {
+            return false;
+        }
         // These tools dispatch other browser operations through the kernel. The kernel
         // checks each step's policy but does not hold this turn's two tool lists.
         if matches!(name, "browser.run_steps" | "browser.replay") {
@@ -299,9 +326,11 @@ impl Toolbox {
                 }
             }
             let id = new_id("call");
+            // An opaque selection belongs only to this request and its approval.
+            let saved = if spec.name == CHANGE_FOLLOW_UP { json!({}) } else { redact::value(input) };
             tx.execute(
                 "INSERT INTO run_calls(id,workspace_id,run_id,turn,name,title,effect,idempotent,digest,input,state,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,'started',?11,?11)",
-                params![id, self.ctx.workspace()?, self.run_id, self.turn, spec.name, spec.title, enum_str(&effect)?, repeats, digest, redact::value(input).to_string(), tx.now],
+                params![id, self.ctx.workspace()?, self.run_id, self.turn, spec.name, spec.title, enum_str(&effect)?, repeats, digest, saved.to_string(), tx.now],
             )?;
             Ok(Ready::Go(id))
         })
@@ -323,7 +352,7 @@ impl Toolbox {
                 Err(e) => (serde_json::to_string(e)?, CallEvent::Fail),
             };
             let out = if out.len() > KEPT { json!(cut(&out, 0, KEPT / 4).0).to_string() } else { out };
-            tx.execute("UPDATE run_calls SET output=? WHERE id=?", params![out, id])?;
+            calls::save_output(tx, id, &out)?;
             tx.advance::<CallMachine>(id, event, None)?;
             Ok(())
         })

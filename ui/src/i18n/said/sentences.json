@@ -1593,6 +1593,10 @@
       "crate": "social"
     },
     {
+      "text": "Ask in a private chat between the owner and one active agent.",
+      "crate": "business"
+    },
+    {
       "text": "Ask someone else, or do it yourself.",
       "crate": "agents"
     },
@@ -2183,6 +2187,10 @@
     {
       "text": "Change a post",
       "crate": "social"
+    },
+    {
+      "text": "Change a private follow-up",
+      "crate": "business"
     },
     {
       "text": "Change a record",
@@ -3011,6 +3019,10 @@
     {
       "text": "Choose a folder, not a file.",
       "crate": "files"
+    },
+    {
+      "text": "Choose a future local time that occurs once, in the format YYYY-MM-DD HH:MM.",
+      "crate": "business"
     },
     {
       "text": "Choose a later one.",
@@ -4249,6 +4261,10 @@
       "crate": "business"
     },
     {
+      "text": "Dismiss follow-up",
+      "crate": "business"
+    },
+    {
       "text": "Dismiss this update on Home",
       "crate": "business"
     },
@@ -5243,6 +5259,10 @@
     {
       "text": "Give a list of words.",
       "crate": "careers"
+    },
+    {
+      "text": "Give a local time only when snoozing a follow-up.",
+      "crate": "business"
     },
     {
       "text": "Give a mapping with amount, or credit and debit columns.",
@@ -6941,6 +6961,14 @@
       "crate": "careers"
     },
     {
+      "text": "List private follow-ups",
+      "crate": "business"
+    },
+    {
+      "text": "List private follow-ups starting at",
+      "crate": "business"
+    },
+    {
       "text": "List recent direct WhatsApp chats",
       "crate": "connect"
     },
@@ -7486,6 +7514,10 @@
     },
     {
       "text": "Mark an offer as sent",
+      "crate": "business"
+    },
+    {
+      "text": "Mark follow-up complete",
       "crate": "business"
     },
     {
@@ -8627,6 +8659,10 @@
     {
       "text": "Only the owner can clear site data.",
       "crate": "browser"
+    },
+    {
+      "text": "Only the owner can confirm a change to a private follow-up.",
+      "crate": "business"
     },
     {
       "text": "Only the owner can continue it. You can start a new run of what is live now.",
@@ -12197,6 +12233,14 @@
       "crate": "dashboards"
     },
     {
+      "text": "Snooze follow-up",
+      "crate": "business"
+    },
+    {
+      "text": "Snooze until",
+      "crate": "business"
+    },
+    {
       "text": "So they are never contacted again. It cannot be turned back into the addresses.",
       "crate": "business"
     },
@@ -12323,6 +12367,10 @@
     {
       "text": "Something tried to state a commercial term you have not decided. It was refused.",
       "crate": "careers"
+    },
+    {
+      "text": "Source record",
+      "crate": "business"
     },
     {
       "text": "Speak a little longer.",
@@ -16691,6 +16739,10 @@
     {
       "text": "This follow-up has already started or ended.",
       "crate": "connect"
+    },
+    {
+      "text": "This follow-up is no longer available. List the open follow-ups again.",
+      "crate": "business"
     },
     {
       "text": "This form has conflicting or invalid fields. Ask for a new form.",

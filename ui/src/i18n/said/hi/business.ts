@@ -2,6 +2,22 @@ import type { Words } from "../../said-match";
 
 /** What the business crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Ask in a private chat between the owner and one active agent.": "मालिक और एक सक्रिय एजेंट की निजी चैट में पूछें।",
+  "Change a private follow-up": "निजी फ़ॉलो-अप बदलें",
+  "Choose a future local time that occurs once, in the format YYYY-MM-DD HH:MM.":
+    "आगे का ऐसा स्थानीय समय चुनें जो एक ही बार आए। इसे YYYY-MM-DD HH:MM में लिखें।",
+  "Dismiss follow-up": "फ़ॉलो-अप हटाएँ",
+  "Give a local time only when snoozing a follow-up.": "सिर्फ़ फ़ॉलो-अप टालते समय स्थानीय समय दें।",
+  "List private follow-ups": "निजी फ़ॉलो-अप देखें",
+  "List private follow-ups starting at": "निजी फ़ॉलो-अप की सूची यहाँ से दिखाएँ",
+  "Mark follow-up complete": "फ़ॉलो-अप को पूरा चिह्नित करें",
+  "Only the owner can confirm a change to a private follow-up.":
+    "सिर्फ़ मालिक निजी फ़ॉलो-अप में बदलाव की पुष्टि कर सकते हैं।",
+  "Snooze follow-up": "फ़ॉलो-अप टालें",
+  "Snooze until": "इस समय तक टालें",
+  "Source record": "मूल रिकॉर्ड",
+  "This follow-up is no longer available. List the open follow-ups again.":
+    "यह फ़ॉलो-अप अब उपलब्ध नहीं है। खुले फ़ॉलो-अप की सूची फिर से देखें।",
   "Customer records changed during the review. Try again.":
     "समीक्षा के दौरान ग्राहक के रिकॉर्ड बदल गए। फिर कोशिश करें।",
   "Only people can open customer briefs.": "सिर्फ़ लोग ही ग्राहकों का सारांश खोल सकते हैं।",

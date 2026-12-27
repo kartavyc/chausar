@@ -1,6 +1,7 @@
 //! Private Home suggestions. Only an owner looking at Home can claim slots.
 //! Never run an agent, grant access, turn on a schedule or share chat text.
 mod evidence;
+mod follow_ups;
 
 use crate::{briefing_send, says, util};
 use chausar_kernel::{
@@ -175,10 +176,10 @@ fn updates(tx: &Tx, ws: &str, expected: i64) -> Result<Vec<DailyUpdate>> {
     let mut items = Vec::new();
     let mut unseen = Vec::new();
     let mut seen = tx.prepare_cached(
-        "SELECT id, day, shown_at, state FROM briefing_updates
+        "SELECT id, day, shown_at, state, snooze_until FROM briefing_updates
                              WHERE workspace_id=? AND fingerprint=?",
     )?;
-    for source in evidence::fresh(tx, ws, today, &agent)? {
+    for source in evidence::fresh(tx, ws, today, &agent, evidence::View::Home)? {
         let fingerprint = source.fingerprint();
         let prior = seen
             .query_row(params![ws, fingerprint], |r| {
@@ -187,11 +188,14 @@ fn updates(tx: &Tx, ws: &str, expected: i64) -> Result<Vec<DailyUpdate>> {
                     r.get::<_, String>(1)?,
                     r.get::<_, Ms>(2)?,
                     r.get::<_, String>(3)?,
+                    r.get::<_, Option<Ms>>(4)?,
                 ))
             })
             .optional()?;
         match prior {
-            Some((id, d, at, state)) if d == day && at <= tx.now && state == "shown" => {
+            Some((id, d, at, state, until))
+                if d == day && at <= tx.now && state == "shown" && until.is_none_or(|t| t <= tx.now) =>
+            {
                 items.push(DailyUpdate { id, evidence: source });
             }
             None if left > 0 => {
@@ -204,9 +208,9 @@ fn updates(tx: &Tx, ws: &str, expected: i64) -> Result<Vec<DailyUpdate>> {
     for (fingerprint, source) in unseen {
         let id = new_id("upd");
         tx.execute(
-            "INSERT INTO briefing_updates(id,workspace_id,fingerprint,day,shown_at,reset_at,state,updated_at)
-            VALUES(?,?,?,?,?,?,'shown',?)",
-            params![id, ws, fingerprint, day, tx.now, next, tx.now],
+            "INSERT INTO briefing_updates(id,workspace_id,fingerprint,day,shown_at,reset_at,state,updated_at,agent_id)
+            VALUES(?,?,?,?,?,?,'shown',?,?)",
+            params![id, ws, fingerprint, day, tx.now, next, tx.now, agent],
         )?;
         items.push(DailyUpdate { id, evidence: source });
     }
@@ -216,6 +220,7 @@ fn updates(tx: &Tx, ws: &str, expected: i64) -> Result<Vec<DailyUpdate>> {
 
 pub fn register(s: &mut Setup) {
     s.machine::<HomeUpdateMachine>();
+    follow_ups::register(s);
     s.ops.add(
         Op::read("briefings.primary", "Check the primary agent for Home")
             .facts_in(says::of("briefings.primary"))

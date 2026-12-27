@@ -13,7 +13,7 @@ const DAY: Ms = 86_400_000;
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case", rename = "DailyUpdateKind")]
-enum Kind {
+pub(super) enum Kind {
     Commitment,
     Reply,
     Opportunity,
@@ -23,11 +23,11 @@ enum Kind {
 #[derive(Serialize, JsonSchema)]
 #[serde(rename = "DailyUpdateSource")]
 pub(super) struct Source {
-    kind: Kind,
-    source_id: String,
-    title: String,
-    on_date: Option<String>,
-    received_at: Option<Ms>,
+    pub(super) kind: Kind,
+    pub(super) source_id: String,
+    pub(super) title: String,
+    pub(super) on_date: Option<String>,
+    pub(super) received_at: Option<Ms>,
     #[serde(skip_serializing_if = "Option::is_none")]
     arrival: Option<arrival::ArrivalConflict>,
 }
@@ -43,7 +43,12 @@ impl Source {
     }
 }
 
-pub(super) fn fresh(tx: &Tx, ws: &str, today: NaiveDate, agent: &str) -> Result<Vec<Source>> {
+pub(super) enum View {
+    Home,
+    FollowUps,
+}
+
+pub(super) fn fresh(tx: &Tx, ws: &str, today: NaiveDate, agent: &str, view: View) -> Result<Vec<Source>> {
     let day = util::fmt_date(today);
     let soon = util::fmt_date(today + Days::new(1));
     let from = util::fmt_date(today - Days::new(3));
@@ -181,7 +186,12 @@ pub(super) fn fresh(tx: &Tx, ws: &str, today: NaiveDate, agent: &str) -> Result<
         };
         Ok(policy::decide(tx, &q)?.rule == policy::Rule::Allow)
     };
-    let mut allowed = arrival::find(tx, ws, agent, &place, can_read)?;
+    // Travel conflicts belong to the owner's review dialog. A follow-up
+    // request must neither search those chats nor expose their references.
+    let mut allowed = match view {
+        View::Home => arrival::find(tx, ws, agent, &place, can_read)?,
+        View::FollowUps => Vec::new(),
+    };
     for item in out {
         let tool = if matches!(item.kind, Kind::Reply) { "inbox.thread" } else { "objects.get" };
         if can_read(tool, &item.source_id)? {

@@ -73,6 +73,12 @@ pub fn output(c: &Connection, run: &str, id: &str, offset: usize, limit: usize) 
         json!({ "text": untrusted(&call.name, &text), "offset": offset, "total": total, "next_offset": (next < total).then_some(next) }),
     )
 }
+// Run history and runs.output are shared surfaces. The private page goes
+// directly to the requesting turn, including when a read needed approval.
+pub(super) fn save_output(tx: &Tx, id: &str, out: &str) -> Result<()> {
+    tx.execute("UPDATE run_calls SET output=? WHERE id=? AND name<>?", params![out, id, super::FOLLOW_UPS])?;
+    Ok(())
+}
 /// The owner answered: the call the agent made has its ending.
 pub fn settle_asked(tx: &Tx, a: &Approval) -> Result<()> {
     let mut q = tx.prepare_cached("SELECT id FROM run_calls WHERE approval_id=? AND state='asked'")?;
@@ -80,7 +86,7 @@ pub fn settle_asked(tx: &Tx, a: &Approval) -> Result<()> {
     for id in ids {
         let ok = a.state == ApprovalState::Done;
         let out = a.result.clone().unwrap_or_else(|| json!({ "state": a.state }));
-        tx.execute("UPDATE run_calls SET output=? WHERE id=?", params![out.to_string(), id])?;
+        save_output(tx, &id, &out.to_string())?;
         tx.advance::<CallMachine>(&id, if ok { CallEvent::Finish } else { CallEvent::Fail }, None)?;
     }
     Ok(())
