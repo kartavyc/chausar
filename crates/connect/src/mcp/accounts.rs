@@ -55,10 +55,10 @@ fn add_account(ctx: &Ctx, i: McpAddAccount) -> Result<McpServer> {
         return Err(Error::new(Code::Denied, "Only the owner can add a tool account."));
     }
     let base = ctx.read(|db| get(db, ws, &i.id))?;
+    base.ensure_offered()?;
     let Transport::Http { url, .. } = base.transport else {
         return Err(Error::invalid("Only a remote tool server can have another account."));
     };
-    base.ensure_offered()?;
     if base.account_of.is_some() {
         return Err(Error::invalid("Add the account to the original tool server."));
     }
