@@ -204,6 +204,17 @@ pub enum Part {
         kind: CardKind,
         id: String,
     },
+    /// Plain room correspondence from a saved workflow or routine.
+    AutomatedUpdate {
+        sender_name: String,
+        text: String,
+    },
+    /// A room digest links back to its originals without copying their words.
+    RoomDigest {
+        sender_name: String,
+        count: u32,
+        count_unread: bool,
+    },
     /// A question for a person or the agent that requested the work.
     Question {
         id: String,
@@ -258,6 +269,8 @@ impl Part {
             Part::Error { error } => Some(error.message.clone()),
             Part::PaidMedia { media } => Some(media.plain()),
             Part::TeamPost { .. }
+            | Part::AutomatedUpdate { .. }
+            | Part::RoomDigest { .. }
             | Part::Thinking { .. }
             | Part::Tool { .. }
             | Part::Plan { .. }

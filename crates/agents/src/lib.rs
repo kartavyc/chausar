@@ -121,6 +121,7 @@ impl Module for Agents {
             Migration { module: "agents", version: 21, sql: include_str!("task/chat_follow_ups.sql") },
             Migration { module: "agents", version: 22, sql: include_str!("task/set_aside.sql") },
             Migration { module: "agents", version: 23, sql: include_str!("incoming_call.sql") },
+            Migration { module: "agents", version: 24, sql: include_str!("conversation/room_digest.sql") },
         ]
     }
     fn forget(&self, tx: &Tx, f: &Forget) -> Result<Option<Vec<Kept>>> {
@@ -200,6 +201,7 @@ fn settle_in(k: &Kernel, ws: &str) -> Result<()> {
     k.db().write(|tx| {
         agent::lead(tx, ws)?;
         task::set_aside::schedule(tx, ws)?;
+        conversation::room_digest::recover(tx, ws)?;
         memory::schedule(tx, ws)
     })
 }

@@ -306,7 +306,8 @@ fn skip_automatic_work(e: &Event) -> bool {
     // stopped or failed routine into another request for automatic work.
     (e.topic == "routines" && e.kind == "settled")
         // These messages are for readers only, even for rules that match every message.
-        || (e.topic == "messages" && (e.data["team_post"] == true || e.data["side_result"] == true))
+        || (e.topic == "messages"
+            && (e.data["team_post"] == true || e.data["side_result"] == true || e.data["reader_update"] == true))
         || imported_row(e)
 }
 

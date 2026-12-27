@@ -47,9 +47,15 @@ import { useWho } from "@/features/agents/use-agents";
 import { useMay, useOwner } from "@/shell/role";
 import { LocalFileRequest } from "./local-file-request";
 import { renderChatWebLink } from "./web-link";
+import { RoomDigest } from "./room-digest";
+import type { AutomatedUpdatePart, RoomDigestPart } from "./room-digest-types";
 
 type Block =
   { kind: "steps"; steps: Step[] } | { kind: "files"; files: FilePart[] } | { kind: "one"; part: Part };
+
+function fromWire(part: Part): Part | AutomatedUpdatePart | RoomDigestPart {
+  return part;
+}
 /** Neighbouring steps become one line, neighbouring files one row. */
 export function blocksOf(parts: Part[]): Block[] {
   const out: Block[] = [];
@@ -114,8 +120,24 @@ export function Parts({
   authored?: Message;
   requestingChat?: string;
 }) {
-  const rendered = blocksOf(parts).map((b, i) =>
-    b.kind === "steps" ? (
+  const rendered = blocksOf(parts).map((b, i) => {
+    const part = b.kind === "one" ? fromWire(b.part) : null;
+    if (part?.type === "room_digest") {
+      return messageId ? <RoomDigest key={i} id={messageId} part={part} /> : null;
+    }
+    if (part?.type === "automated_update") {
+      return (
+        <div key={i} className="space-y-1">
+          <p className="text-xs font-medium text-fg2">
+            {t("Automated update")} · <bdi>{part.sender_name}</bdi>
+          </p>
+          <p data-find-text="" dir="auto" className="text-read whitespace-pre-wrap wrap-anywhere">
+            {part.text}
+          </p>
+        </div>
+      );
+    }
+    return b.kind === "steps" ? (
       <Fragment key={i}>
         <Steps steps={b.steps} />
         {visual &&
@@ -151,8 +173,8 @@ export function Parts({
             : undefined
         }
       />
-    ),
-  );
+    );
+  });
   return <MarkdownWebLinks value={renderChatWebLink}>{rendered}</MarkdownWebLinks>;
 }
 

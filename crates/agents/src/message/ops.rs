@@ -287,14 +287,16 @@ pub(crate) fn register(s: &mut Setup) {
         |c: Ctx, i: MessagesSearch| async move {
             let ws = c.workspace()?.to_string();
             let Some(query) = fts_query(&i.query, true) else { return Ok(vec![]) };
+            let human = matches!(c.actor, chausar_kernel::Actor::Owner | chausar_kernel::Actor::Person { .. });
             c.read(|db| {
                 let mut q = db.prepare_cached(
                     "SELECT m.id, m.conversation_id, c.title, m.sender, m.agent_id, snippet(messages_fts,0,'[',']','…',16) AS s, m.created_at, m.device_id
                      FROM messages_fts f JOIN messages m ON m.seq=f.rowid JOIN conversations c ON c.id=m.conversation_id
                      WHERE messages_fts MATCH ?1 AND m.workspace_id=?2 AND (?3 IS NULL OR m.conversation_id=?3) AND (?4 IS NULL OR m.agent_id=?4)
+                     AND (?6 OR NOT EXISTS (SELECT 1 FROM message_parts p WHERE p.message_id=m.id AND p.idx=0 AND p.body->>'$.type'='automated_update'))
                      ORDER BY bm25(messages_fts), m.seq DESC LIMIT ?5",
                 )?;
-                let rows = q.query_map(params![query, ws, i.conversation_id, i.agent_id, i.limit.unwrap_or(30).clamp(1, 200)], |r| {
+                let rows = q.query_map(params![query, ws, i.conversation_id, i.agent_id, i.limit.unwrap_or(30).clamp(1, 200), human], |r| {
                     Ok(MessageHit {
                         message_id: r.get(0)?,
                         conversation_id: r.get(1)?,

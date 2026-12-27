@@ -379,6 +379,9 @@ pub const FATES: &[(&str, Fate)] = &[
             moves: false,
         },
     ),
+    // Room digest preferences and their original message links travel with the chat.
+    ("room_digest_senders", Data),
+    ("room_digest_updates", Data),
     ("routine_follows", Data),
     ("routine_log", Data),
     ("routine_wakes", Data),

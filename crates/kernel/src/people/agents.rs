@@ -96,6 +96,7 @@ pub const WITH_CHOSEN_AGENTS: &[(&str, With)] = {
         ("conversations.get", Agents(View)),
         ("conversations.channel", Agents(View)),
         ("conversations.catch_up", Agents(View)),
+        ("conversations.digest_senders", Agents(View)),
         ("conversations.team_chat", Agents(View)),
         ("conversations.suggestion", Agents(View)),
         // A reader's own place in a chat, which says nothing to the agent.
@@ -113,6 +114,7 @@ pub const WITH_CHOSEN_AGENTS: &[(&str, With)] = {
         ("messages.list", Agents(View)),
         ("messages.get", Agents(View)),
         ("messages.side_result", Agents(View)),
+        ("messages.digest_entries", Agents(View)),
         ("messages.history", Agents(View)),
         ("messages.search", Agents(View)),
         ("messages.queue", Agents(View)),

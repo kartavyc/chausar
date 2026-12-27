@@ -19,6 +19,7 @@ mod import;
 pub(crate) mod limits;
 mod list;
 mod reads;
+pub(crate) mod room_digest;
 mod routine;
 
 pub use list::ConversationsList;
@@ -223,12 +224,13 @@ fn load(c: &Connection, r: &Row) -> Result<Conversation> {
     })
 }
 // Leave channel pictures out of list queries and agent context.
-const SELECT: &str = "SELECT c.id,c.workspace_id,c.title,c.kind,c.routine_run_id,c.state,c.parent_id,
+const SELECT: &str = concat!("SELECT c.id,c.workspace_id,c.title,c.kind,c.routine_run_id,c.state,c.parent_id,
   c.channel_id,c.about,c.pinned,c.next_ai,c.last_at,c.origin,c.created_at,c.updated_at,channel.state AS channel_state,
   CASE WHEN c.channel_id IS NULL THEN c.ai_choice ELSE channel.ai_choice END AS effective_ai,
   coalesce(channel.channel_quiet,c.channel_quiet) AS quiet, (SELECT count(*) FROM messages m WHERE m.conversation_id=c.id AND m.seq>CASE WHEN ?1 IS NULL THEN c.read_upto ELSE coalesce(person.read_upto,0) END
-  AND CASE WHEN ?1 IS NULL THEN m.sender<>'owner' ELSE m.sender<>'person' OR m.device_id IS NULL OR m.device_id NOT IN (SELECT value FROM json_each(?2)) END) AS unread,
-  (SELECT count(*) FROM queued_messages q WHERE q.conversation_id=c.id AND q.state IN ('waiting','held','after_stop')) AS queued";
+  AND CASE WHEN ?1 IS NULL THEN m.sender<>'owner' ELSE m.sender<>'person' OR m.device_id IS NULL OR m.device_id NOT IN (SELECT value FROM json_each(?2)) END
+  AND ", room_digest::unread!(), ") AS unread,
+  (SELECT count(*) FROM queued_messages q WHERE q.conversation_id=c.id AND q.state IN ('waiting','held','after_stop')) AS queued");
 const FROM: &str = "FROM conversations c
   LEFT JOIN conversations channel ON channel.id=c.channel_id AND channel.workspace_id=c.workspace_id
     AND c.kind='group' AND channel.kind='group' AND channel.channel_id IS NULL AND channel.parent_id IS NULL
@@ -491,6 +493,7 @@ fn set(c: &Ctx, id: &str, e: ConversationEvent) -> Result<Conversation> {
         tx.advance::<ConversationMachine>(id, e, None)?;
         match e {
             ConversationEvent::Archive => {
+                room_digest::release(tx, &ws, id, None)?;
                 channel::archive(tx, &chat)?;
                 crate::run::stop_conversation(tx, id, "The conversation was archived.")?;
                 if c.actor == chausar_kernel::Actor::Owner {
@@ -551,6 +554,7 @@ pub(crate) fn register(s: &mut Setup) {
     channel::register(s);
     import::register(s);
     reads::register(s);
+    room_digest::register(s);
     routine::register(s);
     let o = &mut s.ops;
     o.add(

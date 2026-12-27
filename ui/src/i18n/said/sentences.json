@@ -2425,6 +2425,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change how a room groups automated updates",
+      "crate": "agents"
+    },
+    {
       "text": "Change how this workspace learns",
       "crate": "agents"
     },
@@ -3274,6 +3278,10 @@
     },
     {
       "text": "Choose 1 to 16 active assignments and 0 to 32 automatic handoffs.",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose 1 to 720 hours between digests.",
       "crate": "agents"
     },
     {
@@ -9289,6 +9297,10 @@
       "crate": "agents"
     },
     {
+      "text": "Only a workflow or routine can post an automated update.",
+      "crate": "agents"
+    },
+    {
       "text": "Only an agent or a workflow can run a set of browser steps.",
       "crate": "browser"
     },
@@ -9475,6 +9487,10 @@
     {
       "text": "Only the owner can change a check-in with its own AI.",
       "crate": "workflows"
+    },
+    {
+      "text": "Only the owner can change a room digest.",
+      "crate": "agents"
     },
     {
       "text": "Only the owner can change agent pictures.",
@@ -10133,6 +10149,10 @@
       "crate": "business"
     },
     {
+      "text": "Open the team chat before posting an update.",
+      "crate": "agents"
+    },
+    {
       "text": "Open this instruction file from the agent’s settings.",
       "crate": "files"
     },
@@ -10483,6 +10503,10 @@
     {
       "text": "Possible next: {can}.",
       "crate": "business"
+    },
+    {
+      "text": "Post an automated update to a room",
+      "crate": "agents"
     },
     {
       "text": "Post it now",
@@ -11103,6 +11127,10 @@
     {
       "text": "Read the submitted files",
       "crate": "market"
+    },
+    {
+      "text": "Read the updates in a room digest",
+      "crate": "agents"
     },
     {
       "text": "Read the week of the whole service",
@@ -12762,6 +12790,10 @@
     },
     {
       "text": "See an agent’s picture",
+      "crate": "agents"
+    },
+    {
+      "text": "See automated senders in a room",
       "crate": "agents"
     },
     {
@@ -15381,6 +15413,10 @@
       "crate": "careers"
     },
     {
+      "text": "That update ID already belongs to a different update.",
+      "crate": "agents"
+    },
+    {
       "text": "That update no longer exists.",
       "crate": "business"
     },
@@ -15811,6 +15847,10 @@
     {
       "text": "The audio stopped downloading.",
       "crate": "content"
+    },
+    {
+      "text": "The automation is no longer available.",
+      "crate": "agents"
     },
     {
       "text": "The backup could not be made or read.",
@@ -16585,6 +16625,10 @@
       "crate": "content"
     },
     {
+      "text": "The original update was deleted.",
+      "crate": "agents"
+    },
+    {
       "text": "The other engine did not receive the same records and files, so the move stopped.",
       "crate": "server"
     },
@@ -17127,6 +17171,10 @@
     {
       "text": "The review settings or request changed. Please decide.",
       "crate": "kernel"
+    },
+    {
+      "text": "The room digest changed. Review it and try again.",
+      "crate": "agents"
     },
     {
       "text": "The routine \"{r}\" asks it to work and will fail from now on",
@@ -19909,6 +19957,10 @@
       "crate": "agents"
     },
     {
+      "text": "Use an update ID of up to 256 bytes.",
+      "crate": "agents"
+    },
+    {
       "text": "Use at least 16 characters.",
       "crate": "workflows"
     },
@@ -20939,6 +20991,10 @@
     {
       "text": "Write a workflow from a description",
       "crate": "workflows"
+    },
+    {
+      "text": "Write an update of up to 4,000 characters.",
+      "crate": "agents"
     },
     {
       "text": "Write captions from speech",

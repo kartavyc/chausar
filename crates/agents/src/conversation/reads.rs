@@ -92,7 +92,7 @@ fn catch_up(c: &Ctx, id: &str) -> Result<GroupCatchUp> {
         }
         let (cursor, devices) = read_params(who.as_ref())?;
         // Keep the same-device and linked-device exclusions in conversation::SELECT.
-        let mut q = snapshot.prepare_cached(
+        let mut q = snapshot.prepare_cached(concat!(
             "SELECT m.id,m.sender,m.agent_id,m.device_id,m.created_at,
                 EXISTS(SELECT 1 FROM message_parts p WHERE p.message_id=m.id AND p.idx=0
                  AND json_extract(p.body,'$.type')='team_post')
@@ -102,8 +102,9 @@ fn catch_up(c: &Ctx, id: &str) -> Result<GroupCatchUp> {
               AND m.seq>CASE WHEN ?1 IS NULL THEN c.read_upto ELSE coalesce(person.read_upto,0) END
               AND CASE WHEN ?1 IS NULL THEN m.sender<>'owner'
                 ELSE m.sender<>'person' OR m.device_id IS NULL OR m.device_id NOT IN (SELECT value FROM json_each(?2)) END
+              AND ", super::room_digest::unread!(), "
              ORDER BY m.seq LIMIT 200",
-        )?;
+        ))?;
         let points = q.query_map(params![cursor, devices, id, ws], |r| {
             Ok(UnreadPoint {
                 id: r.get(0)?,

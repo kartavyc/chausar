@@ -1,4 +1,5 @@
 import { discussionsHi } from "./discussions-hi";
+import { roomDigestHi } from "./room-digest-hi";
 import { meetingHi } from "./meeting-hi";
 import { catchUpHi } from "./catch-up-hi";
 import { teamPostHi } from "./team-post-hi";
@@ -59,6 +60,7 @@ export const hi = {
   "Some images could not be shown.": "कुछ तस्वीरें नहीं दिखाई जा सकीं।",
   "Image from the tool": "टूल से मिली तस्वीर",
   ...discussionsHi,
+  ...roomDigestHi,
   "Review who will answer": "देखें कि कौन जवाब देगा",
   "Ask the lead to choose": "मुख्य एजेंट से चुनने को कहें",
   "Send request": "अनुरोध भेजें",

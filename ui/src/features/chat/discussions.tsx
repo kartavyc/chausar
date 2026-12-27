@@ -7,6 +7,7 @@ import { Button, Checkbox, Dialog, ErrorNote, Field, IconButton, Input, List, Ro
 import { t } from "@/i18n";
 import { useCan } from "@/shell/role";
 import { go } from "@/shell/router";
+import { RoomDigestButton } from "./room-digest";
 
 type TeamChatSettings = ChannelSettings & { active_limit?: number | null; handoff_limit?: number | null };
 
@@ -58,6 +59,7 @@ function Channel({ chat }: { chat: Conversation }) {
       )}
       {!chat.channel_id && <span className="min-w-0 truncate">{settings?.purpose}</span>}
       <div className="ml-auto flex shrink-0 items-center">
+        <RoomDigestButton chat={chat} />
         {folder && can("files.list") && (
           <IconButton
             icon={FolderOpen}

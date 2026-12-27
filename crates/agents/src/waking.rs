@@ -121,5 +121,6 @@ pub fn wake(tx: &Tx, ws: &str, keep: &Keep) -> Result<()> {
                 .dedupe(format!("due:{id}:{at}")),
         )?;
     }
+    crate::conversation::room_digest::recover(tx, ws)?;
     crate::task::set_aside::schedule(tx, ws)
 }

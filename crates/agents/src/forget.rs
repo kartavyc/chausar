@@ -281,6 +281,7 @@ fn words(tx: &Tx, ws: &str, who: &Who) -> Result<()> {
             &[("title", Text), ("channel_purpose", Text), ("channel_folder", Text)],
         ),
         ("queued_messages", "id", here, &[("text", Text), ("files", Shaped), ("reason", Text)]),
+        ("room_digest_senders", "rowid", here, &[("name", Text)]),
         (
             "runs",
             "id",

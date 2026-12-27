@@ -59,7 +59,14 @@ pub struct Message {
 
 impl Message {
     pub(crate) fn for_model(mut self) -> Self {
-        self.parts.retain(|p| !matches!(p, Part::File { excluded_at: Some(_), .. }));
+        self.parts.retain(|p| {
+            !matches!(
+                p,
+                Part::File { excluded_at: Some(_), .. }
+                    | Part::AutomatedUpdate { .. }
+                    | Part::RoomDigest { .. }
+            )
+        });
         for part in &mut self.parts {
             if let Part::TeamPost { attachments, .. } = part {
                 attachments.clear();
@@ -160,7 +167,8 @@ pub(super) fn shareable(c: &Connection, ws: &str, chat: &str, id: &str, updated:
 /// cap on consecutive agent turns. Branches give messages fresh ids.
 pub(crate) const AGENT_HISTORY: &str = "NOT EXISTS (
     SELECT 1 FROM message_parts p WHERE p.message_id=messages.id AND p.idx=0
-    AND (p.item='channel-routing' OR p.body->>'$.type'='team_post' OR (p.body->>'$.type'='card' AND p.body->>'$.kind'='side_result')))";
+    AND (p.item='channel-routing' OR p.body->>'$.type' IN ('team_post','automated_update','room_digest')
+         OR (p.body->>'$.type'='card' AND p.body->>'$.kind'='side_result')))";
 
 /// Model history between two positions, oldest first.
 pub fn range(
@@ -270,6 +278,9 @@ pub fn insert(tx: &Tx, m: NewMessage) -> Result<String> {
     if matches!(m.parts.as_slice(), [Part::Card { kind: CardKind::SideResult, .. }]) {
         event["side_result"] = json!(true);
     }
+    if matches!(m.parts.as_slice(), [Part::AutomatedUpdate { .. } | Part::RoomDigest { .. }]) {
+        event["reader_update"] = json!(true);
+    }
     tx.emit(NewEvent::new(m.workspace_id, "messages", "created", &id, event))?;
     Ok(id)
 }
@@ -297,7 +308,7 @@ pub fn index(tx: &Tx, id: &str) -> Result<()> {
     // Search and the conversation list show human posts. Model history,
     // quoted requests and automatic summaries use plain(), which omits them.
     let text = match parts(tx, id)?.as_slice() {
-        [Part::TeamPost { text, .. }] => text.clone(),
+        [Part::TeamPost { text, .. } | Part::AutomatedUpdate { text, .. }] => text.clone(),
         parts => plain(parts),
     };
     let seq: i64 = tx.query_row("SELECT seq FROM messages WHERE id=?", [id], |r| r.get(0))?;
@@ -332,10 +343,10 @@ pub fn note(tx: &Tx, ws: &str, conversation: &str, parts: Vec<Part>) -> Result<S
     insert(tx, NewMessage::new(ws, conversation, &Sender::Chausar, parts))
 }
 
-// A side result belongs to its original main chat, including when that chat is branched.
+// Cards that look up related originals belong to their original chat.
 pub(crate) const COPY_HISTORY: &str = "state<>'writing' AND NOT EXISTS (
     SELECT 1 FROM message_parts p WHERE p.message_id=messages.id AND p.idx=0
-    AND p.body->>'$.type'='card' AND p.body->>'$.kind'='side_result')";
+    AND (p.body->>'$.type'='room_digest' OR (p.body->>'$.type'='card' AND p.body->>'$.kind'='side_result')))";
 
 /// Copy finished messages up to `upto` into another conversation.
 pub fn copy(tx: &Tx, from: &str, to: &str, upto: i64) -> Result<()> {
