@@ -5,6 +5,10 @@ import Contacts
 struct MacDesk {
   @MainActor static func main() async {
     let desk = Desk()
+    let messages = MessagesAutomation()
+    let personal = PersonalDesk(
+      review: reviewPersonal, recipient: messages.recipient, send: messages.send,
+      locate: { try await OneShotLocation(window: $0).fix() })
     while let line = readLine() {
       guard line.utf8.count <= 65536,
         let input = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? Object
@@ -15,8 +19,9 @@ struct MacDesk {
         fflush(stdout)
         continue
       }
-      let output = await handle(input) {
-        try await desk.run($0, approve: approve, perform: perform)
+      let output = await handle(input) { request in
+        if request.action.personal { return try await personal.run(request) }
+        return try await desk.run(request, approve: approve, perform: perform)
       }
       if let output, let data = try? JSONSerialization.data(withJSONObject: output) {
         FileHandle.standardOutput.write(data + Data([10]))
@@ -25,42 +30,76 @@ struct MacDesk {
   }
 
   @MainActor static func approve(_ review: Reviewed) -> Bool {
+    let instruction = review.action.description
+      + (review.action.writes
+        ? "\nReview the full text below."
+        : "\nResults go to the requesting workspace and may reach its AI.")
+    let button = review.action == .draft ? "Open draft" : review.action == .add ? "Add note" : "Share once"
+    return showReview(instruction, review.details, button: button) {
+      review.deadline - ProcessInfo.processInfo.systemUptime
+    } != nil
+  }
+
+  @MainActor static func reviewPersonal(
+    _ review: PersonalReview, _ window: ReviewWindow
+  ) -> PersonalDecision {
+    let paste: Bool
+    if case .messages = review { paste = true } else { paste = false }
+    guard let text = showReview(
+      review.instruction, review.details, button: review.button, paste: paste,
+      remaining: { window.remaining })
+    else { return .cancel }
+    return paste ? .shareExcerpt(text) : .approve
+  }
+
+  @MainActor private static func showReview(
+    _ instruction: String, _ details: String, button: String, paste: Bool = false,
+    remaining: () -> TimeInterval
+  ) -> String? {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     let alert = NSAlert()
     alert.messageText = "Chausar · Mac Desk"
-    alert.informativeText =
-      review.action.description
-      + (review.action.writes
-        ? "\nReview the full text below."
-        : "\nResults go to the requesting workspace and may reach its AI.")
-    let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 450, height: 190))
-    scroll.hasVerticalScroller = true
-    let text = NSTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
-    text.isEditable = false
-    text.isRichText = false
-    text.isVerticallyResizable = true
-    text.isHorizontallyResizable = false
-    text.autoresizingMask = [.width]
-    text.textContainer?.widthTracksTextView = true
-    text.textContainerInset = NSSize(width: 8, height: 8)
-    text.font = NSFont.systemFont(ofSize: 14)
-    text.string = review.details
-    scroll.documentView = text
-    alert.accessoryView = scroll
-    alert.addButton(withTitle: "Cancel")
-    alert.addButton(
-      withTitle: review.action == .draft
-        ? "Open draft" : review.action == .add ? "Add note" : "Share once")
-    let remaining = review.deadline - ProcessInfo.processInfo.systemUptime
-    guard remaining > 0 else { return false }
+    alert.informativeText = instruction
+    var excerpt: NSTextView?
+    if paste || !details.isEmpty {
+      let scroll = NSTextView.scrollableTextView()
+      scroll.frame.size = NSSize(width: 450, height: 190)
+      guard let text = scroll.documentView as? NSTextView else { return nil }
+      text.isEditable = paste
+      text.isRichText = false
+      text.importsGraphics = false
+      text.isAutomaticQuoteSubstitutionEnabled = false
+      text.isAutomaticDashSubstitutionEnabled = false
+      text.isAutomaticTextReplacementEnabled = false
+      text.isAutomaticSpellingCorrectionEnabled = false
+      text.isAutomaticLinkDetectionEnabled = false
+      text.isAutomaticDataDetectionEnabled = false
+      text.isContinuousSpellCheckingEnabled = false
+      text.isGrammarCheckingEnabled = false
+      text.smartInsertDeleteEnabled = false
+      text.textContainerInset = NSSize(width: 8, height: 8)
+      text.font = NSFont.systemFont(ofSize: 14)
+      text.string = details
+      alert.accessoryView = scroll
+      excerpt = text
+    }
+    let cancel = alert.addButton(withTitle: "Cancel")
+    cancel.keyEquivalent = "\u{1b}"
+    let accept = alert.addButton(withTitle: button)
+    accept.keyEquivalent = ""
+    alert.window.defaultButtonCell = nil
+    if paste { alert.window.initialFirstResponder = excerpt }
+    let remaining = remaining()
+    guard remaining > 0 else { return nil }
     let timer = Timer(timeInterval: remaining, repeats: false) { _ in
       MainActor.assumeIsolated { NSApp.abortModal() }
     }
     RunLoop.main.add(timer, forMode: .modalPanel)
     defer { timer.invalidate() }
     app.activate(ignoringOtherApps: true)
-    return alert.runModal() == .alertSecondButtonReturn
+    guard alert.runModal() == .alertSecondButtonReturn else { return nil }
+    return excerpt?.string ?? ""
   }
 
   @MainActor static func perform(_ review: Reviewed) async throws -> Rows {

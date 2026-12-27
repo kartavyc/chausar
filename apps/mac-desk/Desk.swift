@@ -16,6 +16,9 @@ enum Action: String, CaseIterable {
   case mail = "search_mail"
   case message = "read_mail"
   case draft = "open_mail_draft"
+  case readMessages = "read_mac_messages"
+  case sendMessage = "send_mac_message"
+  case location = "get_current_location"
 
   var description: String {
     switch self {
@@ -33,6 +36,12 @@ enum Action: String, CaseIterable {
       "Share up to 8,000 characters of one inbox message using an ID from search_mail. No attachments."
     case .draft:
       "Open an editable message in Apple Mail for one recipient. Nothing is sent. Drafts may sync to your mail account."
+    case .readMessages:
+      "Ask the owner to paste and share recent text selected from one Messages conversation."
+    case .sendMessage:
+      "Send exact text to an existing one-to-one iMessage recipient. The owner must review the verified address and full text on the Mac. If unconfirmed, check Messages before retrying."
+    case .location:
+      "Share one fresh location fix from this Mac after local approval. Ask again for another fix and do not save the result."
     }
   }
 
@@ -41,11 +50,14 @@ enum Action: String, CaseIterable {
     case .contacts, .notes, .mail: ["query"]
     case .note, .message: ["id"]
     case .draft: ["to", "subject", "body"]
+    case .sendMessage: ["to", "text"]
+    case .readMessages, .location: []
     case .add: ["title", "body"]
     }
   }
 
-  var writes: Bool { self == .draft || self == .add }
+  var writes: Bool { self == .draft || self == .add || self == .sendMessage }
+  var personal: Bool { self == .readMessages || self == .sendMessage || self == .location }
 
   var descriptor: Object {
     var properties = Object()
@@ -58,8 +70,8 @@ enum Action: String, CaseIterable {
     }
     return [
       "name": rawValue,
-      "description": description
-        + " Requires approval on the Mac. Search IDs expire after ten minutes or a restart.",
+      "description": description + " Requires approval on the Mac."
+        + (personal ? "" : " Search IDs expire after ten minutes or a restart."),
       "inputSchema": [
         "type": "object", "properties": properties, "required": fields,
         "additionalProperties": false,
@@ -72,7 +84,7 @@ enum Action: String, CaseIterable {
 func limit(_ key: String) -> Int {
   switch key {
   case "query": 120
-  case "body": 4_000
+  case "body", "text": 4_000
   case "to": 254
   case "id": 36
   default: 200
@@ -100,17 +112,30 @@ struct Request {
   private let input: [String: String]
 
   init(_ params: Object) throws {
-    guard let name = params["name"] as? String, let action = Action(rawValue: name),
-      let values = params["arguments"] as? [String: String], Set(action.fields) == Set(values.keys)
+    guard let name = params["name"] as? String, let action = Action(rawValue: name)
+    else { throw Problem("Choose a Mac Desk action and supply only its required fields.") }
+    let supplied = params["arguments"]
+    let args = supplied == nil && action.fields.isEmpty ? [:] : supplied as? [String: String]
+    guard let values = args, Set(action.fields) == Set(values.keys)
     else { throw Problem("Choose a Mac Desk action and supply only its required fields.") }
     for (key, value) in values {
       let visible = value.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !visible.isEmpty, value.unicodeScalars.count <= limit(key),
-        safe(value, lines: key == "body"), key == "body" || visible == value,
+      let multiline = key == "body" || key == "text"
+      let length = key == "text" ? value.utf16.count : value.unicodeScalars.count
+      guard !visible.isEmpty, length <= limit(key),
+        safe(value, lines: multiline), multiline || visible == value,
         key != "query" || visible.count >= 2,
-        key != "to" || mailbox(value),
+        key != "to" || mailbox(value) || (action == .sendMessage && internationalNumber(value)),
         key != "id" || UUID(uuidString: value) != nil
-      else { throw Problem("Check the \(key) field. Use plain text and only one email address.") }
+      else {
+        if action == .sendMessage && key == "to" {
+          throw Problem("Enter one iMessage email address or a phone number with its country code.")
+        }
+        if action == .sendMessage {
+          throw Problem("Use a nonempty plain text message of up to 4,000 text units.")
+        }
+        throw Problem("Check the \(key) field. Use plain text and only one email address.")
+      }
     }
     self.action = action
     input = values
@@ -124,6 +149,10 @@ struct Request {
     }
     return "<div><b>\(escape(self["title"]))</b></div><div>\(escape(self["body"]))</div>"
   }
+}
+
+private func internationalNumber(_ value: String) -> Bool {
+  value.wholeMatch(of: #/\+[1-9][0-9]{6,14}/#) != nil
 }
 
 struct Reviewed {
@@ -170,6 +199,7 @@ struct Reviewed {
     perform: (Reviewed) async throws -> Rows
   ) async throws -> Object {
     let action = request.action
+    guard !action.personal else { throw Problem("Choose a supported Mac Desk action.") }
     let deadline = now() + 80
     let expired = Problem("Review expired. Start again from Chausar.")
     matches = matches.filter { $0.value.expires > now() }

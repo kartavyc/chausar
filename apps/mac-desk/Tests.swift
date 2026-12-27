@@ -22,6 +22,13 @@ import Foundation
       ("open_mail_draft", ["to": "a@example.org,b@example.org", "subject": "Hi", "body": "hello"]),
       ("open_mail_draft", ["to": "mailto:a@example.org?bcc=b", "subject": "Hi", "body": "hello"]),
       ("open_mail_draft", ["to": "a..b@example.org", "subject": "Hi", "body": "hello"]),
+      ("read_mac_messages", ["all": true]), ("get_current_location", ["cache": true]),
+      ("send_mac_message", ["to": "+1 (202) 555-0100", "text": "Hi"]),
+      ("send_mac_message", ["to": "a@example.org,b@example.org", "text": "Hi"]),
+      ("send_mac_message", ["to": "+12025550100", "text": " \n "]),
+      ("send_mac_message", ["to": "a@example.org", "text": "Hi\u{202e}there"]),
+      ("send_mac_message", ["to": "a@example.org", "text": String(repeating: "😀", count: 2001)]),
+      ("send_mac_message", ["to": "a@example.org", "text": "Hi", "approved": true]),
     ]
     for (name, args) in invalid {
       let response = await handle([
@@ -113,8 +120,9 @@ import Foundation
       request: draft, identity: [], deadline: ProcessInfo.processInfo.systemUptime + 60)
     let response = try invoke(echo, name: "Test", review: review)
     precondition(response == [[draft.action.rawValue] + review.arguments])
+    try await checkPersonalActions()
     print(
-      "Verified seven actions, \(invalid.count) invalid inputs, review denial and expiry, changed and stale items, and Apple event arguments."
+      "Verified ten actions with synthetic fixtures, including \(invalid.count) invalid inputs, approval expiry, changed recipients, fresh fixes and typed Apple event arguments."
     )
   }
 }

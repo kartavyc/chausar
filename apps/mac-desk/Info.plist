@@ -13,6 +13,10 @@
     <key>NSContactsUsageDescription</key>
     <string>After review, Chausar can search names and share up to ten contacts with one email address and phone number each.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>After review, Chausar can search or read Notes and Mail, add a note or open an unsent draft in Mail.</string>
+    <string>After review, Chausar can use Notes and Mail, verify a direct iMessage address, or send an approved iMessage.</string>
+    <key>NSLocationUsageDescription</key>
+    <string>After you approve a request on this Mac, Chausar can share one current location with the requesting workspace.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>After you approve a request on this Mac, Chausar can share one current location with the requesting workspace.</string>
 </dict>
 </plist>
