@@ -387,14 +387,22 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>) {
                     "/settings/computer",
                 );
             }
+            if let Some(heading) = control.view_notice {
+                notify::deliver(
+                    &app,
+                    heading,
+                    "Review window sharing in Computer control. You can stop it from the menu bar.",
+                    "/settings/computer",
+                );
+            }
             let _ = status.set_text(match control.label {
                 Some(label) => format!("{label} · {text}"),
                 None => text,
             });
             tray::STATE.store(
-                if needs > 0 || control.handover {
+                if needs > 0 || control.handover || control.waiting {
                     tray::NEEDS
-                } else if running > 0 || control.busy {
+                } else if running > 0 || control.busy || control.sharing {
                     tray::WORKING
                 } else {
                     tray::IDLE
@@ -496,7 +504,7 @@ pub fn run() {
             let stop = MenuItem::with_id(
                 app,
                 "stop-computer",
-                "Stop computer control in all workspaces",
+                "Stop computer control and window sharing in all workspaces",
                 true,
                 None::<&str>,
             )?;

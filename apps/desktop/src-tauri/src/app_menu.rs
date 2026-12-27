@@ -275,7 +275,7 @@ pub mod mac {
                         &sep()?,
                         &items.settings,
                         &sep()?,
-                        &item("mac-stop", "Stop computer control in all workspaces")?,
+                        &item("mac-stop", "Stop computer control and window sharing in all workspaces")?,
                         &sep()?,
                         &Native::services(app, None)?,
                         &sep()?,

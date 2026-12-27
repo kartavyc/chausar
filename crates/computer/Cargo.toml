@@ -32,5 +32,7 @@ core-graphics = { version = "0.25", features = ["highsierra", "elcapitan"] }
 
 [dev-dependencies]
 chausar-files = { path = "../files" }
+chausar-server.workspace = true
+reqwest.workspace = true
 async-trait.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }

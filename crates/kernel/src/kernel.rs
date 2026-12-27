@@ -32,6 +32,14 @@ pub struct AiSignIn(pub Box<dyn Fn() -> bool + Send + Sync>);
 /// now or redeem a live invitation for it.
 pub struct SharedWorkspace(pub fn(&Connection, &str, crate::Ms) -> Result<bool>);
 
+/// The server resolves a paired owner's displayed name and uninterrupted grant
+/// inside the same transaction as a decision about sharing the host's screen.
+pub struct OwnerDevice {
+    pub name: String,
+    pub grant: String,
+}
+pub struct OwnerDevices(pub fn(&Connection, &str) -> Result<Option<OwnerDevice>>);
+
 /// An opaque handle for an uninterrupted grant in one workspace. Personal
 /// rooms, pairing information and device ids stay with the server.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -583,6 +591,7 @@ impl Kernel {
         Ctx {
             k: self.clone(),
             paired: matches!(actor, Actor::Person { .. }),
+            protected_device: None,
             remote: false,
             actor,
             workspace: workspace.map(str::to_string),
@@ -615,6 +624,7 @@ pub struct Ctx {
     pub k: Kernel,
     pub actor: Actor,
     paired: bool,
+    protected_device: Option<String>,
     remote: bool,
     workspace: Option<String>,
     pub cancel: CancellationToken,
@@ -636,6 +646,22 @@ impl Ctx {
     pub fn with_paired(mut self, paired: bool) -> Self {
         self.paired |= paired;
         self
+    }
+
+    /// Only the authenticated transport can supply this identity. A paired
+    /// connection without direct loopback or TLS keeps no screen access.
+    pub fn with_device(mut self, device: Option<&str>, protected: bool) -> Self {
+        if let Some(id) = device {
+            self.paired = true;
+            if protected && self.protected_device.is_none() {
+                self.protected_device = Some(id.to_owned());
+            }
+        }
+        self
+    }
+
+    pub fn protected_device(&self) -> Option<&str> {
+        self.protected_device.as_deref()
     }
 
     /// A connection can lose host privileges, never gain them in a nested call.

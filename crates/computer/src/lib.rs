@@ -17,6 +17,7 @@ pub mod platform;
 pub mod safety;
 mod sessions;
 pub mod verdict;
+mod view;
 pub mod watch;
 
 use chausar_kernel::{Actor, Kernel, Migration, Module, Result, Setup};
@@ -45,6 +46,7 @@ impl Module for ComputerModule {
         vec![
             Migration { module: "computer", version: 1, sql: include_str!("schema.sql") },
             Migration { module: "computer", version: 2, sql: include_str!("control.sql") },
+            Migration { module: "computer", version: 3, sql: include_str!("view.sql") },
         ]
     }
     fn forget(
@@ -63,6 +65,7 @@ impl Module for ComputerModule {
         s.provide(Arc::new(Shortcut(listening)));
         ops::register(s);
         sessions::register(s);
+        view::register(s);
         activity::register(s);
     }
     async fn start(&self, k: &Kernel) -> Result<()> {

@@ -8,6 +8,7 @@ import { t } from "@/i18n";
 import { Dialog, IconButton, useStore } from "@/kit";
 import { usePlace } from "@/shell/router";
 import { Start } from "./start";
+import { useComputerSessions } from "./session";
 
 const needed = ["computer.apps", "computer.tree", "computer.release"];
 const hasTools = (agent: Agent) =>
@@ -44,6 +45,7 @@ export function ChatComputer({ draft, agent, conversation, disabled, send }: Pro
   const { path, query } = usePlace();
   const call = useCall();
   const ws = useWorkspace();
+  const role = useComputerSessions().data?.view_role;
   const [open, show] = useState(false);
   const data = useStore(draft);
   const supported = useHasAll([
@@ -59,6 +61,7 @@ export function ChatComputer({ draft, agent, conversation, disabled, send }: Pro
   ]);
   if (
     !supported ||
+    (role && role !== "host") ||
     query.get("compact") === "1" ||
     (conversation ? path !== "/chat/" + conversation.id : path !== "/chat/new" && path !== "/chat")
   )

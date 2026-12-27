@@ -24,6 +24,9 @@ struct ComputerUse {
 #[derive(Serialize, JsonSchema)]
 struct ComputerSessions {
     active: Vec<ComputerUse>,
+    view_role: crate::view::ViewRole,
+    view: Option<crate::view::WindowView>,
+    view_starts: u64,
     /// Changes even when a session ended between two menu bar updates.
     starts: u64,
 }
@@ -98,6 +101,7 @@ pub(crate) fn touch(c: &Ctx, ws: &str, key: &str, app: &str) -> Result<i64> {
             })?;
         let start = state == "idle";
         if start {
+            crate::view::stop(&c.k, tx, None, "control")?;
             tx.advance::<ControlMachine>(&id, ControlEvent::Start, None)?;
         }
         tx.execute(
@@ -160,6 +164,7 @@ pub(crate) fn clear(tx: &Tx, id: &str) -> Result<()> {
 /// A previous screen must review the handover again before resuming.
 pub(crate) fn restart(k: &Kernel) -> Result<()> {
     k.db().write(|tx| {
+        crate::view::stop(k, tx, None, "restart")?;
         let rows = tx
             .prepare("SELECT id,workspace_id FROM computer_control WHERE state='agent'")?
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
@@ -176,6 +181,7 @@ pub(crate) fn restart(k: &Kernel) -> Result<()> {
 
 fn stop_all(c: &Ctx) -> Result<()> {
     let stopped = c.write(|tx| {
+        crate::view::stop(&c.k, tx, None, "stopped")?;
         let ids = tx
             .prepare("SELECT id FROM workspaces")?
             .query_map([], |r| r.get::<_, String>(0))?
@@ -215,6 +221,7 @@ pub(crate) fn emergency(k: &Kernel) -> Result<()> {
 /// Never time out a human handover. The check and transition are in one
 /// transaction, so an intervening real action always extends the session.
 fn expire(k: &Kernel) -> Result<()> {
+    crate::view::expire(k)?;
     let now = k.now();
     let due: bool = k.db().read(|db| {
         Ok(db.query_row(
@@ -290,7 +297,8 @@ pub(crate) fn register(s: &mut Setup) {
                 .collect::<rusqlite::Result<Vec<_>>>()?)
             })?;
             let starts = c.k.ext::<Starts>().map_or(0, |s| s.0.load(Ordering::Relaxed));
-            Ok(ComputerSessions { active, starts })
+            let (view_role, view, view_starts) = crate::view::status(&c)?;
+            Ok(ComputerSessions { active, starts, view_role, view, view_starts })
         },
     );
     s.ops.add(

@@ -18,3 +18,19 @@ machine! {
     Person: HandBack => Agent, Release => Idle, Stop => Stopped;
     Stopped: Reset => Idle;
 }
+
+machine! {
+    /// One paired device can ask for one picture at a time. Each new
+    /// picture needs its own preview and a new decision at the host.
+    ViewMachine: "computer_view" on "computer_views";
+    states ViewState {
+        Waiting = "waiting" ("Waiting for the owner to review a picture on this computer."),
+        Ready = "ready" ("The owner allowed one picture for the paired device."),
+        Viewed = "viewed" ("The device received the picture. Another needs permission."),
+        Ended = "ended" final ("Window sharing ended.")
+    }
+    events ViewEvent { Allow = "allow", Collect = "collect", Request = "request", End = "end" }
+    Waiting: Allow => Ready, End => Ended;
+    Ready: Collect => Viewed, End => Ended;
+    Viewed: Request => Waiting, End => Ended;
+}

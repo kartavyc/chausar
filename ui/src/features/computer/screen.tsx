@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Hand, OctagonX, ShieldCheck, RefreshCw } from "lucide-react";
-import { useAction, useCurrentServer, useWorkspace } from "@/engine";
+import { useAction, useCurrentServer, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { agentName, cleanName, cleanText } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
 import { Activity, LastAction } from "./activity";
 import { useAccess, useOpenApps } from "./access";
 import { ComputerHost, useComputerSessions } from "./session";
+import { WindowSharing } from "./view";
 import { StopShortcut } from "./shortcut";
 import { useNarrow } from "@/shell/layout";
 import { said } from "@/i18n/said";
@@ -36,6 +37,15 @@ const words: StateWords = {
 };
 
 export default function ComputerSettings() {
+  const sessions = useComputerSessions();
+  const sharing = useHas("computer.view_request");
+  if (!sharing) return <LocalSettings />;
+  return (
+    <Load query={sessions}>{(s) => (s.view_role === "host" ? <LocalSettings /> : <WindowSharing />)}</Load>
+  );
+}
+
+function LocalSettings() {
   const narrow = useNarrow();
   const server = useCurrentServer();
   const status = useAccess();
@@ -71,6 +81,7 @@ export default function ComputerSettings() {
             </Button>
           ))}
       </div>
+      <WindowSharing />
       {elsewhere && <ComputerHost />}
       <Load query={status}>
         {(s) => (

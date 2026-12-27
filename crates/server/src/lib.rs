@@ -325,9 +325,10 @@ async fn one_call(
     State(app): State<App>,
     Path(name): Path<String>,
     local: Option<axum::Extension<guard::DirectHost>>,
+    tls: Option<axum::Extension<axum::extract::ConnectInfo<tls::Peer>>>,
     headers: HeaderMap,
     body: Option<Json<Value>>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<impl IntoResponse, ApiError> {
     let Admitted { actor, device } = app.admitted(&headers)?;
     if guard::panel(&headers) {
         let Actor::Person { device_id, role: chausar_kernel::Role::Member } = &actor else {
@@ -343,9 +344,19 @@ async fn one_call(
         }
     }
     let ws = headers.get("x-chausar-workspace").and_then(|h| h.to_str().ok());
-    let ctx = app.k.ctx(actor, ws).with_paired(device.is_some()).with_remote_origin(local.is_none());
+    let relay = headers.get("x-chausar-relay");
+    let ctx = app
+        .k
+        .ctx(actor, ws)
+        .with_device(
+            device.as_deref(),
+            (local.is_some() || tls.is_some()) && relay.is_none_or(|r| r == "local"),
+        )
+        .with_remote_origin(local.is_none() || relay.is_some());
     let out = ctx.call(&name, body.map_or(Value::Null, |b| b.0)).await?;
-    Ok(Json(json!({ "ok": out })))
+    // A reply can include a one-use window picture, including inside a
+    // servers.call reply. Never let an HTTP cache retain an operation result.
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(json!({ "ok": out }))))
 }
 
 #[derive(Deserialize)]
@@ -384,12 +395,13 @@ struct Subscribe {
 async fn rpc(
     State(app): State<App>,
     local: Option<axum::Extension<guard::DirectHost>>,
+    tls: Option<axum::Extension<axum::extract::ConnectInfo<tls::Peer>>>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    ws.max_message_size(64 * 1024 * 1024).on_upgrade(move |s| socket(app, s, local.is_none()))
+    ws.max_message_size(64 * 1024 * 1024).on_upgrade(move |s| socket(app, s, local.is_none(), tls.is_some()))
 }
 
-async fn socket(app: App, socket: WebSocket, remote: bool) {
+async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
     let (mut sink, mut stream) = socket.split();
     let hello = tokio::time::timeout(std::time::Duration::from_secs(10), stream.next()).await;
     let admitted = match hello {
@@ -463,7 +475,7 @@ async fn socket(app: App, socket: WebSocket, remote: bool) {
                 let ctx = app
                     .k
                     .ctx(actor.clone(), workspace.as_deref())
-                    .with_paired(device.is_some())
+                    .with_device(device.as_deref(), !remote || tls)
                     .with_remote_origin(remote);
                 let (tx, done) = (tx.clone(), calls.clone());
                 let task = tokio::spawn(async move {

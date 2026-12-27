@@ -164,6 +164,7 @@ pub const FATES: &[(&str, Fate)] = &[
         Stays { why: "Which apps on this computer agents may use is decided on each computer.", shown: true },
     ),
     ("computer_control", Stays { why: "Control of this computer's apps.", shown: false }),
+    ("computer_views", ENGINE),
     (
         "connections",
         Power(

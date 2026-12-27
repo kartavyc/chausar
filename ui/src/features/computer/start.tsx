@@ -16,6 +16,7 @@ const settings = "/settings/computer";
 /** Starting a task never changes the workspace's saved permissions. */
 export function UseComputer() {
   const allowed = useOwner();
+  const role = useComputerSessions().data?.view_role;
   const supported = useHasAll([
     "computer.apps",
     "computer.status",
@@ -24,7 +25,7 @@ export function UseComputer() {
     "conversations.create",
   ]);
   const [open, setOpen] = useState(false);
-  if (!supported || !allowed) return null;
+  if (!supported || !allowed || (role && role !== "host")) return null;
   return (
     <>
       <Button icon={Monitor} onClick={() => setOpen(true)}>

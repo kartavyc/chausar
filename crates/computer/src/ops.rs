@@ -18,6 +18,11 @@ use std::sync::Arc;
 pub struct Native(pub Box<dyn Computer>);
 
 pub(crate) fn native(c: &Ctx) -> Result<Arc<Native>> {
+    // Paired owners may monitor and stop tasks, but must request pictures
+    // through the host. This covers raw screen reads and input alike.
+    if matches!(c.actor, Actor::Owner) {
+        crate::view::host(c)?;
+    }
     crate::sessions::check(c)?;
     c.k.ext::<Native>().ok_or_else(|| Error::internal("computer control not set up"))
 }
@@ -252,6 +257,9 @@ fn advance(c: &Ctx, ws: &str, ev: ControlEvent, reason: Option<&str>, expected: 
         // The handover message belongs only to the active request, never to the transition log.
         let note = if ev == ControlEvent::HandOver { None } else { reason };
         let next = tx.advance::<ControlMachine>(&id, ev, note)?;
+        if next == ControlState::Stopped {
+            crate::view::stop(&c.k, tx, Some(ws), "stopped")?;
+        }
         if matches!(next, ControlState::Idle | ControlState::Stopped) {
             return crate::sessions::clear(tx, &id);
         }
@@ -747,6 +755,7 @@ pub fn register(s: &mut Setup) {
         },
     );
     o.add(Op::new(Effect::Admin, "computer.allow_app", "Allow or forbid an app").ui_only(), |c: Ctx, i: AllowIn| async move {
+        crate::view::host(&c)?;
         let ws = c.workspace()?.to_string();
         let probe = App { pid: 0, name: i.name.clone(), bundle_id: Some(i.app.clone()), path: Some(i.app.clone()) };
         if i.allowed
@@ -760,6 +769,9 @@ pub fn register(s: &mut Setup) {
                 params![ws, i.app, i.name, i.allowed, tx.now],
             )?;
             let event = if i.allowed { "allowed" } else { "forbidden" };
+            if !i.allowed {
+                crate::view::stop(&c.k, tx, Some(&ws), "revoked")?;
+            }
             tx.emit(NewEvent::new(&ws, "computer_apps", event, &i.app, json!({"name": i.name})))?;
             let held: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM computer_control WHERE workspace_id=? AND app_key=? AND state IN ('agent','person'))",
@@ -972,27 +984,7 @@ pub fn register(s: &mut Setup) {
             // Always of one app's window, or a region of it, so its password fields can be covered.
             let pid = i.pid.ok_or_else(|| Error::invalid("Say which app (pid)."))?;
             let (ws, app, revision) = gate(&c, pid).await?;
-            let bytes = blocking(move || {
-                let wins = n.0.windows()?;
-                let win = wins
-                    .iter()
-                    .find(|x| x.pid == pid && i.window.is_none_or(|w| x.id == w))
-                    .ok_or_else(|| Error::not_found("window", &pid.to_string()))?;
-                if i.region.is_some_and(|r| !inside(r, win.bounds)) {
-                    return Err(Error::invalid("The region must lie inside the app's window."));
-                }
-                let bytes = crate::pictures::safe_picture(&*n.0, pid, win.bounds, || {
-                    n.0.screenshot(Some(win.id), None)
-                })?;
-                if !n.0.windows()?.iter().any(|w| w.pid == pid && w.id == win.id && w.bounds == win.bounds) {
-                    return Err(Error::not_found("window", &pid.to_string()));
-                }
-                match i.region {
-                    Some(region) => crate::pictures::crop(&bytes, win.bounds, region),
-                    None => Ok(bytes),
-                }
-            })
-            .await?;
+            let bytes = blocking(move || window_picture(&*n.0, pid, i.window, i.region)).await?;
             crate::sessions::still(&c, &ws, &safety::key(&app), revision)?;
             history(&c, &ws, Some(&app.name), &json!({"do":"screenshot"}), "done");
             let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
@@ -1044,6 +1036,7 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::write("computer.hand_back", "Hand the computer back").ui_only(),
         |c: Ctx, i: ComputerReview| async move {
+            crate::view::host(&c)?;
             let ws = c.workspace()?.to_string();
             let (_, _, app, _, revision, ..) = state(&c, &ws)?;
             advance(&c, &ws, ControlEvent::HandBack, None, i.expected_revision.or(Some(revision)))?;
@@ -1106,6 +1099,33 @@ pub fn register(s: &mut Setup) {
 /// back with the button on the Computer screen.
 pub fn owner_took_over(c: &Ctx, ws: &str) -> Result<()> {
     advance(c, ws, ControlEvent::HandOver, Some("The owner touched the keyboard or mouse."), None)
+}
+
+/// Both local screenshots and a host preview use the same redaction and
+/// window checks. Neither falls back to a rectangle of the whole desktop.
+pub(crate) fn window_picture(
+    computer: &dyn Computer,
+    pid: i32,
+    window: Option<u32>,
+    region: Option<[f64; 4]>,
+) -> Result<Vec<u8>> {
+    let wins = computer.windows()?;
+    let win = wins
+        .iter()
+        .find(|x| x.pid == pid && window.is_none_or(|w| x.id == w))
+        .ok_or_else(|| Error::not_found("window", &pid.to_string()))?;
+    if region.is_some_and(|r| !inside(r, win.bounds)) {
+        return Err(Error::invalid("The region must lie inside the app's window."));
+    }
+    let bytes =
+        crate::pictures::safe_picture(computer, pid, win.bounds, || computer.screenshot(Some(win.id), None))?;
+    if !computer.windows()?.iter().any(|w| w.pid == pid && w.id == win.id && w.bounds == win.bounds) {
+        return Err(Error::not_found("window", &pid.to_string()));
+    }
+    match region {
+        Some(region) => crate::pictures::crop(&bytes, win.bounds, region),
+        None => Ok(bytes),
+    }
 }
 
 fn inside(r: [f64; 4], b: [f64; 4]) -> bool {

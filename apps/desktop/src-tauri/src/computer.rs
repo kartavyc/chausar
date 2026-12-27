@@ -9,11 +9,16 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 #[derive(Default)]
 pub struct Monitor {
     starts: Option<u64>,
+    view_starts: Option<u64>,
+    question: Option<(String, u64)>,
 }
 pub struct State {
     pub busy: bool,
     pub handover: bool,
     pub notify: bool,
+    pub sharing: bool,
+    pub waiting: bool,
+    pub view_notice: Option<&'static str>,
     pub label: Option<&'static str>,
 }
 
@@ -24,6 +29,9 @@ impl Monitor {
                 busy: false,
                 handover: false,
                 notify: false,
+                sharing: false,
+                waiting: false,
+                view_notice: None,
                 label: Some("Computer status unavailable"),
             };
         };
@@ -31,14 +39,34 @@ impl Monitor {
         let busy = r["active"].as_array().is_some_and(|a| a.iter().any(|w| w["state"] == "agent"));
         let count = r["starts"].as_u64().unwrap_or(0);
         let notify = self.starts.replace(count).map_or(busy, |prev| count > prev);
-        let label = if handover {
+        let view = &r["view"];
+        let waiting = view["state"] == "waiting";
+        let sharing = view["state"] == "ready" || view["state"] == "viewed";
+        let question = waiting.then(|| {
+            (view["id"].as_str().unwrap_or_default().to_owned(), view["turn"].as_u64().unwrap_or_default())
+        });
+        let seen = r["view_starts"].as_u64().unwrap_or(0);
+        let first_picture = self.view_starts.replace(seen).is_some_and(|prev| seen > prev);
+        let view_notice = if first_picture {
+            Some("A paired device received a window picture")
+        } else if waiting && question != self.question {
+            Some("A paired device requested a window picture")
+        } else {
+            None
+        };
+        self.question = question;
+        let label = if waiting {
+            Some("Window request")
+        } else if sharing {
+            Some("Window sharing on")
+        } else if handover {
             Some("You have control")
         } else if busy {
             Some("Computer in use")
         } else {
             None
         };
-        State { busy, handover, notify, label }
+        State { busy, handover, sharing, waiting, notify, view_notice, label }
     }
 }
 
@@ -67,6 +95,20 @@ pub fn stop(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn asks_once_per_picture_and_reports_a_short_view_even_after_stop() {
+        let mut menu = Monitor::default();
+        let pending = |turn| Some(json!({"view":{"id":"one","state":"waiting","turn":turn}}));
+        let first = menu.observe(pending(1));
+        assert!(first.waiting && first.view_notice.is_some());
+        assert!(menu.observe(pending(1)).view_notice.is_none());
+        let ready = menu.observe(Some(json!({"view":{"state":"ready"}})));
+        assert!(ready.sharing && !ready.notify && ready.view_notice.is_none());
+        let stopped = menu.observe(Some(json!({"view_starts":1})));
+        assert!(!stopped.sharing && stopped.view_notice.is_some());
+        assert!(menu.observe(Some(json!({"view_starts":1}))).view_notice.is_none());
+        assert!(menu.observe(pending(2)).view_notice.is_some());
+    }
     #[test]
     fn a_short_session_still_notifies_once_and_a_handover_stays_visible() {
         let mut menu = Monitor::default();

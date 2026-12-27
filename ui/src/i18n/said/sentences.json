@@ -1193,6 +1193,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Allow one reviewed picture",
+      "crate": "computer"
+    },
+    {
       "text": "Allow or forbid an app",
       "crate": "computer"
     },
@@ -1683,6 +1687,10 @@
     {
       "text": "Ask them, and quote what they answer.",
       "crate": "plans"
+    },
+    {
+      "text": "Ask to see one window picture",
+      "crate": "computer"
     },
     {
       "text": "Ask us for a new one.",
@@ -3521,6 +3529,10 @@
       "crate": "providers"
     },
     {
+      "text": "Collect one reviewed window picture",
+      "crate": "computer"
+    },
+    {
       "text": "Comes back as its own record",
       "crate": "business"
     },
@@ -4043,6 +4055,10 @@
     {
       "text": "Decline it and read the file again.",
       "crate": "business"
+    },
+    {
+      "text": "Decline or stop window sharing",
+      "crate": "computer"
     },
     {
       "text": "Decline what a client's file becomes",
@@ -8197,6 +8213,10 @@
       "crate": "server"
     },
     {
+      "text": "Only a paired owner can request a window over a secure connection.",
+      "crate": "computer"
+    },
+    {
       "text": "Only a paused provider job with its original receipt can be checked again.",
       "crate": "content"
     },
@@ -9389,6 +9409,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "Preview a window on this computer",
+      "crate": "computer"
+    },
+    {
       "text": "Preview it again and agree to what it shows now.",
       "crate": "market"
     },
@@ -10559,6 +10583,10 @@
     {
       "text": "Review this agent before copying check-ins.",
       "crate": "agents"
+    },
+    {
+      "text": "Review this on the computer being shared.",
+      "crate": "computer"
     },
     {
       "text": "Revise it first, or make a new offer.",
@@ -14945,6 +14973,10 @@
       "crate": "social"
     },
     {
+      "text": "The picture is too large. Make the window smaller and try again.",
+      "crate": "computer"
+    },
+    {
       "text": "The picture {id} is not in the library.",
       "crate": "content"
     },
@@ -16969,6 +17001,10 @@
       "crate": "plans"
     },
     {
+      "text": "This window request changed or expired. Ask again.",
+      "crate": "computer"
+    },
+    {
       "text": "This work has been passed on as many times as allowed.",
       "crate": "agents"
     },
@@ -18378,6 +18414,10 @@
     },
     {
       "text": "Window",
+      "crate": "computer"
+    },
+    {
+      "text": "Window sharing needs an idle computer and an unshared workspace.",
       "crate": "computer"
     },
     {

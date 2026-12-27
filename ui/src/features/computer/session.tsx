@@ -12,7 +12,7 @@ export function useComputerSessions() {
     "computer.sessions",
     {},
     {
-      topics: ["computer_control", "workspaces"],
+      topics: ["computer_control", "computer_views", "workspaces", "devices", "holds"],
       enabled: !!owner,
     },
   );
@@ -31,15 +31,23 @@ export function ComputerSession({ separate = false }: { separate?: boolean }) {
   );
   const stop = useAction("computer.stop");
   const all = useAction("computer.stop_all");
+  const end = useAction("computer.view_end");
+  const [, choose] = useChosenWorkspace();
+  const view = sessions.data?.view;
   const active = sessions.data?.active[0];
-  const elsewhere = active && active.workspace_id !== ws;
+  const elsewhere = view ? view.workspace_id !== ws : active && active.workspace_id !== ws;
   const state = global ? active?.state : status.data?.state;
-  if (!owner || path === "/settings/computer" || (state !== "agent" && state !== "person")) return null;
-  const label = elsewhere
-    ? t("Computer in use in {workspace}", { workspace: active.workspace })
-    : state === "person"
-      ? t("Handed to you")
-      : t("An agent is in control");
+  if (!owner || path === "/settings/computer" || (!view && state !== "agent" && state !== "person"))
+    return null;
+  const label = view
+    ? view.state === "waiting"
+      ? t("Window request")
+      : t("Window sharing on")
+    : active && elsewhere
+      ? t("Computer in use in {workspace}", { workspace: active.workspace })
+      : state === "person"
+        ? t("Handed to you")
+        : t("An agent is in control");
   return (
     <div
       className={
@@ -53,7 +61,10 @@ export function ComputerSession({ separate = false }: { separate?: boolean }) {
         kind="ghost"
         aria-label={label}
         className="min-w-0 shrink! bg-accent-soft text-accent-text"
-        onClick={() => go("/settings/computer")}
+        onClick={() => {
+          if (view && elsewhere) choose(view.workspace_id);
+          go("/settings/computer");
+        }}
       >
         <Monitor size={15} aria-hidden />
         <span className="max-w-56 truncate">{label}</span>
@@ -61,9 +72,11 @@ export function ComputerSession({ separate = false }: { separate?: boolean }) {
       <IconButton
         icon={OctagonX}
         kind="danger"
-        label={elsewhere ? t("Stop computer control in every workspace") : t("Stop now")}
-        disabled={stop.isPending || all.isPending}
-        onClick={() => (elsewhere ? all.mutate({}) : stop.mutate({}))}
+        label={
+          elsewhere ? t("Stop computer control in every workspace") : view ? t("Stop sharing") : t("Stop now")
+        }
+        disabled={stop.isPending || all.isPending || end.isPending}
+        onClick={() => (elsewhere ? all.mutate({}) : view ? end.mutate({ id: view.id }) : stop.mutate({}))}
       />
     </div>
   );

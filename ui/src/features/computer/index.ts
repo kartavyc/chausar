@@ -8,7 +8,17 @@ export default defineFeature({
   icon: Monitor,
   ownerOnly: true,
   path: "/settings/computer",
-  keywords: ["apps", "accessibility", "screen recording", "permissions", "stop", "desktop", "mac"],
+  keywords: [
+    "apps",
+    "accessibility",
+    "screen recording",
+    "window sharing",
+    "view a window",
+    "permissions",
+    "stop",
+    "desktop",
+    "mac",
+  ],
   needs: ["computer.status", "computer.apps", "computer.allow_app", "computer.stop"],
   routes: { "/computer": () => import("./legacy") },
 });

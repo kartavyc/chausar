@@ -214,7 +214,13 @@ pub async fn remote_call(c: &Ctx, id: &str, op: &str, input: Value, ws: Option<&
         Error::new(Code::AuthRequired, format!("Chausar has no way to sign in to {}.", s.name))
             .recovery("Remove it and add it again with a new code.")
     })?;
-    let mut req = client().post(format!("{}/api/op/{op}", s.url)).bearer_auth(token.expose()).json(&input);
+    // Even when the other engine is on loopback an engine relay is never
+    // the person at its screen. Paired device authority still applies.
+    let mut req = client()
+        .post(format!("{}/api/op/{op}", s.url))
+        .header("x-chausar-relay", if c.is_host_owner() { "local" } else { "remote" })
+        .bearer_auth(token.expose())
+        .json(&input);
     if let Some(w) = ws {
         req = req.header("x-chausar-workspace", w);
     }

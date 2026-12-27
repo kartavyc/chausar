@@ -15,7 +15,7 @@ impl Module for Origin {
     }
     fn register(&self, s: &mut Setup) {
         s.ops.add(Op::read("origin.get", "Check device").ui_only(), |c: Ctx, _: Value| async move {
-            Ok(c.clone().with_paired(false).is_paired())
+            Ok(json!({"paired": c.clone().with_paired(false).is_paired(), "device":c.protected_device()}))
         });
         s.ops.add(Op::read("origin.check", "Check nested device").ui_only(), |c: Ctx, _: Value| async move {
             c.call("origin.get", json!({})).await
@@ -29,9 +29,21 @@ async fn paired_owner_remains_distinct_from_host_across_both_transports() {
     let (_, p) = call(&url, &owner, "devices.pair_start", json!({"role":"owner"})).await;
     let (_, d) = pair(&url, p["ok"]["code"].as_str().unwrap()).await;
     let paired = d["ok"]["token"].as_str().unwrap();
+    let forwarded = reqwest::Client::new()
+        .post(format!("{url}/api/op/origin.check"))
+        .bearer_auth(paired)
+        .header("x-forwarded-proto", "https")
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forwarded.headers()["cache-control"], "no-store");
+    assert_eq!(forwarded.json::<Value>().await.unwrap()["ok"], json!({"paired":true,"device":null}));
     for (token, remote) in [(owner.as_str(), false), (paired, true)] {
         let (_, answer) = call(&url, token, "origin.check", json!({"paired": !remote})).await;
-        assert_eq!(answer["ok"], remote, "{answer}");
+        let expected =
+            json!({"paired":remote,"device":if remote { &d["ok"]["device_id"] } else { &Value::Null }});
+        assert_eq!(answer["ok"], expected, "{answer}");
         let (mut ws, _) =
             tokio_tungstenite::connect_async(format!("{}/rpc", url.replace("http", "ws"))).await.unwrap();
         ws.send(Message::Text(json!({"token":token}).to_string().into())).await.unwrap();
@@ -43,7 +55,7 @@ async fn paired_owner_remains_distinct_from_host_across_both_transports() {
         .unwrap();
         let answer: Value =
             serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
-        assert_eq!(answer["ok"], remote, "{answer}");
+        assert_eq!(answer["ok"], expected, "{answer}");
     }
     k.shutdown().await;
 }

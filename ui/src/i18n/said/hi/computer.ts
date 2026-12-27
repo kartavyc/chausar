@@ -2,6 +2,20 @@ import type { Words } from "../../said-match";
 
 /** What the computer crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The picture is too large. Make the window smaller and try again.":
+    "तस्वीर बहुत बड़ी है। विंडो छोटी करके फिर से कोशिश करें।",
+  "Allow one reviewed picture": "जाँची गई एक तस्वीर की अनुमति दें",
+  "Ask to see one window picture": "किसी विंडो की एक तस्वीर देखने का अनुरोध करें",
+  "Collect one reviewed window picture": "विंडो की जाँची गई एक तस्वीर लें",
+  "Decline or stop window sharing": "विंडो साझा करने से मना करें या रोकें",
+  "Only a paired owner can request a window over a secure connection.":
+    "केवल मालिक का जुड़ा हुआ डिवाइस सुरक्षित कनेक्शन पर विंडो का अनुरोध कर सकता है।",
+  "Preview a window on this computer": "इस कंप्यूटर पर विंडो की झलक देखें",
+  "Review this on the computer being shared.": "जिस कंप्यूटर को साझा कर रहे हैं उस पर इसे जाँचें।",
+  "This window request changed or expired. Ask again.":
+    "विंडो का अनुरोध बदल गया है या समय खत्म हो गया है। फिर से अनुरोध करें।",
+  "Window sharing needs an idle computer and an unshared workspace.":
+    "विंडो साझा करने के लिए कंप्यूटर खाली होना चाहिए और वर्कस्पेस किसी के साथ साझा नहीं होना चाहिए।",
   "Review computer activity in this workspace": "इस वर्कस्पेस में कंप्यूटर पर हुए काम देखें",
   "Computer access changed. Check Computer control in Settings.":
     "कंप्यूटर की अनुमति बदली है। सेटिंग में कंप्यूटर नियंत्रण जाँचें।",

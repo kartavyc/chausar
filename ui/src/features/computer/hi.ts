@@ -1,4 +1,46 @@
 export const hi = {
+  "Window sharing": "विंडो साझा करना",
+  "View a window": "विंडो देखें",
+  "Window request": "विंडो देखने का अनुरोध",
+  "Window request declined": "विंडो देखने का अनुरोध अस्वीकार हुआ",
+  "Window sharing stopped": "विंडो साझा करना बंद हो गया है",
+  "Check that this ID matches the requesting device.": "जाँचें कि यह आईडी अनुरोध करने वाले डिवाइस से मेल खाती है।",
+  "Window sharing on": "विंडो साझा की जा रही है",
+  "Stop sharing": "साझा करना रोकें",
+  "Cancel request": "अनुरोध रद्द करें",
+  "Paired device": "जुड़ा हुआ डिवाइस",
+  "Request a picture": "तस्वीर माँगें",
+  "Request another picture": "एक और तस्वीर माँगें",
+  "View picture": "तस्वीर देखें",
+  "Shared window picture": "साझा की गई विंडो की तस्वीर",
+  "Requested a window picture": "विंडो की तस्वीर माँगी",
+  "Allowed one picture": "एक तस्वीर की अनुमति दी",
+  "Shared a window picture": "विंडो की तस्वीर साझा की",
+  "Declined window sharing": "विंडो साझा करने से मना किया",
+  "Window sharing expired": "विंडो साझा करने का समय खत्म हुआ",
+  "Stopped window sharing": "विंडो साझा करना रोका",
+  "Window to share": "साझा करने के लिए विंडो",
+  "Refresh windows": "विंडो की सूची ताज़ा करें",
+  "Preview here": "यहाँ झलक देखें",
+  "Private window preview": "विंडो की निजी झलक",
+  "Only use a device you trust with full owner access. Pairing gives it more than window viewing.":
+    "उसी डिवाइस का इस्तेमाल करें जिस पर आप मालिक के पूरे अधिकारों के साथ भरोसा करते हैं। जोड़ने पर उसे विंडो देखने के अलावा भी अधिकार मिलते हैं।",
+  "Share this picture once": "यह तस्वीर एक बार साझा करें",
+  "Expires in {seconds} seconds": "{seconds} सेकंड में समय खत्म होगा",
+  "Five minutes maximum. One minute without activity ends sharing.":
+    "अधिकतम पाँच मिनट। एक मिनट तक कोई काम न होने पर साझा करना बंद हो जाएगा।",
+  "Waiting for approval on the other computer.": "दूसरे कंप्यूटर पर अनुमति का इंतज़ार है।",
+  "One approved picture is ready to view.": "मंज़ूर की गई एक तस्वीर देखने के लिए तैयार है।",
+  "Picture viewed. Another picture needs your approval.": "तस्वीर देखी गई। अगली तस्वीर के लिए आपकी अनुमति चाहिए।",
+  "Open an allowed app and refresh the window list.": "कोई अनुमत ऐप खोलें और विंडो की सूची ताज़ा करें।",
+  "Check for private information. This device can keep a copy of this picture.":
+    "निजी जानकारी जाँच लें। यह डिवाइस तस्वीर की कॉपी रख सकता है।",
+  "Use a paired owner device over a direct local or secure connection.":
+    "सीधे स्थानीय या सुरक्षित कनेक्शन पर मालिक का जुड़ा हुआ डिवाइस इस्तेमाल करें।",
+  "A paired owner can ask for a picture of one allowed window. You choose the window and approve each picture here.":
+    "मालिक का जुड़ा हुआ डिवाइस अनुमत विंडो की एक तस्वीर माँग सकता है। विंडो आप चुनते हैं और हर तस्वीर को यहीं मंज़ूरी देते हैं।",
+  "The person at this computer chooses a window and approves each picture. You can only view it.":
+    "इस कंप्यूटर पर मौजूद व्यक्ति विंडो चुनता है और हर तस्वीर को मंज़ूरी देता है। आप इसे केवल देख सकते हैं।",
   "What should {name} do?": "{name} को क्या करना चाहिए?",
   "Send to {name}": "{name} को भेजें",
   "The chat, agent or draft changed. Review the task before sending.":

@@ -2447,6 +2447,70 @@
     ]
   },
   {
+    "name": "computer_view",
+    "table": "computer_views",
+    "states": [
+      {
+        "name": "waiting",
+        "terminal": false,
+        "explain": "Waiting for the owner to review a picture on this computer."
+      },
+      {
+        "name": "ready",
+        "terminal": false,
+        "explain": "The owner allowed one picture for the paired device."
+      },
+      {
+        "name": "viewed",
+        "terminal": false,
+        "explain": "The device received the picture. Another needs permission."
+      },
+      {
+        "name": "ended",
+        "terminal": true,
+        "explain": "Window sharing ended."
+      }
+    ],
+    "events": [
+      "allow",
+      "collect",
+      "request",
+      "end"
+    ],
+    "transitions": [
+      [
+        "waiting",
+        "allow",
+        "ready"
+      ],
+      [
+        "waiting",
+        "end",
+        "ended"
+      ],
+      [
+        "ready",
+        "collect",
+        "viewed"
+      ],
+      [
+        "ready",
+        "end",
+        "ended"
+      ],
+      [
+        "viewed",
+        "request",
+        "waiting"
+      ],
+      [
+        "viewed",
+        "end",
+        "ended"
+      ]
+    ]
+  },
+  {
     "name": "connection",
     "table": "connections",
     "states": [

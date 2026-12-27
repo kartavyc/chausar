@@ -783,6 +783,29 @@ stateDiagram-v2
 | person |  | Handed to you. Chausar waits until you hand it back. |
 | stopped |  | Stopped. Chausar will not use this computer until you allow it again. |
 
+## computer_view
+
+Stored in `computer_views`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> waiting
+    waiting --> ready: allow
+    waiting --> ended: end
+    ready --> viewed: collect
+    ready --> ended: end
+    viewed --> waiting: request
+    viewed --> ended: end
+    ended --> [*]
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| waiting |  | Waiting for the owner to review a picture on this computer. |
+| ready |  | The owner allowed one picture for the paired device. |
+| viewed |  | The device received the picture. Another needs permission. |
+| ended | yes | Window sharing ended. |
+
 ## connection
 
 Stored in `connections`.

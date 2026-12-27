@@ -19,6 +19,8 @@ struct Counts {
     approvals: u64,
     busy: bool,
     handover: bool,
+    sharing: bool,
+    window_request: bool,
     control_unknown: bool,
 }
 
@@ -35,6 +37,8 @@ impl Counts {
             approvals: health["pending_approvals"].as_u64()?,
             busy: computer.busy,
             handover: computer.handover,
+            sharing: computer.sharing,
+            window_request: computer.waiting,
             control_unknown: !computer.busy && !computer.handover && computer.label.is_some(),
         })
     }
@@ -58,7 +62,11 @@ fn labels(counts: Option<Counts>, hindi: bool) -> (String, String) {
     let Some(c) = counts else {
         return ("Chausar".into(), t("Activity unavailable", "गतिविधि उपलब्ध नहीं है").into());
     };
-    let title = if c.busy {
+    let title = if c.window_request {
+        t("Window request", "विंडो देखने का अनुरोध")
+    } else if c.sharing {
+        t("Window sharing on", "विंडो साझा की जा रही है")
+    } else if c.busy {
         t("Computer in use", "कंप्यूटर उपयोग में है")
     } else if c.handover {
         t("You have control", "नियंत्रण आपके पास है")

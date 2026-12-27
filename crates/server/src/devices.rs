@@ -313,6 +313,22 @@ fn workspace_people(
 }
 
 pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
+    s.provide(Arc::new(chausar_kernel::kernel::OwnerDevices(|db, id| {
+        // The continuous grant changes on promotion, even if a device was
+        // downgraded and restored between two calls. A rename needs a new review.
+        Ok(db
+            .query_row(
+                "SELECT name,task_keys FROM devices WHERE id=? AND role='owner' AND revoked_at IS NULL",
+                [id],
+                |row| {
+                    let name: String = row.get(0)?;
+                    let keys: String = row.get(1)?;
+                    let grant = hash(&format!("view\0{id}\0{keys}\0{name}"));
+                    Ok(chausar_kernel::kernel::OwnerDevice { name, grant })
+                },
+            )
+            .optional()?)
+    })));
     s.member_write(crate::teammates::member_can_write);
     sign_out::register(s, sessions.clone());
     teams::register(s);
