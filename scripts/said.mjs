@@ -44,6 +44,7 @@ export const CALLS = {
   "Error::conflict": [0],
   "Error::unavailable": [0],
   "Error::missing": [1],
+  "Withheld::Never": [0],
   ".recovery": [0],
   "Op::read": [1],
   "Op::write": [1],

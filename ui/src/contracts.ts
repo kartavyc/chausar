@@ -3660,6 +3660,22 @@ export type DiffIn = {
 
 export type Dir = "asc" | "desc";
 
+export type DirectAnswer = {
+  sequence_id: string;
+  /** The fingerprint of the only message, saved when the question was prepared. */
+  fingerprint: string;
+  about: OutreachAbout;
+  /** The exact record fields the question was sent under, such as what the recipient reviewed. */
+  fields: Record<string, unknown>;
+  connection_id: string;
+  thread_id: string;
+  message_id: string;
+};
+
+export type DirectAnswerCheck = {
+  verified: boolean;
+};
+
 export type DirectCalendar = {
   id: string;
   name: string;
@@ -11401,6 +11417,11 @@ export type ProfileCard = {
   confirmed_at?: number | null;
 };
 
+export type ProfileConfirmation = {
+  candidate_id: string;
+  card_id: string;
+};
+
 /** Why a fact is only a guess. */
 export type ProfileDoubt = "nobody_said_it" | "not_in_document" | "not_their_words" | "document_cannot_know" | "number_not_said" | "private";
 
@@ -18597,6 +18618,8 @@ export interface Ops {
   "careers.profile_answer": { input: ProfileAnswer; output: ProfileAnswered };
   /** Build the profile card a candidate checks (write) */
   "careers.profile_card": { input: ById; output: ProfileCard };
+  /** Check whether this profile card was confirmed (read) */
+  "careers.profile_confirmation": { input: ProfileConfirmation; output: ProfileAnswered };
   /** Record a candidate's answer to a question (write) */
   "careers.question_answer": { input: Answer5; output: Statement };
   /** See whether a renewal may be raised (write) */
@@ -19767,6 +19790,8 @@ export interface Ops {
   "outreach.switch_on": { input: Empty; output: SendingBreaker };
   /** Take back an approval (write) */
   "outreach.undo": { input: SequenceStepRef; output: Sequence };
+  /** Verify a direct answer to an exact message (read) */
+  "outreach.verify_direct_answer": { input: DirectAnswer; output: DirectAnswerCheck };
   /** Check who can read workspace chats (read) */
   "people.audiences": { input: AudienceCheck; output: ChatAudience[] };
   /** List people in this workspace (read) */

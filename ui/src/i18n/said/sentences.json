@@ -20041,6 +20041,10 @@
       "crate": "connect"
     },
     {
+      "text": "Verify the candidate's private service email and confirm it in their Candidate file before preparing a new message.",
+      "crate": "market"
+    },
+    {
       "text": "Version",
       "crate": "connect"
     },
