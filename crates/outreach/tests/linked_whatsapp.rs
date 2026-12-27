@@ -290,6 +290,58 @@ async fn a_stop_arriving_during_the_final_identity_check_is_not_sent_to() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_message_edited_to_stop_during_the_final_identity_check_withdraws_consent_once() {
+    let d = desk().await;
+    let view = d.owner.call("inbox.thread", d.thread.clone()).await.unwrap();
+    let message = &view["messages"][0];
+    assert_eq!(message["text"], "When can I collect my order?");
+    let id = message["id"].as_str().unwrap();
+    let source = format!("inbox:{id}");
+
+    let result = d
+        .send_while(async {
+            // Keep the imported message's ID and timestamp so filing sees a duplicate.
+            d.bridge.messages.lock().unwrap()[0]["body"] = json!("STOP");
+        })
+        .await;
+    d.assert_held(result).await;
+    let view = d.owner.call("inbox.thread", d.thread.clone()).await.unwrap();
+    assert!(view["person"]["opted_out_at"].is_number());
+    let incoming: Vec<_> =
+        view["messages"].as_array().unwrap().iter().filter(|m| m["direction"] == "in").collect();
+    assert_eq!(incoming.len(), 1);
+    assert_eq!(incoming[0]["id"], id);
+    let retry = d.owner.call("inbox.whatsapp_reply", d.review.clone()).await.unwrap_err();
+    assert_eq!(retry.code, Code::Denied);
+    assert!(d.bridge.posts.lock().unwrap().is_empty());
+
+    testkit::eventually("the edited stop reached the do-not-contact list", || {
+        d.k.db()
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM outreach_suppressions WHERE value=? AND source=? AND removed_at IS NULL)",
+                    [THEM, source.as_str()],
+                    |r| r.get::<_, bool>(0),
+                )?)
+            })
+            .unwrap()
+    })
+    .await;
+    let history = d.owner.call("consent.history", json!({ "address": THEM })).await.unwrap();
+    assert_eq!(history.as_array().unwrap().len(), 1, "{history}");
+    assert_eq!(history[0]["granted"], false);
+    assert_eq!(history[0]["channel"], "whatsapp_device");
+    assert_eq!(history[0]["purpose"], "messages");
+    assert_eq!(history[0]["evidence"]["given_by"], "person");
+    assert_eq!(history[0]["evidence"]["source"], source);
+    assert_eq!(history[0]["evidence"]["text"], "STOP");
+    let list = d.owner.call("suppression.list", json!({ "search": THEM, "removed": true })).await.unwrap();
+    assert_eq!(list["total"], 1, "{list}");
+    assert_eq!(list["entries"][0]["source"], source);
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_unimported_stop_in_a_partial_page_holds_the_review_across_restart() {
     let d = desk().await;
     let original = d.bridge.messages.lock().unwrap()[0].clone();

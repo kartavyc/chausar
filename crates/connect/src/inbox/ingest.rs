@@ -520,7 +520,9 @@ impl JobHandler for Consent {
         let ws = job.workspace()?.to_string();
         let text: String = job.read(|c| {
             Ok(c.query_row(
-                "SELECT CASE WHEN ?2='teams' THEN coalesce(json_extract(meta,'$.teams_opt_out_text'),text)
+                "SELECT CASE ?2
+                        WHEN 'teams' THEN coalesce(json_extract(meta,'$.teams_opt_out_text'),text)
+                        WHEN 'whatsapp_device' THEN coalesce(json_extract(meta,'$.whatsapp_opt_out_text'),text)
                         ELSE text END FROM inbox_messages WHERE id=?1",
                 params![p.message_id, p.channel],
                 |r| r.get(0),

@@ -7,10 +7,11 @@ use super::*;
 use crate::{
     adapters::whatsapp_device::{self as device, Bridge, dispatch},
     connection::{self, Connection, ConnectionState},
+    connector::Inbound,
     content_hash,
 };
 use chausar_kernel::{
-    Code, Ctx, Dispatch, Effect, Facts, Op, external, rusqlite::Connection as Db, shown::Shown,
+    Code, Ctx, Dispatch, Effect, Facts, Op, Tx, external, rusqlite::Connection as Db, shown::Shown,
 };
 use file::{WhatsAppAttachment, WhatsAppFileRevision};
 use serde_json::json;
@@ -162,6 +163,35 @@ fn replay(db: &Db, ws: &str, fingerprint: &str) -> Result<Option<Message>> {
     Ok(Some(sent))
 }
 
+fn file_stop(tx: &Tx, row: &Connection, t: &Thread, stop: &Inbound) -> Result<()> {
+    let filed = ingest::file(tx, row, std::slice::from_ref(stop))?;
+    let Some(person) = t.person_id.as_deref().filter(|_| filed.duplicates > 0) else { return Ok(()) };
+    // The sender can edit a message without changing its provider ID.
+    let saved: Option<String> = tx
+        .query_row(
+            "SELECT m.id FROM inbox_seen s
+             JOIN inbox_messages m ON m.id=s.message_id AND m.workspace_id=s.workspace_id AND m.external_id=s.external_id
+             JOIN inbox_identities i ON i.id=m.identity_id AND i.workspace_id=m.workspace_id
+             WHERE s.workspace_id=? AND s.source=? AND s.external_id=? AND m.thread_id=? AND m.direction='in'
+             AND i.person_id=? AND i.channel=? AND i.address=?",
+            params![row.workspace_id, ingest::source(row), stop.external_id, t.id, person, row.connector, stop.from],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = saved {
+        if ingest::record_opt_out(tx, row, stop, person, &id)? {
+            let evidence: String = stop.text.chars().take(500).collect();
+            tx.execute(
+                "UPDATE inbox_messages SET meta=json_set(meta,'$.whatsapp_opt_out_text',?) WHERE id=?",
+                params![evidence, id],
+            )?;
+        }
+    } else {
+        ingest::opt_out(tx, &row.workspace_id, person, "They asked not to be contacted.")?;
+    }
+    Ok(())
+}
+
 async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
     device::owner(&ctx)?;
     let ws = ctx.workspace()?;
@@ -244,12 +274,7 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
                 if latest.external_thread != t.external_thread || latest.person_id != t.person_id {
                     return Err(stale());
                 }
-                ingest::file(tx, row, std::slice::from_ref(stop))?;
-                // The id may already have been filed before the sender edited its words.
-                if let Some(person) = &latest.person_id {
-                    ingest::opt_out(tx, ws, person, "They asked not to be contacted.")?;
-                }
-                Ok(())
+                file_stop(tx, row, &latest, stop)
             });
             return Dispatch::Rejected(saved.err().unwrap_or_else(dispatch::stopped));
         }
