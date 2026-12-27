@@ -71,6 +71,11 @@ pub fn waking(c: &Connection, ws: &str) -> Result<Vec<Waking>> {
 }
 
 pub fn wake(tx: &Tx, ws: &str, _keep: &Keep) -> Result<()> {
+    for r in crate::routines::list(tx, ws, false)? {
+        if r.state != crate::machines::RoutineState::Finished && !crate::routines::deadline::expire(tx, &r)? {
+            crate::routines::deadline::arm(tx, ws, &r.id, r.body.ends_at)?;
+        }
+    }
     let routines: Vec<(String, i64)> = {
         let mut q = tx.prepare("SELECT id, next_at FROM routines WHERE workspace_id=? AND state IN ('active','failing') AND next_at IS NOT NULL")?;
         q.query_map([ws], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?

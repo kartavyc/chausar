@@ -2,6 +2,22 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "It runs by itself until it ends or you switch it off.": "समाप्त होने या आपके बंद करने तक यह अपने आप चलता रहेगा।",
+  "A one-time routine cannot have a separate deadline.":
+    "सिर्फ़ एक बार चलने वाले काम के लिए अलग से समय-सीमा नहीं रख सकते।",
+  "Choose a deadline in the future.": "आने वाले समय की समय-सीमा चुनें।",
+  "Choose a later deadline or remove it to restart this routine.":
+    "इस नियमित काम को फिर से शुरू करने के लिए समय-सीमा बढ़ाएँ या हटा दें।",
+  "Choose an agent routine for a test conversation.": "अलग बातचीत में आज़माने के लिए एजेंट का कोई नियमित काम चुनें।",
+  Deadline: "समय-सीमा",
+  "Finish a repeating routine early": "नियमित काम समय से पहले पूरा करें",
+  "Only a repeating routine with a deadline can finish early.":
+    "सिर्फ़ तय समय-सीमा वाला नियमित काम समय से पहले पूरा कर सकते हैं।",
+  "Only the owner can do this directly.": "सिर्फ़ मालिक ही यह काम सीधे कर सकते हैं।",
+  "Stop at {end} or when the agent reports success.": "{end} पर या एजेंट के सफलता की सूचना देने पर रुकें।",
+  "Stop checking at {end}.": "{end} पर जाँच बंद करें।",
+  "Test in a separate conversation": "अलग बातचीत में आज़माएँ",
+  "This routine has ended.": "यह नियमित काम समाप्त हो गया है।",
   "A date cannot change who or what the check can access.":
     "तारीख बदलने से जाँच की पहुँच किसी दूसरे व्यक्ति या रिकॉर्ड तक नहीं बढ़ सकती।",
   "Choose a whole date value in the check.": "जाँच के लिए पूरी तारीख चुनें।",

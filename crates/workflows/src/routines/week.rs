@@ -146,8 +146,13 @@ pub fn week(c: &Connection, ws: &str, q: &WeekQuery, now: Ms) -> Result<WeekView
     for r in list(c, ws, false)? {
         let past = history(&mut logs, &r.id, &range)?;
         let alive = matches!(r.state, RoutineState::Active | RoutineState::Failing);
-        let (times, n) =
-            range.future(&r.body.schedule, &tz, r.anchor, if alive { r.next_at } else { None })?;
+        let bounded = Window { to: r.body.ends_at.map_or(range.to, |end| end.min(range.to)), ..range };
+        let (times, n) = bounded.future(
+            &r.body.schedule,
+            &tz,
+            r.anchor,
+            if alive && bounded.to > now { r.next_at } else { None },
+        )?;
         if n + past.count > range.most {
             out.frequent.push(WeekFrequent {
                 title: r.title,

@@ -1,7 +1,7 @@
 import { Ellipsis, Pause, Pencil, Play, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import type { RoutineRow } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import { useAction, useHas, useOp } from "@/engine";
 import { handsLine, notOwners, sentences } from "@/features/workflows/hands";
 import { useNames } from "@/features/workflows/names";
 import { QuestionCard } from "@/features/workflows/question";
@@ -24,11 +24,11 @@ import {
 } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel, closePanel } from "@/shell/panel";
-import { useMay } from "@/shell/role";
+import { useMay, useOwner } from "@/shell/role";
 import { Link } from "@/shell/router";
 import { CheckInSummary } from "./check-in-ai";
 import { EditRoutine } from "./edit";
-import { occurrence, routineOrigin } from "./origin";
+import { handoffLine, occurrence, routineOrigin } from "./origin";
 import { TOPICS, doing, outcomes, states, waits, whenOf } from "./words";
 
 /** One routine: what it does and when, whether it works, and every time it was its turn. */
@@ -82,6 +82,12 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
   });
   const separate = Boolean(r.last?.run_id && (r.last.outcome === "failed" || r.last.outcome === "stopped"));
   const attention = r.attention_run_id ?? r.run_id;
+  const owner = useOwner();
+  const canTest = useHas("routines.test");
+  const canFinish = useHas("routines.finish");
+  const ended = r.ends_at != null && r.state === "finished";
+  const trial = useAction("routines.test");
+  const finish = useAction("routines.finish");
   const pause = useAction("routines.pause");
   const resume = useAction("routines.resume", { onSuccess: () => setReading(null) });
   // As it was when it was opened to be read: the yes is for that, and the engine checks it.
@@ -147,27 +153,70 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
       )}
       {r.state !== "removed" && (
         <div className="flex flex-wrap gap-2">
-          <Button
-            icon={Play}
-            disabled={Boolean(r.run_id)}
-            busy={run.isPending}
-            onClick={async () => {
-              if (
-                separate &&
-                !(await confirm({
-                  title: t("Start from the beginning?"),
-                  about: t("A new run can repeat work that already finished. Review the earlier run first."),
-                  action: t("Start a separate run"),
-                }))
-              )
-                return;
-              if (request.current?.id !== r.id || request.current.revision !== r.revision)
-                request.current = { id: r.id, revision: r.revision, key: crypto.randomUUID() };
-              run.mutate({ id: r.id, expected: r.revision, key: request.current.key });
-            }}
-          >
-            {separate ? t("Start a separate run") : t("Do it now")}
-          </Button>
+          {!ended && (
+            <Button
+              icon={Play}
+              disabled={Boolean(r.run_id)}
+              busy={run.isPending}
+              onClick={async () => {
+                if (
+                  separate &&
+                  !(await confirm({
+                    title: t("Start from the beginning?"),
+                    about: t(
+                      "A new run can repeat work that already finished. Review the earlier run first.",
+                    ),
+                    action: t("Start a separate run"),
+                  }))
+                )
+                  return;
+                if (request.current?.id !== r.id || request.current.revision !== r.revision)
+                  request.current = { id: r.id, revision: r.revision, key: crypto.randomUUID() };
+                run.mutate({ id: r.id, expected: r.revision, key: request.current.key });
+              }}
+            >
+              {separate ? t("Start a separate run") : t("Do it now")}
+            </Button>
+          )}
+          {!ended && owner && canTest && "prompt" in r.do && (
+            <Button
+              disabled={Boolean(r.run_id)}
+              busy={trial.isPending}
+              onClick={async () => {
+                if (
+                  await confirm({
+                    title: t("Test in a separate conversation?"),
+                    about: t(
+                      "This uses AI and runs the preliminary check if set. The agent has no tools. The schedule and the original chat stay unchanged.",
+                    ),
+                    action: t("Test run"),
+                  })
+                )
+                  trial.mutate({ id: r.id, expected: r.revision, key: crypto.randomUUID() });
+              }}
+            >
+              {t("Test run")}
+            </Button>
+          )}
+          {!ended && owner && canFinish && r.ends_at != null && (
+            <Button
+              busy={finish.isPending}
+              onClick={async () => {
+                if (
+                  await confirm({
+                    title: t("Finish this routine early?"),
+                    about: t(
+                      "This stops pending checks and cancels open runs. Work already done stays in history.",
+                    ),
+                    action: t("Finish early"),
+                  })
+                )
+                  finish.mutate({ id: r.id, expected: r.revision });
+              }}
+            >
+              {t("Finish early")}
+            </Button>
+          )}
           {r.state === "paused" ? (
             <Button
               busy={resume.isPending}
@@ -198,6 +247,7 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
       <Facts
         rows={[
           [t("When"), whenOf(r)],
+          [t("Deadline"), r.ends_at != null && full(r.ends_at)],
           [t("Next"), r.next_at && full(r.next_at)],
           [t("Looks first"), r.check && t("Yes, and only goes on if there is something")],
           [
@@ -243,6 +293,12 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
                         : x.outcome === "failed"
                           ? said(x.note)
                           : x.note}
+                      {x.handoffs?.map((step) => (
+                        <span className="block" key={JSON.stringify([step.run_id, step.node_id, step.iter])}>
+                          {handoffLine(step)}
+                          {step.note && <> · {said(step.note)}</>}
+                        </span>
+                      ))}
                       {x.recovery && <span className="block">{said(x.recovery)}</span>}
                     </span>
                   }

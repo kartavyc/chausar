@@ -13,6 +13,8 @@ export const states: StateWords = {
 };
 export const outcomes: Record<RoutineOutcome, [Tone, string]> = {
   done: ["done", "Done"],
+  completed: ["done", "Finished early"],
+  cutoff: ["quiet", "Deadline reached"],
   failed: ["trouble", "Did not work"],
   stopped: ["quiet", "Stopped"],
   started: ["working", "Working on it"],

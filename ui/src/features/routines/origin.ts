@@ -65,6 +65,10 @@ export function missedTimes(missed: number) {
 
 export function routineOrigin(log: RoutineLog, names: Names) {
   const p = log.provenance;
+  if (log.outcome === "cutoff")
+    return t("Deadline reached · {time}", { time: occurrence(log.due_at, p?.schedule?.timezone) });
+  if (log.outcome === "completed" && p?.caller_run_id) return t("The agent reported success.");
+  if (log.source === "test") return t("Test in a separate conversation");
   if (log.source !== "schedule") return requestedBy(p?.by, names);
   const missed = p?.missed ?? 0;
   let line = scheduleLine(p?.schedule, log.due_at);
@@ -74,4 +78,20 @@ export function routineOrigin(log: RoutineLog, names: Names) {
     else if (log.run_id) line += " · " + t("Caught up in one run");
   }
   return line;
+}
+
+export function handoffLine(step: NonNullable<RoutineLog["handoffs"]>[number]) {
+  const name = step.iter ? `${step.title} (${step.iter})` : step.title;
+  switch (step.reason) {
+    case "failed":
+      return t("Agent step “{name}” failed.", { name });
+    case "earlier_failure":
+      return t("“{name}” never started because an earlier step failed.", { name });
+    case "path_not_taken":
+      return t("“{name}” was on a path this run skipped.", { name });
+    case "stopped":
+      return t("The run stopped before “{name}” started.", { name });
+    case "interrupted":
+      return t("The run stopped during “{name}”.", { name });
+  }
 }

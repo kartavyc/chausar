@@ -1,4 +1,33 @@
 export const hi = {
+  "Set a deadline": "समय-सीमा तय करें",
+  "Choose a valid deadline.": "सही समय-सीमा चुनें।",
+  "Checks stop at the deadline or when the agent reports success.":
+    "समय-सीमा पूरी होने या एजेंट के सफलता की सूचना देने पर जाँच बंद हो जाएगी।",
+  "Checks stop at the deadline.": "समय-सीमा पूरी होने पर जाँच बंद हो जाएगी।",
+  "Time on this device · {zone}": "इस डिवाइस का समय · {zone}",
+  "Saving removes the deadline.": "सहेजने पर समय-सीमा हट जाएगी।",
+  "A one-time schedule removes the deadline.": "सिर्फ़ एक बार चलाने पर समय-सीमा हट जाएगी।",
+  "To restart, choose a later deadline or remove it.": "फिर से शुरू करने के लिए समय-सीमा बढ़ाएँ या हटा दें।",
+  "Finished early": "समय से पहले पूरा हुआ",
+  "Deadline reached": "समय-सीमा पूरी हुई",
+  "Deadline reached · {time}": "समय-सीमा पूरी हुई · {time}",
+  "Deadline · {time}": "समय-सीमा · {time}",
+  "The agent reported success.": "एजेंट ने बताया कि काम पूरा हो गया।",
+  "Test in a separate conversation": "अलग बातचीत में जाँच",
+  "Test in a separate conversation?": "अलग बातचीत में जाँचें?",
+  "This uses AI and runs the preliminary check if set. The agent has no tools. The schedule and the original chat stay unchanged.":
+    "इसमें AI का इस्तेमाल होगा और तय की गई शुरुआती जाँच चलेगी। एजेंट के पास कोई टूल नहीं होगा। तय समय और मूल चैट में कोई बदलाव नहीं होगा।",
+  "Test run": "आज़माएँ",
+  "Finish this routine early?": "इस नियमित काम को समय से पहले पूरा करें?",
+  "This stops pending checks and cancels open runs. Work already done stays in history.":
+    "इससे बाकी जाँच और चल रहे काम रुक जाएँगे। पूरा हुआ काम इतिहास में रहेगा।",
+  "Finish early": "अभी पूरा करें",
+  "No checks before the deadline.": "समय-सीमा से पहले कोई जाँच तय नहीं है।",
+  "Agent step “{name}” failed.": "एजेंट का चरण “{name}” विफल हुआ।",
+  "“{name}” never started because an earlier step failed.": "पिछला चरण विफल होने की वजह से “{name}” शुरू नहीं हुआ।",
+  "“{name}” was on a path this run skipped.": "इस बार जिस रास्ते पर काम नहीं चला, “{name}” उसी पर था।",
+  "The run stopped before “{name}” started.": "“{name}” शुरू होने से पहले काम रुक गया।",
+  "The run stopped during “{name}”.": "“{name}” के दौरान काम रुक गया।",
   "Choose a field": "फ़ील्ड चुनें",
   "Use a date that changes each run": "हर बार बदलने वाली तारीख चुनें",
   "Choose a value to replace with the scheduled day or a day before or after it.":

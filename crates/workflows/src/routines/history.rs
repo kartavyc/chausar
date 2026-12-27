@@ -16,6 +16,10 @@ use serde_json::json;
 pub struct Provenance {
     /// Authenticated caller, independent of the authors of the routine.
     pub by: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends_at: Option<Ms>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trial: bool,
     /// For an agent or workflow, the run that asked. Never a delivery key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caller_run_id: Option<String>,
@@ -40,6 +44,7 @@ impl Provenance {
         Ok(Self {
             by: "system:routines".into(),
             schedule: Some(schedule),
+            ends_at: r.body.ends_at,
             catch_up: Some(policy),
             missed,
             ..Self::default()
@@ -47,9 +52,13 @@ impl Provenance {
     }
 
     pub fn source(&self) -> Source {
-        if self.schedule.is_some() {
+        if self.trial {
+            Source::Test
+        } else if self.schedule.is_some() {
             Source::Schedule
-        } else if self.by.starts_with("agent:") {
+        } else if self.by.starts_with("agent:")
+            || self.by == "system:routines" && self.caller_run_id.is_some()
+        {
             Source::Agent
         } else if self.by.starts_with("workflow:") {
             Source::Workflow
@@ -107,13 +116,15 @@ pub struct Log {
     pub due_at: Ms,
     pub at: Ms,
     pub outcome: LogOutcome,
-    /// `schedule`, `manual`, `agent` or `workflow`.
+    /// `schedule`, `manual`, `test`, `agent` or `workflow`.
     pub source: String,
     pub run_id: Option<String>,
     /// Dedicated conversation for this occurrence, when available in routine history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<String>,
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub handoffs: Vec<super::handoffs::RoutineHandoff>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -136,6 +147,8 @@ pub enum LogOutcome {
     Missed,
     Failed,
     Stopped,
+    Completed,
+    Cutoff,
 }
 
 // Old logs sometimes say "manual" for an agent. Recover only the actor
@@ -170,6 +183,7 @@ fn load(r: &Row) -> rusqlite::Result<Log> {
         source,
         run_id: r.get("run_id")?,
         thread_id: None,
+        handoffs: vec![],
         note: r.get("note")?,
         recovery: r.get("recovery")?,
         provenance,
@@ -179,18 +193,27 @@ fn load(r: &Row) -> rusqlite::Result<Log> {
 pub fn history(c: &Connection, id: &str, from: Ms, limit: u32) -> Result<Vec<Log>> {
     let mut q =
         c.prepare_cached(&format!("{SELECT} WHERE l.routine_id=? AND l.at>=? ORDER BY l.id DESC LIMIT ?"))?;
-    Ok(q.query_map(params![id, from, limit], load)?.collect::<rusqlite::Result<_>>()?)
+    let mut logs = q.query_map(params![id, from, limit], load)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    for entry in &mut logs {
+        super::handoffs::explain(c, entry)?;
+    }
+    Ok(logs)
 }
 
 pub(crate) fn for_run(c: &Connection, run: &Run) -> Result<Option<Log>> {
     let mut q = c.prepare_cached(&format!("{SELECT} WHERE l.run_id=? AND w.workspace_id=? LIMIT 1"))?;
-    Ok(q.query_row([&run.root_run_id, &run.workspace_id], load).optional()?)
+    let mut log = q.query_row([&run.root_run_id, &run.workspace_id], load).optional()?;
+    if let Some(entry) = &mut log {
+        super::handoffs::explain(c, entry)?;
+    }
+    Ok(log)
 }
 
 /// A continuation belongs to the same occurrence. Never start it alongside
 /// another run, and never leave a stale failure on a now successful run.
 pub(crate) fn continuing(tx: &Tx, run: &Run) -> Result<()> {
     let Some(id) = &run.routine_id else { return Ok(()) };
+    super::deadline::check_start(&super::get_row(tx, id)?, tx.now)?;
     if super::tick::open_run(tx, id)? {
         return Err(
             Error::conflict("It is already running.").recovery("Wait for it to finish, or stop it first.")

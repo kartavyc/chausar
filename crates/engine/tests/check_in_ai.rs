@@ -364,3 +364,27 @@ async fn pausing_before_the_first_turn_stops_a_queued_check() {
     assert_eq!((d.usual.seen().len(), d.other.seen().len()), (1, 1));
     d.owner.k.shutdown().await;
 }
+
+#[tokio::test]
+async fn no_first_turn_after_the_deadline_even_if_the_worker_is_still_catching_up() {
+    let d = Desk::new().await;
+    let mut input = d.input(pick());
+    input["ends_at"] = json!(d.owner.k.now() + 2 * HOUR);
+    let r = call(&d.owner, "routines.save", input).await;
+    let held = d.queue(None).await;
+    d.owner.k.clock().advance(HOUR);
+    drop(held);
+    d.wait_for(&r, "cutoff").await;
+    testkit::eventually("closed occurrence", || {
+        d.owner
+            .read(|db| {
+                Ok(db.query_row(
+        "SELECT NOT EXISTS(SELECT 1 FROM runs WHERE kind='ask' AND state IN ('queued','working','waiting'))",
+        [],|row| row.get(0))?)
+            })
+            .unwrap()
+    })
+    .await;
+    assert_eq!((d.usual.seen().len(), d.other.seen().len()), (1, 1), "only the connection tests");
+    d.owner.k.shutdown().await;
+}

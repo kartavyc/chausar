@@ -178,7 +178,9 @@ export function ScheduleEditor({
                     scheduleWords(value) === t("On a schedule") ? preview.data.words : scheduleWords(value),
                   next: full(preview.data.next[0] as number, { timeZone: preview.data.timezone }),
                 })
-              : t("That time has passed.")}
+              : "ends_at" in value && value.ends_at != null
+                ? t("No checks before the deadline.")
+                : t("That time has passed.")}
             {preview.data.timezone !== ws.timezone && ` (${preview.data.timezone})`}
           </p>
         )

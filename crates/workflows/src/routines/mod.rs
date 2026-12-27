@@ -7,16 +7,20 @@
 pub(crate) mod ai;
 mod copy;
 pub(crate) mod dates;
+pub(crate) mod deadline;
+mod handoffs;
 mod history;
 mod tick;
 pub mod week;
 
 pub use history::{Log, LogOutcome, history};
-pub(crate) use history::{continuing, for_run};
+pub(crate) use history::{Provenance, continuing, for_run};
 pub use tick::{definition, ended, run_now};
+pub(crate) use tick::{for_source, request_run};
 
 pub fn register(s: &mut chausar_kernel::Setup) {
     tick::register(s);
+    s.job("routines.cutoff", deadline::CutoffJob);
     s.provide(std::sync::Arc::new(chausar_kernel::check_in::ResolveCheckIn(ai::resolve)));
     s.provide(std::sync::Arc::new(chausar_kernel::kernel::CopyCheckIns(copy::paused)));
 }
@@ -38,6 +42,9 @@ use sha2::{Digest, Sha256};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct RoutineBody {
     pub schedule: Schedule,
+    /// Exclusive deadline in Unix milliseconds. Only for repeating schedules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends_at: Option<Ms>,
     /// Tell the owner only when there is something to say.
     #[serde(default)]
     pub quiet: bool,
@@ -147,6 +154,7 @@ impl RoutineBody {
         };
         [
             Some(format!("{}.", self.schedule.words())),
+            self.deadline_line().map(|line| line.text),
             look,
             self.date_review().map(|line| line.text),
             Some(does),
@@ -393,6 +401,7 @@ fn not_live(title: &str) -> Error {
     Error::conflict(format!("\"{title}\" is not live yet.")).recovery("Publish the workflow first.")
 }
 pub fn save(tx: &Tx, ws: &str, i: RoutineSave, hands: &Hands) -> Result<Routine> {
+    i.body.validate_end(tx.now)?;
     let hands = serde_json::to_string(hands)?;
     let tz = base::workspace(tx, ws)?.timezone;
     let body = serde_json::to_string(&i.body)?;
@@ -413,6 +422,7 @@ pub fn save(tx: &Tx, ws: &str, i: RoutineSave, hands: &Hands) -> Result<Routine>
             "INSERT INTO routines(id,workspace_id,title,state,body,anchor,failures,origin,created_at,updated_at,hands) VALUES(?1,?2,?3,'active',?4,?5,0,?6,?5,?5,?7)",
             params![id, ws, i.title.trim(), body, tx.now, crate::hands::origin(tx, i.origin), hands],
         )?;
+        deadline::arm(tx, ws, &id, i.body.ends_at)?;
         if i.paused {
             tx.advance::<RoutineMachine>(&id, RoutineEvent::Pause, Some("saved switched off"))?;
         } else {
@@ -426,7 +436,23 @@ pub fn save(tx: &Tx, ws: &str, i: RoutineSave, hands: &Hands) -> Result<Routine>
     if old.state == RoutineState::Removed {
         return Err(Error::not_found("routine", &id));
     }
-    let moved = old.body.schedule != i.body.schedule;
+    let old = if deadline::expire(tx, &old)? { get_row(tx, &id)? } else { old };
+    let changed_end = old.body.ends_at != i.body.ends_at;
+    let moved = old.body.schedule != i.body.schedule || old.state == RoutineState::Finished;
+    if changed_end {
+        deadline::disarm(tx, &old)?;
+        deadline::arm(tx, ws, &id, i.body.ends_at)?;
+        tx.emit(NewEvent::new(
+            ws,
+            "routines",
+            "deadline_changed",
+            &id,
+            json!({"previous":old.body.ends_at,"ends_at":i.body.ends_at}),
+        ))?;
+    }
+    if moved || i.paused || changed_end {
+        deadline::cancel_tick(tx, &old)?;
+    }
     let anchor = if moved { tx.now } else { old.anchor };
     // A different question starts with a clean memory.
     let seen = old.seen.filter(|_| old.body.check == i.body.check);
@@ -442,8 +468,13 @@ pub fn save(tx: &Tx, ws: &str, i: RoutineSave, hands: &Hands) -> Result<Routine>
     } else if i.paused {
         tx.advance::<RoutineMachine>(&id, RoutineEvent::Pause, Some("saved switched off"))?;
         line_up(tx, &id, None)?;
-    } else if moved || old.state == RoutineState::Finished {
-        line_up(tx, &id, i.body.schedule.next(&tz, anchor, tx.now)?)?;
+    } else if moved || changed_end {
+        let next = if !moved && old.next_at.is_some() {
+            old.next_at
+        } else {
+            i.body.schedule.next(&tz, anchor, tx.now)?
+        };
+        line_up(tx, &id, next)?;
     }
     tx.emit(NewEvent::new(ws, "routines", "updated", &id, json!({})))?;
     get_row(tx, &id)
@@ -465,6 +496,10 @@ pub fn switch(tx: &Tx, r: &Routine, e: RoutineEvent) -> Result<Routine> {
         tx.execute("UPDATE routines SET anchor=?, failures=0 WHERE id=?", params![tx.now, r.id])?;
         line_up(tx, &r.id, next)?;
     } else {
+        deadline::cancel_tick(tx, r)?;
+        if e == RoutineEvent::Remove {
+            deadline::disarm(tx, r)?;
+        }
         tx.execute("UPDATE routines SET next_at=NULL WHERE id=?", [&r.id])?;
     }
     get_row(tx, &r.id)
@@ -483,9 +518,14 @@ fn line_up(tx: &Tx, id: &str, mut next: Option<Ms>) -> Result<()> {
             return Err(Error::conflict("Its time has passed.").recovery("Give it a new time first."));
         }
     }
+    let r = get_row(tx, id)?;
+    next = next.filter(|t| r.body.ends_at.is_none_or(|end| *t < end));
+    if r.next_at != next {
+        deadline::cancel_tick(tx, &r)?;
+    }
     tx.execute("UPDATE routines SET next_at=? WHERE id=?", params![next, id])?;
     if let Some(t) = next {
-        let ws: String = tx.query_row("SELECT workspace_id FROM routines WHERE id=?", [id], |r| r.get(0))?;
+        let ws = r.workspace_id;
         tx.enqueue(
             NewJob::new(&ws, "routines.tick", json!({"id": id, "at": t}))
                 .at(t)
@@ -497,7 +537,7 @@ fn line_up(tx: &Tx, id: &str, mut next: Option<Ms>) -> Result<()> {
 }
 fn last_scheduled(c: &Connection, id: &str) -> Result<Option<Ms>> {
     Ok(c.query_row(
-        "SELECT max(due_at) FROM routine_log WHERE routine_id=? AND source='schedule'",
+        "SELECT max(due_at) FROM routine_log WHERE routine_id=? AND source='schedule' AND outcome<>'cutoff'",
         [id],
         |row| row.get(0),
     )?)

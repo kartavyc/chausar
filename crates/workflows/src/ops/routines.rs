@@ -4,7 +4,7 @@ use super::runs::{RunWait, waits};
 use crate::engine::store::Run;
 use crate::hands::{self, same};
 use crate::machines::{RoutineEvent, RoutineMachine, RoutineState};
-use crate::routines::{self, Log, LogOutcome, Routine, RoutineBody, RoutineSave, ai, week};
+use crate::routines::{self, Log, LogOutcome, Routine, RoutineBody, RoutineSave, ai, deadline, week};
 use crate::schedule::Schedule;
 use chausar_kernel::rusqlite::OptionalExtension;
 use chausar_kernel::{ById, Ctx, DAY, Effect, Empty, Facts, Ms, Op, Result, Setup, base};
@@ -45,6 +45,8 @@ pub struct RoutinePreview {
     /// When editing, keep the next time of an unchanged schedule.
     #[serde(default)]
     pub routine_id: Option<String>,
+    #[serde(default)]
+    pub ends_at: Option<Ms>,
     /// Whole date markers to preview for the first occurrence. No check is run.
     #[serde(default)]
     pub date_markers: Vec<String>,
@@ -180,6 +182,15 @@ fn switch(
         if e == RoutineEvent::Resume {
             same(&ctx.actor, seen, &r.hash)?;
         }
+        if e == RoutineEvent::Resume {
+            deadline::check_start(&r, tx.now)?;
+        } else if deadline::expire(tx, &r)? {
+            let finished = routines::get(tx, &ws, id)?;
+            if e == RoutineEvent::Remove {
+                return routines::switch(tx, &finished, e);
+            }
+            return Ok(finished);
+        }
         // Being there already is what was asked for.
         let there = matches!(
             (e, r.state),
@@ -218,6 +229,9 @@ fn preview(ctx: &Ctx, request: RoutinePreview) -> Result<SchedulePreview> {
             t = n;
         }
     }
+    if let Some(end) = request.ends_at {
+        next.retain(|&at| at < end);
+    }
     let zone = s.zone(&tz)?;
     let mut dates = vec![];
     if let Some(&at) = next.first() {
@@ -234,7 +248,7 @@ pub fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(
         Op::write("routines.save", "Save a routine")
-            .describe("Something to do again and again, or once later: a schedule (cron, every or at, in the owner's time zone), an optional check in plain code that looks first, and one thing to do: ask an agent, run a workflow or call an operation. Use `quiet` when the owner only wants to hear about something new. With `paused` it waits for the owner to switch it on.")
+            .describe("Something to do again and again, or once later: a schedule (cron, every or at, in the owner's time zone), an optional check in plain code that looks first, and one thing to do: ask an agent, run a workflow or call an operation. Use `quiet` when the owner only wants to hear about something new. Set ends_at (Unix milliseconds) only for recurring schedules. Scheduled agents can report complete=true to finish early. Only the owner can extend or remove a deadline. With `paused` it waits for the owner to switch it on.")
             .facts(save_facts)
             .ready(|c, v| async move {
                 let i = chausar_kernel::op::parse(v)?;
@@ -272,6 +286,32 @@ pub fn register(s: &mut Setup) {
                 routines::get(db, &ws, &i.id)
             })?;
             routines::run_now(&c, r, i.expected.as_deref(), i.key.as_deref()).await as Result<Run>
+        },
+    );
+    o.add(
+        Op::new(Effect::Act, "routines.test", "Test in a separate conversation").ui_only(),
+        |c: Ctx, i: RoutineRunNow| async move {
+            deadline::owner(&c)?;
+            let r = c.read(|db| routines::get(db, c.workspace()?, &i.id))?;
+            routines::request_run(&c, r, i.expected.as_deref(), i.key.as_deref(), true).await
+        },
+    );
+    o.add(
+        Op::write("routines.finish", "Finish a repeating routine early").ui_only().idempotent(),
+        |c: Ctx, i: RoutineChange| async move {
+            deadline::owner(&c)?;
+            c.write(|tx| {
+                let r = routines::get(tx, c.workspace()?, &i.id)?;
+                r.check_revision(i.expected.as_deref())?;
+                deadline::finish(
+                    tx,
+                    &r,
+                    routines::Provenance {
+                        ends_at: r.body.ends_at,
+                        ..routines::Provenance::requested(&c.actor)
+                    },
+                )
+            })
         },
     );
     o.add(

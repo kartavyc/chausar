@@ -46,6 +46,7 @@ pub(crate) fn shown(pick: &CheckInChoice) -> Shown {
 
 /// Protect removing or replacing a selection too, even on a paused draft.
 pub(crate) fn authorise(ctx: &Ctx, db: &Connection, i: &RoutineSave) -> Result<()> {
+    super::deadline::authorise(ctx, db, i)?;
     // An install may execute under the owner's actor with a playbook's input.
     if hands::is_owner(&ctx.actor)
         && ctx.approval().is_none()
@@ -82,7 +83,12 @@ pub(super) fn changed() -> Error {
 
 /// Called once the agent actually has a turn. An edited prompt, destination,
 /// check or schedule must never redirect queued data to another account.
-pub(super) fn resolve(db: &Connection, ws: &str, actor: &Actor) -> Result<Option<CheckInModel>> {
+pub(super) fn resolve(
+    db: &Connection,
+    ws: &str,
+    actor: &Actor,
+    now: chausar_kernel::Ms,
+) -> Result<Option<CheckInModel>> {
     let Actor::Workflow { workflow_id, run_id, step: Some(step), .. } = actor else { return Ok(None) };
     if step != "work" || !workflow_id.starts_with("rtn_") {
         return Ok(None);
@@ -98,14 +104,15 @@ pub(super) fn resolve(db: &Connection, ws: &str, actor: &Actor) -> Result<Option
     }
     // A routine in a chat has no model override. Its original occurrence
     // must still be live, including while a saved session waits to reopen.
-    let Some(hash) = run.input.get("check_in_hash") else { return Ok(None) };
     let r = get(db, ws, workflow_id)?;
+    super::deadline::check_start(&r, now)?;
+    let Some(hash) = run.input.get("check_in_hash") else { return Ok(None) };
     let matches = match run.cause.source {
         Source::Schedule => {
             matches!(r.state, RoutineState::Active | RoutineState::Failing)
                 && hash.as_str() == Some(&r.body.work_hash()?)
         }
-        Source::Manual => r.state != RoutineState::Removed && hash.as_str() == Some(&r.hash),
+        Source::Manual | Source::Test => r.state != RoutineState::Removed && hash.as_str() == Some(&r.hash),
         _ => false,
     };
     if !matches || !r.body.is_check_in() {

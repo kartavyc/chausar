@@ -40,6 +40,7 @@ fn still_asks() -> Shown {
 /// When it runs, what it looks at first, who does what with which words.
 async fn routine(ctx: &Ctx, title: &str, b: &RoutineBody) -> Result<Vec<Shown>> {
     let mut out = vec![Shown::new("Routine", title.trim()), Shown::new("When", b.schedule.words())];
+    out.extend(b.deadline_line());
     out.push(match b.catch_up {
         CatchUp::Once | CatchUp::Each => {
             Shown::new("Missed times", "If times pass while Chausar is closed, it runs once when it opens.")
@@ -112,7 +113,10 @@ async fn routine(ctx: &Ctx, title: &str, b: &RoutineBody) -> Result<Vec<Shown>> 
     });
     Ok(out)
 }
-fn by_itself() -> Shown {
+fn by_itself(body: &RoutineBody) -> Shown {
+    if body.ends_at.is_some() {
+        return Shown::new("After your yes", "It runs by itself until it ends or you switch it off.");
+    }
     Shown::new("After your yes", "It runs by itself from now on, until it is switched off.")
 }
 
@@ -129,14 +133,14 @@ pub async fn save(ctx: Ctx, v: Value) -> Result<Vec<Shown>> {
     if i.paused {
         out.push(Shown::new("After your yes", "It stays switched off until somebody switches it on."));
     } else {
-        out.extend([by_itself(), still_asks()]);
+        out.extend([by_itself(&i.body), still_asks()]);
     }
     Ok(out)
 }
 pub async fn resume(ctx: Ctx, v: Value) -> Result<Vec<Shown>> {
     let r = found(&ctx, &v).await?;
     let mut out = routine(&ctx, &r.title, &r.body).await?;
-    out.extend([by_itself(), still_asks()]);
+    out.extend([by_itself(&r.body), still_asks()]);
     Ok(out)
 }
 pub async fn run_now(ctx: Ctx, v: Value) -> Result<Vec<Shown>> {

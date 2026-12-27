@@ -9,13 +9,14 @@ import type {
   RoutineRow,
   WorkflowSchedule,
 } from "@/contracts";
-import { asError, type EngineError, useAction, useOp, useWorkspace } from "@/engine";
+import { asError, type EngineError, useAction, useHas, useOp, useWorkspace } from "@/engine";
 import { ScheduleEditor, tomorrowMorning } from "@/features/workflows/schedule";
 import { ToolInput, ToolPick } from "@/features/workflows/tool-setup";
 import { useNames } from "@/features/workflows/names";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Segmented, Select, Switch, Textarea } from "@/kit";
 import { useOwner } from "@/shell/role";
+import { deadlineValue, localDeadline } from "./deadline";
 import { CheckDates, pointer } from "./check-dates";
 import { CheckInPicker, supports, useCheckInAi } from "./check-in-ai";
 
@@ -60,7 +61,13 @@ export function EditRoutine({
       (followUp ? { at: tomorrowMorning(ws.timezone) } : { cron: "0 9 * * *" }),
   );
   // Both previews should follow the saved interval. Keep the lookup id out of the saved schedule.
-  const preview: RoutinePreview = { ...schedule, routine_id: r?.id };
+  const [deadline, setDeadline] = useState<string | null>(() =>
+    r?.ends_at != null ? localDeadline(r.ends_at) : null,
+  );
+  const canLimit = useHas("routines.finish");
+  const timed = schedule.at == null && deadline !== null;
+  const ends_at = timed ? deadlineValue(deadline, r?.ends_at) : undefined;
+  const preview: RoutinePreview = { ...schedule, routine_id: r?.id, ends_at };
   const [act, setAct] = useState<RoutineAction>(r?.do ?? followUp ?? assignment?.task ?? { prompt: "" });
   const [check, setCheck] = useState<RoutineCheck | null>(r?.check ?? null);
   const [quiet, setQuiet] = useState(r?.quiet ?? !!assignment);
@@ -80,17 +87,19 @@ export function EditRoutine({
   );
   const providers = accounts.data ?? [];
   const missing =
-    choice && !recurring
-      ? t("Return to the agent’s AI settings before switching to a one-time reminder.")
-      : choice && (!canChoose || !supports(providers, choice))
-        ? t("This choice is unavailable. Choose a connected account and a listed model.")
-        : "prompt" in act && !act.prompt.trim()
-          ? t("Say what to do.")
-          : "workflow_id" in act && !act.workflow_id
-            ? t("Choose a workflow.")
-            : check && !check.op && !typeOf(check)
-              ? t("Choose what to look at first.")
-              : undefined;
+    timed && !ends_at
+      ? t("Choose a valid deadline.")
+      : choice && !recurring
+        ? t("Return to the agent’s AI settings before switching to a one-time reminder.")
+        : choice && (!canChoose || !supports(providers, choice))
+          ? t("This choice is unavailable. Choose a connected account and a listed model.")
+          : "prompt" in act && !act.prompt.trim()
+            ? t("Say what to do.")
+            : "workflow_id" in act && !act.workflow_id
+              ? t("Choose a workflow.")
+              : check && !check.op && !typeOf(check)
+                ? t("Choose what to look at first.")
+                : undefined;
   const named =
     title.trim() ||
     ("prompt" in act
@@ -117,6 +126,7 @@ export function EditRoutine({
         paused: r?.state === "paused",
         title: named,
         schedule,
+        ends_at,
         do: act,
         check,
         quiet,
@@ -231,6 +241,45 @@ export function EditRoutine({
             {t("Scheduled in {zone}", { zone: schedule.timezone ?? ws.timezone })}
           </p>
         </div>
+        {canLimit &&
+          (schedule.at == null ? (
+            <div className="space-y-2">
+              <Switch
+                label={t("Set a deadline")}
+                checked={timed}
+                onChange={(on) => setDeadline(on ? localDeadline(Date.now() + 7 * 86400000) : null)}
+                hint={
+                  "prompt" in act
+                    ? t("Checks stop at the deadline or when the agent reports success.")
+                    : t("Checks stop at the deadline.")
+                }
+              />
+              {timed && (
+                <Field
+                  label={t("Deadline")}
+                  hint={t("Time on this device · {zone}", {
+                    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                  })}
+                >
+                  <Input
+                    type="datetime-local"
+                    value={deadline}
+                    onChange={(e) => setDeadline(e.target.value)}
+                  />
+                </Field>
+              )}
+              {r?.ends_at != null && !timed && (
+                <p className="text-sm text-fg2">{t("Saving removes the deadline.")}</p>
+              )}
+            </div>
+          ) : (
+            r?.ends_at != null && (
+              <p className="text-sm text-fg2">{t("A one-time schedule removes the deadline.")}</p>
+            )
+          ))}
+        {r?.state === "finished" && r.ends_at != null && (
+          <p className="text-sm text-fg2">{t("To restart, choose a later deadline or remove it.")}</p>
+        )}
         <Look schedule={preview} check={check} onChange={setCheck} names={names} />
         {"prompt" in act && (
           <Switch

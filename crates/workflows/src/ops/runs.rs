@@ -446,7 +446,9 @@ fn current(tx: &Connection, r: &Run) -> Result<bool> {
     }
     let Some(id) = &r.routine_id else { return Ok(false) };
     let now = crate::routines::get_row(tx, id)?;
-    Ok(now.state != RoutineState::Removed && store::hash(&crate::routines::definition(&now.body))? == r.hash)
+    Ok(r.cause.source != Source::Test
+        && now.state != RoutineState::Removed
+        && store::hash(&crate::routines::for_source(&now.body, r.cause.source))? == r.hash)
 }
 
 // ---- looking ------------------------------------------------------------------------------------

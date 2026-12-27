@@ -70,6 +70,7 @@ impl Module for Workflows {
         routines::register(s);
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
+        k.db().write_as("system:routines", routines::deadline::recover)?;
         trigger::start_tidying(k)?;
         // An answer may have come while nothing was listening. Looking again costs nothing.
         for key in k.db().read(ops::runs::waiting_keys)? {

@@ -110,7 +110,19 @@ function All({ list }: { list: RoutineRow[] }) {
         <Row
           key={r.id}
           title={r.title}
-          sub={waits(r) ?? `${whenOf(r)} · ${doing(r.do, names)}`}
+          sub={
+            waits(r) ??
+            [
+              whenOf(r),
+              r.ends_at != null &&
+                (r.state === "finished" && r.last
+                  ? t(outcomes[r.last.outcome][1])
+                  : t("Deadline · {time}", { time: full(r.ends_at) })),
+              doing(r.do, names),
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          }
           stack
           onOpen={() => openPanel("routine", r.id)}
           meta={

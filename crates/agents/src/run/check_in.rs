@@ -51,7 +51,7 @@ pub(super) fn validate(k: &Kernel, db: &Connection, ws: &str, pick: &CheckInChoi
 
 fn requested(k: &Kernel, db: &Connection, run: &Run, a: &Agent) -> Result<Option<(Mode, Choice)>> {
     let Some(lookup) = k.ext::<ResolveCheckIn>() else { return Ok(None) };
-    Ok(match lookup.0(db, &run.workspace_id, &run.actor)? {
+    Ok(match lookup.0(db, &run.workspace_id, &run.actor, k.now())? {
         None => None,
         Some(CheckInModel::Selected(pick)) => Some((Mode::Selected, choice(&pick)?)),
         Some(CheckInModel::FollowAgent) => Some((

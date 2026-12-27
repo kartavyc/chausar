@@ -79,7 +79,7 @@ chausar_kernel::machine! {
     }
     Active: Trouble => Failing, Pause => Paused, Finish => Finished, Remove => Removed;
     Failing: Recover => Active, Pause => Paused, Finish => Finished, Remove => Removed;
-    Paused: Resume => Active, Remove => Removed;
+    Paused: Resume => Active, Finish => Finished, Remove => Removed;
     Finished: Resume => Active, Remove => Removed;
 }
 

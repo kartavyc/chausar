@@ -118,6 +118,19 @@ fn claim(tx: &Tx, t: &Turn) -> Result<Option<Work>> {
     };
     let since = if fresh { tx.now } else { step.updated_at };
     let run = store::run(tx, &step.run_id)?;
+    // A queued step can win the race with the cutoff job after restart.
+    let routine = if run.parent_step_id.is_some() {
+        tx.query_row("SELECT routine_id FROM workflow_runs WHERE id=?", [&run.root_run_id], |row| {
+            row.get::<_, Option<String>>(0)
+        })?
+    } else {
+        run.routine_id.clone()
+    };
+    if let Some(id) = routine
+        && crate::routines::deadline::expire(tx, &crate::routines::get_row(tx, &id)?)?
+    {
+        return Ok(None);
+    }
     let plan = store::plan(tx, &run.hash)?;
     let node = plan.find(&step.node_id).map(|i| plan.node(i).clone());
     let node =
@@ -236,6 +249,20 @@ async fn record(k: &Kernel, w: &Work, report: Report) -> Result<()> {
 fn settle(tx: &Tx, t: &Turn, r: Report) -> Result<()> {
     let mut s = store::step(tx, &t.step_id)?;
     if s.turn != t.turn || s.state != StepState::Running {
+        // A routine can end between agents.ask and recording the wait.
+        // The normal cancellation path could not see that agent yet.
+        if let Verdict::Wait(wait) = &r.verdict
+            && wait.kind == WaitKind::Agent
+            && let Some(id) = wait.key.strip_prefix("agent_run:")
+            && let run = store::run(tx, &s.run_id)?
+            && run.state == crate::machines::RunState::Cancelled
+        {
+            tx.enqueue(chausar_kernel::NewJob::new(
+                &run.workspace_id,
+                "workflows.stop_agent",
+                json!({"id":id}),
+            ))?;
+        }
         return Ok(()); // stopped meanwhile
     }
     s.preview = r.preview;

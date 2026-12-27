@@ -39,7 +39,7 @@ fn candidate(k: &Kernel, tx: &Tx, run: &Run, r: &Resolved, s: &Session) -> Resul
         return Ok(None);
     };
     let Some(lookup) = k.ext::<ResolveCheckIn>() else { return Ok(None) };
-    lookup.0(tx, &run.workspace_id, &run.actor)?;
+    lookup.0(tx, &run.workspace_id, &run.actor, tx.now)?;
     let scope = (&run.id, &run.actor, &run.conversation_id, &run.agent_id, &r.client_id, choice(r));
     // Bind the original keyed ask, including its author and prompt. Do not
     // include timer news, which is added to the run on wake.
@@ -62,7 +62,7 @@ fn candidate(k: &Kernel, tx: &Tx, run: &Run, r: &Resolved, s: &Session) -> Resul
                 .write(|tx| {
                     let current = get(tx, &id)?;
                     let ws = &current.workspace_id;
-                    lookup.0(tx, ws, &current.actor)?;
+                    lookup.0(tx, ws, &current.actor, tx.now)?;
                     Ok(holds(tx, &id, turn)?
                         && !hold::is_held(tx, ws)?
                         && k.ext::<ProviderHub>()

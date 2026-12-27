@@ -144,6 +144,7 @@ pub fn ended(tx: &Tx, run_id: &str) -> Result<()> {
         }
     }
     if run.routine_id.is_some() {
+        crate::routines::deadline::reported(tx, &run)?;
         tx.enqueue(NewJob::new(ws, "routines.ended", json!({"id": run.id})).attempts(10))?;
     }
     if run.options.test_id.is_some() {

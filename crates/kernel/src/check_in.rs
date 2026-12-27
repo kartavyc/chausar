@@ -24,7 +24,7 @@ pub enum CheckInModel {
 pub struct ValidateCheckIn(pub fn(&Kernel, &Connection, &str, &CheckInChoice) -> Result<()>);
 
 /// Workflows identifies the actual routine run and verifies the work still matches.
-pub struct ResolveCheckIn(pub fn(&Connection, &str, &Actor) -> Result<Option<CheckInModel>>);
+pub struct ResolveCheckIn(pub fn(&Connection, &str, &Actor, crate::Ms) -> Result<Option<CheckInModel>>);
 
 /// Agents owns the dedicated chat for a routine occurrence. The workflow
 /// supplies its workspace and run ID. Settle returns true while work remains.

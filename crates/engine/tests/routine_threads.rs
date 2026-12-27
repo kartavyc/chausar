@@ -232,3 +232,49 @@ async fn a_held_queue_delegation_and_an_open_wait_each_prevent_cleanup() {
     assert_eq!(thread(&c, &routine, &occurrence).await, id);
     c.k.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_trial_uses_a_private_tool_free_thread_then_the_scheduled_report_can_finish_the_check() {
+    let model = Scripted::new([answer("Trial answer")]);
+    model.then([chausar_providers::testkit::data(json!({"complete":true,"report":"Ready to plant."}))]);
+    let clock = Clock::manual(testkit::START);
+    let c = open(testkit::temp_home(), clock.clone(), &model).await;
+    let original = call(&c, "conversations.create", json!({"title":"Plants"})).await;
+    let r = call(
+        &c,
+        "routines.save",
+        json!({
+            "title":"Check the tray","schedule":{"every":"1h"},"ends_at":testkit::START + 180*MINUTE,
+            "do":{"prompt":"Are the seedlings ready?","conversation_id":original["id"]}
+        }),
+    )
+    .await;
+    let id = r["id"].as_str().unwrap();
+    let test = call(&c, "routines.test", json!({"id":id})).await;
+    let occurrence = test["id"].as_str().unwrap();
+    finished(&c, occurrence).await;
+    let work = thread(&c, id, occurrence).await;
+    assert_ne!(work, original["id"]);
+    assert!(model.seen()[0].tools.is_empty());
+    assert_eq!(call(&c, "routines.get", json!({"id":id})).await["next_at"], r["next_at"]);
+    clock.advance(60 * MINUTE);
+    testkit::eventually("agent finished early", || {
+        c.read(|db| {
+            Ok(db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM routine_log WHERE routine_id=? AND outcome='completed')",
+                [id],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap()
+    })
+    .await;
+    let h = call(&c, "routines.history", json!({"id":id})).await;
+    finished(&c, h[1]["run_id"].as_str().unwrap()).await;
+    let h = call(&c, "routines.history", json!({"id":id})).await;
+    assert_eq!(h[1]["note"], "Ready to plant.");
+    assert!(h[1]["thread_id"].is_null());
+    assert_eq!(h[2]["thread_id"], work);
+    assert_eq!(model.seen().len(), 2);
+    c.k.shutdown().await;
+}
