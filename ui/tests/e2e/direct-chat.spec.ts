@@ -157,3 +157,141 @@ test("lost delivery confirmation can be retried only once and removal hides the 
   await expect(page.getByText("Check the venue for the demo.")).toHaveCount(0);
   await expect(box).toHaveCount(0);
 });
+
+for (const total of [20, 51]) {
+  test(`direct messages open at the first of ${total} unread replies and keep the reader's place`, async ({
+    fresh,
+    page,
+  }, info) => {
+    await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
+    const ws = await fresh.workspace("Lime Studio");
+    const { code } = (await fresh.call(
+      "devices.pair_start",
+      { role: "member", name: "Ira", workspaces: [ws] },
+      ws,
+    )) as { code: string };
+    const res = await fetch(fresh.url + "/api/pair", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    const member = caller(fresh.url, (await res.json()).ok.token);
+    const directory = async () => (await fresh.call("direct.people", {}, ws)) as DirectPeople;
+    const { me, peers } = await directory();
+    const pair = { me, peer: peers[0]!.key };
+    const unread = async () => (await directory()).peers[0]!.unread;
+    const send = (text: string) =>
+      member("direct.send", { pair: { me: pair.peer, peer: me }, text, client_id: crypto.randomUUID() }, ws);
+    const seen = total > 50 ? 1 : 35;
+    for (let i = 1; i <= seen; i++) await send("Previous update " + i);
+    await fresh.call("direct.read", { pair, through: seen }, ws);
+    for (let i = 1; i <= total; i++) {
+      await send("Order update number " + i);
+      if (i % 15 === 0)
+        await fresh.call(
+          "direct.send",
+          { pair, text: "Recording the details", client_id: crypto.randomUUID() },
+          ws,
+        );
+    }
+    const hindi = total > 50;
+    if (hindi) {
+      await page.setViewportSize({ width: 375, height: 740 });
+      await page.addInitScript(() =>
+        localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi", scheme: "dark" })),
+      );
+    }
+    let pause = false;
+    let release: (() => void) | undefined;
+    await page.routeWebSocket("**/rpc", (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((raw) => {
+        if (pause && JSON.parse(String(raw)).op === "direct.page") {
+          pause = false;
+          release = () => server.send(raw);
+        } else server.send(raw);
+      });
+    });
+    await fresh.open(page, "/chat/people", ws);
+    await page.getByRole("button", { name: /Ira/ }).press("Enter");
+    const log = page.getByRole("region", { name: hindi ? "संदेश पढ़ें" : "Browse messages" });
+    const marker = log.getByRole("separator", { name: hindi ? "नए संदेश" : "New messages" });
+    const start = log.getByText("Order update number 1", { exact: true });
+    const last = log.getByText("Order update number " + total, { exact: true });
+    await expect(last).toBeAttached();
+    if (hindi) {
+      const earlier = log.getByRole("button", { name: /ऊपर 4 अनपढ़े/ });
+      await expect(earlier).toBeInViewport();
+      await expect(start).toHaveCount(0);
+      await expect(marker).toHaveCount(0);
+      expect(await unread()).toBe(total);
+      await page.screenshot({ path: info.outputPath("earlier.png"), animations: "disabled" });
+      // Jumping to the last page cannot acknowledge unloaded replies. The
+      // missing messages remain reachable without scrolling all the way up.
+      await log.press("End");
+      await expect(last).toBeInViewport();
+      await expect(earlier).not.toBeInViewport();
+      const recover = page.getByRole("button", { name: /ऊपर 4 अनपढ़े/ }).last();
+      await expect(recover).toBeInViewport();
+      expect(await unread()).toBe(total);
+      await recover.press("Enter");
+    }
+    await expect(marker).toBeInViewport();
+    await expect(start).toBeInViewport();
+    await expect(last).not.toBeInViewport();
+    expect(await marker.evaluate((el) => el.nextElementSibling?.textContent)).toContain(
+      "Order update number 1",
+    );
+    expect(await unread()).toBe(total);
+    await page.screenshot({
+      path: info.outputPath(hindi ? "phone.png" : "desktop.png"),
+      animations: "disabled",
+    });
+    await log.focus();
+    await log.press("PageDown");
+    await expect(start).not.toBeInViewport();
+    await expect(last).not.toBeInViewport();
+    await send("Last minute change");
+    await expect(log.getByText("Last minute change")).toBeAttached();
+    await expect(log.getByText("Last minute change")).not.toBeInViewport();
+    await expect(start).not.toBeInViewport();
+    expect(await unread()).toBe(total + 1);
+
+    // Reproduce a covered window in a headless browser. Even when the user
+    // had already reached the end, background arrivals must remain unread.
+    await log.press("End");
+    await expect.poll(unread).toBe(0);
+    await expect(marker).toHaveCount(0);
+    // A hidden page doesn't poll. Hide it with a request already in flight.
+    pause = true;
+    await send("Please confirm Monday");
+    await expect.poll(() => Boolean(release)).toBe(true);
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    release!();
+    await expect(log.getByText("Please confirm Monday")).toBeInViewport();
+    await expect(marker).toBeInViewport();
+    expect(await unread()).toBe(1);
+    await page.evaluate(() => {
+      Reflect.deleteProperty(document, "visibilityState");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect.poll(unread).toBe(0);
+    if (!hindi) {
+      // Normal pagination honours the reader's place when it prepends rows.
+      await log.press("Home");
+      const older = log.getByRole("button", { name: "Older direct messages" });
+      await expect(older).toBeInViewport();
+      const anchor = log.getByText("Previous update 9", { exact: true });
+      await expect(anchor).toBeInViewport();
+      const y = await anchor.evaluate((el) => el.getBoundingClientRect().top);
+      await older.press("Enter");
+      await expect(log.getByText("Previous update 1", { exact: true })).toBeAttached();
+      await expect
+        .poll(async () => Math.abs((await anchor.evaluate((el) => el.getBoundingClientRect().top)) - y))
+        .toBeLessThan(2);
+    }
+  });
+}

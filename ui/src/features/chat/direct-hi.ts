@@ -1,4 +1,7 @@
 export const directHi = {
+  "New messages": "नए संदेश",
+  "Browse messages": "संदेश पढ़ें",
+  "Load earlier messages · {n} unread above": "पुराने संदेश लाएँ · ऊपर {n} अनपढ़े",
   "All owner devices": "मालिक के सभी डिवाइस",
   "Back to people": "लोगों की सूची में लौटें",
   "Cancel reply": "जवाब रद्द करें",

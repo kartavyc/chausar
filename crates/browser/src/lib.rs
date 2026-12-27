@@ -18,6 +18,7 @@ mod network;
 pub mod ops;
 pub mod page;
 mod pictures;
+mod private;
 pub mod profiles;
 mod reader;
 pub mod reading;
@@ -68,6 +69,7 @@ impl Module for BrowserModule {
         s.provide(Arc::new(hub::Hub::default()));
         ops::register(s);
         pictures::register(s);
+        private::register(s);
         reader::register(s);
         network::register(s);
         chrome_panel::register(s);
@@ -81,6 +83,7 @@ impl Module for BrowserModule {
             )?;
             Ok(())
         })?;
+        private::start(k)?;
         hub::start_sweeper(k.clone());
         Ok(())
     }

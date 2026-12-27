@@ -93,7 +93,37 @@ fn panel_route(req: &Request, host: Option<&str>) -> bool {
         )
 }
 
-pub async fn check(State(allowed): State<Arc<Allowed>>, req: Request, next: Next) -> Response {
+/// Only the socket peer can establish loopback. Never trust a forwarding header
+/// as evidence of locality. An unmarked local tunnel is indistinguishable from
+/// a local client, so the host's unpaired owner credential must stay on the host.
+#[derive(Clone, Copy)]
+pub(crate) struct DirectHost;
+
+fn direct(req: &Request, host: Option<&str>) -> bool {
+    let loopback = |h: &str| {
+        let h = host_name(h);
+        h.eq_ignore_ascii_case("localhost") || h.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    };
+    let Some(peer) = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>() else {
+        return false;
+    };
+    peer.0.ip().is_loopback()
+        && host.is_some_and(loopback)
+        && !req.headers().keys().any(|h| {
+            matches!(h.as_str(), "forwarded" | "x-real-ip" | "via") || h.as_str().starts_with("x-forwarded-")
+        })
+        && req.headers().get(header::ORIGIN).is_none_or(|o| {
+            o.to_str().is_ok_and(|origin| {
+                DESKTOP_ORIGINS.contains(&origin)
+                    || origin
+                        .strip_prefix("http://")
+                        .or_else(|| origin.strip_prefix("https://"))
+                        .is_some_and(loopback)
+            })
+        })
+}
+
+pub async fn check(State(allowed): State<Arc<Allowed>>, mut req: Request, next: Next) -> Response {
     let headers: &HeaderMap = req.headers();
     let host = headers
         .get(header::HOST)
@@ -123,6 +153,9 @@ pub async fn check(State(allowed): State<Arc<Allowed>>, req: Request, next: Next
             "Another website tried to reach Chausar.",
             "If this is your own development server, start the engine with --origins <url>.",
         );
+    }
+    if direct(&req, host.as_deref()) {
+        req.extensions_mut().insert(DirectHost);
     }
     next.run(req).await
 }
@@ -172,6 +205,33 @@ impl RateLimit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_only_controls_require_a_direct_local_request() {
+        let mut r = Request::new(axum::body::Body::empty());
+        let host = Some("127.0.0.1:4000");
+        assert!(!direct(&r, host));
+        let peer = |s: &str| axum::extract::ConnectInfo(s.parse::<std::net::SocketAddr>().unwrap());
+        r.extensions_mut().insert(peer("192.0.2.4:42100"));
+        assert!(!direct(&r, host));
+        r.extensions_mut().insert(peer("127.0.0.1:45210"));
+        assert!(direct(&r, host));
+        assert!(!direct(&r, Some("server.example")));
+        assert!(!direct(&r, None));
+        r.extensions_mut().insert(peer("[::1]:42000"));
+        for origin in DESKTOP_ORIGINS {
+            r.headers_mut().insert(header::ORIGIN, origin.parse().unwrap());
+            assert!(direct(&r, Some("[::1]:4000")));
+        }
+        r.headers_mut().insert(header::ORIGIN, "https://remote.example".parse().unwrap());
+        assert!(!direct(&r, host));
+        r.headers_mut().remove(header::ORIGIN);
+        for name in ["forwarded", "x-forwarded-for", "via", "x-real-ip"] {
+            r.headers_mut().insert(name, "127.0.0.1".parse().unwrap());
+            assert!(!direct(&r, host));
+            r.headers_mut().remove(name);
+        }
+    }
     #[test]
     fn hosts_and_origins() {
         let a = Allowed {

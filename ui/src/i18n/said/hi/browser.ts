@@ -2,6 +2,17 @@ import type { Words } from "../../said-match";
 
 /** What the browser crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Close a private tab": "निजी टैब बंद करें",
+  "Close a private tab before opening another.": "दूसरा निजी टैब खोलने से पहले एक बंद करें।",
+  "Enter a web address without a username or password.": "ऐसा वेब पता डालें जिसमें यूज़रनेम या पासवर्ड न हो।",
+  "Only the owner on the computer hosting Chausar can use private tabs.":
+    "जिस कंप्यूटर पर Chausar चल रहा है उस पर सिर्फ़ मालिक निजी टैब इस्तेमाल कर सकते हैं।",
+  "Open a private tab": "निजी टैब खोलें",
+  "The page changed. Check the new page before continuing.": "पेज बदल गया है। आगे बढ़ने से पहले नया पेज जाँच लें।",
+  "The private tab is unavailable. Close it and open a new private tab.":
+    "निजी टैब उपलब्ध नहीं है। इसे बंद करके नया निजी टैब खोलें।",
+  "Use a private tab": "निजी टैब का इस्तेमाल करें",
+  "View a private tab": "निजी टैब देखें",
   "Read article text": "लेख पढ़ें",
   "The page is changing or unavailable.": "पेज बदल रहा है या उपलब्ध नहीं है।",
   "Wait for the page to finish loading and try again.": "पेज पूरा खुलने दें और फिर से कोशिश करें।",

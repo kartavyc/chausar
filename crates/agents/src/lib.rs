@@ -114,6 +114,7 @@ impl Module for Agents {
         waking::wake(tx, ws, keep)
     }
     fn register(&self, s: &mut Setup) {
+        s.provide(Arc::new(chausar_kernel::kernel::SharedMessage(message::shareable)));
         s.ops.export::<types::Part>();
         s.ops.export::<types::Sender>();
         s.provide(Arc::new(mcp::Desk::default()));

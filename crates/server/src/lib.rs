@@ -84,6 +84,7 @@ impl Module for ServerModule {
             Migration { module: "server", version: 5, sql: include_str!("server_5.sql") },
             Migration { module: "server", version: 6, sql: include_str!("server_6.sql") },
             Migration { module: "server", version: 7, sql: include_str!("server_7.sql") },
+            Migration { module: "server", version: 8, sql: include_str!("server_8.sql") },
         ]
     }
     fn register(&self, s: &mut Setup) {
@@ -323,6 +324,7 @@ async fn shutdown(State(app): State<App>, headers: HeaderMap) -> Result<Json<Val
 async fn one_call(
     State(app): State<App>,
     Path(name): Path<String>,
+    local: Option<axum::Extension<guard::DirectHost>>,
     headers: HeaderMap,
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, ApiError> {
@@ -341,7 +343,7 @@ async fn one_call(
         }
     }
     let ws = headers.get("x-chausar-workspace").and_then(|h| h.to_str().ok());
-    let ctx = app.k.ctx(actor, ws).with_paired(device.is_some());
+    let ctx = app.k.ctx(actor, ws).with_paired(device.is_some()).with_remote_origin(local.is_none());
     let out = ctx.call(&name, body.map_or(Value::Null, |b| b.0)).await?;
     Ok(Json(json!({ "ok": out })))
 }
@@ -379,11 +381,15 @@ struct Subscribe {
     channels: Vec<String>,
 }
 
-async fn rpc(State(app): State<App>, ws: WebSocketUpgrade) -> Response {
-    ws.max_message_size(64 * 1024 * 1024).on_upgrade(move |s| socket(app, s))
+async fn rpc(
+    State(app): State<App>,
+    local: Option<axum::Extension<guard::DirectHost>>,
+    ws: WebSocketUpgrade,
+) -> Response {
+    ws.max_message_size(64 * 1024 * 1024).on_upgrade(move |s| socket(app, s, local.is_none()))
 }
 
-async fn socket(app: App, socket: WebSocket) {
+async fn socket(app: App, socket: WebSocket, remote: bool) {
     let (mut sink, mut stream) = socket.split();
     let hello = tokio::time::timeout(std::time::Duration::from_secs(10), stream.next()).await;
     let admitted = match hello {
@@ -454,7 +460,11 @@ async fn socket(app: App, socket: WebSocket) {
         let Message::Text(text) = msg else { continue };
         match serde_json::from_str::<Incoming>(&text) {
             Ok(Incoming::Call { id, op, input, workspace }) => {
-                let ctx = app.k.ctx(actor.clone(), workspace.as_deref()).with_paired(device.is_some());
+                let ctx = app
+                    .k
+                    .ctx(actor.clone(), workspace.as_deref())
+                    .with_paired(device.is_some())
+                    .with_remote_origin(remote);
                 let (tx, done) = (tx.clone(), calls.clone());
                 let task = tokio::spawn(async move {
                     let reply = match ctx.call(&op, input).await {

@@ -15,6 +15,7 @@ import {
   Pin,
   PinOff,
   ImagePlus,
+  SendHorizontal,
   SmilePlus,
   Trash2,
   Volume2,
@@ -77,6 +78,7 @@ export type MessageProps = {
   /** It was cut off, and a later message has the whole answer. */
   again?: boolean;
   quoted?: Message;
+  onShare?: (preview: string) => void;
   onReply: (m: Message) => void;
   onFollow?: (prompt: string) => void;
   onGoTo: (id: string) => void;
@@ -428,7 +430,7 @@ function EditMessage({ message: m, onClose }: { message: Message; onClose: () =>
 }
 
 function useMessageMenu(
-  { message: m, store, onFollow, mine }: MessageProps,
+  { message: m, store, onFollow, onShare, agent, mine }: MessageProps,
   onEdit: () => void,
   onPost?: () => void,
 ): MenuItem[] {
@@ -469,6 +471,15 @@ function useMessageMenu(
                 readingSpeed(),
                 m.sender.kind === "agent" ? voices.local(m.sender.agent_id) : undefined,
               ),
+      },
+    onShare &&
+      m.state === "complete" &&
+      m.sender.kind !== "chausar" &&
+      (m.sender.kind !== "agent" || (agent?.state === "active" && !agent.hidden)) &&
+      !m.parts.some((p) => p.type === "imported_turn") && {
+        label: t("Send to teammate"),
+        icon: SendHorizontal,
+        onSelect: () => onShare(text().slice(0, 240)),
       },
     onPost && { label: t("Use in a post"), icon: ImagePlus, onSelect: onPost },
     mine && can("messages.edit") && { label: t("Edit"), icon: Pencil, onSelect: onEdit },

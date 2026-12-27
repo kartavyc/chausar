@@ -443,6 +443,8 @@ pub struct PdfIn {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Status {
     pub chrome: Option<String>,
+    #[serde(default)]
+    pub private_available: bool,
     pub running: Vec<String>,
     pub note: String,
 }
@@ -1999,7 +2001,8 @@ pub fn register(s: &mut Setup) {
             if let Some(ids) = c.read(|db| crate::profiles::visible(&c, db))? {
                 running.retain(|id| ids.contains(id));
             }
-            Ok(Status { chrome, running, note })
+            let private_available = chrome.is_some() && crate::private::available(&c);
+            Ok(Status { chrome, running, note, private_available })
         },
     );
 
@@ -2505,44 +2508,38 @@ pub fn register(s: &mut Setup) {
             Ok(json!({"tab": i.tab, "watching": i.on, "width": VIEW_W, "height": VIEW_H}))
         },
     );
-    o.add(Op::new(Effect::Act, "browser.input", "Use a tab directly").ui_only(), |c: Ctx, i: InputIn| async move {
-        let ws = c.workspace()?.to_string();
-        let row = hub::load(&c.k, &ws, &i.tab)?;
-        if row.state != TabState::Person {
-            return Err(Error::new(Code::NotAllowedNow, "Take over the tab first.").recovery("Press Take over, then use the page."));
-        }
-        let t = hub(&c)?.ensure(&c.k, &i.tab).await?;
-        let gate = hub(&c)?.gate(&c.k, &ws, &t.profile_id)?;
-        let mut acted = false;
-        for e in i.events.iter().take(200) {
-            let (method, p) = match e["kind"].as_str().unwrap_or("") {
-                "mouse" => ("Input.dispatchMouseEvent", json!({"type": e["type"], "x": e["x"], "y": e["y"], "button": e.get("button").cloned().unwrap_or(json!("none")), "clickCount": e.get("clicks").cloned().unwrap_or(json!(0)), "buttons": e.get("buttons").cloned().unwrap_or(json!(0)), "modifiers": e.get("modifiers").cloned().unwrap_or(json!(0))})),
-                "wheel" => ("Input.dispatchMouseEvent", json!({"type": "mouseWheel", "x": e["x"], "y": e["y"], "deltaX": e.get("dx").cloned().unwrap_or(json!(0)), "deltaY": e.get("dy").cloned().unwrap_or(json!(0))})),
-                "key" => {
-                    let mut p = json!({"type": e["type"], "key": e["key"], "code": e.get("code").cloned().unwrap_or(json!("")), "modifiers": e.get("modifiers").cloned().unwrap_or(json!(0)), "windowsVirtualKeyCode": e.get("vk").cloned().unwrap_or(json!(0))});
-                    if let Some(tx) = e.get("text") {
-                        p["text"] = tx.clone();
-                    }
-                    ("Input.dispatchKeyEvent", p)
-                }
-                "text" => ("Input.insertText", json!({"text": e["text"]})),
-                other => return Err(Error::invalid(format!("Unknown input kind \"{other}\"."))),
-            };
-            if matches!(e["type"].as_str(), Some("mousePressed" | "mouseReleased" | "keyDown" | "char")) || method == "Input.insertText" {
-                acted = true;
-                // From the first click or key the page is theirs, and they may sign in on it.
-                t.person.store(true, Ordering::SeqCst);
-                gate.used_by_owner(&c.k)?;
-                gate.owner_pressed(&t.id);
+    o.add(
+        Op::new(Effect::Act, "browser.input", "Use a tab directly").ui_only(),
+        |c: Ctx, i: InputIn| async move {
+            let ws = c.workspace()?.to_string();
+            let row = hub::load(&c.k, &ws, &i.tab)?;
+            if row.state != TabState::Person {
+                return Err(Error::new(Code::NotAllowedNow, "Take over the tab first.")
+                    .recovery("Press Take over, then use the page."));
             }
-            page::input(&t, method, p).await?;
-        }
-        // A person's click or key on a site takes back a yes asked about it before.
-        if acted && let Ok((url, _)) = page::location(&t).await {
-            crate::agreement::ACTIVITY.bump(&t.profile_id, &url);
-        }
-        Ok(json!({"ok": true}))
-    });
+            let t = hub(&c)?.ensure(&c.k, &i.tab).await?;
+            let gate = hub(&c)?.gate(&c.k, &ws, &t.profile_id)?;
+            let mut acted = false;
+            for e in i.events.iter().take(200) {
+                let (method, p) = input_event(e)?;
+                if matches!(e["type"].as_str(), Some("mousePressed" | "mouseReleased" | "keyDown" | "char"))
+                    || method == "Input.insertText"
+                {
+                    acted = true;
+                    // From the first click or key the page is theirs, and they may sign in on it.
+                    t.person.store(true, Ordering::SeqCst);
+                    gate.used_by_owner(&c.k)?;
+                    gate.owner_pressed(&t.id);
+                }
+                page::input(&t, method, p).await?;
+            }
+            // A person's click or key on a site takes back a yes asked about it before.
+            if acted && let Ok((url, _)) = page::location(&t).await {
+                crate::agreement::ACTIVITY.bump(&t.profile_id, &url);
+            }
+            Ok(json!({"ok": true}))
+        },
+    );
 
     o.add(Op::write("browser.annotate", "Mark something on the page").describe("Keep a note about an element (ref) or a region of the page, with a picture of it marked."), |c: Ctx, i: AnnotateIn| async move {
         let ws = c.workspace()?.to_string();
@@ -2700,7 +2697,10 @@ pub fn register(s: &mut Setup) {
             let h = hub(&c)?;
             match i.profile {
                 Some(p) => h.stop_profile(&p).await,
-                None => h.stop_all().await,
+                None => {
+                    crate::private::stop(&c);
+                    h.stop_all().await;
+                }
             }
             Ok(json!({"running": h.running_profiles()}))
         },
@@ -2822,6 +2822,30 @@ async fn remember_links(c: &Ctx, t: &LiveTab) {
     let now = c.k.now();
     let _ =
         c.write(|tx| chausar_net::seen::remember(tx, &ws, links.iter().map(String::as_str), now).map(|_| ()));
+}
+
+/// The owner controls both regular and temporary tabs with the same
+/// allowlist. Never accept arbitrary DevTools commands.
+pub(crate) fn input_event(e: &Value) -> Result<(&'static str, Value)> {
+    Ok(match e["kind"].as_str().unwrap_or("") {
+        "mouse" => (
+            "Input.dispatchMouseEvent",
+            json!({"type": e["type"], "x": e["x"], "y": e["y"], "button": e.get("button").cloned().unwrap_or(json!("none")), "clickCount": e.get("clicks").cloned().unwrap_or(json!(0)), "buttons": e.get("buttons").cloned().unwrap_or(json!(0)), "modifiers": e.get("modifiers").cloned().unwrap_or(json!(0))}),
+        ),
+        "wheel" => (
+            "Input.dispatchMouseEvent",
+            json!({"type": "mouseWheel", "x": e["x"], "y": e["y"], "deltaX": e.get("dx").cloned().unwrap_or(json!(0)), "deltaY": e.get("dy").cloned().unwrap_or(json!(0))}),
+        ),
+        "key" => {
+            let mut p = json!({"type": e["type"], "key": e["key"], "code": e.get("code").cloned().unwrap_or(json!("")), "modifiers": e.get("modifiers").cloned().unwrap_or(json!(0)), "windowsVirtualKeyCode": e.get("vk").cloned().unwrap_or(json!(0))});
+            if let Some(tx) = e.get("text") {
+                p["text"] = tx.clone();
+            }
+            ("Input.dispatchKeyEvent", p)
+        }
+        "text" => ("Input.insertText", json!({"text": e["text"]})),
+        other => return Err(Error::invalid(format!("Unknown input kind \"{other}\"."))),
+    })
 }
 
 pub fn normalise_url(u: &str) -> Result<String> {

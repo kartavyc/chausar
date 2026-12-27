@@ -348,6 +348,7 @@ impl Module for Dashboards {
         waking::wake(tx, ws, keep)
     }
     fn register(&self, s: &mut Setup) {
+        s.provide(std::sync::Arc::new(chausar_kernel::kernel::SharedPage(store::shareable)));
         s.job(SNAPSHOT_JOB, SnapshotJob);
         let o = &mut s.ops;
         measures::register(o);

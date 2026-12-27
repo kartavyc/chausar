@@ -1,3 +1,4 @@
+import { sendItemHi } from "./send-item-hi";
 import { dockHi } from "./dock-hi";
 import { editToolHi } from "./edit-tool-hi";
 import { correctionHi } from "./correction-hi";
@@ -39,6 +40,7 @@ export const hi = {
   ...initialHi,
   ...suggestHi,
   ...directHi,
+  ...sendItemHi,
   "Chat history and AI usage": "बातचीत का इतिहास और एआई का इस्तेमाल",
   "Your chat stays intact. Agents can use a summary of older messages to make room for replies.":
     "आपकी बातचीत यहीं रहती है। एजेंट जवाब के लिए जगह बनाने को पुराने संदेशों का सार इस्तेमाल कर सकते हैं।",

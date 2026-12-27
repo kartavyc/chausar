@@ -4,8 +4,9 @@ import { useAction, useOp } from "@/engine";
 import { agentName, cleanName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
 import { t, tn } from "@/i18n";
-import { Button, Dialog, Field, Input, Select } from "@/kit";
+import { Button, Dialog, Field, Input, Select, Switch } from "@/kit";
 import { useMay } from "@/shell/role";
+import { PrivateViewer, usePrivateTab } from "./private-tab";
 import { MakeProfile } from "./profiles";
 
 /** Profiles can have identical names, including a personal one called Shared.
@@ -58,14 +59,17 @@ export function NewTab({
   const [making, setMaking] = useState(false);
   const [chosen, choose] = useState(initial);
   const [address, setAddress] = useState("");
+  const [temporary, setTemporary] = useState(false);
+  const privateTab = usePrivateTab(done);
   const mayMake = useMay("browser.profile_create");
   const open = useAction("browser.open", { quiet: true });
   const { query, options, shared } = profiles;
   const value = chosen || shared || "shared";
   const selected = query.data?.find((p) => p.id === value);
   const missing = !selected && value !== "shared";
-  const busy = open.isPending;
-  const invalid = missing || !query.isSuccess || busy || !address.trim();
+  const busy = open.isPending || privateTab.busy;
+  const blocked = temporary && !privateTab.available;
+  const invalid = blocked || missing || !query.isSuccess || busy || !address.trim();
   const count = selected?.agents?.length ?? 0;
   const audience = missing
     ? null
@@ -76,6 +80,9 @@ export function NewTab({
           ? tn(count, "1 agent may use it", "{n} agents may use it")
           : t("No agents may use it")
         : t("Shared by all agents");
+  if (blocked && (privateTab.session || privateTab.busy)) return null;
+  if (privateTab.session && privateTab.available)
+    return <PrivateViewer {...privateTab.session} close={done} />;
   if (making)
     return (
       <MakeProfile
@@ -93,14 +100,18 @@ export function NewTab({
         if (!o) done();
       }}
       title={t("New tab")}
-      about={t("Each profile keeps its own sign-ins. Choose the one for this page.")}
+      about={
+        temporary
+          ? t("Only this tab can use its sign-ins. Sites and your network can still see visits.")
+          : t("Each profile keeps its own sign-ins. Choose the one for this page.")
+      }
       actions={
         <>
-          <Button disabled={busy} onClick={() => done()}>
+          <Button disabled={open.isPending} onClick={() => done()}>
             {t("Cancel")}
           </Button>
           <Button kind="primary" type="submit" form="browser-open" disabled={invalid} busy={busy}>
-            {t("Open tab")}
+            {temporary ? t("Open private tab") : t("Open tab")}
           </Button>
         </>
       }
@@ -111,10 +122,17 @@ export function NewTab({
         onSubmit={(e) => {
           e.preventDefault();
           if (invalid) return;
+          if (temporary) {
+            void privateTab.start(
+              { url: address.trim(), profile: selected?.id },
+              Boolean(selected?.network_proxy),
+            );
+            return;
+          }
           open.mutate({ url: address.trim(), profile: selected?.id }, { onSuccess: (tab) => done(tab.id) });
         }}
       >
-        <Field label={t("Address")} error={open.error?.message}>
+        <Field label={t("Address")} error={temporary ? privateTab.error?.message : open.error?.message}>
           <Input
             autoFocus
             autoComplete="off"
@@ -124,18 +142,46 @@ export function NewTab({
             onChange={(e) => {
               setAddress(e.target.value);
               if (open.error) open.reset();
+              privateTab.clear();
             }}
           />
         </Field>
+        {privateTab.available && (
+          <Switch
+            checked={temporary}
+            disabled={busy}
+            label={t("Private tab")}
+            hint={
+              temporary
+                ? t("No saved history, downloads or agent access. Closing the view ends this session.")
+                : t("Start fresh without this profile’s sign-ins.")
+            }
+            onChange={(on) => {
+              if (!on) setAddress("");
+              setTemporary(on);
+              open.reset();
+              privateTab.clear();
+            }}
+          />
+        )}
+        {blocked && (
+          <p role="alert" className="text-sm text-fail">
+            {t("Private browsing is unavailable here. Close this window and try again.")}
+          </p>
+        )}
         <Field
-          label={t("Browser profile")}
+          label={temporary ? t("Use this profile’s network") : t("Browser profile")}
           hint={
-            audience && (
-              <>
-                {audience}
-                {selected?.network_proxy ? " · " + t("Company network") : null}
-              </>
-            )
+            temporary
+              ? selected?.network_proxy
+                ? t("Company network")
+                : t("Default network")
+              : audience && (
+                  <>
+                    {audience}
+                    {selected?.network_proxy ? " · " + t("Company network") : null}
+                  </>
+                )
           }
           error={
             query.error?.message ??
@@ -148,12 +194,13 @@ export function NewTab({
             onChange={(id) => {
               choose(id);
               if (open.error) open.reset();
+              privateTab.clear();
             }}
             disabled={busy || !query.isSuccess}
           />
         </Field>
         <div className="flex items-center justify-between">
-          {mayMake && (
+          {mayMake && !temporary && (
             <Button kind="ghost" size="sm" icon={Plus} onClick={() => setMaking(true)} disabled={busy}>
               {t("New profile")}
             </Button>

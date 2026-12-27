@@ -1,5 +1,24 @@
 import { lessonHi } from "./lesson-hi";
 export const hi = {
+  "Private tab": "निजी टैब",
+  "Company network · No saved sign-ins": "कंपनी का नेटवर्क · सहेजे गए साइन-इन नहीं",
+  "No saved sign-ins or history": "साइन-इन और इतिहास सहेजे नहीं जाते",
+  "Ends when you leave this view or after 15 idle minutes.":
+    "यहाँ से जाने या 15 मिनट तक कुछ न करने पर टैब बंद हो जाएगा।",
+  "Close private tab": "निजी टैब बंद करें",
+  "Fit page": "पेज फ़िट करें",
+  "Actual size": "असली आकार",
+  "Private page": "निजी पेज",
+  "Open private tab": "निजी टैब खोलें",
+  "Only this tab can use its sign-ins. Sites and your network can still see visits.":
+    "यहाँ किए गए साइन-इन इसी टैब तक सीमित हैं। साइट और नेटवर्क पर आपकी गतिविधि फिर भी दिखती है।",
+  "No saved history, downloads or agent access. Closing the view ends this session.":
+    "इतिहास नहीं सहेजा जाएगा। न डाउनलोड कर पाएँगे, न एजेंट इस टैब को देख सकेंगे। यह विंडो बंद करते ही सत्र खत्म होगा।",
+  "Start fresh without this profile’s sign-ins.": "इस प्रोफ़ाइल के साइन-इन के बिना शुरू करें।",
+  "Private browsing is unavailable here. Close this window and try again.":
+    "यहाँ निजी ब्राउज़िंग उपलब्ध नहीं है। यह विंडो बंद करके फिर कोशिश करें।",
+  "Use this profile’s network": "इस प्रोफ़ाइल का नेटवर्क इस्तेमाल करें",
+  "Default network": "डिफ़ॉल्ट नेटवर्क",
   "The page is hidden while this window cannot edit the chat. Continue writing here to show it again.":
     "जब तक इस विंडो में चैट नहीं लिख सकते, पेज छिपा रहेगा। इसे फिर देखने के लिए यहाँ लिखना जारी रखें।",
   "Read page": "पेज पढ़ें",

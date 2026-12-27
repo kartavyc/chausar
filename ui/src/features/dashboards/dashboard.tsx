@@ -1,3 +1,4 @@
+import { useSendItem } from "../chat/send-item";
 import { SwitchDashboard } from "./library";
 import { SavedNumbers } from "./history";
 import { Arrange } from "./arrange";
@@ -193,9 +194,12 @@ function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; 
   const now = useNow();
   const can = useCan();
   const [sharing, setSharing] = useState(false);
+  const { share, dialog } = useSendItem();
   const [doing, setDoing] = useState<"words" | "versions" | "talk" | "suggest" | null>(null);
   const canReview = useReview();
   const { query } = usePlace();
+  const page = d.pages.find((p) => p.id === query.get("page")) ?? d.pages[0];
+  const pageId = page?.id;
   const exp = useAction("dashboards.export", {
     onSuccess: (h) => {
       const url = URL.createObjectURL(new Blob([h.html], { type: "text/html" }));
@@ -223,6 +227,18 @@ function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; 
         label={t("More")}
         trigger={<IconButton icon={MoreHorizontal} label={t("More")} />}
         items={[
+          share &&
+            page &&
+            !!pageId && {
+              label: t("Send to teammate"),
+              hint: t("Send this page in a direct message"),
+              onSelect: () =>
+                share({
+                  target: { kind: "dashboard", dashboard_id: d.id, page_id: pageId, version: d.version },
+                  title: t(d.title),
+                  preview: t(page.title) + " · " + t("Version {n}", { n: d.version }),
+                }),
+            },
           canReview && {
             label: t("Suggest edits"),
             hint: t("Choose what to share and review each change"),
@@ -284,6 +300,7 @@ function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; 
           },
         ]}
       />
+      {dialog}
       {doing === "suggest" && canReview && (
         <ReviewBoard
           d={d}

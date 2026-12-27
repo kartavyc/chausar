@@ -52,6 +52,11 @@ pub struct ChatReader {
 }
 pub struct ChatReaders(pub fn(&Connection, &str, &str) -> Result<ChatReader>);
 
+/// The owning module checks a direct message pointer in the same transaction
+/// as the pair's access. The server does not read chat bodies or board data.
+pub struct SharedMessage(pub fn(&Connection, &str, &str, &str, crate::Ms) -> Result<bool>);
+pub struct SharedPage(pub fn(&Connection, &str, &str, &str, u32) -> Result<bool>);
+
 /// Installed by the agents module. Follow the original requester even if
 /// the device was disconnected between scheduling and execution.
 pub struct ComputerOrigin(pub fn(&Connection, &str, &Actor) -> Result<bool>);
@@ -566,6 +571,7 @@ impl Kernel {
         Ctx {
             k: self.clone(),
             paired: matches!(actor, Actor::Person { .. }),
+            remote: false,
             actor,
             workspace: workspace.map(str::to_string),
             cancel: self.0.stop.child_token(),
@@ -597,6 +603,7 @@ pub struct Ctx {
     pub k: Kernel,
     pub actor: Actor,
     paired: bool,
+    remote: bool,
     workspace: Option<String>,
     pub cancel: CancellationToken,
     yes: Option<String>,
@@ -617,6 +624,16 @@ impl Ctx {
     pub fn with_paired(mut self, paired: bool) -> Self {
         self.paired |= paired;
         self
+    }
+
+    /// A connection can lose host privileges, never gain them in a nested call.
+    pub fn with_remote_origin(mut self, remote: bool) -> Self {
+        self.remote |= remote;
+        self
+    }
+
+    pub fn is_host_owner(&self) -> bool {
+        matches!(self.actor, Actor::Owner) && !self.remote && !self.paired
     }
 
     /// How far this actor may go here without being asked.

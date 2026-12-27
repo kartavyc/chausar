@@ -57,6 +57,21 @@ pub fn get(c: &Connection, now: Ms, ws: &str, id: &str) -> Result<Dashboard> {
     .optional()?
     .ok_or_else(|| Error::not_found("dashboard", id))
 }
+/// Bind to the exact document version and page. The page's figures stay live.
+pub(super) fn shareable(c: &Connection, ws: &str, id: &str, page: &str, version: u32) -> Result<bool> {
+    let body: Option<String> = c
+        .query_row(
+            "SELECT doc FROM dashboards WHERE workspace_id=? AND id=? AND version=? AND archived_at IS NULL",
+            params![ws, id, version],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(body) = body else { return Ok(false) };
+    let mut doc: Doc = serde_json::from_str(&body)?;
+    crate::doc::page_ids(&mut doc.pages);
+    Ok(doc.pages.iter().any(|p| p.id == page))
+}
+
 pub fn list(c: &Connection, now: Ms, ws: &str) -> Result<Vec<Dashboard>> {
     let mut q = c.prepare(&format!(
         "SELECT {COLS} FROM dashboards WHERE workspace_id=? AND archived_at IS NULL ORDER BY updated_at DESC"

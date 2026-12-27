@@ -1,3 +1,4 @@
+import { DirectDrafts } from "@/features/chat/direct-drafts";
 import { Menu as MenuIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
@@ -84,7 +85,9 @@ function Gate({ server }: { server: Server }) {
   if (workspace)
     return (
       <WorkspaceProvider workspace={workspace}>
-        <Shell key={workspace.id} />
+        <DirectDrafts key={workspace.id}>
+          <Shell />
+        </DirectDrafts>
       </WorkspaceProvider>
     );
   if (status.state === "online" && active?.length === 0 && !workspaces.error)

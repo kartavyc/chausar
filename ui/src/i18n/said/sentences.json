@@ -3209,6 +3209,14 @@
       "crate": "connect"
     },
     {
+      "text": "Close a private tab",
+      "crate": "browser"
+    },
+    {
+      "text": "Close a private tab before opening another.",
+      "crate": "browser"
+    },
+    {
       "text": "Close a tab",
       "crate": "browser"
     },
@@ -4163,6 +4171,10 @@
     {
       "text": "Enter a short app name to search the public directory.",
       "crate": "connect"
+    },
+    {
+      "text": "Enter a web address without a username or password.",
+      "crate": "browser"
     },
     {
       "text": "Enter it again in Settings. If many are affected, check that this is the same computer and key the data was saved with.",
@@ -8157,6 +8169,10 @@
       "crate": "careers"
     },
     {
+      "text": "Only the owner on the computer hosting Chausar can use private tabs.",
+      "crate": "browser"
+    },
+    {
       "text": "Only the owner on the host can review submissions.",
       "crate": "market"
     },
@@ -8273,6 +8289,10 @@
       "crate": "files"
     },
     {
+      "text": "Open a private tab",
+      "crate": "browser"
+    },
+    {
       "text": "Open a record",
       "crate": "business"
     },
@@ -8315,6 +8335,10 @@
     {
       "text": "Open an application",
       "crate": "careers"
+    },
+    {
+      "text": "Open an item from a direct message",
+      "crate": "server"
     },
     {
       "text": "Open browser tabs on this computer.",
@@ -10847,6 +10871,10 @@
     {
       "text": "Send a test enquiry",
       "crate": "content"
+    },
+    {
+      "text": "Send a workspace item to a teammate",
+      "crate": "server"
     },
     {
       "text": "Send an application that cannot be shown. It will not go out.",
@@ -14073,6 +14101,10 @@
       "crate": "browser"
     },
     {
+      "text": "The page changed. Check the new page before continuing.",
+      "crate": "browser"
+    },
+    {
       "text": "The page could not be looked at, so what it says is not known. It is not known what this will do.",
       "crate": "browser"
     },
@@ -14263,6 +14295,10 @@
     {
       "text": "The price of {id} must be more than zero, in rupees.",
       "crate": "content"
+    },
+    {
+      "text": "The private tab is unavailable. Close it and open a new private tab.",
+      "crate": "browser"
     },
     {
       "text": "The profile changed since that card was shown.",
@@ -15929,6 +15965,10 @@
       "crate": "agents"
     },
     {
+      "text": "This shared item changed or is unavailable. Check the original before sharing again.",
+      "crate": "server"
+    },
+    {
       "text": "This sign-in changed. Open the connection again before entering a key.",
       "crate": "connect"
     },
@@ -16565,6 +16605,10 @@
       "crate": "market"
     },
     {
+      "text": "Use a private tab",
+      "crate": "browser"
+    },
+    {
       "text": "Use a public address. The owner can allow a host on their own network in settings.",
       "crate": "net"
     },
@@ -16818,6 +16862,10 @@
     },
     {
       "text": "View a private browser approval picture",
+      "crate": "browser"
+    },
+    {
+      "text": "View a private tab",
       "crate": "browser"
     },
     {

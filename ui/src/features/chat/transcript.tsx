@@ -19,6 +19,7 @@ import { useWho } from "@/features/agents/use-agents";
 import { type useTranscript, writtenAgain } from "./live";
 import { estimate, useKeepPlace, usePlaceInChat, useReadThrough } from "./reading";
 import { useLessonHints } from "./correction";
+import { useSendItem } from "./send-item";
 import { MessageRow } from "./message";
 
 const sameSender = (a: Message, b: Message) =>
@@ -50,7 +51,16 @@ export function TranscriptView({
 }) {
   const { messages, store, loadOlder, older, latest, reach } = data;
   const lessons = useLessonHints(conversation);
+  const { share, dialog } = useSendItem();
   const { byId, actor, mine, self } = useWho();
+  const shareable =
+    (conversation.kind === "group" || conversation.kind === "direct") &&
+    conversation.state !== "archived" &&
+    conversation.origin !== "history_import" &&
+    conversation.agent_ids.every((id) => {
+      const agent = byId.get(id);
+      return agent?.state === "active" && !agent.hidden;
+    });
   const box = useRef<HTMLDivElement>(null);
   const [found, setFound] = useState<string | null>(null);
   const index = useMemo(() => new Map(messages.map((m, i) => [m.id, i])), [messages]);
@@ -166,6 +176,21 @@ export function TranscriptView({
                 <ReplyMessage key={space?.reader} value={m.id}>
                   <MessageRow
                     message={m}
+                    onShare={
+                      share && shareable
+                        ? (preview) =>
+                            share({
+                              target: {
+                                kind: "message",
+                                message_id: m.id,
+                                conversation_id: conversation.id,
+                                updated_at: m.updated_at,
+                              },
+                              title: conversation.title || t("Conversation"),
+                              preview,
+                            })
+                        : undefined
+                    }
                     lesson={lessons.get(m.id)}
                     mine={mine(m.sender)}
                     self={self}
@@ -188,6 +213,7 @@ export function TranscriptView({
         <div ref={end} className="h-px" aria-hidden />
         {foot}
       </div>
+      {dialog}
       {away && (
         <Button
           size="sm"

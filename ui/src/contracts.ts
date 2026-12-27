@@ -2970,12 +2970,16 @@ export type DirectCalendar = {
   fingerprint: string;
 };
 
+export type DirectItemKind = "message" | "dashboard";
+
 export type DirectLine = {
   seq: number;
   mine: boolean;
   text: string;
   at: number;
   reply?: DirectQuote | null;
+  /** No target ID, page title, message text or figures in the thread. */
+  shared?: DirectItemKind | null;
 };
 
 export type DirectPage = {
@@ -3036,6 +3040,30 @@ export type DirectRead = {
 
 export type DirectReceipt = {
   seq: number;
+};
+
+export type DirectResolve = {
+  pair: DirectPair;
+  seq: number;
+};
+
+export type DirectShare = {
+  pair: DirectPair;
+  client_id: string;
+  text: string;
+  target: DirectTarget;
+};
+
+export type DirectTarget = {
+  kind: "message";
+  conversation_id: string;
+  message_id: string;
+  updated_at: number;
+} | {
+  kind: "dashboard";
+  dashboard_id: string;
+  page_id: string;
+  version: number;
 };
 
 export type Direction = "in" | "out";
@@ -9684,6 +9712,44 @@ export type Priced = {
   tax_treatment?: Treatment | null;
 };
 
+export type PrivateAction = {
+  kind: "navigate";
+  url: string;
+} | {
+  kind: "back";
+} | {
+  kind: "forward";
+} | {
+  kind: "reload";
+} | {
+  kind: "input";
+  document: string;
+  event: unknown;
+};
+
+export type PrivateControl = {
+  tab: string;
+  action: PrivateAction;
+};
+
+export type PrivateFrame = {
+  url: string;
+  document: string;
+  width: number;
+  height: number;
+  data: string;
+};
+
+export type PrivateOpen = {
+  url: string;
+  /** Only its fixed network route is used. Never open that profile. */
+  profile?: string | null;
+};
+
+export type PrivateTab = {
+  tab: string;
+};
+
 /** One reason an asset cannot be used somewhere, in plain words. */
 export type Problem = {
   asset_id: string;
@@ -12672,6 +12738,7 @@ export type StatesDef = {
 
 export type Status = {
   chrome?: string | null;
+  private_available?: boolean;
   running: string[];
   note: string;
 };
@@ -15789,6 +15856,14 @@ export interface Ops {
   "browser.pdf": { input: PdfIn; output: unknown };
   /** Press a key (act) */
   "browser.press": { input: PressIn; output: Done2 };
+  /** Use a private tab (act) */
+  "browser.private_act": { input: PrivateControl; output: Done };
+  /** Close a private tab (write) */
+  "browser.private_close": { input: PrivateTab; output: Done };
+  /** View a private tab (read) */
+  "browser.private_frame": { input: PrivateTab; output: PrivateFrame | null };
+  /** Open a private tab (act) */
+  "browser.private_open": { input: PrivateOpen; output: PrivateTab };
   /** Choose which agents may use a browser profile (admin) */
   "browser.profile_agents": { input: AgentsIn; output: Done };
   /** Make a browser profile (write) */
@@ -16535,8 +16610,12 @@ export interface Ops {
   "direct.pulse": { input: DirectPulse; output: Done };
   /** Mark my direct messages as read (write) */
   "direct.read": { input: DirectRead; output: Done };
+  /** Open an item from a direct message (read) */
+  "direct.resolve": { input: DirectResolve; output: DirectTarget };
   /** Send a direct message to a teammate (write) */
   "direct.send": { input: DirectPost; output: DirectReceipt };
+  /** Send a workspace item to a teammate (write) */
+  "direct.share": { input: DirectShare; output: DirectReceipt };
   /** Make a document (write) */
   "documents.make": { input: MakeInput; output: File };
   /** Read a table out of a file (read) */

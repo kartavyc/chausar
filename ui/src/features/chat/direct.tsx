@@ -1,16 +1,20 @@
 /** Only counts, contact names and presence use the query cache. Message bodies,
- * reply quotes and drafts live in this view alone, never the AI composer. */
+ * reply quotes and drafts stay in this window, never the AI composer. */
+import { useQuery } from "@tanstack/react-query";
+import { type DirectDraft, useDirectDrafts } from "./direct-drafts";
 import { MessageCircle, Reply, SendHorizonal, Users, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { DirectLine, DirectPair, DirectPeer, DirectPeople, DirectQuote } from "@/contracts";
-import { asError, useCall, useHas, useOp, useWorkspace } from "@/engine";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import type { DirectPair, DirectPeer, DirectPeople, DirectQuote } from "@/contracts";
+import { asError, opQuery, useCall, useEngine, useHas, useWorkspace } from "@/engine";
 import { identityColour } from "@/features/agents/use-agents";
-import { cleanName, passesFor, skeleton } from "@/features/agents/names";
 import { t } from "@/i18n";
 import { Avatar, Button, ErrorNote, IconButton, Page, Textarea, Time, Waiting, cx } from "@/kit";
 import { useNarrow } from "@/shell/layout";
 import { useMay } from "@/shell/role";
 import { go } from "@/shell/router";
+import { useDirectHistory } from "./direct-history";
+import { SharedItem } from "./share-item";
+import { display } from "./direct-name";
 import { useActivity } from "./direct-activity";
 
 function useDirectory(open: boolean) {
@@ -18,11 +22,14 @@ function useDirectory(open: boolean) {
   const available = useHas("direct.people");
   const may = useMay("direct.send");
   const enabled = available && may && ws.kind === "business" && ws.state === "active";
-  const query = useOp(
-    "direct.people",
-    {},
-    { enabled, every: open ? 2000 : 10_000, topics: ["devices", "workspaces"] },
-  );
+  // Never redisplay drafts from a prior visit until the server has
+  // confirmed the exact pair still has access.
+  const query = useQuery({
+    ...opQuery(useEngine(), ws.id, "direct.people", {}, ["devices", "workspaces"]),
+    enabled,
+    refetchOnMount: open ? "always" : true,
+    refetchInterval: open ? 2000 : 10_000,
+  });
   return { query, enabled };
 }
 
@@ -66,7 +73,7 @@ export function DirectScreen() {
         </p>
       ) : query.error ? (
         <ErrorNote className="m-6" error={query.error} onRetry={() => void query.refetch()} />
-      ) : query.data ? (
+      ) : query.data && query.isFetchedAfterMount ? (
         <People key={query.data.me} people={query.data} refresh={query.refetch} />
       ) : (
         <Waiting className="m-6" />
@@ -75,27 +82,16 @@ export function DirectScreen() {
   );
 }
 
-const name = (p: DirectPeer) => (p.owner ? t("Server owner") : cleanName(p.name) || t("Member"));
-function display(p: DirectPeer, all: DirectPeer[]) {
-  const title = name(p);
-  const same =
-    passesFor(title) ||
-    skeleton(title) === skeleton(t("Server owner")) ||
-    all.some((other) => other.key !== p.key && skeleton(name(other)) === skeleton(title));
-  return same && !p.owner ? title + " · " + p.key.slice(-6) : title;
-}
 const presence = (p: DirectPeer) => (p.typing ? t("Typing…") : p.online ? t("In this chat") : undefined);
 
-type Draft = { text: string; reply?: DirectQuote; clientId: string };
-
 function People({ people, refresh }: { people: DirectPeople; refresh: () => Promise<unknown> }) {
-  const [chosen, pick] = useState("");
-  const [drafts] = useState(() => new Map<string, Draft>());
+  const memory = useDirectDrafts();
+  const [chosen, pick] = useState(() => memory.restore(people.me));
   const narrow = useNarrow();
   const peer = people.peers.find((p) => p.key === chosen);
   useEffect(() => {
-    for (const key of drafts.keys()) if (!people.peers.some((p) => p.key === key)) drafts.delete(key);
-  }, [people, drafts]);
+    memory.opening();
+  }, [memory]);
   return (
     <div className="flex h-full min-h-0">
       {(!narrow || !peer) && (
@@ -141,7 +137,6 @@ function People({ people, refresh }: { people: DirectPeople; refresh: () => Prom
           label={display(peer, people.peers)}
           refresh={refresh}
           back={narrow ? () => pick("") : undefined}
-          drafts={drafts}
         />
       ) : (
         !narrow && (
@@ -165,108 +160,44 @@ function Thread({
   peer,
   label,
   back,
-  drafts,
   refresh,
 }: {
   me: string;
   peer: DirectPeer;
   label: string;
   back?: () => void;
-  drafts: Map<string, Draft>;
   refresh: () => Promise<unknown>;
 }) {
   const call = useCall();
   const pair = useMemo<DirectPair>(() => ({ me, peer: peer.key }), [me, peer.key]);
-  const [draft, setDraft] = useState<Draft>(
-    () => drafts.get(pair.peer) ?? { text: "", clientId: crypto.randomUUID() },
+  const memory = useDirectDrafts();
+  const [draft, setDraft] = useState<DirectDraft>(
+    () => memory.read(pair) ?? { text: "", clientId: crypto.randomUUID() },
   );
   const field = useRef<HTMLTextAreaElement>(null);
-  const [lines, setLines] = useState<DirectLine[]>();
-  const scroll = useRef<HTMLDivElement>(null);
-  const olderHeight = useRef(0);
-  const [earlier, canGoBack] = useState(false);
-  const [loading, busy] = useState(false);
   const [sending, sendBusy] = useState(false);
   const lock = useRef(false);
-  const [bottom, atBottom] = useState(true);
-  const [fault, fail] = useState<ReturnType<typeof asError>>();
   const [sendError, rejected] = useState<ReturnType<typeof asError>>();
-  const [attempt, retry] = useState(0);
   const { active, typing } = useActivity(pair);
-  const latest = lines?.at(-1)?.seq;
-  const follow = useRef(true);
-  const first = lines?.[0]?.seq;
-  const lastIncoming = lines?.findLast((l) => !l.mine)?.seq;
-  const incoming = lines?.filter((l) => !l.mine).length ?? 0;
-  const acknowledged = useRef(0);
-
-  useEffect(() => {
-    if (fault || (latest !== undefined && latest >= peer.latest)) return;
-    const abort = new AbortController();
-    void call("direct.page", { pair, after: latest }, abort.signal)
-      .then((page) => {
-        if (abort.signal.aborted) return;
-        if (latest === undefined) canGoBack(page.more);
-        setLines((old) => (old ? [...old, ...page.lines] : page.lines));
-      })
-      .catch((e) => {
-        if (!abort.signal.aborted) fail(asError(e));
-      });
-    return () => abort.abort();
-  }, [call, pair, latest, peer.latest, fault, attempt]);
-
-  useLayoutEffect(() => {
-    const log = scroll.current;
-    if (!log) return;
-    if (olderHeight.current) {
-      log.scrollTop += log.scrollHeight - olderHeight.current;
-      olderHeight.current = 0;
-    } else if (follow.current) log.scrollTop = log.scrollHeight;
-  }, [lines]);
-  // Other tabs can refresh counts. Only read up to an actual received message
-  // once this view is focused and showing the latest, never on polling alone.
-  useEffect(() => {
-    if (
-      !active ||
-      !bottom ||
-      !lastIncoming ||
-      !peer.unread ||
-      incoming < peer.unread ||
-      fault ||
-      !latest ||
-      latest < peer.latest ||
-      acknowledged.current >= lastIncoming
-    )
-      return;
-    const log = scroll.current;
-    if (!log || log.scrollHeight - log.clientHeight - log.scrollTop > 12) return;
-    acknowledged.current = lastIncoming;
-    void call("direct.read", { pair, through: lastIncoming })
-      .then(() => refresh())
-      .catch((e) => {
-        acknowledged.current = 0;
-        fail(asError(e));
-      });
-  }, [call, pair, active, bottom, lastIncoming, latest, incoming, peer.unread, peer.latest, refresh, fault]);
-
-  async function previous() {
-    if (!first || loading) return;
-    busy(true);
-    try {
-      const page = await call("direct.page", { pair, before: first });
-      olderHeight.current = scroll.current?.scrollHeight ?? 0;
-      canGoBack(page.more);
-      setLines((old) => [...page.lines, ...(old ?? [])]);
-    } catch (e) {
-      fail(asError(e));
-    } finally {
-      busy(false);
-    }
-  }
+  const {
+    lines,
+    scroll,
+    marker,
+    divider,
+    missing,
+    previous,
+    earlier,
+    loading,
+    fault,
+    bottom,
+    scrolled,
+    jump,
+    retry,
+  } = useDirectHistory(pair, peer, active, refresh);
   function change(text: string, reply?: DirectQuote) {
     if (lock.current) return;
     const value = { text, reply, clientId: crypto.randomUUID() };
-    drafts.set(pair.peer, value);
+    memory.write(pair, value);
     setDraft(value);
     rejected(undefined);
   }
@@ -283,10 +214,8 @@ function Thread({
         client_id: draft.clientId,
         reply_to: draft.reply?.seq,
       });
-      const current = drafts.get(pair.peer);
-      if (current?.clientId === draft.clientId) drafts.delete(pair.peer);
+      memory.sent(pair, draft.clientId);
       setDraft({ text: "", clientId: crypto.randomUUID() });
-      follow.current = true;
       void refresh();
       field.current?.focus();
     } catch (e) {
@@ -311,29 +240,20 @@ function Thread({
         </div>
       </header>
       <div
-        className="min-h-0 flex-1 overflow-y-auto px-5 py-4 narrow:px-3"
+        className="min-h-0 flex-1 overflow-y-auto px-5 py-4 [overflow-anchor:none] narrow:px-3"
         ref={scroll}
-        onScroll={(e) => {
-          const log = e.currentTarget;
-          follow.current = log.scrollHeight - log.clientHeight - log.scrollTop < 12;
-          atBottom(follow.current);
-        }}
+        role="region"
+        aria-label={t("Browse messages")}
+        tabIndex={0}
+        onScroll={scrolled}
       >
         <div className="mx-auto flex max-w-2xl flex-col gap-3">
-          {fault ? (
-            <ErrorNote
-              error={fault}
-              onRetry={() => {
-                fail(undefined);
-                retry((n) => n + 1);
-              }}
-            />
-          ) : !lines ? (
-            <Waiting />
-          ) : null}
-          {earlier && (
+          {fault ? <ErrorNote error={fault} onRetry={retry} /> : !lines ? <Waiting /> : null}
+          {earlier && !fault && (
             <Button className="self-center" size="sm" busy={loading} onClick={() => void previous()}>
-              {t("Older direct messages")}
+              {missing
+                ? t("Load earlier messages · {n} unread above", { n: missing })
+                : t("Older direct messages")}
             </Button>
           )}
           {lines && !lines.length && (
@@ -344,53 +264,72 @@ function Thread({
           <div role="log" aria-label={t("Direct message history")} className="flex flex-col gap-3">
             {!fault &&
               lines?.map((line) => (
-                <div key={line.seq} className={cx("flex items-end gap-1", line.mine && "flex-row-reverse")}>
-                  <div className="max-w-[80%]">
+                <Fragment key={line.seq}>
+                  {divider === line.seq && (
                     <div
-                      className={cx(
-                        "rounded-xl px-3.5 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]",
-                        line.mine ? "rounded-br-sm bg-accent-soft text-fg" : "rounded-bl-sm bg-wash text-fg",
-                      )}
+                      ref={marker}
+                      className="flex items-center gap-3 text-xs font-medium text-accent-text"
+                      role="separator"
+                      aria-label={t("New messages")}
                     >
-                      {line.reply && (
-                        <blockquote className="mb-2 line-clamp-3 border-l-2 border-accent pl-2 text-xs text-fg2">
-                          <bdi>{line.reply.mine ? t("You") : label}</bdi>
-                          <br />
-                          {line.reply.text}
-                        </blockquote>
-                      )}
-                      <p dir="auto" className="whitespace-pre-wrap">
-                        {line.text}
-                      </p>
+                      <span className="h-px flex-1 bg-accent/40" />
+                      {t("New messages")}
+                      <span className="h-px flex-1 bg-accent/40" />
                     </div>
-                    <div className={cx("mt-1 text-xs text-mute", line.mine && "text-right")}>
-                      <bdi>{line.mine ? t("You") : label}</bdi> · <Time at={line.at} />
+                  )}
+                  <div
+                    data-direct-line={line.seq}
+                    className={cx("flex items-end gap-1", line.mine && "flex-row-reverse")}
+                  >
+                    <div className="max-w-[80%]">
+                      <div
+                        className={cx(
+                          "rounded-xl px-3.5 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]",
+                          line.mine
+                            ? "rounded-br-sm bg-accent-soft text-fg"
+                            : "rounded-bl-sm bg-wash text-fg",
+                        )}
+                      >
+                        {line.reply && (
+                          <blockquote className="mb-2 line-clamp-3 border-l-2 border-accent pl-2 text-xs text-fg2">
+                            <bdi>{line.reply.mine ? t("You") : label}</bdi>
+                            <br />
+                            {line.reply.text}
+                          </blockquote>
+                        )}
+                        <SharedItem line={line} pair={pair} />
+                        <p dir="auto" className="whitespace-pre-wrap">
+                          {line.text}
+                        </p>
+                      </div>
+                      <div className={cx("mt-1 text-xs text-mute", line.mine && "text-right")}>
+                        <bdi>{line.mine ? t("You") : label}</bdi> · <Time at={line.at} />
+                      </div>
                     </div>
+                    <IconButton
+                      className="mb-5"
+                      icon={Reply}
+                      disabled={sending}
+                      label={t("Reply to this message")}
+                      onClick={() => {
+                        change(draft.text, { seq: line.seq, mine: line.mine, text: line.text.slice(0, 200) });
+                        field.current?.focus();
+                      }}
+                    />
                   </div>
-                  <IconButton
-                    className="mb-5"
-                    icon={Reply}
-                    disabled={sending}
-                    label={t("Reply to this message")}
-                    onClick={() => {
-                      change(draft.text, { seq: line.seq, mine: line.mine, text: line.text.slice(0, 200) });
-                      field.current?.focus();
-                    }}
-                  />
-                </div>
+                </Fragment>
               ))}
           </div>
         </div>
       </div>
       <div className="mx-auto grid w-full max-w-2xl gap-2 px-4 pb-4 pt-2 narrow:px-3">
-        {!bottom && (
-          <Button
-            className="justify-self-center"
-            size="sm"
-            onClick={() => {
-              if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-            }}
-          >
+        {bottom && !fault && missing > 0 && (
+          <Button className="justify-self-center" size="sm" busy={loading} onClick={() => void previous()}>
+            {t("Load earlier messages · {n} unread above", { n: missing })}
+          </Button>
+        )}
+        {!bottom && !fault && (
+          <Button className="justify-self-center" size="sm" onClick={jump}>
             {t("Latest")}
           </Button>
         )}

@@ -3,7 +3,7 @@
 //! A host can still read its own database. This is not end-to-end encryption.
 use super::task_people;
 use chausar_kernel::base::{WorkspaceKind, WorkspaceState, workspace};
-use chausar_kernel::kernel::TaskPerson;
+use chausar_kernel::kernel::{SharedMessage, SharedPage, TaskPerson};
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
 use chausar_kernel::{Actor, Code, Ctx, DONE, Empty, Error, Op, Result, Role, Setup};
 use schemars::JsonSchema;
@@ -60,6 +60,55 @@ struct DirectPost {
     text: String,
     reply_to: Option<i64>,
 }
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum DirectTarget {
+    Message { conversation_id: String, message_id: String, updated_at: i64 },
+    Dashboard { dashboard_id: String, page_id: String, version: u32 },
+}
+
+fn changed() -> Error {
+    Error::conflict("This shared item changed or is unavailable. Check the original before sharing again.")
+}
+
+impl DirectTarget {
+    fn check(&self, c: &Ctx, db: &Connection) -> Result<()> {
+        let ws = c.workspace()?;
+        let ok = match self {
+            Self::Message { conversation_id, message_id, updated_at } => {
+                let check = c.k.ext::<SharedMessage>().ok_or_else(changed)?;
+                (check.0)(db, ws, conversation_id, message_id, *updated_at)?
+            }
+            Self::Dashboard { dashboard_id, page_id, version } => {
+                let check = c.k.ext::<SharedPage>().ok_or_else(changed)?;
+                (check.0)(db, ws, dashboard_id, page_id, *version)?
+            }
+        };
+        if ok { Ok(()) } else { Err(changed()) }
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DirectShare {
+    pair: DirectPair,
+    client_id: String,
+    text: String,
+    target: DirectTarget,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DirectResolve {
+    pair: DirectPair,
+    seq: i64,
+}
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum DirectItemKind {
+    Message,
+    Dashboard,
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct DirectPageRequest {
@@ -90,6 +139,9 @@ struct DirectLine {
     text: String,
     at: i64,
     reply: Option<DirectQuote>,
+    /// No target ID, page title, message text or figures in the thread.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shared: Option<DirectItemKind>,
 }
 #[derive(Serialize, JsonSchema)]
 struct DirectPage {
@@ -116,7 +168,7 @@ fn token(id: &str) -> bool {
     (16..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
-fn post(c: &Ctx, i: DirectPost) -> Result<DirectReceipt> {
+fn post(c: &Ctx, i: DirectPost, target: Option<DirectTarget>) -> Result<DirectReceipt> {
     let ws = c.workspace()?;
     let body = i.text.trim();
     if !token(&i.client_id) || body.is_empty() || body.chars().count() > 8000 {
@@ -130,25 +182,29 @@ fn post(c: &Ctx, i: DirectPost) -> Result<DirectReceipt> {
     c.write(|tx|{
         let (a,b)=i.pair.check(c,tx)?;
         let me=&i.pair.me;
+        let encoded=target.as_ref().map(serde_json::to_string).transpose()?;
         let prior = tx.query_row(
-            "SELECT seq,first_key=? AND second_key=? AND body=? AND reply_to IS ?
+            "SELECT seq,first_key=? AND second_key=? AND body=? AND reply_to IS ? AND target IS ?
              FROM direct_messages WHERE workspace_id=? AND sender=? AND client_id=?",
-            params![a,b,body,i.reply_to,ws,me,i.client_id],
+            params![a,b,body,i.reply_to,encoded,ws,me,i.client_id],
             |row|Ok((row.get(0)?,row.get::<_,bool>(1)?)),
         ).optional()?;
         if let Some((seq,same))=prior {
             if !same { return Err(Error::conflict("This direct message was already sent with a different recipient or text. Check the conversation.")); }
             return Ok(DirectReceipt {seq});
         }
+        // A new message cannot reach another grant, a later version or a
+        // different page. Replays above return the original receipt only.
+        if let Some(item) = &target { item.check(c, tx)?; }
         let seq:i64=tx.query_row(
             "SELECT coalesce(max(seq),0)+1 FROM direct_messages WHERE workspace_id=? AND first_key=? AND second_key=?",
             [ws,a,b], |r|r.get(0))?;
         // Pair sequences are contiguous and cannot refer to another chat.
         if i.reply_to.is_some_and(|n| n<1 || n>=seq) {return Err(unavailable());}
         tx.execute(
-            "INSERT INTO direct_messages(workspace_id,first_key,second_key,seq,sender,client_id,body,reply_to,sent_at)
-             VALUES (?,?,?,?,?,?,?,?,?)",
-            params![ws,a,b,seq,me,i.client_id,body,i.reply_to,tx.now])?;
+            "INSERT INTO direct_messages(workspace_id,first_key,second_key,seq,sender,client_id,body,reply_to,sent_at,target)
+             VALUES (?,?,?,?,?,?,?,?,?,?)",
+            params![ws,a,b,seq,me,i.client_id,body,i.reply_to,tx.now,encoded])?;
         Ok(DirectReceipt{seq})
     })
 }
@@ -163,7 +219,7 @@ fn page(c: &Ctx, i: DirectPageRequest) -> Result<DirectPage> {
         let forward = i.after.is_some();
         let direction = if forward { "ASC" } else { "DESC" };
         let mut q = db.prepare_cached(&format!(
-            "SELECT d.seq,d.sender=?1,d.body,d.sent_at,r.seq,r.sender=?1,substr(r.body,1,200)
+            "SELECT d.seq,d.sender=?1,d.body,d.sent_at,r.seq,r.sender=?1,substr(r.body,1,200),json_extract(d.target,'$.kind')
              FROM direct_messages d LEFT JOIN direct_messages r ON r.workspace_id=d.workspace_id
              AND r.first_key=d.first_key AND r.second_key=d.second_key AND r.seq=d.reply_to
              WHERE d.workspace_id=?2 AND d.first_key=?3 AND d.second_key=?4
@@ -184,6 +240,11 @@ fn page(c: &Ctx, i: DirectPageRequest) -> Result<DirectPage> {
                         text: row.get(2)?,
                         at: row.get(3)?,
                         reply,
+                        shared: match row.get::<_, Option<String>>(7)?.as_deref() {
+                            Some("message") => Some(DirectItemKind::Message),
+                            Some("dashboard") => Some(DirectItemKind::Dashboard),
+                            _ => None,
+                        },
                     })
                 },
             )?
@@ -259,7 +320,32 @@ pub(super) fn register(s: &mut Setup) {
     );
     s.ops.add(
         Op::write("direct.send", "Send a direct message to a teammate").ui_only().for_team(),
-        |c: Ctx, i: DirectPost| async move { post(&c, i) },
+        |c: Ctx, i: DirectPost| async move { post(&c, i, None) },
+    );
+    // A separate operation ensures an older engine cannot silently send just the note.
+    s.ops.add(
+        Op::write("direct.share", "Send a workspace item to a teammate").ui_only().for_team(),
+        |c: Ctx, i: DirectShare| async move {
+            let p = DirectPost { pair: i.pair, client_id: i.client_id, text: i.text, reply_to: None };
+            post(&c, p, Some(i.target))
+        },
+    );
+    s.ops.add(
+        Op::read("direct.resolve", "Open an item from a direct message").ui_only().for_team(),
+        |c: Ctx, i: DirectResolve| async move {
+            let ws = c.workspace()?;
+            c.read(|db| {
+                let (a, b) = i.pair.check(&c, db)?;
+                let raw: String = db.query_row(
+                    "SELECT target FROM direct_messages WHERE workspace_id=? AND first_key=? AND second_key=?
+                     AND seq=? AND target IS NOT NULL",
+                    params![ws,a,b,i.seq], |r| r.get(0),
+                ).optional()?.ok_or_else(changed)?;
+                let item: DirectTarget = serde_json::from_str(&raw).map_err(|_| changed())?;
+                item.check(&c, db)?;
+                Ok(item)
+            })
+        },
     );
     s.ops.add(Op::write("direct.read","Mark my direct messages as read").ui_only().for_team(),
         |c:Ctx,i:DirectRead| async move{

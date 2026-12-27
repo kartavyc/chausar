@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Send a workspace item to a teammate": "टीम के सदस्य को इस कार्यस्थान से कुछ भेजें",
+  "Open an item from a direct message": "सीधे संदेश में भेजी गई चीज़ खोलें",
+  "This shared item changed or is unavailable. Check the original before sharing again.":
+    "साझा की गई चीज़ बदल गई है या उपलब्ध नहीं है। फिर से साझा करने से पहले मूल देखें।",
   "Mark my direct messages as read": "मेरे सीधे संदेशों को पढ़ा हुआ मानें",
   "Read my direct messages": "मेरे सीधे संदेश पढ़ें",
   "Remove internal record links and IDs before sending a direct message.":

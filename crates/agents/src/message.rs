@@ -113,6 +113,27 @@ fn in_workspace(c: &Connection, ws: &str, id: &str) -> Result<Message> {
     let m = get(c, id)?;
     if m.workspace_id == ws { Ok(m) } else { Err(Error::not_found("message", id)) }
 }
+/// Only completed turns of unarchived, workspace-visible chats. A group
+/// means several agents, not a private membership list. Side and working
+/// threads, imported history and hidden agents are not sharing destinations.
+pub(super) fn shareable(c: &Connection, ws: &str, chat: &str, id: &str, updated: Ms) -> Result<bool> {
+    Ok(c.query_row(
+        "SELECT EXISTS(
+         SELECT 1 FROM messages m JOIN conversations c ON c.id=m.conversation_id
+         WHERE m.workspace_id=?1 AND c.workspace_id=?1 AND c.id=?2 AND m.id=?3
+         AND m.updated_at=?4 AND m.state='complete' AND m.sender IN ('owner','person','agent')
+         AND c.state IN ('open','paused') AND c.kind IN ('direct','group')
+         AND c.origin<>'history_import'
+         AND NOT EXISTS (SELECT 1 FROM conversation_agents ca LEFT JOIN agents a
+              ON a.id=ca.agent_id AND a.workspace_id=?1
+              WHERE ca.conversation_id=c.id AND (a.id IS NULL OR a.hidden OR a.state<>'active'))
+         AND (m.agent_id IS NULL OR EXISTS (SELECT 1 FROM agents a WHERE a.id=m.agent_id
+              AND a.workspace_id=?1 AND NOT a.hidden AND a.state='active')))",
+        params![ws, chat, id, updated],
+        |r| r.get(0),
+    )?)
+}
+
 /// Messages of a conversation between two positions, oldest first.
 pub fn range(
     c: &Connection,

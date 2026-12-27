@@ -133,8 +133,13 @@ pub(crate) fn register(s: &mut Setup) {
                     for (index, p) in parts.iter().enumerate() {
                         append(tx, &i.id, if index == 0 { key.as_deref() } else { None }, p)?;
                     }
-                    tx.execute("UPDATE messages SET edited_at=? WHERE id=?", params![tx.now, i.id])?;
                     index(tx, &i.id)?;
+                    // A shared pointer must not resolve to an edit made in the
+                    // same millisecond, or when the computer clock moves back.
+                    tx.execute(
+                        "UPDATE messages SET edited_at=?1, updated_at=max(?1,?2+1) WHERE id=?3",
+                        params![tx.now, m.updated_at, i.id],
+                    )?;
                     forget_sessions(tx, &m.conversation_id, m.seq)?;
                     tx.emit(NewEvent::new(
                         &ws,
