@@ -591,10 +591,8 @@ pub fn run() {
                 api.prevent_close();
                 let _ = window.hide();
             }
-            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
-                window.state::<chat_drop::Drops>().remember(window.label(), paths);
-                let list: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
-                let _ = window.emit("files-dropped", list);
+            WindowEvent::DragDrop(DragDropEvent::Drop { paths, position }) => {
+                chat_drop::deliver(window, paths, *position);
             }
             _ => {}
         })

@@ -13,6 +13,7 @@ import { t } from "@/i18n";
 import { Button, IconButton, Spinner, bytes, store, toast, toastError, useStore } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { readDrop } from "./desktop-drop";
+import { onThisComputer } from "@/features/files/dropped";
 import { useAudiences } from "./audience";
 import type { Attached, DraftStore, FileTransfer } from "./drafts";
 import { Thumb, UploadStatus, thumbnail } from "./upload-status";
@@ -185,10 +186,7 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
     try {
       // Direct path imports are only for the owner's own computer. A remote server must
       // never receive or interpret a local path, even if its workspace has the same name.
-      const onDevice =
-        server.url === (window.__CHAUSAR__?.url ?? location.origin) &&
-        ["localhost", "127.0.0.1", "[::1]"].includes(new URL(server.url).hostname);
-      if (automatic && onDevice) {
+      if (automatic && onThisComputer(server.url)) {
         const current = await audience.refetch();
         const access = current.data?.find((a) => a.workspace_id === workspace.id);
         if (!source.get().files.some((f) => f.key === key)) return;

@@ -54,7 +54,7 @@ function ComposeTo({ asked }: { asked: string | null }) {
   // Files dropped here, from the browser or on the desktop window, go with the first message.
   const box = useRef<ComposerHandle>(null);
   const drop = useDrop((files) => box.current?.add(files));
-  useDesktopDrop(box);
+  const zone = useDesktopDrop(box);
   // Empty recipients default to the lead on the server. Never substitute that person or silently
   // remove a participant if a chosen agent disappeared while the person was drafting.
   if (!query.data)
@@ -67,7 +67,11 @@ function ComposeTo({ asked }: { asked: string | null }) {
       </div>
     );
   return (
-    <div {...drop.on} className="flex h-full flex-col overflow-y-auto px-6 pb-[12vh] narrow:px-3 narrow:pb-3">
+    <div
+      data-drop-zone={writes ? zone : undefined}
+      {...(writes ? drop.on : {})}
+      className="flex h-full flex-col overflow-y-auto px-6 pb-[12vh] narrow:px-3 narrow:pb-3"
+    >
       <div className="mx-auto my-auto w-full max-w-[42rem] py-5 [&_textarea]:min-h-20">
         <h2 className="mb-5 text-[2rem] leading-tight tracking-tight font-semibold text-balance narrow:px-1">
           {only && !only.lead

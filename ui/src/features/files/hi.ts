@@ -1,4 +1,7 @@
 export const hi = {
+  "File not added. Open one chat or folder and try again.":
+    "फ़ाइल नहीं जोड़ी गई। एक ही चैट या फ़ोल्डर खोलकर फिर कोशिश करें।",
+  "Choose Upload to add a file to another computer.": "दूसरे कंप्यूटर पर फ़ाइल जोड़ने के लिए अपलोड चुनें।",
   "Line {n}": "पंक्ति {n}",
   "Lines {first}–{last}": "पंक्तियाँ {first}–{last}",
   "Select text to quote it in a new chat.": "नई चैट में जोड़ने के लिए पाठ चुनें।",

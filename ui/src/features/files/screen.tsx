@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { lazy, Suspense, useRef, useState } from "react";
 import type { Entry, File } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import { useAction, useCurrentServer, useOp } from "@/engine";
 import { useFiles } from "@/engine/files";
 import { t, tn } from "@/i18n";
 import {
@@ -43,7 +43,7 @@ import { DraftShelf, NewFile } from "./new-file";
 import { useCanSeeSessions } from "./sessions";
 import { useMay } from "@/shell/role";
 import { ChangeView, Changes } from "./changes";
-import { useDroppedPaths } from "./dropped";
+import { acceptsFileDrop, onThisComputer, useDroppedPaths } from "./dropped";
 import { EarlierStates, StateView } from "./history";
 import { LinkedFolders } from "./linked";
 import { Unpack, useSaveAsZip } from "./zip";
@@ -153,7 +153,10 @@ export default function FilesScreen() {
             }}
           />
         )}
-        <div className={visible && expanded ? "hidden" : "flex min-h-0 flex-1"}>
+        <div
+          data-split-folder={visible || !!asideOpen || undefined}
+          className={visible && expanded ? "hidden" : "flex min-h-0 flex-1"}
+        >
           <div
             className={cx(
               "min-h-0 min-w-0 flex-1 overflow-y-auto px-6 pb-10 pt-3 narrow:px-4",
@@ -178,6 +181,7 @@ export default function FilesScreen() {
               <Changes folder={folder} openFile={change} open={setChange} />
             ) : (
               <Folder_
+                zone={dropped.zone}
                 folder={folder}
                 openId={open}
                 enter={(p) => setPath(p, true)}
@@ -248,7 +252,17 @@ export default function FilesScreen() {
 function useDropped(folder: string) {
   const bring = useAction("files.bring_in");
   const [folders, setFolders] = useState<string[]>([]);
-  useDroppedPaths(async (paths) => {
+  const server = useCurrentServer();
+  const allowed = useMay("files.bring_in");
+  const zone = useDroppedPaths(async (paths) => {
+    if (!onThisComputer(server.url)) {
+      toast(t("Choose Upload to add a file to another computer."));
+      return;
+    }
+    if (!allowed) {
+      toast(t("Only the owner can bring files in from this computer."));
+      return;
+    }
     const more: string[] = [];
     let n = 0;
     for (const p of paths) {
@@ -263,7 +277,7 @@ function useDropped(folder: string) {
     if (n) toast(tn(n, "Put 1 file in this folder", "Put {n} files in this folder"));
     if (more.length) setFolders(more);
   });
-  return { folders, clear: () => setFolders([]) };
+  return { zone, folders, clear: () => setFolders([]) };
 }
 
 function LinkDropped({ paths, done, may }: { paths: string[]; done: () => void; may: boolean }) {
@@ -338,11 +352,13 @@ function Crumbs({ path, go }: { path: string; go: (p: string) => void }) {
 }
 
 function Folder_({
+  zone,
   folder,
   openId,
   enter,
   open,
 }: {
+  zone: string;
   folder: string;
   openId: string | null;
   enter: (p: string) => void;
@@ -375,6 +391,7 @@ function Folder_({
 
   return (
     <div
+      data-drop-zone={zone}
       className={cx("min-h-full rounded-lg", over && "outline-2 outline-dashed outline-accent")}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
@@ -386,7 +403,7 @@ function Folder_({
       onDrop={(e) => {
         e.preventDefault();
         setOver(false);
-        if (e.dataTransfer.files.length) void drop(e.dataTransfer.files, folder);
+        if (acceptsFileDrop(e) && e.dataTransfer.files.length) void drop(e.dataTransfer.files, folder);
       }}
     >
       {unpacking && <Unpack folder={folder} zip={unpacking} close={() => setUnpacking(null)} />}

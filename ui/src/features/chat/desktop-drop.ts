@@ -1,36 +1,15 @@
 /** Desktop drops carry local paths, never bytes. The composer decides when the file can
  * move to the workspace, just as it does for files selected in the browser. */
-import { type RefObject, useEffect, useRef } from "react";
+import type { RefObject } from "react";
+import { useDroppedPaths } from "@/features/files/dropped";
 import { t } from "@/i18n";
 import { toast } from "@/kit";
 import { useCan } from "@/shell/role";
 import type { ComposerHandle } from "./composer";
 
-type Listen = (event: string, f: (e: { payload: unknown }) => void) => Promise<() => void>;
-
-function useDroppedPaths(onPaths: (paths: string[]) => void) {
-  const latest = useRef(onPaths);
-  useEffect(() => {
-    latest.current = onPaths;
-  });
-  useEffect(() => {
-    const listen = (window as { __TAURI__?: { event?: { listen?: Listen } } }).__TAURI__?.event?.listen;
-    if (!listen) return;
-    let off: (() => void) | undefined;
-    let gone = false;
-    void listen("files-dropped", ({ payload }) => {
-      if (Array.isArray(payload)) latest.current(payload.filter((p): p is string => typeof p === "string"));
-    }).then((f) => (gone ? f() : (off = f)));
-    return () => {
-      gone = true;
-      off?.();
-    };
-  }, []);
-}
-
 export function useDesktopDrop(composer: RefObject<ComposerHandle | null>) {
   const can = useCan();
-  useDroppedPaths((paths) => {
+  return useDroppedPaths((paths) => {
     if (!can("files.bring_in")) {
       toast(t("Only the owner can bring files in from this computer."));
       return;

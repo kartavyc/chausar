@@ -4,6 +4,7 @@ import { InitialChat } from "./initial";
 import { Activity, CircleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDesktopDrop } from "./desktop-drop";
+import { acceptsFileDrop } from "@/features/files/dropped";
 import { type Conversation, type Message, useAction, useCall, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, ErrorNote, Tip, cost, count, cx, useShortcut } from "@/kit";
@@ -90,13 +91,18 @@ export function ConversationView({
     [writes, take],
   );
   const drop = useDrop((files) => composer.current?.add(files));
-  useDesktopDrop(composer);
+  const zone = useDesktopDrop(composer);
   const recent = c.state === "open" && !asleep && !c.active.length && (
     <RecentWork id={c.id} draft={writes ? () => composer.current?.continuation() : undefined} />
   );
 
   return (
-    <div ref={speech.pane} className="relative flex h-full min-h-0 flex-col" {...(writes ? drop.on : {})}>
+    <div
+      ref={speech.pane}
+      data-drop-zone={writes ? zone : undefined}
+      className="relative flex h-full min-h-0 flex-col"
+      {...(writes ? drop.on : {})}
+    >
       {!beside && !asleep && c.state !== "archived" && (c.kind === "group" || c.kind === "direct") && (
         <ChatJobs
           key={c.id}
@@ -408,7 +414,7 @@ export function useDrop(add: (f: Iterable<File>) => void) {
         e.preventDefault();
         depth.current = 0;
         setOver(false);
-        latest.current(e.dataTransfer.files);
+        if (acceptsFileDrop(e)) latest.current(e.dataTransfer.files);
       },
     }),
     [],

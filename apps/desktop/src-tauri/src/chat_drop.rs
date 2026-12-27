@@ -11,6 +11,43 @@ use std::time::{Duration, Instant};
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 const TTL: Duration = Duration::from_secs(30);
 
+// The locked Wry 0.58.2 passes AppKit points (already flipped to the top
+// of the content view) and GTK widget coordinates through Tauri's PhysicalPosition
+// unchanged. WebView2 uses physical client pixels. Match Webview::size, which is
+// physical on all three. Fractions keep hit-testing independent of page zoom.
+fn fraction(x: f64, y: f64, width: u32, height: u32, unit: f64) -> Option<(f64, f64)> {
+    let x = x * unit / f64::from(width);
+    let y = y * unit / f64::from(height);
+    (unit > 0. && (0.0..1.0).contains(&x) && (0.0..1.0).contains(&y)).then_some((x, y))
+}
+
+pub fn deliver(window: &tauri::Window, paths: &[PathBuf], position: tauri::PhysicalPosition<f64>) {
+    use tauri::{Emitter, EventTarget, Manager};
+    let label = window.label();
+    let Some(view) = window.get_webview_window(label) else { return };
+    if !view.url().is_ok_and(|url| crate::permissions::local(label, &url)) {
+        return;
+    }
+    let Ok(size) = view.as_ref().size() else { return };
+    let unit = if cfg!(windows) {
+        1.
+    } else {
+        let Ok(scale) = window.scale_factor() else { return };
+        scale
+    };
+    let Some((x, y)) = fraction(position.x, position.y, size.width, size.height, unit) else { return };
+    let files: Vec<_> = paths.iter().filter_map(|path| path.to_str()).collect();
+    if files.is_empty() {
+        return;
+    }
+    window.state::<Drops>().remember(label, paths);
+    let _ = window.emit_to(
+        EventTarget::window(label),
+        "files-dropped-at",
+        serde_json::json!({ "paths": files, "x": x, "y": y }),
+    );
+}
+
 struct Batch {
     when: Instant,
     paths: HashMap<String, PathBuf>,
@@ -94,6 +131,21 @@ pub async fn take_chat_drop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drops_use_the_content_view_at_native_scale() {
+        // A 1200 x 800 pt content area, on a 2x display. No title bar offset.
+        assert_eq!(fraction(0., 0., 2400, 1600, 2.), Some((0., 0.)));
+        assert_eq!(fraction(900., 200., 2400, 1600, 2.), Some((0.75, 0.25)));
+        // The same point reported in physical client pixels, and at fractional scale.
+        assert_eq!(fraction(1800., 400., 2400, 1600, 1.), Some((0.75, 0.25)));
+        assert_eq!(fraction(900., 200., 1500, 1000, 1.25), Some((0.75, 0.25)));
+        assert_eq!(fraction(-1., 0., 2400, 1600, 2.), None);
+        assert_eq!(fraction(1200., 0., 2400, 1600, 2.), None);
+        assert_eq!(fraction(0., 800., 2400, 1600, 2.), None);
+        assert_eq!(fraction(0., 0., 0, 0, 1.), None);
+        assert_eq!(fraction(f64::NAN, 100., 2400, 1600, 1.), None);
+    }
 
     #[test]
     fn one_use_bound_to_drop_window_and_size() {
