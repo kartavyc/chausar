@@ -257,6 +257,9 @@ fn own_work(c: &Ctx, j: &Job) -> Result<()> {
 }
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct Me {
+    /// This is the host owner's own connection, never a paired or relayed login.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub host_owner: bool,
     /// The paired participant, absent on the administrator's own devices.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_id: Option<String>,
@@ -795,7 +798,7 @@ pub(crate) fn register(s: &mut Setup) {
             Actor::Person { device_id, .. } => Some(device_id.clone()),
             _ => None,
         };
-        Ok(Me { role, device_id, may, workspaces, agents })
+        Ok(Me { host_owner: c.is_host_owner(), role, device_id, may, workspaces, agents })
     });
     o.add(Op::read("activity.list", "Recent activity").describe("What happened in this workspace, newest first. Filter by topic or by one record's id."), |c: Ctx, i: ActivityQuery| async move {
         let ws = limited_to(&c)?;

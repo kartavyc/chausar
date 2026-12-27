@@ -61,7 +61,11 @@ pub fn drop_all(tx: &Tx, conversation: &str, agent: Option<&str>, provider: Opti
     release(tx, conversation, agent, provider, &runs)
 }
 
-pub(super) fn open_turns(tx: &Tx, conversation: &str, agent: Option<&str>) -> Result<Vec<String>> {
+pub(super) fn open_turns(
+    tx: &rusqlite::Connection,
+    conversation: &str,
+    agent: Option<&str>,
+) -> Result<Vec<String>> {
     let mut q = tx.prepare_cached(
         "SELECT id FROM runs WHERE conversation_id=?1 AND (?2 IS NULL OR agent_id=?2)
          AND (turn_open=1 OR state='working')",

@@ -447,6 +447,13 @@ async fn every_operation_without_a_workspace_is_decided() {
             );
         }
     }
+    let host = testkit::owner(&k);
+    assert_eq!(host.call("people.me", json!({})).await.unwrap()["host_owner"], true);
+    for linked in [host.clone().with_remote_origin(true), host.with_device(Some("paired-owner"), true)] {
+        let details = linked.call("people.me", json!({})).await.unwrap();
+        assert_eq!(details["role"], "owner");
+        assert!(details.get("host_owner").is_none());
+    }
     // The owner's people.me shows everything; a teammate's `may` leaves out what they are refused.
     pair(&k, "dev_m", "member", Some(&[&testkit::first_workspace(&k)]));
     let m = person(&k, "dev_m", Role::Member, Some(&testkit::first_workspace(&k)));
