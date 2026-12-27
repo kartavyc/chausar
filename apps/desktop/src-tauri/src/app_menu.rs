@@ -14,6 +14,8 @@ pub struct Available {
     smaller: bool,
     reset: bool,
     hindi: bool,
+    #[serde(default)]
+    recording: bool,
 }
 
 #[tauri::command]
@@ -27,6 +29,7 @@ pub fn desktop_menu(window: tauri::WebviewWindow, available: Available) -> Resul
         if available.desk {
             crate::activity::mac::language(window.app_handle(), available.hindi);
             crate::selection_reader::language(window.app_handle(), available.hindi);
+            crate::screen_key::mac::language(window.app_handle(), available.hindi);
         }
         window.state::<mac::Items>().set(available);
         Ok(())
@@ -43,7 +46,7 @@ pub mod mac {
     use super::Available;
     use crate::{computer, new_window, permissions, quit, screen_key, show_main, updates};
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU8, AtomicU16, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, Ordering};
     use std::{fs, io};
     use tauri::menu::{
         AboutMetadata, HELP_SUBMENU_ID, Menu, MenuItem, PredefinedMenuItem as Native, Submenu,
@@ -84,6 +87,7 @@ pub mod mac {
         zoom: AtomicU16,
         view: Submenu<Wry>,
         keys_active: AtomicU8,
+        recording: AtomicBool,
         size: Item,
         larger: Item,
         smaller: Item,
@@ -108,6 +112,7 @@ pub mod mac {
         }
 
         pub(super) fn set(&self, a: Available) {
+            self.recording.store(a.recording, Ordering::Relaxed);
             // Navigation shortcuts stay with the app's own configurable commands.
             // Yield each native zoom key to an existing personal binding.
             let mut active = self.keys_active.load(Ordering::Relaxed);
@@ -229,6 +234,10 @@ pub mod mac {
         })
     }
 
+    pub fn recording(app: &AppHandle) -> bool {
+        focused(app).is_some_and(|window| window.state::<Items>().recording.load(Ordering::Relaxed))
+    }
+
     fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         let dir = app.path().app_config_dir().ok();
         let zoom = dir.as_deref().map(read).unwrap_or(100);
@@ -239,6 +248,7 @@ pub mod mac {
             zoom: AtomicU16::new(zoom),
             view: Submenu::new(app, "View", true)?,
             keys_active: AtomicU8::new(0),
+            recording: AtomicBool::new(false),
             size: item("mac-size", "")?,
             larger: item("mac-larger", "Zoom in")?,
             smaller: item("mac-smaller", "Zoom out")?,

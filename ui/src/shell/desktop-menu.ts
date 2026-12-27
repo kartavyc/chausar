@@ -165,6 +165,7 @@ export function useDesktopMenu(commands: Command[]) {
             back: false,
             forward: false,
             hindi: false,
+            recording: false,
             ...zoomKeys(),
           },
         })
@@ -182,6 +183,7 @@ export function useDesktopMenu(commands: Command[]) {
         back,
         forward,
         hindi,
+        recording: capturing,
         ...zoomKeys(capturing),
       };
       void shell.invoke("desktop_menu", { available }).catch(() => {

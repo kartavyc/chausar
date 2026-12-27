@@ -6,22 +6,46 @@ fn local(window: &WebviewWindow) -> bool {
     window.url().is_ok_and(|u| u.scheme() == "tauri" && u.host_str() == Some("localhost"))
 }
 
+#[cfg(target_os = "macos")]
+mod binding;
+
+#[derive(Clone, serde::Serialize)]
+pub struct ShortcutStatus {
+    combo: String,
+    enabled: bool,
+}
+
 #[tauri::command]
-pub fn screen_shortcut(window: WebviewWindow, enabled: Option<bool>) -> Result<bool, &'static str> {
-    if !local(&window) || (enabled.is_some() && !window.is_focused().unwrap_or(false)) {
-        return Err("local");
-    }
+pub async fn screen_shortcut(
+    window: WebviewWindow,
+    enabled: Option<bool>,
+    combo: Option<String>,
+) -> Result<ShortcutStatus, &'static str> {
     #[cfg(target_os = "macos")]
     {
-        use tauri::Manager;
-        let app = window.app_handle();
-        if let Some(next) = enabled {
-            mac::change(app, next)?;
-        }
-        Ok(mac::active(app))
+        use tauri::{Manager, async_runtime};
+        let (send, mut receive) = async_runtime::channel(1);
+        let source = window.clone();
+        window
+            .run_on_main_thread(move || {
+                let result = if !local(&source)
+                    || (enabled.is_some() || combo.is_some())
+                        && (source.label() == "compact" || !source.is_focused().unwrap_or(false))
+                {
+                    Err("local")
+                } else {
+                    mac::configure(source.app_handle(), enabled, combo)
+                };
+                let _ = send.try_send(result);
+            })
+            .map_err(|_| "local")?;
+        receive.recv().await.ok_or("local")?
     }
     #[cfg(not(target_os = "macos"))]
-    Ok(false)
+    {
+        let _ = (window, enabled, combo);
+        Err("unsupported")
+    }
 }
 
 #[tauri::command]
@@ -42,18 +66,20 @@ pub fn take_screen_selection(window: WebviewWindow) -> Result<tauri::ipc::Respon
 
 #[cfg(target_os = "macos")]
 pub mod mac {
+    use super::ShortcutStatus;
+    use super::binding::{Binding, Combination};
+    use std::ffi::c_void;
+    use std::path::PathBuf;
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::thread;
     use std::time::{Duration, Instant};
-    use std::{fs, thread};
     use tauri::menu::{CheckMenuItem, Menu};
     use tauri::{AppHandle, Emitter, Manager, WebviewUrl};
     use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-    use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
-    const KEYS: &str = "CmdOrCtrl+Alt+Shift+S";
     const TTL: Duration = Duration::from_secs(60);
-    const PREF: &str = "screen-shortcut-v1";
 
     struct Selection {
         label: String,
@@ -75,136 +101,225 @@ pub mod mac {
 
     pub(super) struct Switch {
         menu: CheckMenuItem<tauri::Wry>,
+        dir: Option<PathBuf>,
+        binding: Mutex<Binding>,
+        hindi: AtomicBool,
         pending: Mutex<Pending>,
-        // An in-progress selection cannot survive switching the shortcut off and on.
+        // Invalidate selections started with a binding that has been disabled or replaced.
         generation: AtomicU64,
     }
     impl Switch {
         pub(super) fn take(&self, label: &str) -> Option<Vec<u8>> {
             self.pending.lock().ok()?.take(label, Instant::now())
         }
+        fn binding(&self) -> Binding {
+            self.binding.lock().unwrap().clone()
+        }
+
+        fn t(&self, en: &'static str, hi: &'static str) -> &'static str {
+            if self.hindi.load(Ordering::Relaxed) { hi } else { en }
+        }
+
+        fn reflect(&self, binding: &Binding) {
+            let title = self.t("Ask about screen from any app", "किसी भी ऐप से स्क्रीन के बारे में पूछें");
+            let keys: String = binding
+                .combo
+                .split('+')
+                .map(|part| match part {
+                    "mod" => "⌘".into(),
+                    "ctrl" => "⌃".into(),
+                    "alt" => "⌥".into(),
+                    "shift" => "⇧".into(),
+                    "space" => "Space".into(),
+                    key => key.to_ascii_uppercase(),
+                })
+                .collect();
+            let _ = self.menu.set_text(format!("{title} ({keys})"));
+            let _ = self.menu.set_checked(binding.enabled);
+        }
+
+        fn save(&self, binding: &Binding) -> bool {
+            self.dir.as_ref().is_some_and(|dir| binding.save(dir).is_ok())
+        }
     }
 
-    pub(super) fn active(app: &AppHandle) -> bool {
-        app.global_shortcut().is_registered(KEYS)
+    impl From<Binding> for ShortcutStatus {
+        fn from(binding: Binding) -> Self {
+            Self { combo: binding.combo, enabled: binding.enabled }
+        }
     }
+
     pub fn install(app: &AppHandle, menu: &Menu<tauri::Wry>) -> tauri::Result<()> {
-        // No menu accelerator here. It would consume these keys even while switched off.
+        // A menu accelerator would consume these keys even while switched off.
         let item = CheckMenuItem::with_id(
             app,
             "screen-key",
-            "Ask about screen from any app (⌥⇧⌘S)",
+            "Ask about screen from any app",
             true,
             false,
             None::<&str>,
         )?;
         menu.insert(&item, 6)?;
-        app.manage(Switch { menu: item, pending: Mutex::default(), generation: AtomicU64::new(0) });
-        if let Ok(dir) = app.path().app_config_dir()
-            && fs::read(dir.join(PREF)).is_ok_and(|v| v == b"on")
-        {
-            apply_from_menu(app, true);
+        let dir = app.path().app_config_dir().ok();
+        let mut binding = dir.as_deref().map(Binding::load).unwrap_or_default();
+        app.manage(Switch {
+            menu: item,
+            dir,
+            binding: Mutex::new(Binding { enabled: false, ..binding.clone() }),
+            hindi: AtomicBool::new(false),
+            pending: Mutex::default(),
+            generation: AtomicU64::new(0),
+        });
+        let state = app.state::<Switch>();
+        if let Err(reason) = binding.restore(|key| register(app, key), |saved| state.save(saved)) {
+            warn_setting(app, reason);
         }
+        state.reflect(&binding);
+        *state.binding.lock().unwrap() = binding;
         Ok(())
+    }
+
+    pub fn language(app: &AppHandle, hindi: bool) {
+        if let Some(state) = app.try_state::<Switch>()
+            && state.hindi.swap(hindi, Ordering::Relaxed) != hindi
+        {
+            state.reflect(&state.binding());
+        }
     }
 
     pub fn toggle(app: &AppHandle) {
-        apply_from_menu(app, !active(app));
-    }
-    fn apply_from_menu(app: &AppHandle, enabled: bool) {
-        if let Err(reason) = change(app, enabled) {
-            let message = match reason {
-                "conflict" => {
-                    "The Mac shortcut ⌥⇧⌘S is unavailable. Check other apps or use ⇧⌘S in a Chausar message."
-                }
-                "release" => "The Mac could not release ⌥⇧⌘S. Quit Chausar to release it.",
-                _ => {
-                    "Your shortcut choice could not be saved on this Mac. Check access to Chausar’s settings."
-                }
-            };
-            warn(app, message);
+        let state = app.state::<Switch>();
+        let next = !state.binding().enabled;
+        if let Err(reason) = configure(app, Some(next), None) {
+            // macOS checks the menu item on click, before the shortcut is registered.
+            let _ = state.menu.set_checked(state.binding().enabled);
+            warn_setting(app, reason);
         }
+    }
+
+    fn warn_setting(app: &AppHandle, reason: &str) {
+        let state = app.state::<Switch>();
+        let message = match reason {
+            "conflict" => state.t(
+                "This shortcut is unavailable. Choose another in Settings under Shortcuts.",
+                "यह शॉर्टकट उपलब्ध नहीं है। सेटिंग्स में शॉर्टकट खोलें और दूसरा चुनें।",
+            ),
+            "release" => {
+                state.t("Quit Chausar to release the shortcut.", "शॉर्टकट को खाली करने के लिए Chausar बंद करें।")
+            }
+            _ => state.t(
+                "The shortcut setting could not be saved on this Mac.",
+                "इस Mac पर शॉर्टकट की सेटिंग सहेजी नहीं जा सकी।",
+            ),
+        };
+        warn(app, message);
     }
 
     fn warn(app: &AppHandle, message: &str) {
-        app.dialog()
-            .message(message.to_owned())
-            .title("Ask about screen")
-            .kind(MessageDialogKind::Warning)
-            .show(|_| {});
+        let title = app.state::<Switch>().t("Ask about screen", "स्क्रीन के बारे में पूछें");
+        app.dialog().message(message.to_owned()).title(title).kind(MessageDialogKind::Warning).show(|_| {});
     }
 
-    // Registration, rather than the saved preference or the menu checkmark, is the source
-    // of truth. A failed registration must not prompt a fresh attempt at every login.
-    fn set_enabled(
-        current: bool,
-        next: bool,
-        bind: impl FnOnce() -> bool,
-        release: impl FnOnce() -> bool,
-        save: impl FnOnce(bool) -> bool,
-    ) -> Result<(), &'static str> {
-        if current == next {
-            return Ok(());
-        }
-        if next {
-            if !bind() {
-                save(false);
-                return Err("conflict");
-            }
-            if !save(true) {
-                release();
-                return Err("save");
-            }
-        } else {
-            let saved = save(false);
-            if !release() {
-                return Err("release");
-            }
-            if !saved {
-                return Err("save");
-            }
-        }
-        Ok(())
+    // The plugin's normal Carbon registration can share a binding with another process.
+    // Probe with Carbon's exclusive option first, then let the plugin own the callback.
+    #[repr(C)]
+    struct HotKeyId {
+        signature: u32,
+        id: u32,
     }
-    pub(super) fn change(app: &AppHandle, next: bool) -> Result<(), &'static str> {
-        let state = app.state::<Switch>();
-        let previous = active(app);
-        let result = set_enabled(
-            previous,
-            next,
-            || {
-                app.global_shortcut()
-                    .on_shortcut(KEYS, |app, _, event| {
-                        if event.state == ShortcutState::Pressed {
-                            start(app, true);
-                        }
-                    })
-                    .is_ok()
-            },
-            || app.global_shortcut().unregister(KEYS).is_ok(),
-            |enabled| {
-                let Ok(dir) = app.path().app_config_dir() else { return false };
-                let path = dir.join(PREF);
-                if enabled {
-                    fs::create_dir_all(dir).is_ok() && fs::write(path, b"on").is_ok()
-                } else {
-                    match fs::remove_file(path) {
-                        Ok(()) => true,
-                        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-                    }
-                }
-            },
-        );
-        let enabled = active(app);
-        if previous != enabled {
-            state.generation.fetch_add(1, Ordering::SeqCst);
-            if let Ok(mut slot) = state.pending.lock() {
-                slot.0 = None;
-            }
-            let _ = app.emit("screen-shortcut-changed", enabled);
+
+    unsafe extern "C" {
+        #[link_name = "GetApplicationEventTarget"]
+        fn application_event_target() -> *mut c_void;
+        #[link_name = "RegisterEventHotKey"]
+        fn register_event_hot_key(
+            key_code: u32,
+            modifiers: u32,
+            id: HotKeyId,
+            target: *mut c_void,
+            options: u32,
+            reference: *mut *mut c_void,
+        ) -> i32;
+        #[link_name = "UnregisterEventHotKey"]
+        fn unregister_event_hot_key(reference: *mut c_void) -> i32;
+    }
+
+    fn available(key: &Combination) -> bool {
+        const EXCLUSIVE: u32 = 1;
+        let mut reference = std::ptr::null_mut();
+        // SAFETY: called only on the app's main thread. The probe has no action.
+        unsafe {
+            register_event_hot_key(
+                key.key_code,
+                key.modifiers,
+                HotKeyId { signature: u32::from_be_bytes(*b"ChSp"), id: 0 },
+                application_event_target(),
+                EXCLUSIVE,
+                &mut reference,
+            ) == 0
+                && !reference.is_null()
+                && unregister_event_hot_key(reference) == 0
         }
-        let _ = state.menu.set_checked(enabled);
-        result
+    }
+
+    fn register(app: &AppHandle, combo: &str) -> bool {
+        let Some(key) = Combination::parse(combo) else { return false };
+        let Ok(shortcut) = key.accelerator.parse::<Shortcut>() else { return false };
+        let manager = app.global_shortcut();
+        if manager.is_registered(shortcut) || !available(&key) {
+            return false;
+        }
+        let combo = combo.to_owned();
+        manager
+            .on_shortcut(shortcut, move |app, _, event| {
+                if event.state != ShortcutState::Pressed {
+                    return;
+                }
+                if app.state::<Switch>().binding().accepts(&combo) && !crate::app_menu::mac::recording(app) {
+                    start(app, true);
+                }
+            })
+            .is_ok()
+    }
+
+    // All mutations run on the main thread, including the menu and settings commands.
+    pub(super) fn configure(
+        app: &AppHandle,
+        enabled: Option<bool>,
+        combo: Option<String>,
+    ) -> Result<ShortcutStatus, &'static str> {
+        let state = app.state::<Switch>();
+        let previous = state.binding();
+        if enabled.is_none() && combo.is_none() {
+            return Ok(previous.into());
+        }
+        let enabled = enabled.unwrap_or(previous.enabled);
+        let combo = combo.unwrap_or_else(|| previous.combo.clone());
+        if Combination::parse(&combo).is_none() {
+            return Err("invalid");
+        }
+        let mut binding = previous.clone();
+        let result = binding.change(
+            Binding { enabled, combo },
+            |key| register(app, key),
+            |key| {
+                Combination::parse(key)
+                    .is_some_and(|key| app.global_shortcut().unregister(key.accelerator.as_str()).is_ok())
+            },
+            |next| state.save(next),
+        );
+        if binding != previous {
+            *state.binding.lock().unwrap() = binding.clone();
+            if binding.enabled || previous.enabled {
+                state.generation.fetch_add(1, Ordering::SeqCst);
+                if let Ok(mut slot) = state.pending.lock() {
+                    slot.0 = None;
+                }
+            }
+            state.reflect(&binding);
+            let _ = app.emit("screen-shortcut-changed", ShortcutStatus::from(binding.clone()));
+        }
+        result.map(|()| binding.into())
     }
 
     pub fn close(window: &tauri::Window) {
@@ -223,12 +338,16 @@ pub mod mac {
         let app = app.clone();
         // Pick first, while the other app is still in front. Escape never opens a window.
         tauri::async_runtime::spawn_blocking(move || {
-            if from_shortcut && !active(&app) {
+            let state = app.state::<Switch>();
+            if from_shortcut
+                && (generation != state.generation.load(Ordering::SeqCst) || !state.binding().enabled)
+            {
                 return;
             }
             let selected = crate::screen::mac::select(&app);
-            let state = app.state::<Switch>();
-            if generation != state.generation.load(Ordering::SeqCst) || (from_shortcut && !active(&app)) {
+            if generation != state.generation.load(Ordering::SeqCst)
+                || (from_shortcut && !state.binding().enabled)
+            {
                 return;
             }
             let bytes = match selected {
@@ -286,33 +405,6 @@ pub mod mac {
     #[cfg(test)]
     mod tests {
         use super::*;
-        #[test]
-        fn disabled_does_not_claim_keys_and_conflicts_do_not_stick() {
-            let never = || panic!("unexpected shortcut action");
-            assert_eq!(set_enabled(false, false, never, never, |_| panic!()), Ok(()));
-            assert_eq!(set_enabled(false, true, || false, never, |v| !v), Err("conflict"));
-            assert_eq!(set_enabled(true, false, never, || true, |v| !v), Ok(()));
-            assert_eq!(set_enabled(true, false, never, || false, |v| !v), Err("release"));
-            let released = std::cell::Cell::new(false);
-            assert_eq!(
-                set_enabled(
-                    false,
-                    true,
-                    || true,
-                    || {
-                        released.set(true);
-                        true
-                    },
-                    |_| false
-                ),
-                Err("save")
-            );
-            assert!(released.get());
-            assert_ne!(
-                KEYS.parse::<tauri_plugin_global_shortcut::Shortcut>().unwrap().id(),
-                crate::SHORTCUT.parse::<tauri_plugin_global_shortcut::Shortcut>().unwrap().id()
-            );
-        }
         #[test]
         fn a_selection_is_single_use_private_to_one_window_and_expires() {
             let now = Instant::now();

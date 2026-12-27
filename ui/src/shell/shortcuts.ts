@@ -53,6 +53,20 @@ export function shortcutProblem(id: string, combo: string, { mac, desktop }: Pla
     return "reserved";
 }
 
+export function screenShortcutProblem(combo: string) {
+  if (combo === "mod+alt+shift+r") return "Read selected text";
+  if (["mod+space", "ctrl+space", "mod+ctrl+space"].includes(combo)) return "reserved";
+  const problem = shortcutProblem("screen.global", combo, { mac: true, desktop: true });
+  if (problem && !(problem === "invalid" && combo.endsWith("+space"))) return problem;
+  // Mac global keys must not type Option characters or interrupt Control editing keys.
+  if (
+    !/^(mod\+)?(ctrl\+)?(alt\+)?(shift\+)?f([1-9]|1\d|20)$/.test(combo) &&
+    !/^(mod\+(ctrl\+)?(alt\+)?|ctrl\+alt\+)(shift\+)?[a-z0-9,./;'[\]\\=\x60-]$/.test(combo) &&
+    !/^(mod\+(ctrl\+)?(alt\+)?|ctrl\+(alt\+)?|alt\+)(shift\+)?space$/.test(combo)
+  )
+    return "invalid";
+}
+
 export function bindCommands(commands: Command[], saved: unknown, platform: Platform) {
   const custom =
     saved && typeof saved === "object" && !Array.isArray(saved) ? (saved as Record<string, unknown>) : {};

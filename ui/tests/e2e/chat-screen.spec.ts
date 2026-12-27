@@ -168,7 +168,7 @@ test("the system shortcut starts off and a conflict leaves it off", async ({ pag
               return Promise.reject("conflict");
             }
             if (args) enabled = args.enabled;
-            return enabled;
+            return { enabled, combo: "mod+alt+shift+s" };
           },
         },
       },
@@ -187,6 +187,92 @@ test("the system shortcut starts off and a conflict leaves it off", async ({ pag
   await expect(toggle).toHaveAttribute("aria-checked", "false");
 });
 
+test("the global screen keys can change while off and roll back when a replacement is taken", async ({
+  page,
+  app,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+    type Shortcut = { combo: string; enabled: boolean };
+    Object.assign(window, {
+      __TAURI__: {
+        core: {
+          invoke: async (name: string, args?: Partial<Shortcut>) => {
+            if (name !== "screen_shortcut") throw new Error(name);
+            const old = JSON.parse(
+              localStorage.getItem("test-screen-settings") ?? '{"combo":"mod+alt+shift+s","enabled":false}',
+            ) as Shortcut;
+            if (!args) return old;
+            const log = JSON.parse(sessionStorage.getItem("test-screen-calls") ?? "[]");
+            sessionStorage.setItem("test-screen-calls", JSON.stringify([...log, args]));
+            const next = { ...old, ...args };
+            if (next.enabled && next.combo === "mod+alt+shift+g") throw "conflict";
+            localStorage.setItem("test-screen-settings", JSON.stringify(next));
+            return next;
+          },
+        },
+      },
+    });
+  });
+  await app.open(page, "/settings/shortcuts", await app.workspace("Change system screen keys"));
+  const toggle = page.getByRole("switch", { name: "Ask about screen from any app" });
+  const record = page.getByRole("button", { name: "Change the shortcut for Ask about screen from any app" });
+  const local = page.getByRole("button", { name: "Change the shortcut for Ask about screen", exact: true });
+  const calls = () => page.evaluate(() => JSON.parse(sessionStorage.getItem("test-screen-calls") ?? "[]"));
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await record.click();
+  await page.keyboard.press("Meta+Shift+Space");
+  await expect(page.getByRole("alert")).toHaveText("Already used by “Agent dock”.");
+  await page.keyboard.press("Meta+Shift+s");
+  await expect(page.getByRole("alert")).toHaveText("Already used by “Ask about screen”.");
+  await page.keyboard.press("Escape");
+  await expect(record).toHaveAttribute("aria-pressed", "false");
+  expect(await calls()).toEqual([]);
+
+  await record.click();
+  await page.keyboard.press("Meta+Alt+Shift+j");
+  await expect(record.locator("kbd")).toHaveText("⌘⌥⇧J");
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  expect(await calls()).toEqual([{ combo: "mod+alt+shift+j" }]);
+
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await expect(record.locator("kbd")).toHaveText("⌘⌥⇧J");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+
+  await local.click();
+  await page.keyboard.press("Meta+Alt+Shift+j");
+  await expect(page.getByRole("alert")).toHaveText("Already used by “Ask about screen from any app”.");
+  await page.keyboard.press("Escape");
+  await expect(local.locator("kbd")).toHaveText("⌘⇧S");
+
+  await record.click();
+  await page.keyboard.press("Meta+Alt+Shift+g");
+  await expect(page.getByRole("alert")).toContainText("This shortcut is unavailable.");
+  await expect(record).toHaveAttribute("aria-pressed", "false");
+  await expect(record.locator("kbd")).toHaveText("⌘⌥⇧J");
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await page.reload();
+  await expect(record.locator("kbd")).toHaveText("⌘⌥⇧J");
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await page.getByRole("button", { name: "Reset all shortcuts" }).click();
+  await expect(record.locator("kbd")).toHaveText("⌘⌥⇧S");
+  await page.reload();
+  await expect(record.locator("kbd")).toHaveText("⌘⌥⇧S");
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  expect(await calls()).toEqual([
+    { combo: "mod+alt+shift+j" },
+    { enabled: true },
+    { combo: "mod+alt+shift+g" },
+    { enabled: false },
+    { combo: "mod+alt+shift+s" },
+  ]);
+});
+
 test("screen selection follows the focused composer shortcut and never enables global capture", async ({
   app,
   page,
@@ -200,7 +286,7 @@ test("screen selection follows the focused composer shortcut and never enables g
           invoke: async (name: string, args?: { enabled?: boolean }) => {
             if (name === "screen_shortcut") {
               if (args?.enabled) sessionStorage.setItem("global", "enabled");
-              return false;
+              return { enabled: false, combo: "mod+alt+shift+s" };
             }
             if (name === "select_screen") {
               sessionStorage.setItem("picked", String(1 + Number(sessionStorage.getItem("picked"))));

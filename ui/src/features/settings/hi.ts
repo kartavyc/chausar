@@ -499,10 +499,11 @@ export const hi = {
   "If you lose the connection, keep this page open to read it. Reopening private work requires a connection.":
     "कनेक्शन टूटने पर पढ़ने के लिए पन्ना खुला रखें। निजी काम दोबारा खोलने के लिए कनेक्शन ज़रूरी है।",
   "Ask about screen from any app": "किसी भी ऐप से स्क्रीन के बारे में पूछें",
+  "Read selected text": "चुना हुआ पाठ पढ़कर सुनाएँ",
   "Drag to select an area. Esc cancels. Review and cover private details before sending.":
     "हिस्सा चुनने के लिए खींचें। रद्द करने के लिए Esc दबाएँ। भेजने से पहले निजी जानकारी जाँचें और ढकें।",
-  "This shortcut is unavailable. Check other apps or choose Ask about screen in Chat.":
-    "यह शॉर्टकट उपलब्ध नहीं है। दूसरे ऐप जाँचें या चैट में स्क्रीन के बारे में पूछें चुनें।",
+  "This shortcut is unavailable. Check other apps or try a different combination.":
+    "यह शॉर्टकट उपलब्ध नहीं है। दूसरे ऐप जाँचें या कुंजियों का दूसरा मेल आज़माएँ।",
   "Quit Chausar to release this shortcut.": "शॉर्टकट को खाली करने के लिए Chausar बंद करें।",
   "The shortcut setting could not be saved on this Mac.": "इस Mac पर शॉर्टकट की सेटिंग सहेजी नहीं जा सकी।",
 

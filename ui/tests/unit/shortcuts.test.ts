@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { comboOf } from "@/kit/keys";
-import { bindCommands, shortcutProblem } from "@/shell/shortcuts";
+import { bindCommands, screenShortcutProblem, shortcutProblem } from "@/shell/shortcuts";
 
 const mac = { mac: true, desktop: true };
 const desktop = { mac: false, desktop: true };
@@ -99,6 +99,17 @@ describe("shortcut preferences", () => {
       expect(shortcutProblem("chat.screen", key, mac), key).toBeTruthy();
     expect(shortcutProblem("voice.field", "mod+alt+e", desktop)).toBeTruthy();
     expect(shortcutProblem("chat.screen", "mod+shift+j", mac)).toBeUndefined();
+  });
+
+  it("validates Mac screen shortcut chords before asking the operating system for them", () => {
+    expect(screenShortcutProblem("mod+shift+space")).toBe("Agent dock");
+    expect(screenShortcutProblem("mod+alt+shift+r")).toBe("Read selected text");
+    expect(screenShortcutProblem("mod+ctrl+alt+.")).toBe("Stop computer control in every workspace");
+    expect(screenShortcutProblem("mod+0")).toBe("Zoom");
+    for (const key of ["mod+space", "shift+space", "alt+a", "ctrl+a", "f21", "shift+escape", "mod+left"])
+      expect(screenShortcutProblem(key), key).toBeTruthy();
+    for (const key of ["mod+alt+shift+s", "mod+shift+j", "mod+alt+/", "alt+space", "ctrl+alt+j", "f20"])
+      expect(screenShortcutProblem(key), key).toBeUndefined();
   });
 
   it("keeps physical shifted punctuation distinct and ignores composition and AltGr", () => {

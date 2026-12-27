@@ -1,17 +1,75 @@
 import { X } from "lucide-react";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { t } from "@/i18n";
-import { Button, IconButton, Keys, List, Row, comboOf, isMac, prefs } from "@/kit";
+import { Button, IconButton, Keys, List, Row, Switch, comboOf, isMac, prefs } from "@/kit";
 import { useCommands } from "@/shell/commands";
 import { useMenuKeyCapture } from "@/shell/desktop-menu";
-import { computerPrefix, fixedCommand, shortcutProblem } from "@/shell/shortcuts";
-import { ScreenShortcut, screenShortcutKeys } from "./screen-shortcut";
+import { computerPrefix, fixedCommand, screenShortcutProblem, shortcutProblem } from "@/shell/shortcuts";
+import { defaultScreenShortcut, screenShortcutName, useScreenShortcut } from "./screen-shortcut";
 
 type Binding = ReturnType<typeof useCommands>[number];
+const globalId = "screen.global";
+
+const usedBy = (name: string) => t("Already used by “{name}”.", { name: t(name) });
+const invalid = () => t("Use Cmd, Ctrl or Alt with another key, or press a function key.");
+const issue = (reason: string) =>
+  reason === "invalid"
+    ? invalid()
+    : reason === "reserved"
+      ? t("This shortcut is reserved. Try another combination.")
+      : usedBy(reason);
+
+function record(e: KeyboardEvent, cancel: () => void, take: (combo: string) => void) {
+  e.stopPropagation();
+  if (e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey) return;
+  e.preventDefault();
+  if (e.repeat || e.isComposing || e.keyCode === 229 || ["Meta", "Control", "Alt", "Shift"].includes(e.key))
+    return;
+  const combo = comboOf(e);
+  if (combo === "escape") cancel();
+  else take(combo);
+}
+
+function Recorder({
+  id,
+  name,
+  combo,
+  recording,
+  start,
+  cancel,
+  take,
+}: {
+  id: string;
+  name: string;
+  combo?: string;
+  recording: boolean;
+  start: (e: MouseEvent<HTMLButtonElement>) => void;
+  cancel: () => void;
+  take: (combo: string) => void;
+}) {
+  return (
+    <Button
+      id={"shortcut-" + id}
+      size="sm"
+      className="min-w-24"
+      aria-label={t("Change the shortcut for {name}", { name })}
+      aria-describedby={"shortcut-value-" + id + " shortcut-help"}
+      data-shortcut-recording={recording ? "" : undefined}
+      aria-pressed={recording}
+      onClick={start}
+      onBlur={recording ? cancel : undefined}
+      onKeyDown={recording ? (e) => record(e.nativeEvent, cancel, take) : undefined}
+    >
+      <span id={"shortcut-value-" + id} aria-live="polite">
+        {recording ? t("Press keys") : combo ? <Keys combo={combo} /> : t("Set")}
+      </span>
+    </Button>
+  );
+}
 
 export function Shortcuts() {
   const commands = useCommands();
-  const [screenOn, setScreenOn] = useState(false);
+  const screen = useScreenShortcut();
   const [changing, setChanging] = useState<string | null>(null);
   const [problem, setProblem] = useState<{ id: string; text: string } | null>(null);
   useMenuKeyCapture(changing !== null);
@@ -19,15 +77,30 @@ export function Shortcuts() {
     setChanging(null);
     setProblem(null);
   };
+  const begin = (id: string) => (e: MouseEvent<HTMLButtonElement>) => {
+    if (screen.busy) return;
+    // A mouse click does not focus buttons on every desktop.
+    e.currentTarget.focus();
+    setProblem(null);
+    setChanging(changing === id ? null : id);
+  };
+  const showProblem = (id: string, text: string) => setProblem({ id, text });
+  const alert = (id: string) =>
+    problem?.id === id && (
+      <p role="alert" className="mt-1 pb-2 text-sm text-fail">
+        {problem.text}
+      </p>
+    );
   const save = (c: Binding, value: string | null) => {
+    if (screen.busy) return;
     // Clearing a command with no default, or picking its own default, returns it to unchanged.
     const next = value === "" && !c.defaultShortcut ? null : value === c.defaultShortcut ? null : value;
     // Reset can conflict too, if somebody reused the old keys.
     const combo = next ?? c.defaultShortcut;
     if (combo) {
       const other = commands.find((x) => x.id !== c.id && x.shortcut === combo);
-      const owner = screenOn && combo === screenShortcutKeys ? "Ask about screen from any app" : other?.title;
-      if (owner) return setProblem({ id: c.id, text: t("Already used by “{name}”.", { name: t(owner) }) });
+      const owner = combo === screen.status?.combo ? screenShortcutName : other?.title;
+      if (owner) return showProblem(c.id, usedBy(owner));
     }
     prefs.set((p) => {
       const existing =
@@ -38,26 +111,39 @@ export function Shortcuts() {
     cancel();
     document.getElementById("shortcut-" + c.id)?.focus();
   };
-  const take = (c: Binding, e: KeyboardEvent) => {
-    e.stopPropagation();
-    if (e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey) return;
-    e.preventDefault();
-    if (e.repeat || e.isComposing || e.keyCode === 229 || ["Meta", "Control", "Alt", "Shift"].includes(e.key))
-      return;
-    const combo = comboOf(e);
-    if (combo === "escape") return cancel();
+  const take = (c: Binding, combo: string) => {
     if (combo === c.defaultShortcut) return save(c, null);
     const reason = shortcutProblem(c.id, combo, { mac: isMac, desktop: !!window.__CHAUSAR__ });
-    if (reason) {
-      const text =
-        reason === "invalid"
-          ? t("Use Cmd, Ctrl or Alt with another key, or press a function key.")
-          : reason === "reserved"
-            ? t("This shortcut is reserved. Try another combination.")
-            : t("Already used by “{name}”.", { name: t(reason) });
-      return setProblem({ id: c.id, text });
-    }
+    if (reason) return showProblem(c.id, issue(reason));
     save(c, combo);
+  };
+  const changeScreen = async (args: { combo?: string; enabled?: boolean }, resetAll = false) => {
+    if (!screen.status || screen.busy) return;
+    const combo = args.combo ?? screen.status.combo;
+    if (args.enabled !== false) {
+      const reason = screenShortcutProblem(combo);
+      if (reason) return showProblem(globalId, issue(reason));
+      const other = commands.find((c) => (resetAll ? c.defaultShortcut : c.shortcut) === combo);
+      if (other) return showProblem(globalId, usedBy(other.title));
+    }
+    setProblem(null);
+    try {
+      await screen.change(args);
+      if (resetAll) prefs.set((p) => ({ ...p, shortcuts: {} }));
+      cancel();
+    } catch (reason) {
+      setChanging(null);
+      showProblem(
+        globalId,
+        reason === "conflict"
+          ? t("This shortcut is unavailable. Check other apps or try a different combination.")
+          : reason === "release"
+            ? t("Quit Chausar to release this shortcut.")
+            : reason === "invalid"
+              ? invalid()
+              : t("The shortcut setting could not be saved on this Mac."),
+      );
+    }
   };
   return (
     <>
@@ -66,10 +152,18 @@ export function Shortcuts() {
         <Button
           kind="ghost"
           size="sm"
-          disabled={!commands.some((c) => c.changed)}
+          disabled={
+            screen.busy ||
+            (!commands.some((c) => c.changed) &&
+              (!screen.status || screen.status.combo === defaultScreenShortcut))
+          }
           onClick={() => {
-            cancel();
-            prefs.set((p) => ({ ...p, shortcuts: {} }));
+            if (screen.status && screen.status.combo !== defaultScreenShortcut) {
+              void changeScreen({ combo: defaultScreenShortcut }, true);
+            } else {
+              cancel();
+              prefs.set((p) => ({ ...p, shortcuts: {} }));
+            }
           }}
         >
           {t("Reset all shortcuts")}
@@ -79,15 +173,45 @@ export function Shortcuts() {
         {t("Choose a shortcut, then press the new keys. Press Esc to cancel. Changes apply on this device.")}
       </p>
       <List>
-        <ScreenShortcut
-          enabled={screenOn}
-          setEnabled={setScreenOn}
-          conflict={commands.find((c) => c.shortcut === screenShortcutKeys)?.title}
-        />
+        {screen.status && (
+          <li className="py-3">
+            <Switch
+              label={t(screenShortcutName)}
+              checked={screen.status.enabled}
+              disabled={screen.busy}
+              onChange={(enabled) => void changeScreen({ enabled })}
+              hint={t(
+                "Drag to select an area. Esc cancels. Review and cover private details before sending.",
+              )}
+            />
+            <div className="mt-2 flex items-center gap-2">
+              {screen.status.combo !== defaultScreenShortcut && (
+                <Button
+                  kind="ghost"
+                  size="sm"
+                  disabled={screen.busy}
+                  aria-label={t("Reset the shortcut for {name}", { name: t(screenShortcutName) })}
+                  onClick={() => void changeScreen({ combo: defaultScreenShortcut })}
+                >
+                  {t("Reset")}
+                </Button>
+              )}
+              <Recorder
+                id={globalId}
+                name={t(screenShortcutName)}
+                combo={screen.status.combo}
+                recording={changing === globalId}
+                start={begin(globalId)}
+                cancel={cancel}
+                take={(combo) => void changeScreen({ combo })}
+              />
+            </div>
+            {alert(globalId)}
+          </li>
+        )}
         {commands
           .filter((c) => !fixedCommand(c.id))
           .map((c) => {
-            const recording = changing === c.id;
             const name = t(c.title);
             return (
               <Row
@@ -107,27 +231,15 @@ export function Shortcuts() {
                         {t("Reset")}
                       </Button>
                     )}
-                    <Button
-                      id={"shortcut-" + c.id}
-                      size="sm"
-                      className="min-w-24"
-                      aria-label={t("Change the shortcut for {name}", { name })}
-                      aria-describedby={"shortcut-value-" + c.id + " shortcut-help"}
-                      data-shortcut-recording={recording ? "" : undefined}
-                      aria-pressed={recording}
-                      onClick={(e) => {
-                        // A mouse click does not focus buttons on every desktop.
-                        e.currentTarget.focus();
-                        setProblem(null);
-                        setChanging(recording ? null : c.id);
-                      }}
-                      onBlur={cancel}
-                      onKeyDown={recording ? (e) => take(c, e.nativeEvent) : undefined}
-                    >
-                      <span id={"shortcut-value-" + c.id} aria-live="polite">
-                        {recording ? t("Press keys") : c.shortcut ? <Keys combo={c.shortcut} /> : t("Set")}
-                      </span>
-                    </Button>
+                    <Recorder
+                      id={c.id}
+                      name={name}
+                      combo={c.shortcut}
+                      recording={changing === c.id}
+                      start={begin(c.id)}
+                      cancel={cancel}
+                      take={(combo) => take(c, combo)}
+                    />
                     {c.shortcut && (
                       <IconButton
                         size="sm"
@@ -139,11 +251,7 @@ export function Shortcuts() {
                   </>
                 }
               >
-                {problem?.id === c.id && (
-                  <p role="alert" className="pb-2 text-sm text-fail">
-                    {problem.text}
-                  </p>
-                )}
+                {alert(c.id)}
               </Row>
             );
           })}
