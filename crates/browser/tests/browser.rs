@@ -14,6 +14,8 @@ mod idle;
 mod location;
 #[path = "browser/sequence.rs"]
 mod sequence;
+#[path = "browser/settling.rs"]
+mod settling;
 #[path = "browser/site_reset.rs"]
 mod site_reset;
 

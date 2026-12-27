@@ -1364,6 +1364,42 @@ async fn by_itself(t: &LiveTab, a: &Action, el: Option<&hub::NodeRef>) -> bool {
     }
 }
 
+/// Navigation may replace the document. The live tab, its driver and the generation
+/// of the view must still match, even after a quick takeover and handback.
+#[derive(Clone, Copy)]
+struct DispatchView {
+    generation: usize,
+    driver: TabState,
+}
+
+impl DispatchView {
+    fn new(t: &LiveTab, driver: TabState) -> Self {
+        Self { generation: t.view_generation.load(Ordering::SeqCst), driver }
+    }
+
+    fn current(self, c: &Ctx, t: &Arc<LiveTab>) -> bool {
+        hub(c).ok().and_then(|h| h.live(&t.id)).is_some_and(|live| Arc::ptr_eq(&live, t))
+            && check_turn(c, &t.id)
+                .is_ok_and(|tab| tab.state == self.driver && tab.profile_id == t.profile_id)
+            && t.view_generation.load(Ordering::SeqCst) == self.generation
+    }
+
+    // Let the owner take over throughout the wait. Serialize only the final
+    // collection with changes of hands and recheck grants before returning it.
+    async fn resume<'a>(
+        self,
+        c: &Ctx,
+        t: &'a Arc<LiveTab>,
+    ) -> Option<tokio::sync::MutexGuard<'a, Option<crate::foreground::Lease>>> {
+        // A takeover can itself be waiting on Chrome, for instance on a dialog.
+        if t.view_generation.load(Ordering::SeqCst) != self.generation {
+            return None;
+        }
+        let control = t.control.lock().await;
+        self.current(c, t).then_some(control)
+    }
+}
+
 /// Carry out an action. `level` is the effect the calling operation was allowed at.
 async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&str, &str)>) -> Result<Done> {
     let (original, t) = drive(c, tab).await?;
@@ -1372,10 +1408,10 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
         refs.batch = None;
         refs.document.clone()
     };
-    let watched_scroll = (matches!(a, Action::Scroll { .. })
+    let view = DispatchView::new(&t, original.state);
+    let watched_scroll = matches!(a, Action::Scroll { .. })
         && (original.state == TabState::Agent || (original.state == TabState::Person && is_owner(c)))
-        && t.watching.load(Ordering::SeqCst) > 0)
-        .then(|| (t.view_generation.load(Ordering::SeqCst), original.state));
+        && t.watching.load(Ordering::SeqCst) > 0;
     if let Some(d) = lock(&t.dialog).clone()
         && !matches!(a, Action::Dialog { .. })
     {
@@ -1580,6 +1616,10 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                 match done {
                     Ok(()) => {
                         page::settle(&t2, Duration::from_secs(8)).await;
+                        // The press succeeded. Losing access to its result must never make it retryable.
+                        let Some(_control) = view.resume(&c2, &t2).await else {
+                            return Dispatch::Confirmed(json!({}));
+                        };
                         let (u, title) = page::location(&t2).await.unwrap_or_default();
                         // What the page says now, or that it could not be read: never a guess.
                         let says = match crate::reading::look_at(&t2, None, verb, pays).await {
@@ -1590,6 +1630,9 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                                 .map_or(String::new(), |x| x.text.clone()),
                             None => "The page could not be read after the press.".to_string(),
                         };
+                        if !view.current(&c2, &t2) {
+                            return Dispatch::Confirmed(json!({}));
+                        }
                         Dispatch::Confirmed(json!({"url": u, "title": title, "page_says": says}))
                     }
                     Err(e) if e.code == Code::Timeout => Dispatch::Unknown(e.message),
@@ -1602,6 +1645,10 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
             gate.owner_busy(&t.id, false);
         }
         record(c, &t, tool, kept, &url)?;
+        let dispatched = Done { effect: Some(level), receipt_id: Some(receipt.id), ..Default::default() };
+        let Some(_control) = view.resume(c, &t).await else {
+            return Ok(dispatched);
+        };
         let (u, title) = page::location(&t).await.unwrap_or_default();
         let dialog = lock(&t.dialog).clone();
         // The page asks first: nothing has been sent yet, and its own box is a question of its own.
@@ -1611,15 +1658,10 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                 d.message.chars().take(200).collect::<String>()
             )
         });
-        return Ok(Done {
-            url: u,
-            title,
-            dialog,
-            effect: Some(level),
-            receipt_id: Some(receipt.id),
-            note,
-            ..Default::default()
-        });
+        if !view.current(c, &t) {
+            return Ok(dispatched);
+        }
+        return Ok(Done { url: u, title, dialog, note, ..dispatched });
     }
     let before: Vec<String> = c.read(|db| {
         let mut q = db.prepare("SELECT id FROM browser_tabs WHERE opener=?")?;
@@ -1672,12 +1714,15 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
     }
     drop(control);
     page::settle(&t, Duration::from_secs(5)).await;
-    hub::refresh(&c.k, c.workspace()?, &t).await;
     record(c, &t, &format!("browser.{}", a.verb()), kept, &url)?;
+    let Some(_control) = view.resume(c, &t).await else {
+        return Ok(Done::default());
+    };
+    hub::refresh(&c.k, c.workspace()?, &t).await;
     // Chrome may omit the final frame even when the viewer is driving. Confirm the
     // settled page only while the same viewer and control state are still active.
-    if let Some(generation) = watched_scroll {
-        let _ = tokio::time::timeout(Duration::from_secs(1), picture(c, &t, Some(generation))).await;
+    if watched_scroll {
+        let _ = tokio::time::timeout(Duration::from_secs(1), picture(c, &t, Some(view))).await;
     }
     let (u, title) = page::location(&t).await.unwrap_or_default();
     let opened: Vec<String> = c.read(|db| {
@@ -1691,7 +1736,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
     if !free {
         held_note(&mut d, &gate, &t, el.as_ref(), &url, from);
     }
-    Ok(d)
+    Ok(if view.current(c, &t) { d } else { Done::default() })
 }
 
 /// What an agent's act changed on the page, as the page shows it now, for the owner to see when they
@@ -1916,16 +1961,13 @@ async fn screencast(t: &LiveTab, person: bool) -> Result<()> {
 
 /// A viewer can leave or take over while Chrome captures the picture. An old
 /// request must never show a previous session in a new view of the same tab.
-async fn picture(c: &Ctx, t: &Arc<LiveTab>, after_scroll: Option<(usize, TabState)>) {
+async fn picture(c: &Ctx, t: &Arc<LiveTab>, after_scroll: Option<DispatchView>) {
     let current = || {
         c.workspace().is_ok_and(|ws| ws == t.workspace_id)
-            && hub(c).ok().and_then(|h| h.live(&t.id)).is_some_and(|live| Arc::ptr_eq(&live, t))
-            && after_scroll.is_none_or(|(generation, driver)| {
-                t.watching.load(Ordering::SeqCst) > 0
-                    && check_turn(c, &t.id)
-                        .is_ok_and(|tab| tab.state == driver && tab.profile_id == t.profile_id)
-                    && t.view_generation.load(Ordering::SeqCst) == generation
-            })
+            && match after_scroll {
+                Some(view) => t.watching.load(Ordering::SeqCst) > 0 && view.current(c, t),
+                None => hub(c).ok().and_then(|h| h.live(&t.id)).is_some_and(|live| Arc::ptr_eq(&live, t)),
+            }
     };
     if !current() {
         return;
@@ -2159,7 +2201,8 @@ pub fn register(s: &mut Setup) {
             page::settle(&t, Duration::from_secs(10)).await;
             hub::refresh(&c.k, &ws, &t).await;
             record(&c, &t, "browser.open", json!({"url": url}), &url)?;
-            addresses_after(&c, &t, &url).await;
+            opened_address(&c, &url);
+            remember_links(&c, &t).await;
             hub::load(&c.k, &ws, &id)
         },
     );
@@ -2170,7 +2213,8 @@ pub fn register(s: &mut Setup) {
             .facts_in(|c: Ctx, v: Value| async move { address_facts(&c, &v, "Go to") }),
         |c: Ctx, i: NavigateIn| async move {
             let url = normalise_url(&i.url)?;
-            let (_, t) = drive(&c, &i.tab).await?;
+            let (original, t) = drive(&c, &i.tab).await?;
+            let view = DispatchView::new(&t, original.state);
             may_open(&c, &t.profile_id, &url)?;
             c.before_acting()?;
             let control = crate::foreground::dispatch(&c, &t, None).await?;
@@ -2186,16 +2230,20 @@ pub fn register(s: &mut Setup) {
             }
             drop(control);
             page::settle(&t, Duration::from_secs(10)).await;
-            hub::refresh(&c.k, c.workspace()?, &t).await;
             record(&c, &t, "browser.navigate", json!({"url": url}), &url)?;
-            addresses_after(&c, &t, &url).await;
+            opened_address(&c, &url);
+            let Some(_control) = view.resume(&c, &t).await else {
+                return Ok(Done::default());
+            };
+            hub::refresh(&c.k, c.workspace()?, &t).await;
+            remember_links(&c, &t).await;
             let (u, title) = page::location(&t).await?;
             let mut d = Done { url: u, title, dialog: lock(&t.dialog).clone(), ..Default::default() };
             if !is_owner(&c) {
                 held_note(&mut d, &gate, &t, None, &url, from);
                 lock(&t.tried).clear();
             }
-            Ok(d)
+            Ok(if view.current(&c, &t) { d } else { Done::default() })
         },
     );
     for (name, title, delta) in [
@@ -2204,7 +2252,8 @@ pub fn register(s: &mut Setup) {
         ("browser.reload", "Reload the page", 0),
     ] {
         o.add(Op::new(Effect::Act, name, title).timeout(60), move |c: Ctx, i: TabIn| async move {
-            let (_, t) = drive(&c, &i.tab).await?;
+            let (original, t) = drive(&c, &i.tab).await?;
+            let view = DispatchView::new(&t, original.state);
             c.before_acting()?;
             // A page that came from a form sends it again when it is loaded again: the gate holds that,
             // unless the owner does it.
@@ -2225,6 +2274,10 @@ pub fn register(s: &mut Setup) {
             }
             drop(control);
             page::settle(&t, Duration::from_secs(10)).await;
+            let Some(_control) = view.resume(&c, &t).await else {
+                record(&c, &t, name, json!({}), &original.url)?;
+                return Ok(Done::default());
+            };
             hub::refresh(&c.k, c.workspace()?, &t).await;
             let (u, title) = page::location(&t).await?;
             record(&c, &t, name, json!({}), &u)?;
@@ -2233,7 +2286,7 @@ pub fn register(s: &mut Setup) {
                 held_note(&mut d, &gate, &t, None, &u, from);
                 lock(&t.tried).clear();
             }
-            Ok(d)
+            Ok(if view.current(&c, &t) { d } else { Done::default() })
         });
     }
     o.add(Op::new(Effect::Act, "browser.close", "Close a tab"), |c: Ctx, i: TabIn| async move {
@@ -2850,8 +2903,8 @@ fn address_facts(c: &Ctx, v: &Value, verb: &str) -> Facts {
 }
 
 /// After opening: the owner's addresses are seen; an agent's new one counts toward its site's day;
-/// the page's own links are seen from now on.
-async fn addresses_after(c: &Ctx, t: &LiveTab, raw: &str) {
+/// both count even when the owner has taken over before the page loads.
+fn opened_address(c: &Ctx, raw: &str) {
     let (Ok(ws), Ok(u)) = (c.workspace(), url::Url::parse(raw)) else { return };
     let (ws, now, owner) = (ws.to_string(), c.k.now(), matches!(c.actor, Actor::Owner));
     let _ = c.write(|tx| {
@@ -2862,7 +2915,6 @@ async fn addresses_after(c: &Ctx, t: &LiveTab, raw: &str) {
         }
         Ok(())
     });
-    remember_links(c, t).await;
 }
 
 /// Every link on the page, frames' own documents aside, is an address Chausar really saw.
