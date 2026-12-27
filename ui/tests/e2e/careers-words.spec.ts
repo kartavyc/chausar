@@ -188,41 +188,46 @@ test("a reply that fits two people is given to the one the owner names", async (
       await waiting(app.call, ws, "ready"),
       await waiting(app.call, ws, "ready", { name: "Neha Bhatt", phone: "+91 98220 40517" }),
     ];
+    const state = async (id: string) =>
+      ((await call("careers.opportunity", { id })) as { state: string }).state;
+    await app.open(page, "/careers", ws);
     for (const [i, p] of people.entries()) {
       // The two historical conversations used the same mailbox at different times.
       await call("connections.belongs", {
         id: connection_id,
         to: await candidateRecord(app.call, ws, p.person),
       });
+      const name = ["Aarav Kulkarni", "Neha Bhatt"][i]!;
+      const email = ["ravi@orbitlabs.example", "sunil@orbitlabs.example"][i]!;
+      const subject = "Product Manager role";
+      const text = `Hello, I would like to talk about the Product Manager role.\n\n${name}`;
       const s = (await call("careers.approach_start", {
         opportunity_id: p.role,
-        email: ["ravi@orbitlabs.example", "sunil@orbitlabs.example"][i],
+        email,
         connection_id,
-        emails: [
-          {
-            subject: "Product Manager role",
-            text: `Hello, I would like to talk about the Product Manager role.\n\n${["Aarav Kulkarni", "Neha Bhatt"][i]}`,
-          },
-        ],
+        emails: [{ subject, text }],
       })) as { id: string };
-      const v = (await call("outreach.get", { id: s.id })) as { steps: { fingerprint: string }[] };
-      const target = { sequence_id: s.id, step: 1, fingerprint: v.steps[0]!.fingerprint };
-      const question = (await call("careers.approach_question", { ...target, direct: true })) as {
-        id: string;
-        code: string;
-      };
-      const reply = (await call("careers.statement_add", {
-        candidate_id: p.person,
-        kind: "chat",
-        text: `Yes ${question.code}`,
-      })) as { id: string; text: string };
-      await call("careers.approach_approve", {
-        statement_id: reply.id,
-        quote: reply.text,
-        ...target,
-        question_id: question.id,
-      });
+      await page.goto(`${app.url}/careers/people/${p.person}?panel=job-approach:${p.person}/${s.id}`);
+      const review = page.locator("[data-panel]");
+      await review.getByRole("button", { name: "Show approval question" }).click();
+      const question = review.getByRole("region", { name: "Approval question" });
+      await expect(question).toContainText(email);
+      await expect(question).toContainText(subject);
+      await expect(question).toContainText(text);
+      const code = question.getByLabel("Reply code");
+      await expect(code).toHaveText(/^[a-f0-9]{12}$/);
+      expect(desk.sent).toHaveLength(i);
+
+      // Simulate the private call after the question is shown. The owner's record of the
+      // candidate's whole answer must be in a later millisecond than the saved question.
+      const shownAt = Date.now();
+      await expect.poll(() => Date.now()).toBeGreaterThan(shownAt);
+      await review.getByLabel("Their words").fill(`Yes ${await code.textContent()}`);
+      await review.getByRole("button", { name: "Record their yes" }).click();
+      await expect(review).toContainText("Nothing here waits for their yes.");
       await expect.poll(() => desk.sent.length, { timeout: 60_000 }).toBe(i + 1);
+      expect(desk.sent[i]!.to).toEqual([email]);
+      await expect.poll(() => state(p.role)).toBe("working");
     }
     desk.receive(
       [
@@ -236,22 +241,25 @@ test("a reply that fits two people is given to the one the owner names", async (
         "",
       ].join("\n"),
     );
-    await app.open(page, "/careers", ws);
+    await page.goto(`${app.url}/careers`);
     const ask = page
       .getByRole("region", { name: "Needs you" })
       .getByRole("listitem")
       .filter({ hasText: "A reply could be about more than one person" });
     await expect(ask).toHaveCount(1, { timeout: 60_000 });
+    expect(await state(people[0]!.role)).toBe("working");
+    expect(await state(people[1]!.role)).toBe("working");
     await ask.getByRole("button", { name: "Read it" }).click();
     await expect(ask.getByText('"We would like to meet your candidate. Is Thursday fine?"')).toBeVisible();
     await ask.getByRole("combobox", { name: "Who is it about?" }).click();
+    await expect(
+      page.getByRole("option", { name: "Aarav Kulkarni: Product Manager at Orbit Labs" }),
+    ).toBeVisible();
     await page.getByRole("option", { name: /Neha Bhatt: Product Manager at Orbit Labs/ }).click();
     await ask.getByRole("button", { name: "Keep it there" }).click();
     await expect(ask).toHaveCount(0);
-    const state = async (id: string) =>
-      ((await call("careers.opportunity", { id })) as { state: string }).state;
     expect(await state(people[1]!.role)).toBe("replied");
-    expect(await state(people[0]!.role)).not.toBe("replied");
+    expect(await state(people[0]!.role)).toBe("working");
   } finally {
     await desk.stop();
   }
