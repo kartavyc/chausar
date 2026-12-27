@@ -2533,6 +2533,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change your follow-up",
+      "crate": "server"
+    },
+    {
       "text": "Changed since the plan was written",
       "crate": "plans"
     },
@@ -9881,6 +9885,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner or a member can use personal follow-ups.",
+      "crate": "server"
+    },
+    {
       "text": "Only the owner or the agent that wrote this report can change it.",
       "crate": "dashboards"
     },
@@ -11227,6 +11235,10 @@
     {
       "text": "Read your Notion pages and databases, and add rows and pages.",
       "crate": "connect"
+    },
+    {
+      "text": "Read your follow-up decisions",
+      "crate": "server"
     },
     {
       "text": "Read your private shared page notes",
@@ -18635,6 +18647,10 @@
     {
       "text": "This folder filter is incomplete.",
       "crate": "workflows"
+    },
+    {
+      "text": "This follow-up changed. Refresh the list and review it again.",
+      "crate": "server"
     },
     {
       "text": "This follow-up has already started or ended.",
