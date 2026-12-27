@@ -1,6 +1,7 @@
 //! Appearance belongs to this device, even while the user is connected to a server.
 //! Commands never take a path and never return raw file contents, paths or CSS.
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -9,17 +10,15 @@ use tauri::{Manager, WebviewWindow};
 #[derive(Deserialize)]
 struct File {
     name: String,
-    colors: Colors,
-}
-#[derive(Deserialize)]
-struct Colors {
-    accent: String,
+    colors: serde_json::Map<String, serde_json::Value>,
 }
 #[derive(Serialize)]
 pub struct Palette {
     id: String,
     name: String,
-    accent: String,
+    // Keep the original flat response for older UIs. Only known hex colours reach the webview.
+    #[serde(flatten)]
+    colors: BTreeMap<String, String>,
 }
 
 #[derive(Default, Serialize)]
@@ -74,17 +73,25 @@ fn read_one(path: &Path) -> Option<Palette> {
         return None;
     }
     let File { name, colors } = serde_json::from_str(data.trim_start_matches('\u{feff}')).ok()?;
-    let name = name.trim();
-    let color = colors.accent.strip_prefix('#')?;
-    if name.is_empty()
+    if name.trim().is_empty()
         || name.chars().count() > 64
         || name.chars().any(|c| c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
-        || color.len() != 6
-        || !color.bytes().all(|c| c.is_ascii_hexdigit())
+        || !colors.contains_key("accent")
     {
         return None;
     }
-    Some(Palette { id: id.to_owned(), name: name.to_string(), accent: colors.accent })
+    let mut checked = BTreeMap::new();
+    for key in ["accent", "surface", "background", "text", "chat", "chatBackground"] {
+        if let Some(value) = colors.get(key) {
+            let value = value.as_str()?;
+            let hex = value.strip_prefix('#')?;
+            if hex.len() != 6 || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
+                return None;
+            }
+            checked.insert(key.to_string(), value.to_string());
+        }
+    }
+    Some(Palette { id: id.to_owned(), name: name.trim().to_owned(), colors: checked })
 }
 
 fn scan(folder: &Path) -> Result<Library, &'static str> {
@@ -144,6 +151,34 @@ pub async fn show_palettes(window: WebviewWindow) -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rereads_all_theme_colours_and_skips_invalid_edits() {
+        let dir = std::env::temp_dir().join(format!("theme-edits-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join("Rose.json");
+        let colors = serde_json::json!({
+            "accent": "#ce7580", "surface": "#fffafa", "text": "#202020",
+            "background": "#fff0f4", "chat": "#feecee", "chatBackground": "#fff6fa"
+        });
+        let mut theme = serde_json::json!({"name": "Rose", "colors": colors, "id": "../x"});
+        theme["colors"]["warning"] = serde_json::json!("ignored");
+        fs::write(&file, theme.to_string()).unwrap();
+        let mut expected = colors;
+        expected["id"] = serde_json::json!("Rose");
+        expected["name"] = serde_json::json!("Rose");
+        let found = scan(&dir).unwrap();
+        assert_eq!(serde_json::to_value(&found.palettes[0]).unwrap(), expected);
+        for invalid in [serde_json::json!("url(x)"), serde_json::Value::Null] {
+            theme["colors"]["chat"] = invalid;
+            fs::write(&file, theme.to_string()).unwrap();
+            assert_eq!(scan(&dir).unwrap().skipped, 1);
+        }
+        theme["colors"]["chat"] = serde_json::json!("#abcdef");
+        fs::write(&file, theme.to_string()).unwrap();
+        assert_eq!(scan(&dir).unwrap().palettes[0].colors["chat"], "#abcdef");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn reads_only_label_and_colour_from_regular_files() {
         let root = std::env::temp_dir().join(format!(

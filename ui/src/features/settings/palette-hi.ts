@@ -2,9 +2,23 @@ export const paletteHi = {
   "Button preview": "बटन का नमूना",
   "Accent colour": "मुख्य रंग",
   "Chausar green": "चौसर हरा",
-  "Preview the buttons and highlights on this device. Chausar keeps its logo and warning colours.":
-    "इस डिवाइस पर बटन और हाइलाइट देखें। चौसर का लोगो और चेतावनी के रंग वही रहेंगे।",
-  "Apply colour": "रंग लगाएँ",
+  "Theme colours": "थीम के रंग",
+  "Bubble style": "संदेश की शैली",
+  Filled: "भरा हुआ",
+  "Plain text": "सादा पाठ",
+  "Chat background": "चैट की पृष्ठभूमि",
+  "Use theme background": "थीम की पृष्ठभूमि लगाएँ",
+  "Using theme background": "थीम की पृष्ठभूमि लगी है",
+  "Surface colour": "सतह का रंग",
+  "Page background": "पेज की पृष्ठभूमि",
+  "Text colour": "पाठ का रंग",
+  "Your message colour": "आपके संदेश का रंग",
+  "Theme chat background": "थीम में चैट की पृष्ठभूमि",
+  "Reset {colour}": "पहले जैसा करें ({colour})",
+  "Chausar adjusts colours for readability in light and dark mode. The logo and warning colours stay the same.":
+    "हल्के और गहरे रूप में पढ़ना आसान हो, इसलिए चौसर रंगों को समायोजित करता है। लोगो और चेतावनी के रंग वही रहते हैं।",
+  "Accent colour and theme": "मुख्य रंग और थीम",
+  "Apply colours": "रंग लगाएँ",
   "Choose colour": "रंग चुनें",
   "Palette name": "रंग का नाम",
   "My colour": "मेरा रंग",
@@ -14,8 +28,8 @@ export const paletteHi = {
   "Themes folder": "थीम फ़ोल्डर",
   "Save a palette in the themes folder and select it here. Edits to its colour appear automatically. Picking a new colour or name makes a local copy.":
     "रंग की फ़ाइल थीम फ़ोल्डर में सहेजें और यहाँ चुनें। फ़ाइल के रंग में बदलाव अपने आप दिखेंगे। नया नाम या रंग चुनने से इस डिवाइस पर एक प्रति बनेगी।",
-  "Choose a JSON palette under 64 KB with a name and a six-digit accent colour.":
-    "64 KB तक की JSON फ़ाइल चुनें जिसमें नाम और छह अंकों का मुख्य रंग हो।",
+  "Choose a JSON file up to 64 KB with a name and an accent. Use six-digit colours like #3366ff.":
+    "64 KB तक की JSON फ़ाइल चुनें जिसमें नाम और मुख्य रंग हो। #3366ff जैसे छह अंकों वाले रंग इस्तेमाल करें।",
   "The palette file could not be read.": "रंग की फ़ाइल नहीं पढ़ पाए।",
   "The themes folder could not be opened.": "थीम फ़ोल्डर नहीं खोल पाए।",
   "Skipped {n} invalid files.": "{n} अमान्य फ़ाइलें छोड़ दीं।",

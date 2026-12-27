@@ -1,10 +1,12 @@
 import { store } from "./store";
-import { type Palette, paletteKeys, tones, validPalette } from "./palette";
+import { type Palette, paletteKeys, themeOverrides, validPalette } from "./palette";
 import { paletteFiles, watchPalettes } from "./palette-files";
 
 /** How this device likes to see Chausar. Never sent to the engine. */
 export type Prefs = {
   palette?: Palette | null;
+  chatBackground?: string | null;
+  bubbleStyle: "filled" | "outline" | "plain";
   theme: "system" | "light" | "dark";
   language: "en" | "hi";
   textScale: number;
@@ -31,6 +33,7 @@ export type Prefs = {
 
 export const prefs = store<Prefs>("chausar.prefs", {
   theme: "system",
+  bubbleStyle: "filled",
   language: "en",
   textScale: 1,
   sidebar: "open",
@@ -55,9 +58,12 @@ export function applyPrefs() {
   root.dataset.theme = p.theme === "system" ? (dark().matches ? "dark" : "light") : p.theme;
   const saved = validPalette(p.palette) ? p.palette : undefined;
   const selected = saved?.id ? paletteFiles.get().palettes.find((item) => item.id === saved.id) : saved;
-  const values = selected && tones(selected.accent, root.dataset.theme === "dark");
+  const values = themeOverrides(selected, root.dataset.theme === "dark", p.chatBackground);
+  if (p.bubbleStyle === "outline" || p.bubbleStyle === "plain") root.dataset.bubbles = p.bubbleStyle;
+  else delete root.dataset.bubbles;
   for (const key of paletteKeys) {
-    if (values) root.style.setProperty(key, values[key]);
+    const value = values[key];
+    if (value) root.style.setProperty(key, value);
     else root.style.removeProperty(key);
   }
   root.lang = p.language;

@@ -211,3 +211,19 @@
     bottom: auto;
   }
 }
+
+/* Sent messages only. Leave replies, highlighted text and cards inside messages alone. */
+[data-chat-main] {
+  background-color: var(--chat-background, transparent);
+}
+:is([role="log"] article > .items-end, [data-direct-line] > div) > .bg-accent-soft {
+  background-color: var(--chat, var(--accent-soft));
+}
+:root[data-bubbles] :is([role="log"] article > .items-end, [data-direct-line] > div) > .bg-accent-soft {
+  background-color: transparent;
+}
+:root[data-bubbles="outline"]
+  :is([role="log"] article > .items-end, [data-direct-line] > div)
+  > .bg-accent-soft {
+  box-shadow: inset 0 0 0 1px var(--accent-text);
+}
