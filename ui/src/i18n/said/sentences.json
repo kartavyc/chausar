@@ -1985,6 +1985,10 @@
       "crate": "agents"
     },
     {
+      "text": "Audit forwarding could not start.",
+      "crate": "server"
+    },
+    {
       "text": "Automatic AI backups",
       "crate": "agents"
     },
@@ -2375,6 +2379,10 @@
     {
       "text": "Change a private follow-up",
       "crate": "business"
+    },
+    {
+      "text": "Change a quantity in your thread cart",
+      "crate": "agents"
     },
     {
       "text": "Change a record",
@@ -2885,6 +2893,10 @@
       "crate": "server"
     },
     {
+      "text": "Check audit forwarding",
+      "crate": "server"
+    },
+    {
       "text": "Check copies of the old service's records",
       "crate": "careers"
     },
@@ -3365,6 +3377,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Choose a different conversation origin.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose a different personal workspace for each member.",
       "crate": "server"
     },
@@ -3475,6 +3491,10 @@
     {
       "text": "Choose a provider that can make this kind of media.",
       "crate": "content"
+    },
+    {
+      "text": "Choose a quantity from 0 to 99.",
+      "crate": "agents"
     },
     {
       "text": "Choose a regular file matching the model's published size.",
@@ -3774,6 +3794,10 @@
     },
     {
       "text": "Choose one agent and share a shorter page excerpt.",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose one bot to reply.",
       "crate": "agents"
     },
     {
@@ -4525,6 +4549,10 @@
       "crate": "content"
     },
     {
+      "text": "Could not load this product photo.",
+      "crate": "server"
+    },
+    {
       "text": "Could not move the pointer.",
       "crate": "computer"
     },
@@ -5249,6 +5277,10 @@
       "crate": "browser"
     },
     {
+      "text": "Enter an HTTPS audit destination without credentials, a query, or a fragment.",
+      "crate": "server"
+    },
+    {
       "text": "Enter both the Turnstile secret and the Resend key.",
       "crate": "server"
     },
@@ -5807,6 +5839,10 @@
     {
       "text": "Forward a reviewed message to a channel",
       "crate": "agents"
+    },
+    {
+      "text": "Forward one redacted audit event",
+      "crate": "server"
     },
     {
       "text": "Found from the speech",
@@ -7909,6 +7945,10 @@
       "crate": "computer"
     },
     {
+      "text": "Load a product photo",
+      "crate": "agents"
+    },
+    {
       "text": "Local MCP program",
       "crate": "connect"
     },
@@ -9293,6 +9333,10 @@
       "crate": "outreach"
     },
     {
+      "text": "Only a person can use the thread cart.",
+      "crate": "agents"
+    },
+    {
       "text": "Only a person can {what}.",
       "crate": "outreach"
     },
@@ -9878,6 +9922,10 @@
     },
     {
       "text": "Only the owner on this computer can manage Chrome access.",
+      "crate": "server"
+    },
+    {
+      "text": "Only the owner on this computer can manage audit forwarding.",
       "crate": "server"
     },
     {
@@ -11017,6 +11065,10 @@
       "crate": "agents"
     },
     {
+      "text": "Read a product comparison",
+      "crate": "agents"
+    },
+    {
       "text": "Read a schedule back",
       "crate": "workflows"
     },
@@ -11257,6 +11309,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "Read your thread cart",
+      "crate": "agents"
+    },
+    {
       "text": "Reads the record name and chosen fields in this workspace.",
       "crate": "market"
     },
@@ -11327,6 +11383,10 @@
     {
       "text": "Reconnect the original Recall.ai account to check this meeting.",
       "crate": "connect"
+    },
+    {
+      "text": "Reconnect this device to use the thread cart.",
+      "crate": "agents"
     },
     {
       "text": "Reconnect to a terminal",
@@ -11647,6 +11707,10 @@
     {
       "text": "Remove an installed package",
       "crate": "market"
+    },
+    {
+      "text": "Remove an item before adding another to this cart.",
+      "crate": "agents"
     },
     {
       "text": "Remove an offer",
@@ -13151,6 +13215,10 @@
     {
       "text": "Send one reviewed WhatsApp reply",
       "crate": "connect"
+    },
+    {
+      "text": "Send replies to this chat from its model client.",
+      "crate": "agents"
     },
     {
       "text": "Send something from an app",
@@ -15941,6 +16009,10 @@
       "crate": "content"
     },
     {
+      "text": "The audit receiver did not accept the event.",
+      "crate": "server"
+    },
+    {
       "text": "The automation is no longer available.",
       "crate": "agents"
     },
@@ -16075,6 +16147,10 @@
     {
       "text": "The captions are written once from this recording.",
       "crate": "content"
+    },
+    {
+      "text": "The cart quantity changed. Check the cart and try again.",
+      "crate": "agents"
     },
     {
       "text": "The charge changed. Check the current amount first.",
@@ -19033,6 +19109,18 @@
       "crate": "careers"
     },
     {
+      "text": "This product comparison changed. Open the current reply and try again.",
+      "crate": "agents"
+    },
+    {
+      "text": "This product comparison is unavailable.",
+      "crate": "agents"
+    },
+    {
+      "text": "This product is out of stock.",
+      "crate": "agents"
+    },
+    {
       "text": "This provider cannot use a voice selection.",
       "crate": "content"
     },
@@ -19749,6 +19837,18 @@
       "crate": "careers"
     },
     {
+      "text": "Turn off audit forwarding",
+      "crate": "server"
+    },
+    {
+      "text": "Turn off audit forwarding before choosing another destination.",
+      "crate": "server"
+    },
+    {
+      "text": "Turn on audit forwarding",
+      "crate": "server"
+    },
+    {
       "text": "Turn on between one and {batch} people at a time.",
       "crate": "careers"
     },
@@ -20415,6 +20515,10 @@
     {
       "text": "Wait for the clip length before moving its captions.",
       "crate": "content"
+    },
+    {
+      "text": "Wait for the current reply or resume the chat.",
+      "crate": "agents"
     },
     {
       "text": "Wait for the limit to reset, or choose another provider.",
