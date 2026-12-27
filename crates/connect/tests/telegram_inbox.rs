@@ -3,6 +3,8 @@
 //! send, STOP handling and follow-ups.
 
 mod common;
+#[path = "telegram_inbox/restart.rs"]
+mod restart;
 
 use axum::extract::{Path, State};
 use axum::routing::post;

@@ -90,6 +90,15 @@ async fn api(c: &Conn, method: &str, body: Value) -> Result<Value> {
         return Ok(v["result"].clone());
     }
     let code = v["error_code"].as_u64().map_or(status, |c| c as u16);
+    if code == 401 || code == 404 {
+        let why = "Telegram no longer accepts this bot token.";
+        if method == "getUpdates" {
+            // A long poll can outlive a repair. Only the poller can expire the bot
+            // after checking the connection and cursor in its filing transaction.
+            return Err(Error::new(Code::AuthRequired, why).data(json!({"connector": "telegram"})));
+        }
+        crate::connection::mark_problem(&c.ctx, &c.row.id, why, true);
+    }
     let retry = v.pointer("/parameters/retry_after").and_then(Value::as_u64);
     let e = crate::http::status(
         "Telegram",
@@ -98,14 +107,6 @@ async fn api(c: &Conn, method: &str, body: Value) -> Result<Value> {
         &json!({ "description": v["description"] }).to_string(),
         retry,
     );
-    if code == 401 || code == 404 {
-        crate::connection::mark_problem(
-            &c.ctx,
-            &c.row.id,
-            "Telegram no longer accepts this bot token.",
-            true,
-        );
-    }
     Err(e)
 }
 
