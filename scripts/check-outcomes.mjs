@@ -36,7 +36,36 @@ for (const line of rows) {
   });
 }
 
-const [, , report, dir] = process.argv;
+// Keep each source tied to an executable workflow, even when the test is renamed.
+const sources = readFileSync(
+  join(root, "docs/research/feature-sources.md"),
+  "utf8",
+);
+const bySource = new Map();
+for (const line of sources.split("\n")) {
+  if (!line.startsWith("|") || /^\| (Reference \||---)/.test(line)) continue;
+  const [source, task, file, next] = line
+    .split("|")
+    .slice(1, -1)
+    .map((s) => s.trim());
+  const url = source?.match(/^\[[^\]]+\]\((https:\/\/[^)]+)\)$/)?.[1];
+  const name = file + ".spec.ts";
+  if (!url || bySource.has(url) || !task || !next || !checks.has(name)) {
+    throw Error("Check the source and its desktop test for " + source);
+  }
+  bySource.set(url, name);
+}
+if (!bySource.size) throw Error("No product references found.");
+
+const args = process.argv.slice(2);
+if (args[0] === "--references") {
+  args.shift();
+  const selected = new Set(bySource.values());
+  for (const name of checks.keys()) {
+    if (!selected.has(name)) checks.delete(name);
+  }
+}
+const [report, dir] = args;
 if (report === "--files") {
   console.log([...checks.keys()].join(" "));
 } else {
@@ -77,6 +106,7 @@ if (report === "--files") {
     f.isDirectory(),
   );
   const started = Date.parse(data.stats.startTime);
+  if (!Number.isFinite(started)) throw Error("Missing test start time.");
   for (const { entry, file, min, proof, cases } of checks.values()) {
     const missing = proof.filter(
       (name) =>

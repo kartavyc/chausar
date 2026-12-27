@@ -46,6 +46,29 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | Voice → Use an existing model | Cancel, try an invalid file and change workspaces before the picker returns. Never record during setup. The test simulates the native chooser. | voice-model | 5 | model-setup.png model-hi.png |
 | Content → Preview a tour | Follow room links before saving. Compare the exported page offline. Change room before a picture arrives and try the software fallback. | content-tour | 4 | tile.png tour.png seam.png offline.png narrow-hi.png |
 | Marketplace → Browse a folder | Find an app locally, distinguish paths, inspect skipped files and change selection without transferring credentials. | plugin-folder | 3 | folder.png hi.png |
+| Chat → Team | Set up a team, change who answers first and restore the conversation. | chat-team | 4 | team.png |
+| Chat → Unread messages | Return to the first unseen post in a long room. Preserve the other window’s reading position while the agent replies. | chat-catch-up | 6 | catch-up.png catch-up-hi.png long-catch-up.png |
+| Chat → Compare | Compare selected offers, change weights and quote the result. The draft should remain unsent. | chat-compare | 6 | weighted.png beside.png expanded.png |
+| Chat → Drafts | Reload attachments, interrupt an upload and inspect a delivery without a receipt. Never resubmit a delivered turn. | chat-drafts | 5 | shelf.png quote.png |
+| Chat → Correct a task | Interrupt one turn with a correction. Hold unrelated items and prevent a team member from acquiring the owner’s access. | chat-queue-steer | 4 | queue.png member.png |
+| Browser → Read | Export a page without form values. Warn when the page is too large. | browser-reader | 2 | read.png reader-narrow.png |
+| Home → Use computer | Start from Home, preserve the main draft and check the permission settings. | computer-home | 10 | computer-start.png computer-settings.png computer-narrow.png |
+| Content → Provider options | Change the provider, check its supported inputs and request a quote without placing an order. | content-provider-options | 2 | video-quote.png |
+| Chat → Interactive replies | Explore the data in a chart, inspect its source and render a diagram without loading remote content. | generated-replies | 13 | generated.png flow.png |
+| Voice → Interrupt | Simulate streaming speech, interrupt the reply and check that only the final transcript went to the agent. | voice-live | 1 | live-settings.png live-ready.png |
+| Connections → Sign in | Reopen a known site without adding a second account. Inspect an unfamiliar address before opening it. | plugin-sign-in | 6 | waiting.png confirm.png |
+| Workflows → History | Follow a live run, filter its history and restore a workflow from the archive. | workflow-history | 1 | |
+| Workflows → Insert a step | Drop onto a line, undo and reopen. Cancel an ambiguous branch choice and verify that neither branch changed. | workflow-insertion | 3 | drop.png choose.png |
+| Marketplace → Discover | Search by outcome, preview the steps and inspect an available update without installing it. | market-discovery | 4 | gallery.png preview.png discover-dark.png |
+| Marketplace → Share | Ask for revisions, share one release, then withdraw it without uninstalling other people’s copies. | market-sharing | 1 | review.png shared.png |
+| Job search → Candidate | Check the source of a profile, decline a role, authorise an application and prepare for an interview with a fictional candidate. | careers | 9 | |
+| Dashboards → Source records | Update a record while a filtered live table is open and check the result on a narrow screen. | dashboard-records | 2 | live-table.png mobile.png |
+| Start → First connection | Check where a missing creative service takes the user. Verify a new customer appears in both lists. | first-day | 3 | |
+| Chat → Model | Change models while other messages wait. Preserve existing work and the original model on its replies. | chat-model | 7 | pick.png next-model.png |
+| Chat → Browser | Open a tab from a draft, watch it, take control and return it without sharing the page automatically. | chat-browser | 3 | watch.png picker-hi.png |
+| Chat → Meeting notes | Review the local transcript before deciding what to share with a chat. | chat-meeting | 4 | review.png local.png |
+
+See [the product references](feature-sources.md) for the tasks behind these checks and what remains to be demonstrated.
 
 ## Repeat locally
 

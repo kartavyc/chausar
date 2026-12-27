@@ -39,8 +39,13 @@ async function reply(app: Stage, page: Page, title: string, data: unknown, group
 }
 
 async function pick(page: Page, label: string, choice: string) {
-  await page.getByRole("combobox", { name: label, exact: true }).press("Enter");
+  const trigger = page.getByRole("combobox", { name: label, exact: true });
+  await trigger.press("Enter");
   await page.getByRole("option", { name: choice, exact: true }).press("Enter");
+  // The score updates before the menu restores keyboard focus. A Space sent
+  // during that handoff can reopen the menu instead of toggling the filter.
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(trigger).toBeFocused();
 }
 
 const rupees = (n: number) => ({ currency: "INR", minor: n * 100 });
@@ -92,7 +97,9 @@ test("weigh selected offers across inline, beside and expanded views, then quote
   await expect(panel.getByRole("status")).toHaveText("All options tied");
   await pick(page, "Points for Price", "3 points");
   await expect(panel.getByRole("status")).toHaveText("Most points · Fern");
-  await page.getByRole("checkbox", { name: "Differences only" }).press("Space");
+  const differences = page.getByRole("checkbox", { name: "Differences only" });
+  await differences.press("Space");
+  await expect(differences).toBeChecked();
   await expect(panel.getByRole("rowheader", { name: "Copies" })).toHaveCount(0);
   await expect(panel.getByText("Not scored · Copies, Binding, Deposit")).toBeVisible();
   await page.screenshot({ path: info.outputPath("weighted.png") });
