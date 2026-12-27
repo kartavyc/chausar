@@ -30,12 +30,14 @@ pub struct Forgotten {
 
 /// The agents the owner let use this profile.
 pub fn agents_of(c: &Ctx, profile: &str) -> Result<Vec<String>> {
-    c.read(|db| {
-        let mut q = db.prepare(
-            "SELECT agent_id FROM browser_profile_agents WHERE profile_id=? ORDER BY created_at, agent_id",
-        )?;
-        Ok(q.query_map([profile], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
-    })
+    c.read(|db| profile_agents(db, profile))
+}
+
+fn profile_agents(db: &rusqlite::Connection, profile: &str) -> Result<Vec<String>> {
+    let mut q = db.prepare(
+        "SELECT agent_id FROM browser_profile_agents WHERE profile_id=? ORDER BY created_at, agent_id",
+    )?;
+    Ok(q.query_map([profile], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Whether the caller may use a profile. The owner and Chausar's own steps may use any. An agent may
@@ -161,7 +163,8 @@ pub fn register(s: &mut Setup) {
                 return Err(Error::invalid("That list of agents is not valid."));
             }
             let hub = Hub::of(&c.k)?;
-            c.write(|tx| {
+            let revoked = c.write(|tx| {
+                let revoked = profile_agents(tx, &i.id)?.iter().any(|a| agents.binary_search(a).is_err());
                 tx.execute("DELETE FROM browser_profile_agents WHERE profile_id=?", [&i.id])?;
                 for a in &agents {
                     tx.execute(
@@ -170,9 +173,9 @@ pub fn register(s: &mut Setup) {
                     )?;
                 }
                 tx.emit(NewEvent::new(&ws, "browser_profiles", "updated", &i.id, json!({"agents": agents})))?;
-                Ok(DONE)
+                Ok(revoked)
             })?;
-            hub.invalidate_profile_refs(&i.id);
+            hub.invalidate_profile_refs(&i.id, !revoked);
             Ok(DONE)
         },
     );

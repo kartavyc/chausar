@@ -167,15 +167,27 @@ async fn snapshot_bases_are_scoped_to_the_tab_agent_run_document_and_grant() {
     assert!(reloaded["changes"].is_null());
     assert!(crate::page::resolve(&first, ref_first).is_err());
 
+    let ref_reloaded = reference(text(&reloaded), "Keep this control");
+    let picker_id = lock(&first.refs).picker_id.get_or_init(|| new_id("document")).clone();
+    owner
+        .call("browser.profile_agents", json!({"id":first.profile_id,"agents":["one","two","three"]}))
+        .await
+        .unwrap();
+    let added = snapshot(&agent, &first, &reloaded, false).await;
+    assert!(added["changes"].is_null());
+    assert_eq!(reference(text(&added), "Keep this control"), ref_reloaded);
+    assert_eq!(lock(&first.refs).picker_id.get(), Some(&picker_id));
+
     owner.call("browser.profile_agents", json!({"id":first.profile_id,"agents":["two"]})).await.unwrap();
-    let rejected =
-        agent.call("browser.snapshot", json!({"tab":first.id,"since":reloaded["snapshot_id"]})).await;
+    let rejected = agent.call("browser.snapshot", json!({"tab":first.id,"since":added["snapshot_id"]})).await;
     assert!(rejected.is_err());
+    assert!(crate::page::resolve(&first, ref_reloaded).is_err());
+    assert!(lock(&first.refs).picker_id.get().is_none());
     owner
         .call("browser.profile_agents", json!({"id":first.profile_id,"agents":["one","two"]}))
         .await
         .unwrap();
-    let permitted = snapshot(&agent, &first, &reloaded, false).await;
+    let permitted = snapshot(&agent, &first, &added, false).await;
     assert!(permitted["changes"].is_null());
 
     owner.call("browser.ask_person", json!({"tab":first.id,"reason":"Review the sample"})).await.unwrap();

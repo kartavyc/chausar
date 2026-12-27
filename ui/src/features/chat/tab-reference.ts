@@ -34,7 +34,8 @@ export function readTab(tab?: TabRef): TabRef | undefined {
         (e) =>
           e &&
           typeof e.ref === "string" &&
-          /^e[1-9]\d{0,9}$/.test(e.ref) &&
+          // Browser snapshot refs use up to 20 decimal digits after e.
+          /^e[1-9]\d{0,19}$/.test(e.ref) &&
           typeof e.stamp === "string" &&
           /^[0-9a-f]{64}$/.test(e.stamp),
       ) &&

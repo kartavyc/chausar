@@ -24,11 +24,17 @@ describe("Element notes in a tab mention", () => {
       ...tab,
       elements: [{ ...element, share: true }],
     });
+    const longRefs = ["e36896691666", "e121007018249", "e18446744073709551615"].map((ref) => ({
+      ...element,
+      ref,
+    }));
+    expect(readTab({ ...tab, elements: longRefs })?.elements).toEqual(longRefs);
     for (const elements of [
       [],
       [element, element],
       [{ ...element, ref: "e1\nextra words" }],
       [{ ...element, ref: "e0" }],
+      [{ ...element, ref: "e184467440737095516150" }],
       [{ ...element, stamp: "changed" }],
       Array.from({ length: elementLimit + 1 }, (_, i) => ({ ...element, ref: "e" + (i + 1) })),
     ])
@@ -53,8 +59,9 @@ describe("Element notes in a tab mention", () => {
   });
 
   it("rechecks the reviewed excerpt and keeps page text out of the message instructions", async () => {
-    const chosen = { ...tab, elements: [{ ...element, share: true as const }] };
-    const page = { ...element, role: "button", excerpt: { text: "Read more", nearby: "A catalogue entry" } };
+    const selected = { ...element, ref: "e103149922639" };
+    const chosen = { ...tab, elements: [{ ...selected, share: true as const }] };
+    const page = { ...selected, role: "button", excerpt: { text: "Read more", nearby: "A catalogue entry" } };
     const engine = vi.fn(async (op: string) => {
       switch (op) {
         case "agents.get":
@@ -74,9 +81,10 @@ describe("Element notes in a tab mention", () => {
     const reviewed = await reviewTabMention(call, chosen, tab.workspace, agent.id, signal);
     expect(engine).toHaveBeenLastCalledWith(
       "browser.elements",
-      { tab: tab.id, preview: [element.ref] },
+      { tab: tab.id, preview: [selected.ref] },
       signal,
     );
+    expect(reviewed.scope).toContain(`Element 1 [${selected.ref}]`);
     expect(reviewed.scope).not.toContain(page.excerpt.text);
     expect(reviewed.excerpt).toBe("Element 1 · Button\nRead more\nA catalogue entry");
     page.stamp = "b".repeat(64);

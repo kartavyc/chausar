@@ -54,6 +54,18 @@ impl Refs {
         *self = Self::default();
     }
 
+    fn invalidate_access(&mut self) {
+        // An added grant invalidates issued snapshots and in-flight checks. The owner
+        // already had access, so their selection can still name the same live node.
+        *self = Self {
+            by_ref: std::mem::take(&mut self.by_ref),
+            by_node: std::mem::take(&mut self.by_node),
+            picker_id: std::mem::take(&mut self.picker_id),
+            location: self.location.take(),
+            ..Self::default()
+        };
+    }
+
     pub(crate) fn observe(&mut self, loader: &str, url: &str) {
         static ADDRESSES: LazyLock<RandomState> = LazyLock::new(RandomState::new);
         let address = ADDRESSES.hash_one(url);
@@ -253,9 +265,14 @@ impl Hub {
         lock(&self.tabs).get(tab).filter(|t| !t.cdp.closed()).cloned()
     }
 
-    pub(crate) fn invalidate_profile_refs(&self, profile: &str) {
+    pub(crate) fn invalidate_profile_refs(&self, profile: &str, keep_elements: bool) {
         for tab in lock(&self.tabs).values().filter(|tab| tab.profile_id == profile) {
-            lock(&tab.refs).invalidate();
+            let mut refs = lock(&tab.refs);
+            if keep_elements {
+                refs.invalidate_access();
+            } else {
+                refs.invalidate();
+            }
         }
     }
 
@@ -835,7 +852,7 @@ async fn pump(
             Ok(e) => e,
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                 // A lost event could have been a navigation or frame detachment.
-                hub.invalidate_profile_refs(&profile);
+                hub.invalidate_profile_refs(&profile, false);
                 continue;
             }
             Err(_) => break,
