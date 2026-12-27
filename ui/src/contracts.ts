@@ -652,6 +652,8 @@ export type AppStatus = {
   bundle_id?: string | null;
   path?: string | null;
   key: string;
+  /** Host-only ID for this open process. Absent if it cannot be verified. */
+  instance?: string | null;
   allowed: boolean;
   blocked?: string | null;
 };
@@ -1939,6 +1941,15 @@ export type Changes = {
 
 export type Channel = "email" | "whatsapp" | "sms" | "letter" | "in_app" | "document";
 
+export type ChannelSettings = {
+  id: string;
+  revision: string;
+  purpose: string;
+  folder: string;
+  picture?: string | null;
+  quiet: boolean;
+};
+
 export type ChannelView = {
   id: string;
   name: string;
@@ -2478,11 +2489,31 @@ export type ComputerSessions = {
   starts: number;
 };
 
+/** The host validates the open process, then agents binds it to a fresh chat run in the same transaction. The opaque instance never conveys a grant. */
+export type ComputerTask = {
+  conversation_id: string;
+  agent_id: string;
+  text: string;
+  pid: number;
+  instance: string;
+  revision: number;
+};
+
+export type ComputerTaskStarted = {
+  message_id: string;
+  run_id: string;
+};
+
 export type ComputerUse = {
   workspace_id: string;
   workspace: string;
   state: ControlState;
   app?: string | null;
+};
+
+export type ConfigureEmail = {
+  service?: EmailService | null;
+  disable: boolean;
 };
 
 /** How far a terminal's commands can reach. */
@@ -2936,6 +2967,10 @@ export type Conversation = {
   agent_ids: string[];
   /** The conversation this one branched from or sits beside. */
   parent_id?: string | null;
+  /** A separate discussion with live membership and settings, no shared history. */
+  channel_id?: string | null;
+  channel_state?: ConversationState | null;
+  channel_quiet?: boolean;
   about?: About | null;
   pinned: boolean;
   /** Start of the newest message with text. */
@@ -2999,6 +3034,7 @@ export type ConversationRead = {
 export type ConversationState = "open" | "paused" | "archived";
 
 export type ConversationUpdate = {
+  expected_agents?: string[] | null;
   id?: string;
   title?: string | null;
   pinned?: boolean | null;
@@ -3008,6 +3044,8 @@ export type ConversationUpdate = {
 };
 
 export type ConversationsList = {
+  /** Only the discussions in this team chat. */
+  channel_id?: string | null;
   agent_id?: string | null;
   /** Include archived ones. */
   include_archived?: boolean;
@@ -3809,6 +3847,30 @@ export type EditedRequest = {
 export type Effect = "read" | "fetch" | "write" | "act" | "delete" | "send" | "publish" | "spend" | "admin";
 
 export type Effort = "minimal" | "low" | "medium" | "high" | "max";
+
+export type EmailAccountStatus = {
+  can_configure: boolean;
+  check_url?: string | null;
+  session?: EmailSession | null;
+};
+
+export type EmailChallenge = {
+  request_id: string;
+  expires_at: number;
+};
+
+export type EmailService = {
+  sender: string;
+  check_url: string;
+  turnstile_secret: string;
+  resend_key: string;
+};
+
+export type EmailSession = {
+  account_id: string;
+  email: string;
+  expires_at: number;
+};
 
 export type EmployerDomain = {
   domain: string;
@@ -5183,6 +5245,8 @@ export type HandoffOptions = {
   revision: string;
   results: HandoffResult[];
 };
+
+export type HandoffReason = "failed" | "path_not_taken" | "earlier_failure" | "stopped" | "interrupted";
 
 export type HandoffRequest = {
   id: string;
@@ -7645,6 +7709,8 @@ export type MessageRules = {
 };
 
 export type MessageSend = {
+  /** Ordered team seen while composing. A different lead is a different destination. */
+  expected_agents?: string[] | null;
   conversation_id?: string;
   text?: string;
   /** Text reviewed by the person in the browser side panel. Always treated as outside data. */
@@ -11590,6 +11656,21 @@ export type ReplyTime = {
   at?: number | null;
 };
 
+export type ReplyWatch = {
+  id: string;
+  message_id: string;
+  kind: ReplyWatchKind;
+  state: ReplyWatchState;
+  deadline: number;
+  created_at: number;
+  updated_at: number;
+  matched_id?: string | null;
+};
+
+export type ReplyWatchKind = "reply" | "approval";
+
+export type ReplyWatchState = "watching" | "due" | "changed" | "matched" | "stopped" | "replaced";
+
 export type ReplyWindow = {
   tomorrow: number;
   in_two_days: number;
@@ -11663,6 +11744,11 @@ export type RequestConnection = {
   connector: string;
   /** Keep repair of a specific account tied to that account, even if others work. */
   connection_id?: string | null;
+};
+
+export type RequestEmailCode = {
+  email: string;
+  proof: string;
 };
 
 export type RequestedTool = {
@@ -11893,6 +11979,8 @@ export type Routine = {
   title: string;
   state: RoutineState;
   schedule: WorkflowSchedule;
+  /** Exclusive deadline in Unix milliseconds. Only for repeating schedules. */
+  ends_at?: number | null;
   /** Tell the owner only when there is something to say. */
   quiet?: boolean;
   /** Look first, in code. Nothing else runs, and no model is used, unless this finds something. */
@@ -11952,6 +12040,15 @@ export type RoutineCheck = {
   where?: FieldMatch[];
 };
 
+export type RoutineHandoff = {
+  run_id: string;
+  node_id: string;
+  title: string;
+  iter: string;
+  reason: HandoffReason;
+  note?: string | null;
+};
+
 export type RoutineHistoryQuery = {
   id: string;
   /** 90 unless set. */
@@ -11966,17 +12063,18 @@ export type RoutineLog = {
   due_at: number;
   at: number;
   outcome: RoutineOutcome;
-  /** `schedule`, `manual`, `agent` or `workflow`. */
+  /** `schedule`, `manual`, `test`, `agent` or `workflow`. */
   source: string;
   run_id?: string | null;
   /** Dedicated conversation for this occurrence, when available in routine history. */
   thread_id?: string | null;
   note?: string | null;
+  handoffs?: RoutineHandoff[];
   recovery?: string | null;
   provenance?: RoutineProvenance | null;
 };
 
-export type RoutineOutcome = "done" | "failed" | "stopped" | "started" | "nothing_new" | "quiet" | "skipped" | "missed";
+export type RoutineOutcome = "done" | "failed" | "stopped" | "completed" | "cutoff" | "started" | "nothing_new" | "quiet" | "skipped" | "missed";
 
 /** Exactly one of `cron`, `every` and `at`. */
 export type RoutinePreview = {
@@ -11990,6 +12088,7 @@ export type RoutinePreview = {
   timezone?: string | null;
   /** When editing, keep the next time of an unchanged schedule. */
   routine_id?: string | null;
+  ends_at?: number | null;
   /** Whole date markers to preview for the first occurrence. No check is run. */
   date_markers?: string[];
 };
@@ -11997,6 +12096,8 @@ export type RoutinePreview = {
 export type RoutineProvenance = {
   /** Authenticated caller, independent of the authors of the routine. */
   by: string;
+  ends_at?: number | null;
+  trial?: boolean;
   /** For an agent or workflow, the run that asked. Never a delivery key. */
   caller_run_id?: string | null;
   /** The original schedule with the effective time zone, only for a tick. */
@@ -12014,6 +12115,8 @@ export type RoutineRow = {
   title: string;
   state: RoutineState;
   schedule: WorkflowSchedule;
+  /** Exclusive deadline in Unix milliseconds. Only for repeating schedules. */
+  ends_at?: number | null;
   /** Tell the owner only when there is something to say. */
   quiet?: boolean;
   /** Look first, in code. Nothing else runs, and no model is used, unless this finds something. */
@@ -12059,6 +12162,8 @@ export type RoutineSave = {
   only_if_new?: boolean;
   title: string;
   schedule: WorkflowSchedule;
+  /** Exclusive deadline in Unix milliseconds. Only for repeating schedules. */
+  ends_at?: number | null;
   /** Tell the owner only when there is something to say. */
   quiet?: boolean;
   /** Look first, in code. Nothing else runs, and no model is used, unless this finds something. */
@@ -13663,6 +13768,19 @@ export type Start = {
   style?: string | null;
 };
 
+export type StartDiscussion = {
+  channel_id: string;
+  title: string;
+};
+
+export type StartReplyWatch = {
+  thread_id: string;
+  waiting_on: string;
+  version: string;
+  deadline: number;
+  kind: ReplyWatchKind;
+};
+
 /** A live workflow that a file's records would start, once for the file. */
 export type StartedByFile = {
   workflow_id: string;
@@ -13821,6 +13939,11 @@ export type Stop = {
 
 export type StopIn = {
   profile?: string | null;
+};
+
+export type StopReplyWatch = {
+  thread_id: string;
+  id: string;
 };
 
 /** Somebody nobody here knows. */
@@ -14675,6 +14798,8 @@ export type ThreadRow = {
 export type ThreadState = "open" | "waiting" | "closed";
 
 export type ThreadView = {
+  reply_watches?: ReplyWatch[];
+  watch_offer?: WatchOffer | null;
   /** Exact Sent checks available to this owner for this view. */
   sent_checks?: SentCheck[];
   /** A direct email thread with a known working account and a file-capable send action. */
@@ -15207,6 +15332,12 @@ export type Verdict2 = "pass" | "incomplete" | "fail";
 /** How sure we are that this connector works against the real service. */
 export type Verification = "documented" | "unverified" | "untested";
 
+export type VerifyEmail = {
+  email: string;
+  request_id: string;
+  code: string;
+};
+
 export type Version = {
   version: number;
   actor: string;
@@ -15562,6 +15693,13 @@ export type WatchId = {
 export type WatchIn = {
   tab: string;
   on: boolean;
+};
+
+export type WatchOffer = {
+  mailbox: string;
+  recipient: string;
+  subject: string;
+  version: string;
 };
 
 export type WatchSave = {
@@ -16872,6 +17010,16 @@ export type Yes = {
 };
 
 export interface Ops {
+  /** Set up email sign-in (admin) */
+  "account.configure": { input: ConfigureEmail; output: Done };
+  /** Email a sign-in code (send) */
+  "account.request_code": { input: RequestEmailCode; output: EmailChallenge };
+  /** Sign out of the email account on this device (admin) */
+  "account.sign_out": { input: Empty; output: Done };
+  /** Check email sign-in on this device (read) */
+  "account.status": { input: Empty; output: EmailAccountStatus };
+  /** Sign in with an email code (admin) */
+  "account.verify": { input: VerifyEmail; output: EmailSession };
   /** Recent activity (read) */
   "activity.list": { input: ActivityQuery; output: Event[] };
   /** State history of one record (read) */
@@ -17496,6 +17644,8 @@ export interface Ops {
   "computer.set_value": { input: ActIn; output: Done3 };
   /** Point at a control (read) */
   "computer.show": { input: ShowIn; output: unknown };
+  /** Start a task in the selected app (write) */
+  "computer.start_task": { input: ComputerTask; output: ComputerTaskStarted };
   /** Computer control status (read) */
   "computer.status": { input: Empty3; output: Status2 };
   /** Stop computer control now (write) */
@@ -17712,6 +17862,8 @@ export interface Ops {
   "conversations.branch": { input: ConversationBranch; output: Conversation };
   /** Find new messages in a group chat (read) */
   "conversations.catch_up": { input: ById; output: GroupCatchUp };
+  /** See team chat settings (read) */
+  "conversations.channel": { input: ById; output: ChannelSettings };
   /** Choose the AI for this chat (write) */
   "conversations.choose_ai": { input: ChooseAi; output: Conversation };
   /** Make room in a long conversation (write) */
@@ -17722,6 +17874,8 @@ export interface Ops {
   "conversations.context_policy": { input: Empty; output: ContextPolicy };
   /** Start a conversation (write) */
   "conversations.create": { input: ConversationCreate; output: Conversation };
+  /** Start a team discussion (write) */
+  "conversations.discuss": { input: StartDiscussion; output: Conversation };
   /** Look at one conversation (read) */
   "conversations.get": { input: ById; output: Conversation };
   /** Import a chat (write) */
@@ -17740,6 +17894,8 @@ export interface Ops {
   "conversations.resume": { input: ById; output: Conversation };
   /** Change AI after this chat finishes its work (write) */
   "conversations.schedule_ai": { input: ScheduleAi; output: Conversation };
+  /** Change team chat settings (write) */
+  "conversations.set_channel": { input: ChannelSettings; output: ChannelSettings };
   /** Set when long chats are shortened (admin) */
   "conversations.set_context_policy": { input: SetContextPolicy; output: ContextPolicy };
   /** Change automatic follow-up suggestions (admin) */
@@ -18000,12 +18156,16 @@ export interface Ops {
   "inbox.settings": { input: Empty; output: Settings };
   /** Change quiet hours (admin) */
   "inbox.settings_save": { input: SettingsSave; output: Settings };
+  /** Stop watching and remove this reminder (write) */
+  "inbox.stop_reply_watch": { input: StopReplyWatch; output: Done };
   /** Ask for a reply suggestion (write) */
   "inbox.suggest": { input: SuggestReply; output: ReplySuggestion };
   /** Read an inbox conversation (read) */
   "inbox.thread": { input: ById; output: ThreadView };
   /** List inbox conversations (read) */
   "inbox.threads": { input: ThreadsQuery; output: ThreadRow[] };
+  /** Watch for a direct email reply (write) */
+  "inbox.watch_reply": { input: StartReplyWatch; output: ReplyWatch };
   /** Take the suggested step (write) */
   "insights.act": { input: Id2; output: Insight };
   /** Dismiss an insight (write) */
@@ -18594,6 +18754,8 @@ export interface Ops {
   "receipts.list": { input: ReceiptsList; output: Receipt[] };
   /** Settle an uncertain action (write) */
   "receipts.settle": { input: ReceiptSettle; output: Receipt };
+  /** Finish a repeating routine early (write) */
+  "routines.finish": { input: RoutineChange; output: Routine };
   /** Open a routine (read) */
   "routines.get": { input: ById; output: RoutineRow };
   /** Look back at a routine (read) */
@@ -18612,6 +18774,8 @@ export interface Ops {
   "routines.save": { input: RoutineSave; output: Routine };
   /** Read a schedule back (read) */
   "routines.schedule_preview": { input: RoutinePreview; output: SchedulePreview };
+  /** Test in a separate conversation (act) */
+  "routines.test": { input: RoutineRunNow; output: WorkflowRun };
   /** Prepare a routine started by another app (write) */
   "routines.webhook_draft": { input: WebRoutineDraft; output: WebRoutine };
   /** List routines started by other apps (read) */

@@ -1141,6 +1141,36 @@ stateDiagram-v2
 | uncertain |  | We cannot tell whether it was sent. It will not be repeated until checked. |
 | discarded | yes | Thrown away without sending. |
 
+## inbox_reply_watch
+
+Stored in `inbox_reply_watches`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> watching
+    watching --> matched: match
+    watching --> stopped: stop
+    watching --> replaced: replace
+    watching --> due: expire
+    watching --> changed: change
+    due --> stopped: stop
+    due --> replaced: replace
+    changed --> stopped: stop
+    changed --> replaced: replace
+    matched --> [*]
+    stopped --> [*]
+    replaced --> [*]
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| watching |  | Waiting for a direct reply. |
+| due |  | The deadline passed without a match. |
+| changed |  | The original send or account changed. |
+| matched | yes | A direct reply cleared this reminder. |
+| stopped | yes | The owner removed this reminder. |
+| replaced | yes | The conversation was closed or another reply was sent. |
+
 ## inbox_thread
 
 Stored in `inbox_threads`.
@@ -1794,6 +1824,7 @@ stateDiagram-v2
     failing --> finished: finish
     failing --> removed: remove
     paused --> active: resume
+    paused --> finished: finish
     paused --> removed: remove
     finished --> active: resume
     finished --> removed: remove

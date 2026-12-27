@@ -633,6 +633,10 @@
       "crate": "business"
     },
     {
+      "text": "A one-time routine cannot have a separate deadline.",
+      "crate": "workflows"
+    },
+    {
       "text": "A paired device already has access to this personal workspace. Review its access first.",
       "crate": "server"
     },
@@ -2281,6 +2285,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change team chat settings",
+      "crate": "agents"
+    },
+    {
       "text": "Change that one.",
       "crate": "plans"
     },
@@ -2311,6 +2319,10 @@
     {
       "text": "Change the step, or give it another path for when it fails.",
       "crate": "workflows"
+    },
+    {
+      "text": "Change the team in the main chat.",
+      "crate": "agents"
     },
     {
       "text": "Change the time in the service that arranged this event.",
@@ -2661,6 +2673,10 @@
       "crate": "careers"
     },
     {
+      "text": "Check email sign-in on this device",
+      "crate": "server"
+    },
+    {
       "text": "Check first that the test person got a message and an email, and that both were right.",
       "crate": "careers"
     },
@@ -2745,6 +2761,10 @@
       "crate": "providers"
     },
     {
+      "text": "Check the Turnstile response",
+      "crate": "server"
+    },
+    {
       "text": "Check the Twilio credentials and voice permissions.",
       "crate": "connect"
     },
@@ -2783,6 +2803,10 @@
     {
       "text": "Check the billing connection",
       "crate": "billing"
+    },
+    {
+      "text": "Check the chat and select the open app again.",
+      "crate": "agents"
     },
     {
       "text": "Check the connection and refresh billing.",
@@ -3065,6 +3089,10 @@
       "crate": "connect"
     },
     {
+      "text": "Choose a deadline in the future.",
+      "crate": "workflows"
+    },
+    {
       "text": "Choose a different personal workspace for each member.",
       "crate": "server"
     },
@@ -3087,6 +3115,10 @@
     {
       "text": "Choose a future local time that occurs once, in the format YYYY-MM-DD HH:MM.",
       "crate": "business"
+    },
+    {
+      "text": "Choose a later deadline or remove it to restart this routine.",
+      "crate": "workflows"
     },
     {
       "text": "Choose a later one.",
@@ -3201,6 +3233,10 @@
       "crate": "business"
     },
     {
+      "text": "Choose a team chat to start a discussion.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose a time from now to 90 days ahead.",
       "crate": "agents"
     },
@@ -3278,6 +3314,10 @@
     },
     {
       "text": "Choose an agent and use a short name and plain instructions.",
+      "crate": "workflows"
+    },
+    {
+      "text": "Choose an agent routine for a test conversation.",
       "crate": "workflows"
     },
     {
@@ -3731,6 +3771,10 @@
     {
       "text": "Comparing every day. Sending is impossible.",
       "crate": "careers"
+    },
+    {
+      "text": "Complete a fresh person check and paste the result here.",
+      "crate": "server"
     },
     {
       "text": "Computer access changed. Check Computer control in Settings.",
@@ -4205,6 +4249,10 @@
       "crate": "business"
     },
     {
+      "text": "Deadline",
+      "crate": "workflows"
+    },
+    {
       "text": "Decide a commercial term",
       "crate": "careers"
     },
@@ -4355,6 +4403,10 @@
     {
       "text": "Dismiss this update on Home",
       "crate": "business"
+    },
+    {
+      "text": "Do a fresh person check in a minute. Hourly limits also apply.",
+      "crate": "server"
     },
     {
       "text": "Do it again",
@@ -4601,12 +4653,20 @@
       "crate": "content"
     },
     {
+      "text": "Email a sign-in code",
+      "crate": "server"
+    },
+    {
       "text": "Email attachments can total up to 20 MB.",
       "crate": "connect"
     },
     {
       "text": "Email in Inbox",
       "crate": "connect"
+    },
+    {
+      "text": "Email sign-in is unavailable. Try again later.",
+      "crate": "server"
     },
     {
       "text": "Email {number} cannot be used. {value}",
@@ -4685,12 +4745,20 @@
       "crate": "browser"
     },
     {
+      "text": "Enter both the Turnstile secret and the Resend key.",
+      "crate": "server"
+    },
+    {
       "text": "Enter it again in Settings. If many are affected, check that this is the same computer and key the data was saved with.",
       "crate": "cli"
     },
     {
       "text": "Enter its key together with the address.",
       "crate": "providers"
+    },
+    {
+      "text": "Enter just one email address.",
+      "crate": "server"
     },
     {
       "text": "Enter one HTTPS proxy address without a login, path or extra settings.",
@@ -4705,8 +4773,16 @@
       "crate": "connect"
     },
     {
+      "text": "Enter the HTTPS address of your Turnstile page without any parameters.",
+      "crate": "server"
+    },
+    {
       "text": "Enter the Twilio account SID, auth token and full number starting with +.",
       "crate": "connect"
+    },
+    {
+      "text": "Enter the email settings or turn off email sign-in.",
+      "crate": "server"
     },
     {
       "text": "Enter the exact amount and a three-letter currency code.",
@@ -5051,6 +5127,10 @@
     {
       "text": "Finding the control under a point is not available here.",
       "crate": "computer"
+    },
+    {
+      "text": "Finish a repeating routine early",
+      "crate": "workflows"
     },
     {
       "text": "Finish by giving your answer; it is checked and the task follows.",
@@ -6446,6 +6526,10 @@
     },
     {
       "text": "It runs by itself from now on, until it is switched off.",
+      "crate": "workflows"
+    },
+    {
+      "text": "It runs by itself until it ends or you switch it off.",
       "crate": "workflows"
     },
     {
@@ -8545,6 +8629,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only a repeating routine with a deadline can finish early.",
+      "crate": "workflows"
+    },
+    {
       "text": "Only a run that failed can be continued.",
       "crate": "workflows"
     },
@@ -8725,6 +8813,10 @@
       "crate": "agents"
     },
     {
+      "text": "Only the owner can change an email watch.",
+      "crate": "connect"
+    },
+    {
       "text": "Only the owner can change generation costs and limits.",
       "crate": "content"
     },
@@ -8799,6 +8891,10 @@
     {
       "text": "Only the owner can disconnect a mailbox.",
       "crate": "market"
+    },
+    {
+      "text": "Only the owner can do this directly.",
+      "crate": "workflows"
     },
     {
       "text": "Only the owner can do this.",
@@ -8990,6 +9086,10 @@
     },
     {
       "text": "Only the owner on this computer can manage Chrome access.",
+      "crate": "server"
+    },
+    {
+      "text": "Only the owner on this computer can set up email sign-in.",
       "crate": "server"
     },
     {
@@ -9775,6 +9875,10 @@
     {
       "text": "Printable invoice",
       "crate": "business"
+    },
+    {
+      "text": "Private reminders to check for your reply",
+      "crate": "connect"
     },
     {
       "text": "Produce campaign pieces",
@@ -10681,6 +10785,10 @@
       "crate": "files"
     },
     {
+      "text": "Remove the discussions before deleting this team chat.",
+      "crate": "agents"
+    },
+    {
       "text": "Remove the names, addresses, texts and replies of every message about {records} record{value} from outreach",
       "crate": "outreach"
     },
@@ -10785,6 +10893,10 @@
       "crate": "connect"
     },
     {
+      "text": "Resend refused the email. Check the sender and key on this computer.",
+      "crate": "server"
+    },
+    {
       "text": "Reshapes data",
       "crate": "market"
     },
@@ -10814,6 +10926,10 @@
     },
     {
       "text": "Restore the original folder and remove any shortcuts in its place.",
+      "crate": "agents"
+    },
+    {
+      "text": "Restore the team chat and discussion before writing.",
       "crate": "agents"
     },
     {
@@ -11757,6 +11873,10 @@
       "crate": "agents"
     },
     {
+      "text": "See team chat settings",
+      "crate": "agents"
+    },
+    {
       "text": "See the comparison and the move under way",
       "crate": "careers"
     },
@@ -11887,6 +12007,10 @@
     {
       "text": "Send a message to a sandbox mailbox",
       "crate": "market"
+    },
+    {
+      "text": "Send a one-time email code",
+      "crate": "server"
     },
     {
       "text": "Send a queued message now",
@@ -12109,6 +12233,18 @@
       "crate": "browser"
     },
     {
+      "text": "Set up email sign-in",
+      "crate": "server"
+    },
+    {
+      "text": "Set up email sign-in again on this computer.",
+      "crate": "server"
+    },
+    {
+      "text": "Set up email sign-in on this computer first.",
+      "crate": "server"
+    },
+    {
       "text": "Set up for this computer; set it up again on the other one.",
       "crate": "server"
     },
@@ -12301,12 +12437,24 @@
       "crate": "connect"
     },
     {
+      "text": "Sign in with an email code",
+      "crate": "server"
+    },
+    {
       "text": "Sign in with {name} itself, then press Check again.",
       "crate": "providers"
     },
     {
       "text": "Sign out of a remote MCP server",
       "crate": "connect"
+    },
+    {
+      "text": "Sign out of the current email account first.",
+      "crate": "server"
+    },
+    {
+      "text": "Sign out of the email account on this device",
+      "crate": "server"
     },
     {
       "text": "Sign out of this account before signing in again.",
@@ -12577,6 +12725,10 @@
       "crate": "agents"
     },
     {
+      "text": "Start a new computer task and select the app again.",
+      "crate": "computer"
+    },
+    {
       "text": "Start a new one if there is something new to say.",
       "crate": "outreach"
     },
@@ -12595,6 +12747,14 @@
     {
       "text": "Start a separate run for the other candidate.",
       "crate": "careers"
+    },
+    {
+      "text": "Start a task in the selected app",
+      "crate": "computer"
+    },
+    {
+      "text": "Start a team discussion",
+      "crate": "agents"
     },
     {
       "text": "Start a video",
@@ -12737,8 +12897,16 @@
       "crate": "outreach"
     },
     {
+      "text": "Stop at {end} or when the agent reports success.",
+      "crate": "workflows"
+    },
+    {
       "text": "Stop background work",
       "crate": "kernel"
+    },
+    {
+      "text": "Stop checking at {end}.",
+      "crate": "workflows"
     },
     {
       "text": "Stop computer control in every workspace",
@@ -12775,6 +12943,10 @@
     {
       "text": "Stop watching",
       "crate": "business"
+    },
+    {
+      "text": "Stop watching and remove this reminder",
+      "crate": "connect"
     },
     {
       "text": "Stop watching for now",
@@ -13119,6 +13291,10 @@
     {
       "text": "Test an AI provider",
       "crate": "providers"
+    },
+    {
+      "text": "Test in a separate conversation",
+      "crate": "workflows"
     },
     {
       "text": "Test work progress",
@@ -14490,6 +14666,10 @@
     },
     {
       "text": "The app changed after it was read: {d}. Nothing was pressed.",
+      "crate": "computer"
+    },
+    {
+      "text": "The app changed after the action. Check the result before trying again.",
       "crate": "computer"
     },
     {
@@ -16381,6 +16561,10 @@
       "crate": "connect"
     },
     {
+      "text": "These are the business’s own plans. The messages themselves are in the file.",
+      "crate": "connect"
+    },
+    {
       "text": "These copies are not from today.",
       "crate": "careers"
     },
@@ -16773,6 +16957,10 @@
       "crate": "workflows"
     },
     {
+      "text": "This code is incorrect or no longer valid.",
+      "crate": "server"
+    },
+    {
       "text": "This comparison is over.",
       "crate": "careers"
     },
@@ -16878,6 +17066,10 @@
     },
     {
       "text": "This email may already have been sent. Check Sent or review its receipt in Activity.",
+      "crate": "connect"
+    },
+    {
+      "text": "This email or reminder changed. Review the thread again.",
       "crate": "connect"
     },
     {
@@ -17369,6 +17561,10 @@
       "crate": "careers"
     },
     {
+      "text": "This routine has ended.",
+      "crate": "workflows"
+    },
+    {
       "text": "This routine is already on the list.",
       "crate": "workflows"
     },
@@ -17462,6 +17658,10 @@
     },
     {
       "text": "This takes a password, a code or a card number. Only the owner types those.",
+      "crate": "computer"
+    },
+    {
+      "text": "This task can only use the open app you selected.",
       "crate": "computer"
     },
     {
@@ -18129,6 +18329,10 @@
       "crate": "agents"
     },
     {
+      "text": "Use a short purpose and a folder in this workspace.",
+      "crate": "agents"
+    },
+    {
       "text": "Use a short title, up to 2,000 characters per reply and up to 500 for the signature.",
       "crate": "connect"
     },
@@ -18313,6 +18517,10 @@
       "crate": "browser"
     },
     {
+      "text": "Use the latest email on the device that requested it, or ask for a new code.",
+      "crate": "server"
+    },
+    {
       "text": "Use the layout by its name.",
       "crate": "business"
     },
@@ -18331,6 +18539,10 @@
     {
       "text": "Use the secret made for this address.",
       "crate": "workflows"
+    },
+    {
+      "text": "Use this computer or a securely connected owner device for email sign-in.",
+      "crate": "server"
     },
     {
       "text": "Use two to ten different slides, all in the same size.",
@@ -18443,6 +18655,10 @@
     {
       "text": "Wait a minute, then try again. Without it the old service would send it a second time.",
       "crate": "careers"
+    },
+    {
+      "text": "Wait before requesting another email code.",
+      "crate": "server"
     },
     {
       "text": "Wait for an update that pins one.",
@@ -18559,6 +18775,10 @@
     {
       "text": "Watch again",
       "crate": "business"
+    },
+    {
+      "text": "Watch for a direct email reply",
+      "crate": "connect"
     },
     {
       "text": "Watched numbers",
@@ -19158,6 +19378,10 @@
     },
     {
       "text": "Write a short correction without passwords, keys or templates.",
+      "crate": "agents"
+    },
+    {
+      "text": "Write a short message for this computer task.",
       "crate": "agents"
     },
     {
@@ -21193,6 +21417,11 @@
     {
       "text": "Use Undo merge (objects.unmerge).",
       "crate": "business",
+      "why": "names an operation or shows code: written for an agent"
+    },
+    {
+      "text": "Use a control from computer.tree in the selected app.",
+      "crate": "computer",
       "why": "names an operation or shows code: written for an agent"
     },
     {

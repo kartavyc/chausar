@@ -3513,6 +3513,96 @@
     ]
   },
   {
+    "name": "inbox_reply_watch",
+    "table": "inbox_reply_watches",
+    "states": [
+      {
+        "name": "watching",
+        "terminal": false,
+        "explain": "Waiting for a direct reply."
+      },
+      {
+        "name": "due",
+        "terminal": false,
+        "explain": "The deadline passed without a match."
+      },
+      {
+        "name": "changed",
+        "terminal": false,
+        "explain": "The original send or account changed."
+      },
+      {
+        "name": "matched",
+        "terminal": true,
+        "explain": "A direct reply cleared this reminder."
+      },
+      {
+        "name": "stopped",
+        "terminal": true,
+        "explain": "The owner removed this reminder."
+      },
+      {
+        "name": "replaced",
+        "terminal": true,
+        "explain": "The conversation was closed or another reply was sent."
+      }
+    ],
+    "events": [
+      "match",
+      "stop",
+      "replace",
+      "expire",
+      "change"
+    ],
+    "transitions": [
+      [
+        "watching",
+        "match",
+        "matched"
+      ],
+      [
+        "watching",
+        "stop",
+        "stopped"
+      ],
+      [
+        "watching",
+        "replace",
+        "replaced"
+      ],
+      [
+        "watching",
+        "expire",
+        "due"
+      ],
+      [
+        "watching",
+        "change",
+        "changed"
+      ],
+      [
+        "due",
+        "stop",
+        "stopped"
+      ],
+      [
+        "due",
+        "replace",
+        "replaced"
+      ],
+      [
+        "changed",
+        "stop",
+        "stopped"
+      ],
+      [
+        "changed",
+        "replace",
+        "replaced"
+      ]
+    ]
+  },
+  {
     "name": "inbox_thread",
     "table": "inbox_threads",
     "states": [
@@ -5563,6 +5653,11 @@
         "paused",
         "resume",
         "active"
+      ],
+      [
+        "paused",
+        "finish",
+        "finished"
       ],
       [
         "paused",
