@@ -344,6 +344,9 @@ impl Runtime for Api {
 
 #[async_trait]
 impl Backend for Api {
+    fn supports_temporary_answers(&self) -> bool {
+        true
+    }
     async fn answer_once(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
         run::turn(self, req, events, 0, &mut Steering::default()).await
     }

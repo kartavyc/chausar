@@ -1505,12 +1505,20 @@
       "crate": "careers"
     },
     {
+      "text": "Ask a temporary question without tools",
+      "crate": "agents"
+    },
+    {
       "text": "Ask again, and the owner will see it as it is now.",
       "crate": "kernel"
     },
     {
       "text": "Ask again, so the owner can read what is there now.",
       "crate": "market"
+    },
+    {
+      "text": "Ask an active agent in an open chat.",
+      "crate": "agents"
     },
     {
       "text": "Ask an agent one thing",
@@ -2958,6 +2966,10 @@
     },
     {
       "text": "Choose a memory limit from zero to one million.",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose a model API for this chat.",
       "crate": "agents"
     },
     {
@@ -8119,6 +8131,10 @@
     {
       "text": "Only Chausar's own modules can publish these copies.",
       "crate": "business"
+    },
+    {
+      "text": "Only a current member or owner can ask here.",
+      "crate": "agents"
     },
     {
       "text": "Only a current member or owner can post here.",
@@ -13789,7 +13805,19 @@
       "crate": "careers"
     },
     {
+      "text": "The AI could not answer the side question. Try again later.",
+      "crate": "agents"
+    },
+    {
+      "text": "The AI did not return a usable side answer.",
+      "crate": "agents"
+    },
+    {
       "text": "The AI for this chat changed in another window.",
+      "crate": "agents"
+    },
+    {
+      "text": "The AI for this chat changed. Close the side question and ask again.",
       "crate": "agents"
     },
     {
@@ -15977,6 +16005,10 @@
       "crate": "business"
     },
     {
+      "text": "This AI cannot answer without a local session or its own tools.",
+      "crate": "agents"
+    },
+    {
       "text": "This AI connection is not allowed in this workspace.",
       "crate": "providers"
     },
@@ -17651,6 +17683,10 @@
     {
       "text": "Use up to 32 facts, one per line, with up to 500 characters each.",
       "crate": "connect"
+    },
+    {
+      "text": "Use up to 4,000 characters per question and 20 earlier exchanges.",
+      "crate": "agents"
     },
     {
       "text": "Uses the AI you connected.",

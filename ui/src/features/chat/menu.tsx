@@ -35,7 +35,7 @@ import {
 } from "@/kit";
 import { useWho } from "@/features/agents/use-agents";
 import { downloadChat } from "./record";
-import { openPanel } from "@/shell/panel";
+import { useSideQuestion } from "./side-question";
 import { go } from "@/shell/router";
 import { useCan } from "@/shell/role";
 import { useAgentWindow } from "./dock-target";
@@ -71,7 +71,10 @@ export function ConversationMenu({
   const archive = useAction("conversations.archive", { onSuccess: () => toast(t("Archived")) });
   const restore = useAction("conversations.restore");
   const branch = useAction("conversations.branch", { onSuccess: (n) => go(`/chat/${n.id}`) });
-  const side = useAction("conversations.create", { onSuccess: (n) => openPanel("conversation", n.id) });
+  const side = useSideQuestion(
+    c,
+    c.agent_ids.flatMap((id) => byId.get(id) ?? []),
+  );
   const remove = useAction("conversations.remove", { onSuccess: () => go("/chat", { replace: true }) });
   // Only what this device may do is offered: a viewer looks, and deleting for good is the owner's.
   const can = useCan();
@@ -138,10 +141,10 @@ export function ConversationMenu({
         icon: CalendarClock,
         onSelect: () => setFollows(true),
       },
-    can("conversations.create") && {
+    side.enabled && {
       label: t("Ask something on the side"),
       icon: MessageSquareDashed,
-      onSelect: () => side.mutate({ parent_id: id, kind: "side", agent_ids: c.agent_ids }),
+      onSelect: () => side.open(),
     },
     can("conversations.branch") && {
       label: t("Continue separately from here"),
@@ -231,6 +234,7 @@ export function ConversationMenu({
           items={items}
         />
       )}
+      {side.pane}
       {renaming && <Rename c={c} onClose={() => setRenaming(false)} />}
     </>
   );

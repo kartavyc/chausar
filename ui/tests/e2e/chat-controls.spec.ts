@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "./fixtures";
@@ -166,6 +166,15 @@ test("a lost first-message receipt never erases the accepted message or repeats 
   expect(sends).toBe(1);
 });
 
+async function expectUnrecorded(home: string, ...words: string[]) {
+  const files = (await readdir(home)).filter((name) => name.startsWith("chausar.sqlite"));
+  expect(files).toContain("chausar.sqlite");
+  for (const file of files) {
+    const bytes = await readFile(join(home, file));
+    for (const text of words) expect(bytes.includes(text), file).toBe(false);
+  }
+}
+
 test("/btw asks once beside a running turn, keeps its context, and leaves the main chat alone", async ({
   page,
   app,
@@ -181,33 +190,60 @@ test("/btw asks once beside a running turn, keeps its context, and leaves the ma
   await expect(page.getByRole("article", { name: "Chausar said" }).first()).toContainText(
     "Line 3 of the list",
   );
-  await box.fill("/btw Which one should I start with?");
+  const question = "Which one should I start with?";
+  const answer = "Start with the first studio task.";
+  app.ai.asked = [];
+  app.ai.turns = [{ when: question, steps: [() => ({ text: answer })] }];
+  // Catch even a write immediately removed when the request starts.
+  await page.evaluate(() => {
+    const put = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (/Which one|first studio task/.test(value)) document.body.dataset.leaked = "yes";
+      return put.call(this, key, value);
+    };
+  });
+  await box.pressSequentially("/btw " + question);
+  await expect(page.getByText(/AI provider may keep/)).toBeVisible();
   await box.press("Enter");
+  const panel = page.getByRole("dialog", { name: "Ask something on the side" });
+  await expect(panel.getByRole("textbox")).toBeFocused();
   await page.keyboard.press("Enter");
-  const panel = page.getByRole("complementary", { name: "Details" });
-  await expect(panel.getByRole("article", { name: "You said" })).toHaveCount(2);
-  await expect(panel.getByRole("article", { name: "You said" }).first()).toContainText(original);
-  await expect(panel.getByRole("article", { name: "You said" }).last()).toContainText(
-    "Which one should I start with?",
-  );
-  await expect(panel.getByRole("article", { name: "Chausar said" }).last()).toContainText(/openai/i);
-  await expect(box).toHaveValue("");
+  await expect(panel.getByRole("article", { name: "You said" })).toHaveText(question);
+  await expect(panel.getByRole("article", { name: "Chausar said" })).toHaveText(answer);
+  const requests = app.ai.asked.filter((body) => JSON.stringify(body.input).includes(question));
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.tools ?? []).toEqual([]);
+  expect(requests[0]).toMatchObject({ store: false });
+  expect(JSON.stringify(requests[0]?.input)).toContain(original);
+  expect(JSON.stringify(requests[0]?.input)).toContain("Line 3 of the list");
+  expect(JSON.stringify(requests[0]?.input)).toContain("Current work: working");
+  await expect(page.locator("body")).not.toHaveAttribute("data-leaked", "yes");
   await page.screenshot({ path: info.outputPath("btw.png") });
-  await page.getByRole("button", { name: "Close panel" }).click();
+  await panel.getByRole("button", { name: "Close panel" }).click();
+  await expect(box).toHaveValue("");
   await expect(page.getByRole("article", { name: "Chausar said" }).first()).toContainText(
     "Line 60 of the list",
     { timeout: 30_000 },
   );
   await expect(page.getByRole("article", { name: "You said" })).toHaveCount(1);
   const chats = (await app.call("conversations.list", {}, ws)) as { id: string; parent_id?: string }[];
-  expect(chats.filter((c) => c.parent_id === id)).toHaveLength(1);
+  expect(chats.filter((c) => c.parent_id === id)).toHaveLength(0);
   expect(await app.call("messages.queue", { conversation_id: id }, ws)).toEqual([]);
+  const saved = JSON.stringify(await app.call("messages.list", { conversation_id: id }, ws));
+  expect(saved).not.toContain(question);
+  expect(saved).not.toContain(answer);
+  await expectUnrecorded(app.home, question, answer);
+  // Explicit branching remains a separate, durable operation.
+  await page.getByRole("button", { name: "More for this conversation" }).click();
+  await page.getByRole("menuitem", { name: "Continue separately from here" }).click();
+  await expect(page).not.toHaveURL(app.url + "/chat/" + id);
+  await expect(page.getByRole("article", { name: "You said" })).toHaveText(original);
+  expect(await app.call("conversations.list", {}, ws)).toContainEqual(
+    expect.objectContaining({ parent_id: id }),
+  );
 });
 
-test("a refused side chat leaves its question in the main composer and sends nothing", async ({
-  page,
-  app,
-}) => {
+test("a refused side question stays editable only in the open sheet", async ({ page, app }) => {
   const ws = await app.workspace("Mango Inn");
   const { id } = (await app.call("conversations.create", {}, ws)) as { id: string };
   let refused = false;
@@ -215,7 +251,7 @@ test("a refused side chat leaves its question in the main composer and sends not
     const server = socket.connectToServer();
     socket.onMessage((message) => {
       const frame = JSON.parse(String(message)) as { id: number; op: string };
-      if (frame.op === "conversations.branch") {
+      if (frame.op === "conversations.side_question") {
         refused = true;
         socket.send(
           JSON.stringify({ id: frame.id, error: { code: "denied", message: "Cannot open the side chat" } }),
@@ -231,6 +267,15 @@ test("a refused side chat leaves its question in the main composer and sends not
   await box.press("Enter");
   await expect.poll(() => refused).toBe(true);
   await expect(page.getByText("Cannot open the side chat", { exact: true })).toBeVisible();
-  await expect(box).toHaveValue(question);
+  await expect(page.getByRole("textbox", { name: "Side question" })).toHaveValue("What should I prepare?");
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(
+    "What should I prepare?",
+  );
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await expect(box).toHaveValue("");
+  await expectUnrecorded(app.home, "What should I prepare?");
   expect(await app.call("messages.list", { conversation_id: id }, ws)).toEqual([]);
+  expect(await app.call("messages.queue", { conversation_id: id }, ws)).toEqual([]);
+  expect(await app.call("conversations.list", {}, ws)).toHaveLength(1);
 });

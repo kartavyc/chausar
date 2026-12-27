@@ -3,7 +3,6 @@ import { asError, EngineError, useCall, type Conversation } from "@/engine";
 import type { Message, Sender } from "@/contracts";
 import { usePeople } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
-import { openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
 import type { Draft } from "./composer";
 
@@ -49,7 +48,7 @@ function confirmsFirst(
 }
 
 /** Start a conversation with these agents (the lead when none) and say the first thing in it. */
-export function useStartChat(sideOf?: string) {
+export function useStartChat() {
   const call = useCall();
   const { mine } = usePeople();
   const here = useRef(false);
@@ -76,7 +75,7 @@ export function useStartChat(sideOf?: string) {
       const prior = emptyStart.current;
       emptyStart.current = null;
       let reusable: Conversation | undefined;
-      if (!sideOf && prior?.call === call && prior.recipients === recipients) {
+      if (prior?.call === call && prior.recipients === recipients) {
         const latest = await call("conversations.get", { id: prior.chat.id }).catch((error) => {
           if (asError(error).code === "not_found") return null;
           throw error;
@@ -101,10 +100,7 @@ export function useStartChat(sideOf?: string) {
         )
           reusable = latest;
       }
-      // A branch snapshots completed messages, leaving the original turn and its queue alone.
-      const c = sideOf
-        ? await call("conversations.branch", { id: sideOf, title: d.text || t("On the side") })
-        : (reusable ?? (await call("conversations.create", { agent_ids: ids })));
+      const c = reusable ?? (await call("conversations.create", { agent_ids: ids }));
       const signal = stay && "signal" in stay ? stay.signal : undefined;
       const show = () => {
         // A receipt can still belong to the dock after its conversation has been
@@ -112,24 +108,19 @@ export function useStartChat(sideOf?: string) {
         if (stay && "delivered" in stay) return stay.delivered(c);
         if (!here.current) return;
         if (stay) return stay.opened(c);
-        if (sideOf) openPanel("conversation", c.id);
-        else {
-          // A first send turns the open draft into a conversation. Keep its
-          // browser in view without forwarding other query data or sending the tab.
-          const { pathname, search } = window.location;
-          const panel = new URLSearchParams(search).get("panel");
-          const keep =
-            (pathname === "/chat/new" || pathname === "/chat") &&
-            panel &&
-            /^browser-tab:tab_[a-zA-Z0-9_-]+$/.test(panel);
-          go(`/chat/${c.id}` + (keep ? "?panel=" + encodeURIComponent(panel) : ""));
-        }
+        // A first send turns the open draft into a conversation. Keep its
+        // browser in view without forwarding other query data or sending the tab.
+        const { pathname, search } = window.location;
+        const panel = new URLSearchParams(search).get("panel");
+        const keep =
+          (pathname === "/chat/new" || pathname === "/chat") &&
+          panel &&
+          /^browser-tab:tab_[a-zA-Z0-9_-]+$/.test(panel);
+        go(`/chat/${c.id}` + (keep ? "?panel=" + encodeURIComponent(panel) : ""));
       };
-      if (sideOf && !d.text) return show();
-      // A branch inherits its parent's choice. For a new chat, save the
-      // preference first: a failed choice must never send via a different AI.
+      // Save the preference first. A failed choice must never send via a different AI.
       signal?.throwIfAborted();
-      if (!sideOf && d.choice) {
+      if (d.choice) {
         try {
           await call("conversations.choose_ai", { id: c.id, choice: d.choice, previous: c.choice ?? null });
         } catch (e) {
@@ -145,10 +136,6 @@ export function useStartChat(sideOf?: string) {
           throw error;
         }
       }
-      // Copied history is not evidence that this new question reached the engine.
-      const after = sideOf
-        ? (await call("messages.list", { conversation_id: c.id, limit: 1 }))[0]?.id
-        : undefined;
       // A voice session may have ended while a new room or its AI was being prepared.
       signal?.throwIfAborted();
       try {
@@ -169,13 +156,14 @@ export function useStartChat(sideOf?: string) {
         if (code === "uncertain") {
           const history = await call("messages.list", {
             conversation_id: c.id,
-            after,
             limit: recoveryLimit,
           }).catch(() => []);
           if (confirmsFirst(c, d, history, mine)) return show();
         } else if (
-          !sideOf &&
-          (code === "invalid_input" || code === "not_allowed_now" || code === "denied" || code === "conflict")
+          code === "invalid_input" ||
+          code === "not_allowed_now" ||
+          code === "denied" ||
+          code === "conflict"
         ) {
           emptyStart.current = { call, recipients, chat: c };
         }
@@ -183,6 +171,6 @@ export function useStartChat(sideOf?: string) {
       }
       show();
     },
-    [call, sideOf, mine],
+    [call, mine],
   );
 }

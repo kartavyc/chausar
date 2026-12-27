@@ -12718,6 +12718,27 @@ export type ShownChange = {
   after?: string | null;
 };
 
+export type SideAnswer = {
+  answer: string;
+  ai: Choice;
+};
+
+export type SideExchange = {
+  question: string;
+  answer: string;
+};
+
+export type SideQuestion = {
+  conversation_id: string;
+  agent_id: string;
+  question: string;
+  earlier?: SideExchange[];
+  /** Only a stale-selection check. The server always chooses the route itself. */
+  expected_choice: Choice;
+  /** Bind follow-ups even when a workspace default was implicit. */
+  previous_ai?: Choice | null;
+};
+
 /** What happens next after asking to sign in. */
 export type SignIn = {
   step: "done";
@@ -17250,6 +17271,8 @@ export interface Ops {
   "conversations.schedule_ai": { input: ScheduleAi; output: Conversation };
   /** Set when long chats are shortened (admin) */
   "conversations.set_context_policy": { input: SetContextPolicy; output: ContextPolicy };
+  /** Ask a temporary question without tools (write) */
+  "conversations.side_question": { input: SideQuestion; output: SideAnswer };
   /** Suggest a follow-up question (write) */
   "conversations.suggest": { input: SuggestNext; output: string | null };
   /** Find this workspace’s team chat (read) */

@@ -38,7 +38,7 @@ import { Audience } from "./audience";
 import { ChatModel } from "./chat-model";
 import { AskScreen } from "./ask-screen";
 import { ChatConnections } from "./connect";
-import { useStartChat } from "./send";
+import { sideNotice, useSideQuestion } from "./side-question";
 
 import { AttachmentTray, useAttachments } from "./attachments";
 import { draftStore, useDraftKey, park, quotedDraft, removeSaved, restore } from "./drafts";
@@ -125,7 +125,16 @@ export function Composer({
     areaKey === "new" && window.__CHAUSAR_SCREEN__ ? draftStore(null) : null,
   );
   const draftSource = scratch ?? draftStore(draftKey);
-  const { text, choice, replyTo, home } = useStore(draftSource);
+  const { text: savedText, choice, replyTo, home } = useStore(draftSource);
+  // Intercept /btw before the first keystroke of the question reaches the persistent
+  // draft. Even an edit to the prefix stays temporary until the box is cleared.
+  const [temporary, setTemporary] = useState<{ key: string; text: string }>();
+  const sideText = temporary?.key === draftKey ? temporary.text : undefined;
+  const text = sideText ?? savedText;
+  const isSide = (v: string) => /^\s*\/btw(?:\s|$)/i.test(v);
+  const side = sideText !== undefined || isSide(text);
+  const aside = useSideQuestion(conversation, team);
+  if (temporary && temporary.key !== draftKey) setTemporary(undefined);
   const workspace = useWorkspace();
   const mayRead = useMay("messages.get");
   const replying = replyTo !== undefined;
@@ -148,16 +157,23 @@ export function Composer({
       : undefined;
   const clearReply = () => draftSource.set((d) => ({ ...d, replyTo: undefined }));
   const tray = useAttachments(draftSource, draftKey, !!scratch);
-  const { files, add, attach, attachments, ready, uploading, failed, hasLocal, clearReady } = tray;
+  const { files, add, attach, attachments, ready, uploading, failed, hasLocal } = tray;
   const owner = useOwner();
-  const setText = (value: string) => draftSource.set((d) => ({ ...d, text: value }));
+  const setText = (value: string) => {
+    if (isSide(value) || (side && value && !/^\s*\/(b(t)?)?$/i.test(value))) {
+      setTemporary({ key: draftKey, text: value });
+      if (sideText === undefined && savedText && draftSource.get().text === savedText)
+        draftSource.set((d) => ({ ...d, text: "" }));
+      return;
+    }
+    setTemporary(undefined);
+    // Another window may have prepared a new ordinary draft while this question was open.
+    if (!value && sideText !== undefined) return;
+    draftSource.set((d) => ({ ...d, text: value }));
+  };
   const [sending, setSending] = useState(false);
   const [talking, setTalking] = useState(false);
-  const aside = useStartChat(conversationId);
-  const mayBranch = useMay("conversations.branch");
-  const side = Boolean(conversationId && /^\/btw(?:\s|$)/i.test(text.trimStart()));
   const replyBlocked = replying && (!reply || side);
-  const startingSide = useRef(false);
   const [chosen, setMode] = useState<"steer" | "queue">();
   const mode = chosen ?? (steers ? "steer" : "queue");
   const area = useRef<HTMLTextAreaElement>(null);
@@ -173,9 +189,8 @@ export function Composer({
     const request = focusOnMount.current;
     if (!request.requested) return;
     request.requested = false;
-    // Selecting "Ask something on the side" restores focus to its own
-    // menu button before the side chat loads. Only that launcher may
-    // pass focus along. Leave other buttons and any active input alone.
+    // Existing saved side chats can pass focus from their original launcher.
+    // Leave other buttons and any active input alone.
     const here = document.activeElement;
     if (
       here === document.body ||
@@ -209,11 +224,11 @@ export function Composer({
     requestAnimationFrame(() => area.current?.focus());
   };
   const suggest = useSuggest(
-    text,
+    side ? "" : text,
     setText,
     area,
     team,
-    Boolean(conversationId && mayBranch),
+    aside.enabled,
     draftSource,
     target,
     side || sending || team.some((a) => a.id !== target?.id && mentions(text, a.name)),
@@ -266,6 +281,7 @@ export function Composer({
   const canSteer =
     !tab && working && !files.length && !side && !otherRequest && !suggest.pin && !suggest.tool;
   const save =
+    !side &&
     !scratch &&
     !uploading &&
     !sending &&
@@ -277,6 +293,8 @@ export function Composer({
         }
       : undefined;
   const empty = !text.trim() && !ready.length;
+  const sideBlocked =
+    side && (!aside.enabled || files.length > 0 || !!suggest.pin || !!suggest.tool || !!tab);
   const send = async (other = false, computer?: { scope: string; id: string }) => {
     if (
       draftSource.get().home !== home ||
@@ -289,27 +307,14 @@ export function Composer({
       failed ||
       uploading ||
       sending ||
-      startingSide.current
+      sideBlocked
     )
       return;
     const now = other ? (mode === "steer" ? "queue" : "steer") : mode;
     const to = team.filter((a) => mentions(text, a.name)).map((a) => a.id);
     if (side) {
-      if (!mayBranch) return;
-      startingSide.current = true;
-      setSending(true);
-      const question = text.trim().slice(4).trim();
-      try {
-        await aside({ text: question, ...(question ? await attachments() : { files: [] }), to });
-        // Never clear a newer draft, the original reply target, or a file added meanwhile.
-        if (draftSource.get().text === text) setText("");
-        if (question) clearReady();
-      } catch (e) {
-        toastError(asError(e));
-      } finally {
-        startingSide.current = false;
-        setSending(false);
-      }
+      aside.open(isSide(text) ? text.trim().slice(4).trim() : text.trim(), area.current);
+      setText("");
       return;
     }
     setSending(true);
@@ -363,7 +368,7 @@ export function Composer({
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
-    if (suggest.onKeyDown(e)) return;
+    if (!side && suggest.onKeyDown(e)) return;
     const held = e.metaKey || e.ctrlKey;
     if (e.key.toLowerCase() === "s" && held && !e.shiftKey && !e.altKey && save) {
       e.preventDefault();
@@ -394,11 +399,12 @@ export function Composer({
   const onPaste = (e: ClipboardEvent) => {
     if (!e.clipboardData.files.length) return;
     e.preventDefault();
-    add(e.clipboardData.files);
+    if (!side) add(e.clipboardData.files);
   };
 
   return (
     <div data-screen-composer="" className="relative">
+      {aside.pane}
       {suggest.dialog}
       {suggest.list}
       <div
@@ -462,6 +468,8 @@ export function Composer({
         <textarea
           ref={area}
           data-message=""
+          autoComplete="off"
+          spellCheck={side ? false : undefined}
           data-draft-busy={sending ? "" : undefined}
           data-chat-recording={talking || voice.mode ? "" : undefined}
           rows={1}
@@ -479,7 +487,7 @@ export function Composer({
           {...suggest.aria}
         />
         <VoiceLine v={voice} />
-        {!scratch && (
+        {!side && !scratch && (
           <DraftTools
             key={draftKey}
             source={draftSource}
@@ -493,7 +501,15 @@ export function Composer({
         )}
         {side && !replying && (
           <p className="px-3 text-sm text-mute" role="status">
-            {mayBranch ? t("Ask something on the side") : t("You cannot open a side conversation here.")}
+            {!aside.enabled ? (
+              t("You cannot open a side conversation here.")
+            ) : sideBlocked ? (
+              t("Remove attachments and selected tools before asking a side question.")
+            ) : (
+              <>
+                {t("Ask something on the side")} · {sideNotice()}
+              </>
+            )}
           </p>
         )}
         {failed && (
@@ -522,60 +538,67 @@ export function Composer({
             }
           >
             <IconButton
+              disabled={side}
               icon={Paperclip}
               label={t("Attach files")}
               plainTip
               onClick={() => pick.current?.click()}
             />
           </Tip>
-          <ComposerTools
-            key={"tools" + draftKey}
-            suggest={suggest}
-            group={team.length > 1}
-            sending={sending}
-            voiceActive={voice.mode !== null || talking}
-            addNotes={(words) => {
-              setText([draftSource.get().text, words].filter(Boolean).join("\n\n"));
-              area.current?.focus();
-            }}
-          />
-          {owner && !scratch && (conversationId || areaKey === "new") && (
+          {!side && (
             <>
-              <BrowserBeside
-                key={"browser" + draftKey}
-                chat={conversationId ?? "new"}
-                mention={suggest.tabs.beside}
+              <ComposerTools
+                key={"tools" + draftKey}
+                suggest={suggest}
+                group={team.length > 1}
+                sending={sending}
+                voiceActive={voice.mode !== null || talking}
+                addNotes={(words) => {
+                  setText([draftSource.get().text, words].filter(Boolean).join("\n\n"));
+                  area.current?.focus();
+                }}
               />
-              <ChatComputer
-                key={"computer" + draftKey + ":" + target?.id}
-                draft={draftSource}
-                conversation={conversation}
-                agent={target}
-                disabled={sending || !!voice.mode || talking}
-                send={(scope, id) => send(false, { scope, id })}
-              />
+              {owner && !scratch && (conversationId || areaKey === "new") && (
+                <>
+                  <BrowserBeside
+                    key={"browser" + draftKey}
+                    chat={conversationId ?? "new"}
+                    mention={suggest.tabs.beside}
+                  />
+                  <ChatComputer
+                    key={"computer" + draftKey + ":" + target?.id}
+                    draft={draftSource}
+                    conversation={conversation}
+                    agent={target}
+                    disabled={sending || !!voice.mode || talking}
+                    send={(scope, id) => send(false, { scope, id })}
+                  />
+                </>
+              )}
+              <AskScreen shortcut={!!scratch} key={draftKey} disabled={sending} attach={attachSelection} />
+              <ChatConnections key={"connect" + draftKey} text={text} />
+              <VoiceButtons v={voice} />
+              <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">{under}</div>
+              {!scratch && (conversationId || areaKey === "home" || areaKey === "new") && (
+                <VoiceMode
+                  key={"talk-" + draftKey}
+                  home={areaKey === "home" && owner && target ? { agent: target.id } : undefined}
+                  onVisible={setTalking}
+                  conversationId={conversationId}
+                  choice={owner ? choice : undefined}
+                  recipients={
+                    recipients ??
+                    (conversation
+                      ? team.filter((a) => conversation.agent_ids.includes(a.id))
+                      : team.filter((a) => a.lead))
+                  }
+                  source={draftSource}
+                  disabled={
+                    sending || voice.mode !== null || (areaKey === "home" && recipients?.length === 0)
+                  }
+                />
+              )}
             </>
-          )}
-          <AskScreen shortcut={!!scratch} key={draftKey} disabled={sending} attach={attachSelection} />
-          <ChatConnections key={"connect" + draftKey} text={text} />
-          <VoiceButtons v={voice} />
-          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">{under}</div>
-          {!scratch && (conversationId || areaKey === "home" || areaKey === "new") && (
-            <VoiceMode
-              key={"talk-" + draftKey}
-              home={areaKey === "home" && owner && target ? { agent: target.id } : undefined}
-              onVisible={setTalking}
-              conversationId={conversationId}
-              choice={owner ? choice : undefined}
-              recipients={
-                recipients ??
-                (conversation
-                  ? team.filter((a) => conversation.agent_ids.includes(a.id))
-                  : team.filter((a) => a.lead))
-              }
-              source={draftSource}
-              disabled={sending || voice.mode !== null || (areaKey === "home" && recipients?.length === 0)}
-            />
           )}
           {otherRequest && !empty && !side && (
             <span
@@ -631,7 +654,7 @@ export function Composer({
                 failed ||
                 uploading ||
                 sending ||
-                (side && !mayBranch) ||
+                sideBlocked ||
                 undefined
               }
               onClick={() => void send()}

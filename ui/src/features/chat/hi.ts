@@ -502,6 +502,14 @@ export const hi = {
   "Open it again": "इसे फिर खोलें",
   Resume: "फिर शुरू करें",
   "More for this conversation": "इस बातचीत के लिए और",
+  "Side question": "अलग सवाल",
+  "Side questions": "अलग सवाल",
+  "Chausar doesn’t save these questions or answers. The AI provider may keep them.":
+    "चौसर ये सवाल या जवाब सेव नहीं करता। एआई सेवा देने वाली कंपनी इन्हें रख सकती है।",
+  "The AI can use recent messages, saved notes and current progress. It can’t use tools.":
+    "एआई हाल के संदेश, सेव किए गए नोट और काम की मौजूदा प्रगति देख सकता है। वह टूल इस्तेमाल नहीं कर सकता।",
+  "Remove attachments and selected tools before asking a side question.":
+    "अलग सवाल पूछने से पहले जुड़ी फ़ाइलें और चुने गए टूल हटाएँ।",
   "Ask something on the side": "साथ में कुछ और पूछें",
   "You cannot open a side conversation here.": "आप यहाँ अलग से बातचीत शुरू नहीं कर सकते।",
   "Continue separately from here": "यहाँ से अलग बातचीत चलाएँ",

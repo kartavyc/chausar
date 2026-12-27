@@ -12,6 +12,19 @@ export const hi: Words = {
     "जवाब देने की शैली 1,200 अक्षरों तक और निर्देश 6,000 अक्षरों तक रखें।",
   "Use plain text without hidden controls, passwords or keys.":
     "सादा पाठ लिखें। छिपे नियंत्रण चिह्न, पासवर्ड या कुंजियाँ शामिल न करें।",
+  "Ask a temporary question without tools": "बिना टूल इस्तेमाल किए अस्थायी सवाल पूछें",
+  "Ask an active agent in an open chat.": "खुली चैट में किसी सक्रिय एजेंट से पूछें।",
+  "Choose a model API for this chat.": "इस चैट के लिए किसी मॉडल का API चुनें।",
+  "Only a current member or owner can ask here.": "यहाँ सिर्फ़ मौजूदा सदस्य या मालिक सवाल पूछ सकते हैं।",
+  "The AI could not answer the side question. Try again later.":
+    "AI अलग सवाल का जवाब नहीं दे पाया। बाद में फिर कोशिश करें।",
+  "The AI did not return a usable side answer.": "AI से अलग सवाल का इस्तेमाल करने लायक जवाब नहीं मिला।",
+  "The AI for this chat changed. Close the side question and ask again.":
+    "इस चैट का AI बदल गया है। अलग सवाल बंद करके फिर से पूछें।",
+  "This AI cannot answer without a local session or its own tools.":
+    "यह AI इस डिवाइस पर सत्र खोले या अपने टूल इस्तेमाल किए बिना जवाब नहीं दे सकता।",
+  "Use up to 4,000 characters per question and 20 earlier exchanges.":
+    "हर सवाल में ज़्यादा से ज़्यादा 4,000 अक्षर और पहले के 20 सवाल-जवाब रखें।",
   "Find new messages in a group chat": "ग्रुप चैट में नए संदेश ढूँढें",
   "Post to the team without asking an agent": "एजेंट से पूछे बिना टीम को संदेश भेजें",
   "The team or chat changed. Review it before posting.": "टीम या चैट बदल गई है। भेजने से पहले जाँचें।",

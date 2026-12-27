@@ -35,6 +35,7 @@ pub mod queue;
 pub mod redact;
 pub mod run;
 pub mod session;
+mod side_question;
 pub mod skill;
 pub mod skill_md;
 pub mod sources;
@@ -153,6 +154,7 @@ impl Module for Agents {
         queue::register(s);
         run::register(s);
         session::register(s);
+        side_question::register(s);
         skill::register(s);
         sources::register(s);
         task::register(s);

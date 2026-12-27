@@ -158,6 +158,16 @@ impl Writer {
     pub fn part(&self, item: &str) -> Option<Part> {
         self.lock().slots.get(item).map(|s| s.part.clone())
     }
+    /// The displayed words can be ahead of the last checkpoint. Match both the
+    /// message and part so a split or a new turn cannot substitute another item.
+    pub(crate) fn current_text(&self, message: &str, index: usize) -> Option<String> {
+        self.lock().slots.values().find_map(|slot| match &slot.part {
+            Part::Text { text } if slot.message == message && slot.index as usize == index => {
+                Some(text.clone())
+            }
+            _ => None,
+        })
+    }
     /// More text for an item.
     pub fn delta(&self, item: &str, more: &str, thinking: bool) -> Result<()> {
         let mut i = self.lock();

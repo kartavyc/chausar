@@ -228,6 +228,27 @@ impl ProviderHub {
         }
         self.entry(id).map(|e| e.runtime).ok_or_else(|| Error::not_found("provider", id))
     }
+    /// One temporary, sessionless answer. Programs can keep local transcripts or have
+    /// tools outside Chausar. Only the model API adapters can do this on a managed hub.
+    /// Do not stream to a run or retry with a provider error that might quote the input.
+    pub async fn temporary_answer(&self, r: &Resolved, req: TurnRequest) -> Option<Result<Ended>> {
+        let caps = r.runtime.capabilities();
+        if caps.executes || caps.sessions {
+            return None;
+        }
+        let entry = self.entry(&r.provider_id)?;
+        if !Arc::ptr_eq(&entry.runtime, &r.runtime) {
+            return None;
+        }
+        let events = tokio::sync::mpsc::channel(1).0;
+        match entry.backend {
+            Some(backend) if backend.supports_temporary_answers() => {
+                Some(backend.answer_once(req, events).await)
+            }
+            None if !self.managed => Some(r.runtime.turn(req, events).await),
+            _ => None,
+        }
+    }
     /// After a turn failed: the next provider from the owner's fallback list, if they made one and
     /// the error is the kind another provider would not hit. `tried` are provider ids already used.
     pub fn fallback(
