@@ -18,8 +18,8 @@
       {
         "id": "OB-agents-003",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-instructions.spec.ts",
-        "note": "Owners can compare, edit and save instructions from a local AGENTS.md or CLAUDE.md, and download either format. File edits never silently replace the profile. The provider folder guard rejects redirected directories. There is no automatic mirror in that folder."
+        "file": "ui/tests/e2e/agent-workspace-rules.spec.ts",
+        "note": "Owners can review, edit and save AGENTS.md or CLAUDE.md in a managed workspace. External changes invalidate stale saves and preserve the editor draft. Applying a file to a profile is a separate choice. Provider workspace equivalence still needs verification."
       },
       {
         "id": "OB-agents-004",
@@ -71,9 +71,9 @@
       },
       {
         "id": "OB-agents-012",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-side-result.spec.ts",
-        "note": "The owner can return a completed side reply to a chat with the same readers, move a queued item, reorder tabs and keep the result after restart. The transcript stores a reference. Agent-initiated work still needs verification."
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-proposed-side-work.spec.ts",
+        "note": "An agent can propose background work. A reviewed proposal starts one isolated side chat and links the result once after reload. Declines persist and a changed parent prevents stale acceptance. Side tabs, independent queues and manual returns have separate local checks."
       },
       {
         "id": "OB-agents-013",
@@ -113,9 +113,9 @@
       },
       {
         "id": "OB-agents-019",
-        "status": "partial",
-        "file": "crates/agents/tests/team.rs",
-        "note": "Teammates can reply and delegate with loop protection. Rich attachments and reactions across agent chats need coverage."
+        "status": "tested",
+        "file": "ui/tests/e2e/teammate-delivery.spec.ts",
+        "note": "A teammate can react without completing a request. One explicit reply delivers the linked image and exact file version. Revoking access prevents both attachments reaching the model. Delegation and loop prevention also have engine checks."
       },
       {
         "id": "OB-agents-020",
@@ -173,9 +173,9 @@
       },
       {
         "id": "OB-agents-029",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-model-side.spec.ts",
-        "note": "A saved side chat keeps a provider, model, effort, fallback and return history independently of its parent and siblings. A delegated work chat shows history but cannot change its model."
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-model-work.spec.ts",
+        "note": "The owner can set AI choices for future delegated work and inspect fallback and return in English and Hindi. Side chats preserve their own provider, model, effort and fallback separately from parent and siblings. Local providers simulated quota and recovery."
       },
       {
         "id": "OB-agents-030",
@@ -336,8 +336,8 @@
       {
         "id": "OB-messaging-021",
         "status": "partial",
-        "file": "ui/tests/e2e/command-search.spec.ts",
-        "note": "Cmd or Ctrl with F highlights chat matches and navigates older history. Cmd or Ctrl with K searches agents, channels, files, routines, pages and permitted actions. Up to 200 matching messages are shown. Desktop search across all server workspaces needs verification."
+        "file": "ui/tests/e2e/workspace-search.spec.ts",
+        "note": "Find highlights and navigates the current chat. Command search covers workspace entities and actions. An explicit query can search messages in selected permitted workspaces, open older matches and disregard stale responses. Other entity types are still scoped to the open workspace."
       },
       {
         "id": "OB-messaging-022",
@@ -433,7 +433,7 @@
         "id": "OB-workspace-005",
         "status": "partial",
         "file": "ui/tests/e2e/panel-tabs.spec.ts",
-        "note": "Keep related tasks and runs in reorderable side tabs. Return with drafts intact or use the separate resizable pane for interactive replies. No arbitrary multiway pane layout."
+        "note": "Desktop panels support reordering, split groups, moving and maximizing with keyboard alternatives. Drafts survive moves. Coverage of every listed pane type in the same tab system remains incomplete."
       },
       {
         "id": "OB-workspace-006",
@@ -450,8 +450,8 @@
       {
         "id": "OB-workspace-008",
         "status": "partial",
-        "file": "ui/tests/e2e/task-guide.spec.ts",
-        "note": "Task assignment can use an AI recommendation. Direct mentions stay with their recipients. Group messages without a mention do not automatically choose a specialist."
+        "file": "ui/tests/e2e/chat-channel-routing.spec.ts",
+        "note": "Explicit mentions and human-only messages avoid a separate routing call. Group users can inspect a lead recommendation and reasons before specialists answer separately. Removing a specialist invalidates confirmation. Fully automatic routing and root task equivalence remain open."
       },
       {
         "id": "OB-workspace-009",
@@ -1248,8 +1248,8 @@
       {
         "id": "OB-workflows-001",
         "status": "partial",
-        "file": "ui/tests/e2e/workflow-autosave.spec.ts",
-        "note": "Desktop tests cover autosave, two conflicting writers, restart recovery, branch insertion, undo and restore while preserving intervening work. History is paginated at 50 rather than discarded. Full port compatibility needs verification."
+        "file": "ui/tests/e2e/workflow-connections.spec.ts",
+        "note": "Graph checks cover branch and repeat wiring, absent ports, invalid drops, approval fall-through, undo, autosave, conflict recovery and restore. Versions paginate at 50. Complete typed data-port compatibility remains open."
       },
       {
         "id": "OB-workflows-002",
@@ -3018,9 +3018,9 @@
         "id": "RZ-084",
         "area": "Connections",
         "name": "Discover and poll MCP event types for routines",
-        "status": "missing",
-        "file": "crates/workflows/src/trigger.rs",
-        "note": "Local triggers consume engine events. No discovery of server event schemas, event cursor or polling of the MCP events extension was found.",
+        "status": "partial",
+        "file": "ui/tests/e2e/mcp-event-routine.spec.ts",
+        "note": "Owners can explicitly discover polling events, validate event arguments and save a paused routine. End-to-end resume, cursor replay and failure recovery are being verified against a loopback MCP server.",
         "upstream": [
           "packages/adapters/src/mcp/events/event-client.ts",
           "packages/adapters/src/mcp/events/event-protocol.ts"
@@ -3125,9 +3125,9 @@
         "id": "RZ-093",
         "area": "Administration",
         "name": "Count personal and shared integrations across an organization",
-        "status": "missing",
-        "file": "ui/src/features/connections/screen.tsx",
-        "note": "Connections shows workspace configuration. No organization inventory with distinct member counts, shared totals and grouped private providers was found.",
+        "status": "tested",
+        "file": "ui/tests/e2e/integration-inventory.spec.ts",
+        "note": "Saved teams show the owner member counts, shared totals and private connections by provider. The English and Hindi desktop and the engine refuse inventory access to paired members and isolate unrelated workspaces.",
         "upstream": [
           "apps/api/src/routes/organizations.ts",
           "packages/db/src/spaces/integration-inventory.ts"
@@ -3218,9 +3218,9 @@
         "id": "RZ-101",
         "area": "Autonomy",
         "name": "Watch a product variant for a return to stock",
-        "status": "missing",
-        "file": "crates/workflows/src/routines/mod.rs",
-        "note": "Generic read checks can look for a change. There is no dedicated public product-page reader and variant availability comparison in the routine definition.",
+        "status": "tested",
+        "file": "ui/tests/e2e/product-stock.spec.ts",
+        "note": "The desktop watches a selected variant, alerts on a return to stock, keeps one alert through restart, and removes the watch and notice on request. A local storefront exercised actual unauthenticated page reads. Live sites and other product formats are unverified.",
         "upstream": [
           "packages/adapters/src/routines/routine-restock-watch.ts",
           "packages/adapters/src/routines/routine-restock-page.ts"
@@ -3325,9 +3325,9 @@
         "id": "RZ-110",
         "area": "Autonomy",
         "name": "Set aside untouched work while preserving scheduled follow-ups",
-        "status": "missing",
-        "file": "crates/agents/src/task.rs",
-        "note": "Tasks can wait, get stuck or be reopened. No process was found that parks untouched notes after two weeks while exempting items covered by pending follow-ups.",
+        "status": "tested",
+        "file": "ui/tests/e2e/task-set-aside.spec.ts",
+        "note": "Owners can enable automatic set-aside for quiet work and restore it in English and Hindi. Scheduled follow-ups are protected. Tests use a disposable workspace and local dates.",
         "upstream": [
           "packages/adapters/src/routines/strategic-initiative.ts"
         ]
@@ -4389,9 +4389,9 @@
         "id": "RZ-199",
         "area": "Desktop",
         "name": "Remember trusted sites for links opened from chat",
-        "status": "missing",
-        "file": "ui/src/kit/markdown.tsx",
-        "note": "External links open through an anchor with opener and referrer protection. No per-site confirmation, saved trust choice and removal list was found in the chat link flow.",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-trusted-sites.spec.ts",
+        "note": "Chat reviews a destination before opening, remembers only the chosen HTTPS origin for the workspace and login, and honors revocation across tabs. Unsafe links are blocked. HTTP, alternate ports and internationalized names remain reviewable.",
         "upstream": [
           "apps/web/src/components/messages/markdown-link-prompt.tsx",
           "apps/web/src/lib/integrations/trusted-link-sites.ts"
