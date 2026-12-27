@@ -753,6 +753,19 @@ export const hi = {
   "Stop watching for now": "अभी के लिए देखना रोकें",
   "Stop watching": "देखना बंद करें",
   "A page": "कोई पेज",
+  Watching: "निगरानी",
+  "A product variant": "उत्पाद का कोई विकल्प",
+  "Choose what to watch, including a product variant you want back in stock.":
+    "चुनें कि किस पर नज़र रखनी है, जैसे किसी उत्पाद का विकल्प जिसका स्टॉक लौटने का आपको इंतज़ार है।",
+  "Back in stock. See Home for the update.": "फिर स्टॉक में है। अपडेट होम पर देखें।",
+  "Variant {variant}": "विकल्प {variant}",
+  "Watching stock every hour": "हर घंटे स्टॉक की जाँच",
+  "Fill in every field first": "पहले सभी जानकारी भरें",
+  "Use a public product page you can open without signing in.":
+    "ऐसा सार्वजनिक उत्पाद पेज इस्तेमाल करें जिसे आप बिना साइन इन किए खोल सकते हैं।",
+  "Exact variant": "सटीक विकल्प",
+  "Enter the SKU, ID or full variant name as shown on the page. Chausar checks every hour and alerts you when it is back in stock.":
+    "पेज पर दिया गया SKU, ID या विकल्प का पूरा नाम भरें। Chausar हर घंटे जाँचता है और स्टॉक लौटने पर आपको बताता है।",
   "A competitor": "कोई प्रतियोगी",
   "A market": "कोई बाज़ार",
   "Words to search for": "खोजने के लिए शब्द",

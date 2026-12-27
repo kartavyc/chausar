@@ -326,6 +326,16 @@ export const hi: Words = {
     "कनेक्शन में कोई ईमेल खाता जोड़ें, फिर यह कदम दोबारा उठाएँ।",
   "Give a page to watch, or words to search for.": "देखते रहने के लिए कोई पेज दें, या खोजने के लिए शब्द।",
   "Give it a short name, up to 120 letters.": "इसे छोटा नाम दें, ज़्यादा से ज़्यादा 120 अक्षर।",
+  "Enter a public HTTPS product page address without sign-in details.":
+    "साइन इन की जानकारी के बिना उत्पाद के सार्वजनिक HTTPS पेज का पता भरें।",
+  "Enter the variant's exact SKU, ID or full name, up to 120 characters.":
+    "विकल्प का सटीक SKU, ID या पूरा नाम भरें, अधिकतम 120 अक्षर।",
+  "Could not verify stock for this variant.": "इस विकल्प के स्टॉक की पुष्टि नहीं हो सकी।",
+  "The watched variant is in stock.": "चुना गया विकल्प स्टॉक में है।",
+  "The watched variant is out of stock.": "चुना गया विकल्प स्टॉक में नहीं है।",
+  "Product variant back in stock": "उत्पाद का चुना गया विकल्प फिर स्टॉक में है",
+  "Checks stock every hour and tells you when the variant is back.":
+    "हर घंटे स्टॉक की जाँच करता है और विकल्प लौटने पर आपको बताता है।",
   "Look now": "अभी देखें",
   "Mark a briefing as shown": "ब्रीफ़िंग को दिखाया गया मानें",
   "Quiet hours need times like 21:00 and 07:00.": "शांत घंटों के लिए 21:00 और 07:00 जैसे समय चाहिए।",

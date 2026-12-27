@@ -3209,6 +3209,10 @@
       "crate": "outreach"
     },
     {
+      "text": "Checks stock every hour and tells you when the variant is back.",
+      "crate": "business"
+    },
+    {
       "text": "Choose 1 to 100000 steps and at most an hour between them.",
       "crate": "server"
     },
@@ -4441,6 +4445,10 @@
       "crate": "computer"
     },
     {
+      "text": "Could not verify stock for this variant.",
+      "crate": "business"
+    },
+    {
       "text": "Could not verify the linked app. Check it in Composio and try again.",
       "crate": "connect"
     },
@@ -5073,6 +5081,10 @@
       "crate": "content"
     },
     {
+      "text": "Enter a public HTTPS product page address without sign-in details.",
+      "crate": "business"
+    },
+    {
       "text": "Enter a quantity from 1 to 10,000. Only the owner can subtract.",
       "crate": "plans"
     },
@@ -5155,6 +5167,10 @@
     {
       "text": "Enter the provider’s HTTPS origin without a path, password or query.",
       "crate": "billing"
+    },
+    {
+      "text": "Enter the variant's exact SKU, ID or full name, up to 120 characters.",
+      "crate": "business"
     },
     {
       "text": "Enter this workspace's own value for {name}.",
@@ -10451,6 +10467,10 @@
     {
       "text": "Produce the campaign first.",
       "crate": "content"
+    },
+    {
+      "text": "Product variant back in stock",
+      "crate": "business"
     },
     {
       "text": "Profit by customer",
@@ -16485,6 +16505,10 @@
       "crate": "browser"
     },
     {
+      "text": "The page redirected to a different web origin.",
+      "crate": "net"
+    },
+    {
       "text": "The page says",
       "crate": "browser"
     },
@@ -17059,6 +17083,14 @@
     {
       "text": "The waiting list is only for agents that work across candidates.",
       "crate": "careers"
+    },
+    {
+      "text": "The watched variant is in stock.",
+      "crate": "business"
+    },
+    {
+      "text": "The watched variant is out of stock.",
+      "crate": "business"
     },
     {
       "text": "The web secret \"{name}\" is empty.",

@@ -69,7 +69,9 @@ function Step({ i }: { i: Insight }) {
   const can = useCan();
   const place = opens(i);
   // A watched thing that changed can be told to stop from where it speaks.
-  const watch = i.kind === "watch_change" ? i.evidence.find((e) => e.startsWith("wch_")) : undefined;
+  const watch = ["watch_change", "stock_returned"].includes(i.kind)
+    ? i.evidence.find((e) => e.startsWith("wch_"))
+    : undefined;
   const stop = useAction("watches.remove", { onSuccess: () => toast(t("No longer watched.")) });
   return (
     <li className="flex flex-col gap-2 py-3">

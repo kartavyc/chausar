@@ -127,6 +127,7 @@ export const SCOPED = [
   { file: "business/src/detectors_work.rs", calls: { finding: [4, 5], step: [0] }, lets: [] },
   // A watched thing's title, and what its last look says.
   { file: "business/src/watch.rs", calls: {}, lets: ["said", "note", "n", "why"] },
+  { file: "business/src/watch/stock.rs", calls: {}, lets: ["note"], constants: ["TITLE", "WAKE_DETAIL"] },
 ];
 /** Struct and JSON fields (`summary: ..`, `"why": ..`) whose value is shown to the owner. */
 export const FIELDS = new Set([

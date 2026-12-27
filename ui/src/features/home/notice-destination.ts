@@ -7,6 +7,7 @@ export function destination(n: Pick<NoticeLine, "path" | "kind" | "key">): strin
     return id && n.key === "ai-sign-in:" + id ? n.path : undefined;
   }
   if (n.path === "/") return "/";
+  if (n.kind === "watch" && n.path === "/settings/watching") return n.path;
   if (n.kind === "assigned") return "/work?focus=mine";
   if (n.kind === "needs_you") {
     const id = /^\/approvals\/([a-zA-Z0-9_-]+)$/.exec(n.path)?.[1];

@@ -2,7 +2,7 @@
 //! address written another way, and not through a redirect.
 
 use chausar_kernel::Code;
-use chausar_net::{Guard, Request, Url, blocked, send};
+use chausar_net::{Guard, Request, Url, blocked, send, send_same_origin};
 use std::net::IpAddr;
 
 #[test]
@@ -115,6 +115,12 @@ async fn a_redirect_home_is_refused() {
     let r =
         send(Request::get(Url::parse(&outer.replace("outer.test", "127.0.0.1")).unwrap()), &g).await.unwrap();
     assert_eq!(r.text(), "router admin page: secret", "only because the owner named that host");
+    let e =
+        send_same_origin(Request::get(Url::parse(&outer.replace("outer.test", "127.0.0.1")).unwrap()), &g)
+            .await
+            .err()
+            .unwrap();
+    assert_eq!(e.code, Code::InvalidInput, "a different port is a different origin");
     let g = Guard {
         allowed_hosts: vec![format!("127.0.0.1:{}", outer.rsplit(':').next().unwrap().trim_end_matches('/'))],
         allow_private: false,

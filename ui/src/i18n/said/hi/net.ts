@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the net crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The page redirected to a different web origin.": "पेज ने दूसरे वेब पते पर भेजा।",
   "A saved key is never sent to {host} over plain http, where anyone on the way could read it.":
     "सहेजी गई कुंजी {host} को सादे http पर कभी नहीं भेजी जाती, जहाँ रास्ते में कोई भी उसे पढ़ सकता है।",
   "A saved key is only sent to an https:// address.": "सहेजी गई कुंजी केवल https:// पते पर भेजी जाती है।",

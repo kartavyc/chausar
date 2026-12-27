@@ -23,11 +23,10 @@ import {
 } from "@/kit";
 import { useMay } from "@/shell/role";
 
-type Kind = "page" | "competitor" | "market" | "conversation";
+type Kind = "page" | "restock" | "competitor" | "market" | "conversation";
 
 /**
- * Pages, competitors and markets Chausar looks at once a day. A change becomes something worth
- * looking at on Home, with where it was seen; what the page says stays marked as from outside.
+ * Set up and manage the subjects Chausar checks for changes.
  */
 export function Watching() {
   const list = useOp("watches.list", {}, { topics: ["watches", "insights"] });
@@ -54,7 +53,7 @@ export function Watching() {
           {(ws) =>
             ws.length === 0 ? (
               <Empty title={t("Nothing is watched yet")}>
-                {t("Name a page, a competitor or a market, and Chausar tells you when it changes.")}
+                {t("Choose what to watch, including a product variant you want back in stock.")}
               </Empty>
             ) : (
               <List>
@@ -84,21 +83,38 @@ function One({ w, may }: { w: Watched; may: boolean }) {
   const look = useAction("watches.look", {
     quiet: true,
     onSuccess: (r) =>
-      toast(r.raised ? t("Something changed. It is on Home.") : (said(r.watch.last_note) ?? t("Looked."))),
+      toast(
+        r.raised
+          ? r.watch.kind === "restock"
+            ? t("Back in stock. See Home for the update.")
+            : t("Something changed. It is on Home.")
+          : (said(r.watch.last_note) ?? t("Looked.")),
+      ),
   });
   const pause = useAction("watches.pause");
   const resume = useAction("watches.resume");
   const remove = useAction("watches.remove");
   const paused = w.state === "paused";
+  const restock = w.kind === "restock";
   return (
     <Row
       title={w.subject}
+      stack={restock}
       sub={
-        <>
-          {w.url ?? w.query ?? kindWords(w.kind)}
-          {paused && ` · ${t("Paused")}`}
-          {w.last_note && ` · ${said(w.last_note)}`}
-        </>
+        restock ? (
+          <span className="block whitespace-normal">
+            {t("Variant {variant}", { variant: w.query ?? "" })} ·{" "}
+            {paused ? t("Paused") : t("Watching stock every hour")}
+            {w.last_note && <span className="block">{said(w.last_note)}</span>}
+            {w.url && <span className="block break-all text-mute">{w.url}</span>}
+          </span>
+        ) : (
+          <>
+            {w.url ?? w.query ?? kindWords(w.kind)}
+            {paused && ` · ${t("Paused")}`}
+            {w.last_note && ` · ${said(w.last_note)}`}
+          </>
+        )
       }
       meta={
         w.last_checked_at ? (
@@ -139,13 +155,18 @@ function AddWatch({ onClose }: { onClose: () => void }) {
   const [kind, setKind] = useState<Kind>("page");
   const [subject, setSubject] = useState("");
   const [where, setWhere] = useState("");
+  const [variant, setVariant] = useState("");
   const [thread, setThread] = useState<string>();
   const talks = useHas("inbox.threads");
   const threads = useOp("inbox.threads", { limit: 30 }, { enabled: kind === "conversation" });
   const save = useAction("watches.save", { quiet: true, onSuccess: onClose });
   const talk = kind === "conversation";
+  const stock = kind === "restock";
+  const web = kind === "page" || stock;
+  const complete = subject.trim() && (talk ? thread : where.trim()) && (!stock || variant.trim());
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (!complete) return;
     if (talk) {
       save.mutate({ subject: subject.trim(), kind, target: thread ?? null });
       return;
@@ -153,8 +174,8 @@ function AddWatch({ onClose }: { onClose: () => void }) {
     save.mutate({
       subject: subject.trim(),
       kind,
-      url: kind === "page" ? where.trim() : null,
-      query: kind === "page" ? null : where.trim(),
+      url: web ? where.trim() : null,
+      query: stock ? variant.trim() : web ? null : where.trim(),
     });
   };
   return (
@@ -169,7 +190,7 @@ function AddWatch({ onClose }: { onClose: () => void }) {
           type="submit"
           form="watch-add"
           busy={save.isPending}
-          why={(!subject.trim() || !(talk ? thread : where.trim())) && t("Fill in both first")}
+          why={!complete && (stock ? t("Fill in every field first") : t("Fill in both first"))}
         >
           {t("Watch")}
         </Button>
@@ -182,6 +203,7 @@ function AddWatch({ onClose }: { onClose: () => void }) {
           onChange={(v) => setKind(v as Kind)}
           options={[
             { value: "page", label: t("A page") },
+            { value: "restock", label: t("A product variant") },
             { value: "competitor", label: t("A competitor") },
             { value: "market", label: t("A market") },
             ...(talks ? [{ value: "conversation", label: t("A conversation") }] : []),
@@ -213,7 +235,7 @@ function AddWatch({ onClose }: { onClose: () => void }) {
           </Field>
         ) : (
           <Field
-            label={kind === "page" ? t("Web address") : t("Words to search for")}
+            label={web ? t("Web address") : t("Words to search for")}
             error={
               save.error && (
                 <>
@@ -222,17 +244,29 @@ function AddWatch({ onClose }: { onClose: () => void }) {
               )
             }
             hint={
-              kind === "page"
-                ? t("Chausar reads the page once a day and compares it with the day before.")
-                : t("Needs Exa or Firecrawl in Connections, with a monthly allowance.")
+              stock
+                ? t("Use a public product page you can open without signing in.")
+                : web
+                  ? t("Chausar reads the page once a day and compares it with the day before.")
+                  : t("Needs Exa or Firecrawl in Connections, with a monthly allowance.")
             }
           >
             <Input
               value={where}
               onChange={(e) => setWhere(e.target.value)}
-              placeholder={kind === "page" ? "https://" : undefined}
-              inputMode={kind === "page" ? "url" : undefined}
+              placeholder={web ? "https://" : undefined}
+              inputMode={web ? "url" : undefined}
             />
+          </Field>
+        )}
+        {stock && (
+          <Field
+            label={t("Exact variant")}
+            hint={t(
+              "Enter the SKU, ID or full variant name as shown on the page. Chausar checks every hour and alerts you when it is back in stock.",
+            )}
+          >
+            <Input value={variant} onChange={(e) => setVariant(e.target.value)} maxLength={120} />
           </Field>
         )}
       </form>

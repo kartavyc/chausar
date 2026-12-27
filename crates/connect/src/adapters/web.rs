@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod stock;
+
 pub struct Web(Manifest);
 
 #[derive(Deserialize, JsonSchema)]
@@ -12,6 +14,9 @@ pub struct Fetch {
     /// Longest text to return (default 20000 characters).
     #[serde(default)]
     pub max_chars: Option<usize>,
+    /// Exact product variant SKU, ID or full name. Returns only the observed availability.
+    #[serde(default)]
+    pub stock_variant: Option<String>,
 }
 #[derive(Deserialize, JsonSchema)]
 pub struct Search {
@@ -179,7 +184,10 @@ impl Connector for Web {
         match verb {
             "fetch" => {
                 let i: Fetch = parse(input)?;
-                fetch_page(c, &i.url, i.max_chars.unwrap_or(20_000)).await
+                match i.stock_variant {
+                    Some(variant) => stock::fetch(c, &i.url, &variant).await,
+                    None => fetch_page(c, &i.url, i.max_chars.unwrap_or(20_000)).await,
+                }
             }
             "search" => {
                 let i: Search = parse(input)?;

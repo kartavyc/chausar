@@ -7,6 +7,7 @@
 
 use super::{quiet_until, settings, waiting, workspace_words};
 use crate::util;
+use crate::watch::STOCK_RETURNED;
 use chausar_kernel::check_in::ModelSignInNotices;
 use chausar_kernel::{Actor, Ctx, Ms, Result};
 use rusqlite::params;
@@ -70,11 +71,11 @@ pub async fn now(c: &Ctx, ask: NoticesAsk) -> Result<NoticesNow> {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut q = db.prepare(
-            "SELECT id, title, body, updated_at FROM insights WHERE workspace_id=? AND kind='watch_change' AND state='open' AND updated_at>? ORDER BY updated_at",
+            "SELECT id, kind, title, body, updated_at FROM insights WHERE workspace_id=? AND kind IN ('watch_change', ?) AND state='open' AND updated_at>? ORDER BY updated_at",
         )?;
         let watches = q
-            .query_map(params![ws, now - DAY], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Ms>(3)?))
+            .query_map(params![ws, STOCK_RETURNED, now - DAY], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, Ms>(4)?))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok((name, lang, quiet, briefings, floods, watches))
@@ -229,13 +230,18 @@ pub async fn now(c: &Ctx, ask: NoticesAsk) -> Result<NoticesNow> {
     }
 
     // A watched thing that changed, while its insight is open.
-    for (id, title, body, at) in watches {
+    for (id, kind, title, body, at) in watches {
+        let stock = kind == STOCK_RETURNED;
         list.push(NoticeLine {
             key: id.clone(),
             kind: "watch".into(),
-            title,
+            title: if stock && hi {
+                "उत्पाद का चुना गया विकल्प फिर स्टॉक में है".into()
+            } else {
+                title
+            },
             body,
-            path: "/".into(),
+            path: if stock { "/settings/watching" } else { "/" }.into(),
             things: vec![id],
             at,
         });

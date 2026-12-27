@@ -711,6 +711,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "chausar-kernel",
+ "chausar-net",
  "chrono",
  "chrono-tz",
  "futures",

@@ -13,6 +13,7 @@ workspace = true
 futures.workspace = true
 async-trait.workspace = true
 chausar-kernel.workspace = true
+chausar-net = { path = "../net" }
 chrono.workspace = true
 chrono-tz.workspace = true
 hex.workspace = true

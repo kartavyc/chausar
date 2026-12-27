@@ -170,6 +170,15 @@ impl Answer {
 const SAFE_ACROSS: [&str; 3] = ["accept", "accept-language", "user-agent"];
 
 pub async fn send(r: Request, g: &Guard) -> Result<Answer> {
+    send_redirects(r, g, false).await
+}
+
+/// Read within the exact origin the caller named, including its scheme and port.
+pub async fn send_same_origin(r: Request, g: &Guard) -> Result<Answer> {
+    send_redirects(r, g, true).await
+}
+
+async fn send_redirects(r: Request, g: &Guard, same_origin: bool) -> Result<Answer> {
     let mut url = r.url.clone();
     let mut headers = r.headers.clone();
     let private = r.headers.keys().any(|k| !SAFE_ACROSS.contains(&k.as_str()));
@@ -193,6 +202,9 @@ pub async fn send(r: Request, g: &Guard) -> Result<Answer> {
             let next =
                 res.headers().get("location").and_then(|l| l.to_str().ok()).and_then(|l| url.join(l).ok());
             if let Some(next) = next {
+                if same_origin && next.origin() != r.url.origin() {
+                    return Err(Error::invalid("The page redirected to a different web origin."));
+                }
                 if private && url.scheme() == "https" && next.scheme() == "http" {
                     return Err(Error::invalid(format!(
                         "{host} sent us to an unencrypted address, so the request was not repeated there."

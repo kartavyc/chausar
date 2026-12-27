@@ -1,14 +1,15 @@
 //! Watched subjects: a page, a competitor or a market the owner names, or something Chausar keeps
-//! itself (a record, a conversation, a record's date; see `inside`). Chausar looks at most once a
-//! day through the research tools that exist (`web.fetch` for a page, a search tool for the rest),
-//! only inside the monthly allowance of a paid one, and raises an insight only for a real change,
-//! with its source. What it brings back is outside text and stays marked as such.
+//! itself (a record, a conversation, a record's date; see `inside`). Public product variants
+//! have a separate hourly check (see `stock`). Page and search watches use existing tools daily,
+//! within the monthly allowance of a paid tool, and mark outside text as such.
 //!
 //! The looking runs as an agent called `watcher`, never as the owner or as Chausar: it gets no more
 //! than an agent would, so an address that could carry data out, or a paid call past the allowance,
 //! stops and asks like any agent's.
 
 mod inside;
+mod stock;
+pub(crate) use stock::FINDING as STOCK_RETURNED;
 
 use crate::insights::{self, Finding, Suggestion};
 use crate::util;
@@ -69,7 +70,7 @@ machine! {
 pub struct Watched {
     pub id: String,
     pub subject: String,
-    /// `page`, `competitor` or `market`; or `record`, `conversation` or `due` for what Chausar keeps.
+    /// `page`, `restock`, `competitor`, `market`, `record`, `conversation` or `due`.
     pub kind: String,
     pub url: Option<String>,
     pub query: Option<String>,
@@ -92,7 +93,7 @@ pub struct Watched {
 pub struct WatchSave {
     /// What to call it: "Sharma Tailors", "Saree prices in Pune".
     pub subject: String,
-    /// `page`, `competitor`, `market`, `record`, `conversation` or `due`.
+    /// `page`, `restock`, `competitor`, `market`, `record`, `conversation` or `due`.
     pub kind: String,
     /// The record (for `record` and `due`) or conversation (`conversation`) to watch.
     #[serde(default)]
@@ -103,8 +104,7 @@ pub struct WatchSave {
     /// A page to watch. Read for free.
     #[serde(default)]
     pub url: Option<String>,
-    /// What to search for, for a competitor or a market. Needs a search service with a monthly
-    /// allowance.
+    /// Search terms for a competitor or market, or the exact variant SKU, ID or name for `restock`.
     #[serde(default)]
     pub query: Option<String>,
 }
@@ -163,7 +163,13 @@ pub fn schedule_all(k: &Kernel) -> Result<()> {
         Ok(q.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
     })?;
     for ws in ids {
-        k.db().write(|tx| schedule(tx, &ws).map(|_| ()))?;
+        k.db().write(|tx| {
+            schedule(tx, &ws)?;
+            if list(tx, &ws)?.iter().any(stock::active) {
+                stock::schedule(tx, &ws)?;
+            }
+            Ok(())
+        })?;
     }
     Ok(())
 }
@@ -338,6 +344,9 @@ async fn look_when(c: &Ctx, id: &str, asked: bool) -> Result<bool> {
     let ws = c.workspace()?.to_string();
     let now = c.k.now();
     let w = c.read(|db| get(db, &ws, id))?;
+    if w.kind == stock::KIND {
+        return stock::look(c, &ws, &w, now).await;
+    }
     let every = match (inside::is_inside(&w.kind), asked) {
         (true, true) => 0,
         (true, false) => EVERY_INSIDE,
@@ -546,7 +555,12 @@ pub fn waking(c: &Connection, ws: &str) -> Result<Vec<chausar_kernel::hold::Waki
             id: format!("business:watch:{}", w.id),
             kind: WakingKind::Schedule,
             title: format!("Watching {}", w.subject),
-            detail: "Looks at it once a day and tells you when it changes.".into(),
+            detail: if w.kind == stock::KIND {
+                stock::WAKE_DETAIL
+            } else {
+                "Looks at it once a day and tells you when it changes."
+            }
+            .into(),
             next_at: None,
             otherwise: Otherwise::Off,
         })
@@ -559,6 +573,8 @@ pub fn wake(tx: &Tx, ws: &str, keep: &chausar_kernel::hold::Keep) -> Result<()> 
         if !keep.keeps(&format!("business:watch:{}", w.id)) {
             tx.advance::<WatchMachine>(&w.id, WatchEvent::Pause, Some("not kept when the workspace woke"))?;
             insights::clear_open(tx, ws, &format!("watch:{}", w.id))?;
+        } else if w.kind == stock::KIND {
+            stock::start(tx, ws, &w)?;
         }
     }
     Ok(())
@@ -574,7 +590,14 @@ struct Job;
 impl JobHandler for Job {
     async fn run(&self, j: JobCtx) -> Result<Outcome> {
         let ws = j.workspace()?.to_string();
-        let ids: Vec<String> = j.read(|c| Ok(list(c, &ws)?.into_iter().map(|w| w.id).collect()))?;
+        let restock = j.job.payload["restock"] == true;
+        let ids: Vec<String> = j.read(|c| {
+            Ok(list(c, &ws)?
+                .into_iter()
+                .filter(|w| (w.kind == stock::KIND) == restock && w.state == "watching")
+                .map(|w| w.id)
+                .collect())
+        })?;
         for id in ids {
             // One watch that cannot be looked at does not stop the others.
             if let Err(e) = look(&watcher(&j.k, &ws, &id), &id).await {
@@ -582,6 +605,9 @@ impl JobHandler for Job {
             }
         }
         let now = j.k.now();
+        if restock {
+            return stock::wait(&j, &ws, now);
+        }
         let p = j.read(|c| util::place(c, &ws))?;
         // Once a day, at ten in the morning workspace time; every hour while something Chausar
         // keeps itself is watched.
@@ -599,11 +625,13 @@ impl JobHandler for Job {
 fn step(c: &Ctx, id: &str, ev: WatchEvent) -> Result<Watched> {
     let ws = c.workspace()?.to_string();
     c.write(|tx| {
-        get(tx, &ws, id)?;
+        let w = get(tx, &ws, id)?;
         tx.advance::<WatchMachine>(id, ev, None)?;
         // Asked to stop: what it last told is settled too, and its notice goes with it.
         if !matches!(ev, WatchEvent::Resume) {
             insights::clear_open(tx, &ws, &format!("watch:{id}"))?;
+        } else if w.kind == stock::KIND {
+            stock::start(tx, &ws, &w)?;
         }
         announce(tx, &ws, id, "changed")?;
         get(tx, &ws, id)
@@ -629,7 +657,7 @@ pub fn register(s: &mut Setup) {
     );
     o.add(
         Op::write("watches.save", "Watch a page, a competitor, a market, a record, a conversation or a date").facts_in(crate::says::of("watches.save"))
-            .describe("Chausar looks at most once a day and raises an insight only when something really changed.")
+            .describe("Watch a subject for changes, or set kind restock to check a public product variant every hour.")
             .ui_only(),
         |c: Ctx, i: WatchSave| async move {
             let ws = c.workspace()?.to_string();
@@ -637,8 +665,11 @@ pub fn register(s: &mut Setup) {
             if subject.is_empty() || subject.chars().count() > 120 {
                 return Err(Error::invalid("Give it a short name, up to 120 letters."));
             }
-            if !["page", "competitor", "market"].contains(&i.kind.as_str()) && !inside::is_inside(&i.kind) {
+            if !["page", "competitor", "market", stock::KIND].contains(&i.kind.as_str()) && !inside::is_inside(&i.kind) {
                 return Err(Error::invalid("Say whether it is a page, a competitor or a market."));
+            }
+            if i.kind == stock::KIND {
+                stock::validate(&i)?;
             }
             let tool = tool_for(&c, &i).await?;
             let id = new_id("wch");
@@ -656,9 +687,14 @@ pub fn register(s: &mut Setup) {
                     "INSERT INTO watches(id, workspace_id, subject, kind, url, query, tool, state, created_at, updated_at, target, field) VALUES(?,?,?,?,?,?,?,'watching',?,?,?,?)",
                     params![id, ws, subject, i.kind, i.url.as_deref().map(str::trim), i.query.as_deref().map(str::trim), tool, tx.now, tx.now, i.target.as_deref().map(str::trim), i.field.as_deref()],
                 )?;
-                schedule(tx, &ws)?;
+                let watch = get(tx, &ws, &id)?;
+                if watch.kind == stock::KIND {
+                    stock::start(tx, &ws, &watch)?;
+                } else {
+                    schedule(tx, &ws)?;
+                }
                 announce(tx, &ws, &id, "added")?;
-                get(tx, &ws, &id)
+                Ok(watch)
             })
         },
     );
