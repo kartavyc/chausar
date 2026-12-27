@@ -341,6 +341,7 @@ impl Hub {
         let chrome = chrome::launch_with_network(
             Launch { exe: &exe, profile_dir: &dir, headless, width: VIEW_W, height: VIEW_H },
             proxy.as_deref(),
+            crate::language::chosen(k)?,
         )
         .await?;
         let cdp = chrome.cdp.clone();

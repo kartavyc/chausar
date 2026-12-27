@@ -2,6 +2,7 @@
 //! own profile: Chrome refuses remote control of the default profile, and we would not want it.
 
 use crate::cdp::{Cdp, Line};
+use crate::language::Language;
 use chausar_kernel::{Error, Result};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -164,10 +165,14 @@ async fn end_the_last(profile: &Path) {
 }
 
 pub async fn launch(l: Launch<'_>) -> Result<Chrome> {
-    launch_with_network(l, None).await
+    launch_with_network(l, None, None).await
 }
 
-pub(crate) async fn launch_with_network(l: Launch<'_>, endpoint: Option<&str>) -> Result<Chrome> {
+pub(crate) async fn launch_with_network(
+    l: Launch<'_>,
+    endpoint: Option<&str>,
+    language: Option<Language>,
+) -> Result<Chrome> {
     let endpoint = endpoint.map(crate::network::verified).transpose()?;
     std::fs::create_dir_all(l.profile_dir)?;
     let _ = std::fs::remove_file(l.profile_dir.join("DevToolsActivePort"));
@@ -187,7 +192,6 @@ pub(crate) async fn launch_with_network(l: Launch<'_>, endpoint: Option<&str>) -
         .arg("--password-store=basic")
         .arg("--use-mock-keychain")
         .arg(format!("--window-size={},{}", l.width, l.height))
-        .arg("about:blank")
         .stderr(Stdio::null())
         .kill_on_drop(true);
     if let Some(proxy) = endpoint {
@@ -201,6 +205,9 @@ pub(crate) async fn launch_with_network(l: Launch<'_>, endpoint: Option<&str>) -
     }
     if l.headless {
         cmd.arg("--headless=new");
+    }
+    if language.map(|choice| choice.prepare(&mut cmd, l.profile_dir)).transpose()?.unwrap_or(true) {
+        cmd.arg("about:blank");
     }
     let mut child = cmd.spawn().map_err(|e| Error::unavailable("Chrome could not be started.").detail(e))?;
     let pid = child.id();

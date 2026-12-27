@@ -23,6 +23,7 @@ import { Watching } from "./watching";
 import { WorkspaceSettings } from "./workspace";
 import { FindSetting } from "./find-setting";
 import { useSettingsAccess } from "./target";
+import { BrowserLanguage } from "./browser-language";
 
 /** `owner`: only the owner's device sees it; everything in it is the owner's to do. */
 type Part = { id: string; title: string; needs?: OpName; owner?: boolean; Body: ComponentType };
@@ -47,7 +48,12 @@ const parts: Part[] = [
     title: "Browser profiles",
     needs: "browser.profiles",
     owner: true,
-    Body: () => <Profiles settings />,
+    Body: () => (
+      <>
+        <BrowserLanguage />
+        <Profiles settings />
+      </>
+    ),
   },
   { id: "watching", title: "Watching", needs: "watches.list", Body: Watching },
   { id: "devices", title: "Phones and computers", needs: "devices.list", owner: true, Body: Devices },

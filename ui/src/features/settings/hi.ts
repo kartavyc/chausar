@@ -2,6 +2,9 @@ import { learningHi } from "./learning-hi";
 import { usageHi } from "./usage-hi";
 import { paletteHi } from "./palette-hi";
 export const hi = {
+  "Chausar browser language": "Chausar ब्राउज़र की भाषा",
+  "Applies across workspaces the next time each Chausar browser starts. Websites and Chrome menus use this language where available.":
+    "हर Chausar ब्राउज़र के अगली बार शुरू होने पर यह भाषा सभी वर्कस्पेस में लागू होगी। वेबसाइटें और Chrome के मेनू उपलब्ध होने पर यह भाषा इस्तेमाल करेंगे।",
   "Company directories": "कंपनी की डायरेक्टरियाँ",
   "Connect a directory": "डायरेक्टरी जोड़ें",
   "Disconnect {name}?": "क्या {name} को अलग करें?",

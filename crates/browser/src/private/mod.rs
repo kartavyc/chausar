@@ -168,6 +168,7 @@ async fn open(c: Ctx, i: PrivateOpen, limit: Arc<Semaphore>) -> Result<PrivateTa
     let chrome = chrome::launch_with_network(
         Launch { exe: &exe, profile_dir: &dir, headless: true, width: 1160, height: 720 },
         proxy.as_deref(),
+        crate::language::chosen(&c.k)?,
     )
     .await?;
     if route(&c, i.profile.as_deref())? != proxy || generation != sessions.stops.load(Ordering::SeqCst) {

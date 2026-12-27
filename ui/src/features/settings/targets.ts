@@ -4,7 +4,7 @@ import type { OpName } from "@/engine";
 export type Destination = {
   id: string;
   title: string;
-  section: "this-device" | "workspace" | "privacy" | "ai" | "usage" | "servers";
+  section: "this-device" | "workspace" | "privacy" | "ai" | "usage" | "servers" | "browser";
   words: string;
   owner?: boolean;
   needs?: readonly OpName[];
@@ -32,6 +32,14 @@ export const destinations = [
     words: "mic input audio dictate voice record permission capture screenshot sound माइक आवाज़ अनुमति स्क्रीन",
   },
   { id: "language", title: "Language", section: "this-device", words: "English Hindi हिन्दी अँग्रेज़ी" },
+  {
+    id: "browser-language",
+    title: "Chausar browser language",
+    section: "browser",
+    words: "Chrome Chromium English Hindi हिन्दी अँग्रेज़ी ब्राउज़र भाषा",
+    owner: true,
+    needs: ["browser.profiles", "settings.get", "settings.set"],
+  },
   {
     id: "send-key",
     title: "Enter sends the message",
