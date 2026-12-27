@@ -114,7 +114,11 @@ function Editor({ view: w }: { view: WorkflowView }) {
     }
     const x = addStep(def, step, place);
     if (!x.id) {
-      toast(t("This line changed. Choose it again."));
+      toast(
+        x.issue === "crosses_loop"
+          ? t("Use After all to keep the next step outside the Repeat.")
+          : t("This line changed. Choose it again."),
+      );
       return;
     }
     change((current) => (current === def ? x.def : current));

@@ -2,6 +2,7 @@ import {
   Background,
   BackgroundVariant,
   type Connection,
+  type FinalConnectionState,
   type Edge,
   MiniMap,
   type Node as FlowNode,
@@ -15,11 +16,12 @@ import "@xyflow/react/dist/base.css";
 import "./canvas.css";
 import { Maximize, Minus, Plus, WandSparkles } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { WorkflowProblem } from "@/contracts";
+import type { WorkflowEdge, WorkflowProblem } from "@/contracts";
 import { t } from "@/i18n";
-import { IconButton } from "@/kit";
+import { IconButton, toast } from "@/kit";
 import { DRAG, StepPopover, type PaletteDrag } from "./add-step";
 import { BoardContext, Card, type CardData } from "./card";
+import { IN, OUT, canEnter, connectionIssue, edge, endpointIssue } from "./connections";
 import { ActualSize, FindStep } from "./find-step";
 import { Line, type LineData } from "./line";
 import {
@@ -27,8 +29,8 @@ import {
   type NewStep,
   type Place,
   type Spot,
+  type Step,
   WIDTH,
-  canConnect,
   connect,
   disconnect,
   edgeId,
@@ -136,9 +138,9 @@ function Board({
   }
 
   const edges = useMemo(() => {
-    const ids = new Set(def.nodes.map((n) => n.id));
+    const ids = new Map(def.nodes.map((n) => [n.id, n]));
     return def.edges
-      .filter((e) => ids.has(e.from) && ids.has(e.to))
+      .filter((e) => !endpointIssue(ids.get(e.from), ids.get(e.to), portOf(e)))
       .map<LineEdge>((e) => {
         const id = edgeId(e);
         const to = look?.steps.get(e.to);
@@ -147,7 +149,9 @@ function Board({
           type: "line",
           source: e.from,
           sourceHandle: portOf(e),
+          reconnectable: false,
           target: e.to,
+          targetHandle: IN,
           data: {
             went: look?.went.has(id) ?? false,
             live: look?.live.has(id) ?? false,
@@ -168,10 +172,10 @@ function Board({
         e.id === insert && e.data
           ? { ...e, data: { ...e.data, inserting: true } }
           : e.id === line
-            ? { ...e, selected: true }
+            ? { ...e, selected: true, reconnectable: !readOnly }
             : e,
       ),
-    [edges, line, insert],
+    [edges, line, insert, readOnly],
   );
 
   const byId = useCallback((id: string) => def.edges.find((e) => edgeId(e) === id), [def.edges]);
@@ -282,28 +286,64 @@ function Board({
     },
     [onChange],
   );
-  const onConnect = useCallback(
-    (c: Connection) => onChange?.((d) => connect(d, c.source, c.sourceHandle ?? "out", c.target)),
-    [onChange],
-  );
-  // Letting go over nothing asks what should come next there.
-  const onConnectEnd: OnConnectEnd = useCallback(
-    (e, state) => {
-      if (state.isValid || !state.fromHandle || state.fromHandle.type !== "source" || readOnly) return;
-      if (state.toNode) return;
-      const at = "changedTouches" in e ? e.changedTouches[0] : e;
-      if (!at) return;
-      const spot = document.createElement("span");
-      spot.style.cssText = `position:fixed;left:${at.clientX}px;top:${at.clientY}px;width:1px;height:1px`;
-      box.current?.append(spot);
-      setAdding({
-        def,
-        place: { after: state.fromHandle.nodeId, port: state.fromHandle.id ?? "out" },
-        anchor: spot,
-      });
-    },
-    [readOnly, def],
-  );
+  const reconnecting = useRef<WorkflowEdge | undefined>(undefined);
+  const saveLine = ({ source, sourceHandle, target, targetHandle }: Connection, old?: WorkflowEdge) => {
+    if (sourceHandle && targetHandle === IN) onChange?.((d) => connect(d, source, sourceHandle, target, old));
+  };
+  const invalidDrop = (state: FinalConnectionState, card: Step | undefined, old?: WorkflowEdge) => {
+    const start = state.fromHandle;
+    const end = state.toHandle;
+    const fault =
+      start && end && start.type !== end.type
+        ? connectionIssue(
+            def,
+            start.type === "source"
+              ? edge(start.nodeId, start.id ?? OUT, end.nodeId)
+              : edge(end.nodeId, end.id ?? OUT, start.nodeId),
+            old,
+          )
+        : undefined;
+    const title =
+      fault === "circle"
+        ? t("That line would make a circle. Use a Repeat step to repeat work.")
+        : fault === "crosses_loop"
+          ? t("Connect a Repeat through For each or After all.")
+          : fault === "duplicate"
+            ? t("These steps already have this line.")
+            : fault === "no_input" || (card && !canEnter(card) && start?.type === "source")
+              ? t("Start steps only lead out. Choose another step.")
+              : fault === "no_output" || (card && start?.type === "target" && !waysOut(card).length)
+                ? t("That step has no matching path out. Choose another path.")
+                : t("Drop the line on a connection point at the edge of a step.");
+    toast({ title, tone: "trouble", about_key: "workflow-connection" });
+  };
+  const dropPoint = (e: MouseEvent | TouchEvent) => ("changedTouches" in e ? e.changedTouches[0] : e);
+  const cardAt = (at: { clientX: number; clientY: number }) => {
+    const el = document
+      .elementFromPoint(at.clientX, at.clientY)
+      ?.closest<HTMLElement>("[data-workflow-step]");
+    return def.nodes.find((n) => n.id === el?.dataset.workflowStep);
+  };
+  // Letting go over empty space offers to add a step. An invalid drop on a card keeps the draft.
+  const onConnectEnd: OnConnectEnd = (e, state) => {
+    if (state.isValid || !state.fromHandle || readOnly || reconnecting.current) return;
+    const at = dropPoint(e);
+    if (!at) return;
+    const card = cardAt(at);
+    if (state.toHandle || card) {
+      invalidDrop(state, card);
+      return;
+    }
+    if (state.fromHandle.type !== "source") return;
+    const spot = document.createElement("span");
+    spot.style.cssText = `position:fixed;left:${at.clientX}px;top:${at.clientY}px;width:1px;height:1px`;
+    box.current?.append(spot);
+    setAdding({
+      def,
+      place: { after: state.fromHandle.nodeId, port: state.fromHandle.id ?? OUT },
+      anchor: spot,
+    });
+  };
   const close = () => {
     if (adding?.anchor.parentElement === box.current) adding.anchor.remove();
     setAdding(null);
@@ -357,12 +397,30 @@ function Board({
           }}
           onEdgeClick={(_, e) => setLine(e.id)}
           onPaneClick={() => setLine(null)}
-          onConnect={onConnect}
+          onConnect={(c) => saveLine(c)}
           onConnectEnd={onConnectEnd}
-          isValidConnection={(c) => canConnect(def, c.source, c.target, c.sourceHandle ?? "out")}
+          onReconnectStart={(_, line) => {
+            reconnecting.current = byId(line.id);
+          }}
+          onReconnect={(line, c) => {
+            const old = byId(line.id);
+            if (old) saveLine(c, old);
+          }}
+          onReconnectEnd={(e, _, __, state) => {
+            const old = reconnecting.current;
+            reconnecting.current = undefined;
+            const at = dropPoint(e);
+            const card = at && cardAt(at);
+            if (old && !state.isValid && (state.toHandle || card)) invalidDrop(state, card, old);
+          }}
+          isValidConnection={({ source, sourceHandle, target, targetHandle }) =>
+            !!sourceHandle &&
+            targetHandle === IN &&
+            !connectionIssue(def, edge(source, sourceHandle, target), reconnecting.current)
+          }
           nodesDraggable={!readOnly}
           nodesConnectable={!readOnly}
-          edgesReconnectable={false}
+          edgesReconnectable={!readOnly}
           deleteKeyCode={null}
           selectionKeyCode="Shift"
           multiSelectionKeyCode={["Meta", "Shift", "Control"]}

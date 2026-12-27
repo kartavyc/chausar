@@ -1,21 +1,10 @@
 /** One step: its settings, or what happened at it in the run that is being shown. */
 import { Copy, Ellipsis, FlaskConical, Play, Trash2 } from "lucide-react";
-import type { OnNodeError, WorkflowEdge, WorkflowProblem } from "@/contracts";
+import type { OnNodeError, WorkflowProblem } from "@/contracts";
 import { t } from "@/i18n";
 import { Field, IconButton, Menu, Segmented, Select, StateIcon, Textarea } from "@/kit";
-import {
-  type Config,
-  type Def,
-  type Step,
-  canConnect,
-  configure,
-  connect,
-  disconnect,
-  find,
-  patch,
-  portOf,
-  waysOut,
-} from "./model";
+import { ConnectionsPanel } from "./connections-panel";
+import { type Config, type Def, type Step, configure, patch } from "./model";
 import { Fold } from "./fold";
 import type { Names } from "./names";
 import type { RunLook } from "./overlay";
@@ -124,7 +113,7 @@ export function StepPanel({
               set={set}
               change={change}
             />
-            <Onward step={step} def={def} change={change} />
+            <ConnectionsPanel key={step.id} step={step} def={def} change={change} />
             <Care step={step} def={def} change={change} />
           </ValuesProvider>
         )}
@@ -146,49 +135,6 @@ export function Problems({ list }: { list: WorkflowProblem[] }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-/** What comes next, for people who do not want to draw lines. */
-function Onward({ step, def, change }: { step: Step; def: Def; change: (f: (d: Def) => Def) => void }) {
-  const ways = waysOut(step);
-  if (!ways.length) return null;
-  return (
-    <Fold title={t("What comes next")}>
-      {ways.map((p) => {
-        const out = def.edges.filter((e) => e.from === step.id && portOf(e) === p.id);
-        const free = def.nodes.filter(
-          (n) => canConnect(def, step.id, n.id, p.id) && !out.some((e) => e.to === n.id),
-        );
-        return (
-          <div key={p.id} className="flex flex-col gap-1.5">
-            {p.label && <p className="font-medium">{p.label}</p>}
-            {out.map((e: WorkflowEdge) => (
-              <div key={e.to} className="flex items-center gap-1">
-                <span className="min-w-0 flex-1 truncate rounded-md border border-line px-2.5 py-1">
-                  {nameOf(find(def, e.to))}
-                </span>
-                <IconButton
-                  size="sm"
-                  icon={Trash2}
-                  label={t("Do not go to {step}", { step: nameOf(find(def, e.to)) })}
-                  onClick={() => change((d) => disconnect(d, e))}
-                />
-              </div>
-            ))}
-            {free.length > 0 && (
-              <Select
-                label={p.label ? t("Go to, for {path}", { path: p.label }) : t("Go to")}
-                value=""
-                placeholder={out.length ? t("Also go to") : t("Choose a step")}
-                onChange={(to) => change((d) => connect(d, step.id, p.id, to))}
-                options={free.map((n) => ({ value: n.id, label: nameOf(n) }))}
-              />
-            )}
-          </div>
-        );
-      })}
-    </Fold>
   );
 }
 

@@ -4,7 +4,8 @@ import { createContext, use, useLayoutEffect, useRef } from "react";
 import type { WorkflowStepView } from "@/contracts";
 import { t } from "@/i18n";
 import { Elapsed, StateIcon, cx } from "@/kit";
-import { type Port, type Step, OUT } from "./model";
+import { type Port, IN, OUT, canEnter } from "./connections";
+import type { Step } from "./model";
 import { asks, busy } from "./overlay";
 import { StepIcon } from "./step-icon";
 import { nameOf, stepState } from "./words";
@@ -36,12 +37,13 @@ export function Card({ data, selected }: NodeProps & { data: CardData }) {
   const { readOnly, add } = use(BoardContext);
   // A handle can change sides on a drag without the card changing size.
   const update = useUpdateNodeInternals();
-  const previous = useRef({ top: data.top, down: data.down });
+  const handles = JSON.stringify([data.top, data.down, ports.map((p) => p.id)]);
+  const previous = useRef(handles);
   useLayoutEffect(() => {
-    if (previous.current.top === data.top && previous.current.down === data.down) return;
-    previous.current = { top: data.top, down: data.down };
+    if (previous.current === handles) return;
+    previous.current = handles;
     update(step.id);
-  }, [data.top, data.down, step.id, update]);
+  }, [handles, step.id, update]);
   const drawing = useConnection((c) => c.inProgress);
   const state = run && stepState(run);
   const several = ports.length > 1 || (ports[0] && ports[0].id !== OUT);
@@ -49,6 +51,7 @@ export function Card({ data, selected }: NodeProps & { data: CardData }) {
   const working = busy(run);
   return (
     <div
+      data-workflow-step={step.id}
       className={cx(
         "w-60 rounded-md border bg-surface text-left shadow-[0_1px_2px_rgb(16_24_40/0.04)]",
         selected
@@ -63,8 +66,9 @@ export function Card({ data, selected }: NodeProps & { data: CardData }) {
         (idle || run?.state === "skipped") && "opacity-55",
       )}
     >
-      {step.kind !== "trigger" && (
+      {canEnter(step) && (
         <Handle
+          id={IN}
           type="target"
           position={data.top ? Position.Top : Position.Left}
           isConnectable={!readOnly}
@@ -162,7 +166,7 @@ function Out({
       {port.open && !readOnly && !drawing && port.id !== "error" && (
         <span
           className={cx(
-            "nodrag nopan absolute left-full flex -translate-y-1/2 items-center pl-1.5",
+            "nodrag nopan pointer-events-none absolute left-full flex -translate-y-1/2 items-center pl-1.5",
             single ? "top-7" : "top-1/2",
           )}
         >
@@ -178,7 +182,7 @@ function Out({
               e.stopPropagation();
               add(step.id, port.id, e.currentTarget);
             }}
-            className="grid size-5 place-items-center rounded-sm border border-line-strong bg-surface text-mute hover:border-accent hover:text-accent-text"
+            className="pointer-events-auto grid size-5 place-items-center rounded-sm border border-line-strong bg-surface text-mute hover:border-accent hover:text-accent-text"
           >
             <Plus size={13} aria-hidden />
           </button>

@@ -4,6 +4,8 @@
  */
 import type { NodeKind, WorkflowDefinition, WorkflowEdge, WorkflowNode } from "@/contracts";
 import { t } from "@/i18n";
+import { type Port, OUT, connect, connectionIssue, edge, portOf, same, waysOut } from "./connections";
+export { type Port, OUT, canConnect, connect, disconnect, edgeId, portOf, waysOut } from "./connections";
 
 /** The engine always sends both lists and every position; only what it accepts may leave them out. */
 export type Def = Omit<WorkflowDefinition, "nodes" | "edges"> & { nodes: Step[]; edges: WorkflowEdge[] };
@@ -15,59 +17,10 @@ export const defOf = (d: WorkflowDefinition): Def =>
     nodes: (d.nodes ?? []) as Step[],
     edges: d.edges ?? [],
   });
-export type Port = { id: string; label: string };
 export type Spot = { x: number; y: number };
-export const OUT = "out";
 export const WIDTH = 240;
 export const ACROSS = 300;
 export const DOWN = 140;
-
-export const portOf = (e: WorkflowEdge) => e.port ?? OUT;
-export const edgeId = (e: WorkflowEdge) => `${e.from}:${portOf(e)}>${e.to}`;
-const edge = (from: string, port: string, to: string): WorkflowEdge =>
-  port === OUT ? { from, to } : { from, port, to };
-const same = (a: WorkflowEdge, b: WorkflowEdge) => edgeId(a) === edgeId(b);
-const list = <T>(v: unknown) => (Array.isArray(v) ? (v as T[]) : []);
-
-/** The ways out of a step, in the order they are drawn. The engine has the same rule in `def::ports`. */
-export function waysOut(n: Step): Port[] {
-  const c = (n.config ?? {}) as Config;
-  const named = (v: unknown) =>
-    list<{ id: string; label?: string }>(v).map((x) => ({ id: x.id, label: x.label || x.id }));
-  let out: Port[];
-  switch (n.kind) {
-    case "end":
-      out = [];
-      break;
-    case "condition":
-      out = [
-        { id: "yes", label: t("Yes") },
-        { id: "no", label: t("No") },
-      ];
-      break;
-    case "switch":
-      out = [...named(c.cases), { id: "other", label: t("Anything else") }];
-      break;
-    case "each":
-      out = [
-        { id: "item", label: t("For each") },
-        { id: "done", label: t("After all") },
-      ];
-      break;
-    case "human":
-      out = named(c.choices);
-      if (!out.length) out = [{ id: OUT, label: "" }];
-      if (c.deadline) out = [...out, { id: "timeout", label: t("No answer") }];
-      break;
-    case "wait":
-      out = [{ id: OUT, label: "" }];
-      if (c.event && c.timeout) out = [...out, { id: "timeout", label: t("Nothing came") }];
-      break;
-    default:
-      out = [{ id: OUT, label: "" }];
-  }
-  return n.on_error === "branch" ? [...out, { id: "error", label: t("If it fails") }] : out;
-}
 
 /**
  * The engine fills missing positions with (0,0). Reserve each distinct location
@@ -175,26 +128,6 @@ export function leadsTo(def: Def, from: string, to: string): boolean {
   }
   return false;
 }
-export function canConnect(def: Def, from: string, to: string, port: string): boolean {
-  const [a, b] = [find(def, from), find(def, to)];
-  return Boolean(
-    a &&
-    b &&
-    a.kind !== "end" &&
-    b.kind !== "trigger" &&
-    waysOut(a).some((p) => p.id === port) &&
-    !leadsTo(def, to, from),
-  );
-}
-export function connect(def: Def, from: string, port: string, to: string): Def {
-  const e = edge(from, port, to);
-  if (!canConnect(def, from, to, port) || def.edges.some((x) => same(x, e))) return def;
-  return { ...def, edges: [...def.edges, e] };
-}
-export const disconnect = (def: Def, gone: WorkflowEdge): Def => ({
-  ...def,
-  edges: def.edges.filter((e) => !same(e, gone)),
-});
 
 /** The first free place at or under a spot. */
 export function freeSpot(def: Def, want: Spot): Spot {
@@ -251,7 +184,11 @@ export function verticalLinks(def: Def) {
 }
 
 /** Put a step in and join it up. Gives the new definition and the step's id. */
-export function addStep(def: Def, step: NewStep, place: Place): { def: Def; id: string } {
+export function addStep(
+  def: Def,
+  step: NewStep,
+  place: Place,
+): { def: Def; id: string; issue?: ReturnType<typeof connectionIssue> } {
   const unchanged = { def, id: "" };
   const old = step.existing;
   if (old && (!place || !("on" in place) || !looseSteps(def).includes(old))) return unchanged;
@@ -292,7 +229,7 @@ export function addStep(def: Def, step: NewStep, place: Place): { def: Def; id: 
       (old ?? step).kind === "end" ||
       !out ||
       !ports.some((p) => p.id === out) ||
-      !canConnect(def, from.id, target.id, portOf(cut)) ||
+      connectionIssue(def, cut, cut) ||
       def.edges.filter((e) => same(e, cut)).length !== 1
     )
       return unchanged;
@@ -316,10 +253,15 @@ export function addStep(def: Def, step: NewStep, place: Place): { def: Def; id: 
         : n,
     );
     const node = old ? { ...old, position: spot } : make(spot);
-    const edges = def.edges.flatMap((e) =>
-      same(e, cut) ? [edge(cut.from, portOf(cut), id), edge(id, out, cut.to)] : [e],
-    );
     const placed = old ? nodes.map((n) => (n.id === id ? node : n)) : [...nodes, node];
+    const first = edge(cut.from, portOf(cut), id);
+    const second = edge(id, out, cut.to);
+    const before = { ...def, nodes: placed, edges: def.edges.filter((e) => !same(e, cut)) };
+    const issue =
+      connectionIssue(before, first) ??
+      connectionIssue({ ...before, edges: [...before.edges, first] }, second);
+    if (issue) return { ...unchanged, issue };
+    const edges = def.edges.flatMap((e) => (same(e, cut) ? [first, second] : [e]));
     return { def: separateStacked({ ...def, nodes: placed, edges }), id };
   }
   if (where && "after" in where) {
@@ -333,7 +275,8 @@ export function addStep(def: Def, step: NewStep, place: Place): { def: Def; id: 
       y: (from?.position?.y ?? 0) + n * DOWN,
     });
     const next = { ...def, nodes: [...def.nodes, make(spot)] };
-    return { def: connect(next, where.after, where.port, id), id };
+    const joined = connect(next, where.after, where.port, id);
+    return joined === next ? unchanged : { def: joined, id };
   }
   const spot = where && "at" in where ? where.at : freeSpot(def, { x: 0, y: 0 });
   return { def: { ...def, nodes: [...def.nodes, make(spot)] }, id };
@@ -356,26 +299,11 @@ export function remove(def: Def, ids: Iterable<string>): Def {
   return next;
 }
 
-/** Change a step. Lines from ways out that no longer exist go, or move to the ordinary way out. */
+/** Keep the lines when settings change so a removed path can be repaired explicitly. */
 export function patch(def: Def, id: string, change: Partial<Step>): Def {
-  const old = find(def, id);
-  if (!old) return def;
-  const now = { ...old, ...change };
-  const before = waysOut(old);
-  const ways = waysOut(now);
-  let edges = def.edges;
-  if (before.map((p) => p.id).join() !== ways.map((p) => p.id).join()) {
-    const has = new Set(ways.map((p) => p.id));
-    const plain = (ps: Port[]) => ps.find((p) => p.id !== "error" && p.id !== "timeout")?.id;
-    const [was, is] = [plain(before), plain(ways)];
-    // Between one way on and several, the first takes over from the only one.
-    const moves = was === OUT || is === OUT;
-    edges = edges.flatMap((e) => {
-      if (e.from !== id || has.has(portOf(e))) return [e];
-      return moves && portOf(e) === was && is ? [edge(id, is, e.to)] : [];
-    });
-  }
-  return { ...def, nodes: def.nodes.map((n) => (n.id === id ? now : n)), edges };
+  const step = find(def, id);
+  if (!step) return def;
+  return { ...def, nodes: def.nodes.map((n) => (n === step ? { ...step, ...change } : n)) };
 }
 export const configure = (def: Def, id: string, change: Config): Def => {
   const n = find(def, id);

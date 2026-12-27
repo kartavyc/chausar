@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { type Def, type NewStep, addStep, connect, looseSteps } from "@/features/workflows/model";
+import { type Def, type NewStep, addStep, configure, connect, looseSteps } from "@/features/workflows/model";
 
 const left = { from: "review", port: "yes", to: "offer" };
 const right = { from: "review", port: "no", to: "stop" };
@@ -49,4 +49,71 @@ it("only connects through an outlet the current step provides", () => {
     port: "yes",
     to: "spare",
   });
+});
+
+it("preserves approval paths when choices change and replaces only the selected line", () => {
+  const approval: Def = {
+    nodes: [
+      { id: "start", kind: "trigger" },
+      {
+        id: "approval",
+        kind: "human",
+        config: { question: "Continue?", choices: [{ id: "go", label: "Go" }] },
+      },
+      { id: "model", kind: "model" },
+      { id: "finish", kind: "end" },
+    ],
+    edges: [
+      { from: "start", to: "approval" },
+      { from: "approval", to: "finish" },
+      { from: "approval", port: "go", to: "model" },
+    ],
+  };
+  const edited = configure(approval, "approval", { choices: [{ id: "later", label: "Later" }] });
+  expect(edited.edges).toBe(approval.edges);
+  const line = edited.edges[2]!;
+  expect(connect(edited, "approval", "later", "start", line)).toBe(edited);
+  expect(connect(edited, "model", "later", "finish", line)).toBe(edited);
+  expect(connect(edited, "finish", "out", "model", line)).toBe(edited);
+  expect(connect(edited, "approval", "out", "finish", line)).toBe(edited);
+  expect(connect(edited, "approval", "later", "model", line).edges).toEqual([
+    ...edited.edges.slice(0, 2),
+    { ...line, port: "later" },
+  ]);
+});
+
+it("allows a Repeat return and rejects paths across its boundary", () => {
+  const loop: Def = {
+    nodes: [
+      { id: "start", kind: "trigger" },
+      { id: "repeat", kind: "each" },
+      { id: "model", kind: "model" },
+      { id: "done", kind: "end" },
+    ],
+    edges: [
+      { from: "start", to: "repeat" },
+      { from: "repeat", port: "item", to: "model" },
+      { from: "repeat", port: "done", to: "done" },
+    ],
+  };
+  expect(connect(loop, "repeat", "out", "model")).toBe(loop);
+  expect(connect(loop, "start", "out", "model")).toBe(loop);
+  expect(connect(loop, "model", "out", "done")).toBe(loop);
+  expect(connect(loop, "model", "out", "repeat").edges).toEqual([
+    ...loop.edges,
+    { from: "model", to: "repeat" },
+  ]);
+});
+
+it("keeps the original line when inserting a Repeat would pull a merge into its body", () => {
+  const other = { from: "review", port: "no", to: "offer" };
+  const merge = { ...def, edges: [...def.edges, other] };
+  const repeat: NewStep = { kind: "each", title: "Repeat", config: { items: [1, 2] } };
+  expect(addStep(merge, repeat, { on: left, via: "item" })).toMatchObject({
+    def: merge,
+    issue: "crosses_loop",
+  });
+  const x = addStep(merge, repeat, { on: left, via: "done" });
+  expect(x.def.edges).toContainEqual({ from: x.id, port: "done", to: "offer" });
+  expect(x.def.edges).toContainEqual(other);
 });

@@ -1,6 +1,22 @@
 import { preflightHi } from "./preflight-hi";
 export const hi = {
   ...preflightHi,
+  "After any answer": "किसी भी जवाब के बाद",
+  "Use After all to keep the next step outside the Repeat.":
+    "अगले कदम को दोहराव से बाहर रखने के लिए ‘सबके बाद’ चुनें।",
+  "Repair the line to {step}.": "{step} तक जाने वाली लाइन ठीक करें।",
+  "Check the line from {step}.": "{step} से आने वाली लाइन जाँचें।",
+  "Change destination from {step}": "{step} की जगह दूसरा कदम चुनें",
+  "Choose a path to {step}": "{step} तक जाने का रास्ता चुनें",
+  "That line would make a circle. Use a Repeat step to repeat work.":
+    "इस लाइन से कदम एक-दूसरे पर अटक जाएँगे। काम दोहराने के लिए दोहराएँ कदम इस्तेमाल करें।",
+  "Connect a Repeat through For each or After all.":
+    "दोहराएँ कदम को ‘हर एक के लिए’ या ‘सबके बाद’ वाले रास्ते से जोड़ें।",
+  "These steps already have this line.": "इन कदमों के बीच यह लाइन पहले से है।",
+  "Start steps only lead out. Choose another step.": "शुरू करें कदम से लाइन सिर्फ़ बाहर जाती है। दूसरा कदम चुनें।",
+  "That step has no matching path out. Choose another path.": "उस कदम से यह रास्ता नहीं निकलता। दूसरा रास्ता चुनें।",
+  "Drop the line on a connection point at the edge of a step.":
+    "लाइन को किसी कदम के किनारे बने जोड़ने के बिंदु पर छोड़ें।",
   Continue: "आगे बढ़ें",
   "Move an unconnected step here": "बिना जुड़ा कदम यहाँ लाएँ",
   "Insert here": "यहाँ जोड़ें",

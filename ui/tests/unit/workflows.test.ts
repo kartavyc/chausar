@@ -61,7 +61,7 @@ describe("the list view of a workflow", () => {
     );
     const text = told(outline(d));
     // "No" goes to "keep", which the first way need not pass, so "done" is where they meet.
-    expect(text).toBe("start big [yes: ask [a: call] [b: keep]] [no: ^keep] done");
+    expect(text).toBe("start big [yes: ask [a: call] [b: keep] [out: +]] [no: ^keep] done");
   });
   it("says straight on when a way skips to the meeting step", () => {
     const d = def(
