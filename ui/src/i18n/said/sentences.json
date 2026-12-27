@@ -2917,6 +2917,10 @@
       "crate": "content"
     },
     {
+      "text": "Check the previous server order with the provider first.",
+      "crate": "billing"
+    },
+    {
       "text": "Check the primary agent for Home",
       "crate": "business"
     },
@@ -7681,6 +7685,10 @@
       "crate": "providers"
     },
     {
+      "text": "Managed server order",
+      "crate": "billing"
+    },
+    {
       "text": "Margins by customer",
       "crate": "dashboards"
     },
@@ -9709,6 +9717,10 @@
       "crate": "agents"
     },
     {
+      "text": "Place a reviewed server order",
+      "crate": "billing"
+    },
+    {
       "text": "Plain connections are only allowed to this computer.",
       "crate": "connect"
     },
@@ -10989,6 +11001,10 @@
       "crate": "content"
     },
     {
+      "text": "Review a managed server order",
+      "crate": "billing"
+    },
+    {
       "text": "Review a meeting link and account",
       "crate": "connect"
     },
@@ -11039,6 +11055,10 @@
     {
       "text": "Review generation costs",
       "crate": "content"
+    },
+    {
+      "text": "Review managed server orders on the host itself.",
+      "crate": "billing"
     },
     {
       "text": "Review meeting captions and speakers",
@@ -18359,6 +18379,10 @@
     {
       "text": "Use a saved web secret in a header instead.",
       "crate": "workflows"
+    },
+    {
+      "text": "Use a separate order token from the provider.",
+      "crate": "billing"
     },
     {
       "text": "Use a short lesson name and plain instructions without templates.",

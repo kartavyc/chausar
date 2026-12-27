@@ -4,8 +4,10 @@ import { asError, EngineError, useCall, useCurrentServer, useEvents, useStatus }
 import { t } from "@/i18n";
 import { Button, ErrorNote, Field, Input, Waiting, confirm } from "@/kit";
 import { Details } from "./details";
+import { Managed } from "./managed";
+import { Link } from "@/shell/router";
 
-export function Billing() {
+export function Billing({ managed = false }: { managed?: boolean }) {
   const server = useCurrentServer();
   const status = useStatus();
   const [generation, bump] = useState(0);
@@ -15,12 +17,14 @@ export function Billing() {
   });
   return (
     <div className="space-y-5 break-words">
-      <div>
-        <h2 className="text-xl font-semibold tracking-tight narrow:hidden">{t("Plans and credits")}</h2>
-        <p className="text-fg2">{server.name}</p>
-      </div>
+      {!managed && (
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight narrow:hidden">{t("Plans and credits")}</h2>
+          <p className="text-fg2">{server.name}</p>
+        </div>
+      )}
       {status.state === "online" ? (
-        <Connection key={JSON.stringify([server.id, generation])} refresh={refresh} />
+        <Connection managed={managed} key={JSON.stringify([server.id, generation])} refresh={refresh} />
       ) : (
         <p role="status">{t("Reconnect to this server to check billing.")}</p>
       )}
@@ -28,10 +32,10 @@ export function Billing() {
   );
 }
 
-type Refresh = { refresh: () => void };
+type Refresh = { refresh: () => void; managed?: boolean };
 
 // Never reuse an inactive query's account or balance on return to this screen.
-function Connection({ refresh }: Refresh) {
+function Connection({ refresh, managed }: Refresh) {
   const call = useCall();
   const [connection, setConnection] = useState<BillingConnection | null>();
   const [error, fail] = useState<EngineError>();
@@ -49,6 +53,12 @@ function Connection({ refresh }: Refresh) {
   }, [call]);
   if (error) return <ErrorNote error={error} onRetry={refresh} />;
   if (connection === undefined) return <Waiting />;
+  if (!connection && managed)
+    return (
+      <Link className="text-accent-text underline" to="/settings/billing">
+        {t("Connect a billing provider in Plans and credits to see managed servers.")}
+      </Link>
+    );
   if (!connection) return <Connect refresh={refresh} />;
   const { origin, account, server, id } = connection;
   async function disconnect() {
@@ -82,12 +92,14 @@ function Connection({ refresh }: Refresh) {
           <Button size="sm" onClick={refresh} disabled={pending}>
             {t("Refresh")}
           </Button>
-          <Button size="sm" onClick={() => void disconnect()} busy={pending}>
-            {t("Disconnect")}
-          </Button>
+          {!managed && (
+            <Button size="sm" onClick={() => void disconnect()} busy={pending}>
+              {t("Disconnect")}
+            </Button>
+          )}
         </div>
       </div>
-      {!pending && <Live connection={connection} refresh={refresh} />}
+      {!pending && <Live managed={managed} connection={connection} refresh={refresh} />}
     </>
   );
 }
@@ -151,7 +163,7 @@ function Connect({ refresh }: Refresh) {
   );
 }
 
-function Live({ connection, refresh }: Refresh & { connection: BillingConnection }) {
+function Live({ connection, refresh, managed }: Refresh & { connection: BillingConnection }) {
   const call = useCall();
   const [view, show] = useState<BillingSnapshot>();
   const [error, fail] = useState<EngineError>();
@@ -211,5 +223,9 @@ function Live({ connection, refresh }: Refresh & { connection: BillingConnection
   }, [call, connection, error]);
   if (error) return <ErrorNote error={error} onRetry={refresh} />;
   if (!view) return <Waiting />;
+  if (managed)
+    return (
+      <Managed key={view.revision} connection={connection} view={view} refresh={refresh} onError={fail} />
+    );
   return <Details key={view.revision} connection={connection} view={view} onError={fail} />;
 }

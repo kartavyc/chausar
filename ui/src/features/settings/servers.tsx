@@ -1,3 +1,4 @@
+import { ServerStorage } from "./server-storage";
 import { workspaceName } from "@/engine/workspace-name";
 import { Ellipsis, Plus, RefreshCw } from "lucide-react";
 import { useState } from "react";
@@ -83,6 +84,7 @@ export function Servers() {
           )}
         </Load>
       </Section>
+      <ServerStorage />
       {adding && <AddServer onClose={() => setAdding(false)} />}
     </>
   );

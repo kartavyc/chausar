@@ -1,5 +1,6 @@
 //! One optional billing connection per engine. Only the owner can connect it or ask
-//! for figures. No provider discovery, background startup, local balance or spending.
+//! for figures. Managed orders require a separate explicit review and credential.
+mod managed;
 mod provider;
 
 use chausar_kernel::{
@@ -103,16 +104,18 @@ fn notify(tx: &Tx) -> Result<Done> {
     Ok(DONE)
 }
 
+fn valid_token(token: &str) -> bool {
+    (12..=4096).contains(&token.len())
+        && token.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b))
+}
+
 async fn connect(c: Ctx, i: BillingSetup) -> Result<Done> {
     owner(&c)?;
     if !identifier(&i.account) || !identifier(&i.server) {
         return Err(Error::invalid("Use the account and server IDs from your billing provider.")
             .recovery("Use letters, numbers, hyphens or underscores."));
     }
-    if !(12..=4096).contains(&i.token.len())
-        || !i.token.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b))
-        || [&i.origin, &i.account, &i.server].iter().any(|s| s.contains(&i.token))
-    {
+    if !valid_token(&i.token) || [&i.origin, &i.account, &i.server].iter().any(|s| s.contains(&i.token)) {
         return Err(Error::invalid("Enter a separate read-only billing token."));
     }
     let url = origin(&i.origin)?;
@@ -165,6 +168,9 @@ async fn snapshot(c: &Ctx, id: &str, after: Option<i64>) -> Result<(BillingConne
         {
             return Err(changed());
         }
+        if let Some(managed) = &mut view.managed {
+            managed.local = Some(managed::status(c, tx, &latest.connection)?);
+        }
         if view.revision > latest.revision {
             latest.revision = view.revision;
             latest.fingerprint = fingerprint;
@@ -202,6 +208,7 @@ impl Module for Billing {
     }
 
     fn register(&self, s: &mut Setup) {
+        managed::register(s);
         s.ops.add(
             Op::read("billing.connection", "Check the billing connection").ui_only(),
             |c: Ctx, _: Empty| async move {

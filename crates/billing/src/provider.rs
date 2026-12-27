@@ -37,6 +37,9 @@ pub struct BillingSnapshot {
     pub referrals: Option<ReferralRewards>,
     pub transactions: Vec<BillingTransaction>,
     pub actions: Vec<BillingAction>,
+    // Omit entirely for v1 providers so their existing watermark remains valid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub managed: Option<super::managed::ManagedServer>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -145,20 +148,20 @@ fn label(s: &str) -> bool {
             .any(|ch| ch.is_control() || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
 }
 
-fn valid_money(m: &Money) -> bool {
+pub(super) fn valid_money(m: &Money) -> bool {
     (-MAX_MINOR..=MAX_MINOR).contains(&m.minor)
         && m.currency.len() == 3
         && m.currency.bytes().all(|b| b.is_ascii_uppercase())
 }
 
-fn count(n: i64) -> bool {
+pub(super) fn count(n: i64) -> bool {
     (0..=MAX_MINOR).contains(&n)
 }
 fn date(n: i64) -> bool {
     (1..=253_402_300_799_999).contains(&n)
 }
 
-fn invalid() -> Error {
+pub(super) fn invalid() -> Error {
     Error::unavailable("The billing provider sent details Chausar could not verify.")
         .recovery("Check the account and server with your provider.")
 }
@@ -172,6 +175,9 @@ impl BillingSnapshot {
             return Err(changed());
         }
         self.remaining_ms = (self.as_of + MINUTE - now).min(MINUTE);
+        if let Some(managed) = &mut self.managed {
+            managed.verify()?;
+        }
         let mut plans = HashSet::new();
         let mut actions = HashSet::new();
         let mut transactions = HashSet::new();
@@ -266,21 +272,8 @@ pub async fn fetch(c: &BillingConnection, token: &Secret, after: Option<i64>) ->
     if let Some(n) = after {
         url.query_pairs_mut().append_pair("after", &n.to_string()).append_pair("wait", "15");
     }
-    let mut guard = Guard::default();
-    if secret::this_computer(&url) {
-        guard.allowed_hosts.push(url.host_str().unwrap_or_default().trim_matches(['[', ']']).to_owned());
-    }
-    let timeout = Duration::from_secs(if after.is_some() { 22 } else { 10 });
-    let addrs = tokio::time::timeout(timeout, resolve(&url, &guard))
-        .await
-        .map_err(|_| offline())?
-        .map_err(|_| offline())?;
-    if secret::this_computer(&url) && !addrs.iter().all(|a| a.ip().is_loopback()) {
-        return Err(invalid());
-    }
-    let client = pinned(&url, &addrs, timeout).map_err(|_| offline())?;
-    secret::may_carry(&url)?;
-    let mut reply = client
+    let client = client(&url, Duration::from_secs(if after.is_some() { 22 } else { 10 })).await?;
+    let reply = client
         .get(url)
         .bearer_auth(token.expose())
         .header("Cache-Control", "no-store")
@@ -296,13 +289,7 @@ pub async fn fetch(c: &BillingConnection, token: &Secret, after: Option<i64>) ->
         }
         _ => return Err(offline()),
     }
-    let mut body = Vec::new();
-    while let Some(chunk) = reply.chunk().await.map_err(|_| offline())? {
-        if body.len() + chunk.len() > 256 * 1024 {
-            return Err(invalid());
-        }
-        body.extend_from_slice(&chunk);
-    }
+    let body = body(reply).await?;
     let snapshot: BillingSnapshot = serde_json::from_slice(&body).map_err(|_| invalid())?;
     if snapshot.actions.iter().any(|a| a.path.contains(token.expose()))
         || serde_json::to_string(&snapshot).map_err(|_| invalid())?.contains(token.expose())
@@ -310,4 +297,32 @@ pub async fn fetch(c: &BillingConnection, token: &Secret, after: Option<i64>) ->
         return Err(invalid());
     }
     Ok(snapshot)
+}
+
+pub(super) async fn client(url: &Url, timeout: Duration) -> Result<reqwest::Client> {
+    let mut guard = Guard::default();
+    if secret::this_computer(url) {
+        guard.allowed_hosts.push(url.host_str().unwrap_or_default().trim_matches(['[', ']']).to_owned());
+    }
+    let addrs = tokio::time::timeout(timeout, resolve(url, &guard))
+        .await
+        .map_err(|_| offline())?
+        .map_err(|_| offline())?;
+    if secret::this_computer(url) && !addrs.iter().all(|a| a.ip().is_loopback()) {
+        return Err(invalid());
+    }
+    let client = pinned(url, &addrs, timeout).map_err(|_| offline())?;
+    secret::may_carry(url)?;
+    Ok(client)
+}
+
+pub(super) async fn body(mut reply: reqwest::Response) -> Result<Vec<u8>> {
+    let mut body = Vec::new();
+    while let Some(chunk) = reply.chunk().await.map_err(|_| offline())? {
+        if body.len() + chunk.len() > 256 * 1024 {
+            return Err(invalid());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }

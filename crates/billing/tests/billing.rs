@@ -1,11 +1,11 @@
-//! Only a synthetic provider, listening on a random loopback port. No checkout
-//! handler exists. The adapter may only make authenticated snapshot reads.
+//! Synthetic provider on a random loopback port. Billing reads have no write
+//! access. Only tests explicitly enabling managed offers can place a mock order.
 use axum::{
     Json, Router,
     extract::State,
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Redirect, Response},
-    routing::get,
+    routing::{get, post},
 };
 use chausar_billing::Billing;
 use chausar_kernel::{
@@ -19,6 +19,8 @@ use tokio::sync::Notify;
 struct Provider {
     token: String,
     data: Mutex<Value>,
+    order_token: String,
+    orders: Mutex<Vec<(String, Value)>>,
     waiting: Notify,
     release: Notify,
 }
@@ -60,10 +62,15 @@ async fn fixture() -> (Ctx, Arc<Provider>, Value) {
     let p = Arc::new(Provider {
         token: new_id("synthetic"),
         data: Mutex::new(sample()),
+        order_token: new_id("order"),
+        orders: Mutex::default(),
         waiting: Notify::new(),
         release: Notify::new(),
     });
-    let app = Router::new().route("/v1/billing/snapshot", get(read)).with_state(p.clone());
+    let app = Router::new()
+        .route("/v1/billing/snapshot", get(read))
+        .route("/v1/billing/server-orders", post(order))
+        .with_state(p.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -215,6 +222,8 @@ async fn owner_only_at_every_level_even_with_every_workspace() {
             let c = k.ctx(actor, Some(&ws));
             for (op, input) in [
                 ("billing.connection", json!({})),
+                ("billing.server_review", pick(&json!("test"), 1)),
+                ("billing.server_order", json!({"review":fake_review(),"token":new_id("order")})),
                 (
                     "billing.connect",
                     json!({"origin":"invalid","account":"a","server":"s","token":new_id("test")}),
@@ -284,4 +293,203 @@ async fn credentials_are_only_sent_to_an_explicit_safe_origin() {
             .code,
         Code::Denied
     );
+}
+
+fn target() -> Value {
+    json!({"plan":"fixture","location":"test-west","vcpus":2,"memory_mib":4096,
+        "storage_gib":80,"idle_minutes":15,"wake_on_use":true})
+}
+
+fn offer() -> Value {
+    json!({"id":"choice","kind":"provision","target":target(),
+        "due_now":{"minor":123,"currency":"INR"},"monthly":{"minor":987,"currency":"INR"}})
+}
+
+fn fake_review() -> Value {
+    json!({"ticket":"made-up","connection":"test","remaining_ms":60000,
+        "request":{"account":"one","server":"device-1","revision":1,
+        "generation":"slot","offer":offer(),"expires_at":START+60000}})
+}
+
+fn pick(id: &Value, revision: i64) -> Value {
+    json!({"connection":id,"revision":revision,"offer":"choice"})
+}
+
+fn vacant() -> Value {
+    json!({"state":"vacant","generation":"slot","offers":[offer()]})
+}
+
+async fn order(
+    State(p): State<Arc<Provider>>,
+    headers: HeaderMap,
+    Json(mut request): Json<Value>,
+) -> Response {
+    if headers["authorization"] != format!("Bearer {}", p.order_token) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let key = headers["idempotency-key"].to_str().unwrap().to_owned();
+    p.orders.lock().unwrap().push((key, request.clone()));
+    let data = p.data.lock().unwrap();
+    let managed = &data["managed"];
+    assert_eq!(request["account"], data["account"]);
+    assert_eq!(request["server"], data["server"]);
+    assert_eq!(request["revision"], data["revision"]);
+    assert_eq!(request["generation"], managed["generation"]);
+    assert_eq!(request["offer"], managed["offers"][0]);
+    if managed["generation"] == "mismatch" {
+        request["offer"]["monthly"]["minor"] = json!(999);
+    }
+    (StatusCode::ACCEPTED, Json(json!({"request":request,"reference":"mock-order"}))).into_response()
+}
+
+#[tokio::test]
+async fn reviewed_provision_storage_and_power_commands_bind_full_terms_and_live_state() {
+    let (c, p, setup) = fixture().await;
+    p.data.lock().unwrap()["managed"] = vacant();
+    let id = connect(&c, &setup).await;
+    let mut current = target();
+    for (n, (kind, state)) in [
+        ("provision", "vacant"),
+        ("storage", "running"),
+        ("policy", "running"),
+        ("sleep", "running"),
+        ("wake", "sleeping"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let revision = n as i64 + 1;
+        if n > 0 {
+            let mut data = p.data.lock().unwrap();
+            data["revision"] = json!(revision);
+            let m = &mut data["managed"];
+            m["generation"] = json!(kind);
+            m["state"] = json!(state);
+            m["used_bytes"] = json!(2300);
+            m["current"] = current.clone();
+            if kind == "storage" {
+                current["storage_gib"] = json!(160);
+            }
+            if kind == "policy" {
+                current["idle_minutes"] = json!(30);
+            }
+            m["offers"][0]["target"] = current.clone();
+            m["offers"][0]["kind"] = json!(kind);
+        }
+        let view = c.call("billing.snapshot", json!({"connection":id})).await.unwrap();
+        assert_eq!(view["managed"]["state"], state);
+        let review = c.call("billing.server_review", pick(&id, revision)).await.unwrap();
+        assert_eq!(review["request"]["offer"]["target"], current);
+        assert_eq!(review["request"]["expires_at"], START + 60000);
+        assert_eq!(p.orders.lock().unwrap().len(), n);
+        let input = json!({"review":review,"token":p.order_token});
+        let spec = c.k.ops().get("billing.server_order").unwrap();
+        assert_eq!(spec.spec.effect, chausar_kernel::Effect::Spend);
+        assert_eq!(spec.facts(&input).amount.unwrap().minor, 123);
+        let result = c.call("billing.server_order", input.clone()).await.unwrap();
+        assert_eq!(result["reference"], "mock-order");
+        let receipt = c.call("receipts.get", json!({"id":result["id"]})).await.unwrap();
+        assert!(receipt["workspace_id"].is_null());
+        assert_eq!(receipt["state"], "confirmed");
+        assert_eq!(receipt["request"], review["request"]);
+        assert_eq!(receipt["request"]["offer"]["monthly"]["minor"], 987);
+        assert!(!receipt.to_string().contains(&p.order_token));
+        assert!(!receipt.to_string().contains(&p.token));
+        assert!(c.call("billing.server_order", input).await.is_err());
+        assert!(c.call("billing.server_review", pick(&id, revision)).await.is_err());
+        let view = c.call("billing.snapshot", json!({"connection":id})).await.unwrap();
+        assert_eq!(view["managed"]["local"]["receipt"], result);
+        // Acceptance is not a claim that provisioning, resizing or waking has finished.
+        assert_eq!(view["managed"]["state"], state);
+        let orders = p.orders.lock().unwrap();
+        assert_eq!(orders.len(), n + 1);
+        assert!(orders[n].0.ends_with(review["request"]["generation"].as_str().unwrap()));
+        assert_eq!(orders[n].1, receipt["request"]);
+    }
+}
+
+#[tokio::test]
+async fn ambiguous_acknowledgement_blocks_even_after_a_restart_reconnect_and_new_generation() {
+    let (c, p, setup) = fixture().await;
+    let mut managed = vacant();
+    managed["generation"] = json!("mismatch");
+    p.data.lock().unwrap()["managed"] = managed;
+    let id = connect(&c, &setup).await;
+    let review = c.call("billing.server_review", pick(&id, 1)).await.unwrap();
+    let input = json!({"review":review,"token":p.order_token});
+    assert_eq!(c.call("billing.server_order", input).await.unwrap_err().code, Code::Uncertain);
+    let home = testkit::power_cut(&c.k).home(&c.k).await;
+    let k = testkit::open(home, chausar_kernel::Clock::manual(START), vec![Box::new(Billing)]);
+    k.start().await.unwrap();
+    let c = testkit::owner(&k);
+    let view = c.call("billing.snapshot", json!({"connection":id})).await.unwrap();
+    assert_eq!(view["managed"]["local"]["receipt"]["state"], "uncertain");
+    c.call("billing.disconnect", json!({"id":id})).await.unwrap();
+    p.data.lock().unwrap()["managed"] = vacant();
+    let id = connect(&c, &setup).await;
+    let engine = k.ctx(Actor::Owner, None);
+    assert_eq!(engine.call("billing.server_review", pick(&id, 1)).await.unwrap_err().code, Code::Uncertain);
+    assert_eq!(p.orders.lock().unwrap().len(), 1);
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn remote_stale_forged_unavailable_and_expired_choices_never_dispatch() {
+    let (c, p, setup) = fixture().await;
+    let id = connect(&c, &setup).await;
+    assert!(c.call("billing.server_review", pick(&id, 1)).await.is_err());
+    for (path, value) in [
+        ("/offers/0/target/storage_gib", json!(0)),
+        ("/offers/0/due_now/minor", json!(-1)),
+        ("/offers/0/monthly/currency", json!("USD")),
+        ("/offers/0/kind", json!("wake")),
+        ("/offers/0/target/location", json!(p.token)),
+        ("/offers/0/target/plan", json!("invalid/id")),
+        ("/state", json!("running")),
+    ] {
+        let mut m = vacant();
+        *m.pointer_mut(path).unwrap() = value;
+        let mut data = sample();
+        data["managed"] = m;
+        data["revision"] = json!(2);
+        *p.data.lock().unwrap() = data;
+        assert!(c.call("billing.snapshot", json!({"connection":id})).await.is_err());
+    }
+    p.data.lock().unwrap()["managed"] = vacant();
+    let get = || c.call("billing.server_review", pick(&id, 2));
+    let review = get().await.unwrap();
+    let input = json!({"review":review,"token":p.order_token});
+    for remote in [c.clone().with_paired(true), c.clone().with_remote_origin(true)] {
+        assert_eq!(remote.call("billing.server_review", pick(&id, 2)).await.unwrap_err().code, Code::Denied);
+        assert_eq!(remote.call("billing.server_order", input.clone()).await.unwrap_err().code, Code::Denied);
+    }
+    let mut tampered = input.clone();
+    tampered["review"]["request"]["offer"]["due_now"]["minor"] = json!(0);
+    assert!(c.call("billing.server_order", tampered).await.is_err());
+    p.data.lock().unwrap()["managed"]["offers"][0]["monthly"]["minor"] = json!(999);
+    assert!(c.call("billing.server_order", input).await.is_err());
+    p.data.lock().unwrap()["managed"] = vacant();
+    let review = get().await.unwrap();
+    assert!(c.call("billing.server_order", json!({"review":review,"token":p.token})).await.is_err());
+    let review = get().await.unwrap();
+    c.k.clock().advance(60000);
+    p.data.lock().unwrap()["as_of"] = json!(START + 60000);
+    assert!(c.call("billing.server_order", json!({"review":review,"token":p.order_token})).await.is_err());
+    assert!(p.orders.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_storage_offer_cannot_shrink_the_disk_or_move_the_server() {
+    let (c, p, setup) = fixture().await;
+    for (size, location) in [(40, "test-west"), (160, "test-east")] {
+        let mut m = vacant();
+        m["current"] = target();
+        m["state"] = json!("running");
+        m["offers"][0]["kind"] = json!("storage");
+        m["offers"][0]["target"]["storage_gib"] = json!(size);
+        m["offers"][0]["target"]["location"] = json!(location);
+        p.data.lock().unwrap()["managed"] = m;
+        assert!(c.call("billing.connect", setup.clone()).await.is_err());
+    }
+    assert!(p.orders.lock().unwrap().is_empty());
 }

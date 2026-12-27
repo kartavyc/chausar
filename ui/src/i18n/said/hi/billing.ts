@@ -1,6 +1,12 @@
 import type { Words } from "../../said-match";
 
 export const hi: Words = {
+  "Check the previous server order with the provider first.": "पहले प्रदाता से पिछले सर्वर ऑर्डर की स्थिति जाँचें।",
+  "Managed server order": "प्रदाता के प्रबंधन वाले सर्वर का ऑर्डर",
+  "Place a reviewed server order": "जाँचा हुआ सर्वर ऑर्डर भेजें",
+  "Review a managed server order": "प्रदाता के प्रबंधन वाले सर्वर का ऑर्डर जाँचें",
+  "Review managed server orders on the host itself.": "प्रदाता के प्रबंधन वाले सर्वर का ऑर्डर होस्ट पर ही जाँचें।",
+  "Use a separate order token from the provider.": "प्रदाता से मिला अलग ऑर्डर टोकन इस्तेमाल करें।",
   "Open a local billing page on the server itself.": "स्थानीय बिलिंग पेज सर्वर पर ही खोलें।",
   "Check a billing review page": "बिलिंग की समीक्षा का पेज जाँचें",
   "Check plans, usage and credits": "प्लान, इस्तेमाल और क्रेडिट जाँचें",
