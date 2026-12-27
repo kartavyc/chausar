@@ -27,6 +27,12 @@ What the shell does:
 Testing a build without touching your own data: `CHAUSAR_HOME=$(mktemp -d)
 CHAUSAR_ADDR=127.0.0.1:48860 CHAUSAR_KEY=file dist/desktop/Chausar.app/Contents/MacOS/chausar-desktop`.
 
+### Verify a Mac build locally
+
+From the source used for the build, run `node scripts/check-desktop-package.mjs dist/desktop --require-media --frontend apps/desktop/frontend`. Use `dist/desktop/next` for a staged upgrade. For another revision, give the exact short build id with `--commit` and use that revision's source and frontend.
+
+The check reads the build marker, engine version, app metadata, bundled interface, playbooks, media tools, licences and signatures without running the app. Omit `--require-media` for an intentionally minimal build. A local signature is sufficient for this check. Add `--distribution TEAMID` to require Developer ID signatures for your team and the hardened runtime. Verify notarisation and test an actual update separately.
+
 ### Desktop updates
 
 Settings → This device → App updates shows the installed version. A local build has no
