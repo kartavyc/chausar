@@ -1,6 +1,6 @@
 //! A reviewed reply to one authenticated personal Feishu or Lark conversation.
 use super::*;
-use crate::{adapters::lark, connection, content_hash};
+use crate::{adapters::lark, connection, content_hash, mcp::restrictions::require_personal};
 use chausar_kernel::{
     Code, Ctx, Effect, Facts, Op, Setup, Tx,
     external::{self, Dispatch, ReceiptState},
@@ -48,6 +48,7 @@ fn target(db: &Db, t: &Thread) -> Result<Target> {
     if t.channel != lark::ID || t.group_chat || chausar_kernel::hold::is_held(db, &t.workspace_id)? {
         return Err(changed());
     }
+    require_personal(db, &t.workspace_id)?;
     let row = connection::get(db, &t.workspace_id, t.connection_id.as_deref().ok_or_else(changed)?)?;
     if !lark::active(&row) {
         return Err(lark::unavailable());
@@ -91,9 +92,10 @@ fn sender(row: &connection::Connection) -> Result<String> {
 }
 
 fn seal(ctx: &Ctx, db: &Db, dest: &Target, revision: &str, text: &str) -> Result<Hmac<Sha256>> {
+    let owner = lark::owner_grant(ctx, db)?;
     let (key, revisions) = lark::review_key(ctx, db, &dest.row.id)?;
     let mut mac = Hmac::<Sha256>::new_from_slice(key.expose().as_bytes()).expect("HMAC accepts any key");
-    mac.update(&serde_json::to_vec(&json!([SEND, dest.route, revision, text, revisions]))?);
+    mac.update(&serde_json::to_vec(&json!([SEND, dest.route, revision, text, revisions, owner]))?);
     Ok(mac)
 }
 
@@ -213,15 +215,22 @@ fn claim(tx: &Tx, t: &Thread, i: &LarkReview, key: &str, scope: &str, incoming: 
 async fn reply(ctx: Ctx, i: LarkReview) -> Result<Message> {
     lark::owner(&ctx)?;
     let ws = ctx.workspace()?;
-    let fingerprint = content_hash(&json!(i));
-    if let Some(outcome) = ctx.read(|db| replay(db, ws, &fingerprint))? {
+    let previous = |db: &Db| {
+        require_personal(db, ws)?;
+        let owner = lark::owner_grant(&ctx, db)?;
+        let fingerprint = content_hash(&json!([i, owner]));
+        let outcome = replay(db, ws, &fingerprint)?;
+        Ok((fingerprint, outcome))
+    };
+    if let Some(outcome) = ctx.read(previous)?.1 {
         return Ok(outcome);
     }
     let dest = ctx.read(|db| target(db, &thread(db, ws, &i.thread_id)?))?;
     let hub = crate::poll::hub(&ctx)?;
     let scope = content_hash(&json!([ingest::source(&dest.row), lark::peer(&dest.row)]));
     let _chat = hub.refresh_lock(&format!("{SEND}:{ws}:{scope}")).lock_owned().await;
-    if let Some(outcome) = ctx.read(|db| replay(db, ws, &fingerprint))? {
+    let (fingerprint, outcome) = ctx.read(previous)?;
+    if let Some(outcome) = outcome {
         return Ok(outcome);
     }
     let (t, dest) = ctx.read(|db| check(&ctx, db, ws, &i, None))?;
@@ -229,7 +238,8 @@ async fn reply(ctx: Ctx, i: LarkReview) -> Result<Message> {
     let hash = content_hash(&json!([scope, dest.incoming, i.text]));
     let key = format!("{SEND}:{hash}");
     send::preflight(&ctx, &t, &i.text, None, &json!({"purpose":"reply"}), &i.to, (&row.id, None)).await?;
-    // Local credential changes can win while the provider verifies the bot.
+    ctx.read(|db| check(&ctx, db, ws, &i, None))?;
+    // Policy, device grants and credentials can change while the provider verifies the bot.
     let conn = hub.conn(&ctx, row.clone())?;
     let token = lark::checked_token(&conn).await;
     let _account = hub.sign_in_lock(&row.id).lock_owned().await;

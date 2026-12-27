@@ -71,6 +71,10 @@ async fn webhook(State(k): State<Kernel>, Path(id): Path<String>, bytes: Bytes) 
         if chausar_kernel::hold::is_held(tx, &row.workspace_id)? {
             return Ok((StatusCode::NOT_FOUND, json!({})));
         }
+        match crate::mcp::restrictions::require_personal(tx, &row.workspace_id) {
+            Err(e) if e.code == Code::Denied => return Ok((StatusCode::NOT_FOUND, json!({}))),
+            other => other?,
+        }
         let saved = k.vault().get_in(tx, &secret_name(&id, VERIFY))?;
         if !saved.is_some_and(|want| token_matches(&want, token)) {
             return Ok((StatusCode::FORBIDDEN, json!({})));

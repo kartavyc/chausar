@@ -127,7 +127,6 @@ pub async fn start(ctx: &Ctx, i: ConnectionStart) -> Result<Step> {
         if i.belongs_to.is_some() || i.config.as_ref().is_some_and(|config| config != &json!({})) {
             return Err(Error::invalid("Set up a personal Feishu or Lark bot using its connection form."));
         }
-        ctx.read(|db| crate::mcp::restrictions::require_personal(db, &ws))?;
     }
     if i.belongs_to.is_some() {
         crate::belongs::require_person(ctx)?;
@@ -146,6 +145,10 @@ pub async fn start(ctx: &Ctx, i: ConnectionStart) -> Result<Step> {
     let first_gmail = m.id == "gmail" && i.belongs_to.is_none() && i.label.is_none() && config == json!({});
     let label = i.label.unwrap_or_else(|| m.name.clone());
     let c = ctx.write(|tx| {
+        if m.id == lark::ID {
+            crate::mcp::restrictions::require_personal(tx, &ws)?;
+            lark::owner_grant(ctx, tx)?;
+        }
         if first_gmail
             && tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM connections WHERE workspace_id=? AND connector='gmail'
@@ -221,6 +224,9 @@ async fn proceed(
     }
     let lock = hub.sign_in_lock(&c.id);
     let _attempt = lock.lock().await;
+    let lark_ctx =
+        (c.connector == lark::ID).then(|| lark::sign_in_context(ctx, &c.workspace_id)).transpose()?;
+    let ctx = lark_ctx.as_ref().unwrap_or(ctx);
     let previous = &c;
     let c = ctx.read(|db| connection::get(db, &c.workspace_id, &c.id))?;
     if c.state != ConnectionState::SigningIn
@@ -357,6 +363,8 @@ pub async fn test(ctx: &Ctx, id: &str) -> Result<Connection> {
     } else {
         None
     };
+    let lark_ctx = (row.connector == lark::ID).then(|| lark::sign_in_context(ctx, ws)).transpose()?;
+    let ctx = lark_ctx.as_ref().unwrap_or(ctx);
     let row = ctx.read(|db| connection::get(db, ws, id))?;
     if !matches!(row.state, ConnectionState::Ready | ConnectionState::NeedsAttention) {
         return Err(Error::new(
@@ -400,6 +408,10 @@ pub async fn repair(ctx: &Ctx, id: &str) -> Result<Step> {
         };
         ctx.write(|tx| {
             let current = connection::get(tx, &ws, id)?;
+            if current.connector == lark::ID {
+                crate::mcp::restrictions::require_personal(tx, &ws)?;
+                lark::owner_grant(ctx, tx)?;
+            }
             if current.state != ConnectionState::SigningIn {
                 tx.advance::<ConnectionMachine>(id, ConnectionEvent::Repair, Some("owner asked"))?;
             }

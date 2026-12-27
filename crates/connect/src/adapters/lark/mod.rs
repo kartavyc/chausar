@@ -3,7 +3,9 @@ mod webhook;
 
 use super::*;
 use crate::connection::{Connection, ConnectionState, secret_name};
-use chausar_kernel::{Actor, Ctx, Secret, external::Dispatch, rusqlite::Connection as Db};
+use chausar_kernel::{
+    Actor, Ctx, Secret, external::Dispatch, kernel::OwnerDevices, rusqlite::Connection as Db,
+};
 use std::collections::BTreeMap;
 
 pub(crate) use webhook::routes;
@@ -76,9 +78,43 @@ impl Lark {
 
 pub(crate) fn owner(ctx: &Ctx) -> Result<()> {
     if !matches!(ctx.actor, Actor::Owner) {
-        return Err(Error::new(Code::Denied, "Only the owner can connect or reply on Feishu or Lark."));
+        return Err(owner_required());
     }
     Ok(())
+}
+
+fn owner_required() -> Error {
+    Error::new(Code::Denied, "Only the owner can connect or reply on Feishu or Lark.")
+}
+
+pub(crate) fn owner_grant(ctx: &Ctx, db: &Db) -> Result<Option<String>> {
+    owner(ctx)?;
+    if !ctx.is_paired() {
+        return Ok(None);
+    }
+    // An in-flight call may still carry Actor::Owner after the device loses its role.
+    let id = ctx.authenticated_device().ok_or_else(owner_required)?;
+    let owners = ctx.k.ext::<OwnerDevices>().ok_or_else(owner_required)?;
+    Ok(Some((owners.0)(db, id)?.ok_or_else(owner_required)?.grant))
+}
+
+pub(crate) fn sign_in_context(ctx: &Ctx, ws: &str) -> Result<Ctx> {
+    use crate::mcp::restrictions::require_personal;
+
+    let grant = ctx.read(|db| {
+        require_personal(db, ws)?;
+        owner_grant(ctx, db)
+    })?;
+    let ws = ws.to_owned();
+    let owner = ctx.clone();
+    // Check again in the write that stores credentials or records the provider's answer.
+    Ok(ctx.clone().with_write_check(move |db| {
+        require_personal(db, &ws)?;
+        if owner_grant(&owner, db)? != grant {
+            return Err(owner_required());
+        }
+        Ok(())
+    }))
 }
 
 pub(crate) fn review_only() -> Error {

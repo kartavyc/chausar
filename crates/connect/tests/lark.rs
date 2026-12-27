@@ -1,4 +1,6 @@
 //! Feishu/Lark callback and API wire shapes, using only loopback fixture servers.
+#[path = "lark/authority.rs"]
+mod authority;
 mod common;
 
 use axum::{
@@ -13,7 +15,7 @@ use std::{
     collections::HashMap,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 use tokio::sync::Notify;
@@ -31,6 +33,7 @@ const TENANT: &str = "fictional-tenant-token";
 #[derive(Default)]
 struct Provider {
     posts: Mutex<Vec<Value>>,
+    token_requests: AtomicUsize,
     revoked: AtomicBool,
     mismatched_chat: AtomicBool,
     pause_identity: AtomicBool,
@@ -43,6 +46,7 @@ struct Provider {
 
 async fn token(State(p): State<Arc<Provider>>, Json(v): Json<Value>) -> Json<Value> {
     assert_eq!(v, json!({"app_id": APP, "app_secret": APP_KEY}));
+    p.token_requests.fetch_add(1, Ordering::SeqCst);
     if p.revoked.load(Ordering::SeqCst) {
         return Json(json!({"code": 10003, "msg": APP_KEY}));
     }
@@ -112,6 +116,7 @@ async fn fixture() -> (Kernel, Arc<Provider>, String) {
     )
     .await;
     let k = testkit::kernel(vec![
+        Box::new(chausar_server::ServerModule::default()),
         Box::new(chausar_connect::Connect::default()),
         Box::new(common::Outreach::default()),
         Box::new(Levels),
