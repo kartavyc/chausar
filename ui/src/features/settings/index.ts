@@ -1,3 +1,4 @@
+import { CountVisits } from "@/features/privacy/visits";
 import { Settings } from "lucide-react";
 import { defineFeature } from "@/shell/feature";
 
@@ -5,6 +6,7 @@ export default defineFeature({
   id: "settings",
   title: "Settings",
   icon: Settings,
+  Always: CountVisits,
   path: "/settings",
   keywords: [
     "preferences",
@@ -44,7 +46,7 @@ export default defineFeature({
     {
       id: "settings.backup",
       title: "Back up or export",
-      keywords: ["download", "data", "import", "move"],
+      keywords: ["download", "data", "import", "move", "diagnostics"],
       needs: ["system.backup"],
       run: ({ go }) => go("/settings/data"),
     },

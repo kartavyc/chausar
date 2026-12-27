@@ -1,3 +1,4 @@
+import { UsageChoice } from "@/features/privacy/controls";
 import { SpecialistPicker } from "@/features/specialists/picker";
 import { Example } from "./example";
 import { WelcomeInvites } from "@/shell/join";
@@ -77,6 +78,7 @@ export function First() {
         >
           {t("Find a business to start")}
         </Button>
+        <UsageChoice setup />
       </div>
     </main>
   );

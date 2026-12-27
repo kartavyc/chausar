@@ -3,6 +3,7 @@ import { Join } from "./join";
 import {
   ChevronsUpDown,
   ChevronRight,
+  Download,
   Ellipsis,
   ExternalLink,
   Pin,
@@ -13,7 +14,7 @@ import {
   Settings,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { useChosenWorkspace, useCurrentServer, useOp, useStatus, useWorkspace } from "@/engine";
+import { useChosenWorkspace, useCurrentServer, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
 import { openServer, servers } from "@/engine/servers";
 import { useCommands } from "./commands";
 import { t } from "@/i18n";
@@ -28,7 +29,7 @@ import { type Area, togglePin, useAreas } from "./areas";
 import type { Group } from "./feature";
 import { openSearch, ui } from "./layout";
 import { Link, go, usePlace } from "./router";
-import { useMay } from "./role";
+import { useMay, useOwner } from "./role";
 import { ActivityButton } from "./activity-switcher";
 import { SidebarAgents, type SidebarGroups } from "./sidebar-agents";
 import { WorkspaceDialog } from "./workspace-dialog";
@@ -336,6 +337,8 @@ function WorkspaceSwitcher({ rail }: { rail: boolean }) {
   const [joining, setJoining] = useState(false);
   const [creating, setCreating] = useState(false);
   const makes = useMay("workspaces.create");
+  const exportsAvailable = useHasAll(["system.backup", "transfer.export", "system.health"]);
+  const owner = useOwner();
   const switchTo = (id: string) => {
     if (id === ws.id) return;
     choose(id);
@@ -352,6 +355,12 @@ function WorkspaceSwitcher({ rail }: { rail: boolean }) {
     "separator",
     // A teammate sees only the workspaces chosen for them, and makes none.
     makes && { label: t("New workspace"), icon: Plus, onSelect: () => setCreating(true) },
+    owner &&
+      exportsAvailable && {
+        label: t("Export data and diagnostics"),
+        icon: Download,
+        onSelect: () => go("/settings/data"),
+      },
     remote && { label: t("Server access and sign out"), onSelect: () => go("/settings/this-device") },
     { label: t("Join by invitation"), icon: Server, onSelect: () => setJoining(true) },
     known.length > 1 && {

@@ -71,6 +71,13 @@ export const destinations = [
     words: "photo image attachments chat preview hide तस्वीर",
   },
   {
+    id: "usage-counts",
+    title: "Anonymous usage counts",
+    section: "privacy",
+    words: "analytics consent statistics visits telemetry export anonymous गिनती उपयोग",
+    owner: true,
+  },
+  {
     id: "timezone",
     title: "Time zone",
     section: "workspace",

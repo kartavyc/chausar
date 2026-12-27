@@ -1,3 +1,4 @@
+import { Diagnostics } from "@/features/privacy/controls";
 import { Download, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Inspected } from "@/contracts";
@@ -49,6 +50,7 @@ export function Data() {
         </Section>
       )}
       {moves && <TakeAlong />}
+      <Diagnostics />
       {moves && <BringIn />}
       <Engine />
     </>

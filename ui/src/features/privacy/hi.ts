@@ -1,4 +1,24 @@
 export const hi = {
+  "Anonymous usage counts": "उपयोग की गुमनाम गिनती",
+  "Count visits on this device": "इस डिवाइस पर उपयोग गिनें",
+  "Optional. Count how often owners open Home, Chat and Files across workspaces in this app or browser profile. No names, identifiers or content. Nothing is sent.":
+    "यह आपकी मर्ज़ी है। इस ऐप या ब्राउज़र प्रोफ़ाइल के सभी वर्कस्पेस में मालिक कितनी बार होम, चैट और फ़ाइलें खोलते हैं, यह गिनें। नाम, पहचान या सामग्री सेव नहीं होती। कुछ भी भेजा नहीं जाता।",
+  "Review or download counts in Settings under Privacy. Turning this off deletes them.":
+    "सेटिंग्स में गोपनीयता खोलकर गिनती देखें या डाउनलोड करें। यह विकल्प बंद करने पर गिनती मिट जाती है।",
+  "Turning this off deletes the counts. Files you downloaded stay separate.":
+    "यह विकल्प बंद करने पर गिनती मिट जाती है। डाउनलोड की गई फ़ाइलें अलग रहती हैं।",
+  "Could not access the counts. Check device storage and reload to verify your choice.":
+    "गिनती नहीं खुल सकी। डिवाइस का स्टोरेज जाँचें और अपना चुनाव देखने के लिए पेज फिर से खोलें।",
+  "Export anonymous counts": "गुमनाम गिनती निर्यात करें",
+  "Delete counts": "गिनती मिटाएँ",
+  "Export data and diagnostics": "डेटा और जाँच रिपोर्ट निर्यात करें",
+  Diagnostics: "जाँच रिपोर्ट",
+  "Check the engine version, database and failed jobs. The file contains only the results below. It excludes logs, usage counts and personal data.":
+    "इंजन का वर्ज़न, डेटाबेस और असफल काम जाँचें। फ़ाइल में सिर्फ़ नीचे दिए नतीजे होंगे। लॉग, उपयोग की गिनती और निजी डेटा शामिल नहीं हैं।",
+  "Database check": "डेटाबेस की जाँच",
+  "Any failed jobs?": "कोई काम असफल हुआ?",
+  "Review diagnostics": "जाँच रिपोर्ट देखें",
+  "Export diagnostics": "जाँच रिपोर्ट निर्यात करें",
   "Everything held about this person": "इस व्यक्ति के बारे में रखा सब कुछ",
   "Everything held about {name}": "{name} के बारे में रखा सब कुछ",
   "One file to give them when they ask: a page to read, with the same as data beside it.":

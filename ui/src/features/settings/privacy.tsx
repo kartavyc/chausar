@@ -1,3 +1,4 @@
+import { Diagnostics, UsageChoice } from "@/features/privacy/controls";
 import { SettingTarget } from "./target";
 import { ArrowRight, Files, Mic, NotebookPen, RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -79,6 +80,16 @@ export function Privacy() {
           />
         </List>
       </Section>
+      {me.data?.role === "owner" && (
+        <>
+          <Section title={t("Anonymous usage counts")}>
+            <SettingTarget name="usage-counts">
+              <UsageChoice />
+            </SettingTarget>
+          </Section>
+          <Diagnostics />
+        </>
+      )}
       <Section
         title={t("Saved on this device")}
         aside={
