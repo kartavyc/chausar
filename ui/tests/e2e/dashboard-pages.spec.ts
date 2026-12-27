@@ -94,7 +94,7 @@ test("build a filtered page, reopen it and keep the selected group when counts c
   await drill.getByRole("button", { name: "Pune" }).click();
   await expect(drill).toContainText("June carving");
   await expect(drill).not.toContainText("July pottery");
-  await drill.getByRole("button", { name: "June carving" }).click();
+  await drill.getByRole("button", { name: "June carving", exact: true }).click();
   await expect(page.getByText("Hidden workshop notes")).toBeVisible();
   const { html } = (await app.call("dashboards.export", { id: board!.id }, ws)) as { html: string };
   expect(html).toContain("Kochi");

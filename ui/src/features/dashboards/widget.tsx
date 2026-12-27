@@ -2,14 +2,11 @@ import { ModifyRecords } from "./add-records";
 import { LiveTable } from "./records";
 import { ListTree, MoreHorizontal, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import type { Dashboard, Query, QueryResult, Receivables, Widget as W } from "@/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { type EngineError, opQuery, useEngine, useHas, useStatus, useWorkspace } from "@/engine";
+import type { Dashboard, Receivables, Widget as W } from "@/contracts";
+import { useHas, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import {
-  Button,
   Chart,
-  ErrorNote,
   IconButton,
   List,
   Markdown,
@@ -26,7 +23,6 @@ import {
   money,
 } from "@/kit";
 import { canOpen, openPanel } from "@/shell/panel";
-import { placeOf } from "../records/kinds";
 import { WORDS as PEOPLE } from "../customers/words";
 import { useCustomers } from "../money/parts";
 import { WORDS as MONEY } from "../money/words";
@@ -38,6 +34,7 @@ import { EditWidget, withWidget } from "./edit-widget";
 import { GoalLine } from "./goal";
 import { Comments } from "./notes";
 import { type Shaped, drill, shapeWidget } from "./shape";
+import { SourceRecords } from "./source-records";
 
 const WORDS = { ...MONEY, ...PEOPLE };
 
@@ -79,9 +76,11 @@ export function Widget({
         >
           {t(w.title)}
         </h2>
-        {!presenting && !isPin(w) && (s.as === "chart" || s.as === "stat") && (
-          <Drill key={d.version} title={t(w.title)} s={s} query={w.query} />
-        )}
+        {!presenting &&
+          !isPin(w) &&
+          (s.as === "chart" || s.as === "stat" || (s.as === "note" && drill(w.query, {}))) && (
+            <Drill key={d.version} title={t(w.title)} s={s} query={w.query} />
+          )}
         {!presenting && <Options d={d} w={w} act={setDoing} />}
       </header>
       <div className="min-h-0 flex-1 overflow-auto">
@@ -276,37 +275,42 @@ function Body({
 }
 
 /** Chart groups and the underlying records for a group or total. */
-function Drill({
-  title,
-  s,
-  query,
-}: {
-  title: string;
-  s: Extract<Shaped, { as: "chart" | "stat" }>;
-  query: unknown;
-}) {
+function Drill({ title, s, query }: { title: string; s: Shaped; query: unknown }) {
   const [open, setOpen] = useState(false);
   // Groups can move when records change. Never follow a bar by its old position.
   const [selected, select] = useState<{ label: string; key: Record<string, unknown> }>();
   const available = useHas("objects.query");
   const canRead = useMay("objects.query");
   const online = useStatus().state === "online";
+  const workspace = useWorkspace().id;
   const q = available && canRead && online ? drill(query, selected?.key ?? {}) : null;
-  if (s.as === "stat" && !q) return null;
+  const trigger = s.as === "chart" || (s.as === "stat" && q);
+  if (!trigger && !open) return null;
   const fmt = (n: number) =>
     s.as === "chart" && s.currency ? money({ minor: n, currency: s.currency }) : count(n);
+  const values = (i: number) =>
+    s.as === "chart"
+      ? s.series.map((x) => (x.values[i] == null ? t("No recorded value") : fmt(x.values[i]))).join(" · ")
+      : undefined;
+  const group =
+    s.as === "chart" && selected
+      ? s.keys.findIndex((key) => JSON.stringify(key) === JSON.stringify(selected.key))
+      : -1;
+  const figure = s.as === "stat" ? s.value : group >= 0 ? values(group) : undefined;
   const show = (value: boolean) => {
     if (!value) select(undefined);
     setOpen(value);
   };
   return (
     <>
-      <IconButton
-        icon={ListTree}
-        size="sm"
-        label={s.as === "chart" ? t("See the numbers and records") : t("See source records")}
-        onClick={() => show(true)}
-      />
+      {trigger && (
+        <IconButton
+          icon={ListTree}
+          size="sm"
+          label={s.as === "chart" ? t("See the numbers and records") : t("See source records")}
+          onClick={() => show(true)}
+        />
+      )}
       <Sheet open={open} onOpenChange={show} title={title}>
         <header className="flex h-12 shrink-0 items-center border-b border-line px-5">
           <h2 className="flex-1 truncate font-semibold">{selected?.label ?? title}</h2>
@@ -319,13 +323,7 @@ function Drill({
                 <Row
                   key={`${l}${i}`}
                   title={l}
-                  meta={
-                    <span className="nums">
-                      {s.series
-                        .map((x) => (x.values[i] == null ? t("No recorded value") : fmt(x.values[i])))
-                        .join(" · ")}
-                    </span>
-                  }
+                  meta={<span className="nums">{values(i)}</span>}
                   onOpen={
                     q && s.keys[i] && drill(query, s.keys[i])
                       ? () => select({ label: l, key: s.keys[i]! })
@@ -334,74 +332,18 @@ function Drill({
                 />
               ))}
             </List>
-          ) : q ? (
-            <Records query={q} back={selected ? () => select(undefined) : undefined} />
+          ) : q && (selected || s.as === "stat") ? (
+            <SourceRecords
+              key={workspace}
+              query={q}
+              figure={figure}
+              back={selected ? () => select(undefined) : undefined}
+            />
           ) : (
-            <p>{t("Reconnect to see the source records.")}</p>
+            <p>{q ? t("No recorded value") : t("Reconnect to see the source records.")}</p>
           )}
         </div>
       </Sheet>
-    </>
-  );
-}
-
-function Records({ query, back }: { query: Query; back?: () => void }) {
-  const [offset, setOffset] = useState(0);
-  const limit = 50;
-  // These are full source records, unlike the projected live table. Release
-  // them when the sheet closes and ask again under the next reader's access.
-  const options = opQuery(useEngine(), useWorkspace().id, "objects.query", { ...query, offset, limit }, [
-    "objects",
-    "object_types",
-    "permissions",
-  ]);
-  const rows = useQuery<QueryResult, EngineError>({
-    ...options,
-    queryKey: [...options.queryKey, "dashboard"],
-    gcTime: 0,
-    refetchOnMount: "always",
-    refetchInterval: 60_000,
-  });
-  const canOpenRecord = useMay("objects.get");
-  const total = rows.data?.total ?? 0;
-  return (
-    <>
-      {back && (
-        <button type="button" className="mb-2 text-sm text-link" onClick={back}>
-          {t("Back to all")}
-        </button>
-      )}
-      {rows.error ? (
-        <ErrorNote error={rows.error} onRetry={() => void rows.refetch()} />
-      ) : rows.data ? (
-        <>
-          <div className="flex flex-wrap items-center gap-2 text-sm text-fg2">
-            <span className="mr-auto">{t("Matching records: {n}", { n: count(total) })}</span>
-            {offset > 0 && (
-              <Button size="sm" onClick={() => setOffset(offset - limit)}>
-                {t("Previous")}
-              </Button>
-            )}
-            {offset + limit < total && (
-              <Button size="sm" onClick={() => setOffset(offset + limit)}>
-                {t("Next")}
-              </Button>
-            )}
-          </div>
-          <List>
-            {(rows.data.rows ?? []).map((r) => (
-              <Row
-                key={r.id}
-                title={r.title}
-                meta={r.state && <StateLabel state={r.state} words={WORDS} />}
-                onOpen={canOpenRecord && canOpen(placeOf(r)) ? () => openPanel(placeOf(r), r.id) : undefined}
-              />
-            ))}
-          </List>
-        </>
-      ) : (
-        <Waiting rows={3} />
-      )}
     </>
   );
 }
