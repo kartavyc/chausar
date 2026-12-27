@@ -11,8 +11,7 @@ export const hi: Words = {
     "सिर्फ़ इस कंप्यूटर पर मौजूद मालिक ऑडिट इवेंट भेजने की सेटिंग बदल सकते हैं।",
   "Enter an HTTPS audit destination without credentials, a query, or a fragment.":
     "ऑडिट के लिए ऐसा HTTPS पता दर्ज करें जिसमें लॉगिन की जानकारी, क्वेरी या फ़्रैगमेंट न हो।",
-  "Turn off audit forwarding before choosing another destination.":
-    "दूसरा पता चुनने से पहले ऑडिट इवेंट भेजना बंद करें।",
+  "Turn off audit forwarding before choosing another destination.": "दूसरा पता चुनने से पहले ऑडिट इवेंट भेजना बंद करें।",
   "Audit forwarding could not start.": "ऑडिट इवेंट भेजना शुरू नहीं हो सका।",
   "Forward one redacted audit event": "सीमित जानकारी वाला एक ऑडिट इवेंट भेजें",
   "The audit receiver did not accept the event.": "ऑडिट इवेंट पाने वाली सेवा ने उसे स्वीकार नहीं किया।",
