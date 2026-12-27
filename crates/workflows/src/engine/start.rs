@@ -235,8 +235,11 @@ pub fn child(
                 title: w.title.clone(),
                 mode: parent.mode,
                 cause: Cause {
-                    source: Source::Workflow,
-                    by: format!("workflow:{}", parent.workflow_id.as_deref().unwrap_or(&parent.id)),
+                    source: if parent.routine_id.is_some() { Source::Routine } else { Source::Workflow },
+                    by: match &parent.routine_id {
+                        Some(id) => format!("routine:{id}"),
+                        None => format!("workflow:{}", parent.workflow_id.as_deref().unwrap_or(&parent.id)),
+                    },
                     key: Some(parent.id.clone()),
                 },
                 trigger_node: manual_start(&plan),

@@ -1,18 +1,19 @@
 //! A routine's time has come: look, then do it or let it be.
 
+use super::history::Provenance;
 use super::{
     LogOutcome, OnlyIf, Routine, RoutineAction, RoutineBody, RoutineCheck, get_row, line_up, local, next_time,
 };
 use crate::compare;
-use crate::def::{Definition, Edge, Kind, Node};
+use crate::def::{CatchUp, Definition, Edge, Kind, Node};
 use crate::engine::start::{self, NewRun};
-use crate::engine::store::{self, Cause, Mode, Options, Run, Source};
+use crate::engine::store::{self, Cause, Mode, Options, Run};
 use crate::hands::{self, Hands, Part};
 use crate::machines::{RoutineEvent, RoutineMachine, RoutineState, RunState};
-use crate::trigger::due;
+use crate::trigger::{ON_TIME, due};
 use chausar_kernel::event::NewEvent;
 use chausar_kernel::job::{JobCtx, JobHandler, Outcome};
-use chausar_kernel::rusqlite::params;
+use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
 use chausar_kernel::{ById, Code, Ctx, Error, Kernel, Ms, Result, Setup, Tx, base, enum_str};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -99,50 +100,27 @@ async fn look(k: &Kernel, r: &Routine, c: &RoutineCheck) -> Result<Look> {
     Ok(Look { result, mark, go })
 }
 
-fn log(
-    tx: &Tx,
-    r: &Routine,
-    due_at: Ms,
-    outcome: LogOutcome,
-    source: &str,
-    run: Option<&str>,
-    note: Option<String>,
-) -> Result<()> {
-    tx.execute(
-        "INSERT INTO routine_log(routine_id,due_at,at,outcome,source,run_id,note) VALUES(?,?,?,?,?,?,?)",
-        params![r.id, due_at, tx.now, enum_str(&outcome)?, source, run, note],
-    )?;
-    tx.emit(NewEvent::new(
-        &r.workspace_id,
-        "routines",
-        "ran",
-        &r.id,
-        json!({"outcome": outcome, "run_id": run}),
-    ))?;
-    Ok(())
-}
-fn open_run(tx: &Tx, id: &str) -> Result<bool> {
+pub(super) fn open_run(tx: &Connection, id: &str) -> Result<bool> {
     Ok(tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM workflow_runs WHERE routine_id=? AND state IN ('queued','running','waiting'))",
         [id],
         |r| r.get(0),
     )?)
 }
-#[allow(clippy::too_many_arguments)]
 fn begin(
     tx: &Tx,
     r: &Routine,
     at: Ms,
-    source: Source,
-    by: &str,
-    missed: usize,
+    start: &Provenance,
+    key: Option<String>,
     seen: Option<Look>,
     starter: Hands,
 ) -> Result<Run> {
     let hash = store::keep(tx, &definition(&r.body))?;
     let mut input = Map::new();
     input.insert("scheduled_for".into(), json!(local(tx, r, at)?));
-    input.insert("missed".into(), json!(missed));
+    input
+        .insert("missed".into(), json!(if start.catch_up == Some(CatchUp::Skip) { 0 } else { start.missed }));
     if let Some(l) = seen {
         input.insert("check".into(), l.result);
         input.insert("mark".into(), json!(l.mark));
@@ -159,7 +137,7 @@ fn begin(
             hash,
             title: r.title.clone(),
             mode: Mode::Live,
-            cause: Cause { source, by: by.into(), key: Some(format!("at:{at}")) },
+            cause: Cause { source: start.source(), by: start.by.clone(), key },
             trigger_node: Some("start".into()),
             input: Value::Object(input),
             options: Options::default(),
@@ -181,90 +159,123 @@ impl JobHandler for TickJob {
         let mine = |r: &Routine| {
             matches!(r.state, RoutineState::Active | RoutineState::Failing) && r.next_at == Some(p.at)
         };
-        let r = match job.read(|c| get_row(c, &p.id)) {
+        let previous = match job.read(|c| get_row(c, &p.id)) {
             Ok(r) if mine(&r) => r,
             Ok(_) => return Outcome::done(),
             Err(e) if e.code == Code::NotFound => return Outcome::done(),
             Err(e) => return Err(e),
         };
-        let seen = match &r.body.check {
-            Some(c) => Some(look(&job.k, &r, c).await),
-            None => None,
+        let before = job.k.now();
+        if before < p.at {
+            return Ok(Outcome::Again { at: p.at });
+        }
+        // A skipped occurrence must not even contact the read-only check.
+        // Re-evaluate eligibility under the writer lock after any slow read.
+        let should_check = |db: &Connection| -> Result<bool> {
+            if open_run(db, &p.id)? {
+                return Ok(false);
+            }
+            if previous.body.catch_up != CatchUp::Skip || before - p.at <= ON_TIME {
+                return Ok(true);
+            }
+            let tz = base::workspace(db, &previous.workspace_id)?.timezone;
+            let next = previous.body.schedule.next(&tz, previous.anchor, before - ON_TIME - 1)?;
+            Ok(next.is_some_and(|at| at <= before))
+        };
+        let seen = match &previous.body.check {
+            Some(c) if job.read(should_check)? => Some(look(&job.k, &previous, c).await),
+            _ => None,
         };
         job.k.db().write_as("system:routines", |tx| {
-            // Changed while we looked: whoever changed it has set a new time.
             let r = get_row(tx, &p.id)?;
             if !mine(&r) {
-                return Ok(());
+                return Outcome::done();
+            }
+            // The clock may have gone back after claim or during a slow check.
+            // Enqueuing the same key here would find this very job, then lose
+            // the tick as soon as it finished. Re-arm the claimed job instead.
+            if tx.now < before || r.revision()? != previous.revision()? || r.seen != previous.seen {
+                return Ok(Outcome::Again { at: p.at });
             }
             let tz = base::workspace(tx, &r.workspace_id)?.timezone;
             let (times, n) = r.body.schedule.between(&tz, r.anchor, p.at - 1, tx.now, 1)?;
-            // One run is enough for a routine, however many times were missed.
-            let policy = match r.body.catch_up {
-                crate::def::CatchUp::Skip => crate::def::CatchUp::Skip,
-                _ => crate::def::CatchUp::Once,
+            let at = times.last().copied().unwrap_or(p.at);
+            // Routines always coalesce, including old bodies that used "each".
+            let policy = if r.body.catch_up == CatchUp::Skip { CatchUp::Skip } else { CatchUp::Once };
+            let decision = due(&times, n, policy, tx.now).pop();
+            let missed = match &decision {
+                None => n.max(1),
+                Some(_) if policy == CatchUp::Skip => n.saturating_sub(1),
+                Some(d) => d.missed,
             };
+            let start = Provenance::scheduled(&r, &tz, policy, missed)?;
             let mut failures = r.failures;
-            match due(&times, n, policy, tx.now).pop() {
-                None => log(
-                    tx,
-                    &r,
-                    p.at,
-                    LogOutcome::Missed,
-                    "schedule",
-                    None,
-                    Some("Chausar was not running.".into()),
-                )?,
-                Some(_) if open_run(tx, &r.id)? => {
-                    log(
-                        tx,
-                        &r,
-                        p.at,
-                        LogOutcome::Skipped,
-                        "schedule",
-                        None,
-                        Some("The last one was still going.".into()),
-                    )?;
-                }
-                Some(d) => match seen {
-                    Some(Err(e)) => {
+            if decision.is_none() {
+                start.log(tx, &r, at, LogOutcome::Missed, None, None)?;
+            } else if open_run(tx, &r.id)? {
+                start.log(tx, &r, at, LogOutcome::Skipped, None, None)?;
+            } else {
+                match seen {
+                    // The earlier run ended between the two checks.
+                    None if r.body.check.is_some() => return Ok(Outcome::Again { at: p.at }),
+                    Some(Err(mut e)) => {
                         failures += 1;
-                        log(tx, &r, d.at, LogOutcome::Failed, "schedule", None, Some(looked(&e)))?;
+                        e.message = looked(&e);
+                        start.log(tx, &r, at, LogOutcome::Failed, None, Some(&e))?;
                         trouble(tx, &r, failures, &e)?;
                     }
-                    Some(Ok(l)) if !l.go => log(tx, &r, d.at, LogOutcome::Quiet, "schedule", None, None)?,
+                    Some(Ok(l)) if !l.go => start.log(tx, &r, at, LogOutcome::Quiet, None, None)?,
                     other => {
-                        let l = other.transpose()?;
                         let run =
-                            begin(tx, &r, d.at, Source::Schedule, "system:routines", d.missed, l, vec![])?;
-                        let note = (d.missed > 0)
-                            .then(|| "Made up for a time when Chausar was not running.".to_string());
-                        log(tx, &r, d.at, LogOutcome::Started, "schedule", Some(&run.id), note)?;
+                            begin(tx, &r, at, &start, Some(format!("at:{at}")), other.transpose()?, vec![])?;
+                        start.log(tx, &r, at, LogOutcome::Started, Some(&run.id), None)?;
                     }
-                },
+                }
             }
             let next = next_time(&r, &tz, failures, tx.now)?;
             line_up(tx, &r.id, next)?;
             if next.is_none() {
                 tx.advance::<RoutineMachine>(&r.id, RoutineEvent::Finish, None)?;
             }
-            Ok(())
-        })?;
-        Outcome::done()
+            Outcome::done()
+        })
     }
 }
 
 /// Do it now, whatever the check says.
-pub async fn run_now(ctx: &Ctx, r: Routine) -> Result<Run> {
+pub async fn run_now(ctx: &Ctx, r: Routine, expected: Option<&str>, request: Option<&str>) -> Result<Run> {
+    let start = Provenance::requested(&ctx.actor);
+    // A retry can arrive after the first run finished, or while its check is
+    // in flight. Check again under the writer lock before starting anything.
+    let key = request
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("request:{}", hex::encode(Sha256::digest(s))));
+    let existing = |db: &Connection| -> Result<Option<Run>> {
+        let Some(key) = &key else { return Ok(None) };
+        Ok(db
+            .query_row(
+                "SELECT * FROM workflow_runs WHERE workspace_id=? AND routine_id=?
+              AND cause->>'$.by'=? AND cause->>'$.key'=? LIMIT 1",
+                params![r.workspace_id, r.id, start.by, key],
+                store::load_run,
+            )
+            .optional()?)
+    };
+    if let Some(old) = ctx.read(existing)? {
+        return Ok(old);
+    }
+    if r.state == RoutineState::Removed {
+        return Err(Error::not_found("routine", &r.id));
+    }
+    r.check_revision(expected)?;
     let seen = match &r.body.check {
         Some(c) => match look(&ctx.k, &r, c).await {
             Ok(x) => Some(x),
             // Said where the owner looks back, as when it comes round by itself.
             Err(e) => {
                 let e = Error { message: looked(&e), ..e };
-                ctx.write(|tx| {
-                    log(tx, &r, tx.now, LogOutcome::Failed, "manual", None, Some(e.message.clone()))
-                })?;
+                ctx.write(|tx| start.log(tx, &r, tx.now, LogOutcome::Failed, None, Some(&e)))?;
                 return Err(e);
             }
         },
@@ -272,6 +283,10 @@ pub async fn run_now(ctx: &Ctx, r: Routine) -> Result<Run> {
     };
     let starter = hands::caller(ctx, Part::Started).await;
     ctx.write(|tx| {
+        crate::ops::runs::may_start(ctx, tx)?;
+        if let Some(old) = existing(tx)? {
+            return Ok(old);
+        }
         // What was looked at and judged is what runs.
         let now = get_row(tx, &r.id)?;
         if now.revision()? != r.revision()? {
@@ -283,8 +298,8 @@ pub async fn run_now(ctx: &Ctx, r: Routine) -> Result<Run> {
             return Err(Error::conflict("It is already running.")
                 .recovery("Wait for it to finish, or stop it first."));
         }
-        let run = begin(tx, &now, tx.now, Source::Manual, tx.actor(), 0, seen, starter)?;
-        log(tx, &r, tx.now, LogOutcome::Started, "manual", Some(&run.id), None)?;
+        let run = begin(tx, &now, tx.now, &start, key.clone(), seen, starter)?;
+        start.log(tx, &r, tx.now, LogOutcome::Started, Some(&run.id), None)?;
         Ok(run)
     })
 }
@@ -324,11 +339,22 @@ pub fn ended(tx: &Tx, run_id: &str) -> Result<()> {
     };
     // The same end may be reported twice; only the first counts.
     let new = tx.execute(
-        "UPDATE routine_log SET outcome=?1, note=coalesce(?2, note) WHERE run_id=?3 AND outcome<>?1",
-        params![enum_str(&outcome)?, note, run.id],
+        "UPDATE routine_log SET outcome=?1, note=?2, recovery=?3 WHERE run_id=?4 AND routine_id=?5 AND outcome<>?1",
+        params![enum_str(&outcome)?, note, run.error.as_ref().and_then(|e|e.error.recovery.as_deref()), run.id, id],
     )?;
     if new == 0 {
         return Ok(());
+    }
+    // A paused, finished or already failing routine may have no state
+    // change to refresh its history after the asynchronous end job.
+    if run.state != RunState::Done {
+        tx.emit(NewEvent::new(
+            &r.workspace_id,
+            "routines",
+            "settled",
+            id,
+            json!({"outcome": outcome, "run_id": run.id}),
+        ))?;
     }
     let alive = matches!(r.state, RoutineState::Active | RoutineState::Failing);
     match run.state {

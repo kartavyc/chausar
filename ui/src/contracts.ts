@@ -11617,13 +11617,27 @@ export type RoutineLog = {
   due_at: number;
   at: number;
   outcome: RoutineOutcome;
-  /** `schedule` or `manual`. */
+  /** `schedule`, `manual`, `agent` or `workflow`. */
   source: string;
   run_id?: string | null;
   note?: string | null;
+  recovery?: string | null;
+  provenance?: RoutineProvenance | null;
 };
 
 export type RoutineOutcome = "done" | "failed" | "stopped" | "started" | "nothing_new" | "quiet" | "skipped" | "missed";
+
+export type RoutineProvenance = {
+  /** Authenticated caller, independent of the authors of the routine. */
+  by: string;
+  /** For an agent or workflow, the run that asked. Never a delivery key. */
+  caller_run_id?: string | null;
+  /** The original schedule with the effective time zone, only for a tick. */
+  schedule?: WorkflowSchedule | null;
+  catch_up?: CatchUp | null;
+  /** Times covered by this decision, excluding an on-time start. */
+  missed?: number;
+};
 
 export type RoutineRow = {
   /** Send back as `expected` to avoid acting on another editor's changes. */
@@ -11655,9 +11669,18 @@ export type RoutineRow = {
   last?: RoutineLog | null;
   /** The run going on now, and what it waits for. */
   run_id?: string | null;
+  /** A workflow it started that needs a person. Its question belongs to that run. */
+  attention_run_id?: string | null;
   waits: WorkflowRunWait[];
   /** When it runs, what it looks at first and what it does, in full, a line each: what switching it on says yes to. */
   reads: string[];
+};
+
+export type RoutineRunNow = {
+  id: string;
+  expected?: string | null;
+  /** Same key, same run for this caller and routine, even after a restart. */
+  key?: string | null;
 };
 
 export type RoutineSave = {
@@ -15841,6 +15864,8 @@ export type WorkflowRunView = {
   finished_at?: number | null;
   created_at: number;
   updated_at: number;
+  /** The original routine occurrence, including on a child workflow. */
+  routine_log?: RoutineLog | null;
   definition: WorkflowDefinition;
   /** One row per step outside loops, and one per step of each loop round in `rounds`. */
   steps: WorkflowStepView[];
@@ -17968,7 +17993,7 @@ export interface Ops {
   /** Switch a routine on (admin) */
   "routines.resume": { input: RoutineSwitchOn; output: Routine };
   /** Run a routine now (write) */
-  "routines.run_now": { input: RoutineChange; output: WorkflowRun };
+  "routines.run_now": { input: RoutineRunNow; output: WorkflowRun };
   /** Save a routine (write) */
   "routines.save": { input: RoutineSave; output: Routine };
   /** Read a schedule back (read) */

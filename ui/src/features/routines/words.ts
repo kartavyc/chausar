@@ -9,6 +9,7 @@ export const states: StateWords = {
   failing: ["trouble", "Not working"],
   paused: ["quiet", "Paused"],
   finished: ["quiet", "Finished"],
+  removed: ["quiet", "Removed"],
 };
 export const outcomes: Record<RoutineOutcome, [Tone, string]> = {
   done: ["done", "Done"],

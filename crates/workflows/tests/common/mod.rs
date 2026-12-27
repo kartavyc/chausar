@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -25,6 +25,8 @@ pub struct World {
     pub signed_in: AtomicBool,
     /// How many more times `shop.flaky` fails.
     pub failures: AtomicU32,
+    /// A correction made synchronously inside the next clock check.
+    pub correction: AtomicI64,
     pub working: AtomicUsize,
     pub most: AtomicUsize,
     /// Scripted answers of the agent, and what it was asked.
@@ -202,6 +204,14 @@ impl Module for Shop {
         });
         s.ops.add(Op::read("shop.broken", "Never works"), |_: Ctx, _: Empty| async move {
             Err::<Done, _>(Error::invalid("This can never work."))
+        });
+        let w = self.0.clone();
+        s.ops.add(Op::read("shop.clock", "Read the shop clock"), move |c: Ctx, _: Empty| {
+            let w = w.clone();
+            async move {
+                c.k.clock().advance(w.correction.swap(0, SeqCst));
+                Ok(DONE)
+            }
         });
         let w = self.0.clone();
         s.ops.add(Op::read("shop.slow", "Take a moment"), move |_: Ctx, _: Empty| {

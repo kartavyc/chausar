@@ -21,6 +21,9 @@ pub struct RoutineRow {
     pub last: Option<Log>,
     /// The run going on now, and what it waits for.
     pub run_id: Option<String>,
+    /// A workflow it started that needs a person. Its question belongs to that run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attention_run_id: Option<String>,
     pub waits: Vec<RunWait>,
     /// When it runs, what it looks at first and what it does, in full, a line each: what switching
     /// it on says yes to.
@@ -52,6 +55,16 @@ pub struct RoutineChange {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RoutineRunNow {
+    pub id: String,
+    #[serde(default)]
+    pub expected: Option<String>,
+    /// Same key, same run for this caller and routine, even after a restart.
+    #[serde(default)]
+    pub key: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct RoutineSwitchOn {
     #[serde(default)]
     pub expected: Option<String>,
@@ -78,11 +91,23 @@ fn rows(ctx: &Ctx, only: Option<&str>) -> Result<Vec<RoutineRow>> {
             .map(|r| {
                 let last = routines::history(c, &r.id, 0, 1)?.pop();
                 let run_id: Option<String> = c
-                    .query_row("SELECT id FROM workflow_runs WHERE routine_id=? AND state IN ('queued','running','waiting') ORDER BY created_at DESC LIMIT 1", [&r.id], |x| x.get(0))
+                    .query_row("SELECT id FROM workflow_runs WHERE routine_id=? AND workspace_id=? AND state IN ('queued','running','waiting') ORDER BY created_at DESC LIMIT 1", [&r.id, &ws], |x| x.get(0))
                     .optional()?;
-                let waits = run_id.as_deref().map(|id| waits(c, id)).transpose()?.unwrap_or_default();
+                let attention_run_id = match run_id.as_deref() {
+                    Some(root) => c.query_row(
+                        "SELECT w.id FROM workflow_runs w JOIN workflow_steps s ON s.run_id=w.id
+                         WHERE w.workspace_id=?1 AND s.workspace_id=?1 AND w.root_run_id=?2 AND w.id<>?2
+                           AND w.state IN ('running','waiting') AND s.state='waiting'
+                           AND (s.wait_kind IN ('person','approval','connection','receipt','check')
+                                OR json_extract(s.wait,'$.asks') IS NOT NULL)
+                         ORDER BY s.rowid LIMIT 1",
+                        [&ws, root], |row| row.get::<_,String>(0),
+                    ).optional()?,
+                    None => None,
+                };
+                let waits = attention_run_id.as_ref().or(run_id.as_ref()).map(|id| waits(c, id)).transpose()?.unwrap_or_default();
                 let reads = r.body.lines();
-                Ok(RoutineRow { revision: r.revision()?, routine: r, last, run_id, waits, reads })
+                Ok(RoutineRow { revision: r.revision()?, routine: r, last, run_id, attention_run_id, waits, reads })
             })
             .collect()
     })
@@ -195,12 +220,15 @@ pub fn register(s: &mut Setup) {
                     ..Default::default()
                 }
             })
-            .shows_or(super::yes::run_now),
-        |c: Ctx, i: RoutineChange| async move {
+            .shows_or(super::yes::run_now)
+            .ready(|c, _| async move { c.read(|db| super::runs::may_start(&c, db)) }),
+        |c: Ctx, i: RoutineRunNow| async move {
             let ws = c.workspace()?.to_string();
-            let r = c.read(|db| routines::get(db, &ws, &i.id))?;
-            r.check_revision(i.expected.as_deref())?;
-            routines::run_now(&c, r).await as Result<Run>
+            let r = c.read(|db| {
+                super::runs::may_start(&c, db)?;
+                routines::get(db, &ws, &i.id)
+            })?;
+            routines::run_now(&c, r, i.expected.as_deref(), i.key.as_deref()).await as Result<Run>
         },
     );
     o.add(

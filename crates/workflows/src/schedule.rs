@@ -194,17 +194,55 @@ impl Schedule {
         to: Ms,
         keep: usize,
     ) -> Result<(Vec<Ms>, usize)> {
+        if from >= to {
+            return Ok((vec![], 0));
+        }
+        // A long sleep must give the *latest* slot, even when counting stops.
+        // Minute and hour intervals can jump straight there.
+        if let Some(e) = &self.every
+            && let Span::Exact(step) = span(e)?
+        {
+            let Some(first) = self.next(workspace_tz, anchor, from)?.filter(|&next| next <= to) else {
+                return Ok((vec![], 0));
+            };
+            let count = ((to - first) / step + 1) as usize;
+            let slots = (count.saturating_sub(keep)..count).map(|i| first + i as Ms * step).collect();
+            return Ok((slots, count.min(10_000)));
+        }
+        let cron = self.cron.as_deref().map(Self::cron).transpose()?;
+        let zone = self.zone(workspace_tz)?;
+        let next = |t| match &cron {
+            Some(c) => Ok(c.find_next_occurrence(&at(t, zone)?, false).ok().map(|x| x.timestamp_millis())),
+            None => self.next(workspace_tz, anchor, t),
+        };
         let (mut out, mut n, mut t) = (std::collections::VecDeque::new(), 0, from);
-        while let Some(next) = self.next(workspace_tz, anchor, t)? {
-            if next > to || n >= 10_000 {
+        while let Some(slot) = next(t)?.filter(|&x| x <= to) {
+            if n == 10_000 {
+                // Search with the same forward clock so gaps and repeated
+                // hours have exactly the meaning they have at normal speed.
+                let mut end = to;
+                out.clear();
+                for _ in 0..keep.min(n) {
+                    let (mut low, mut high) = (from, end);
+                    while high - low > 1 {
+                        let mid = low + (high - low) / 2;
+                        if next(mid)?.is_some_and(|s| s <= end) {
+                            low = mid;
+                        } else {
+                            high = mid;
+                        }
+                    }
+                    out.push_front(high);
+                    end = high - 1;
+                }
                 break;
             }
             n += 1;
-            out.push_back(next);
+            out.push_back(slot);
             if out.len() > keep {
                 out.pop_front();
             }
-            t = next;
+            t = slot;
         }
         Ok((out.into(), n))
     }
@@ -320,6 +358,16 @@ mod tests {
         let (from, to) = (ms("2026-06-01T00:00:00Z"), ms("2026-06-03T00:00:00Z"));
         let (times, n) = s.between("UTC", from, from, to, 24).unwrap();
         assert_eq!((times.len(), n, *times.last().unwrap()), (24, 48, to));
+    }
+    #[test]
+    fn a_long_sleep_counts_up_to_the_limit_but_keeps_the_right_end() {
+        let start = ms("2026-01-01T12:00:00Z");
+        let to = start + 15_000 * MINUTE + 400;
+        for s in [every("1m"), cron("* * * * *")] {
+            let (tail, n) = s.between("UTC", start, start, to, 3).unwrap();
+            assert_eq!(n, 10_000);
+            assert_eq!(tail, [to - 400 - 2 * MINUTE, to - 400 - MINUTE, to - 400]);
+        }
     }
     #[test]
     fn one_off_happens_once() {

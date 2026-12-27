@@ -112,3 +112,29 @@ async fn trial_does_not_block_the_real_timer_and_a_late_skip_has_a_reason() {
     .await;
     assert_eq!(trial["mode"], "dry");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workflow_tick_claimed_early_waits_again_and_republishing_keeps_the_next_one() {
+    let b = Bench::new().await;
+    let id = b.live(scheduled(Some(false))).await;
+    let due = testkit::START + 2 * HOUR;
+    // Simulate a worker waking before the instant in the tick's payload.
+    // Leave the real trigger, payload and deduplication key alone.
+    b.k.db()
+        .write(|tx| Ok(tx.execute("UPDATE jobs SET run_at=? WHERE kind='workflows.tick'", [tx.now])?))
+        .unwrap();
+    b.k.clock().advance(1);
+    testkit::eventually("same workflow tick rearmed", || {
+        b.sql("SELECT run_at FROM jobs WHERE kind='workflows.tick' AND state='queued'") == [due.to_string()]
+    })
+    .await;
+    assert!(b.sql("SELECT key FROM workflow_fires").is_empty());
+    b.set_clock(due);
+    testkit::eventually("one run", || b.sql("SELECT count(*) FROM workflow_runs") == ["1"]).await;
+    b.set_clock(testkit::START);
+    b.op("workflows.save", json!({"id":id,"definition":scheduled(Some(true))})).await;
+    b.op("workflows.publish", json!({"id":id})).await;
+    let next = b.op("workflows.get", json!({"id":id})).await;
+    assert_eq!(next["next_at"], due + 2 * HOUR);
+    assert_eq!(b.sql("SELECT key FROM workflow_fires"), [format!("at:{due}")]);
+}

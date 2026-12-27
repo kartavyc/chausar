@@ -51,7 +51,9 @@ export function EditRoutine({
   const [act, setAct] = useState<RoutineAction>(r?.do ?? followUp ?? assignment?.task ?? { prompt: "" });
   const [check, setCheck] = useState<RoutineCheck | null>(r?.check ?? null);
   const [quiet, setQuiet] = useState(r?.quiet ?? !!assignment);
-  const [late, setLate] = useState<CatchUp>(r?.catch_up ?? (assignment ? "skip" : "once"));
+  const [late, setLate] = useState<CatchUp>(
+    r ? (r.catch_up === "skip" ? "skip" : "once") : assignment ? "skip" : "once",
+  );
   const save = useAction("routines.save", { quiet: true, onSuccess: (x) => onSaved(x.id) });
   const what = whatOf(act);
   const missing =
@@ -210,7 +212,6 @@ export function EditRoutine({
             options={[
               { value: "once", label: t("Do it once when it is back") },
               { value: "skip", label: t("Leave it out") },
-              { value: "each", label: t("Do every one that was missed") },
             ]}
           />
         </Field>

@@ -5,9 +5,12 @@
 //! receipts like any other.
 
 mod copy;
+mod history;
 mod tick;
 pub mod week;
 
+pub use history::{Log, LogOutcome, history};
+pub(crate) use history::{continuing, for_run};
 pub use tick::{definition, ended, run_now};
 
 pub fn register(s: &mut chausar_kernel::Setup) {
@@ -235,39 +238,6 @@ impl Routine {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[schemars(rename = "RoutineLog")]
-pub struct Log {
-    pub id: i64,
-    pub routine_id: String,
-    /// The time it was for.
-    pub due_at: Ms,
-    pub at: Ms,
-    pub outcome: LogOutcome,
-    /// `schedule` or `manual`.
-    pub source: String,
-    pub run_id: Option<String>,
-    pub note: Option<String>,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-#[schemars(rename = "RoutineOutcome")]
-pub enum LogOutcome {
-    /// Doing it now, or waiting for something.
-    Started,
-    Done,
-    /// It ran, and there was nothing the owner needs to know.
-    NothingNew,
-    /// The check found nothing, so nothing ran.
-    Quiet,
-    /// An earlier one was still going.
-    Skipped,
-    /// Chausar was not running, and it was not made up for.
-    Missed,
-    Failed,
-    Stopped,
-}
-
 fn load(r: &Row) -> rusqlite::Result<Routine> {
     let body: RoutineBody = db::json_col(r, "body")?;
     Ok(Routine {
@@ -301,24 +271,6 @@ pub fn list(c: &Connection, ws: &str, removed: bool) -> Result<Vec<Routine>> {
     let mut q = c.prepare_cached("SELECT * FROM routines WHERE workspace_id=? AND (?2 OR state<>'removed') ORDER BY title COLLATE NOCASE")?;
     Ok(q.query_map(params![ws, removed], load)?.collect::<rusqlite::Result<_>>()?)
 }
-pub fn history(c: &Connection, id: &str, from: Ms, limit: u32) -> Result<Vec<Log>> {
-    let mut q =
-        c.prepare_cached("SELECT * FROM routine_log WHERE routine_id=? AND at>=? ORDER BY id DESC LIMIT ?")?;
-    let rows = q.query_map(params![id, from, limit], |r| {
-        Ok(Log {
-            id: r.get("id")?,
-            routine_id: r.get("routine_id")?,
-            due_at: r.get("due_at")?,
-            at: r.get("at")?,
-            outcome: db::enum_col(r, "outcome")?,
-            source: r.get("source")?,
-            run_id: r.get("run_id")?,
-            note: r.get("note")?,
-        })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct RoutineSave {
     /// For an edit, the revision seen when opening it. Omit when creating.
@@ -486,7 +438,20 @@ pub fn switch(tx: &Tx, r: &Routine, e: RoutineEvent) -> Result<Routine> {
     }
     get_row(tx, &r.id)
 }
-fn line_up(tx: &Tx, id: &str, next: Option<Ms>) -> Result<()> {
+fn line_up(tx: &Tx, id: &str, mut next: Option<Ms>) -> Result<()> {
+    // Re-enabling, retiming or recovering after a clock correction must
+    // never reopen a slot we already handled. Manual requests do not count.
+    if let Some(at) = next
+        && let Some(last) = last_scheduled(tx, id)?
+        && at <= last
+    {
+        let r = get_row(tx, id)?;
+        let tz = base::workspace(tx, &r.workspace_id)?.timezone;
+        next = r.body.schedule.next(&tz, r.anchor, last)?;
+        if next.is_none() {
+            return Err(Error::conflict("Its time has passed.").recovery("Give it a new time first."));
+        }
+    }
     tx.execute("UPDATE routines SET next_at=? WHERE id=?", params![next, id])?;
     if let Some(t) = next {
         let ws: String = tx.query_row("SELECT workspace_id FROM routines WHERE id=?", [id], |r| r.get(0))?;
@@ -498,6 +463,13 @@ fn line_up(tx: &Tx, id: &str, next: Option<Ms>) -> Result<()> {
         )?;
     }
     Ok(())
+}
+fn last_scheduled(c: &Connection, id: &str) -> Result<Option<Ms>> {
+    Ok(c.query_row(
+        "SELECT max(due_at) FROM routine_log WHERE routine_id=? AND source='schedule'",
+        [id],
+        |row| row.get(0),
+    )?)
 }
 /// The next time, further away while it keeps failing.
 fn next_time(r: &Routine, tz: &str, failures: u32, now: Ms) -> Result<Option<Ms>> {

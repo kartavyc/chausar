@@ -260,7 +260,7 @@ fn routines(tx: &Tx, ws: &str, who: &Who) -> Result<Vec<Kept>> {
         tx,
         "routine_log",
         "id",
-        &["note"],
+        &["note", "recovery", "provenance"],
         "routine_id IN (SELECT id FROM routines WHERE workspace_id=?1)",
         &[&ws],
         who,

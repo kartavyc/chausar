@@ -5641,10 +5641,6 @@
       "crate": "connect"
     },
     {
-      "text": "If times pass while Chausar is closed, it runs for each of them, 24 at most.",
-      "crate": "workflows"
-    },
-    {
       "text": "If times pass while Chausar is closed, it runs once when it opens.",
       "crate": "workflows"
     },

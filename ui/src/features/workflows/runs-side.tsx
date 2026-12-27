@@ -111,10 +111,11 @@ export function RunRow({
 }) {
   const wait = r.waits[0];
   const cause = r.mode === "dry" ? t("Trial, nothing was sent") : causeWords(r.cause);
+  const reason = r.error?.message ?? (r.state === "waiting" && wait ? inTheWay(wait) : undefined);
   return (
     <Row
       title={named ? r.title : <Time at={r.created_at} />}
-      sub={r.error?.message ?? (r.state === "waiting" && wait ? inTheWay(wait) : cause)}
+      sub={reason ? `${cause} · ${reason}` : cause}
       meta={
         <>
           {r.finished_at && r.started_at && (!named || details) ? (

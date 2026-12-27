@@ -138,7 +138,14 @@ async fn a_check_is_judged_again_every_time() {
             b.sql("SELECT outcome FROM routine_log WHERE source='schedule'") == ["failed"]
         })
         .await;
-        assert_eq!(b.sql("SELECT outcome FROM routine_log WHERE source='manual'"), ["failed"], "{level:?}");
+        assert_eq!(
+            b.sql(
+                "SELECT outcome FROM routine_log WHERE source='agent' AND provenance->>'$.by'='agent:agt_x'"
+            ),
+            ["failed"],
+            "{level:?}"
+        );
+        assert!(b.sql("SELECT id FROM routine_log WHERE source='manual'").is_empty());
         assert_eq!(b.w.done(), Vec::<String>::new(), "{level:?}");
     }
 }

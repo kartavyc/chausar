@@ -1,0 +1,200 @@
+//! Evidence for an occurrence, including a check that never started a run.
+//! The caller cannot supply an identity, a schedule snapshot or a parent run.
+use super::Routine;
+use crate::def::CatchUp;
+use crate::engine::store::{Run, Source};
+use crate::schedule::Schedule;
+use chausar_kernel::event::NewEvent;
+use chausar_kernel::rusqlite::{self, Connection, OptionalExtension, Row, params};
+use chausar_kernel::{Actor, Error, Ms, Result, Tx, db, enum_str};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "RoutineProvenance")]
+pub struct Provenance {
+    /// Authenticated caller, independent of the authors of the routine.
+    pub by: String,
+    /// For an agent or workflow, the run that asked. Never a delivery key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caller_run_id: Option<String>,
+    /// The original schedule with the effective time zone, only for a tick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<Schedule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catch_up: Option<CatchUp>,
+    /// Times covered by this decision, excluding an on-time start.
+    #[serde(default)]
+    pub missed: usize,
+}
+
+impl Provenance {
+    pub fn requested(actor: &Actor) -> Self {
+        Self { by: actor.to_string(), caller_run_id: actor.run_id().map(String::from), ..Self::default() }
+    }
+
+    pub fn scheduled(r: &Routine, zone: &str, policy: CatchUp, missed: usize) -> Result<Self> {
+        let mut schedule = r.body.schedule.clone();
+        schedule.timezone = Some(schedule.zone(zone)?.name().into());
+        Ok(Self {
+            by: "system:routines".into(),
+            schedule: Some(schedule),
+            catch_up: Some(policy),
+            missed,
+            ..Self::default()
+        })
+    }
+
+    pub fn source(&self) -> Source {
+        if self.schedule.is_some() {
+            Source::Schedule
+        } else if self.by.starts_with("agent:") {
+            Source::Agent
+        } else if self.by.starts_with("workflow:") {
+            Source::Workflow
+        } else {
+            Source::Manual
+        }
+    }
+
+    pub fn log(
+        &self,
+        tx: &Tx,
+        r: &Routine,
+        due_at: Ms,
+        outcome: LogOutcome,
+        run: Option<&str>,
+        failure: Option<&Error>,
+    ) -> Result<()> {
+        let note = match outcome {
+            LogOutcome::Skipped => Some("The last one was still going.".to_string()),
+            LogOutcome::Failed => failure.map(|e| e.message.clone()),
+            _ => None,
+        };
+        tx.execute(
+            "INSERT INTO routine_log(routine_id,due_at,at,outcome,source,run_id,note,provenance,recovery)
+             VALUES(?,?,?,?,?,?,?,?,?)",
+            params![
+                r.id,
+                due_at,
+                tx.now,
+                enum_str(&outcome)?,
+                enum_str(&self.source())?,
+                run,
+                note,
+                serde_json::to_string(self)?,
+                failure.and_then(|e| e.recovery.as_deref())
+            ],
+        )?;
+        tx.emit(NewEvent::new(
+            &r.workspace_id,
+            "routines",
+            "ran",
+            &r.id,
+            json!({"outcome": outcome, "run_id": run}),
+        ))?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "RoutineLog")]
+pub struct Log {
+    pub id: i64,
+    pub routine_id: String,
+    /// The time it was for.
+    pub due_at: Ms,
+    pub at: Ms,
+    pub outcome: LogOutcome,
+    /// `schedule`, `manual`, `agent` or `workflow`.
+    pub source: String,
+    pub run_id: Option<String>,
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provenance: Option<Provenance>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "RoutineOutcome")]
+pub enum LogOutcome {
+    /// Doing it now, or waiting for something.
+    Started,
+    Done,
+    /// It ran, and there was nothing the owner needs to know.
+    NothingNew,
+    /// The check found nothing, so nothing ran.
+    Quiet,
+    /// An earlier one was still going.
+    Skipped,
+    /// Chausar was not running, and it was not made up for.
+    Missed,
+    Failed,
+    Stopped,
+}
+
+// Old logs sometimes say "manual" for an agent. Recover only the actor
+// recorded by the engine for that routine and workspace, never today's settings.
+const SELECT: &str = "SELECT l.*, w.cause->>'$.by' AS caller
+    FROM routine_log l JOIN routines r ON r.id=l.routine_id
+    LEFT JOIN workflow_runs w ON w.id=l.run_id AND w.routine_id=r.id AND w.workspace_id=r.workspace_id";
+
+fn load(r: &Row) -> rusqlite::Result<Log> {
+    let mut source: String = r.get("source")?;
+    let mut provenance =
+        r.get::<_, Option<String>>("provenance")?.and_then(|s| serde_json::from_str(&s).ok());
+    if provenance.is_none()
+        && let Some(by) = r.get("caller")?
+    {
+        let old = Provenance { by, ..Default::default() };
+        if source == "manual" {
+            source = match old.source() {
+                Source::Agent => "agent".into(),
+                Source::Workflow => "workflow".into(),
+                _ => source,
+            };
+        }
+        provenance = Some(old);
+    }
+    Ok(Log {
+        id: r.get("id")?,
+        routine_id: r.get("routine_id")?,
+        due_at: r.get("due_at")?,
+        at: r.get("at")?,
+        outcome: db::enum_col(r, "outcome")?,
+        source,
+        run_id: r.get("run_id")?,
+        note: r.get("note")?,
+        recovery: r.get("recovery")?,
+        provenance,
+    })
+}
+
+pub fn history(c: &Connection, id: &str, from: Ms, limit: u32) -> Result<Vec<Log>> {
+    let mut q =
+        c.prepare_cached(&format!("{SELECT} WHERE l.routine_id=? AND l.at>=? ORDER BY l.id DESC LIMIT ?"))?;
+    Ok(q.query_map(params![id, from, limit], load)?.collect::<rusqlite::Result<_>>()?)
+}
+
+pub(crate) fn for_run(c: &Connection, run: &Run) -> Result<Option<Log>> {
+    let mut q = c.prepare_cached(&format!("{SELECT} WHERE l.run_id=? AND w.workspace_id=? LIMIT 1"))?;
+    Ok(q.query_row([&run.root_run_id, &run.workspace_id], load).optional()?)
+}
+
+/// A continuation belongs to the same occurrence. Never start it alongside
+/// another run, and never leave a stale failure on a now successful run.
+pub(crate) fn continuing(tx: &Tx, run: &Run) -> Result<()> {
+    let Some(id) = &run.routine_id else { return Ok(()) };
+    if super::tick::open_run(tx, id)? {
+        return Err(
+            Error::conflict("It is already running.").recovery("Wait for it to finish, or stop it first.")
+        );
+    }
+    tx.execute(
+        "UPDATE routine_log SET outcome='started', note=NULL, recovery=NULL WHERE routine_id=? AND run_id=?",
+        params![id, run.id],
+    )?;
+    Ok(())
+}

@@ -1,0 +1,77 @@
+import type { RoutineLog, Run, WorkflowSchedule } from "@/contracts";
+import { whoOf } from "@/features/workflows/hands";
+import { scheduleWords } from "@/features/workflows/words";
+import { t, tn } from "@/i18n";
+import { clock, date } from "@/kit/format";
+
+type Names = { agent(id: string): string | undefined; workflow(id: string): string | undefined };
+
+export function occurrence(at: number, zone?: string | null): string {
+  const timeZone = zone ?? undefined;
+  try {
+    return [date(at, { timeZone }), clock(at, { timeZone }), zone].filter(Boolean).join(" ");
+  } catch {
+    // Older browsers may not know a time zone that the engine supports.
+    return new Date(at).toISOString();
+  }
+}
+
+export function scheduleLine(schedule: WorkflowSchedule | null | undefined, at: number) {
+  const words = scheduleWords(schedule ?? undefined);
+  const name =
+    !schedule || schedule.at ? t("Scheduled") : words === t("On a schedule") ? schedule.cron : words;
+  return [name, t("Due {time}", { time: occurrence(at, schedule?.timezone) })].filter(Boolean).join(" · ");
+}
+
+export function requestedBy(by: string | undefined, names: Names) {
+  if (by === "owner") return t("Requested by the owner");
+  if (by?.startsWith("agent:") || by?.startsWith("person:"))
+    return t("Requested by {who}", { who: whoOf(by, names) });
+  if (by?.startsWith("workflow:")) {
+    const title = names.workflow(by.slice("workflow:".length));
+    return title ? t("Requested by workflow “{name}”", { name: title }) : t("From another workflow");
+  }
+  if (by?.startsWith("system:")) return t("Started by Chausar");
+  return t("Requester not recorded");
+}
+
+/** Only link to a conversation when the engine confirms the original requester. */
+export function callerConversation(
+  caller: string,
+  by: string,
+  workspace: string,
+  run?: Pick<Run, "id" | "workspace_id" | "agent_id" | "conversation_id" | "kind">,
+) {
+  if (
+    !run ||
+    run.id !== caller ||
+    run.workspace_id !== workspace ||
+    by !== `agent:${run.agent_id}` ||
+    !run.conversation_id
+  )
+    return;
+  return {
+    to: `/chat/${encodeURIComponent(run.conversation_id)}`,
+    label: run.kind === "chat" ? t("Open the original chat") : t("See the conversation"),
+  };
+}
+
+export function missedTimes(missed: number) {
+  // Counting stops at 10,000 and may exclude the latest on-time slot.
+  return missed >= 9999
+    ? t("At least {n} missed times", { n: missed })
+    : tn(missed, "1 missed time", "{n} missed times");
+}
+
+export function routineOrigin(log: RoutineLog, names: Names) {
+  const p = log.provenance;
+  if (log.source !== "schedule") return requestedBy(p?.by, names);
+  const missed = p?.missed ?? 0;
+  let line = scheduleLine(p?.schedule, log.due_at);
+  if (missed > 0) {
+    line += " · " + missedTimes(missed);
+    if (p?.catch_up === "skip") line += " · " + t("Missed times left out");
+    else if (log.run_id) line += " · " + t("Caught up in one run");
+  }
+  return line;
+}

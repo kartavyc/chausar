@@ -1,5 +1,5 @@
 import { Ellipsis, Pause, Pencil, Play, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { RoutineRow } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { handsLine, notOwners, sentences } from "@/features/workflows/hands";
@@ -7,6 +7,7 @@ import { useNames } from "@/features/workflows/names";
 import { QuestionCard } from "@/features/workflows/question";
 import { ReadFirst, Reads } from "@/features/workflows/read-first";
 import { t, tn } from "@/i18n";
+import { said } from "@/i18n/said";
 import {
   Button,
   Facts,
@@ -18,7 +19,6 @@ import {
   Section,
   StateLabel,
   Status,
-  Time,
   confirm,
   full,
 } from "@/kit";
@@ -26,6 +26,7 @@ import type { PanelProps } from "@/shell/feature";
 import { Panel, closePanel } from "@/shell/panel";
 import { Link } from "@/shell/router";
 import { EditRoutine } from "./edit";
+import { occurrence, routineOrigin } from "./origin";
 import { TOPICS, doing, outcomes, states, waits, whenOf } from "./words";
 
 /** One routine: what it does and when, whether it works, and every time it was its turn. */
@@ -37,7 +38,8 @@ export default function RoutinePanel({ id }: PanelProps) {
     <Panel
       title={q.data?.title ?? t("Routine")}
       actions={
-        q.data && (
+        q.data &&
+        q.data.state !== "removed" && (
           <Menu
             label={t("More")}
             trigger={<IconButton icon={Ellipsis} label={t("More")} plainTip />}
@@ -70,7 +72,14 @@ export default function RoutinePanel({ id }: PanelProps) {
 
 function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
   const names = useNames();
-  const run = useAction("routines.run_now");
+  const request = useRef<{ id: string; revision: string; key: string } | null>(null);
+  const run = useAction("routines.run_now", {
+    onSuccess: () => {
+      request.current = null;
+    },
+  });
+  const separate = Boolean(r.last?.run_id && (r.last.outcome === "failed" || r.last.outcome === "stopped"));
+  const attention = r.attention_run_id ?? r.run_id;
   const pause = useAction("routines.pause");
   const resume = useAction("routines.resume", { onSuccess: () => setReading(null) });
   // As it was when it was opened to be read: the yes is for that, and the engine checks it.
@@ -78,8 +87,8 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
   const history = useOp("routines.history", { id: r.id, limit: 100 }, { topics: TOPICS });
   const questions = useOp(
     "workflows.questions",
-    { run_id: r.run_id ?? "" },
-    { enabled: Boolean(r.run_id && waits(r)), topics: TOPICS },
+    { run_id: attention ?? "" },
+    { enabled: Boolean(attention && waits(r)), topics: TOPICS },
   );
   return (
     <div className="flex flex-col gap-6">
@@ -105,45 +114,77 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
       {waits(r) && !questions.data?.length && (
         <p className="rounded-md border border-wait-ring/60 p-3">
           {waits(r)}{" "}
-          <Link className="underline underline-offset-2" to={`/workflows/runs/${r.run_id}`}>
+          <Link className="underline underline-offset-2" to={`/workflows/runs/${attention}`}>
             {t("See what it needs")}
           </Link>
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          icon={Play}
-          busy={run.isPending}
-          onClick={() => run.mutate({ id: r.id, expected: r.revision })}
-        >
-          {t("Do it now")}
-        </Button>
-        {r.state === "paused" ? (
-          <Button
-            busy={resume.isPending}
-            onClick={() =>
-              notOwners(r.hands)
-                ? setReading(r)
-                : resume.mutate({ id: r.id, hash: r.hash, expected: r.revision })
-            }
-          >
-            {t("Resume")}
-          </Button>
-        ) : (
-          r.state !== "finished" && (
-            <Button
-              icon={Pause}
-              busy={pause.isPending}
-              onClick={() => pause.mutate({ id: r.id, expected: r.revision })}
+      {r.last?.outcome === "failed" && (
+        <div className="rounded-md border border-line p-3">
+          <p className="wrap-anywhere">{said(r.last.note) ?? t("It did not work last time.")}</p>
+          {r.last.recovery && <p className="mt-1 text-fg2">{said(r.last.recovery)}</p>}
+          {r.last.run_id ? (
+            <Link
+              className="mt-2 inline-block underline underline-offset-2"
+              to={`/workflows/runs/${r.last.run_id}`}
             >
-              {t("Pause")}
+              {t("Review the failed run")}
+            </Link>
+          ) : (
+            <p className="mt-1 text-fg2">{t("Check the first step before starting a new run.")}</p>
+          )}
+        </div>
+      )}
+      {r.state !== "removed" && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            icon={Play}
+            disabled={Boolean(r.run_id)}
+            busy={run.isPending}
+            onClick={async () => {
+              if (
+                separate &&
+                !(await confirm({
+                  title: t("Start from the beginning?"),
+                  about: t("A new run can repeat work that already finished. Review the earlier run first."),
+                  action: t("Start a separate run"),
+                }))
+              )
+                return;
+              if (request.current?.id !== r.id || request.current.revision !== r.revision)
+                request.current = { id: r.id, revision: r.revision, key: crypto.randomUUID() };
+              run.mutate({ id: r.id, expected: r.revision, key: request.current.key });
+            }}
+          >
+            {separate ? t("Start a separate run") : t("Do it now")}
+          </Button>
+          {r.state === "paused" ? (
+            <Button
+              busy={resume.isPending}
+              onClick={() =>
+                notOwners(r.hands)
+                  ? setReading(r)
+                  : resume.mutate({ id: r.id, hash: r.hash, expected: r.revision })
+              }
+            >
+              {t("Resume")}
             </Button>
-          )
-        )}
-        <Button icon={Pencil} onClick={onEdit}>
-          {t("Change")}
-        </Button>
-      </div>
+          ) : (
+            r.state !== "finished" && (
+              <Button
+                icon={Pause}
+                busy={pause.isPending}
+                onClick={() => pause.mutate({ id: r.id, expected: r.revision })}
+              >
+                {t("Pause")}
+              </Button>
+            )
+          )}
+          <Button icon={Pencil} onClick={onEdit}>
+            {t("Change")}
+          </Button>
+        </div>
+      )}
       <Facts
         rows={[
           [t("When"), whenOf(r)],
@@ -183,11 +224,16 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
               {h.map((x) => (
                 <Row
                   key={x.id}
-                  title={<Time at={x.at} clock />}
+                  title={occurrence(x.at)}
                   sub={
-                    // What went wrong is read whole, not cut short.
-                    <span className="block whitespace-normal text-pretty">
-                      {x.note ?? (x.source === "manual" ? t("You asked for it") : undefined)}
+                    <span className="block whitespace-normal wrap-anywhere">
+                      <span className="block">{routineOrigin(x, names)}</span>
+                      {x.outcome === "skipped"
+                        ? t("An earlier run was still open.")
+                        : x.outcome === "failed"
+                          ? said(x.note)
+                          : x.note}
+                      {x.recovery && <span className="block">{said(x.recovery)}</span>}
                     </span>
                   }
                   meta={<Status tone={outcomes[x.outcome][0]}>{t(outcomes[x.outcome][1])}</Status>}

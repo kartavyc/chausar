@@ -160,11 +160,13 @@ export function causeWords(c: WorkflowRunCause): string {
   const by = c.by.split(":")[0];
   switch (c.source) {
     case "manual":
+      if (by === "agent") return t("Started by an agent");
+      if (by === "workflow") return t("From another workflow");
       return by === "owner" || by === "person" ? t("Started by hand") : t("Started by Chausar");
     case "agent":
       return t("Started by an agent");
     case "schedule":
-      return t("On schedule");
+      return t("Scheduled");
     case "webhook":
       return t("From a web call");
     case "object":

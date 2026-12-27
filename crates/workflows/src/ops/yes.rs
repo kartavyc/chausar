@@ -41,14 +41,10 @@ fn still_asks() -> Shown {
 async fn routine(ctx: &Ctx, title: &str, b: &RoutineBody) -> Result<Vec<Shown>> {
     let mut out = vec![Shown::new("Routine", title.trim()), Shown::new("When", b.schedule.words())];
     out.push(match b.catch_up {
-        CatchUp::Once => {
+        CatchUp::Once | CatchUp::Each => {
             Shown::new("Missed times", "If times pass while Chausar is closed, it runs once when it opens.")
         }
         CatchUp::Skip => Shown::new("Missed times", "Times that pass while Chausar is closed are left out."),
-        CatchUp::Each => Shown::new(
-            "Missed times",
-            "If times pass while Chausar is closed, it runs for each of them, 24 at most.",
-        ),
     });
     if let Some(k) = &b.check {
         let (op, input) = k.call()?;

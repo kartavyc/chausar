@@ -23,6 +23,7 @@ import { AnotherTrial } from "./another-trial";
 import { handsLine } from "./hands";
 import { useNames } from "./names";
 import { over } from "./overlay";
+import { RunOrigin } from "./run-origin";
 import { causeWords, needsYou, runState, runWords } from "./words";
 
 type Query = ComponentProps<typeof Load<WorkflowRunView>>["query"];
@@ -73,6 +74,7 @@ export function RunStrip({
         </Button>
       )}
       {over(r.state) ? <AnotherTrial key={r.id} run={r} /> : <Stop id={r.id} />}
+      <RunOrigin run={r} names={names} />
       {r.state === "failed" && <Fixes run={r} onStep={onStep} onFix={onFix} />}
       {onClose && <IconButton icon={X} size="sm" label={t("Stop looking at this run")} onClick={onClose} />}
     </div>
@@ -104,7 +106,7 @@ function Fixes({
   const connect = has("connect");
   return (
     <>
-      {has("retry") && (
+      {has("retry") && !(run.parent_step_id && run.routine_log?.outcome === "failed") && (
         <Button
           size="sm"
           onClick={() =>

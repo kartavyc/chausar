@@ -276,8 +276,6 @@ export const hi: Words = {
   "Goes on at": "यहाँ से आगे",
   Headers: "हेडर",
   How: "तरीका",
-  "If times pass while Chausar is closed, it runs for each of them, 24 at most.":
-    "Chausar बंद रहते जो समय निकल जाएँ, उनमें से हर एक के लिए यह चलेगा, ज़्यादा से ज़्यादा 24 बार।",
   "If times pass while Chausar is closed, it runs once when it opens.":
     "Chausar बंद रहते समय निकल जाए, तो खुलने पर यह एक बार चलेगा।",
   "It does nothing.": "यह कुछ नहीं करता।",

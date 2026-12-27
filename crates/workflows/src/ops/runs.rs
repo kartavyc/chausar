@@ -125,6 +125,9 @@ pub struct WorkflowRunGet {
 pub struct WorkflowRunView {
     #[serde(flatten)]
     pub run: Run,
+    /// The original routine occurrence, including on a child workflow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routine_log: Option<crate::routines::Log>,
     pub definition: Definition,
     /// One row per step outside loops, and one per step of each loop round in `rounds`.
     pub steps: Vec<StepView>,
@@ -209,7 +212,7 @@ fn shortcuts(i: &WorkflowStart) -> bool {
 /// A workflow can run later under its own identity. It cannot carry a
 /// direct chat's exact account selection. Check before asking for approval
 /// and again in the transaction that actually starts or retries the work.
-pub(super) fn may_start(ctx: &Ctx, db: &Connection) -> Result<()> {
+pub(crate) fn may_start(ctx: &Ctx, db: &Connection) -> Result<()> {
     if matches!(ctx.actor, Actor::Agent { .. })
         && let Some(scope) = ctx.k.ext::<chausar_kernel::tool_choice::RunTool>()
         && !matches!((scope.0)(db, ctx.workspace()?, &ctx.actor), Ok(None))
@@ -386,7 +389,7 @@ pub async fn run(ctx: &Ctx, i: WorkflowStart, test_id: Option<String>) -> Result
 }
 fn started_with(c: &Connection, ws: &str, wf: Option<&str>, key: &str) -> Result<Option<Run>> {
     Ok(c.query_row(
-        "SELECT * FROM workflow_runs WHERE workspace_id=? AND workflow_id IS ? AND cause->>'$.key'=? AND cause->>'$.source' IN ('manual','agent','workflow') ORDER BY created_at LIMIT 1",
+        "SELECT * FROM workflow_runs WHERE workspace_id=? AND workflow_id IS ? AND routine_id IS NULL AND parent_step_id IS NULL AND cause->>'$.key'=? AND cause->>'$.source' IN ('manual','agent','workflow') ORDER BY created_at LIMIT 1",
         params![ws, wf, key],
         store::load_run,
     )
@@ -628,6 +631,7 @@ fn view(ctx: &Ctx, i: WorkflowRunGet) -> Result<WorkflowRunView> {
         Ok(WorkflowRunView {
             waits: if run.finished_at.is_none() { waits(c, &run.id)? } else { vec![] },
             receipts: external::of_run(c, &run.id)?,
+            routine_log: crate::routines::for_run(c, &run)?,
             run,
             definition,
             steps,
@@ -819,6 +823,7 @@ pub fn register(s: &mut Setup) {
                             .recovery("Continue that one; this one follows."));
                     }
                 }
+                crate::routines::continuing(tx, &r)?;
                 start::touched_by(tx, &r, by)?;
                 jobs::touch_in(tx, &r.id, |f| f.retry())?;
                 store::run(tx, &r.id)

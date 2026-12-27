@@ -36,6 +36,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "workflows", version: 2, sql: include_str!("drafts.sql") },
     Migration { module: "workflows", version: 3, sql: include_str!("draft_waits.sql") },
     Migration { module: "workflows", version: 4, sql: include_str!("hands.sql") },
+    Migration { module: "workflows", version: 5, sql: include_str!("routines/history.sql") },
 ];
 
 /// Workflows and routines. Its web addresses are served by `Hooks`.

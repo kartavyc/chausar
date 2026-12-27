@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// A time this recent still counts as on time.
-const ON_TIME: Ms = 5 * MINUTE;
+pub(crate) const ON_TIME: Ms = 5 * MINUTE;
 /// With `each`, at most this many missed times are made up for.
 const MAKE_UP: usize = 24;
 /// Starts per minute from one trigger before it is taken for a loop.
@@ -86,8 +86,11 @@ pub fn install(tx: &Tx, w: &Workflow, plan: &Plan) -> Result<()> {
                 }
         });
         let anchor = same.map_or(tx.now, |t| t.anchor);
-        let next = match &config {
-            TriggerConfig::Schedule { schedule, .. } => schedule.next(&tz, anchor, tx.now)?,
+        // The pending tick owns catch-up. Publishing an unrelated edit must
+        // neither discard a late slot nor reopen a past one after a rewind.
+        let next = match (same, &config) {
+            (Some(t), _) => t.next_at,
+            (_, TriggerConfig::Schedule { schedule, .. }) => schedule.next(&tz, anchor, tx.now)?,
             _ => None,
         };
         tx.execute("UPDATE workflow_triggers SET enabled=1, anchor=? WHERE id=?", params![anchor, id])?;
@@ -296,9 +299,12 @@ fn exact_sender(filter: &str, address: &str, email: bool) -> bool {
 }
 
 fn skip_automatic_work(e: &Event) -> bool {
-    // A team post asks for no automatic work, even when a workflow
-    // listens for every new message.
-    (e.topic == "messages" && e.data["team_post"] == true) || imported_row(e)
+    // A settled notification only refreshes history. It must not turn a
+    // stopped or failed routine into another request for automatic work.
+    (e.topic == "routines" && e.kind == "settled")
+        // A team post asks for no automatic work, even for all messages.
+        || (e.topic == "messages" && e.data["team_post"] == true)
+        || imported_row(e)
 }
 
 fn imported_row(e: &Event) -> bool {
@@ -645,9 +651,16 @@ impl JobHandler for TickJob {
         let p: Tick = job.payload()?;
         job.k.db().write_as("system:workflows", |tx| {
             let Some(t) = get(tx, &p.id)?.filter(|t| t.enabled && t.next_at == Some(p.at)) else {
-                return Ok(());
+                return Outcome::done();
             };
-            let TriggerConfig::Schedule { schedule, catch_up, .. } = &t.config else { return Ok(()) };
+            let TriggerConfig::Schedule { schedule, catch_up, .. } = &t.config else {
+                return Outcome::done();
+            };
+            // A correction after claim must keep this job alive. A new job
+            // for the same instant would deduplicate against the running one.
+            if tx.now < p.at {
+                return Ok(Outcome::Again { at: p.at });
+            }
             let tz = base::workspace(tx, &t.workspace_id)?.timezone;
             let (times, n) = schedule.between(&tz, t.anchor, p.at - 1, tx.now, MAKE_UP)?;
             let zone = schedule.zone(&tz)?;
@@ -670,9 +683,9 @@ impl JobHandler for TickJob {
                 let note = (d.missed > 0).then(|| format!("made up for {} missed", d.missed));
                 fire(tx, &t, Source::Schedule, &format!("at:{}", d.at), input, note, vec![])?;
             }
-            line_up(tx, &t.workspace_id, &t.id, schedule.next(&tz, t.anchor, tx.now)?)
-        })?;
-        Outcome::done()
+            line_up(tx, &t.workspace_id, &t.id, schedule.next(&tz, t.anchor, tx.now)?)?;
+            Outcome::done()
+        })
     }
 }
 #[derive(Debug, PartialEq)]
