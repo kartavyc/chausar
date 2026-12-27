@@ -1,9 +1,10 @@
 //! An inbox as the real outreach module sees it: it asks `outreach.preflight` before anything goes,
 //! keeps a receipt for each send, and can lose track. Nothing leaves the process.
 
+use chausar_kernel::rusqlite::params;
 use chausar_kernel::testkit;
 use chausar_kernel::{
-    Actor, Code, Ctx, Dispatch, Effect, Error, Kernel, Module, NewEvent, Op, Result, Setup,
+    Actor, Code, Ctx, Dispatch, Effect, Error, Kernel, Migration, Module, NewEvent, Op, Result, Setup,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,7 @@ pub struct Room {
     pub loses: bool,
     /// Why preflight held something back.
     pub held: Vec<Value>,
+    direct_mail: bool,
     hold_accounts: Option<(usize, oneshot::Receiver<()>)>,
 }
 #[derive(Clone, Default)]
@@ -44,6 +46,49 @@ struct Any(Value);
 struct Out(Value);
 
 impl Post {
+    pub fn with_direct_mail() -> Self {
+        Self(Arc::new(Mutex::new(Room { direct_mail: true, ..Room::default() })))
+    }
+
+    /// File the records the real Inbox and authenticated mail parser would have kept.
+    pub fn direct_reply(c: &Ctx, question: &Value, address: &str, quote: &str) -> Value {
+        let id = question["id"].as_str().unwrap();
+        let thread = format!("thr_{id}");
+        let person = format!("per_{id}");
+        let identity = format!("idn_{id}");
+        let outgoing = format!("msg_{id}");
+        let answer = format!("msg_answer_{id}");
+        let rfc = format!("<{outgoing}@desk.example>");
+        let answer_rfc = format!("<{answer}@mail.example>");
+        let subject = question["subject"].as_str().unwrap();
+        let text = question["text"].as_str().unwrap();
+        let recipient = chausar_connect::inbox::direct_email::recipient_hash(address).unwrap();
+        let ws = c.workspace().unwrap();
+        c.k.clock().advance(2000);
+        c.write(|tx| {
+            let now = tx.now;
+            tx.execute("INSERT INTO inbox_people(id,workspace_id,name,created_at,updated_at) VALUES(?,?,'Fictional candidate',?,?)",
+                params![person, ws, now, now])?;
+            tx.execute("INSERT INTO inbox_identities(id,workspace_id,person_id,channel,address,created_at) VALUES(?,?,?,'mail',?,?)",
+                params![identity, ws, person, address, now])?;
+            tx.execute("INSERT INTO inbox_threads(id,workspace_id,channel,connection_id,external_thread,subject,person_id,group_chat,state,last_message_at,unread,created_at,updated_at,reply_identity)
+                VALUES(?1,?2,'mail','con_desk',?1,?3,?4,0,'open',?5,1,?5,?5,?6)", params![thread, ws, subject, person, now, identity])?;
+            tx.execute("INSERT INTO inbox_messages(id,workspace_id,thread_id,direction,author,text,subject,attachments,external_id,sent_at,received_at,meta)
+                VALUES(?1,?2,?3,'out','owner',?4,?5,'[]',?1,?6,?6,?7)",
+                params![outgoing, ws, thread, text, subject, now-1000,
+                    json!({"message_id": rfc, "sent_to":recipient, "approval_mailbox":"demo-desk"}).to_string()])?;
+            tx.execute("INSERT INTO inbox_outbox(id,workspace_id,thread_id,state,key,created_at,updated_at) VALUES(?1,?2,?3,'sent',?1,?4,?4)",
+                params![outgoing, ws, thread, now-1000])?;
+            tx.execute("INSERT INTO inbox_messages(id,workspace_id,thread_id,direction,author,identity_id,text,subject,attachments,external_id,sent_at,received_at,meta)
+                VALUES(?1,?2,?3,'in',?4,?4,?5,?6,'[]',?1,?7,?7,?8)",
+                params![answer, ws, thread, identity, quote, format!("Re: {subject}"), now,
+                    json!({"message_id":answer_rfc,"in_reply_to":rfc,"references":[rfc],"approval_mailbox":"demo-desk",
+                           "imap_received_at":now,"written_at":now}).to_string()])?;
+            Ok(())
+        }).unwrap();
+        json!({"thread_id":thread,"message_id":answer})
+    }
+
     /// Hold one account lookup, after the given number have gone through.
     pub fn hold_accounts_after(&self, skip: usize) -> oneshot::Sender<()> {
         let (release, wait) = oneshot::channel();
@@ -205,6 +250,13 @@ impl Module for Post {
     fn name(&self) -> &'static str {
         "post"
     }
+    fn migrations(&self) -> Vec<Migration> {
+        if self.0.lock().unwrap().direct_mail {
+            chausar_connect::MIGRATIONS.iter().filter(|m| m.module == "connect").cloned().collect()
+        } else {
+            vec![]
+        }
+    }
     fn register(&self, s: &mut Setup) {
         let p = self.clone();
         s.ops.add(Op::new(Effect::Send, "inbox.send", "Send a message"), move |c: Ctx, i: Any| {
@@ -212,9 +264,16 @@ impl Module for Post {
             async move { p.send(c, i.0).await.map(Out) }
         });
         let p = self.clone();
-        s.ops.add(Op::read("inbox.thread", "Open a conversation"), move |_: Ctx, i: Any| {
+        s.ops.add(Op::read("inbox.thread", "Open a conversation"), move |c: Ctx, i: Any| {
             let p = p.clone();
-            async move { Ok(Out(p.thread(i.0["id"].as_str().unwrap_or_default()))) }
+            async move {
+                let id = i.0["id"].as_str().unwrap_or_default();
+                if id.starts_with("thr_caq_") {
+                    let thread = chausar_connect::inbox::ops::thread_view(&c, id).await?;
+                    return Ok(Out(serde_json::to_value(thread)?));
+                }
+                Ok(Out(p.thread(id)))
+            }
         });
         let p = self.clone();
         s.ops.add(Op::write("inbox.discard", "Throw away a draft"), move |_: Ctx, i: Any| {

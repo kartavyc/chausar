@@ -554,13 +554,23 @@ impl World {
             })
             .unwrap();
         let s = self.ok("outreach.get", json!({"id": id})).await;
+        let fingerprint = &s["steps"][step - 1]["fingerprint"];
+        let question = self
+            .ok(
+                "careers.approach_question",
+                json!({
+                    "sequence_id": id, "step": step, "fingerprint": fingerprint, "direct": true,
+                }),
+            )
+            .await;
         self.k.clock().advance(1);
-        let yes = self.says(&candidate, "Yes").await;
+        let quote = format!("Yes {}", question["code"].as_str().unwrap());
+        let yes = self.says(&candidate, &quote).await;
         self.ok(
             "careers.approach_approve",
             json!({
-                "sequence_id": id, "step": step, "fingerprint": s["steps"][step - 1]["fingerprint"],
-                "statement_id": yes, "quote": "Yes"
+                "sequence_id": id, "step": step, "fingerprint": fingerprint, "question_id": question["id"],
+                "statement_id": yes, "quote": quote
             }),
         )
         .await

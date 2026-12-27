@@ -1,82 +1,268 @@
 //! A candidate's direct answer is attached to the exact emails shown in Outreach.
 
 use crate::approach::{ApproveStep, PURPOSE};
-use crate::db::{all, opt};
+use crate::db::opt;
 use crate::evidence::{self, StatementKind};
-use crate::{guard, project};
+use crate::{guard, heard, project, text};
 use chausar_kernel::address::Address;
 use chausar_kernel::rusqlite::{Connection, params};
-use chausar_kernel::{Code, Error, Ms, Releasing, Result, Tx, Withheld};
-use serde::Deserialize;
+use chausar_kernel::{Code, DAY, Error, Ms, Releasing, Result, Tx, Withheld, new_id};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const MISSING: &str = "The candidate has not approved this exact email.";
 const ATTACHMENTS: &str = "Employer emails with attachments cannot be approved. Prepare the emails without files and ask the candidate again.";
+const REPLY_BY: Ms = 7 * DAY;
 
 #[derive(Deserialize)]
-struct Reviewed {
+pub(crate) struct Reviewed {
     approval: String,
     fingerprint: String,
+    recipient: Recipient,
+    sender: Option<String>,
     steps: Vec<Email>,
 }
 
 #[derive(Deserialize)]
-pub(crate) struct Email {
+struct Recipient {
+    address: String,
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Email {
     n: u32,
     state: String,
     fingerprint: String,
     revised_at: Ms,
+    subject: Option<String>,
+    text: String,
+    when: Option<String>,
     #[serde(default)]
     files: Vec<Value>,
 }
 
-pub(crate) fn review(value: Value, i: &ApproveStep) -> Result<Vec<Email>> {
-    let s: Reviewed = serde_json::from_value(value).map_err(Error::internal)?;
+pub(crate) fn review(value: Value, step: Option<u32>, fingerprint: &str) -> Result<Reviewed> {
+    let mut s: Reviewed = serde_json::from_value(value).map_err(Error::internal)?;
     let changed = || {
         Error::conflict("This changed after you read it, so it was not approved.")
             .recovery("Read it again and approve what it says now.")
     };
-    let mut drafts = s.steps.into_iter().filter(|x| x.state == "draft");
-    let chosen: Vec<_> = if let Some(n) = i.step {
-        let email = drafts.find(|x| x.n == n && x.fingerprint == i.fingerprint).ok_or_else(changed)?;
-        vec![email]
-    } else if s.approval == "sequence" && s.fingerprint == i.fingerprint {
-        drafts.collect()
-    } else {
-        return Err(changed());
-    };
-    if chosen.is_empty() {
+    match step {
+        Some(n) => s.steps.retain(|x| x.state == "draft" && x.n == n && x.fingerprint == fingerprint),
+        None if s.approval == "sequence" && s.fingerprint == fingerprint => {
+            s.steps.retain(|x| x.state == "draft")
+        }
+        None => return Err(changed()),
+    }
+    if s.steps.is_empty() || s.steps.iter().any(|x| x.revised_at <= 0) {
         return Err(changed());
     }
-    if chosen.iter().any(|x| !x.files.is_empty()) {
+    if s.steps.iter().any(|x| !x.files.is_empty()) {
         return Err(Error::new(Code::NotAllowedNow, ATTACHMENTS));
     }
-    Ok(chosen)
+    Ok(s)
 }
 
-fn affirmative(answer: &str) -> bool {
-    let answer = answer.trim().to_lowercase();
-    matches!(answer.strip_suffix(['.', '!']).unwrap_or(&answer), "yes" | "haan" | "हाँ")
+#[derive(Debug, Clone, Copy, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum Language {
+    #[default]
+    En,
+    Hi,
 }
 
-pub(crate) fn bind(tx: &Tx, ws: &str, candidate: &str, i: &ApproveStep, emails: &[Email]) -> Result<()> {
-    let refuse = || {
-        Error::conflict(MISSING)
-            .recovery("Ask them to reply “Yes” to this version. Record their whole reply. If anything changes, ask again.")
+#[derive(Deserialize, JsonSchema)]
+pub(crate) struct Ask {
+    pub sequence_id: String,
+    pub step: Option<u32>,
+    pub fingerprint: String,
+    #[serde(default)]
+    language: Language,
+    /// For the owner's conversation outside the inbox, ask for a reply with the question's code.
+    #[serde(default)]
+    pub direct: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub(crate) struct Question {
+    pub id: String,
+    pub subject: String,
+    pub text: String,
+    pub code: Option<String>,
+}
+
+impl Reviewed {
+    fn versions(&self) -> String {
+        json!(self.steps.iter().map(|email| &email.fingerprint).collect::<Vec<_>>()).to_string()
+    }
+
+    fn question(&self, id: String, company: &str, i: &Ask) -> Question {
+        let hi = matches!(i.language, Language::Hi);
+        let company = text::clip(&company.split_whitespace().collect::<Vec<_>>().join(" "), 100);
+        let code = i.direct.then(|| answer_code(&id).to_owned());
+        let answer = if hi { "हाँ" } else { "Yes" };
+        let answer = code.as_ref().map_or(answer.to_owned(), |code| format!("{answer} {code}"));
+        let (title, ask, from, to, email, subject) = if hi {
+            (
+                format!("क्या यह ईमेल आपके नाम से {company} को भेजें?"),
+                "क्या हम नीचे दिए गए ईमेल आपके नाम से भेज सकते हैं? अगर आप सहमत हैं, तो इस सवाल का जवाब सिर्फ़",
+                "भेजने वाला",
+                "प्राप्तकर्ता",
+                "ईमेल",
+                "विषय",
+            )
+        } else {
+            (
+                format!("May this go to {company} in your name?"),
+                "May we send the email below on your behalf? If you agree, reply directly to this question with only",
+                "From",
+                "To",
+                "Email",
+                "Subject",
+            )
+        };
+        let ask = if !hi && self.steps.len() > 1 {
+            "May we send the emails below on your behalf? If you agree, reply directly to this question with only"
+        } else {
+            ask
+        };
+        let mut body = if hi {
+            format!("{ask} ‘{answer}’ लिखकर दें।")
+        } else {
+            format!("{ask} ‘{answer}’.")
+        };
+        let recipient = &self.recipient;
+        let to_address = recipient
+            .name
+            .as_ref()
+            .map_or_else(|| recipient.address.clone(), |name| format!("{name} <{}>", recipient.address));
+        if let Some(sender) = &self.sender {
+            body.push_str(&format!("\n\n{from}: {sender}"));
+        }
+        body.push_str(&format!("\n{to}: {to_address}"));
+        for draft in &self.steps {
+            body.push_str(&format!("\n\n{email} {}", draft.n));
+            if let Some(when) = &draft.when {
+                body.push_str(&format!("\n{when}"));
+            }
+            if let Some(words) = &draft.subject {
+                body.push_str(&format!("\n{subject}: {words}"));
+            }
+            body.push_str(&format!("\n\n{}", draft.text));
+        }
+        Question { subject: format!("{title} [{}]", answer_code(&id)), text: body, id, code }
+    }
+}
+
+fn answer_code(id: &str) -> &str {
+    // The random tail distinguishes two questions, even when the same draft is asked about again.
+    &id[id.len() - 12..]
+}
+
+fn content(subject: &str, body: &str) -> String {
+    // Mail bodies can pick up CRLF and a final newline during transport.
+    text::sha(&json!([subject, body.replace("\r\n", "\n").trim_end()]).to_string())
+}
+
+pub(crate) fn ask(
+    tx: &Tx,
+    ws: &str,
+    candidate: &str,
+    company: &str,
+    i: &Ask,
+    reviewed: &Reviewed,
+) -> Result<Question> {
+    let versions = reviewed.versions();
+    let language = match i.language {
+        Language::En => "en",
+        Language::Hi => "hi",
     };
-    let (Some(id), Some(quote)) = (&i.statement_id, &i.quote) else { return Err(refuse()) };
+    let prior = opt(tx,
+        "SELECT id, content FROM careers_approach_questions
+         WHERE workspace_id=? AND candidate_id=? AND sequence_id=? AND step IS ? AND fingerprint=?
+           AND versions=? AND direct=? AND language=? AND asked_at>? AND asked_at<=? AND answer_statement IS NULL
+         ORDER BY asked_at DESC, id DESC LIMIT 1",
+        params![ws, candidate, i.sequence_id, i.step, i.fingerprint, versions, i.direct, language, tx.now - REPLY_BY, tx.now],
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    if let Some((id, saved)) = prior {
+        let question = reviewed.question(id, company, i);
+        if saved == content(&question.subject, &question.text) {
+            return Ok(question);
+        }
+    }
+    let question = reviewed.question(new_id("caq"), company, i);
+    tx.execute("INSERT INTO careers_approach_questions(id,workspace_id,candidate_id,sequence_id,step,fingerprint,versions,language,direct,content,asked_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        params![question.id, ws, candidate, i.sequence_id, i.step, i.fingerprint, versions, language, i.direct,
+            content(&question.subject, &question.text), tx.now])?;
+    Ok(question)
+}
+
+fn affirmative(answer: &str, code: Option<&str>) -> bool {
+    let answer = answer.trim().to_lowercase();
+    let answer = answer.strip_suffix(['.', '!', '।']).unwrap_or(&answer);
+    let words = match code {
+        Some(code) => answer.strip_suffix(code).and_then(|words| words.strip_suffix(' ')),
+        None => Some(answer),
+    };
+    matches!(words, Some("yes" | "haan" | "हाँ"))
+}
+
+fn refuse() -> Error {
+    Error::conflict(MISSING)
+        .recovery("Show the candidate the approval question for this version and record their direct reply.")
+}
+
+pub(crate) fn bind(tx: &Tx, ws: &str, candidate: &str, i: &ApproveStep, reviewed: &Reviewed) -> Result<()> {
+    let (Some(question), Some(id), Some(quote)) = (&i.question_id, &i.statement_id, &i.quote) else {
+        return Err(refuse());
+    };
+    let (asked_at, direct, expected) = opt(tx,
+        "SELECT asked_at, direct, content FROM careers_approach_questions
+         WHERE id=? AND workspace_id=? AND candidate_id=? AND sequence_id=? AND step IS ? AND fingerprint=? AND versions=?",
+        params![question, ws, candidate, i.sequence_id, i.step, i.fingerprint, reviewed.versions()],
+        |r| Ok((r.get::<_, Ms>(0)?, r.get::<_, bool>(1)?, r.get::<_, String>(2)?)))?.ok_or_else(refuse)?;
     let said = evidence::own_words(tx, candidate, id, quote)?;
     if !said.sure
         || !matches!(said.kind, StatementKind::Call | StatementKind::Chat | StatementKind::Email)
         || said.at > tx.now
-        || emails.iter().any(|email| email.revised_at <= 0 || said.at <= email.revised_at)
+        || tx.now - asked_at >= REPLY_BY
+        || reviewed.steps.iter().any(|email| asked_at < email.revised_at)
         || said.text.trim() != quote.trim()
-        || !affirmative(quote)
+        || !affirmative(quote, direct.then(|| answer_code(question)))
     {
         return Err(refuse());
     }
-    let versions: Vec<_> = emails.iter().map(|email| &email.fingerprint).collect();
-    let binding = json!({ "employer_email": versions }).to_string();
+    let (actor, proof) =
+        tx.query_row("SELECT actor, proof FROM careers_statements WHERE id=?", [id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+        })?;
+    let answer_ref = match (&i.heard, direct) {
+        (None, true)
+            if tx.actor() == "owner" && actor == "owner" && proof.is_none() && said.at > asked_at =>
+        {
+            None
+        }
+        (Some(h), false) if proof.as_deref() == Some(h.message_id.as_str()) => {
+            let reply = heard::employer_reply(tx, ws, candidate, h)?.ok_or_else(refuse)?;
+            if reply.original.sent_at < asked_at
+                || reply.received_at <= asked_at
+                || reply.answer.text.trim() != quote.trim()
+                || reply
+                    .original
+                    .subject
+                    .as_deref()
+                    .is_none_or(|subject| content(subject, &reply.original.text) != expected)
+            {
+                return Err(refuse());
+            }
+            Some(text::sha(&reply.rfc_id.to_ascii_lowercase()))
+        }
+        _ => return Err(refuse()),
+    };
+    let binding = json!({ "employer_question": question }).to_string();
     if tx.execute(
         "UPDATE careers_statements AS s SET used_for=?1
          WHERE workspace_id=?2 AND candidate_id=?3 AND id=?4 AND (used_for IS NULL OR used_for=?1)
@@ -88,6 +274,16 @@ pub(crate) fn bind(tx: &Tx, ws: &str, candidate: &str, i: &ApproveStep, emails: 
     {
         return Err(Error::conflict("That message already answered something else.")
             .recovery("Show them this one by itself, and wait for their answer."));
+    }
+    if tx.execute(
+        "UPDATE careers_approach_questions AS q SET answer_statement=?1, answer_ref=?2
+         WHERE id=?3 AND (answer_statement IS NULL OR (answer_statement=?1 AND answer_ref IS ?2))
+           AND NOT EXISTS(SELECT 1 FROM careers_approach_questions other
+             WHERE other.workspace_id=q.workspace_id AND other.answer_ref=?2 AND other.id!=q.id)",
+        params![id, answer_ref, question],
+    )? != 1
+    {
+        return Err(refuse());
     }
     Ok(())
 }
@@ -161,11 +357,17 @@ pub(crate) fn withheld(c: &Connection, ws: &str, m: &Releasing<'_>) -> Result<Op
         }
         return Err(e);
     }
-    let answers = all(c,
-        "SELECT s.* FROM careers_statements s
-         WHERE s.workspace_id=? AND s.candidate_id=? AND s.at>?
-           AND EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(s.used_for) THEN s.used_for ELSE '{}' END, '$.employer_email') v
-                      WHERE v.value=?)",
-        params![ws, candidate, draft.revised_at, draft.version], evidence::statement)?;
-    if answers.iter().any(|s| s.sure && affirmative(&s.text)) { Ok(None) } else { missing() }
+    let answer = opt(c,
+        "SELECT s.text, q.id, q.direct FROM careers_approach_questions q
+         JOIN careers_statements s ON s.id=q.answer_statement AND s.workspace_id=q.workspace_id AND s.candidate_id=q.candidate_id
+         WHERE q.workspace_id=? AND q.candidate_id=? AND q.sequence_id=? AND q.asked_at>=?
+           AND s.used_for=json_object('employer_question', q.id)
+           AND EXISTS(SELECT 1 FROM json_each(q.versions) v WHERE v.value=?) LIMIT 1",
+        params![ws, candidate, draft.sequence, draft.revised_at, draft.version],
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?)))?;
+    if answer.is_some_and(|(words, id, direct)| affirmative(&words, direct.then(|| answer_code(&id)))) {
+        Ok(None)
+    } else {
+        missing()
+    }
 }

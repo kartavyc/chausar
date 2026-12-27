@@ -32,6 +32,17 @@ fn answer(s: &Value, n: usize, said: &str, quote: &str) -> Value {
     json!({ "sequence_id": s["id"], "step": n, "fingerprint": s["steps"][n - 1]["fingerprint"], "statement_id": said, "quote": quote })
 }
 
+async fn question(w: &World, s: &Value, n: Option<usize>, direct: bool) -> Value {
+    let fingerprint = n.map_or(&s["fingerprint"], |n| &s["steps"][n - 1]["fingerprint"]);
+    w.ok(
+        "careers.approach_question",
+        json!({
+            "sequence_id": s["id"], "step": n, "fingerprint": fingerprint, "direct": direct, "language": "hi",
+        }),
+    )
+    .await
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn generic_single_and_bulk_approval_require_a_fresh_unambiguous_answer() {
     let (w, p, opportunity) = desk().await;
@@ -46,17 +57,29 @@ async fn generic_single_and_bulk_approval_require_a_fresh_unambiguous_answer() {
     assert_eq!(w.no("careers.approach_approve", missing).await.code, Code::Conflict);
     assert_eq!(w.no("careers.approach_approve", answer(&s, 1, &too_early, "Yes")).await.code, Code::Conflict);
 
+    let asked = question(&w, &s, Some(1), true).await;
+    assert!(asked["text"].as_str().unwrap().contains("क्या हम"));
+    assert_eq!(asked, question(&w, &s, Some(1), true).await);
     w.k.clock().advance(1);
-    for (reply, quote) in [("No", "No"), ("Yes, but wait", "Yes"), ("Yes, but wait", "Yes, but wait")] {
+    for (reply, quote) in
+        [("No", "No"), ("Yes, but wait", "Yes"), ("Yes, but wait", "Yes, but wait"), ("Yes", "Yes")]
+    {
         let said = w.says(&p.id, reply).await;
+        let mut input = answer(&s, 1, &said, quote);
+        input["question_id"] = asked["id"].clone();
         assert!(matches!(
-            w.no("careers.approach_approve", answer(&s, 1, &said, quote)).await.code,
+            w.no("careers.approach_approve", input).await.code,
             Code::Conflict | Code::InvalidInput
         ));
     }
-    let yes = w.says(&p.id, "हाँ!").await;
-    w.ok("careers.approach_approve", answer(&s, 1, &yes, "हाँ!")).await;
-    assert_eq!(w.no("careers.approach_approve", answer(&s, 2, &yes, "हाँ!")).await.code, Code::Conflict);
+    let quote = format!("हाँ {}!", asked["code"].as_str().unwrap());
+    let yes = w.says(&p.id, &quote).await;
+    let mut input = answer(&s, 1, &yes, &quote);
+    input["question_id"] = asked["id"].clone();
+    w.ok("careers.approach_approve", input).await;
+    let mut replay = answer(&s, 2, &yes, &quote);
+    replay["question_id"] = asked["id"].clone();
+    assert_eq!(w.no("careers.approach_approve", replay).await.code, Code::Conflict);
     assert_eq!(w.no("outreach.approve", generic(&s, 2)).await.code, Code::NotAllowedNow);
 }
 
@@ -67,9 +90,13 @@ async fn edits_create_a_new_version_and_attachments_cannot_be_added() {
     let id = &s["id"];
     let e = w.no("outreach.revise", json!({ "id": id, "step": "1", "files": ["fil_local_cv"] })).await;
     assert!(e.message.contains("attachments"), "{e:?}");
+    let asked = question(&w, &s, Some(1), true).await;
     w.k.clock().advance(1);
-    let yes = w.says(&p.id, "Yes").await;
-    w.ok("careers.approach_approve", answer(&s, 1, &yes, "Yes")).await;
+    let quote = format!("Yes {}", asked["code"].as_str().unwrap());
+    let yes = w.says(&p.id, &quote).await;
+    let mut input = answer(&s, 1, &yes, &quote);
+    input["question_id"] = asked["id"].clone();
+    w.ok("careers.approach_approve", input.clone()).await;
     w.ok(
         "outreach.revise",
         json!({ "id": id, "step": "1", "text": "Hello, could we speak about the role?" }),
@@ -78,13 +105,92 @@ async fn edits_create_a_new_version_and_attachments_cannot_be_added() {
     let restored =
         w.ok("outreach.revise", json!({ "id": id, "step": "1", "text": s["steps"][0]["text"] })).await;
     assert_ne!(s["steps"][0]["fingerprint"], restored["steps"][0]["fingerprint"]);
-    assert_eq!(w.no("careers.approach_approve", answer(&s, 1, &yes, "Yes")).await.code, Code::Conflict);
-    assert_eq!(
-        w.no("careers.approach_approve", answer(&restored, 1, &yes, "Yes")).await.code,
-        Code::Conflict
-    );
+    assert_eq!(w.no("careers.approach_approve", input.clone()).await.code, Code::Conflict);
+    input["fingerprint"] = restored["steps"][0]["fingerprint"].clone();
+    assert_eq!(w.no("careers.approach_approve", input).await.code, Code::Conflict);
     assert_eq!(w.no("outreach.approve", generic(&restored, 1)).await.code, Code::NotAllowedNow);
     assert_eq!(w.approve_email(id, 1).await["steps"][0]["state"], "approved");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_verified_scheduling_yes_in_the_same_thread_cannot_approve_an_employer_draft() {
+    let post = Post::with_direct_mail();
+    let w = Make { post: Some(post.clone()), ..Default::default() }.go().await;
+    let p = w.ready("Asha Nair", "+447700900142").await;
+    let opportunity = w.chosen(&p, "Orbit Labs").await;
+    let s = approach(&w, &opportunity).await;
+    let asked = question(&w, &s, Some(1), false).await;
+    let heard = Post::direct_reply(&w.c, &asked, "asha@mail.example", "Yes");
+    let replied = heard["message_id"].as_str().unwrap();
+    let original = format!("msg_{}", asked["id"].as_str().unwrap());
+    let exact = format!("<{original}@desk.example>");
+    let scheduling = "<msg_schedule@desk.example>";
+    w.c.write(|tx| {
+        tx.execute(
+            "INSERT INTO inbox_messages(id,workspace_id,thread_id,direction,author,text,subject,attachments,external_id,sent_at,received_at,meta)
+             SELECT 'msg_schedule',workspace_id,thread_id,direction,author,'Can you meet on Monday?','Scheduling','[]','ext_schedule',sent_at,received_at,
+               json_set(meta,'$.message_id',?1) FROM inbox_messages WHERE id=?2", [scheduling, &original],
+        )?;
+        tx.execute(
+            "INSERT INTO inbox_outbox(id,workspace_id,thread_id,state,key,created_at,updated_at)
+             SELECT 'msg_schedule',workspace_id,thread_id,'sent','schedule',created_at,updated_at FROM inbox_outbox WHERE id=?",
+            [&original],
+        )?;
+        tx.execute(
+            "UPDATE inbox_messages SET subject='Re: Scheduling',
+             meta=json_set(meta, '$.in_reply_to',?1,'$.references',json_array(?1)) WHERE id=?2", [scheduling, replied],
+        )?;
+        Ok(())
+    }).unwrap();
+    let statement = w
+        .ok(
+            "careers.statement_add",
+            json!({
+                "candidate_id": p.id, "kind": "email", "text": "Yes", "heard": heard
+            }),
+        )
+        .await;
+    assert_eq!(statement["sure"], true);
+    let mut input = answer(&s, 1, statement["id"].as_str().unwrap(), "Yes");
+    input["question_id"] = asked["id"].clone();
+    input["heard"] = heard.clone();
+    assert_eq!(w.no("careers.approach_approve", input.clone()).await.code, Code::Conflict);
+    assert_eq!(w.no("outreach.approve", generic(&s, 1)).await.code, Code::NotAllowedNow);
+
+    // Separately recorded, actual direct reply to the question after an engine restart.
+    w.c.write(|tx| {
+        tx.execute(
+            "INSERT INTO inbox_messages(id,workspace_id,thread_id,direction,author,identity_id,text,subject,attachments,external_id,sent_at,received_at,meta)
+             SELECT 'msg_real', workspace_id,thread_id,direction,author,identity_id,'हाँ',?1,'[]','ext_real',sent_at,received_at,
+              json_set(meta,'$.message_id','<msg_real@mail.example>','$.in_reply_to',?2,'$.references',json_array(?2))
+             FROM inbox_messages WHERE id=?3",
+            params![format!("Re: {}", asked["subject"].as_str().unwrap()), exact, replied],
+        )?;
+        Ok(())
+    }).unwrap();
+    let heard = json!({"thread_id":heard["thread_id"],"message_id":"msg_real"});
+    w.k.shutdown().await;
+    let w =
+        Make { post: Some(post), home: Some(w.k.home().clone()), at: Some(w.now()), ..Default::default() }
+            .go()
+            .await;
+    let statement = w
+        .ok(
+            "careers.statement_add",
+            json!({
+                "candidate_id": p.id, "kind": "email", "text": "हाँ", "heard": heard
+            }),
+        )
+        .await;
+    input["statement_id"] = statement["id"].clone();
+    input["quote"] = json!("हाँ");
+    input["heard"] = heard;
+    let later = question(&w, &s, Some(2), false).await;
+    let mut replay = answer(&s, 2, statement["id"].as_str().unwrap(), "हाँ");
+    replay["question_id"] = later["id"].clone();
+    replay["heard"] = input["heard"].clone();
+    assert_eq!(w.no("careers.approach_approve", replay).await.code, Code::Conflict);
+    assert_eq!(w.ok("careers.approach_approve", input).await["steps"][0]["state"], "approved");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -154,13 +260,17 @@ async fn whole_sequence_approval_binds_one_answer_to_each_reviewed_email() {
     let s = approach(&w, &opportunity).await;
     let whole = json!({ "id": s["id"], "fingerprint": s["fingerprint"] });
     assert_eq!(w.no("outreach.approve", whole).await.code, Code::NotAllowedNow);
+    let asked = question(&w, &s, None, true).await;
+    assert!(asked["text"].as_str().unwrap().contains("did you have a moment"));
     w.k.clock().advance(1);
-    let yes = w.says(&p.id, "Yes").await;
+    let quote = format!("Haan {}", asked["code"].as_str().unwrap());
+    let yes = w.says(&p.id, &quote).await;
     let approved = w
         .ok(
             "careers.approach_approve",
             json!({
-                "sequence_id": s["id"], "fingerprint": s["fingerprint"], "statement_id": yes, "quote": "Yes"
+                "sequence_id": s["id"], "fingerprint": s["fingerprint"], "question_id": asked["id"],
+                "statement_id": yes, "quote": quote
             }),
         )
         .await;
@@ -195,11 +305,20 @@ async fn an_undated_email_cannot_use_an_earlier_unrelated_reply() {
         .unwrap();
     let s = w.ok("outreach.get", json!({"id":s["id"]})).await;
     assert_eq!(w.no("careers.approach_approve", answer(&s, 1, &stale, "Yes")).await.code, Code::Conflict);
+    assert_eq!(
+        w.no(
+            "careers.approach_question",
+            json!({
+                "sequence_id":s["id"], "step":1, "fingerprint":s["steps"][0]["fingerprint"], "direct":true
+            })
+        )
+        .await
+        .code,
+        Code::Conflict
+    );
     w.k.clock().advance(1);
     let edited = w
         .ok("outreach.revise", json!({"id":s["id"], "step":"1", "text":"Hello, may I send more details?"}))
         .await;
-    w.k.clock().advance(1);
-    let yes = w.says(&p.id, "Yes").await;
-    w.ok("careers.approach_approve", answer(&edited, 1, &yes, "Yes")).await;
+    assert_eq!(w.approve_email(&edited["id"], 1).await["steps"][0]["state"], "approved");
 }

@@ -276,6 +276,7 @@ const CLEAR: &[&str] = &[
     "UPDATE careers_clocks SET reason=NULL WHERE id=?",
     "UPDATE careers_stage_log SET reason=NULL WHERE candidate_id=?",
     "UPDATE careers_statements SET text='', ref=NULL WHERE candidate_id=?",
+    "DELETE FROM careers_approach_questions WHERE candidate_id=?",
     "UPDATE careers_evidence SET text='', quote='', settled_how=NULL WHERE candidate_id=?",
     "UPDATE careers_constraints SET value='null', quote=NULL, ended_why=NULL, ended_at=coalesce(ended_at, created_at) WHERE candidate_id=?",
     "DELETE FROM careers_profile_cards WHERE candidate_id=?",

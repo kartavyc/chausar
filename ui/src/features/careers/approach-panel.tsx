@@ -4,16 +4,31 @@
  */
 import type { Candidate, Sequence } from "@/contracts";
 import { useAction, useOp } from "@/engine";
-import { t } from "@/i18n";
-import { Button, Empty, ErrorNote, Load, bytes, full, toast } from "@/kit";
+import { language, t } from "@/i18n";
+import { Button, CopyButton, Empty, ErrorNote, Load, bytes, full, toast } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
 import { useCan, useOwner } from "@/shell/role";
 import { Checks, EmployerAttachments, Words } from "../outreach/message";
 import { APPROACH_PURPOSE, stoppers } from "../outreach/reading";
 import { isOver, useCandidateRecord } from "./record";
-import { useTheirYes } from "./their-words";
+import { useTheirWords } from "./their-words";
 import { TOPICS, first } from "./words";
+
+type QuestionInput = {
+  sequence_id: string;
+  step: number | null;
+  fingerprint: string;
+  language: "en" | "hi";
+  direct: boolean;
+};
+type Question = { id: string; subject: string; text: string; code: string | null };
+
+declare module "@/contracts" {
+  interface Ops {
+    "careers.approach_question": { input: QuestionInput; output: Question };
+  }
+}
 
 /** `id` is the candidate's id and the sequence's, with a slash between. */
 export default function ApproachPanel({ id }: PanelProps) {
@@ -98,9 +113,10 @@ function Body({ c, s }: { c: Candidate; s: Sequence }) {
 }
 
 function TheirYes({ c, s, asked }: { c: Candidate; s: Sequence; asked: Sequence["steps"] }) {
-  const known = useOwner() !== undefined;
+  const owner = useOwner();
   const can = useCan();
-  const words = useTheirYes(c.id);
+  const words = useTheirWords(c.id);
+  const ask = useAction("careers.approach_question", { quiet: true, onSuccess: words.reset });
   const yes = useAction("careers.approach_approve", {
     quiet: true,
     onSuccess: () => {
@@ -108,19 +124,35 @@ function TheirYes({ c, s, asked }: { c: Candidate; s: Sequence; asked: Sequence[
       toast({ title: t("Their yes is recorded"), tone: "done" });
     },
   });
-  if (!can("careers.approach_approve") || !can("careers.statement_add") || !can("outreach.approve"))
-    return known && <p className="text-sm text-mute">{t("Only the owner can record a yes for someone.")}</p>;
+  if (
+    !owner ||
+    !can("careers.approach_question") ||
+    !can("careers.approach_approve") ||
+    !can("careers.statement_add") ||
+    !can("outreach.approve")
+  )
+    return (
+      owner !== undefined && (
+        <p className="text-sm text-mute">{t("Only the owner can record a yes for someone.")}</p>
+      )
+    );
   const all = asked.length > 1;
   const next = asked[0]!;
-  const error = words.error ?? yes.error;
+  const selection = {
+    sequence_id: s.id,
+    step: s.approval === "sequence" ? null : next.n,
+    fingerprint: s.approval === "sequence" ? s.fingerprint : next.fingerprint,
+  };
+  const question = ask.data;
+  const reply = words.words.toLowerCase().replace(/[.!।]$/, "");
+  const clear =
+    !!question?.code && ["yes", "haan", "हाँ"].some((answer) => reply === `${answer} ${question.code}`);
+  const error = ask.error ?? words.error ?? yes.error;
   const run = async () => {
+    if (!question || !clear) return;
     const said = await words.keep();
-    yes.mutate({
-      sequence_id: s.id,
-      step: all ? null : next.n,
-      fingerprint: all ? s.fingerprint : next.fingerprint,
-      ...said,
-    });
+    const recorded = { ...selection, ...said, question_id: question.id };
+    yes.mutate(recorded);
   };
   return (
     <section className="flex flex-col gap-3 border-t border-line pt-5">
@@ -132,6 +164,32 @@ function TheirYes({ c, s, asked }: { c: Candidate; s: Sequence; asked: Sequence[
             )
           : t("Record it only for email {n}, which you have read. It then goes at its time.", { n: next.n })}
       </p>
+      {question ? (
+        <section className="flex flex-col gap-2" aria-label={t("Approval question")}>
+          <p className="text-sm text-fg2">
+            {t("Show this exact question to the candidate. Record their whole reply with the code.")}
+          </p>
+          <Words subject={question.subject} text={question.text} />
+          <div className="flex items-center gap-2">
+            <code aria-label={t("Reply code")}>{question.code}</code>
+            <CopyButton text={`${question.subject}\n\n${question.text}`} />
+          </div>
+        </section>
+      ) : null}
+      <div>
+        <Button
+          busy={ask.isPending}
+          onClick={() =>
+            ask.mutate({
+              ...selection,
+              language: language() === "hi" ? "hi" : "en",
+              direct: true,
+            })
+          }
+        >
+          {question ? t("Refresh approval question") : t("Show approval question")}
+        </Button>
+      </div>
       {words.fields}
       {error && <ErrorNote error={error} />}
       <div>
@@ -141,7 +199,7 @@ function TheirYes({ c, s, asked }: { c: Candidate; s: Sequence; asked: Sequence[
           why={
             asked.some((x) => stoppers(x.checks).length > 0)
               ? t("One of the messages cannot be sent as it is.")
-              : words.why
+              : !clear && t("Record their full yes with the reply code.")
           }
           onClick={() => void run().catch(() => {})}
         >

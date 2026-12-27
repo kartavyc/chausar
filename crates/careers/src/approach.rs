@@ -90,8 +90,12 @@ pub struct ApproveStep {
     pub sequence_id: String,
     pub step: Option<u32>,
     pub fingerprint: String,
+    /// The exact question returned by careers.approach_question.
+    pub question_id: Option<String>,
     pub statement_id: Option<String>,
     pub quote: Option<String>,
+    /// The direct reply in the candidate's email thread. Required for inbox replies.
+    pub heard: Option<crate::heard::Heard>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -233,30 +237,50 @@ async fn start(c: &Ctx, i: Start, claims: &ClaimLocks) -> Result<Prepared> {
     })?;
     serde_json::from_value(seq).map_err(Error::internal)
 }
-async fn approve(c: &Ctx, i: ApproveStep) -> Result<Value> {
-    let ws = c.workspace()?.to_string();
+fn check_review(c: &Ctx, sequence: &str, op: &str) -> Result<opportunities::Opportunity> {
+    let ws = c.workspace()?;
     let (oid, to): (String, String) = c
         .read(|db| {
             opt(
                 db,
                 "SELECT opportunity_id, recipient FROM careers_outreach WHERE workspace_id=? AND sequence_id=? AND ended_at IS NULL",
-                [&ws, &i.sequence_id],
+                [ws, sequence],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
         })?
-        .ok_or_else(|| Error::not_found("email sequence", &i.sequence_id))?;
+        .ok_or_else(|| Error::not_found("email sequence", sequence))?;
     let o = c.read(|db| opportunities::get(db, &oid))?;
-    access::check(c, &o.candidate_id, "careers.approach_approve")?;
+    access::check(c, &o.candidate_id, op)?;
     c.read(|db| crate::conflicts::clear_of(db, &o.id))?;
     if let Some(b) = c.read(|db| guard::sending(db, &o.candidate_id, &to, Some(&o.company)))? {
         if b.code == "current_employer" {
-            c.write(|tx| stop_for(tx, &ws, &o.id, &b.message))?;
+            c.write(|tx| stop_for(tx, ws, &o.id, &b.message))?;
         }
         return Err(b.err());
     }
+    Ok(o)
+}
+
+async fn question(c: &Ctx, i: crate::approach_consent::Ask) -> Result<crate::approach_consent::Question> {
+    if i.direct && !matches!(c.actor, Actor::Owner) {
+        return Err(Error::new(
+            Code::Denied,
+            "Only the owner can record an employer approval from outside the inbox.",
+        ));
+    }
+    let o = check_review(c, &i.sequence_id, "careers.approach_question")?;
     let value =
         out::call_as(c, &o.candidate_id, "outreach.get", "Outreach", json!({ "id": i.sequence_id })).await?;
-    let review = crate::approach_consent::review(value, &i)?;
+    let review = crate::approach_consent::review(value, i.step, &i.fingerprint)?;
+    c.write(|tx| crate::approach_consent::ask(tx, c.workspace()?, &o.candidate_id, &o.company, &i, &review))
+}
+
+async fn approve(c: &Ctx, i: ApproveStep) -> Result<Value> {
+    let ws = c.workspace()?.to_string();
+    let o = check_review(c, &i.sequence_id, "careers.approach_approve")?;
+    let value =
+        out::call_as(c, &o.candidate_id, "outreach.get", "Outreach", json!({ "id": i.sequence_id })).await?;
+    let review = crate::approach_consent::review(value, i.step, &i.fingerprint)?;
     c.write(|tx| crate::approach_consent::bind(tx, &ws, &o.candidate_id, &i, &review))?;
     if !matches!(c.actor, Actor::Owner | Actor::Person { .. }) {
         // Outreach lets only a person release a message. The candidate's yes is kept and put in
@@ -555,8 +579,13 @@ pub fn register(s: &mut Setup) {
         },
     );
     s.ops.add(
+        Op::write("careers.approach_question", "Prepare an employer email approval question")
+            .describe("Send the returned subject and text to the candidate without changes. Record only a direct reply to that email. For an owner asking outside the inbox, use direct and ask for the code in their answer."),
+        |c: Ctx, i: crate::approach_consent::Ask| async move { question(&c, i).await },
+    );
+    s.ops.add(
         Op::write("careers.approach_approve", "Record that a candidate approved an email")
-            .describe("For exactly the text they saw, with their words. Checks their employer again first."),
+            .describe("Requires the question ID and the candidate's whole direct reply. Checks their employer again first."),
         |c: Ctx, i: ApproveStep| async move { approve(&c, i).await },
     );
     s.ops.add(

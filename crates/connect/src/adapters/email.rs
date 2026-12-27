@@ -249,6 +249,7 @@ pub(super) enum ReplySource {
     None,
     GmailInbox,
     ImapInbox(i64),
+    OutlookInbox(i64),
 }
 
 // Check every occurrence. A benign first header must not mask a second one.
@@ -345,6 +346,10 @@ pub(super) fn read_message(
         }
         ReplySource::ImapInbox(at) if !automatic && super::email_reply::imap(&m, &from_addr, ours) => {
             item.meta["imap_received_at"] = json!(at);
+            true
+        }
+        ReplySource::OutlookInbox(at) if !automatic && super::email_reply::imap(&m, &from_addr, ours) => {
+            item.meta["outlook_received_at"] = json!(at);
             true
         }
         _ => false,

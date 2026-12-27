@@ -26,6 +26,19 @@ pub struct Proof {
     pub at: Ms,
 }
 
+/// For employer consent, a verified sender alone proves too little. Keep the exact direct
+/// parent from the mailbox as well as the candidate's whole message.
+pub(crate) fn employer_reply(
+    tx: &chausar_kernel::Tx,
+    ws: &str,
+    candidate: &str,
+    heard: &Heard,
+) -> Result<Option<chausar_connect::inbox::direct_email::DirectReply>> {
+    let candidate = candidates::get(tx, candidate)?;
+    let Some(email) = candidate.email else { return Ok(None) };
+    chausar_connect::inbox::direct_email::reply(tx, ws, &heard.thread_id, &heard.message_id, &email, tx.now)
+}
+
 pub fn is_person(a: &Actor) -> bool {
     matches!(a, Actor::Owner | Actor::Person { .. })
 }

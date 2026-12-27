@@ -107,6 +107,13 @@ pub const FATES: &[(&str, Fate)] = &[
     ("cal_calendars", Data),
     ("cal_events", Data),
     ("careers_access", Power("mode: what an agent may do in careers", Asleep)),
+    (
+        "careers_approach_questions",
+        Dropped {
+            why: "Questions and answers authorizing employer email stay on the original engine",
+            moves: false,
+        },
+    ),
     ("careers_applications", Power("approved: an application the owner agreed to send", Asleep)),
     ("careers_availability", Data),
     ("careers_candidates", Data),

@@ -107,15 +107,21 @@ async fn ac_032_an_approved_email_waits_ten_minutes_and_goes_once() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_passes_on_a_yes_and_only_a_person_lets_it_go() {
-    let (w, post) = desk().await;
+    let post = Post::with_direct_mail();
+    let w = Make { post: Some(post.clone()), ..Default::default() }.go().await;
     let (p, o) = writing(&w, "Deepa Roy", "+447700900043").await;
     let s = approach(&w, &o, RAVI).await;
-    w.k.clock().advance(1);
-    let yes = w.says(&p.id, "Yes").await;
     let run = w.agent("run_d");
     w.ok("careers.run_pin", json!({"run_id": "run_d", "candidate_id": p.id})).await;
     let print = w.ok("outreach.get", json!({"id": s["id"]})).await["steps"][0]["fingerprint"].clone();
-    let r = w.as_(&run, "careers.approach_approve", json!({"sequence_id": s["id"], "step": 1, "fingerprint": print, "statement_id": yes, "quote": "Yes"})).await.unwrap();
+    let question = w
+        .ok("careers.approach_question", json!({"sequence_id": s["id"], "step": 1, "fingerprint": print}))
+        .await;
+    let heard = Post::direct_reply(&w.c, &question, "deepa@mail.example", "Yes");
+    let yes = w
+        .ok("careers.statement_add", json!({"candidate_id":p.id,"kind":"email","text":"Yes","heard":heard}))
+        .await;
+    let r = w.as_(&run, "careers.approach_approve", json!({"sequence_id": s["id"], "step": 1, "fingerprint": print, "question_id": question["id"], "statement_id": yes["id"], "quote": "Yes", "heard": heard})).await.unwrap();
     assert_eq!((r["approved"].clone(), r["waiting_for"].clone()), (json!(false), json!("owner")));
     pass(&w, HOUR).await;
     assert!(post.left(RAVI).is_empty());

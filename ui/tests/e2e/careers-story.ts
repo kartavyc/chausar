@@ -11,7 +11,7 @@ export async function waiting(
   call: Call,
   ws: string,
   upTo: Step = "ready",
-  who = { name: "Aarav Kulkarni", phone: "+91 98450 11201" },
+  who: { name: string; phone: string; email?: string } = { name: "Aarav Kulkarni", phone: "+91 98450 11201" },
 ) {
   const c = (op: string, input: unknown = {}) => call(op, input, ws);
   const p = (await c("careers.candidate_create", who)) as Obj;

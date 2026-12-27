@@ -6,8 +6,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import type { Page } from "@playwright/test";
-import type { Agent, Conversation, File, Sequence, Todo } from "../../src/contracts";
+import type { Locator, Page } from "@playwright/test";
+import type { Agent, Conversation, File, Sequence, ThreadRow, ThreadView, Todo } from "../../src/contracts";
 import { waiting } from "./careers-story";
 import { expect, test } from "./fixtures";
 import { type StandInMail, standInMail } from "./mail-stand-in";
@@ -17,6 +17,12 @@ type Seq = { id: string; about?: { id: string }; steps: { fingerprint: string; s
 const emails = (page: Page) => page.getByRole("region", { name: "Emails", exact: true });
 const rows = (page: Page) => emails(page).getByRole("listitem");
 const panel = (page: Page) => page.locator("[data-panel]");
+async function showQuestion(form: Locator) {
+  await form.getByRole("button", { name: "Show approval question" }).click();
+  const code = form.getByLabel("Reply code");
+  await expect(code).toHaveText(/^[a-f0-9]{12}$/);
+  return (await code.textContent())!;
+}
 const clean = async (page: Page) => {
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
@@ -177,7 +183,10 @@ test("each person sees their own employer emails, and one goes only after their 
     const record = panel(page).getByRole("button", { name: "Record their yes" });
     await expect(record).toHaveAttribute("aria-disabled", "true");
     await clean(page);
+    const code = await showQuestion(panel(page));
     await panel(page).getByLabel("Their words").fill("Yes");
+    await expect(record).toBeDisabled();
+    await panel(page).getByLabel("Their words").fill(`Yes ${code}`);
     await record.click();
     await expect.poll(() => nehaDesk.sent.length, { timeout: 60_000 }).toBe(1);
     expect(nehaDesk.sent[0]!.to).toEqual(["meera.iyer@orbitlabs.example"]);
@@ -214,7 +223,9 @@ test("each person sees their own employer emails, and one goes only after their 
     // The one prepared earlier takes their yes from the same page, and only that one goes.
     await rows(page).last().getByRole("button", { name: "Their yes" }).click();
     await expect(panel(page)).toContainText("Hello Ravi, may we talk about the role?");
-    await panel(page).getByLabel("Their words").fill("Yes");
+    await panel(page)
+      .getByLabel("Their words")
+      .fill(`Yes ${await showQuestion(panel(page))}`);
     await panel(page).getByRole("button", { name: "Record their yes" }).click();
     await expect.poll(() => aaravDesk.sent.length, { timeout: 60_000 }).toBe(1);
     expect(aaravDesk.sent[0]!.to).toEqual(["ravi.menon@orbitlabs.example"]);
@@ -264,7 +275,8 @@ test("a changed employer email needs a fresh yes and an attachment blocks the wh
       await words.fill(reply);
       await expect(record).toBeDisabled();
     }
-    await words.fill("Yes");
+    const code = await showQuestion(form);
+    await words.fill(`Yes ${code}`);
     await expect(record).toBeEnabled();
     const followUp = seq.steps[1]!;
     await call("outreach.revise", { id: seq.id, step: followUp.id, text: "May I share my CV?" });
@@ -272,7 +284,11 @@ test("a changed employer email needs a fresh yes and an attachment blocks the wh
     await expect(words).toHaveValue("");
     await expect(record).toBeDisabled();
 
-    await words.fill("Yes");
+    const revisedCode = await showQuestion(form);
+    expect(revisedCode).not.toBe(code);
+    await words.fill(`Yes ${code}`);
+    await expect(record).toBeDisabled();
+    await words.fill(`Yes ${revisedCode}`);
     await expect(record).toBeEnabled();
     await call("outreach.revise", { id: seq.id, step: followUp.id, working_days: 6 });
     await expect(words).toHaveValue("");
@@ -311,13 +327,26 @@ for (const step of [2, null] as const) {
     const ws = await app.workspace("Assistant employer email review");
     const call = (op: string, input: object = {}) => app.call(op, input, ws);
     const desk = await standInMail();
+    const candidateInbox = await standInMail();
+    const deskAddress = "questions@desk.example";
+    const candidateAddress = "aarav@mail.example";
     try {
       const { connection_id } = (await call("connections.start", {
         connector: "mail",
         config: { plain: true, poll_seconds: 5 },
         values: desk.values("aarav@mail.example"),
       })) as { connection_id: string };
-      const { person, role } = await waiting(app.call, ws);
+      const { connection_id: questionAccount } = (await call("connections.start", {
+        connector: "mail",
+        config: { plain: true, poll_seconds: 5 },
+        values: candidateInbox.values(deskAddress),
+      })) as { connection_id: string };
+      await call("inbox.settings_save", { quiet_from: 0, quiet_to: 0 });
+      const { person, role } = await waiting(app.call, ws, "ready", {
+        name: "Aarav Kulkarni",
+        phone: "+91 98450 11201",
+        email: candidateAddress,
+      });
       if (step === null) await call("careers.candidate_approvals", { id: person, level: "sequence" });
       const seq = (await call("careers.approach_start", {
         opportunity_id: role,
@@ -334,10 +363,55 @@ for (const step of [2, null] as const) {
       const current = () => call("outreach.get", { id: seq.id }) as Promise<Sequence>;
       const reviewed = await current();
       const fingerprint = step === null ? reviewed.fingerprint : reviewed.steps[1]!.fingerprint;
+      const approval = { sequence_id: seq.id, step, fingerprint };
+      const question = (await call("careers.approach_question", approval)) as {
+        id: string;
+        subject: string;
+        text: string;
+      };
+      const sent = (await call("inbox.send", {
+        channel: "mail",
+        from: { connection_id: questionAccount },
+        to: candidateAddress,
+        purpose: "service",
+        about: { type: "candidate", id: person },
+        key: "employer-approval-question",
+        subject: question.subject,
+        text: question.text,
+      })) as { state: string };
+      expect(sent.state).toBe("sent");
+      const parent = /^Message-ID:\s*(<[^>]+>)/im.exec(candidateInbox.sent[0]!.data)![1]!;
+      // Mail headers and IMAP INTERNALDATE have one-second precision.
+      await new Promise((done) => setTimeout(done, 1100));
+      candidateInbox.receive(
+        [
+          `From: Aarav Kulkarni <${candidateAddress}>`,
+          `To: ${deskAddress}`,
+          `Subject: Re: ${question.subject}`,
+          "Message-ID: <candidate-yes@mail.example>",
+          `In-Reply-To: ${parent}`,
+          `References: ${parent}`,
+          `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`,
+          "",
+          "Yes",
+          "",
+        ].join("\n"),
+      );
+      const findReply = async () => {
+        const threads = (await call("inbox.threads", { connection_id: questionAccount })) as ThreadRow[];
+        for (const thread of threads) {
+          const view = (await call("inbox.thread", { id: thread.id })) as ThreadView;
+          const answer = view.messages.find((m) => m.direction === "in" && m.text.trim() === "Yes");
+          if (answer) return { thread_id: thread.id, message_id: answer.id };
+        }
+      };
+      await expect.poll(findReply, { timeout: 30_000 }).toBeDefined();
+      const heard = (await findReply())!;
       const { id: statement_id } = (await call("careers.statement_add", {
         candidate_id: person,
-        kind: "call",
+        kind: "email",
         text: "Yes",
+        heard,
       })) as { id: string };
       const assistant = (await call("agents.create", {
         name: "Email assistant",
@@ -349,7 +423,6 @@ for (const step of [2, null] as const) {
         agent_ids: [assistant.id],
       })) as Conversation;
       const prompt = "Keep the candidate's answer for the reviewed employer email.";
-      const approval = { sequence_id: seq.id, step, fingerprint };
       app.ai.turns.push({
         when: prompt,
         steps: [
@@ -359,7 +432,16 @@ for (const step of [2, null] as const) {
             }[];
             await call("careers.run_pin", { run_id: run!.id, candidate_id: person });
             return {
-              tool: { name: "careers.approach_approve", input: { ...approval, statement_id, quote: "Yes" } },
+              tool: {
+                name: "careers.approach_approve",
+                input: {
+                  ...approval,
+                  question_id: question.id,
+                  statement_id,
+                  quote: "Yes",
+                  heard,
+                },
+              },
             };
           },
           () => ({ text: "I have passed on the reply." }),
@@ -433,6 +515,7 @@ for (const step of [2, null] as const) {
       expect(desk.sent).toHaveLength(0);
     } finally {
       await desk.stop();
+      await candidateInbox.stop();
     }
   });
 }
@@ -469,7 +552,7 @@ test("only the next draft's attachments affect its own approval", async ({ page,
     await expect(form.getByRole("region", { name: "Email 1" })).not.toContainText(
       "Employer emails with attachments cannot be approved",
     );
-    await form.getByLabel("Their words").fill("Yes");
+    await form.getByLabel("Their words").fill(`Yes ${await showQuestion(form)}`);
     const record = form.getByRole("button", { name: "Record their yes" });
     await expect(record).toBeEnabled();
     await record.click();

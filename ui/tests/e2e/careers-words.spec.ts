@@ -201,17 +201,21 @@ test("a reply that fits two people is given to the one the owner names", async (
         ],
       })) as { id: string };
       const v = (await call("outreach.get", { id: s.id })) as { steps: { fingerprint: string }[] };
+      const target = { sequence_id: s.id, step: 1, fingerprint: v.steps[0]!.fingerprint };
+      const question = (await call("careers.approach_question", { ...target, direct: true })) as {
+        id: string;
+        code: string;
+      };
       const reply = (await call("careers.statement_add", {
         candidate_id: p.person,
         kind: "chat",
-        text: "Yes",
+        text: `Yes ${question.code}`,
       })) as { id: string; text: string };
       await call("careers.approach_approve", {
         statement_id: reply.id,
         quote: reply.text,
-        sequence_id: s.id,
-        step: 1,
-        fingerprint: v.steps[0]!.fingerprint,
+        ...target,
+        question_id: question.id,
       });
     }
     await expect.poll(() => desk.sent.length, { timeout: 60_000 }).toBe(2);

@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Questions and answers authorizing employer email stay on the original engine":
+    "नियोक्ता को ईमेल भेजने की अनुमति के सवाल और जवाब मूल इंजन पर रहते हैं",
   "Change which agents a device can use": "इस डिवाइस के लिए उपलब्ध एजेंट बदलें",
   "A device with the owner role can use every agent.": "मालिक की भूमिका वाला डिवाइस सभी एजेंट इस्तेमाल कर सकता है।",
   "Make it a member or a viewer first.": "पहले इस डिवाइस को सदस्य या दर्शक बनाएँ।",

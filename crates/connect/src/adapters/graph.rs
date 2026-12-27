@@ -143,7 +143,13 @@ impl Outlook {
     }
 }
 
-async fn mime(c: &Conn, id: &str, me: &str, conv: Option<String>) -> Result<Option<Inbound>> {
+async fn mime(
+    c: &Conn,
+    id: &str,
+    me: &str,
+    conv: Option<String>,
+    source: email::ReplySource,
+) -> Result<Option<Inbound>> {
     let url = format!("{}/me/messages/{id}/$value", c.base());
     let token = c.bearer().await?;
     let r = c
@@ -157,7 +163,7 @@ async fn mime(c: &Conn, id: &str, me: &str, conv: Option<String>) -> Result<Opti
         return Err(crate::http::status("Outlook", "outlook", code, &body, None));
     }
     let raw = r.bytes().await.map_err(|e| crate::http::transport("Outlook", e))?;
-    Ok(email::read(&raw, id.to_string(), conv, me))
+    Ok(email::read_message(&raw, id.to_string(), conv, me, source))
 }
 
 /// Never search by subject or recipient when Exchange rewrites an ID. Ask
@@ -255,6 +261,7 @@ impl Connector for Outlook {
                         m["id"].as_str().unwrap_or_default(),
                         &addr,
                         m["conversationId"].as_str().map(str::to_string),
+                        email::ReplySource::None,
                     )
                     .await?
                     {
@@ -288,11 +295,18 @@ impl Connector for Outlook {
                 if m.get("@removed").is_some() {
                     continue;
                 }
+                let source = m["receivedDateTime"]
+                    .as_str()
+                    .and_then(|stamp| chrono::DateTime::parse_from_rfc3339(stamp).ok())
+                    .map_or(email::ReplySource::None, |stamp| {
+                        email::ReplySource::OutlookInbox(stamp.timestamp_millis())
+                    });
                 if let Some(mut x) = mime(
                     c,
                     m["id"].as_str().unwrap_or_default(),
                     &addr,
                     m["conversationId"].as_str().map(str::to_string),
+                    source,
                 )
                 .await?
                 {

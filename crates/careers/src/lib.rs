@@ -166,6 +166,7 @@ impl Module for Careers {
             Migration { module: "careers", version: 3, sql: include_str!("schema_3.sql") },
             Migration { module: "careers", version: 4, sql: include_str!("schema_4.sql") },
             Migration { module: "careers", version: 5, sql: include_str!("schema_5.sql") },
+            Migration { module: "careers", version: 6, sql: include_str!("schema_6.sql") },
         ]
     }
     fn register(&self, s: &mut Setup) {

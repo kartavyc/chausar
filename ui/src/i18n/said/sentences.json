@@ -1785,10 +1785,6 @@
       "crate": "market"
     },
     {
-      "text": "Ask them to reply “Yes” to this version. Record their whole reply. If anything changes, ask again.",
-      "crate": "careers"
-    },
-    {
       "text": "Ask them, and quote what they answer.",
       "crate": "plans"
     },
@@ -9381,6 +9377,10 @@
       "crate": "browser"
     },
     {
+      "text": "Only the owner can record an employer approval from outside the inbox.",
+      "crate": "careers"
+    },
+    {
       "text": "Only the owner can refresh calendar accounts.",
       "crate": "connect"
     },
@@ -10241,6 +10241,10 @@
       "crate": "outreach"
     },
     {
+      "text": "Prepare an employer email approval question",
+      "crate": "careers"
+    },
+    {
       "text": "Prepare emails to someone at an employer",
       "crate": "careers"
     },
@@ -10491,6 +10495,10 @@
     {
       "text": "Question",
       "crate": "agents"
+    },
+    {
+      "text": "Questions and answers authorizing employer email stay on the original engine",
+      "crate": "server"
     },
     {
       "text": "Questions the business's assistants asked the owner that mention you",
@@ -12907,6 +12915,10 @@
     {
       "text": "Show the answers to the owner (a person's step in the workflow) and store them from there.",
       "crate": "market"
+    },
+    {
+      "text": "Show the candidate the approval question for this version and record their direct reply.",
+      "crate": "careers"
     },
     {
       "text": "Show the default AI provider",

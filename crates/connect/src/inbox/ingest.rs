@@ -45,6 +45,7 @@ pub(crate) fn file_poll(tx: &Tx, c: &Connection, items: &[Inbound]) -> Result<Fi
 fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Result<Filed> {
     let ws = c.workspace_id.as_str();
     let src = source(c);
+    let mailbox = polled.then(|| super::direct_email::mailbox_hash(c)).flatten();
     let mode = c.config.get("group_mode").and_then(Value::as_str).unwrap_or("mentions").to_string();
     let mut out = Filed::default();
     for it in items {
@@ -75,13 +76,20 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Resul
         };
         let id = new_id("msg");
         let author = identity_id.clone();
+        let mut meta = it.meta.clone();
+        if let Some(fields) = meta.as_object_mut() {
+            fields.remove("approval_mailbox");
+            if let Some(mailbox) = &mailbox {
+                fields.insert("approval_mailbox".into(), json!(mailbox));
+            }
+        }
         tx.execute(
             "UPDATE inbox_threads SET reply_identity=? WHERE id=? AND person_id=? AND reply_identity IS NULL",
             params![identity_id, thread_id, person_id],
         )?;
         tx.execute(
             "INSERT INTO inbox_messages(id,workspace_id,thread_id,direction,author,identity_id,text,subject,attachments,external_id,sent_at,received_at,meta) VALUES(?,?,?,'in',?,?,?,?,?,?,?,?,?)",
-            params![id, ws, thread_id, author, identity_id, it.text, it.subject, serde_json::to_string(&it.attachments)?, it.external_id, it.sent_at, tx.now, it.meta.to_string()],
+            params![id, ws, thread_id, author, identity_id, it.text, it.subject, serde_json::to_string(&it.attachments)?, it.external_id, it.sent_at, tx.now, meta.to_string()],
         )?;
         // Addresses people wrote to us are ones Chausar saw (see `chausar_net::seen`).
         chausar_net::seen::remember_text(tx, ws, &it.text, tx.now)?;

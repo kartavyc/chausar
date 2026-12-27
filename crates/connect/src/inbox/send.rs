@@ -732,6 +732,8 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
             .and_then(|e| e.rsplit_once('@').map(|x| x.1.to_string()))
             .unwrap_or_else(|| "chausar.local".into());
         let mid = format!("<{}@{}>", id, domain);
+        meta["sent_to"] = json!(super::direct_email::recipient_hash(&to));
+        meta["approval_mailbox"] = json!(super::direct_email::mailbox_hash(&row));
         if t.channel == "mail" {
             meta["sent_mailbox"] = json!(super::sent::mailbox_key(&row));
         }

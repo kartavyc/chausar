@@ -335,6 +335,13 @@ export const hi = {
   "Their words": "उनके शब्द",
   "Wait until all of it is shown": "सब कुछ दिखने तक रुकें",
   "Record their yes": "उनकी हाँ दर्ज करें",
+  "Approval question": "अनुमति का सवाल",
+  "Show approval question": "अनुमति का सवाल दिखाएँ",
+  "Refresh approval question": "अनुमति का सवाल फिर से देखें",
+  "Show this exact question to the candidate. Record their whole reply with the code.":
+    "उम्मीदवार को यही सवाल दिखाएँ। कोड के साथ उनका पूरा जवाब दर्ज करें।",
+  "Reply code": "जवाब का कोड",
+  "Record their full yes with the reply code.": "जवाब के कोड के साथ उनकी पूरी हाँ दर्ज करें।",
 
   // An email
   "Email to an employer": "नियोक्ता को ईमेल",

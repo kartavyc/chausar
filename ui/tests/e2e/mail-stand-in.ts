@@ -41,7 +41,7 @@ function lines(s: Socket, on: (line: string) => void) {
 
 export async function standInMail(): Promise<StandInMail> {
   const sent: Sent[] = [];
-  const inbox: string[] = [];
+  const inbox: { raw: string; received: string }[] = [];
   const smtp = createServer((s) => {
     s.write("220 stand-in ESMTP\r\n");
     let from = "";
@@ -108,10 +108,11 @@ export async function standInMail(): Promise<StandInMail> {
           return inbox.map((_, i) => i + 1).filter((uid) => uid >= Number(a) && uid <= last);
         });
         for (const uid of wanted) {
-          const m = inbox[uid - 1]!;
+          const { raw: m, received } = inbox[uid - 1]!;
           if (cmd.includes("RFC822.SIZE"))
             out += `* ${uid} FETCH (UID ${uid} RFC822.SIZE ${Buffer.byteLength(m)})\r\n`;
-          else out += `* ${uid} FETCH (UID ${uid} BODY[] {${Buffer.byteLength(m)}}\r\n${m})\r\n`;
+          else
+            out += `* ${uid} FETCH (UID ${uid} INTERNALDATE "${received}" BODY[] {${Buffer.byteLength(m)}}\r\n${m})\r\n`;
         }
       }
       s.write(`${out}${tag} OK done\r\n`);
@@ -130,7 +131,14 @@ export async function standInMail(): Promise<StandInMail> {
     smtp: sp,
     imap: ip,
     sent,
-    receive: (raw) => inbox.push(raw.replace(/\r?\n/g, "\r\n")),
+    receive: (raw) => {
+      const received = new Date()
+        .toUTCString()
+        .slice(5)
+        .replace(/^(\d{2}) (\w{3}) (\d{4}) /, "$1-$2-$3 ")
+        .replace("GMT", "+0000");
+      inbox.push({ raw: raw.replace(/\r?\n/g, "\r\n"), received });
+    },
     values: (address) => ({
       address,
       imap_host: "127.0.0.1",

@@ -8,6 +8,7 @@
 
 mod assist;
 pub(crate) mod completion;
+pub mod direct_email;
 mod facts;
 mod gmail;
 mod guard;
