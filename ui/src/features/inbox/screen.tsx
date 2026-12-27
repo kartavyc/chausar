@@ -39,6 +39,7 @@ import { Follow } from "./follow";
 import { CheckSent, mailChannel, repeatsPendingEmail } from "./check-sent";
 import { SavedDraft } from "./saved-draft";
 import { Incomplete } from "./incomplete";
+import { ImportedReplyReview, needsImportedReview } from "./imported-reply";
 import { Attach, FileList, useSelection, selections, type Picked } from "./files";
 import { SavedReplies } from "./library";
 import { GmailEntry } from "./gmail";
@@ -440,7 +441,11 @@ function Conversation({
                   linked={linked}
                   teams={v.thread.channel === "teams"}
                   sentCheck={
-                    mailChannel(v.thread.channel) && m.direction === "out" && m.delivery === "uncertain" ? (
+                    needsImportedReview(m) ? (
+                      <ImportedReplyReview id={m.id} refresh={() => void view.refetch()} />
+                    ) : mailChannel(v.thread.channel) &&
+                      m.direction === "out" &&
+                      m.delivery === "uncertain" ? (
                       <CheckSent
                         key={v.thread.connection_id}
                         message={m}

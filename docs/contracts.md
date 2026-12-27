@@ -416,6 +416,8 @@ What never comes in: absolute paths, links to this computer's folders (`file_lin
 - No job is claimed and no event is delivered.
 - Only a person acts in it; agents, workflows and the system get `not_allowed_now`.
 
+A workspace file keeps unresolved Inbox messages for manual review. The owner checks the original conversation and calls `inbox.settle_imported_reply {message_id, sent}` to record the result. This is a local update that also works while the workspace is held. Ticketed moves keep the original receipts and use the ordinary Inbox recovery path.
+
 `transfer.waking` lists what would start, with each module naming its own items through `Module::waking(c, ws) -> Option<Vec<Waking>>`. `None` means no hook, and the list shows the module under `not_checked`. `every_module_says_what_would_start` requires every module to have one.
 
 `transfer.wake {workspace_id, seen, keep}` is for a person only. `seen` is the hash of the list shown; if anything changed since, the answer is `conflict` and the owner looks again. Each module's `Module::wake(tx, ws, keep)` then applies the defaults, except for what the owner kept:

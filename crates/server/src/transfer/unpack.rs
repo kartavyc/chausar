@@ -469,6 +469,8 @@ pub fn bring_in(
             }
             if table == "content_generations" {
                 super::portable_generation(&cols, &mut row);
+            } else if table == "inbox_outbox" && !moving {
+                super::portable_outbox(&cols, &mut row);
             }
             // Upload retries belong only to the device and engine which admitted the request.
             if table == "files"
@@ -655,6 +657,22 @@ pub fn bring_in(
             "{} files or pictures were already missing where it was made.",
             ck.manifest.missing.len()
         ));
+    }
+    if !moving && out.added.get("inbox_outbox").is_some_and(|n| *n > 0) {
+        // Record where this review came from on the copied message. No account, receipt,
+        // job or authority to dispatch is created. Inbox consumes the marker on settlement.
+        tx.execute(
+            "UPDATE inbox_messages AS m SET meta=json_set(
+                 CASE WHEN json_valid(meta) THEN
+                     CASE WHEN json_type(meta)='object' THEN meta ELSE '{}' END
+                 ELSE '{}' END,
+                 '$.imported_send_review',1
+             ) WHERE m.workspace_id=? AND m.direction='out' AND EXISTS (
+                 SELECT 1 FROM inbox_outbox o WHERE o.id=m.id AND o.workspace_id=m.workspace_id
+                 AND o.thread_id=m.thread_id AND o.state='uncertain' AND o.receipt_id IS NULL
+             )",
+            [ws],
+        )?;
     }
     place_bytes(k, tx, ws, ck, placed, &mut out)?;
     hold::put(tx, ws, hold::Why::Arrived)?;

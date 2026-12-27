@@ -3,6 +3,10 @@ import type { Words } from ".";
 
 /** Words used in more than one place. An area's own words are in `features/<area>/hi.ts`. */
 export const hi: Words = {
+  "Check whether this imported reply was sent in the original conversation.":
+    "मूल बातचीत में जाँचें कि आयात किया गया यह जवाब भेजा गया था या नहीं।",
+  "Mark as sent": "भेजा गया दर्ज करें",
+  "Mark as not sent": "नहीं भेजा गया दर्ज करें",
   ...inviteHi,
   "Start another": "एक और शुरू करें",
   "Check activity": "गतिविधि देखें",

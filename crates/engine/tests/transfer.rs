@@ -1139,6 +1139,181 @@ async fn upload_receipts_do_not_travel_with_a_file() {
     other.shutdown().await;
 }
 
+fn pending_inbox_send(k: &Kernel, ws: &str, state: &str, channel: &str) -> (String, String, String) {
+    let thread = format!("thr_archive_{state}");
+    let message = format!("msg_archive_{state}");
+    let receipt = format!("rcp_archive_{state}");
+    let key = format!("archive:{state}");
+    put(
+        k,
+        "inbox_threads",
+        &[
+            ("id", json!(thread)),
+            ("workspace_id", json!(ws)),
+            ("channel", json!(channel)),
+            ("external_thread", json!("synthetic conversation")),
+            ("state", json!("open")),
+            ("group_chat", json!(0)),
+        ],
+    );
+    put(
+        k,
+        "inbox_messages",
+        &[
+            ("id", json!(message)),
+            ("workspace_id", json!(ws)),
+            ("thread_id", json!(thread)),
+            ("direction", json!("out")),
+            ("author", json!("owner")),
+            ("text", json!("I will check the sample.")),
+            ("attachments", json!("[]")),
+            ("meta", json!("{}")),
+        ],
+    );
+    put(
+        k,
+        "inbox_outbox",
+        &[
+            ("id", json!(message)),
+            ("workspace_id", json!(ws)),
+            ("thread_id", json!(thread)),
+            ("key", json!(key)),
+            ("state", json!(state)),
+            ("receipt_id", json!(receipt)),
+            ("error", json!("synthetic provider diagnostic")),
+            ("scheduled_for", json!(testkit::START + 60_000)),
+        ],
+    );
+    put(
+        k,
+        "receipts",
+        &[
+            ("id", json!(receipt)),
+            ("workspace_id", json!(ws)),
+            ("tool", json!(format!("{channel}.send"))),
+            ("key", json!(key)),
+            ("state", json!(state)),
+            ("summary", json!("synthetic receipt details")),
+            ("request", json!({"sample":"synthetic request details"})),
+        ],
+    );
+    (thread, message, receipt)
+}
+
+#[tokio::test]
+async fn a_workspace_file_leaves_uncertain_replies_for_owner_review() {
+    let source = engine().await;
+    let target = engine().await;
+    let ws = testkit::first_workspace(&source);
+    let own_workspace = testkit::first_workspace(&target);
+    let sent = pending_inbox_send(&source, &ws, "uncertain", "gmail");
+    let unsent = pending_inbox_send(&source, &ws, "sending", "teams");
+    let file = exported(&source, &ws).await;
+    let legacy = file.with_file_name("legacy-inbox.chausar");
+    pack::rewrite(&file, &legacy, |header, rows| {
+        assert!(header.ticket.is_none());
+        assert!(!rows.contains_key("receipts"));
+        let (columns, outbox) = rows.get_mut("inbox_outbox").unwrap();
+        let column = |name: &str| columns.iter().position(|c| c == name).unwrap();
+        assert_eq!(outbox.len(), 2);
+        for row in outbox {
+            assert_eq!(row[column("state")], "uncertain");
+            assert!(row[column("receipt_id")].is_null());
+            assert!(row[column("error")].is_null());
+            assert!(row[column("scheduled_for")].is_null());
+            // Old file exports could still have the live state and receipt fields.
+            let original = if row[column("id")] == unsent.1.as_str() { &unsent } else { &sent };
+            row[column("state")] = json!(if original == &unsent { "sending" } else { "uncertain" });
+            row[column("receipt_id")] = json!(original.2);
+            row[column("error")] = json!("synthetic provider diagnostic");
+            row[column("scheduled_for")] = json!(testkit::START + 60_000);
+        }
+    })
+    .unwrap();
+
+    let imported = bring(&target, &legacy).await.unwrap();
+    assert_eq!(imported["moving"], false);
+    assert!(target.is_held(&ws));
+    let owner = target.ctx(Actor::Owner, Some(&ws));
+    let decision = |id: &str, sent: bool| json!({ "message_id": id, "sent": sent });
+    for (thread, message, _) in [&sent, &unsent] {
+        let view = owner.call("inbox.thread", json!({ "id": thread })).await.unwrap();
+        assert_eq!(view["sent_checks"], json!([]));
+        let record = &view["messages"][0];
+        assert_eq!(record["id"], message.as_str());
+        assert_eq!(record["text"], "I will check the sample.");
+        assert_eq!(record["delivery"], "uncertain");
+        assert_eq!(record["meta"]["imported_send_review"], 1);
+        assert!(record["receipt_id"].is_null());
+        assert!(record["error"].is_null());
+        assert!(record["scheduled_for"].is_null());
+    }
+
+    let member = target.ctx(
+        Actor::Person { device_id: "dev_archive_member".into(), role: chausar_kernel::Role::Member },
+        Some(&ws),
+    );
+    let error = member.call("inbox.settle_imported_reply", decision(&sent.1, true)).await.unwrap_err();
+    assert_eq!(error.code, Code::Denied);
+    let error = target
+        .ctx(Actor::Owner, Some(&own_workspace))
+        .call("inbox.settle_imported_reply", decision(&sent.1, true))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, Code::NotFound);
+
+    for (message, happened, state) in [(&sent.1, true, "sent"), (&unsent.1, false, "failed")] {
+        let settled = owner.call("inbox.settle_imported_reply", decision(message, happened)).await.unwrap();
+        assert_eq!(settled["delivery"], state);
+        assert!(settled["meta"]["imported_send_review"].is_null());
+        assert!(settled["receipt_id"].is_null());
+        assert!(settled["external_id"].is_null());
+        let stale =
+            owner.call("inbox.settle_imported_reply", decision(message, !happened)).await.unwrap_err();
+        assert_eq!(stale.code, Code::Conflict);
+    }
+    assert!(target.is_held(&ws));
+    let waking = owner.call("transfer.waking", json!({ "workspace_id": ws })).await.unwrap();
+    owner.call("transfer.wake", json!({ "workspace_id": ws, "seen": waking["content"] })).await.unwrap();
+    assert!(!target.is_held(&ws));
+    assert_eq!(count(&target, "SELECT count(*) FROM receipts"), 0);
+    assert_eq!(count(&target, "SELECT count(*) FROM jobs WHERE kind='inbox.dispatch'"), 0);
+    assert_eq!(count(&source, "SELECT count(*) FROM inbox_outbox WHERE receipt_id IS NOT NULL"), 2);
+    assert_eq!(count(&source, "SELECT count(*) FROM inbox_outbox WHERE state='sending'"), 1);
+    target.shutdown().await;
+    source.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_ticketed_move_keeps_the_original_inbox_receipt() {
+    let source = engine().await;
+    let target = engine().await;
+    let ws = testkit::first_workspace(&source);
+    let (thread, message, receipt) = pending_inbox_send(&source, &ws, "uncertain", "gmail");
+    let expected =
+        testkit::owner(&target).call("transfer.expect", json!({ "workspace_id": ws })).await.unwrap();
+    let path = source.home().root().join("move-inbox.chausar");
+    pack::export(&source, &ws, expected["ticket"].as_str(), &path).unwrap();
+
+    let imported = bring(&target, &path).await.unwrap();
+    assert_eq!(imported["moving"], true);
+    assert!(target.is_held(&ws));
+    let owner = target.ctx(Actor::Owner, Some(&ws));
+    let view = owner.call("inbox.thread", json!({ "id": thread })).await.unwrap();
+    assert_eq!(view["messages"][0]["receipt_id"], receipt);
+    assert_eq!(view["messages"][0]["delivery"], "uncertain");
+    assert_eq!(view["messages"][0]["scheduled_for"], testkit::START + 60_000);
+    assert!(view["messages"][0]["meta"]["imported_send_review"].is_null());
+    assert_eq!(owner.call("receipts.get", json!({ "id": receipt })).await.unwrap()["state"], "uncertain");
+    let error = owner
+        .call("inbox.settle_imported_reply", json!({ "message_id": message, "sent": false }))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, Code::Conflict);
+    target.shutdown().await;
+    source.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn legacy_email_drafts_need_a_reply_after_import() {
     let prior = engine().await;

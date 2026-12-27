@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Only the owner can settle an imported reply.": "सिर्फ़ मालिक आयात किए गए जवाब का नतीजा दर्ज कर सकते हैं।",
+  "Record the outcome of an imported reply": "आयात किए गए जवाब का नतीजा दर्ज करें",
+  "This message no longer needs an import review.": "इस आयात किए गए संदेश को अब जाँचने की ज़रूरत नहीं है।",
   "Bring new one-to-one Teams text messages into Inbox and review replies before sending.":
     "Teams के नए आमने-सामने के टेक्स्ट संदेश इनबॉक्स में लाएँ और भेजने से पहले जवाब जाँचें।",
   "Check the latest Teams conversation and connected account, then review the reply again.":

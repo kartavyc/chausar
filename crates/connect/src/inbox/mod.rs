@@ -12,6 +12,7 @@ pub mod direct_email;
 mod facts;
 mod gmail;
 mod guard;
+mod imported;
 pub mod ingest;
 mod lark;
 mod library;
@@ -196,7 +197,10 @@ pub(crate) fn load_message(r: &rusqlite::Row) -> rusqlite::Result<Message> {
         meta: json_col(r, "meta")?,
     })
 }
-pub(crate) const MESSAGE_SELECT: &str = "SELECT m.*, o.state AS delivery, o.error, o.scheduled_for, o.receipt_id FROM inbox_messages m LEFT JOIN inbox_outbox o ON o.id=m.id";
+pub(crate) const MESSAGE_SELECT: &str =
+    "SELECT m.*, o.state AS delivery, o.error, o.scheduled_for, o.receipt_id
+     FROM inbox_messages m LEFT JOIN inbox_outbox o
+     ON o.id=m.id AND o.workspace_id=m.workspace_id AND o.thread_id=m.thread_id";
 pub fn message(c: &rusqlite::Connection, ws: &str, id: &str) -> Result<Message> {
     c.query_row(&format!("{MESSAGE_SELECT} WHERE m.id=? AND m.workspace_id=?"), params![id, ws], load_message)
         .optional()?
@@ -328,6 +332,7 @@ pub fn register(s: &mut Setup) {
     s.machine::<FollowUpMachine>();
     s.subscribe("inbox.owner_decisions", &["receipts"], sent::OwnerDecision);
     ops::register(s);
+    imported::register(s);
     whatsapp::register(s);
     teams::register(s);
     lark::register(s);

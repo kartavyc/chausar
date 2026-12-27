@@ -256,6 +256,8 @@ pub fn export(k: &Kernel, ws: &str, ticket: Option<&str>, out: &Path) -> Result<
                 }
                 if t.table == "content_generations" {
                     super::portable_generation(&cols, &mut line);
+                } else if t.table == "inbox_outbox" && ticket.is_none() {
+                    super::portable_outbox(&cols, &mut line);
                 }
                 for (i, s) in &hashes {
                     if let Some(h) = line[*i].as_str().filter(|h| bytes::is_sha(h)) {

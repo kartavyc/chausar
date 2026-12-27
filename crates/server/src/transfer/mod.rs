@@ -521,6 +521,25 @@ pub fn register(s: &mut Setup) {
     );
 }
 
+// A file has no receipts. Keep the delivery history, but never copy a local receipt link or a
+// provider error. A send in flight on the source has an unknown outcome on the receiving engine.
+fn portable_outbox(cols: &[String], row: &mut [Value]) {
+    let index = |name: &str| cols.iter().position(|column| column == name);
+    for name in ["receipt_id", "error"] {
+        if let Some(i) = index(name) {
+            row[i] = Value::Null;
+        }
+    }
+    if let Some(i) = index("state")
+        && matches!(row[i].as_str(), Some("sending" | "uncertain"))
+    {
+        row[i] = Value::from("uncertain");
+        if let Some(i) = index("scheduled_for") {
+            row[i] = Value::Null;
+        }
+    }
+}
+
 // A portable copy is a record, not permission to resume paid work on another machine.
 // Jobs, receipts, account revisions and polling URLs belong only to the originating engine.
 // Project the live state into a historical one on the copy, leaving the original untouched.
