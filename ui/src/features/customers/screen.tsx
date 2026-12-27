@@ -5,6 +5,7 @@ import { useAction, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, Empty, Load, Page, SearchField, Segmented, StateLabel, Table, date } from "@/kit";
 import { openPanel } from "@/shell/panel";
+import { FollowUps } from "./brief";
 import { AddCustomer } from "./add-customer";
 import { WORDS, phone } from "./words";
 import { useQueryValue } from "@/shell/router";
@@ -78,6 +79,7 @@ export default function CustomersScreen() {
         </>
       }
     >
+      {!q && !state && <FollowUps />}
       <Load
         query={rows}
         isEmpty={(r) => !r.rows?.length}

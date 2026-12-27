@@ -29,6 +29,7 @@ pub const KINDS: &[&str] = &[
 ];
 
 const DAY: Ms = 86_400_000;
+pub(crate) const STALLED_DAYS: i64 = 14;
 type Spent = BTreeMap<(String, String), (i64, Vec<String>)>;
 
 fn money(n: i64, cur: &str) -> String {
@@ -196,7 +197,7 @@ fn commitments(c: &Connection, ws: &str, today: NaiveDate, out: &mut Vec<Finding
 fn stalled(c: &Connection, ws: &str, now: Ms, out: &mut Vec<Finding>) -> Result<()> {
     for o in of_type(c, ws, "opportunity", &["open", "proposal"], None)? {
         let idle = (now - o.updated_at) / DAY;
-        if idle < 14 {
+        if idle < STALLED_DAYS {
             continue;
         }
         let f = find(

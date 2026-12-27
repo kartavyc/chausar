@@ -2922,6 +2922,39 @@ export type Cue = {
   text: string;
 };
 
+export type CustomerBrief = {
+  customer_id: string;
+  version: number;
+  day: string;
+  timezone: string;
+  upcoming?: CustomerSource | null;
+  open: CustomerSource[];
+  recent: CustomerSource[];
+  limited: boolean;
+};
+
+export type CustomerFollowUp = {
+  customer_id: string;
+  name: string;
+  reason: CustomerSource;
+};
+
+/** Send only what is shown. In particular, no free-form action, URL, address or arbitrary custom field is part of the answer. A note is a plain text excerpt for the reader. */
+export type CustomerSource = {
+  id: string;
+  version: number;
+  title: string;
+  topic: CustomerTopic;
+  updated_at: number;
+  at?: number | null;
+  date?: string | null;
+  days?: number | null;
+  waiting_on?: string | null;
+  excerpt?: string | null;
+};
+
+export type CustomerTopic = "appointment" | "missed" | "overdue" | "due_today" | "stalled" | "upcoming" | "deal" | "met" | "kept" | "note" | "evidence";
+
 export type Cutover = {
   id: string;
   state: CutoverState;
@@ -16292,8 +16325,12 @@ export interface Ops {
   "backups.restored": { input: Empty; output: LastRestore };
   /** What changed since a backup (read) */
   "backups.since": { input: ABackup; output: Since2 };
+  /** Review one customer before a call (read) */
+  "briefings.customer": { input: ById; output: CustomerBrief };
   /** End of day (read) */
   "briefings.end_of_day": { input: Empty; output: Briefing };
+  /** Review customers who need attention (read) */
+  "briefings.follow_ups": { input: Empty; output: CustomerFollowUp[] };
   /** Today on Home (read) */
   "briefings.home": { input: HomeSince; output: HomeBriefing };
   /** Mark a briefing as shown (write) */

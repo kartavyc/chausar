@@ -7,6 +7,7 @@ import { MoreHorizontal } from "lucide-react";
 import type { PanelProps } from "@/shell/feature";
 import { Panel, openPanel } from "@/shell/panel";
 import { WORDS as MONEY } from "../money/words";
+import { Brief } from "./brief";
 import { ForgetDialog } from "./forget-dialog";
 import { ExportDialog, exportLabel } from "@/features/privacy/export-dialog";
 import { RecordActions } from "./record-actions";
@@ -19,7 +20,7 @@ const amount = (o: Obj, k: string) => {
   return v && typeof v === "object" && "minor" in v ? (v as Money) : null;
 };
 
-/** One customer: how to reach them, and what they were billed. */
+/** One customer, their current work, contact details and invoices. */
 export default function CustomerPanel({ id }: PanelProps) {
   const c = useOp("objects.get", { id });
   const [forgetting, setForgetting] = useState(false);
@@ -27,13 +28,15 @@ export default function CustomerPanel({ id }: PanelProps) {
   // Forgetting a person for good is the owner's alone.
   const mayForget = useMay("privacy.forget");
   const mayExport = useMay("privacy.export");
-  const name = c.data?.title ?? t("Customer");
+  const customer =
+    c.data?.type === "customer" && !c.data.archived && !c.data.merged_into && !c.error ? c.data : undefined;
+  const name = customer?.title ?? t("Customer");
   const subject = (c.data && text(c.data, "email")) || (c.data && text(c.data, "phone")) || id;
   return (
     <Panel
       title={name}
       actions={
-        c.data &&
+        customer &&
         (mayExport || mayForget) && (
           <Menu
             label={t("More")}
@@ -56,27 +59,32 @@ export default function CustomerPanel({ id }: PanelProps) {
       )}
       {forgetting && <ForgetDialog subject={subject} name={name} onClose={() => setForgetting(false)} />}
       <Load query={c}>
-        {(o) => (
-          <div className="flex flex-col gap-6">
-            {o.state && <StateLabel state={o.state} words={WORDS} />}
-            <RecordActions o={o} />
-            <Facts
-              rows={[
-                [t("Email"), text(o, "email")],
-                [t("Phone"), phone(text(o, "phone") ?? "")],
-                [t("Address"), text(o, "address")],
-                [t("City"), [text(o, "city"), text(o, "region")].filter(Boolean).join(", ")],
-                [t("GSTIN"), text(o, "tax_id")],
-                [
-                  t("Since"),
-                  text(o, "since") && date(Date.parse(`${text(o, "since")}T00:00:00`), { year: true }),
-                ],
-                [t("Notes"), text(o, "notes")],
-              ]}
-            />
-            <Invoices customer={o.id} />
-          </div>
-        )}
+        {(o) =>
+          !customer ? (
+            <p className="text-mute">{t("Customer unavailable")}</p>
+          ) : (
+            <div className="flex flex-col gap-6">
+              {o.state && <StateLabel state={o.state} words={WORDS} />}
+              <Brief key={o.id + o.version} customer={o} />
+              <RecordActions o={o} />
+              <Facts
+                rows={[
+                  [t("Email"), text(o, "email")],
+                  [t("Phone"), phone(text(o, "phone") ?? "")],
+                  [t("Address"), text(o, "address")],
+                  [t("City"), [text(o, "city"), text(o, "region")].filter(Boolean).join(", ")],
+                  [t("GSTIN"), text(o, "tax_id")],
+                  [
+                    t("Since"),
+                    text(o, "since") && date(Date.parse(`${text(o, "since")}T00:00:00`), { year: true }),
+                  ],
+                  [t("Notes"), text(o, "notes")],
+                ]}
+              />
+              <Invoices customer={o.id} />
+            </div>
+          )
+        }
       </Load>
     </Panel>
   );

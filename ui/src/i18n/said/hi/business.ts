@@ -2,6 +2,11 @@ import type { Words } from "../../said-match";
 
 /** What the business crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Customer records changed during the review. Try again.":
+    "समीक्षा के दौरान ग्राहक के रिकॉर्ड बदल गए। फिर कोशिश करें।",
+  "Only people can open customer briefs.": "सिर्फ़ लोग ही ग्राहकों का सारांश खोल सकते हैं।",
+  "Review customers who need attention": "जिन ग्राहकों पर ध्यान देना है उन्हें देखें",
+  "Review one customer before a call": "कॉल से पहले ग्राहक का सारांश देखें",
   "Choose an active agent in this workspace.": "इस कार्यक्षेत्र का कोई सक्रिय एजेंट चुनें।",
   "Check the primary agent for Home": "होम का मुख्य एजेंट देखें",
   "Check the time on this computer.": "इस कंप्यूटर का समय जाँचें।",

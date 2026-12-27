@@ -3909,6 +3909,10 @@
       "crate": "business"
     },
     {
+      "text": "Customer records changed during the review. Try again.",
+      "crate": "business"
+    },
+    {
       "text": "Dashboard",
       "crate": "dashboards"
     },
@@ -8213,6 +8217,10 @@
       "crate": "market"
     },
     {
+      "text": "Only people can open customer briefs.",
+      "crate": "business"
+    },
+    {
       "text": "Only people who can ask for a draft can review these facts.",
       "crate": "connect"
     },
@@ -10305,6 +10313,10 @@
       "crate": "computer"
     },
     {
+      "text": "Review customers who need attention",
+      "crate": "business"
+    },
+    {
       "text": "Review earlier results for a task handoff",
       "crate": "agents"
     },
@@ -10319,6 +10331,10 @@
     {
       "text": "Review notes counted toward an agent’s limit",
       "crate": "agents"
+    },
+    {
+      "text": "Review one customer before a call",
+      "crate": "business"
     },
     {
       "text": "Review pending tool questions",
