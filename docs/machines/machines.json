@@ -54,6 +54,65 @@
     ]
   },
   {
+    "name": "agent call",
+    "table": "agent_calls",
+    "states": [
+      {
+        "name": "ringing",
+        "terminal": false,
+        "explain": "The agent is waiting for the owner to answer."
+      },
+      {
+        "name": "answered",
+        "terminal": true,
+        "explain": "The owner answered on one device."
+      },
+      {
+        "name": "declined",
+        "terminal": true,
+        "explain": "The owner declined the call."
+      },
+      {
+        "name": "missed",
+        "terminal": true,
+        "explain": "The call expired before the owner answered."
+      },
+      {
+        "name": "cancelled",
+        "terminal": true,
+        "explain": "The call was cancelled."
+      }
+    ],
+    "events": [
+      "answer",
+      "decline",
+      "expire",
+      "cancel"
+    ],
+    "transitions": [
+      [
+        "ringing",
+        "answer",
+        "answered"
+      ],
+      [
+        "ringing",
+        "decline",
+        "declined"
+      ],
+      [
+        "ringing",
+        "expire",
+        "missed"
+      ],
+      [
+        "ringing",
+        "cancel",
+        "cancelled"
+      ]
+    ]
+  },
+  {
     "name": "approval",
     "table": "approvals",
     "states": [

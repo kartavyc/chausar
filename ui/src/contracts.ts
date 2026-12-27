@@ -712,6 +712,17 @@ export type ApplyAgentDefaults = {
   notify: boolean;
 };
 
+export type ApplyCustomRole = {
+  workspace_id: string;
+  device_id: string;
+  /** The assignment shown before this change, if the device has one. */
+  prior?: CustomRoleReview | null;
+  /** The reviewed role to assign. Null revokes access to agents in this workspace. */
+  role?: CustomRoleReview | null;
+  /** Effective agent levels shown to the owner, with the device's own limits applied. */
+  reviewed_agents: Record<string, AgentLevel>;
+};
+
 export type ApplyRules = {
   id: string;
   /** The exact disk revision shown to the owner. */
@@ -1788,7 +1799,17 @@ export type CalendarReminders = {
   reminders: CalendarReminder[];
 };
 
+export type CallRequest = {
+  /** A short reason for asking to talk, shown on the owner's screens. */
+  reason: string;
+};
+
 export type CallState = "started" | "asked" | "done" | "failed" | "lost";
+
+export type CallTicket = {
+  id: string;
+  expires_at: number;
+};
 
 export type CampaignPack = {
   id: string;
@@ -3175,6 +3196,19 @@ export type ConversationCreate = {
   origin?: string | null;
 };
 
+export type ConversationHistoryCursor = {
+  pinned: boolean;
+  last_at: number;
+  id: string;
+};
+
+export type ConversationHistoryQuery = {
+  /** A case-insensitive substring of the conversation title. */
+  title?: string | null;
+  /** Continue after this row's position in the pinned-first list. */
+  before?: ConversationHistoryCursor | null;
+};
+
 export type ConversationKind = "direct" | "group" | "side" | "work";
 
 export type ConversationRead = {
@@ -3208,6 +3242,8 @@ export type ConversationsList = {
   /** Include the working threads behind tasks and background questions. */
   include_work?: boolean;
   limit?: number | null;
+  /** Search and page through the conversation history. */
+  history?: ConversationHistoryQuery | null;
 };
 
 export type Conversion = {
@@ -3296,6 +3332,15 @@ export type Cue = {
   start_ms: number;
   end_ms: number;
   text: string;
+};
+
+export type CustomRoleReview = {
+  id: string;
+  revision: number;
+};
+
+export type CustomRoleWorkspace = {
+  workspace_id: string;
 };
 
 export type CustomerBrief = {
@@ -3551,8 +3596,21 @@ export type Device = {
   workspaces?: string[] | null;
   /** Paired before workspaces could be chosen: it sees every one until the owner chooses. */
   before_choosing: boolean;
-  /** The agents the owner chose for it, by workspace. In a workspace that is not here it can use every agent its role allows. Always empty for the owner role. */
+  /** The device's own agent limits by workspace, applied together with any custom role. A workspace omitted here has no separate device limit. Always empty for the owner role. */
   agents?: Record<string, Record<string, AgentLevel>>;
+};
+
+export type DeviceCustomRole = {
+  id: string;
+  name: string;
+  agents: Record<string, AgentLevel>;
+  revision: number;
+};
+
+export type DeviceCustomRoles = {
+  roles: DeviceCustomRole[];
+  /** Device ID to role ID. A null role marks revoked access. */
+  assignments: Record<string, string | null>;
 };
 
 export type DevicePosition = {
@@ -5066,6 +5124,42 @@ export type FormulaCell = {
   column: string;
 };
 
+/** A reference to bytes already readable in this workspace. */
+export type ForwardAttachment = {
+  file_id: string;
+  version: number;
+  sha256: string;
+  name: string;
+  mime: string;
+  size: number;
+};
+
+export type ForwardDestination = {
+  id: string;
+  title: string;
+};
+
+export type ForwardMessage = {
+  source: ForwardSource;
+  revision: string;
+  request_id: string;
+};
+
+export type ForwardReview = {
+  destination: ForwardDestination;
+  readers: WorkspacePerson[];
+  pending_invite: boolean;
+  text: string;
+  attachments: ForwardAttachment[];
+  revision: string;
+};
+
+export type ForwardSource = {
+  source_id: string;
+  source_updated_at: number;
+  conversation_id: string;
+};
+
 export type Found = {
   name: string;
   kind: string;
@@ -5992,6 +6086,20 @@ export type InboxMessage = {
   scheduled_for?: number | null;
   receipt_id?: string | null;
   meta: unknown;
+};
+
+export type IncomingCall = {
+  id: string;
+  workspace_id: string;
+  conversation_id: string;
+  agent_id: string;
+  agent_name: string;
+  reason: string;
+  remaining_ms: number;
+};
+
+export type IncomingCallSetting = {
+  enabled: boolean;
 };
 
 export type InputIn = {
@@ -9463,6 +9571,7 @@ export type Part = {
 } | {
   type: "team_post";
   text: string;
+  attachments?: ForwardAttachment[];
 } | {
   type: "imported_turn";
   source: ImportProvider;
@@ -13209,6 +13318,14 @@ export type Save2 = {
   body: SiteBody;
 };
 
+export type SaveCustomRole = {
+  workspace_id: string;
+  /** Present when editing a role already saved in this workspace. */
+  review?: CustomRoleReview | null;
+  name: string;
+  agents: Record<string, AgentLevel>;
+};
+
 export type SaveLibrary = {
   conversation: LibraryFor;
   expected: string;
@@ -13711,7 +13828,7 @@ export type SetAgents = {
   id: string;
   /** One of the workspaces the device sees. */
   workspace_id: string;
-  /** The agents it may use there and how far. One left out is hidden from it. Without a list the choice is taken back, and its role alone decides again. */
+  /** The agents it may use there and how far. One left out is hidden from it. Without a list this device limit is removed, and its paired role and any custom role decide again. */
   agents?: Record<string, AgentLevel> | null;
 };
 
@@ -18956,10 +19073,14 @@ export interface Ops {
   "dashboards.versions": { input: Id3; output: Version[] };
   /** How workflows ended (read) */
   "dashboards.workflow_health": { input: Window; output: unknown };
+  /** Apply or revoke a scoped custom role (admin) */
+  "devices.apply_custom_role": { input: ApplyCustomRole; output: Done };
   /** Check access to signed-in Chrome (read) */
   "devices.chrome_access": { input: Empty; output: ChromeAccess | null };
   /** Confirm the member using this device (admin) */
   "devices.confirm_team_device": { input: ConfirmTeamDevice; output: Done };
+  /** List custom roles for linked devices (read) */
+  "devices.custom_roles": { input: CustomRoleWorkspace; output: DeviceCustomRoles };
   /** Review company directories (read) */
   "devices.directories": { input: Empty; output: CompanyDirectory[] | null };
   /** Connect a company directory (admin) */
@@ -18984,6 +19105,8 @@ export interface Ops {
   "devices.rename": { input: Rename; output: Done };
   /** Disconnect a device (admin) */
   "devices.revoke": { input: Revoke; output: Revoked };
+  /** Save a scoped custom role (admin) */
+  "devices.save_custom_role": { input: SaveCustomRole; output: Done };
   /** Change which agents a device can use (admin) */
   "devices.set_agents": { input: SetAgents; output: Done };
   /** Change access to signed-in Chrome (admin) */
@@ -19362,6 +19485,10 @@ export interface Ops {
   "messages.edit": { input: MessageEdit; output: Message };
   /** Exclude an image from future AI replies (write) */
   "messages.exclude_image": { input: ExcludeImage; output: Message };
+  /** Forward a reviewed message to a channel (write) */
+  "messages.forward": { input: ForwardMessage; output: Message };
+  /** Review a message before forwarding (read) */
+  "messages.forward_preview": { input: ForwardSource; output: ForwardReview };
   /** Read one message (read) */
   "messages.get": { input: ById; output: Message };
   /** Say how much of an answer was heard (write) */
@@ -20134,10 +20261,22 @@ export interface Ops {
   "view.check": { input: Show; output: View };
   /** Show a table, chart or form (read) */
   "view.show": { input: Show; output: Told };
+  /** Answer an incoming agent call (write) */
+  "voice.answer_call": { input: ById; output: IncomingCall | null };
+  /** Cancel an in-app call request (write) */
+  "voice.cancel_call": { input: ById; output: boolean };
+  /** Allow or turn off incoming agent calls (admin) */
+  "voice.configure_incoming_calls": { input: IncomingCallSetting; output: IncomingCallSetting };
+  /** Decline an incoming agent call (write) */
+  "voice.decline_call": { input: ById; output: boolean };
   /** Write down what was said (write) */
   "voice.hear": { input: Hear; output: SpeechText };
   /** Transcribe on this computer without saving audio (write) */
   "voice.hear_local": { input: Hear; output: SpeechText };
+  /** See incoming agent call settings (read) */
+  "voice.incoming_call_setting": { input: Empty; output: IncomingCallSetting };
+  /** See the owner’s current incoming call (read) */
+  "voice.incoming_calls": { input: Empty; output: IncomingCall | null };
   /** Use paid OpenAI live audio for one turn (spend) */
   "voice.live": { input: LiveVoice; output: LivePlayback };
   /** Exchange audio during a live turn (write) */
@@ -20150,6 +20289,8 @@ export interface Ops {
   "voice.recordings": { input: Empty; output: KeptRecording[] };
   /** Delete kept recordings (delete) */
   "voice.recordings_remove": { input: RemoveRecordings; output: unknown };
+  /** Request an in-app voice call (send) */
+  "voice.request_call": { input: CallRequest; output: CallTicket };
   /** Choose how speech is written down (write) */
   "voice.setup": { input: VoiceSetup; output: VoiceStatus };
   /** Whether speaking to Chausar is ready (read) */

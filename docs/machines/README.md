@@ -22,6 +22,31 @@ stateDiagram-v2
 | paused |  | Paused. New work waits until you resume it. |
 | archived |  | Put away. Its history is kept. |
 
+## agent call
+
+Stored in `agent_calls`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> ringing
+    ringing --> answered: answer
+    ringing --> declined: decline
+    ringing --> missed: expire
+    ringing --> cancelled: cancel
+    answered --> [*]
+    declined --> [*]
+    missed --> [*]
+    cancelled --> [*]
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| ringing |  | The agent is waiting for the owner to answer. |
+| answered | yes | The owner answered on one device. |
+| declined | yes | The owner declined the call. |
+| missed | yes | The call expired before the owner answered. |
+| cancelled | yes | The call was cancelled. |
+
 ## approval
 
 Stored in `approvals`.
