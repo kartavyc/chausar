@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Agent, Conversation } from "@/contracts";
-import {
-  compactAgents,
-  folderName,
-  groupAgentsByFolder,
-  pickLatestConversation,
-} from "@/shell/agent-folders";
+import { pickAgentChat } from "@/shell/agent-attention";
+import { compactAgents, folderName, groupAgentsByFolder, agentConversations } from "@/shell/agent-folders";
 import {
   clearChatAgentFilter,
   getChatAgentFilter,
@@ -102,8 +98,8 @@ describe("agent folder grouping", () => {
       makeChat({ id: "c_other", title: "Other agent", agent_ids: ["agt_2"], last_at: 999 }),
     ];
 
-    expect(pickLatestConversation(chats, "ws_1", "agt_1")?.id).toBe("c_new");
-    expect(pickLatestConversation(chats, "ws_1", "agt_missing")).toBeUndefined();
+    expect(agentConversations(chats, "ws_1", "agt_1").map((c) => c.id)).toEqual(["c_new", "c_pin"]);
+    expect(agentConversations(chats, "ws_1", "agt_missing")).toEqual([]);
   });
 
   it("keeps compact slices bounded while preserving active, pinned, unread and working agents", () => {
@@ -119,6 +115,49 @@ describe("agent folder grouping", () => {
     const { shown, hiddenCount } = compactAgents(agents, 4, "a_7");
     expect(shown.map((a) => a.id)).toEqual(["a_0", "a_1", "a_2", "a_3", "a_7", "a_8", "a_9"]);
     expect(hiddenCount).toBe(3);
+  });
+});
+
+describe("agent chat selection without access to browser or run details", () => {
+  const reader = {
+    call(): never {
+      throw Error("No additional reads are allowed");
+    },
+  };
+  const selection = {
+    agent: "agt_1",
+    workspace: "ws_1",
+    canReadRuns: false,
+    canReadTabs: false,
+    signal: new AbortController().signal,
+  };
+
+  it("ignores visible panes and other agents’ group replies, breaking ties by ID", async () => {
+    const chats = [
+      makeChat({ id: "main", title: "Here", last_at: 500, unread: 1 }),
+      makeChat({ id: "beside", title: "Visible", last_at: 400, unread: 1 }),
+      makeChat({
+        id: "group",
+        title: "Team",
+        last_at: 300,
+        unread: 1,
+        kind: "group",
+        agent_ids: ["agt_1", "agt_2"],
+        preview_sender: { kind: "agent", agent_id: "agt_2" },
+      }),
+      makeChat({ id: "a", title: "Pinned", pinned: true, unread: 2 }),
+      makeChat({ id: "b", title: "Latest", unread: 1 }),
+    ];
+    const result = await pickAgentChat(reader, chats, { ...selection, main: "main", beside: "beside" });
+    expect(result?.id).toBe("b");
+  });
+
+  it("keeps latest selection outside a main chat and preserves the sole visible panel", async () => {
+    const active = { ...selection, active: selection.agent };
+    const newest = makeChat({ id: "latest", title: "Latest", last_at: 500 });
+    const earlier = makeChat({ id: "old", title: "Unread", unread: 1 });
+    expect(await pickAgentChat(reader, [earlier, newest], active)).toBe(newest);
+    expect(await pickAgentChat(reader, [earlier], { ...active, beside: earlier.id })).toBeNull();
   });
 });
 

@@ -85,7 +85,8 @@ test("sidebar folders fold by keyboard, open the true latest chat, and start a n
   await expect(page.getByRole("heading", { name: "What should Neena work on?" })).toBeVisible();
   await expect(composer).toHaveValue("");
   await composer.fill("Neena's private outline");
-  await page.goto(app.url + "/chat/new");
+  await page.goBack();
+  await expect(page).toHaveURL(app.url + "/chat/new");
   await expect(composer).toHaveValue("Keep this draft unsent");
   await section.getByRole("button", { name: "New chat with Neena", exact: true }).click();
   await expect(composer).toHaveValue("Neena's private outline");

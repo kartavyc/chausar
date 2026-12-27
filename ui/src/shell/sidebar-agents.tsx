@@ -1,5 +1,5 @@
 import { Bot, ChevronRight, Ellipsis, ListFilter, MessageSquare, MessageSquarePlus } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Agent } from "@/contracts";
 import { asError, useCurrentServer, useEngine, useHas, useHasAll, useStatus, useWorkspace } from "@/engine";
 import { agentName } from "@/features/agents/names";
@@ -10,13 +10,14 @@ import { ContextMenu, Dot, Menu, Tip, cx, toastError, useStore, type MenuItem, t
 import {
   compactAgents,
   groupAgentsByFolder,
-  pickLatestConversation,
+  agentConversations,
   type AgentFolderGroup,
 } from "./agent-folders";
+import { pickAgentChat } from "./agent-attention";
 import { useAsleep } from "./asleep";
 import { ui } from "./layout";
-import { useCan } from "./role";
-import { go, usePlace } from "./router";
+import { useCan, useOwner } from "./role";
+import { go, match, usePlace } from "./router";
 import { AgentRow, FOLDER_LIMIT, FolderGroup } from "./sidebar-agent-rows";
 
 export type SidebarGroups = { agents: boolean; run: boolean; setup: boolean };
@@ -113,6 +114,10 @@ function WorkspaceAgents({
   const { query } = useAgents();
   const closed = useStore(folded, (s) => s.agents === true) && !rail;
   const activeId = useActiveAgentId(serverId, workspaceId);
+  const place = usePlace();
+  const owner = useOwner();
+  const canReadRuns = useHas("runs.list") && can("runs.list");
+  const canReadTabs = useHasAll(["browser.tabs", "activity.states", "runs.calls"]) && !!owner && canReadRuns;
   const canReadChats = useHas("conversations.list") && can("conversations.list");
   const canStartChat =
     useHasAll(["conversations.create", "messages.send"]) &&
@@ -125,14 +130,8 @@ function WorkspaceAgents({
   const [expandedLists, setExpandedLists] = useState<Record<string, boolean>>({});
   const [openingId, setOpeningId] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    return () => {
-      controller.abort();
-      controllerRef.current = null;
-    };
-  }, []);
+  // Changing the main chat or its visible panel cancels a pending selection.
+  useLayoutEffect(() => () => controllerRef.current?.abort(), [place]);
 
   const { ungrouped, folders } = groupAgentsByFolder(query.data ?? [], workspaceId);
   const visible = [...ungrouped, ...folders.flatMap((g) => g.agents)];
@@ -143,14 +142,15 @@ function WorkspaceAgents({
     go(to);
   };
 
-  async function openLatestChat(agent: Agent) {
-    const signal = controllerRef.current?.signal;
-    if (openingId || !signal || signal.aborted) return;
+  async function openAgentChat(agent: Agent, latestOnly = false) {
+    if (controllerRef.current) return;
     if (!canReadChats) {
       if (canStartChat) navigate(`/chat/new?with=${encodeURIComponent(agent.id)}`);
       else if (canOpenProfile) navigate(`/agents/${encodeURIComponent(agent.id)}`);
       return;
     }
+    controllerRef.current = new AbortController();
+    const { signal } = controllerRef.current;
     setOpeningId(agent.id);
     try {
       const list = await engine.call(
@@ -159,9 +159,24 @@ function WorkspaceAgents({
         { workspace: workspaceId, repeatable: true, signal },
       );
       if (signal.aborted) return;
-      const latest = pickLatestConversation(list, workspaceId, agent.id);
-      if (latest) {
-        navigate(`/chat/${encodeURIComponent(latest.id)}`);
+      const panel = place.query.get("panel");
+      const target = latestOnly
+        ? agentConversations(list, workspaceId, agent.id)[0]
+        : await pickAgentChat(engine, list, {
+            workspace: workspaceId,
+            agent: agent.id,
+            active: activeId,
+            main: match("/chat/:id", place.path)?.id,
+            beside: panel?.startsWith("conversation:") ? panel.slice("conversation:".length) : undefined,
+            canReadRuns,
+            canReadTabs,
+            signal,
+          });
+      if (signal.aborted) return;
+      if (target === null) {
+        ui.set((v) => ({ ...v, nav: false }));
+      } else if (target) {
+        navigate(`/chat/${encodeURIComponent(target.id)}`);
       } else if (canStartChat) {
         navigate(`/chat/new?with=${encodeURIComponent(agent.id)}`);
       } else {
@@ -170,12 +185,13 @@ function WorkspaceAgents({
     } catch (err) {
       if (!signal.aborted) toastError(asError(err));
     } finally {
-      if (!signal.aborted) setOpeningId(null);
+      controllerRef.current = null;
+      setOpeningId(null);
     }
   }
 
-  const handleOpenLatest = (agent: Agent) => {
-    void openLatestChat(agent);
+  const handleOpen = (agent: Agent) => {
+    void openAgentChat(agent);
   };
 
   const menuFor = (agent: Agent): MenuItem[] => [
@@ -183,7 +199,7 @@ function WorkspaceAgents({
       label: t("Latest chat"),
       icon: MessageSquare,
       disabled: openingId !== null,
-      onSelect: () => void openLatestChat(agent),
+      onSelect: () => void openAgentChat(agent, true),
     },
     canStartChat && {
       label: t("New conversation"),
@@ -226,7 +242,7 @@ function WorkspaceAgents({
                         type="button"
                         aria-label={name}
                         aria-busy={openingId === agent.id || undefined}
-                        onClick={() => void openLatestChat(agent)}
+                        onClick={() => void openAgentChat(agent)}
                         className={cx(
                           "relative flex h-[2.125rem] w-full items-center justify-center rounded-lg transition-colors touch:h-11 [@media(max-height:780px)_and_(pointer:fine)]:h-[1.75rem]",
                           active ? "bg-surface shadow-sm ring-1 ring-inset ring-line" : "hover:bg-hover",
@@ -254,7 +270,7 @@ function WorkspaceAgents({
               <CollapsedAgentsMenu
                 ungrouped={ungrouped}
                 folders={folders}
-                onPick={handleOpenLatest}
+                onPick={handleOpen}
                 trigger={
                   <button
                     type="button"
@@ -299,7 +315,7 @@ function WorkspaceAgents({
           <CollapsedAgentsMenu
             ungrouped={ungrouped}
             folders={folders}
-            onPick={handleOpenLatest}
+            onPick={handleOpen}
             trigger={
               <button
                 type="button"
@@ -322,7 +338,7 @@ function WorkspaceAgents({
               busy={openingId === activeAgent.id}
               canStartChat={canStartChat}
               menu={menuFor(activeAgent)}
-              onOpen={() => void openLatestChat(activeAgent)}
+              onOpen={() => void openAgentChat(activeAgent)}
               onNewChat={() => navigate(`/chat/new?with=${encodeURIComponent(activeAgent.id)}`)}
             />
           </ul>
@@ -340,7 +356,7 @@ function WorkspaceAgents({
                   busy={openingId === agent.id}
                   canStartChat={canStartChat}
                   menu={menuFor(agent)}
-                  onOpen={() => void openLatestChat(agent)}
+                  onOpen={() => void openAgentChat(agent)}
                   onNewChat={() => navigate(`/chat/new?with=${encodeURIComponent(agent.id)}`)}
                 />
               ))}
@@ -376,7 +392,7 @@ function WorkspaceAgents({
               onToggleMore={() =>
                 setExpandedLists((m) => ({ ...m, [group.folder]: !(m[group.folder] === true) }))
               }
-              onOpen={(agent) => void openLatestChat(agent)}
+              onOpen={handleOpen}
               onNewChat={(agent) => navigate(`/chat/new?with=${encodeURIComponent(agent.id)}`)}
             />
           ))}

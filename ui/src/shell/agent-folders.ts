@@ -48,28 +48,23 @@ export function groupAgentsByFolder(
 }
 
 /**
- * Pick the most recently active non-archived, non-work conversation involving an agent
+ * List non-archived, non-work conversations involving an agent, most recent first,
  * in the current workspace. Ignores pin ordering so a newer unpinned chat wins.
  */
-export function pickLatestConversation(
+export function agentConversations(
   conversations: Conversation[],
   workspaceId: string,
   agentId: string,
-): Conversation | undefined {
-  let latest: Conversation | undefined;
-  for (const c of conversations) {
-    if (
-      c.workspace_id !== workspaceId ||
-      c.state === "archived" ||
-      c.kind === "work" ||
-      !c.agent_ids.includes(agentId)
+): Conversation[] {
+  return conversations
+    .filter(
+      (c) =>
+        c.workspace_id === workspaceId &&
+        c.state !== "archived" &&
+        c.kind !== "work" &&
+        c.agent_ids.includes(agentId),
     )
-      continue;
-    if (!latest || c.last_at > latest.last_at || (c.last_at === latest.last_at && c.id > latest.id)) {
-      latest = c;
-    }
-  }
-  return latest;
+    .sort((a, b) => b.last_at - a.last_at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
 }
 
 /**
