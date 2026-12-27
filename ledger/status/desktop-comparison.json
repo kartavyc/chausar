@@ -83,9 +83,9 @@
       },
       {
         "id": "OB-agents-014",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/chat-controls.spec.ts",
-        "note": "A side question currently starts an ordinary saved branch. Independent progress, a read-only answer and disposal of private questions still need verification."
+        "note": "Ask a temporary question beside an active reply. The local AI receives recent context and progress, with no tools or saved exchange. The separate side-chat tests cover keyboard and group selection. Providers that require a retained session are excluded."
       },
       {
         "id": "OB-agents-015",
@@ -108,8 +108,8 @@
       {
         "id": "OB-agents-018",
         "status": "partial",
-        "file": "ui/tests/e2e/check-ins.spec.ts",
-        "note": "An agent has a local-time preview and pause control. The current test triggers a check manually. An unattended scheduled check, pause and restart still need verification."
+        "file": "crates/engine/tests/check_in_ai.rs",
+        "note": "Check-ins can run from a schedule, see a revised agent choice when due and pause before a queued turn. Local tests use simulated providers. Check proactive reporting over multiple unattended days."
       },
       {
         "id": "OB-agents-019",
@@ -533,27 +533,27 @@
       },
       {
         "id": "OB-workspace-022",
-        "status": "missing",
-        "file": "ui/tests/e2e/websites.spec.ts",
-        "note": "Websites builds and reviews sites from records. No matching app project was found with an editable starter, dedicated chat and model, and a live preview that reopens with the project."
+        "status": "partial",
+        "file": "ui/tests/e2e/app-studio.spec.ts",
+        "note": "Start one of three local projects without a model turn. Each has a separate chat, editable page and local preview across reloads. General application runtimes and imported projects are outside the starter format."
       },
       {
         "id": "OB-workspace-023",
         "status": "partial",
-        "file": "ui/tests/e2e/files-browser.spec.ts",
-        "note": "Files can save, compare and restore folders. Link versions to app requests, preview an older app separately, and check undo and stale restores during external edits or a running turn."
+        "file": "ui/tests/e2e/app-studio.spec.ts",
+        "note": "Compare versions, restore as a new version and undo that restore. Reject a stale edit or busy project. Automatic snapshots of a whole file tree around arbitrary model requests remain missing."
       },
       {
         "id": "OB-workspace-024",
-        "status": "missing",
-        "file": "crates/browser/src/batch.rs",
-        "note": "Browser steps target an existing tab. An isolated app preview still needs a bounded input test, observations tied to that build and a clear unsupported-engine result."
+        "status": "partial",
+        "file": "ui/tests/e2e/app-studio.spec.ts",
+        "note": "Run bounded input checks against local starter controls and report unsupported Godot projects. An agent cannot drive an arbitrary runtime or inspect a native game."
       },
       {
         "id": "OB-workspace-025",
         "status": "partial",
-        "file": "crates/content/tests/site_publish.rs",
-        "note": "Site publishing has review, replacement and revocation. Check a finished app bundle for embedded secrets, exclude project files and chat, and compare the published version with the current build."
+        "file": "ui/tests/e2e/app-studio.spec.ts",
+        "note": "Review a local starter for apparent secrets and unsafe markup. The check is limited to the supported format. Public app deployment, version checks against visitors’ copies and revocation remain missing."
       },
       {
         "id": "OB-providers-001",
@@ -767,9 +767,9 @@
       },
       {
         "id": "OB-browser-010",
-        "status": "partial",
-        "file": "crates/browser/tests/browser.rs",
-        "note": "An agent can attach a note to an element reference. In chat people can select a frozen region of the page to share. That picture cannot retarget a live element."
+        "status": "tested",
+        "file": "ui/tests/e2e/browser-elements.spec.ts",
+        "note": "Select and annotate several controls by keyboard or pointer, including duplicate labels. Navigation, permission loss or a changed tab invalidates the selection and keeps the draft. Limited to eight of 100 eligible top-level elements. Sensitive controls and nested frames are excluded."
       },
       {
         "id": "OB-browser-011",
@@ -875,9 +875,9 @@
       },
       {
         "id": "OB-computer_use-006",
-        "status": "missing",
-        "file": "",
-        "note": "There is no live host desktop viewer with a timed local consent prompt for each session."
+        "status": "partial",
+        "file": "crates/computer/tests/view.rs",
+        "note": "A paired owner can request an image of an allowed window. The host chooses it and approves that masked image once. Local tests cover expiry, revocation and restart. This path cannot inject input or stream a desktop."
       },
       {
         "id": "OB-computer_use-007",
@@ -888,8 +888,8 @@
       {
         "id": "OB-computer_use-008",
         "status": "missing",
-        "file": "",
-        "note": "A joined server cannot request control of the member’s own machine for each action."
+        "file": "crates/computer/tests/view.rs",
+        "note": "Paired window pictures require an owner and a host decision. A joined agent has no general permission to operate a member’s local files, programs, links or screen."
       },
       {
         "id": "OB-computer_use-009",
@@ -941,9 +941,9 @@
       },
       {
         "id": "OB-marketplace-003",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/market-set-draft.spec.ts",
-        "note": "Install a selection from 40 skills in 11 sets and review the exact versions in a first-task draft. A late change in version or access can block sending after a chat has been created. Verify recovery and retry without an abandoned chat."
+        "note": "Install from 40 skills in 11 sets. A changed version or permission stops the whole first request without creating a conversation. Reopening the draft and explicitly retrying creates one chat and one delivery to the selected agent."
       },
       {
         "id": "OB-marketplace-004",
@@ -1019,9 +1019,9 @@
       },
       {
         "id": "OB-communications-004",
-        "status": "missing",
-        "file": "",
-        "note": "WhatsApp Business support does not pair the app to a phone as a linked device."
+        "status": "partial",
+        "file": "ui/tests/e2e/whatsapp-device.spec.ts",
+        "note": "The owner can pair with a separate local WAHA bridge by QR, choose a direct chat and import incoming text received since linking. The fixture checks expiry, cancellation and unlinking. Group messages, media, passkeys and outgoing replies are unsupported."
       },
       {
         "id": "OB-communications-005",
@@ -1061,9 +1061,9 @@
       },
       {
         "id": "OB-communications-011",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/chat-gmail.spec.ts",
-        "note": "The direct Gmail confirmation shows To and Cc. Only the connected-tool fixture checks Bcc. Test direct blind copies and compare the preview with the request delivered to a local mail service."
+        "note": "Review the sender, To, Cc and Bcc in English or Hindi. A changed mailbox or recipient invalidates approval. The direct_mail connector tests check provider requests and SMTP envelope privacy. Live email delivery was not tested."
       },
       {
         "id": "OB-communications-012",
@@ -1109,9 +1109,9 @@
       },
       {
         "id": "OB-communications-019",
-        "status": "missing",
-        "file": "crates/connect/src/adapters/mail.rs",
-        "note": "The IMAP adapter reads messages and can find a sent copy. Add a folder move with per-message confirmation and distinguish partial or uncertain results from a successful move."
+        "status": "partial",
+        "file": "crates/connect/tests/mail_move.rs",
+        "note": "Check each source and verify the destination mapping or a new matching copy. Partial, lost or ambiguous results stay uncertain without a retry. Limited to native IMAP MOVE for up to 25 Inbox messages. Special folders that retain copies are not generalized."
       },
       {
         "id": "OB-communications-020",
@@ -1122,8 +1122,8 @@
       {
         "id": "OB-communications-021",
         "status": "missing",
-        "file": "crates/connect/src/adapters/whatsapp.rs",
-        "note": "The Business API adapter is a different message source. No linked-device history check was found that detects an intervening owner message while preserving explicit reply targets."
+        "file": "crates/connect/tests/whatsapp_device.rs",
+        "note": "A linked phone imports selected incoming texts only. It cannot yet attribute an unquoted reply after the owner takes over or resolve a quote to an earlier agent post."
       },
       {
         "id": "OB-communications-022",
@@ -1302,8 +1302,8 @@
       {
         "id": "OB-workflows-010",
         "status": "partial",
-        "file": "ui/tests/e2e/workflow-history.spec.ts",
-        "note": "Users can follow a run and filter its history. I found no equivalent switch to pause one branch at a node."
+        "file": "ui/tests/e2e/routine-history.spec.ts",
+        "note": "Follow a waiting question into a child workflow and back to its original scheduled occurrence. Continuing a failure keeps the requester and diagnosis. Pausing an individual branch at a chosen node is still missing."
       },
       {
         "id": "OB-workflows-011",
@@ -1428,8 +1428,8 @@
       {
         "id": "OB-automation-004",
         "status": "partial",
-        "file": "crates/workflows/src/routines/tick.rs",
-        "note": "Routines have catch-up rules and failure handling. Retries after the computer clock changes are unverified."
+        "file": "crates/workflows/tests/routine_history.rs",
+        "note": "A clock correction re-arms the same job across restart. Rewinds, quiet hours, late skips, edits and retries preserve the occurrence and actor. Host sleep and reboot on each supported operating system still need verification."
       },
       {
         "id": "OB-automation-005",
@@ -1464,8 +1464,8 @@
       {
         "id": "OB-automation-010",
         "status": "partial",
-        "file": "crates/workflows/src/engine/store.rs",
-        "note": "Workflow history records manual, scheduled and webhook starts. Routine history does not distinguish all script and chat sources."
+        "file": "crates/workflows/tests/routine_history.rs",
+        "note": "Occurrence history keeps the requester, source, schedule, failure and child workflow through retries and removal. Check all inbound trigger types and cross-machine attribution separately."
       },
       {
         "id": "OB-automation-011",
@@ -1487,9 +1487,9 @@
       },
       {
         "id": "OB-automation-014",
-        "status": "missing",
-        "file": "crates/workflows/src/routines/mod.rs",
-        "note": "An agent routine selects the agent, prompt and destination chat. Add a routine-specific model choice and check inheritance, changes while queued and fallback without changing the agent."
+        "status": "partial",
+        "file": "crates/engine/tests/check_in_ai.rs",
+        "note": "An owner can pin a provider account, model and effort for an agent check-in or inherit the agent’s choice at execution. Queued changes and revoked models are checked before starting. The choice does not apply to arbitrary workflows."
       },
       {
         "id": "OB-automation-015",
@@ -2039,9 +2039,9 @@
       },
       {
         "id": "OB-security-007",
-        "status": "missing",
-        "file": "crates/computer/tests/hands.rs",
-        "note": "Local control stops when idle and supports takeover and emergency stop. The product does not provide a remote desktop share with host approval and session alerts."
+        "status": "partial",
+        "file": "crates/computer/tests/view.rs",
+        "note": "Paired window sharing checks both roles and the host decision. Timeouts, takeover, sleep, stop, changed access and restarts block collection. Tray controls and a general remote-control session remain outside this flow."
       },
       {
         "id": "OB-security-008",
@@ -2254,8 +2254,8 @@
         "area": "Computer",
         "name": "Live remote takeover and return",
         "status": "partial",
-        "file": "ui/tests/e2e/computer-home.spec.ts",
-        "note": "Takeover holds through restart and a stale hand-back is refused. This is tested on a local session. Shared cloud desktops and low-latency remote control remain open.",
+        "file": "crates/computer/tests/view.rs",
+        "note": "Two paired test engines deliver one reviewed window image only to its requester. Local takeover, sleep and stop prevent collection. Live remote control with hand-back remains missing.",
         "upstream": [
           "packages/adapters/src/calls/live-screen-controls.ts"
         ]
@@ -2286,9 +2286,9 @@
         "id": "RZ-020",
         "area": "Connections",
         "name": "Named accounts for the same tool server",
-        "status": "partial",
-        "file": "ui/tests/e2e/mcp-accounts.spec.ts",
-        "note": "Local sign-in checks cover two named accounts and removing one. Verify a new login cannot reuse an old tool or access classification.",
+        "status": "tested",
+        "file": "crates/connect/tests/mcp_oauth.rs",
+        "note": "Two named accounts for one tool server keep separate credentials, receipts and workflow targets. A new login cannot silently reuse old tool access or fall back to anonymous execution. The local sign-in and removal controls are covered by mcp-accounts.",
         "upstream": [
           "packages/adapters/src/integrations/account-identity.ts"
         ]
@@ -2452,8 +2452,8 @@
         "area": "Pages & media",
         "name": "Quote and reconcile generation costs",
         "status": "partial",
-        "file": "ui/tests/e2e/content-spend.spec.ts",
-        "note": "The UI test reads seeded quotes and receipts and saves a limit. Verify enforcement, actual provider requests and recovery against the local generation service.",
+        "file": "crates/content/tests/generation.rs",
+        "note": "Local service checks cover quote changes, simultaneous requests against one limit, exact per-currency receipts, and recovery without a second order after a restart. Provider invoices and charges outside the saved rate are unverified.",
         "upstream": [
           "packages/adapters/src/media/media-generation-tools.ts"
         ]
@@ -2485,8 +2485,8 @@
         "area": "Voice",
         "name": "Join a meeting and answer the group",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-meeting-online.spec.ts",
-        "note": "The owner can review the link, account, consent and charge disclosure before requesting a participant. Local checks simulate status, a group reply, departure and transcript access. No live meeting, admission, delivery or bill was verified.",
+        "file": "ui/tests/e2e/chat-meeting-recovery.spec.ts",
+        "note": "A lost join can be reconciled against the selected Recall.ai account, room and participant. Tests cover a fresh visit after departure, one reviewed group reply and incomplete transcript exports. Admission, delivery and charges were simulated.",
         "upstream": [
           "packages/adapters/src/meetings/meeting-service.ts"
         ]
@@ -2495,9 +2495,9 @@
         "id": "RZ-039",
         "area": "Voice",
         "name": "Answer and place phone calls",
-        "status": "missing",
-        "file": "ui/src/features/chat/voice-call.ts",
-        "note": "Voice conversations happen inside Chausar. Telephone numbers, call routing and incoming phone calls are missing.",
+        "status": "partial",
+        "file": "ui/tests/e2e/phone.spec.ts",
+        "note": "An owner can approve one service call or play a reviewed message to a waiting caller. Local tests cover stale approval, missing references and delayed hangup status. Requires a dedicated Twilio line and incoming greeting. No two-way conversation or live billing test.",
         "upstream": [
           "packages/adapters/src/phone-calls/call-agent.tool-definition.ts"
         ]
@@ -3161,9 +3161,9 @@
         "id": "RZ-096",
         "area": "Autonomy",
         "name": "Pin the model and thinking level on a routine",
-        "status": "missing",
-        "file": "crates/workflows/src/routines/mod.rs",
-        "note": "The scheduled agent action chooses a prompt, agent and conversation. It has no independent provider, model or effort override.",
+        "status": "partial",
+        "file": "ui/tests/e2e/check-in-ai.spec.ts",
+        "note": "Choose a separate model, account and thinking level for recurring check-ins, repair a retired choice or follow the agent. Other conversations keep their settings. General workflow actions do not inherit the override.",
         "upstream": [
           "apps/web/src/pages/routines/routine-editor/model-settings.tsx",
           "apps/api/src/routines/routines.ts"
@@ -3303,8 +3303,8 @@
         "area": "Autonomy",
         "name": "Open the original reply from routine history",
         "status": "partial",
-        "file": "ui/src/features/routines/routine-panel.tsx",
-        "note": "The panel links history to workflow runs and offers a conversation link. Jumping to the first visible message for that run, including after a change of audience, remains unverified.",
+        "file": "ui/tests/e2e/routine-history.spec.ts",
+        "note": "Follow the link from a child workflow back to its scheduled occurrence and recover a failed request without duplicating it. Jumping to the first visible agent reply across a changed audience remains unverified.",
         "upstream": [
           "apps/api/src/routines/routine-runs.ts",
           "apps/web/src/pages/routines/RoutineRunHistory.tsx"
