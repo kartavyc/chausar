@@ -37,7 +37,7 @@ impl Kind {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Review {
     kind: Kind,
     id: String,
@@ -234,8 +234,20 @@ async fn prepare(c: &Ctx, i: Prepare) -> Result<Value> {
         "subject": i.subject, "text": i.text, "only_while": review.conditions(&i.client_id),
         "files": files.iter().map(|(id, _)| id).collect::<Vec<_>>(),
     });
+    // These writes are separate. If the page records the answer in between, the saved
+    // draft is retired by the approval event and a later write cannot recreate or bind it.
+    let ready = {
+        let (ws, candidate, review, files) =
+            (ws.to_owned(), candidate.to_owned(), review.clone(), files.clone());
+        c.clone().with_write_check(move |db| {
+            if review.files(db, &ws, &candidate)?.as_ref() != Some(&files) {
+                return Err(Error::conflict(STALE));
+            }
+            Ok(())
+        })
+    };
     let mut draft = need(
-        c,
+        &ready,
         "outreach.start",
         "Outreach",
         json!({
@@ -263,13 +275,13 @@ async fn prepare(c: &Ctx, i: Prepare) -> Result<Value> {
         let mut revise = step;
         revise["id"] = draft["id"].clone();
         revise["step"] = old["id"].clone();
-        draft = need(c, "outreach.revise", "Outreach", revise).await?;
+        draft = need(&ready, "outreach.revise", "Outreach", revise).await?;
         if !same_draft(&draft, &i, email, &review, &files) {
             return Err(Error::conflict(DIFFERENT));
         }
     }
     need(
-        c,
+        &ready,
         "objects.update",
         "Business",
         json!({

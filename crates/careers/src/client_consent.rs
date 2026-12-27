@@ -18,7 +18,30 @@ pub(crate) fn desk_approval(
     id: &str,
     version: &str,
 ) -> Result<()> {
-    tx.emit(NewEvent::new(ws, "careers_reviews", kind, candidate, json!({"id": id, "version": version})))?;
+    let mut data = json!({"id": id, "version": version});
+    // The candidate can see the card as soon as it is made, before the desk binds its email.
+    // Save the version of the joining file so an answer cannot take over a later question.
+    if kind == "profile"
+        && opt(tx, "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='objects'", [], |_| Ok(()))?
+            .is_some()
+        && let Some(client) = opt(
+            tx,
+            "SELECT id, version FROM objects WHERE workspace_id=?1 AND type='js_client'
+             AND state='joining' AND archived_at IS NULL AND merged_into IS NULL
+             AND fields ->> '$.candidate'=?2
+             AND coalesce(fields ->> '$.asked', 'nothing') IN ('answers','nothing')
+             AND coalesce(fields ->> '$.asked_about', '')=''
+             AND coalesce(fields ->> '$.asked_version', '')=''
+             AND coalesce(fields ->> '$.asked_sequence', '')=''
+             AND coalesce(fields ->> '$.asked_message_version', '')=''
+             LIMIT 1",
+            [ws, candidate],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?)),
+        )?
+    {
+        data["early_profile"] = json!(client);
+    }
+    tx.emit(NewEvent::new(ws, "careers_reviews", kind, candidate, data))?;
     Ok(())
 }
 

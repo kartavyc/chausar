@@ -1,7 +1,7 @@
 //! Recorded replies use the approval in Careers and the pending question on the desk.
 
 use super::{modules, playbook, shown};
-use chausar_kernel::{Ctx, Kernel, testkit};
+use chausar_kernel::{Ctx, Kernel, NewEvent, rusqlite::params, testkit};
 use chausar_market::{
     Modules,
     check::{self, standins},
@@ -135,6 +135,43 @@ async fn desk_caught_up(k: &Kernel) {
     .await;
 }
 
+async fn tap_page(c: &Ctx, candidate: &Value, action: &str) {
+    let link = call(c, "careers.page_link", json!({"candidate_id": candidate})).await;
+    let token = link["url"].as_str().unwrap().rsplit('/').next().unwrap();
+    let page = call(c, "careers.page", json!({"candidate_id": candidate})).await;
+    let review = page["view"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| {
+            item["choices"].as_array().unwrap().iter().any(|choice| choice["action"] == action)
+                && (item["title"] == "Is this right?"
+                    || item["id"].as_str().unwrap().starts_with("application:"))
+        })
+        .unwrap_or_else(|| panic!("No review item on {page}"));
+    let routes =
+        chausar_engine::routes().iter().fold(axum::Router::new(), |app, route| app.merge(route.routes(&c.k)));
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = socket.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(socket, routes).await.unwrap() });
+    let response = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap()
+        .post(format!("http://{address}/c/{token}/answer"))
+        .form(&[
+            ("item", review["id"].as_str().unwrap()),
+            ("version", review["version"].as_str().unwrap()),
+            ("action", action),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::SEE_OTHER, "{}", response.text().await.unwrap());
+    server.abort();
+}
+
 async fn approve_pack(c: &Ctx, file: &Value) -> Value {
     let statement = call(
         c,
@@ -226,6 +263,9 @@ async fn a_pack_recorded_in_job_search_clears_its_question_without_an_inbox_repl
     let c = testkit::owner(&k);
     let file = call(&c, "objects.get", json!({"id": id})).await;
     assert_eq!(file["fields"]["asked"], "papers");
+    let sequence = &file["fields"]["asked_sequence"];
+    let sent = call(&c, "outreach.get", json!({"id": sequence})).await;
+    assert_eq!(sent["steps"][0]["state"], "sent");
     let app = approve_pack(&c, &file).await;
     assert_eq!(app["approved"], file["fields"]["asked_version"]);
     assert_eq!(app["approved_by"], "owner");
@@ -234,6 +274,132 @@ async fn a_pack_recorded_in_job_search_clears_its_question_without_an_inbox_repl
     let file = call(&c, "objects.get", json!({"id": id})).await;
     assert_eq!(file["state"], "active");
     question_cleared(&file);
+    let after = call(&c, "outreach.get", json!({"id": sequence})).await;
+    assert_eq!(after["state"], sent["state"]);
+    assert_eq!(after["steps"][0]["receipt_id"], sent["steps"][0]["receipt_id"]);
+    assert_eq!(after["steps"][0]["state"], "sent");
+    k.shutdown().await;
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+const BEFORE_PAPERS_SEND: &str = "  - approve: {\"expect\": 1}\n  # A fresh Yes to the old profile email";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_approval_retires_the_matching_papers_draft_and_leaves_other_mail_waiting() {
+    let (k, home, id) = desk(BEFORE_PAPERS_SEND, false).await;
+    let c = testkit::owner(&k);
+    let file = call(&c, "objects.get", json!({"id": id})).await;
+    let fields = &file["fields"];
+    assert_eq!(fields["asked"], "papers");
+    let sequence = &fields["asked_sequence"];
+    let draft = call(&c, "outreach.get", json!({"id": sequence})).await;
+    assert_eq!(draft["steps"][0]["state"], "draft");
+    let about = json!({"type": "js_client", "id": id});
+    let other = call(
+        &c,
+        "outreach.start",
+        json!({
+            "recipient": {"channel": "email", "address": EMAIL},
+            "from": {"connection_id": "con_desk"},
+            "purpose": "support", "basis": about, "about": about, "approval": "each",
+            "steps": [{"subject": "Your note to the desk", "text": "We have read your note."}]
+        }),
+    )
+    .await;
+
+    tap_page(&c, &fields["candidate"], "approve").await;
+    desk_caught_up(&k).await;
+
+    question_cleared(&call(&c, "objects.get", json!({"id": id})).await);
+    let stopped = call(&c, "outreach.get", json!({"id": sequence})).await;
+    assert_eq!(stopped["state"], "stopped");
+    assert_eq!(stopped["steps"][0]["state"], "cancelled");
+    let untouched = call(&c, "outreach.get", json!({"id": other["id"]})).await;
+    assert_eq!(untouched["steps"][0]["state"], "draft");
+    assert_eq!(untouched["steps"][0]["fingerprint"], other["steps"][0]["fingerprint"]);
+    assert_eq!(call(&c, "outreach.about", about).await["waiting"], 1);
+    k.shutdown().await;
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_review_attempt_that_did_not_leave_is_retired_when_it_returns_to_pending() {
+    let (k, home, id) = desk(BEFORE_PAPERS_SEND, false).await;
+    let c = testkit::owner(&k);
+    let file = call(&c, "objects.get", json!({"id": id})).await;
+    let fields = &file["fields"];
+    let sequence = fields["asked_sequence"].as_str().unwrap();
+    let workspace = c.workspace().unwrap();
+
+    // Hold dispatch at its recorded in-flight state without calling a connector.
+    c.write(|tx| {
+        tx.execute("UPDATE outreach_sequences SET state='active' WHERE id=?", [sequence])?;
+        tx.execute(
+            "UPDATE outreach_steps SET state='sending', sending_at=? WHERE sequence_id=?",
+            params![tx.now, sequence],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    tap_page(&c, &fields["candidate"], "approve").await;
+    desk_caught_up(&k).await;
+    question_cleared(&call(&c, "objects.get", json!({"id": id})).await);
+    let in_flight = call(&c, "outreach.get", json!({"id": sequence})).await;
+    assert_eq!(in_flight["state"], "active");
+    assert_eq!(in_flight["steps"][0]["state"], "sending");
+
+    // The last send check refused it and Outreach recorded that no message left.
+    c.write(|tx| {
+        tx.execute("UPDATE outreach_sequences SET state='attention' WHERE id=?", [sequence])?;
+        tx.execute(
+            "UPDATE outreach_steps SET state='approved', sending_at=NULL WHERE sequence_id=?",
+            [sequence],
+        )?;
+        tx.emit(NewEvent::new(workspace, "outreach_sequences", "updated", sequence, json!({})))?;
+        Ok(())
+    })
+    .unwrap();
+    desk_caught_up(&k).await;
+    let stopped = call(&c, "outreach.get", json!({"id": sequence})).await;
+    assert_eq!(stopped["state"], "stopped");
+    assert_eq!(stopped["steps"][0]["state"], "cancelled");
+    assert_eq!(call(&c, "outreach.about", json!({"type": "js_client", "id": id})).await["waiting"], 0);
+    k.shutdown().await;
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_confirmation_starts_the_desk_before_the_profile_email_is_bound() {
+    let (k, home, id) =
+        desk("  - approve: {\"expect\": 1}\n  # A fresh Yes to the intake questions", false).await;
+    let c = testkit::owner(&k);
+    let file = call(&c, "objects.get", json!({"id": id})).await;
+    assert_eq!(file["state"], "joining");
+    let fields = &file["fields"];
+    let sequence = &fields["asked_sequence"];
+    let draft = call(&c, "outreach.get", json!({"id": sequence})).await;
+    assert_eq!(draft["steps"][0]["state"], "draft");
+
+    // Recreate the persisted state with the draft written and the binding write interrupted.
+    call(
+        &c,
+        "objects.update",
+        json!({"id": id, "fields": {
+            "asked": "answers", "asked_about": null, "asked_version": null, "asked_sequence": null,
+            "asked_message_version": null
+        }}),
+    )
+    .await;
+    tap_page(&c, &fields["candidate"], "option_0").await;
+    desk_caught_up(&k).await;
+
+    let active = call(&c, "objects.get", json!({"id": id})).await;
+    assert_eq!(active["state"], "active");
+    question_cleared(&active);
+    let stopped = call(&c, "outreach.get", json!({"id": sequence})).await;
+    assert_eq!(stopped["state"], "stopped");
+    assert_eq!(stopped["steps"][0]["state"], "cancelled");
+    assert_eq!(call(&c, "outreach.about", json!({"type": "js_client", "id": id})).await["waiting"], 0);
     k.shutdown().await;
     std::fs::remove_dir_all(home).unwrap();
 }
