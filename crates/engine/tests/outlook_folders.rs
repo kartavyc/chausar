@@ -87,10 +87,13 @@ impl Graph {
                                 .to_string(),
                             );
                         }
-                        4 => vec![
-                            message("inbox-only", "id-quotes", NEW),
-                            message("copied-inbox", "id-quotes", NEW),
-                        ],
+                        4 => {
+                            assert_eq!(query, "cursor=1", "resume from the last good Quotes delta");
+                            vec![
+                                message("inbox-only", "id-quotes", NEW),
+                                message("copied-inbox", "id-quotes", NEW),
+                            ]
+                        }
                         5 => {
                             self.entered.notify_one();
                             self.release.notified().await;
@@ -173,6 +176,35 @@ fn count(c: &Ctx, sql: &str) -> i64 {
     c.read(|db| Ok(db.query_row(sql, [], |r| r.get(0))?)).unwrap()
 }
 
+async fn inbox_checkpoint(c: &Ctx, phase: u8) {
+    let suffix = format!("?cursor={phase}");
+    testkit::eventually(&format!("Inbox delta checkpoint {phase}"), || {
+        c.read(|db| {
+            Ok(connection::cursor(db, "con_outlook")?.is_some_and(|v| {
+                v["primed"] == true && v["link"].as_str().is_some_and(|link| link.ends_with(&suffix))
+            }))
+        })
+        .unwrap()
+    })
+    .await;
+}
+
+async fn archive_checkpoint(c: &Ctx, phase: u8) {
+    let suffix = format!("%?cursor={phase}");
+    testkit::eventually(&format!("Archive delta checkpoint {phase}"), || {
+        c.read(|db| {
+            Ok(db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM mail_folder_sync
+                 WHERE folder_id='id-archive' AND delayed=0 AND cursor LIKE ?)",
+                [&suffix],
+                |r| r.get::<_, bool>(0),
+            )?)
+        })
+        .unwrap()
+    })
+    .await;
+}
+
 fn account() -> Value {
     json!({"connection_id":"con_outlook","account_id":"account"})
 }
@@ -253,7 +285,12 @@ async fn owner_enrolls_real_folders_and_mail_can_start_a_workflow_only_on_its_fi
         .unwrap();
     c.call("workflows.publish", json!({"id":workflow["id"],"hash":workflow["hash"]})).await.unwrap();
 
+    // A real connection's Inbox job predates any folder the owner adds later.
+    c.write(|tx| chausar_connect::poll::enqueue(tx, &connection::get(tx, ws, "con_outlook")?)).unwrap();
+    inbox_checkpoint(&c, 0).await;
+    k.clock().advance(1);
     c.call(CHOOSE, selection.clone()).await.unwrap();
+    k.clock().advance(1);
     c.call(CHOOSE, choose("id-archive", true)).await.unwrap();
     testkit::eventually("all historical pages checked", || {
         count(
@@ -271,7 +308,15 @@ async fn owner_enrolls_real_folders_and_mail_can_start_a_workflow_only_on_its_fi
     assert_eq!(count(&c, "SELECT count(*) FROM inbox_messages"), 0);
     assert_eq!(count(&c, "SELECT count(*) FROM inbox_seen"), 0);
 
-    // Reopen the same home; the saved page link survives the restart.
+    // Simulate upgrading jobs that shared the Inbox lane. Keep their saved checkpoints.
+    c.write(|tx| {
+        assert_eq!(
+            tx.execute("UPDATE jobs SET lane='poll:con_outlook' WHERE kind='connect.outlook_folder'", [])?,
+            2
+        );
+        Ok(())
+    })
+    .unwrap();
     let home = k.home().clone();
     let clock = k.clock().clone();
     k.shutdown().await;
@@ -288,6 +333,9 @@ async fn owner_enrolls_real_folders_and_mail_can_start_a_workflow_only_on_its_fi
             && count(&c, "SELECT count(*) FROM inbox_messages") == 2
     })
     .await;
+    // Finish the other polls at this clock tick before the fixture advances to the next phase.
+    inbox_checkpoint(&c, 1).await;
+    archive_checkpoint(&c, 1).await;
     assert_eq!(
         count(
             &c,
@@ -311,9 +359,8 @@ async fn owner_enrolls_real_folders_and_mail_can_start_a_workflow_only_on_its_fi
     })
     .await;
     assert!(!graph.calls.lock().unwrap().iter().any(|url| url.contains("private")));
-    testkit::eventually("the other selected folder checked independently", || {
-        count(&c, "SELECT count(*) FROM mail_folder_sync WHERE folder_id='id-archive' AND delayed=0 AND cursor LIKE '%cursor=2'") == 1
-    }).await;
+    archive_checkpoint(&c, 2).await;
+    inbox_checkpoint(&c, 2).await;
 
     // The Inbox advances independently. A move in either direction keeps the same immutable ID.
     *graph.phase.lock().unwrap() = 3;
@@ -329,6 +376,7 @@ async fn owner_enrolls_real_folders_and_mail_can_start_a_workflow_only_on_its_fi
         count(&c, "SELECT count(*) FROM mail_folder_sync WHERE folder_id='id-quotes' AND delayed=0 AND cursor LIKE '%cursor=4'") == 1
     })
     .await;
+    inbox_checkpoint(&c, 4).await;
     assert_eq!(count(&c, "SELECT count(*) FROM inbox_messages WHERE external_id='inbox-only'"), 1);
     assert_eq!(count(&c, "SELECT count(*) FROM inbox_messages WHERE external_id='copied-inbox'"), 0);
     assert_eq!(

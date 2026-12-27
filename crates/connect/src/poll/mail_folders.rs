@@ -195,12 +195,17 @@ fn announce(tx: &Tx, c: &Connection) -> Result<()> {
 }
 
 fn enqueue(tx: &Tx, c: &Connection, selection_id: &str) -> Result<()> {
-    let (kind, key) =
-        if c.connector == "outlook" { (OUTLOOK_JOB, "outlook-folder") } else { (IMAP_JOB, "imap-folder") };
+    let (kind, key, lane) = if c.connector == "outlook" {
+        let key = format!("outlook-folder:{selection_id}");
+        // An older recurring job in the same lane blocks newer jobs even during backoff.
+        (OUTLOOK_JOB, key.clone(), key)
+    } else {
+        (IMAP_JOB, format!("imap-folder:{selection_id}"), format!("poll:{}", c.id))
+    };
     tx.enqueue(
         NewJob::new(&c.workspace_id, kind, json!({"id":selection_id,"connection_id":c.id}))
-            .dedupe(format!("{key}:{selection_id}"))
-            .lane(format!("poll:{}", c.id))
+            .dedupe(key)
+            .lane(lane)
             .attempts(8),
     )?;
     Ok(())
@@ -208,6 +213,14 @@ fn enqueue(tx: &Tx, c: &Connection, selection_id: &str) -> Result<()> {
 
 pub(super) fn resume(tx: &Tx, c: &Connection) -> Result<()> {
     if usable(c) {
+        if c.connector == "outlook" {
+            // Dedupe keeps existing jobs, including those waiting to stop after deselection.
+            tx.execute(
+                "UPDATE jobs SET lane=dedupe WHERE workspace_id=? AND kind=? AND lane=?
+                 AND dedupe IS NOT NULL AND state IN ('queued','running','waiting')",
+                params![c.workspace_id, OUTLOOK_JOB, format!("poll:{}", c.id)],
+            )?;
+        }
         let mut q = tx.prepare("SELECT id FROM mail_folder_sync WHERE connection_id=?")?;
         for id in q.query_map([&c.id], |r| r.get::<_, String>(0))? {
             enqueue(tx, c, &id?)?;
