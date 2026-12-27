@@ -19,6 +19,7 @@ import {
 } from "@/kit";
 import { canOpen, openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
+import { AnotherTrial } from "./another-trial";
 import { handsLine } from "./hands";
 import { useNames } from "./names";
 import { over } from "./overlay";
@@ -71,7 +72,7 @@ export function RunStrip({
           {t("See what it needs")}
         </Button>
       )}
-      {!over(r.state) && <Stop id={r.id} />}
+      {over(r.state) ? <AnotherTrial key={r.id} run={r} /> : <Stop id={r.id} />}
       {r.state === "failed" && <Fixes run={r} onStep={onStep} onFix={onFix} />}
       {onClose && <IconButton icon={X} size="sm" label={t("Stop looking at this run")} onClick={onClose} />}
     </div>

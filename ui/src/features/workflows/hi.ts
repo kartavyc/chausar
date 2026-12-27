@@ -1,6 +1,19 @@
 import { preflightHi } from "./preflight-hi";
 export const hi = {
   ...preflightHi,
+  "Try different inputs": "अलग जानकारी डालकर आज़माएँ",
+  "Start a separate trial from the beginning. Lookups are real. Messages, payments and other changes stay in preview.":
+    "शुरू से अलग परीक्षण करें। जानकारी सचमुच खोजी जाती है। मैसेज, भुगतान और अन्य बदलाव सिर्फ़ प्रीव्यू में दिखेंगे।",
+  "Start trial": "परीक्षण शुरू करें",
+  "Published version {v}": "प्रकाशित संस्करण {v}",
+  "Saved draft {v}": "सहेजा हुआ ड्राफ़्ट {v}",
+  "The earlier run used a different version.": "पिछली बार अलग संस्करण इस्तेमाल हुआ था।",
+  "This workflow or its start form is no longer available.": "यह वर्कफ़्लो या इसका शुरुआती फ़ॉर्म अब उपलब्ध नहीं है।",
+  "Check the form defaults and any numbers or choices kept from the earlier run.":
+    "फ़ॉर्म में पहले से भरी जानकारी और पिछले रन से रखी गई संख्याएँ या विकल्प जाँचें।",
+  "Edited fields · {names}": "बदले गए फ़ील्ड · {names}",
+  "The workflow changed. Reopen this trial to review the new version.":
+    "वर्कफ़्लो बदल गया है। नया संस्करण जाँचने के लिए इस परीक्षण को फिर से खोलें।",
   "Reset zoom to 100%": "ज़ूम वापस 100% करें",
   "{scale} · Reset zoom to 100%": "{scale} · ज़ूम वापस 100% करें",
   "Find a step": "कदम ढूँढें",
