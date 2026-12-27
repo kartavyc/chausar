@@ -1,15 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { McpChosenTool, McpServer } from "@/contracts";
-import {
-  asError,
-  type EngineError,
-  type Output,
-  useAction,
-  useCall,
-  useHas,
-  useHasAll,
-  useOp,
-} from "@/engine";
+import { asError, EngineError, type Output, useAction, useCall, useHas, useHasAll, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Input, List, Load, Row, Section } from "@/kit";
 import { openPanel } from "@/shell/panel";
@@ -129,6 +120,12 @@ export function OfferedHere({ filter }: { filter: string }) {
     {
       enabled: owner === true && supported,
       topics: ["mcp_offers", "mcp_servers"],
+      select: (offers) => {
+        if (!Array.isArray(offers)) {
+          throw new EngineError({ code: "internal", message: t("Something went wrong.") });
+        }
+        return offers;
+      },
     },
   );
   const [open, setOpen] = useState<Offered | null>(null);

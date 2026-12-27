@@ -41,9 +41,16 @@ for (const width of [1280, 390])
       const host = socket.connectToServer();
       socket.onMessage((raw) => {
         const request = JSON.parse(String(raw));
-        if (request.op?.startsWith("mcp.") && request.op !== "mcp.list") {
+        if (request.op?.startsWith("mcp.") && request.op !== "mcp.list" && request.op !== "mcp.offered") {
           calls.push(request.op);
-          if (request.op !== "mcp.add") return socket.send(JSON.stringify({ id: request.id, ok: {} }));
+          if (request.op !== "mcp.add") {
+            return socket.send(
+              JSON.stringify({
+                id: request.id,
+                error: { code: "unavailable", message: "Unexpected MCP call in this test." },
+              }),
+            );
+          }
         }
         host.send(raw);
       });
@@ -106,6 +113,33 @@ for (const width of [1280, 390])
     });
     expect(await list(other)).toEqual([]);
   });
+
+test("a malformed workspace offers reply leaves plugin import available", async ({ app, page }) => {
+  const ws = await app.workspace("Pear Studio");
+  let malformed = true;
+  await page.routeWebSocket(/.*/, (socket) => {
+    const host = socket.connectToServer();
+    socket.onMessage((raw) => {
+      const request = JSON.parse(String(raw));
+      if (malformed && request.op === "mcp.offered") {
+        malformed = false;
+        return socket.send(JSON.stringify({ id: request.id, ok: {} }));
+      }
+      host.send(raw);
+    });
+    host.onMessage((msg) => socket.send(msg));
+  });
+  await page.setViewportSize({ width: 390, height: 808 });
+  await app.open(page, "/connections?tools=mcp", ws);
+  const offersError = page.getByRole("alert").filter({ hasText: "Something went wrong." });
+  await expect(offersError).toBeVisible();
+  await page.getByRole("button", { name: "Import plugin", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Import plugin" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await offersError.getByRole("button", { name: "Try again" }).click();
+  await expect(offersError).toBeHidden();
+});
+
 test("the Hindi picker explains excluded tools, changes folders and forgets the list on close", async ({
   page,
   app,
