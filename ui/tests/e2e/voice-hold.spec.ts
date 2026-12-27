@@ -88,6 +88,8 @@ async function studio(page: Page, app: Stage, englishOnly = false, hindi = false
           listen: englishOnly && req.op === "voice.status" ? "openai" : "this_computer",
         });
       if (req.op === "voice.live_status") return reply({ connected: true, voices: ["marin"] });
+      // Empty background polls carry no audio. All other voice requests stay observable.
+      if (req.op === "voice.incoming_calls" && JSON.stringify(req.input) === "{}") return server.send(raw);
       if (req.op?.startsWith("voice.") || req.op === "messages.send") requests.push(req.op);
       if (req.op?.startsWith("voice.hear")) languages.push(req.input.language);
       if (req.op?.startsWith("voice.hear"))
