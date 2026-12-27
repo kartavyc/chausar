@@ -318,8 +318,12 @@ test("reviews one bounded excerpt and shares it as page data only after sending"
     const include = picker.getByRole("checkbox", { name: "Include this text when I send" });
     await expect(include).toBeVisible();
     await expect(include).not.toBeChecked();
-    await expect(picker.getByText(/^Delivery details.*…$/)).toBeVisible();
+    // A sibling with a hidden descendant is excluded in its entirety, including its public prefix.
+    await expect(picker.getByText(/Public catalogue notes|Hidden note/)).toHaveCount(0);
+    const nearby = picker.getByText(/^Delivery details.*…$/);
+    await expect(nearby).toBeVisible();
     await include.check();
+    return nearby.innerText();
   };
 
   await review();
@@ -334,7 +338,7 @@ test("reviews one bounded excerpt and shares it as page data only after sending"
   await expect(picker.getByRole("checkbox")).toHaveCount(0);
   await expect(button("Add to draft")).toBeDisabled();
   await button("Choose a replacement").click();
-  await review();
+  const reviewedNearby = await review();
   await button("Add to draft").click();
   await expect(picker).toHaveCount(0);
   await expect(box).toHaveValue("Summarize this widget.");
@@ -352,11 +356,9 @@ test("reviews one bounded excerpt and shares it as page data only after sending"
   await button("Send").click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]?.text).not.toMatch(/Review the widget|Public catalogue notes/);
-  expect(sent[0]?.page_excerpt).toMatch(
-    /^Element 1 · Button\nReview the widget\nPublic catalogue notes\nDelivery details.*…$/,
-  );
+  expect(sent[0]?.page_excerpt).toBe(`Element 1 · Button\nReview the widget\n${reviewedNearby}`);
   expect(JSON.stringify(sent)).not.toMatch(
-    /Hidden note|Private form|Fixture field|Restricted record|Payment record|fixture-value|Embedded record|fixture-selector|fixture-query|Tail past the preview/,
+    /Public catalogue notes|Hidden note|Private form|Fixture field|Restricted record|Payment record|fixture-value|Embedded record|fixture-selector|fixture-query|Tail past the preview/,
   );
   expect(actions).toEqual([]);
 

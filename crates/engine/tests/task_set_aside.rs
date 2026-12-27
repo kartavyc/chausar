@@ -18,6 +18,7 @@ async fn call(owner: &Ctx, op: &str, input: Value) -> Value {
 
 async fn task(c: &Ctx, title: &str, due_at: Option<i64>) -> String {
     call(c, "tasks.create", json!({"title":title,"brief":"Keep these synthetic notes","due_at":due_at}))
+        .await
         .get("id")
         .unwrap()
         .as_str()
@@ -26,7 +27,7 @@ async fn task(c: &Ctx, title: &str, due_at: Option<i64>) -> String {
 }
 
 async fn board(c: &Ctx, set_aside: bool) -> Vec<Value> {
-    call(c, "tasks.board", json!({ "set_aside":set_aside }))["tasks"].as_array().unwrap().clone()
+    call(c, "tasks.board", json!({ "set_aside":set_aside })).await["tasks"].as_array().unwrap().clone()
 }
 
 async fn until_next_sweep(k: &Kernel, ws: &str, at: i64) {
