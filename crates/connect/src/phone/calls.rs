@@ -1,7 +1,7 @@
 //! Live observations belong to Twilio. Accept only this account, line, direction,
 //! party and call reference. An outgoing call must also have our own receipt.
 use super::{PhoneLine, changed, load, lock, number, owner, sid, twilio};
-use chausar_kernel::rusqlite::params;
+use chausar_kernel::rusqlite::{OptionalExtension, params};
 use chausar_kernel::{Code, Ctx, Dispatch, Error, Facts, Ms, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -88,6 +88,32 @@ impl PhoneCall {
         })
     }
 
+    // A list or individual lookup can lag behind a confirmed hangup. The
+    // same call cannot become live again, even if the panel was reopened.
+    fn respect_hangup(self, c: &Ctx) -> Result<Self> {
+        if !matches!(self.status.as_str(), "queued" | "ringing" | "in-progress") {
+            return Ok(self);
+        }
+        let ws = owner(c)?;
+        let ended: Option<String> = c.read(|db| {
+            Ok(db
+                .query_row(
+                    "SELECT response FROM receipts WHERE workspace_id=? AND tool='phone.end'
+                 AND key=? AND state='confirmed' AND response IS NOT NULL",
+                    params![ws, format!("phone.end:{}", self.parties.sid)],
+                    |r| r.get(0),
+                )
+                .optional()?)
+        })?;
+        if let Some(response) = ended
+            && let Ok(call) = serde_json::from_str::<Self>(&response)
+            && call.parties == self.parties
+        {
+            return Ok(call);
+        }
+        Ok(self)
+    }
+
     fn belongs(&self, c: &Ctx) -> Result<bool> {
         let ws = owner(c)?;
         let p = &self.parties;
@@ -114,6 +140,8 @@ impl PhoneCall {
 pub(super) struct PhoneHistory {
     calls: Vec<PhoneCall>,
     unresolved: bool,
+    /// A confirmed outgoing call lacks a provider reference. Never infer one from a number.
+    missing_reference: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -130,20 +158,34 @@ pub(super) async fn recent(c: Ctx, i: RecentPhoneCalls) -> Result<PhoneHistory> 
         rows.extend(api.list("To", &l.number).await?);
     }
     let mut calls = Vec::new();
-    if let Some(p) = i.watch {
-        let current = checked(&c, &l, &api, &p).await?;
+    // Watching is an optional hint. A disappeared, forgotten or mismatched
+    // call must not suppress independently verified callers on this line.
+    if let Some(p) = i.watch
+        && let Ok(current) = checked(&c, &l, &api, &p).await
+    {
         calls.push(current);
     }
     for call in rows.iter().filter_map(|v| PhoneCall::parse(&l, v)) {
         if !calls.iter().any(|r| r.parties.sid == call.parties.sid) && call.belongs(&c)? {
-            calls.push(call);
+            calls.push(call.respect_hangup(&c)?);
         }
     }
     calls.sort_by_key(|r| std::cmp::Reverse(r.created_at));
     if super::line(&c)?.as_ref() != Some(&l) {
         return Err(changed());
     }
-    Ok(PhoneHistory { calls, unresolved: unresolved(&c)? })
+    let ws = owner(&c)?;
+    let missing_reference = c.read(|db| {
+        Ok(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=? AND tool='phone.speak'
+                AND state='confirmed' AND json_extract(request,'$.line_id')=?
+                AND json_extract(request,'$.incoming_sid') IS NULL
+                AND json_extract(response,'$.parties.sid') IS NULL)",
+            params![ws, l.id],
+            |r| r.get(0),
+        )?)
+    })?;
+    Ok(PhoneHistory { calls, unresolved: unresolved(&c)?, missing_reference })
 }
 
 pub(super) fn uncertain() -> Error {
@@ -177,7 +219,7 @@ pub(super) async fn checked(
     if !current.belongs(c)? {
         return Err(changed());
     }
-    Ok(current)
+    current.respect_hangup(c)
 }
 
 /// A successful HTTP code alone says nothing about which call was changed.

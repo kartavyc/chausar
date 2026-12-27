@@ -12,6 +12,8 @@ test("review a single call, change it, approve once and stop it from Inbox", asy
   let connected = false;
   let approved = 0;
   let ended = 0;
+  let refreshedAfterEnd = false;
+  let caughtUp = false;
   let quoted: unknown;
   const row = () => ({
     parties,
@@ -35,7 +37,9 @@ test("review a single call, change it, approve once and stop it from Inbox", asy
           connected = true;
           return reply(line);
         case "phone.recent":
-          return reply({ calls: approved ? [row()] : [], unresolved: false });
+          if (ended) refreshedAfterEnd = true;
+          const last = ended && !caughtUp ? { ...row(), status: "in-progress", price: null } : row();
+          return reply({ calls: approved ? [last] : [], unresolved: false });
         case "phone.review":
           quoted = {
             request: msg.input,
@@ -95,7 +99,11 @@ test("review a single call, change it, approve once and stop it from Inbox", asy
   await expect(dialog.getByText("Outgoing · On the line")).toBeVisible();
   await button("End call").click();
   await expect(dialog.getByText("Outgoing · Completed")).toBeVisible();
+  await button("Refresh calls").click();
+  await expect.poll(() => refreshedAfterEnd).toBe(true);
   await expect(dialog.getByText(/Twilio charge USD 0.013/)).toBeVisible();
+  await expect(button("End call")).toHaveCount(0);
+  caughtUp = true;
   await page.keyboard.press("Escape");
   await button("Phone calls").click();
   await expect(dialog.getByText("Outgoing · Completed")).toBeVisible();
@@ -110,6 +118,9 @@ test("a live reply stays on its incoming call and a stale review cannot dial bac
   const parties = { line_id: line.id, sid: "CA" + "2".repeat(32), from: "+12025550104", to: line.number };
   let finished = false;
   let speaks = 0;
+  let erased = false;
+  let watching = false;
+  const next = { ...parties, sid: "CA" + "3".repeat(32), from: "+12025550105" };
   await page.routeWebSocket("**/rpc", (socket) => {
     const server = socket.connectToServer();
     socket.onMessage((raw) => {
@@ -120,11 +131,13 @@ test("a live reply stays on its incoming call and a stale review cannot dial bac
         case "phone.line":
           return reply(line);
         case "phone.recent":
+          watching = !!msg.input.watch;
           return reply({
             unresolved: false,
+            missing_reference: erased,
             calls: [
               {
-                parties,
+                parties: erased ? next : parties,
                 incoming: true,
                 status: finished ? "completed" : "in-progress",
                 created_at: Date.now(),
@@ -152,7 +165,7 @@ test("a live reply stays on its incoming call and a stale review cannot dial bac
         }
         case "phone.speak":
           speaks++;
-          return reply(null);
+          return reply({ parties, incoming: true, status: "in-progress", created_at: Date.now() });
         default:
           throw new Error("Unexpected phone action");
       }
@@ -191,4 +204,23 @@ test("a live reply stays on its incoming call and a stale review cannot dial bac
   await expect(page.getByLabel("Number to call")).toHaveValue("");
   await expect(page.getByLabel("Words to speak")).toHaveValue("");
   expect(speaks).toBe(0);
+
+  // The stand-in now accepts a new, deliberately reviewed reply. Erasure
+  // must stop the direct lookup without hiding the next incoming caller.
+  parties.sid = "CA" + "4".repeat(32);
+  finished = false;
+  await button("Refresh calls").click();
+  await button("Reply on this call").click();
+  await page.getByLabel("Words to speak").fill("Please check your booking.");
+  await button("Review call and cost").click();
+  await button("Approve and speak on this call").click();
+  await expect.poll(() => watching).toBe(true);
+  erased = true;
+  await button("Refresh calls").click();
+  await expect(page.getByText("From " + next.from + " to " + next.to)).toBeVisible();
+  await expect(page.getByText(/A confirmed outgoing call has no reference/)).toBeVisible();
+  await button("Refresh calls").click();
+  await expect.poll(() => watching).toBe(false);
+  await expect(page.getByText(new RegExp(parties.from.slice(1)))).toHaveCount(0);
+  expect(speaks).toBe(1);
 });

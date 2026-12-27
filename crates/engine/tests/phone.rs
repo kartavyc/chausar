@@ -215,6 +215,18 @@ async fn a_single_approved_call_is_monitored_and_ended() {
     let recent = f.recent().await;
     assert_eq!(recent["calls"][0]["price"], "0.0130");
     assert_eq!(recent["calls"][0]["seconds"], 12);
+    assert_eq!(recent["missing_reference"], false);
+    // Simulate a delayed provider read after the acknowledged hangup.
+    f.sim.lock().unwrap().ended = false;
+    let stale = f.recent().await;
+    assert!(
+        stale["calls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["parties"]["sid"] == OUT && row["status"] == "completed")
+    );
+    assert!(c.call("phone.end", call["parties"].clone()).await.is_err());
     let sim = f.sim.lock().unwrap();
     assert_eq!(sim.posts.len(), 2);
     let (route, post) = &sim.posts[0];
@@ -310,6 +322,10 @@ async fn the_rolling_limit_includes_old_receipts_confirmed_today() {
     c.k.clock().advance(DAY);
     c.call("receipts.settle", json!({"id":err.data.unwrap()["receipt_id"],"happened":true})).await.unwrap();
     f.sim.lock().unwrap().uncertain = false;
+    let history = f.recent().await;
+    assert_eq!(history["unresolved"], false);
+    assert_eq!(history["missing_reference"], true);
+    assert!(history["calls"].as_array().unwrap().iter().all(|row| row["incoming"] == true));
     for _ in 0..9 {
         c.k.clock().advance(MINUTE);
         f.record(true).await;
@@ -408,9 +424,16 @@ async fn incoming_is_opt_in_and_forgotten_numbers_stay_hidden() {
     let f = Fixture::new().await;
     let c = &f.owner;
     let ws = c.workspace().unwrap();
-    assert_eq!(f.recent().await["calls"].as_array().unwrap().len(), 1);
+    let watched = f.recent().await["calls"][0]["parties"].clone();
+    let mut unknown = watched.clone();
+    unknown["sid"] = json!("CA33333333333333333333333333333333");
+    let fresh = c.call("phone.recent", json!({"id":f.line["id"],"watch":unknown})).await.unwrap();
+    assert_eq!(fresh["calls"].as_array().unwrap().len(), 1);
+    assert_eq!(fresh["calls"][0]["parties"], watched);
     c.write(|tx| chausar_kernel::forget::mark(tx, ws, &[chausar_kernel::address::key(PEER)?])).unwrap();
-    assert!(f.recent().await["calls"].as_array().unwrap().is_empty());
+    let hidden = c.call("phone.recent", json!({"id":f.line["id"],"watch":watched})).await.unwrap();
+    assert!(hidden["calls"].as_array().unwrap().is_empty());
+    assert!(!hidden.to_string().contains(PEER));
     c.call("phone.disconnect", json!({"id":f.line["id"]})).await.unwrap();
     let mut config = setup();
     config["incoming"] = json!(false);

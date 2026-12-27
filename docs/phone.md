@@ -23,7 +23,7 @@ Chausar uses [Twilio Calls](https://www.twilio.com/docs/voice/api/call-resource)
 
 **Recent calls** reads up to 20 results per direction from Twilio. It shows matching outgoing receipts and incoming calls since setup on this number with an identifiable international caller. Anonymous calls and older history may still be visible in Twilio. A result includes the call reference, status, duration and Twilio's voice charge when available. Completed can mean voicemail. Twilio retains its own records. Chausar stores submission receipts with parties and references and a hash of the words, without the audio or message body.
 
-If a submission or hangup is uncertain, **do not repeat it**. Check the time, account, numbers and any reference in Twilio’s call log and review the receipt in Activity. Only settle it once you have evidence of what happened. An unresolved receipt blocks new speech in that workspace. Ending a verified active call remains available.
+If a submission or hangup is uncertain, **do not repeat it**. Check the time, account, numbers and any reference in Twilio’s call log and review the receipt in Activity. Only settle it once you have evidence of what happened. An unresolved receipt blocks new speech in that workspace. Ending a verified active call remains available. If you confirm an outgoing call without a provider reference, Recent calls shows a warning. Check or end that call in Twilio. Chausar cannot safely match it by number alone.
 
 ## Operations and local checks
 

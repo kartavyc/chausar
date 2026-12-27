@@ -8841,6 +8841,8 @@ export type PhoneCall = {
 export type PhoneHistory = {
   calls: PhoneCall[];
   unresolved: boolean;
+  /** A confirmed outgoing call lacks a provider reference. Never infer one from a number. */
+  missing_reference: boolean;
 };
 
 export type PhoneLanguage = "english" | "hindi";

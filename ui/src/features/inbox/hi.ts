@@ -38,6 +38,8 @@ export const hi = {
   "Refresh calls": "कॉल फिर जाँचें",
   "A phone request has no confirmed result. Check Twilio and the receipt in Activity before trying again.":
     "एक फ़ोन अनुरोध का नतीजा पक्का नहीं है। दोबारा कोशिश करने से पहले Twilio और गतिविधि में रसीद जाँचें।",
+  "A confirmed outgoing call has no reference. Check Twilio to see or end that call.":
+    "की गई कॉल की पुष्टि हो गई है लेकिन उसकी पहचान नहीं मिली। उस कॉल को देखने या समाप्त करने के लिए Twilio खोलें।",
   "Recent calls": "हाल की कॉल",
   "Checks every 5 seconds while open. Completed calls may reach voicemail. Twilio may add the price later.":
     "खुला रहने पर हर 5 सेकंड में जाँच होती है। पूरी हुई कॉल वॉइसमेल तक भी पहुँच सकती है। Twilio बाद में शुल्क जोड़ सकता है।",

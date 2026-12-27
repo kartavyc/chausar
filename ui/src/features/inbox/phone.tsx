@@ -1,7 +1,15 @@
 import { Phone, PhoneIncoming, PhoneOutgoing } from "lucide-react";
-import { useState } from "react";
-import type { PhoneCall, PhoneLanguage, PhoneLine, PhoneParties, PhoneReview } from "@/contracts";
-import { useAction, useHasAll, useOp, useWorkspace } from "@/engine";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import type {
+  PhoneCall,
+  PhoneHistory,
+  PhoneLanguage,
+  PhoneLine,
+  PhoneParties,
+  PhoneReview,
+} from "@/contracts";
+import { type EngineError, opQuery, useAction, useEngine, useHasAll, useOp, useWorkspace } from "@/engine";
 import { language, t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Dialog, ErrorNote, Field, Input, Load, Select, Time, money } from "@/kit";
@@ -75,7 +83,14 @@ function Desk({ line, refresh }: { line: PhoneLine; refresh: () => void }) {
   const [answer, reply] = useState<PhoneParties>();
   const [accepted, show] = useState<PhoneCall>();
   const watch = accepted && live(accepted) ? accepted.parties : undefined;
-  const history = useOp("phone.recent", { id: line.id, watch }, { every: 5000 });
+  // Phone numbers, watches and live controls should not remain cached when
+  // the owner closes the panel or changes which call to follow.
+  const history = useQuery<PhoneHistory, EngineError>({
+    ...opQuery(useEngine(), useWorkspace().id, "phone.recent", { id: line.id, watch }),
+    refetchInterval: 5000,
+    refetchOnMount: "always",
+    gcTime: 0,
+  });
   const update = (call: PhoneCall) => {
     show(call);
     reply(undefined);
@@ -83,9 +98,19 @@ function Desk({ line, refresh }: { line: PhoneLine; refresh: () => void }) {
   };
   const end = useAction("phone.end", { onSuccess: update, quiet: true });
   const disconnect = useAction("phone.disconnect", { onSuccess: refresh });
-  const rows = history.data?.calls ?? [];
-  const calls =
-    accepted && !rows.some((row) => row.parties.sid === accepted.parties.sid) ? [accepted, ...rows] : rows;
+  const data = history.data;
+  const current = data?.calls.find((row) => row.parties.sid === accepted?.parties.sid);
+  useEffect(() => {
+    // A refreshed list is authoritative for access. Drop the private number
+    // and direct lookup when a call disappears, including after erasure.
+    if (!watch || !data || (current && live(current))) return;
+    show(undefined);
+  }, [watch, data, current]);
+  const calls = history.error
+    ? []
+    : (data?.calls.map((row) =>
+        row === current && accepted && !live(accepted) && live(row) ? accepted : row,
+      ) ?? (accepted ? [accepted] : []));
   const active = calls.filter(live);
   const incomingLive =
     !answer || active.some((row) => row.parties.sid === answer.sid && row.status === "in-progress");
@@ -164,7 +189,14 @@ function Desk({ line, refresh }: { line: PhoneLine; refresh: () => void }) {
             "Checks every 5 seconds while open. Completed calls may reach voicemail. Twilio may add the price later.",
           )}
         </p>
-        {history.data && !calls.length && <p className="py-3 text-fg2">{t("No calls on this line yet.")}</p>}
+        {data?.missing_reference && (
+          <p role="status">
+            {t("A confirmed outgoing call has no reference. Check Twilio to see or end that call.")}
+          </p>
+        )}
+        {data && !history.error && !data.missing_reference && !calls.length && (
+          <p className="py-3 text-fg2">{t("No calls on this line yet.")}</p>
+        )}
         {calls.filter((call) => !live(call)).map(card)}
       </div>
       {confirm ? (

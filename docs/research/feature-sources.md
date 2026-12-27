@@ -36,11 +36,11 @@ Run `node scripts/check-outcomes.mjs --references --files` from the repository r
 
 | Reference | Task in Chausar | Local check | What to check next |
 | --- | --- | --- | --- |
-| [OpenBot source](https://github.com/openbot-hub/openbot) | Take over a browser tab, preview a project and select a linked phone chat for import. | chat-browser, browser-elements, app-studio, whatsapp-device | Check a real linked device and review access after changing projects. |
+| [OpenBot source](https://github.com/openbot-hub/openbot) | Take over a browser tab, preview a project and select a linked phone chat for import. | chat-browser, browser-elements, app-studio, whatsapp-device, chat-gmail | Check a real linked device and review access after changing projects. |
 | [OpenBot product](https://open.bot) | Preview the first request before starting work. | first-choice, first-start | Check time to first useful result for a new user. |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | Schedule work and identify which run produced a result. | workflow-history, routine-history, check-in-ai | Recheck a missed run after physical sleep and a time zone change. |
 | [Codex](https://github.com/openai/codex) | Steer the current turn without releasing other queued work. | chat-queue-steer | Recover the same task after provider interruption. |
-| [T3 Code](https://github.com/pingdotgg/t3code) | Recover drafts and attachments after switching conversations. | chat-drafts, chat-controls | Recheck competing windows, uploads and account boundaries. |
+| [T3 Code](https://github.com/pingdotgg/t3code) | Recover drafts and attachments after switching conversations. | chat-drafts, chat-controls, home-recipient | Recheck competing windows, uploads and account boundaries. |
 | [n8n](https://github.com/n8n-io/n8n) | Insert a workflow step and undo it safely. | workflow-insertion, workflow-preflight | Inspect inputs and recover one failed branch without replaying its siblings. |
 
 ## Related examples and named products
