@@ -15,9 +15,10 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { asError, useCall, useCurrentServer, useHas, useWorkspace } from "@/engine";
+import { useDraftKey } from "@/features/chat/drafts";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Checkbox, Dialog, ErrorNote, Status, Waiting, cx } from "@/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Status, Waiting, cx, store, useStore } from "@/kit";
 import { Markdown } from "@/kit/markdown";
 import { useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
@@ -276,9 +277,27 @@ async function read(call: Call, id: string): Promise<Row> {
 }
 
 function Review({ group, allowed, close }: { group: Group; allowed: boolean; close: () => void }) {
+  const key = useDraftKey("market-set/" + group.skills[0]);
+  return <Selection key={key} group={group} allowed={allowed} close={close} storageKey={key} />;
+}
+
+function Selection({
+  group,
+  allowed,
+  close,
+  storageKey,
+}: {
+  group: Group;
+  allowed: boolean;
+  close: () => void;
+  storageKey: string;
+}) {
   const call = useCall();
   const [rows, setRows] = useState<Row[]>([]);
-  const [skip, setSkip] = useState<string[]>([]);
+  const [settings] = useState(() =>
+    store<{ skip: string[] }>("chausar.market.selection." + storageKey, { skip: [] }),
+  );
+  const { skip } = useStore(settings);
   const [busy, setBusy] = useState<string>();
   const [reading, setReading] = useState(true);
   const active = useRef(false);
@@ -300,11 +319,16 @@ function Review({ group, allowed, close }: { group: Group; allowed: boolean; clo
   }, [ids, call]);
 
   const canAdd = (r: Row) => allowed && !!r.link && !r.blocked && !r.d?.installed;
-  const selected = rows.filter((r) => canAdd(r) && !skip.includes(r.id));
+  const chosen = useMemo(() => rows.filter((r) => !skip.includes(r.id)), [rows, skip]);
+  const selected = chosen.filter(canAdd);
   const installed = useMemo(
-    () => rows.flatMap((r) => (r.d?.installed && r.link ? [{ d: r.d, link: r.link }] : [])),
-    [rows],
+    () =>
+      chosen.flatMap((r) =>
+        r.d?.installed && r.link && !r.blocked && !r.error ? [{ d: r.d, link: r.link }] : [],
+      ),
+    [chosen],
   );
+  const totalInstalled = rows.filter((r) => !!r.d?.installed).length;
   const failed = selected.some((r) => r.error);
   function replace(row: Row) {
     if (active.current) setRows((prev) => prev.map((r) => (r.id === row.id ? row : r)));
@@ -382,8 +406,8 @@ function Review({ group, allowed, close }: { group: Group; allowed: boolean; clo
               ? t("Installing {name}", {
                   name: ours(true, rows.find((r) => r.id === busy)?.d?.title ?? busy),
                 })
-              : installed.length
-                ? t("{n} of {total} installed", { n: installed.length, total: rows.length })
+              : totalInstalled
+                ? t("{n} of {total} installed", { n: totalInstalled, total: rows.length })
                 : null}
           </span>
           {allowed && selected.length > 0 ? (
@@ -405,13 +429,26 @@ function Review({ group, allowed, close }: { group: Group; allowed: boolean; clo
       ) : (
         <div className="space-y-3">
           {!allowed && <p>{t("Only the owner can install this.")}</p>}
-          {allowed && installed.length < rows.length && !rows.some((r) => r.blocked || r.error) && (
-            <p className="text-sm text-fg2">
-              {t("Install all {n} skills to try them together in a draft.", { n: rows.length })}
-            </p>
+          {chosen.length > installed.length && (
+            <p className="text-sm text-fg2">{t("Finish setup for the selected skills to start a task.")}</p>
           )}
-          {!busy && installed.length === group.skills.length && !rows.some((r) => r.blocked || r.error) && (
-            <SetDraft items={installed} example={group.example} open={open} close={close} />
+          {!busy && chosen.length > 0 && installed.length === chosen.length && (
+            <SetDraft
+              key={chosen.map((r) => r.id).join("/")}
+              setId={group.skills[0]!}
+              partial={chosen.length !== group.skills.length}
+              items={installed}
+              example={
+                chosen.length === group.skills.length
+                  ? group.example
+                  : installed
+                      .map(({ d }) => prompt(d))
+                      .filter(Boolean)
+                      .join("\n\n")
+              }
+              open={open}
+              close={close}
+            />
           )}
           {rows.map((row) => {
             const { id, d, error, blocked, link } = row;
@@ -420,12 +457,14 @@ function Review({ group, allowed, close }: { group: Group; allowed: boolean; clo
             return (
               <section key={id} aria-label={title} className="rounded-xl border border-line p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
-                  {canAdd(row) ? (
+                  {canAdd(row) || d?.installed || blocked || error ? (
                     <Checkbox
                       checked={!skip.includes(id)}
                       disabled={!!busy}
                       onChange={(on) =>
-                        setSkip((prev) => (on ? prev.filter((x) => x !== id) : [...prev, id]))
+                        settings.set(({ skip }) => ({
+                          skip: on ? skip.filter((x) => x !== id) : [...skip, id],
+                        }))
                       }
                       label={title}
                     />

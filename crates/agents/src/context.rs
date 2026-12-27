@@ -178,8 +178,8 @@ pub fn system(c: &Connection, run: &Run, a: &Agent) -> Result<String> {
     if !team.is_empty() && (can("tasks.delegate") || can("agents.message")) {
         s += &format!("\nYour teammates\n{}\n", team.join("\n"));
     }
-    let skills = crate::skill::offered(c, a)?;
-    if !skills.is_empty() && can("skills.read") {
+    let skills = if can(crate::skill::READ) { crate::skill::offered_for_run(c, a, run)? } else { vec![] };
+    if !skills.is_empty() {
         s += "\nSkills you can use. Read one with skills.read before doing the kind of work it describes.\n";
         for k in skills {
             s += &format!("- {}: {}\n", word(&k.name), brief(&k.description, 300));

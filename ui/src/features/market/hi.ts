@@ -9,11 +9,29 @@ export const hi = {
   "Use set in chat": "समूह के साथ चैट करें",
   "Update Chausar to start a chat with a skill set.": "कौशल समूह के साथ चैट शुरू करने के लिए चौसर अपडेट करें।",
   "Skill versions": "कौशल के संस्करण",
-  "Install all {n} skills to try them together in a draft.":
-    "एक ड्राफ़्ट में साथ आज़माने के लिए सभी {n} कौशल इंस्टॉल करें।",
+  "Skills for this task": "इस काम के कौशल",
+  "Finish setup for the selected skills to start a task.": "काम शुरू करने के लिए चुने हुए कौशलों का सेटअप पूरा करें।",
+  "Choose the tools and review the task before it runs.": "टूल चुनें और काम शुरू करने से पहले उसे जाँचें।",
+  "The agent or its setup changed. Check the package before running this task.":
+    "एजेंट या उसका सेटअप बदल गया है। काम शुरू करने से पहले पैकेज जाँचें।",
+  "First task": "पहला काम",
+  "First task with {name}": "{name} के साथ पहला काम",
+  "Start first task": "पहला काम शुरू करें",
+  "Run task": "काम चलाएँ",
+  "Task started": "काम शुरू हो गया",
+  "View task run": "काम की प्रगति देखें",
+  "Checking the installed package…": "इंस्टॉल किया हुआ पैकेज जाँच रहे हैं…",
+  "Tools for this task": "इस काम के टूल",
+  "Some selected tools are unavailable. Review the tool list again.":
+    "कुछ चुने हुए टूल उपलब्ध नहीं हैं। टूल की सूची फिर जाँचें।",
+  "No tools are available for this task.": "इस काम के लिए कोई टूल उपलब्ध नहीं है।",
+  "Required skills": "ज़रूरी कौशल",
+  "Check or retry task": "काम जाँचें या फिर चलाएँ",
+  "Could not confirm the task. Checking again uses the same request.":
+    "काम की पुष्टि नहीं हो सकी। फिर जाँचने पर उसी अनुरोध का इस्तेमाल होगा।",
   "Use together": "साथ इस्तेमाल करें",
-  "These skills will be requested together. Edit the task or add a file before sending.":
-    "ये कौशल एक साथ इस्तेमाल करने को कहा जाएगा। भेजने से पहले काम बदलें या फ़ाइल जोड़ें।",
+  "Only the selected skills are available for the first reply. Edit the task or add a file before sending.":
+    "पहले जवाब के लिए सिर्फ़ चुने हुए कौशल उपलब्ध हैं। भेजने से पहले काम बदलें या फ़ाइल जोड़ें।",
   "Revision {n}": "संशोधन {n}",
   "Review this package and finish setup before using it with the set.":
     "समूह में इस्तेमाल करने से पहले यह पैकेज जाँचें और सेटअप पूरा करें।",

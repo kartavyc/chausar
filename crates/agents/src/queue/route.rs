@@ -218,7 +218,7 @@ fn new_chat(c: Ctx, i: QueueNewChat, side: bool) -> Result<Conversation> {
             )?;
         }
         tx.advance::<QueueMachine>(&m.id, QueueEvent::Deliver, None)?;
-        deliver(tx, &child, &m)?;
+        deliver(tx, &child, &m, None)?;
         changed(tx, ws, &conv.id)?;
         flow::next(tx, &child.id)?;
         flow::next(tx, &conv.id)?;

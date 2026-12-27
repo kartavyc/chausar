@@ -94,11 +94,12 @@ pub(crate) fn register(s: &mut Setup) {
     );
     o.add(Op::read("skills.list", "List skills"), |c: Ctx, _: chausar_kernel::Empty| async move {
         let ws = c.workspace()?.to_string();
+        let scoped = run::current(&c).as_ref().is_ok_and(super::scoped);
         c.read(|db| match c.actor.agent_id() {
             Some(id) => {
                 let pins = super::requests(db, &c.actor)?;
                 let mut skills = super::offered(db, &crate::agent::in_workspace(db, &ws, id)?)?;
-                skills.retain(|s| super::matches_request(&pins, s));
+                skills.retain(|s| super::matches_request(&pins, s) && (!scoped || super::selected(&pins, s)));
                 Ok(skills)
             }
             None => list(db, &ws),
@@ -106,6 +107,7 @@ pub(crate) fn register(s: &mut Setup) {
     });
     o.add(Op::read("skills.get", "Look at a skill"), |c: Ctx, i: ById| async move {
         let ws = c.workspace()?.to_string();
+        let scoped = run::current(&c).as_ref().is_ok_and(super::scoped);
         c.read(|db| {
             let mut skill = get(db, &ws, &i.id)?;
             if let Some(id) = c.actor.agent_id() {
@@ -113,7 +115,11 @@ pub(crate) fn register(s: &mut Setup) {
                 if !super::given(&a, &skill) || skill.state != SkillState::Active {
                     return Err(Error::new(Code::Denied, "The owner has not given you this skill."));
                 }
-                if !super::matches_request(&super::requests(db, &c.actor)?, &skill) {
+                let pins = super::requests(db, &c.actor)?;
+                if scoped && !super::selected(&pins, &skill) {
+                    return Err(Error::new(Code::Denied, "The owner has not given you this skill."));
+                }
+                if !super::matches_request(&pins, &skill) {
                     return Err(super::changed());
                 }
                 skill.proposed = None;
@@ -145,6 +151,9 @@ pub(crate) fn register(s: &mut Setup) {
                     return Err(Error::new(Code::Denied, "The owner has not given you this skill."));
                 }
                 let pins=super::requests(tx,&c.actor)?;
+                if run.as_ref().is_some_and(super::scoped) && !super::selected(&pins, &s) {
+                    return Err(Error::new(Code::Denied, "The owner has not given you this skill."));
+                }
                 if !super::matches_request(&pins,&s) || pins.iter().any(|(id,name,_)| (id==&i.name || name==&i.name) && id!=&s.id) {return Err(super::changed());}
                 if let Some(r) = &run {
                     tx.execute("INSERT OR IGNORE INTO skill_uses(skill_id,version,run_id,at) VALUES(?,?,?,?)", params![s.id, v.version, r.id, tx.now])?;

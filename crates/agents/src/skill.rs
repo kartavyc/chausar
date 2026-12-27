@@ -5,7 +5,7 @@
 //! is pointed out.
 
 use crate::agent::Agent;
-use crate::run::{Run, RunState};
+use crate::run::{Run, RunKind, RunState};
 use crate::skill_md;
 use crate::types::*;
 use chausar_kernel::{Code, Error, Ms, NewEvent, Result, Tx, enum_col, json_col, new_id};
@@ -19,6 +19,7 @@ mod ops;
 pub(crate) mod teach;
 pub(crate) use ops::register;
 pub use ops::{SkillAccept, SkillMd, SkillRead, SkillReject, SkillRollback, SkillSwitch, SkillText};
+pub(crate) const READ: &str = "skills.read";
 
 chausar_kernel::machine! {
     /// A skill.
@@ -184,6 +185,21 @@ pub fn offered(c: &Connection, a: &Agent) -> Result<Vec<Skill>> {
         skill.proposed = None;
     }
     Ok(all)
+}
+
+pub(crate) fn offered_for_run(c: &Connection, a: &Agent, run: &Run) -> Result<Vec<Skill>> {
+    let mut all = offered(c, a)?;
+    if scoped(run) {
+        let pins = requests_for(c, &run.id)?;
+        all.retain(|s| selected(&pins, s) && matches_request(&pins, s));
+    }
+    Ok(all)
+}
+
+// The first run of a reviewed skill chat can read only its pinned skills.
+// An ordinary ask with the same tool list can still read its agent's skills.
+fn scoped(run: &Run) -> bool {
+    run.kind == RunKind::Chat && run.tools.as_deref().is_some_and(|t| t == [READ])
 }
 /// The skill an agent means by a name or id: of the ones it may follow first, where a playbook's
 /// skill may carry a number because the owner has one of that name.
@@ -403,12 +419,20 @@ fn changed() -> Error {
 
 fn requests(db: &Connection, actor: &chausar_kernel::Actor) -> Result<Vec<(String, String, String)>> {
     let chausar_kernel::Actor::Agent { run_id, .. } = actor else { return Ok(vec![]) };
+    requests_for(db, run_id)
+}
+
+fn requests_for(db: &Connection, run_id: &str) -> Result<Vec<(String, String, String)>> {
     let mut q = db.prepare_cached(
         "SELECT ref FROM run_inputs WHERE run_id=? AND kind='news' AND ref GLOB 'skill:*' ORDER BY id",
     )?;
     q.query_map([run_id], |r| r.get::<_, String>(0))?
         .map(|key| Ok(serde_json::from_str(&key?[6..])?))
         .collect()
+}
+
+fn selected(pins: &[(String, String, String)], s: &Skill) -> bool {
+    pins.iter().any(|(id, _, _)| s.id == *id)
 }
 
 fn matches_request(pins: &[(String, String, String)], s: &Skill) -> bool {

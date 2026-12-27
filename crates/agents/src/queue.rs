@@ -370,7 +370,12 @@ fn put_request(tx: &Tx, c: &Conversation, m: &QueuedMessage, sender: &Sender) ->
 }
 
 /// Put a message in the transcript and give it to whoever should answer.
-fn deliver(tx: &Tx, c: &Conversation, m: &QueuedMessage) -> Result<Option<String>> {
+fn deliver(
+    tx: &Tx,
+    c: &Conversation,
+    m: &QueuedMessage,
+    tools: Option<Vec<String>>,
+) -> Result<Option<String>> {
     request::check(tx, c, m)?;
     let actor = m.actor.clone().unwrap_or(Actor::Owner);
     let sender = Sender::of(&actor);
@@ -383,7 +388,8 @@ fn deliver(tx: &Tx, c: &Conversation, m: &QueuedMessage) -> Result<Option<String
             // It is waiting for something else; what was just said may be what it needs. Someone who
             // may do less than that work does not join it: what they ask is work of its own.
             Some(r)
-                if m.requested_tool.is_none()
+                if tools.is_none()
+                    && m.requested_tool.is_none()
                     && matches!(r.state, RunState::Waiting | RunState::Blocked)
                     && follows_request(&actor, &r)
                     && !hand.is_below(&r) =>
@@ -408,6 +414,7 @@ fn deliver(tx: &Tx, c: &Conversation, m: &QueuedMessage) -> Result<Option<String
                 if c.kind == ConversationKind::Group {
                     n.channel_request_id = Some(m.id.clone());
                 }
+                n.tools = tools.clone();
                 for s in &m.skills {
                     let (key, words) = crate::skill::request(tx, &c.workspace_id, s, &sender)?;
                     n = n.input(kind::NEWS, Some(key), words);
@@ -500,7 +507,7 @@ pub fn deliver_next(tx: &Tx, c: &Conversation) -> Result<bool> {
                     }
                 }
                 tx.advance::<QueueMachine>(&m.id, QueueEvent::Deliver, None)?;
-                deliver(tx, c, &m)?;
+                deliver(tx, c, &m, None)?;
                 return Ok(true);
             }
             _ => return Ok(false),
@@ -624,7 +631,7 @@ pub(crate) async fn send_checked(
             None => false,
         };
         if !busy && !full && list(tx, &conv.id)?.iter().all(|m| m.state == QueueState::AfterStop) {
-            let run_id = deliver(tx, &conv, &m)?;
+            let run_id = deliver(tx, &conv, &m, None)?;
             if let (Some(parent), Some(run)) = (return_to, &run_id) {
                 message::side_result::remember(tx, run, parent)?;
             }

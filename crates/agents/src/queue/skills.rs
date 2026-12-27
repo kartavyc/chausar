@@ -68,7 +68,7 @@ async fn start(c: Ctx, i: SkillChat) -> Result<Conversation> {
         if let Some(choice) = &i.choice {
             chat_ai::choose_now(&c, tx, &chat, Some(choice))?;
         }
-        super::deliver(tx, &chat, &message)?;
+        super::deliver(tx, &chat, &message, Some(vec![crate::skill::READ.into()]))?;
         flow::next(tx, &chat.id)?;
         conversation::get_for(tx, &chat.id, conversation::reader(&c, tx)?.as_ref())
     })

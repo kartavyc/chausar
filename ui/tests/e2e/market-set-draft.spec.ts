@@ -44,7 +44,7 @@ test("first chat requests the whole reviewed set with the right agent and exact 
   page,
 }, info) => {
   await page.setViewportSize({ width: 1280, height: 840 });
-  const { ws, sent, skills, use, show, edit, lead, group } = await setup(app, page);
+  const { ws, sent, skills, use, show, edit, group } = await setup(app, page);
   const agent = (await app.call(
     "agents.create",
     { name: "Aditi", skills: skills.map((s) => s.id) },
@@ -69,14 +69,9 @@ test("first chat requests the whole reviewed set with the right agent and exact 
   await page.keyboard.press("Escape");
   await page.goto(app.url + "/market?view=installed");
   await show.click();
-  await use.click();
-  await expect(text).toHaveValue(/Compare my CV/);
-  await expect(edit).toContainText(lead.name);
-  await page.keyboard.press("Escape");
-  await pick.click();
-  await page.getByRole("option", { name: "Aditi" }).click();
   await group.getByRole("button", { name: "Resume task draft" }).press("Enter");
   await expect(text).toHaveValue(/Compare the role/);
+  await expect(edit).toContainText("Aditi");
   expect(sent).toEqual([]);
   expect(await app.call("conversations.list", {}, ws)).toEqual([]);
   await edit.getByRole("button", { name: "Send", exact: true }).click();
@@ -164,6 +159,53 @@ test("a Hindi set fits on a phone and cancellation preserves the ordinary draft"
   await page.goto(app.url + "/chat/new");
   await expect(other).toHaveValue("Continue my application work.");
   expect(sent).toEqual([]);
+});
+
+test("a subset is installable, resumable and usable without the remaining skill", async ({ app, page }) => {
+  const ws = await app.workspace("Local application bundle");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await app.open(page, "/market?kind=skill", ws);
+  const open = page.getByRole("button", { name: /Job applications/ });
+  const set = page.getByRole("dialog", { name: "Job applications" });
+  const omitted = set.getByRole("checkbox", { name: "Interview practice" });
+  const draft = page.getByRole("dialog", { name: /New chat with/ });
+  await open.click();
+  await omitted.uncheck();
+  await set.getByRole("button", { name: "Install selected (2)" }).click();
+  await set.getByRole("button", { name: "Use set in chat" }).click();
+  const chosen = draft.getByRole("list", { name: "Skills for this task" }).getByRole("listitem");
+  await expect(chosen).toHaveText(["Role fit review", "Evidence-backed CV edits"]);
+  const task = "Use my local CV and the two selected checks.";
+  const text = draft.locator("textarea");
+  await text.fill(task);
+  await page.reload();
+  await open.click();
+  await expect(omitted).not.toBeChecked();
+  await set.getByRole("button", { name: "Resume task draft" }).click();
+  await expect(text).toHaveValue(task);
+  expect(await app.call("conversations.list", {}, ws)).toEqual([]);
+  const reply = "I checked the role and CV.";
+  app.ai.turns.push({
+    when: task,
+    steps: [
+      () => ({ tool: { name: "skills.read", input: { name: "role-fit" } } }),
+      () => ({ tool: { name: "skills.read", input: { name: "resume-evidence" } } }),
+      () => ({ text: reply }),
+    ],
+  });
+  await draft.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByRole("log", { name: "Conversation" }).getByText(reply)).toBeVisible();
+  const skills = (await app.call("skills.list", {}, ws)) as Skill[];
+  expect(skills.some((s) => s.name === "interview-practice")).toBe(false);
+  expect(
+    skills
+      .filter((s) => s.uses > 0)
+      .map((s) => [s.name, s.uses])
+      .sort(),
+  ).toEqual([
+    ["resume-evidence", 1],
+    ["role-fit", 1],
+  ]);
 });
 
 for (const change of ["revision", "access"] as const) {

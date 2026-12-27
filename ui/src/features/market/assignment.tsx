@@ -1,14 +1,14 @@
 /** Give the installed agent a job, or try an installed skill with someone who may already use it.
  * Neither an example nor an install ever sends a message or switches on a routine. */
 import { CalendarClock, MessageSquarePlus } from "lucide-react";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Agent, RoutineRow, Skill } from "@/contracts";
 import { EngineError, useCall, useOp, useWorkspace } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { hasSkill } from "@/features/agents/skill-access";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { works } from "@/features/ai/ask";
-import { Composer, type ComposerHandle } from "@/features/chat/composer";
+import { Composer } from "@/features/chat/composer";
 import { draftStore, useDraftKey, useHasDraft } from "@/features/chat/drafts";
 import { useStartChat } from "@/features/chat/send";
 import { EditRoutine } from "@/features/routines/edit";
@@ -21,6 +21,7 @@ import { useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { prompt } from "./examples";
 import { ours } from "./catalog-hi";
+import { TemplateTask } from "./template-task";
 import type { Detail, Installed } from "./words";
 
 type Props = { d: Detail; x: Installed; leave?: () => void };
@@ -69,6 +70,13 @@ function Choose({ item, ...props }: Props & { item: string }) {
       (s ? s.id === item && s.workspace_id === ws.id && hasSkill(a, s) : a.id === item),
   );
   const agent = chosen ? agents.find((a) => a.id === chosen) : (agents.find((a) => a.lead) ?? agents[0]);
+  if (!s && agent)
+    return (
+      <>
+        <TemplateTask d={props.d} x={props.x} agent={agent} />
+        <Task jobs={[{ d: props.d, x: props.x }]} a={agent} leave={props.leave} />
+      </>
+    );
   return (
     <div className="min-w-0 space-y-3 rounded-xl border border-line bg-wash p-4">
       <h4 className="font-semibold">{s ? t("Try this skill") : t("Give this agent a task")}</h4>
@@ -129,7 +137,7 @@ export function Task({
   jobs: [Job] | [SkillJob, ...SkillJob[]];
   leave?: () => void;
   a: Agent;
-  group?: { example: string; choose: () => void; recipient: string };
+  group?: { area: string; example: string; choose: () => void; recipient: string };
 }) {
   const { d, x, skill } = jobs[0];
   const requested = jobs.flatMap((j) =>
@@ -137,17 +145,23 @@ export function Task({
   );
   const call = useCall();
   const start = useStartChat();
-  const composer = useRef<ComposerHandle>(null);
   const asleep = useAsleep();
   const owner = useOwner();
   const can = useCan();
   const [mode, setMode] = useState<"chat" | "repeat">();
+  const review = useRef<AbortController>(null);
+  useLayoutEffect(() => {
+    if (mode !== "chat") return;
+    const active = new AbortController();
+    review.current = active;
+    return () => active.abort();
+  }, [mode, call]);
   const close = () => setMode(undefined);
   const sample = group?.example ?? prompt(d);
   // A draft belongs to a person, set and agent. It can be reopened after a
   // reinstall, but only from a fresh review of all the installed versions.
   const area = group
-    ? ["market-set", d.id, a.id].join("/")
+    ? [group.area, a.id].join("/")
     : ["market", x.installation, skill?.id ?? "agent", a.id].join("/");
   const key = useDraftKey(area);
   const hasDraft = useHasDraft(key);
@@ -159,14 +173,14 @@ export function Task({
   const provider = a.provider_id || choices.data?.default?.provider_id;
   const available = providers.data?.some((p) => (provider ? p.id === provider : p.default) && works(p));
   const name = group?.recipient ?? agentName(a);
-  const verify = async () => {
+  const verify = async (signal?: AbortSignal) => {
     const [who, checked] = await Promise.all([
-      call("agents.get", { id: a.id }),
+      call("agents.get", { id: a.id }, signal),
       Promise.all(
         jobs.map(async ({ x, skill }) => {
           const [fresh, s] = await Promise.all([
-            call("market.installation", { installation: x.installation }),
-            skill ? call("skills.get", { id: skill.id }) : undefined,
+            call("market.installation", { installation: x.installation }, signal),
+            skill ? call("skills.get", { id: skill.id }, signal) : undefined,
           ]);
           return { fresh, s, x, skill };
         }),
@@ -228,7 +242,7 @@ export function Task({
           {name}
         </div>
       )}
-      {sample && <p className="text-fg2">{sample}</p>}
+      {skill && sample && <p className="text-fg2">{sample}</p>}
       {asleep ? (
         <p className="text-sm text-mute">{t("Wake this workspace before assigning work.")}</p>
       ) : providerError ? (
@@ -247,9 +261,11 @@ export function Task({
         </Button>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <Button kind="primary" size="sm" icon={MessageSquarePlus} onClick={ask}>
-            {hasDraft ? t("Resume task draft") : group ? t("Use set in chat") : t("Try in chat")}
-          </Button>
+          {skill && (
+            <Button kind="primary" size="sm" icon={MessageSquarePlus} onClick={ask}>
+              {hasDraft ? t("Resume task draft") : group ? t("Use set in chat") : t("Try in chat")}
+            </Button>
+          )}
           {existing && !existing.length && !q.error && (
             <Button size="sm" icon={CalendarClock} onClick={() => setMode("repeat")}>
               {t("Set a schedule")}
@@ -280,7 +296,9 @@ export function Task({
           title={t("New chat with {name}", { name })}
           about={
             group
-              ? t("These skills will be requested together. Edit the task or add a file before sending.")
+              ? t(
+                  "Only the selected skills are available for the first reply. Edit the task or add a file before sending.",
+                )
               : skill
                 ? t("Ask {name} to use {skill}. Edit the task before sending.", { name, skill: skill.name })
                 : t("Edit the task before sending. Your other chat drafts stay separate.")
@@ -289,11 +307,13 @@ export function Task({
         >
           {group && (
             <div className="mb-3 flex flex-wrap items-center gap-1.5">
-              {jobs.map(({ d }) => (
-                <span className="rounded-lg bg-accent-soft px-2 py-1 text-sm text-accent-text" key={d.id}>
-                  {ours(true, d.title)}
-                </span>
-              ))}
+              <ul aria-label={t("Skills for this task")} className="flex flex-wrap items-center gap-1.5">
+                {jobs.map(({ d }) => (
+                  <li className="rounded-lg bg-accent-soft px-2 py-1 text-sm text-accent-text" key={d.id}>
+                    {ours(true, d.title)}
+                  </li>
+                ))}
+              </ul>
               <details className="text-sm text-fg2 open:w-full">
                 <summary className="cursor-pointer px-1 py-1 text-accent-ink">{t("Skill versions")}</summary>
                 <ul className="mt-1 space-y-1 rounded-lg bg-wash px-3 py-2">
@@ -314,20 +334,28 @@ export function Task({
             </div>
           )}
           <Composer
-            ref={composer}
             draftKey={area}
             team={[a]}
             recipients={[a]}
             autoFocus
             placeholder={t("What should {name} work on?", { name })}
             onSend={async (draft) => {
+              const signal = review.current?.signal;
+              if (!signal || signal.aborted || asleep) throw changed(!!group);
               if (
                 group &&
-                (draft.skills?.length || draft.requested_tool || draft.to.some((id) => id !== a.id))
+                (draft.skills?.length ||
+                  draft.requested_tool ||
+                  draft.browserExcerpt ||
+                  draft.computer ||
+                  draft.returnTo ||
+                  draft.reply_to !== undefined ||
+                  draft.to.some((id) => id !== a.id))
               )
                 throw changed(true);
               if ((group || skill) && requested.length !== jobs.length) throw changed(!!group);
-              await verify();
+              await verify(signal);
+              signal.throwIfAborted();
               if (group) {
                 const files = draft.expect_files ?? [];
                 if (files.length !== draft.files.length || files.some((f, i) => f.id !== draft.files[i]))
@@ -341,7 +369,7 @@ export function Task({
                   choice: draft.choice,
                 });
                 // A late receipt still clears its parked draft if the person has left.
-                if (composer.current) go("/chat/" + chat.id);
+                if (!signal.aborted) go("/chat/" + chat.id);
                 return;
               }
               await start(
@@ -352,6 +380,7 @@ export function Task({
                   expect_skills: skill ? requested.map((s) => s.revision) : undefined,
                 },
                 [a.id],
+                { signal, opened: (chat) => go("/chat/" + chat.id) },
               );
             }}
           />

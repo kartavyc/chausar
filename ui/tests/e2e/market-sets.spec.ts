@@ -89,7 +89,7 @@ test("a complete set installs once on a narrow screen and respects agent limits"
   await dialog.getByRole("button", { name: "Done" }).click();
   await open.click();
   await expect(dialog.getByText("3 of 3 installed")).toBeVisible();
-  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(3);
   await dialog.getByRole("button", { name: "Open and try skill" }).first().click();
   await expect(page.getByText(/No active agent has access/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Try in chat" })).toHaveCount(0);

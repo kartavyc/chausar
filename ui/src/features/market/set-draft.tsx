@@ -5,8 +5,9 @@ import { agentName } from "@/features/agents/names";
 import { hasSkill } from "@/features/agents/skill-access";
 import { SkillWindow } from "@/features/agents/skills";
 import { Face, useAgents } from "@/features/agents/use-agents";
+import { useDraftKey } from "@/features/chat/drafts";
 import { t } from "@/i18n";
-import { Button, ErrorNote, Field, Select, Waiting } from "@/kit";
+import { Button, ErrorNote, Field, Select, Waiting, store, useStore } from "@/kit";
 import { useCan, useOwner } from "@/shell/role";
 import { Task, target, type SkillJob } from "./assignment";
 import { ours } from "./catalog-hi";
@@ -14,6 +15,8 @@ import type { Detail } from "./words";
 
 type Item = { d: Detail; link: string };
 type Props = {
+  setId: string;
+  partial: boolean;
   items: Item[];
   example: string;
   open: (link: string) => void;
@@ -84,7 +87,7 @@ export function SetDraft(props: Props) {
   return <ReviewSet {...props} />;
 }
 
-function ReviewSet({ items, example, open, close }: Props) {
+function ReviewSet({ setId, partial, items, example, open, close }: Props) {
   const call = useCall();
   const ws = useWorkspace();
   const { team, query } = useAgents();
@@ -93,7 +96,11 @@ function ReviewSet({ items, example, open, close }: Props) {
   const [review, set] = useState<{ items: Item[]; rows: Review[] }>();
   const checked = review?.items === items ? review.rows : undefined;
   const [retry, again] = useState(0);
-  const [chosen, choose] = useState<string>();
+  const setArea = ["market-set", setId, ...(partial ? items.map(({ d }) => d.id) : [])].join("/");
+  const key = useDraftKey(setArea);
+  const [settings] = useState(() => store<{ agent?: string }>("chausar.market.recipient." + key, {}));
+  const chosen = useStore(settings, (v) => v.agent);
+  const choose = (id: string) => settings.set({ agent: id });
   useEffect(() => {
     const controller = new AbortController();
     void Promise.all(items.map((item) => check(call, item, ws.id, controller.signal))).then((rows) => {
@@ -106,7 +113,7 @@ function ReviewSet({ items, example, open, close }: Props) {
   const issues = checked.flatMap((r) => ("job" in r ? [] : [r]));
   const jobs = checked.flatMap((r) => ("job" in r ? [r.job] : []));
   const [first, ...rest] = jobs;
-  const agents = team.filter((a) => a.workspace_id === ws.id && a.state === "active");
+  const agents = team.filter((a) => a.workspace_id === ws.id && a.state === "active" && !a.hidden);
   const allowed = agents.filter((a) => jobs.every((j) => hasSkill(a, j.skill)));
   const agent = chosen ? allowed.find((a) => a.id === chosen) : (allowed.find((a) => a.lead) ?? allowed[0]);
   const label = (a: (typeof agents)[number]) => {
@@ -182,7 +189,7 @@ function ReviewSet({ items, example, open, close }: Props) {
               key={agent.id}
               a={agent}
               jobs={[first, ...rest]}
-              group={{ example, recipient: label(agent), choose: () => choose(agent.id) }}
+              group={{ area: setArea, example, recipient: label(agent), choose: () => choose(agent.id) }}
               leave={close}
             />
           ) : (

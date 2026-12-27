@@ -117,6 +117,7 @@ async fn starting_with_skills_commits_the_reviewed_message_and_model_or_nothing(
     let agent = d.agent("Vani").await;
     let a = save(&d, "recap", "Read notes.").await;
     let b = save(&d, "outline", "Suggest an outline.").await;
+    let extra = save(&d, "budget-check", "Check the quote.").await;
     let existing = d.ok("conversations.create", json!({"agent_ids":[agent],"title":"Keep my notes"})).await;
     let base = json!({
         "agent_id":agent, "text":"Review Monday's notes", "skills":[a["id"],b["id"]],
@@ -143,14 +144,26 @@ async fn starting_with_skills_commits_the_reviewed_message_and_model_or_nothing(
     assert_eq!(d.ok("runs.list", json!({})).await, json!([]));
     assert!(d.brain.seen().is_empty());
 
-    d.ok("agents.update", json!({"id":agent,"skills":[a["id"],b["id"]]})).await;
+    d.ok("agents.update", json!({"id":agent,"skills":[a["id"],b["id"],extra["id"]]})).await;
     let chat = d.ok(START, base).await;
     assert_ne!(chat["id"], existing["id"]);
-    d.until(&text(&chat["active"][0], "id"), "done").await;
+    let run = text(&chat["active"][0], "id");
+    d.until(&run, "done").await;
     assert_eq!(d.brain.seen().len(), 1);
-    assert_eq!(d.brain.last().unwrap().model.as_deref(), Some("review-model"));
+    let seen = d.brain.last().unwrap();
+    assert_eq!(seen.model.as_deref(), Some("review-model"));
+    assert!(seen.tools.iter().any(|tool| tool == "skills.read"));
+    assert!(!seen.tools.iter().any(|tool| tool == "tasks.create"));
+    assert!(!seen.own_tools);
+    assert!(!seen.system.contains("budget-check"));
     assert!(d.heard().contains("use the skill recap"));
     assert!(d.heard().contains("use the skill outline"));
+    let caller = d.k.ctx(Actor::Agent { agent_id: agent, run_id: run }, d.owner().workspace().ok());
+    assert_eq!(
+        caller.call("skills.read", json!({"name":"budget-check"})).await.unwrap_err().code,
+        Code::Denied
+    );
+    assert_eq!(caller.call("skills.get", json!({"id":extra["id"]})).await.unwrap_err().code, Code::Denied);
     assert_eq!(d.ok("conversations.get", json!({"id":existing["id"]})).await, existing);
 }
 
