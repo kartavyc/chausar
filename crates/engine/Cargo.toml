@@ -30,6 +30,7 @@ chausar-plans = { path = "../plans" }
 chausar-market = { path = "../market" }
 
 [dev-dependencies]
+chrono.workspace = true
 async-trait.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

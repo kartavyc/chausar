@@ -1,7 +1,7 @@
 import { FoldVertical } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ContextUse } from "@/contracts";
-import { type Conversation, type OpName, useAction, useHas, useOp } from "@/engine";
+import { type Conversation, useAction, useHas, useOp } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { ChatSummarySettings } from "@/features/ai/chat-summary-settings";
@@ -48,7 +48,7 @@ export function ChatUsage({
   const allowed = owner && mayList;
   const providers = useOp("providers.list", {}, { enabled: !!allowed, topics: ["providers"] });
   const mayRequest = useMay("conversations.compact");
-  const compactNow = "conversations.compact_now" as OpName;
+  const compactNow = "conversations.compact_now";
   const hasCompactNow = useHas(compactNow);
   const mayCompactNow = useMay(compactNow);
   const access = useConversationAccess(chat);

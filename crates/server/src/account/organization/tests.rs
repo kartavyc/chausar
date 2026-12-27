@@ -1,4 +1,5 @@
 use super::*;
+use crate::ServerModule;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::{
