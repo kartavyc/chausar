@@ -326,11 +326,14 @@ pub fn register(s: &mut Setup, desk: Desk) {
     }
     op!(
         Op::read("providers.list", "List AI providers")
-            .describe("Which AI providers exist, whether each one is ready, and its models. If the user asks you to check for a newly installed or updated AI program, use providers.recheck."),
-        |d, c, _i: Empty| d.list(&c)
+            .describe("Which AI providers exist, whether each one is ready, and its models. When allowed, looks for missing or updated AI programs. Use providers.recheck to check again immediately."),
+        |d, c, _i: Empty| {
+            d.hub.refresh_programs(&c, None).await;
+            d.list(&c)
+        }
     );
     op!(
-        Op::new(Effect::Fetch, "providers.recheck", "Check for newly installed AI programs")
+        Op::new(Effect::Fetch, super::rediscover::OP, "Check for newly installed AI programs")
             .describe("Use when the user asks to look again for a missing or outdated AI program, including when choosing a provider or listing models. Supply its provider ID or omit it to look for all eligible programs. Present means installed and still needs a connection check. An empty list means no matching program needed a check. This never starts or connects a program.")
             .owner_only()
             .timeout(15),

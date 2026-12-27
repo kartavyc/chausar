@@ -597,7 +597,7 @@ impl ToolHost for Toolbox {
         let effect = facts.effect.map_or(spec.effect, |e| e.max(spec.effect));
         if self.read_only {
             // The reviewer's looking around is not part of the work it reviews.
-            let r = self.ctx.call(&name, input).await;
+            let r = self.ctx.clone().without_optional_fetches().call(&name, input).await;
             return self.say("", &spec, r);
         }
         let id = match self.begin(&spec, effect, &input)? {
@@ -605,7 +605,11 @@ impl ToolHost for Toolbox {
             Ready::Known(id, v) => return self.say(&id, &spec, Ok(v)),
             Ready::Refused(e) => return Err(e),
         };
-        let r = self.ctx.clone().with_tool_call(&id).call(&name, input).await;
+        let mut ctx = self.ctx.clone().with_tool_call(&id);
+        if !ctx.k.ops().get("providers.recheck").is_some_and(|op| self.allowed(&op.spec)) {
+            ctx = ctx.without_optional_fetches();
+        }
+        let r = ctx.call(&name, input).await;
         self.finish(&id, &r)?;
         self.say(&id, &spec, r)
     }

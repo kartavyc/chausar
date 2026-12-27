@@ -9,6 +9,7 @@ use serde_json::json;
 use std::sync::Arc;
 
 const REQUEST: &str = "Look again for New AI. I just installed it.";
+const MODELS: &str = "List the available AI programs.";
 
 #[tokio::test]
 async fn a_chat_agent_can_recheck_the_program_the_owner_asks_for() {
@@ -19,6 +20,8 @@ async fn a_chat_agent_can_recheck_the_program_the_owner_asks_for() {
                 call("providers.recheck", json!({"id":"new"})),
                 answer("I found New AI."),
             ]
+        } else if seen.text().contains(MODELS) {
+            vec![call("providers.list", json!({})), answer("I listed the AI programs.")]
         } else {
             vec![answer("ready")]
         }
@@ -78,8 +81,35 @@ async fn a_chat_agent_can_recheck_the_program_the_owner_asks_for() {
         .unwrap();
     new.becomes(Health::new(Found::Unproven));
     assert_eq!(asking.call("providers.recheck", json!({"id":"new"})).await.unwrap_err().code, Code::Denied);
+    let listed = asking.call("providers.list", json!({})).await.unwrap();
+    assert!(listed.as_array().unwrap().iter().any(|p| p["id"] == "new" && p["state"] == "not_installed"));
     assert_eq!(new.glances(), 1);
     c.call("permissions.remove", json!({"id":policy["id"]})).await.unwrap();
+
+    let policy = c
+        .call(
+            "permissions.save",
+            json!({"policy":{
+                "title":"Ask before looking", "rule":"ask", "scope":{"tools":["providers.recheck"]}
+            }}),
+        )
+        .await
+        .unwrap();
+    asking.call("providers.list", json!({})).await.unwrap();
+    assert_eq!(new.glances(), 1);
+    assert_eq!(c.call("approvals.list", json!({})).await.unwrap(), json!([]));
+    c.call("permissions.remove", json!({"id":policy["id"]})).await.unwrap();
+
+    c.call("agents.update", json!({"id":id,"tools":["providers.list"]})).await.unwrap();
+    let conversation = c.call("conversations.create", json!({"agent_ids":[id]})).await.unwrap();
+    c.call("messages.send", json!({"conversation_id":conversation["id"], "text":MODELS})).await.unwrap();
+    eventually("the restricted list result", || brain.seen().iter().any(|seen| seen.results.len() == 1))
+        .await;
+    let seen = brain.seen().into_iter().find(|seen| seen.results.len() == 1).unwrap();
+    let listed = seen.results[0].as_ref().unwrap().as_str().unwrap();
+    assert!(listed.contains("not_installed"), "{listed}");
+    assert_eq!(new.glances(), 1);
+    c.call("agents.update", json!({"id":id,"tools":[]})).await.unwrap();
 
     let conversation = c.call("conversations.create", json!({"agent_ids":[id]})).await.unwrap();
     c.call("messages.send", json!({"conversation_id":conversation["id"], "text":REQUEST})).await.unwrap();
@@ -95,5 +125,40 @@ async fn a_chat_agent_can_recheck_the_program_the_owner_asks_for() {
     assert_eq!(found["connected"], false);
     assert_eq!(new.glances(), 2);
     assert_eq!(new.checks(), 0);
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_authorized_agent_edit_checks_only_the_named_programs() {
+    let account = || Account::new(Scripted::new([]), Health::new(Found::NotInstalled));
+    let (primary, backup, other) = (account(), account(), account());
+    let providers = Providers::only(vec![
+        ("primary", "Primary AI", ProviderKind::Program, primary.clone() as Arc<dyn Backend>),
+        ("backup", "Backup AI", ProviderKind::Program, backup.clone() as Arc<dyn Backend>),
+        ("other", "Other AI", ProviderKind::Program, other.clone() as Arc<dyn Backend>),
+    ]);
+    let k = kernel(vec![Box::new(providers), Box::new(Agents)]).await;
+    eventually("the first look", || primary.glances() == 1 && backup.glances() == 1 && other.glances() == 1)
+        .await;
+    let c = owner(&k);
+    let lead = c.call("agents.lead", json!({})).await.unwrap();
+    for provider in [&primary, &backup, &other] {
+        provider.becomes(Health::new(Found::Unproven));
+    }
+    let edit = json!({"id":lead["id"], "provider_id":"primary", "fallbacks":[{"provider_id":"backup"}]});
+    let agent = testkit::agent(&k, lead["id"].as_str().unwrap());
+    assert_eq!(agent.call("agents.update", edit.clone()).await.unwrap_err().code, Code::ApprovalRequired);
+    assert_eq!((primary.glances(), backup.glances(), other.glances()), (1, 1, 1));
+
+    c.call("agents.update", edit).await.unwrap();
+    let listed = c.without_optional_fetches().call("providers.list", json!({})).await.unwrap();
+    let state =
+        |id: &str| listed.as_array().unwrap().iter().find(|p| p["id"] == id).unwrap()["state"].clone();
+    assert_eq!(
+        (state("primary"), state("backup"), state("other")),
+        (json!("off"), json!("off"), json!("not_installed"))
+    );
+    assert_eq!((primary.glances(), backup.glances(), other.glances()), (2, 2, 1));
+    assert_eq!((primary.checks(), backup.checks(), other.checks()), (0, 0, 0));
     k.shutdown().await;
 }

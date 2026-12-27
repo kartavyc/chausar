@@ -217,7 +217,7 @@ pub async fn run(c: &Ctx, w: &Widget) -> Result<Value> {
     if o.spec.effect != Effect::Read {
         return Err(Error::invalid(format!("{op} changes things, so a widget cannot use it.")));
     }
-    let data = Box::pin(c.call(&op, input)).await?;
+    let data = Box::pin(c.clone().without_optional_fetches().call(&op, input)).await?;
     crate::chat::check_kind(w, &data)?;
     Ok(data)
 }

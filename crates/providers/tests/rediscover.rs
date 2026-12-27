@@ -80,25 +80,20 @@ fn health(found: Found) -> Health {
 }
 
 #[tokio::test]
-async fn an_agent_recheck_finds_a_new_program_without_starting_it() {
-    let Some(home) = isolated("an_agent_recheck_finds_a_new_program_without_starting_it") else { return };
+async fn listing_models_finds_a_new_program_without_starting_it() {
+    let Some(home) = isolated("listing_models_finds_a_new_program_without_starting_it") else { return };
     let binary = "studio-ai-recheck-fixture";
     let file = home.join("provider-bin").join(binary);
     let about = Program::custom("studio", "Studio AI", binary, &[]);
     let backend: Arc<dyn Backend> = Arc::new(Acp::new(about, None, home.join("studio")));
     let k = start(vec![("studio", "Studio AI", backend)]).await;
     let asking = agent(&k, "agt_asking");
-    assert_eq!(one(&asking, "studio").await["state"], "not_installed");
+    let cached = asking.clone().without_optional_fetches();
+    assert_eq!(one(&cached, "studio").await["state"], "not_installed");
 
     let ran = home.join("ran");
     program(&file, &format!("echo started >> '{}'", ran.display()));
-    for reader in [owner(&k), asking.clone()] {
-        assert_eq!(one(&reader, "studio").await["state"], "not_installed");
-    }
-    assert_eq!(
-        asking.call("providers.recheck", json!({"id":"studio"})).await.unwrap(),
-        json!([{"id":"studio","status":"present"}])
-    );
+    assert_eq!(one(&cached, "studio").await["state"], "not_installed");
     let found = one(&asking, "studio").await;
     assert_eq!((&found["state"], &found["connected"]), (&json!("off"), &json!(false)));
     for _ in 0..5 {
@@ -166,8 +161,8 @@ async fn recheck_never_starts_a_connected_program_or_checks_a_disabled_one() {
 }
 
 #[tokio::test]
-async fn an_update_to_a_program_found_too_old_is_noticed_without_starting_it() {
-    let name = "an_update_to_a_program_found_too_old_is_noticed_without_starting_it";
+async fn a_model_list_notices_an_update_without_starting_the_program() {
+    let name = "a_model_list_notices_an_update_without_starting_the_program";
     let Some(home) = isolated(name) else { return };
     let (file, ran) = (home.join("claude-stand-in"), home.join("ran"));
     let version = |v: &str| program(&file, &format!("echo \"$@\" >> '{}'\necho '{v}'", ran.display()));
@@ -178,21 +173,43 @@ async fn an_update_to_a_program_found_too_old_is_noticed_without_starting_it() {
     assert_eq!(lines(&ran), 1);
 
     let asking = agent(&k, "agt_asking");
-    let old = one(&asking, "claude").await;
+    let cached = asking.clone().without_optional_fetches();
+    let old = one(&cached, "claude").await;
     assert_eq!((&old["state"], &old["version"]), (&json!("unhealthy"), &json!("1.0.0")));
     assert_eq!(old["fix"]["kind"], "install", "a look keeps what the check found");
 
-    assert_eq!(
-        asking.call("providers.recheck", json!({})).await.unwrap(),
-        json!([{"id":"claude","status":"outdated"}])
-    );
     version("2.1.300 (updated)");
-    assert_eq!(
-        asking.call("providers.recheck", json!({})).await.unwrap(),
-        json!([{"id":"claude","status":"present"}])
-    );
+    assert_eq!(one(&cached, "claude").await["state"], "unhealthy");
     let new = one(&asking, "claude").await;
     assert_eq!((&new["state"], &new["version"]), (&json!("off"), &Value::Null));
     assert_eq!(lines(&ran), 1, "only the owner's check started it");
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn concurrent_model_lists_share_a_scan_and_explicit_recheck_is_immediate() {
+    let brain = Scripted::new([]);
+    let program = Account::new(brain.clone(), Health::new(Found::NotInstalled));
+    let k = start(vec![("new", "New AI", program.clone() as Arc<dyn Backend>)]).await;
+    let asking = agent(&k, "agt_asking");
+    let ws = asking.workspace().unwrap();
+    let viewer = k.ctx(Actor::Person { device_id: "viewer".into(), role: Role::Viewer }, Some(ws));
+    assert_eq!(one(&viewer, "new").await["state"], "not_installed");
+    assert_eq!(program.glances(), 1);
+
+    for found in futures::future::join_all((0..16).map(|_| one(&asking, "new"))).await {
+        assert_eq!(found["state"], "not_installed");
+    }
+    assert_eq!(program.glances(), 2);
+
+    program.becomes(Health::new(Found::Unproven));
+    assert_eq!(one(&asking, "new").await["state"], "not_installed");
+    assert_eq!(
+        asking.call("providers.recheck", json!({"id":"new"})).await.unwrap(),
+        json!([{"id":"new","status":"present"}])
+    );
+    assert_eq!(one(&asking, "new").await["state"], "off");
+    assert_eq!((program.glances(), program.checks()), (3, 0));
+    assert!(brain.seen().is_empty());
     k.shutdown().await;
 }

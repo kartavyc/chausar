@@ -56,6 +56,8 @@ pub(crate) struct Entry {
     pub backend: Option<Arc<dyn Backend>>,
     /// One check at a time.
     pub looking: Arc<tokio::sync::Mutex<()>>,
+    /// Most recent installation scan, shared by lists and named requests.
+    pub presence_checked: Arc<std::sync::Mutex<Option<std::time::Instant>>>,
     /// One test at a time.
     pub trying: Arc<tokio::sync::Mutex<()>>,
     /// The workspace from which the owner started to sign in, until that is finished.
@@ -89,6 +91,7 @@ impl ProviderHub {
                 client_id,
                 backend: None,
                 looking: Arc::default(),
+                presence_checked: Arc::default(),
                 trying: Arc::default(),
                 signing_in: Arc::default(),
             },
@@ -102,6 +105,7 @@ impl ProviderHub {
             client_id: client_id.into(),
             backend: Some(b),
             looking: old.as_ref().map(|e| e.looking.clone()).unwrap_or_default(),
+            presence_checked: Arc::default(),
             trying: old.as_ref().map(|e| e.trying.clone()).unwrap_or_default(),
             signing_in: old.map(|e| e.signing_in).unwrap_or_default(),
         };

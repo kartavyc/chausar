@@ -376,7 +376,7 @@ async fn review(c: &Ctx, run: &Run) -> Result<(Report, Pins)> {
 /// Check a run that says it is finished, and finish it, send it back, or report what is unmet.
 pub async fn judge(k: &Kernel, run: &Run, cancel: &CancellationToken) -> Result<Run> {
     let actor = Actor::Agent { agent_id: run.agent_id.clone(), run_id: run.id.clone() };
-    let c = k.ctx(actor, Some(&run.workspace_id)).with_cancel(cancel.clone());
+    let c = k.ctx(actor, Some(&run.workspace_id)).with_cancel(cancel.clone()).without_optional_fetches();
     let (mark, run) = &k.db().read(|c| Ok((forget::mark(c)?, get(c, &run.id)?)))?;
     if run.state != RunState::Checking || cancel.is_cancelled() {
         return Ok(run.clone());

@@ -8,9 +8,9 @@ use super::{
 use crate::plan::free::Bar;
 use crate::types::*;
 use chausar_kernel::kernel::{CheckInCopy, CopyCheckIns};
-use chausar_kernel::{Autonomy, ById, Ctx, DONE, Effect, Empty, Error, Facts, NewEvent, Op, Setup};
-use chausar_providers::Choice;
+use chausar_kernel::{Actor, Autonomy, ById, Ctx, DONE, Effect, Empty, Error, Facts, NewEvent, Op, Setup};
 use chausar_providers::runtime::Effort;
+use chausar_providers::{Choice, ProviderHub};
 use rusqlite::params;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -258,6 +258,38 @@ fn create_facts(v: &Value) -> Facts {
     }
 }
 
+async fn refresh_requested_programs(
+    c: &Ctx,
+    ws: &str,
+    provider: Option<&str>,
+    model: Option<&str>,
+    backups: &[Choice],
+) {
+    let requested = std::iter::once((provider, model))
+        .chain(backups.iter().map(|pick| (pick.provider_id.as_deref(), pick.model.as_deref())));
+    let named = |id: &str| !id.trim().is_empty();
+    let ids: Vec<_> = requested.clone().filter_map(|(p, _)| p.filter(|id| named(id))).collect();
+    let model_only =
+        requested.filter(|(p, _)| p.is_none_or(|id| !named(id))).any(|(_, m)| m.is_some_and(named));
+    let Some(hub) = c.k.ext::<ProviderHub>().filter(|_| model_only || !ids.is_empty()) else { return };
+    if let Actor::Agent { agent_id, run_id } = &c.actor {
+        // An approved profile edit resumes outside the turn's toolbox.
+        let may = c.read(|db| {
+            let agent = in_workspace(db, ws, agent_id)?;
+            let run = crate::run::in_workspace(db, ws, run_id)?;
+            let tool = "providers.recheck";
+            let tools = &agent.profile.tools;
+            Ok(run.agent_id == *agent_id
+                && (tools.is_empty() || crate::only::within(Some(tools), tool))
+                && crate::only::within(run.tools.as_deref(), tool))
+        });
+        if !matches!(may, Ok(true)) {
+            return;
+        }
+    }
+    hub.refresh_programs(c, (!model_only).then_some(ids.as_slice())).await;
+}
+
 pub(crate) fn register(s: &mut Setup) {
     s.provide(std::sync::Arc::new(chausar_kernel::base::WorkspaceLead(|tx, ws| {
         super::lead(tx, ws).map(|_| ())
@@ -275,6 +307,7 @@ pub(crate) fn register(s: &mut Setup) {
             .shows_or(super::yes::create),
         |c: Ctx, i: AgentCreate| async move {
             let ws = c.workspace()?.to_string();
+            refresh_requested_programs(&c, &ws, i.provider_id.as_deref(), i.model.as_deref(), &i.fallbacks).await;
             let agreed = c.agreed()?;
             c.write(|tx| {
                 let mut i = i;
@@ -303,6 +336,7 @@ pub(crate) fn register(s: &mut Setup) {
             .shows_or(super::yes::update),
         |c: Ctx, i: AgentUpdate| async move {
             let ws = c.workspace()?.to_string();
+            refresh_requested_programs(&c, &ws, i.provider_id.as_deref(), i.model.as_deref(), i.fallbacks.as_deref().unwrap_or_default()).await;
             // Plan first holds from the moment it is saved, so a program that works with tools of
             // its own is stopped before that. Its work goes on without them.
             let _bar = match i.plan_first == Some(true)

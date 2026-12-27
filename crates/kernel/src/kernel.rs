@@ -764,6 +764,7 @@ impl Kernel {
             call: None,
             person_door: None,
             write_check: None,
+            optional_fetch: OptionalFetch::Allowed,
             asked: Default::default(),
             held: Default::default(),
         }
@@ -787,6 +788,13 @@ impl Kernel {
 
 type WriteCheck = Arc<dyn Fn(&Connection) -> Result<()> + Send + Sync>;
 
+#[derive(Clone, Copy)]
+enum OptionalFetch {
+    Allowed,
+    Blocked,
+    Running,
+}
+
 /// Authority, workspace and cancellation for one line of work.
 #[derive(Clone)]
 pub struct Ctx {
@@ -808,6 +816,7 @@ pub struct Ctx {
     /// Recheck the paired device’s grant and the records it named inside writes.
     person_door: Option<Arc<crate::people::Door>>,
     write_check: Option<WriteCheck>,
+    optional_fetch: OptionalFetch,
     /// Set when the operation running asks for the caller's workspace (see `people`).
     asked: Arc<std::sync::atomic::AtomicBool>,
     /// Set once the records an approved call was tied to were found unchanged inside its first
@@ -1097,6 +1106,33 @@ impl Ctx {
     pub async fn call(&self, name: &str, input: Value) -> Result<Value> {
         self.call_with(name, input, None).await
     }
+    /// Restrict a context to saved results when a call offers optional discovery.
+    pub fn without_optional_fetches(mut self) -> Self {
+        self.optional_fetch = OptionalFetch::Blocked;
+        self
+    }
+    /// Run a built-in, fixed-effect fetch through the usual policy and role checks without
+    /// asking for approval. The caller can use saved results if the fetch is unavailable.
+    pub async fn call_optional_fetch(&self, name: &str, input: Value) -> Result<()> {
+        if !matches!(self.optional_fetch, OptionalFetch::Allowed)
+            || (self.workspace.is_none()
+                && matches!(self.actor, Actor::Agent { .. } | Actor::Workflow { .. }))
+            || !self.k.ops().get(name).is_some_and(|op| {
+                op.spec.effect == Effect::Fetch && !op.has_facts() && op.owners_yes.is_none()
+            })
+        {
+            return Ok(());
+        }
+        let mut fetch = self.fresh();
+        fetch.optional_fetch = OptionalFetch::Running;
+        fetch.yes = None;
+        fetch.held = Default::default();
+        fetch.call(name, input).await.map(|_| ())
+    }
+    /// Whether this call was made through [`Ctx::call_optional_fetch`].
+    pub fn is_optional_fetch(&self) -> bool {
+        matches!(self.optional_fetch, OptionalFetch::Running)
+    }
     /// The later half of something the owner already agreed to: a follow-up, a scheduled post. Their
     /// yes answers for this call once, if it is by the same actor and still reaches the same people
     /// with the same content, account and price. Otherwise it is decided like any other call. A
@@ -1351,6 +1387,9 @@ impl Ctx {
                     timezone: tz.as_deref().unwrap_or("Asia/Kolkata"),
                 };
                 let mut d = policy::preview(tx, &q)?;
+                if self.is_optional_fetch() && d.rule != Rule::Allow {
+                    return Ok(ReviewedCall::Settled(Err(Error::new(Code::Denied, d.because))));
+                }
                 if work.is_some()
                     && d.rule != Rule::Deny
                     && let Some(prior) = approval::already_reviewed(tx, ws, &self.actor, &spec.name, input)?
