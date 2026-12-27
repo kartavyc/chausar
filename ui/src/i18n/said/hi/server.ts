@@ -41,6 +41,8 @@ export const hi: Words = {
   "Pair a directory member’s device": "डायरेक्टरी के सदस्य का डिवाइस जोड़ें",
   "Replace a directory token": "डायरेक्टरी का टोकन बदलें",
   "Review company directories": "कंपनी की डायरेक्टरियाँ देखें",
+  "Private notes and checkmarks belong to readers of this engine.":
+    "निजी नोट और सही के निशान इस इंजन का इस्तेमाल करने वाले पाठकों के हैं।",
   "That directory member already exists.": "यह सदस्य पहले से डायरेक्टरी में है।",
   "The directory or member changed. Check the list again.": "डायरेक्टरी या सदस्य बदल गया है। सूची फिर से जाँचें।",
   "This directory is full.": "इस डायरेक्टरी में जगह नहीं बची है।",

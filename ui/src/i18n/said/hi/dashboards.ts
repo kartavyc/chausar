@@ -90,6 +90,7 @@ export const hi: Words = {
     "इसकी जगह टिप्पणी में बदलाव सुझाएँ, या मालिक से इसे वापस सौंपने को कहें।",
   "Take over or hand back a dashboard": "डैशबोर्ड को संभालें या वापस सौंपें",
   "Take snapshots on a schedule": "तय समय पर स्नैपशॉट लें",
+  "That Shared page no longer exists.": "वह साझा पेज अब मौजूद नहीं है।",
   "That dashboard no longer exists.": "वह डैशबोर्ड अब नहीं है।",
   "That dashboard version no longer exists.": "डैशबोर्ड का वह संस्करण अब नहीं है।",
   "That template no longer exists.": "वह टेम्पलेट अब नहीं है।",
