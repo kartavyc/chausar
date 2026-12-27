@@ -23,6 +23,7 @@ import { TranscriptView, type TranscriptHandle } from "./transcript";
 import { openPanel } from "@/shell/panel";
 import { EditRoutine } from "@/features/routines/edit";
 import { ChatHelpers } from "./helpers";
+import { SideChats } from "./side-chats";
 import { ChatJobs } from "./jobs";
 import { WorkingLine } from "./working-line";
 import { Audience } from "./audience";
@@ -106,6 +107,7 @@ export function ConversationView({
       className="relative flex h-full min-h-0 flex-col"
       {...(ask ? drop.on : {})}
     >
+      {!beside && !docked && c.kind !== "work" && <SideChats chat={c} />}
       {!beside && !asleep && c.state !== "archived" && (c.kind === "group" || c.kind === "direct") && (
         <ChatJobs
           key={c.id}

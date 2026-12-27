@@ -93,6 +93,7 @@ test("changing one conversation updates a member's view, but only the owner can 
     await pick(other).click();
     await expect(editor(other)).toContainText("Only the owner");
     await expect(editor(other).getByRole("combobox")).toHaveCount(0);
+    await expect(editor(other).getByRole("button", { name: "Check an installed AI" })).toHaveCount(0);
     await other.screenshot({ path: info.outputPath("member.png") });
     expect((await current(fresh, ws, c.id)).choice).toEqual(expected);
   } finally {

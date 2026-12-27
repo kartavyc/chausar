@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { Choice, Effort, NextChatAi } from "@/contracts";
 import { type Agent, type Conversation, type Provider, useAction, useHas, useOp, usePatch } from "@/engine";
 import { backupRoute } from "@/features/ai/backups";
+import { CheckProgram } from "@/features/ai/check-program";
 import { ModelPick } from "@/features/ai/model-pick";
 import { PlanChoice } from "@/features/ai/plan-choice";
 import { agentName } from "@/features/agents/names";
@@ -10,6 +11,7 @@ import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Spinner } from "@/kit";
 import { useMay, useOwner } from "@/shell/role";
 import { Link } from "@/shell/router";
+import { ModelHistory } from "./chat-model-history";
 
 const effortWords: Record<Effort, string> = {
   minimal: "Hardly any",
@@ -83,8 +85,8 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
     schedule.reset();
   };
   const patch = usePatch();
-  if (c?.kind === "work") return null;
   const list = providers.data ?? [];
+  if (c?.kind === "work") return <ModelHistory key={c.id} chat={c.id} list={list} work />;
   const usual = choices.data?.default ?? list.find((p) => p.default && p.connected);
   const defaults: Choice | undefined = usual && "id" in usual ? { provider_id: usual.id } : usual;
   const selected = (c ? c.choice : choice) ?? null;
@@ -160,7 +162,7 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
   // Keep the default qualifier in the full description and the dialog, while
   // leaving the resolved provider and model in view alongside workspace access.
   const short = c && team.length === 1 ? describe(selected ?? team[0]!, defaults, list, true) : current;
-  const title = t("AI for this chat");
+  const title = c?.kind === "side" ? t("AI for this side chat") : t("AI for this chat");
   const planned = next ? t("After the queue clears · {model}", { model: nextLabel }) : null;
   return (
     <>
@@ -243,9 +245,13 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
                 })}
             </section>
             <p className="text-sm text-fg2">
-              {t(
-                "This choice applies to every agent in this chat. Each agent keeps its backup settings. Replies show which model answered when available.",
-              )}
+              {c?.kind === "side"
+                ? t(
+                    "Only this side chat changes. The main chat and other side chats keep their AI and queues. The agent keeps its backup settings.",
+                  )
+                : t(
+                    "This choice applies to every agent in this chat. Each agent keeps its backup settings. Replies show which model answered when available.",
+                  )}
             </p>
             {busy && canSchedule && (
               <section className="flex flex-col gap-2 rounded-md border border-line p-3 text-sm">
@@ -319,6 +325,11 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
                         }}
                       />
                     )}
+                    {provider?.account && (
+                      <p className="text-sm text-fg2 wrap-anywhere">
+                        {t("Currently signed in · {account}", { account: provider.account })}
+                      </p>
+                    )}
                     {provider?.note && <p className="text-sm text-fg2">{t(provider.note)}</p>}
                     {!valid && (
                       <p role="alert">
@@ -349,6 +360,8 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
                 )}
               </>
             )}
+            {!read && canList && !providers.error && <CheckProgram list={list} refresh={providers.refetch} />}
+            {c && <ModelHistory chat={c.id} list={list} />}
             {!read && stale && (
               <p role="alert">
                 {moved

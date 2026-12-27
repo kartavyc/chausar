@@ -12,6 +12,7 @@ import {
   GitBranch,
   ListPlus,
   MessageSquareDashed,
+  MessageSquarePlus,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -38,9 +39,11 @@ import { agentRoot, directAgent, useAgentTerminal } from "@/features/files/agent
 import { openPanel } from "@/shell/panel";
 import { useWho } from "@/features/agents/use-agents";
 import { downloadChat } from "./record";
+import { NewSideChat } from "./side-chats";
 import { useSideQuestion } from "./side-question";
 import { go, usePath } from "@/shell/router";
 import { useCan } from "@/shell/role";
+import { useAsleep } from "@/shell/asleep";
 import { useAgentWindow } from "./dock-target";
 import { ResultsPicker } from "./results-picker";
 import { LearningReview, useMayReview } from "./review-learning";
@@ -77,13 +80,26 @@ export function ConversationMenu({
   const archive = useAction("conversations.archive", { onSuccess: () => toast(t("Archived")) });
   const restore = useAction("conversations.restore");
   const branch = useAction("conversations.branch", { onSuccess: (n) => go(`/chat/${n.id}`) });
-  const side = useSideQuestion(
-    c,
-    c.agent_ids.flatMap((id) => byId.get(id) ?? []),
+  const team = c.agent_ids.flatMap((id) => byId.get(id) ?? []);
+  const side = useSideQuestion(c, team);
+  const [sideFor, startSide] = useState<string>();
+  const create = useHas("conversations.create");
+  const asleep = useAsleep();
+  const available = team.filter(
+    (a) => a.workspace_id === c.workspace_id && !a.hidden && a.state === "active",
   );
   const remove = useAction("conversations.remove", { onSuccess: () => go("/chat", { replace: true }) });
   // Only what this device may do is offered: a viewer looks, and deleting for good is the owner's.
   const can = useCan();
+  const mayStartSide =
+    !asleep &&
+    create &&
+    can("conversations.create") &&
+    can("conversations.get") &&
+    can("messages.send") &&
+    c.state === "open" &&
+    (c.kind === "direct" || c.kind === "group") &&
+    available.length > 0;
   const mayStart =
     jobs &&
     c.state === "open" &&
@@ -160,6 +176,11 @@ export function ConversationMenu({
       label: t("Ask something on the side"),
       icon: MessageSquareDashed,
       onSelect: () => side.open(),
+    },
+    mayStartSide && {
+      label: t("New side chat"),
+      icon: MessageSquarePlus,
+      onSelect: () => startSide(id),
     },
     can("conversations.branch") && {
       label: t("Continue separately from here"),
@@ -250,6 +271,9 @@ export function ConversationMenu({
         />
       )}
       {side.pane}
+      {mayStartSide && sideFor === id && (
+        <NewSideChat key={id} chat={c} agents={available} close={() => startSide(undefined)} />
+      )}
       {renaming && <Rename c={c} onClose={() => setRenaming(false)} />}
     </>
   );
