@@ -533,7 +533,7 @@ fn to_google(e: &RemoteEvent) -> Value {
 pub(crate) async fn single_event(c: &Conn, calendar: &str, external: &str) -> Result<RemoteEvent> {
     let url = format!("{}/calendars/{}/events/{}", c.base(), enc(calendar), enc(external));
     let v = c.bearer_json(|t| c.http().get(&url).bearer_auth(t.expose())).await?;
-    let event = from_google(&v);
+    let event = from_google(&c.row.workspace_id, &v);
     if !event.cancelled
         && (v["status"] != "confirmed"
             || v.get("attendeesOmitted").is_some_and(|b| b != false)
@@ -548,7 +548,7 @@ pub(crate) async fn single_event(c: &Conn, calendar: &str, external: &str) -> Re
     Ok(event)
 }
 
-fn from_google(v: &Value) -> RemoteEvent {
+fn from_google(ws: &str, v: &Value) -> RemoteEvent {
     let at = |k: &str| {
         v.pointer(&format!("/{k}/dateTime")).and_then(Value::as_str).and_then(rfc3339).or_else(|| {
             v.pointer(&format!("/{k}/date")).and_then(Value::as_str).and_then(|d| {
@@ -558,7 +558,15 @@ fn from_google(v: &Value) -> RemoteEvent {
             })
         })
     };
-    RemoteEvent {
+    let invited = v["attendees"]
+        .as_array()
+        .is_some_and(|items| items.iter().any(|a| a["self"] == true && a["responseStatus"] == "accepted"));
+    let conference = (v["status"] == "confirmed"
+        && v["attendeesOmitted"] != true
+        && (v["organizer"]["self"] == true || invited))
+        .then(|| google_conference(v))
+        .flatten();
+    let mut event = RemoteEvent {
         external_id: v["id"].as_str().unwrap_or_default().into(),
         title: v["summary"].as_str().unwrap_or("(no title)").into(),
         description: v["description"].as_str().map(str::to_string),
@@ -575,7 +583,24 @@ fn from_google(v: &Value) -> RemoteEvent {
             .collect(),
         busy: v["transparency"].as_str() != Some("transparent"),
         cancelled: v["status"].as_str() == Some("cancelled"),
+        series_id: v["recurringEventId"].as_str().filter(|id| !id.is_empty()).map(str::to_owned),
+        conference,
+        revision: v["etag"].as_str().map(str::to_owned),
+        conference_digest: None,
+    };
+    crate::calendar::attendance::stamp(ws, &mut event);
+    event
+}
+
+// Use only the calendar's structured video entry. Descriptions and locations
+// are outside text and can contain unrelated or misleading links.
+fn google_conference(v: &Value) -> Option<String> {
+    if let Some(entries) = v.pointer("/conferenceData/entryPoints").and_then(Value::as_array) {
+        let mut video = entries.iter().filter(|e| e["entryPointType"] == "video");
+        let link = video.next()?["uri"].as_str()?;
+        return video.next().is_none().then(|| link.to_owned());
     }
+    v["hangoutLink"].as_str().map(str::to_owned)
 }
 
 pub(super) fn enc(s: &str) -> String {
@@ -640,7 +665,7 @@ impl Connector for GoogleCalendar {
                     .as_array()
                     .ok_or_else(crate::calendar::managed::changed)?
                     .iter()
-                    .map(from_google)
+                    .map(|v| from_google(&c.row.workspace_id, v))
                     .collect();
                 Ok(json!({ "events": events, "next": v["nextPageToken"] }))
             }

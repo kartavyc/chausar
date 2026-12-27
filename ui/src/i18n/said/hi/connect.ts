@@ -10,6 +10,20 @@ export const hi: Words = {
     "जिन टूल को रूटिंग हेडर चाहिए, उनके लिए Streamable HTTP इस्तेमाल करें।",
   "Connection type": "कनेक्शन का प्रकार",
   "Legacy HTTP + SSE": "पुराना HTTP + SSE",
+  "This calendar meeting was already requested.": "कैलेंडर की इस बैठक में शामिल होने का अनुरोध पहले ही भेजा गया था।",
+  "Refresh a connected calendar with an accepted online meeting.":
+    "ऐसा जुड़ा कैलेंडर ताज़ा करें जिसमें कोई स्वीकार की गई ऑनलाइन बैठक हो।",
+  "Choose a calendar event that has the selected scope.": "ऐसा कैलेंडर कार्यक्रम चुनें जिस पर यह चुनाव लागू हो सके।",
+  "Meeting attendance changed. Refresh the calendar and review the meeting again.":
+    "बैठक की उपस्थिति बदल गई है। कैलेंडर ताज़ा करें और बैठक की फिर से समीक्षा करें।",
+  "Select this meeting for attendance before reviewing it.": "समीक्षा से पहले इस बैठक को शामिल होने के लिए चुनें।",
+  "Confirm the recording notice, everyone’s consent, the exact invitation and Recall.ai charges.":
+    "रिकॉर्डिंग की सूचना, सभी की सहमति, इसी निमंत्रण और Recall.ai के शुल्क की पुष्टि करें।",
+  "See meeting attendance choices": "बैठक में शामिल होने के चुनाव देखें",
+  "See scheduled meeting attendance": "बैठकों में शामिल होने के तय समय देखें",
+  "Choose which calendar meetings to attend": "कैलेंडर में शामिल होने वाली बैठकें चुनें",
+  "Review one calendar meeting for attendance": "शामिल होने से पहले कैलेंडर की एक बैठक की समीक्षा करें",
+  "Approve one automatic meeting visit": "एक बार अपने आप बैठक में शामिल होने की मंज़ूरी दें",
   "Choose at least one tool to offer.": "प्रस्ताव में शामिल करने के लिए कम से कम एक टूल चुनें।",
   "Choose more workspaces for that offer instead.": "उसी प्रस्ताव के लिए और कार्यस्थान चुनें।",
   "Choose the original tool server to make an offer.": "प्रस्ताव बनाने के लिए मूल टूल सर्वर चुनें।",

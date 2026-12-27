@@ -5,7 +5,7 @@ use chausar_kernel::{Error, Result};
 use serde_json::{Value, json};
 use url::Url;
 
-pub(super) struct Link {
+pub(crate) struct Link {
     pub url: Url,
     pub platform: &'static str,
     pub room: String,
@@ -15,7 +15,7 @@ fn invalid() -> Error {
     Error::invalid("Paste a Google Meet, Zoom or Microsoft Teams work meeting link.")
 }
 
-pub(super) fn parse(ws: &str, raw: &str) -> Result<Link> {
+pub(crate) fn parse(ws: &str, raw: &str) -> Result<Link> {
     let raw = raw.trim();
     if raw.len() > 4096
         || raw.contains(['\\', '#'])

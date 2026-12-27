@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { CalendarEvent, Slot } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import { useAction, useHasAll, useOp } from "@/engine";
 import { t } from "@/i18n";
 import {
   Button,
@@ -20,8 +20,9 @@ import {
   Time,
   dayLabel,
 } from "@/kit";
-import { useMay } from "@/shell/role";
+import { useMay, useOwner } from "@/shell/role";
 import { useQueryValue } from "@/shell/router";
+import { AttendanceDialog } from "./attendance";
 import { BookingCheck, useBookingChecks } from "./booking";
 import { FreeTime, MoveEvent, local } from "./free";
 
@@ -41,6 +42,16 @@ export default function CalendarScreen() {
   const [at, setAt] = useQueryValue("week");
   const [booking, setBooking] = useState<{ slot?: Slot } | null>(null);
   const [finding, setFinding] = useState(false);
+  const [attendance, setAttendance] = useState<true | CalendarEvent>();
+  const owner = useOwner();
+  const hasAttendance = useHasAll([
+    "calendar.attendance_settings",
+    "calendar.attendance_history",
+    "calendar.attendance_rule",
+    "calendar.attendance_review",
+    "calendar.attendance_authorize",
+  ]);
+  const pickAttendance = owner && hasAttendance ? (event: CalendarEvent) => setAttendance(event) : undefined;
   // Today, fixed for this visit so the week does not shift while it is open.
   const [today] = useState(() => weekStart(Date.now()));
   const from = at ? weekStart(Number(at)) : today;
@@ -52,7 +63,8 @@ export default function CalendarScreen() {
       title={t("Calendar")}
       width="full"
       actions={
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {pickAttendance && <Button onClick={() => setAttendance(true)}>{t("Meeting attendance")}</Button>}
           <Button onClick={() => setFinding(true)}>{t("Find free time")}</Button>
           <Button kind="primary" onClick={() => setBooking({})}>
             {t("Book time")}
@@ -95,7 +107,13 @@ export default function CalendarScreen() {
       }
     >
       <Load query={events}>
-        {(list) => (shown === "week" ? <Week from={from} list={list} /> : <Agenda list={list} />)}
+        {(list) =>
+          shown === "week" ? (
+            <Week from={from} list={list} attendance={pickAttendance} />
+          ) : (
+            <Agenda list={list} attendance={pickAttendance} />
+          )
+        }
       </Load>
       {finding && (
         <FreeTime
@@ -107,11 +125,27 @@ export default function CalendarScreen() {
         />
       )}
       {booking && <Book slot={booking.slot} onClose={() => setBooking(null)} />}
+      {attendance && (
+        <AttendanceDialog
+          event={attendance === true ? undefined : attendance}
+          close={() => setAttendance(undefined)}
+        />
+      )}
     </Page>
   );
 }
 
-function Week({ from, list }: { from: number; list: CalendarEvent[] }) {
+type PickAttendance = (event: CalendarEvent) => void;
+
+function Week({
+  from,
+  list,
+  attendance,
+}: {
+  from: number;
+  list: CalendarEvent[];
+  attendance?: PickAttendance;
+}) {
   const days = useMemo(
     () =>
       Array.from({ length: 7 }, (_, i) => ({
@@ -131,7 +165,7 @@ function Week({ from, list }: { from: number; list: CalendarEvent[] }) {
           <h3 className="mb-2 text-sm font-medium text-fg2">{dayLabel(d.start)}</h3>
           <ul className="flex flex-col gap-1.5">
             {d.items.map((e) => (
-              <EventChip key={e.id} e={e} />
+              <EventChip key={e.id} e={e} attendance={attendance} />
             ))}
           </ul>
         </section>
@@ -140,7 +174,7 @@ function Week({ from, list }: { from: number; list: CalendarEvent[] }) {
   );
 }
 
-function EventChip({ e }: { e: CalendarEvent }) {
+function EventChip({ e, attendance }: { e: CalendarEvent; attendance?: PickAttendance }) {
   const cancel = useAction("calendar.cancel");
   const mayMove = useMay("calendar.move");
   const mayCancel = useMay("calendar.cancel");
@@ -165,12 +199,17 @@ function EventChip({ e }: { e: CalendarEvent }) {
           )}
         </div>
       )}
+      {e.external_id && attendance && (
+        <Button size="sm" kind="ghost" onClick={() => attendance(e)}>
+          {t("Attendance")}
+        </Button>
+      )}
       {moving && <MoveEvent e={e} onClose={() => setMoving(false)} />}
     </li>
   );
 }
 
-function Agenda({ list }: { list: CalendarEvent[] }) {
+function Agenda({ list, attendance }: { list: CalendarEvent[]; attendance?: PickAttendance }) {
   if (list.length === 0) return <Empty title={t("Nothing booked in the next four weeks")} />;
   const days = [...Map.groupBy(list, (e) => dayLabel(e.start_at))];
   return (
@@ -179,7 +218,7 @@ function Agenda({ list }: { list: CalendarEvent[] }) {
         <Section key={day} title={day}>
           <List>
             {Array.from({ length: Math.ceil(items.length / 100) }, (_, n) => (
-              <AgendaRows key={n} items={items.slice(n * 100, (n + 1) * 100)} />
+              <AgendaRows key={n} items={items.slice(n * 100, (n + 1) * 100)} attendance={attendance} />
             ))}
           </List>
         </Section>
@@ -188,7 +227,7 @@ function Agenda({ list }: { list: CalendarEvent[] }) {
   );
 }
 
-function AgendaRows({ items }: { items: CalendarEvent[] }) {
+function AgendaRows({ items, attendance }: { items: CalendarEvent[]; attendance?: PickAttendance }) {
   const checks = useBookingChecks(items.filter((e) => e.external_id).map((e) => e.id));
   return items.map((e) => (
     <Row
@@ -199,6 +238,11 @@ function AgendaRows({ items }: { items: CalendarEvent[] }) {
       meta={e.all_day ? t("All day") : <Time at={e.start_at} clock />}
     >
       {e.external_id && <BookingCheck id={e.id} checks={checks} />}
+      {e.external_id && attendance && (
+        <Button size="sm" kind="ghost" onClick={() => attendance(e)}>
+          {t("Attendance")}
+        </Button>
+      )}
     </Row>
   ));
 }

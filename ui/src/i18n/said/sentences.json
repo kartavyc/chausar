@@ -1529,6 +1529,10 @@
       "crate": "outreach"
     },
     {
+      "text": "Approve one automatic meeting visit",
+      "crate": "connect"
+    },
+    {
       "text": "Approve one spoken phone message",
       "crate": "connect"
     },
@@ -3201,6 +3205,10 @@
       "crate": "computer"
     },
     {
+      "text": "Choose a calendar event that has the selected scope.",
+      "crate": "connect"
+    },
+    {
       "text": "Choose a connected AI.",
       "crate": "providers"
     },
@@ -3757,6 +3765,10 @@
       "crate": "browser"
     },
     {
+      "text": "Choose which calendar meetings to attend",
+      "crate": "connect"
+    },
+    {
       "text": "Choose which candidates an agent may see",
       "crate": "careers"
     },
@@ -4015,6 +4027,10 @@
     {
       "text": "Confirm the member using this device",
       "crate": "server"
+    },
+    {
+      "text": "Confirm the recording notice, everyone’s consent, the exact invitation and Recall.ai charges.",
+      "crate": "connect"
     },
     {
       "text": "Confirm whose a moved record is",
@@ -8057,6 +8073,10 @@
       "crate": "content"
     },
     {
+      "text": "Meeting attendance changed. Refresh the calendar and review the meeting again.",
+      "crate": "connect"
+    },
+    {
       "text": "Memory",
       "crate": "agents"
     },
@@ -11069,6 +11089,10 @@
       "crate": "business"
     },
     {
+      "text": "Refresh a connected calendar with an accepted online meeting.",
+      "crate": "connect"
+    },
+    {
       "text": "Refresh billing and review the current details.",
       "crate": "billing"
     },
@@ -11495,6 +11519,10 @@
     {
       "text": "Review notes counted toward an agent’s limit",
       "crate": "agents"
+    },
+    {
+      "text": "Review one calendar meeting for attendance",
+      "crate": "connect"
     },
     {
       "text": "Review one customer before a call",
@@ -12349,6 +12377,10 @@
       "crate": "careers"
     },
     {
+      "text": "See meeting attendance choices",
+      "crate": "connect"
+    },
+    {
       "text": "See one frame of a video",
       "crate": "content"
     },
@@ -12362,6 +12394,10 @@
     },
     {
       "text": "See saved booking checks",
+      "crate": "connect"
+    },
+    {
+      "text": "See scheduled meeting attendance",
       "crate": "connect"
     },
     {
@@ -12475,6 +12511,10 @@
     {
       "text": "Select the run day or up to 999 days before or after it.",
       "crate": "workflows"
+    },
+    {
+      "text": "Select this meeting for attendance before reviewing it.",
+      "crate": "connect"
     },
     {
       "text": "Select up to 200 messages totalling at most 256 KB.",
@@ -17587,6 +17627,10 @@
     {
       "text": "This business is paused.",
       "crate": "agents"
+    },
+    {
+      "text": "This calendar meeting was already requested.",
+      "crate": "connect"
     },
     {
       "text": "This call has already ended.",

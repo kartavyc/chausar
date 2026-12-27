@@ -410,7 +410,7 @@ pub(crate) async fn single_event(c: &Conn, calendar: &str, external: &str) -> Re
             c.http().get(&url).header("Prefer", r#"outlook.timezone="UTC""#).bearer_auth(t.expose())
         })
         .await?;
-    let event = from_graph(&v);
+    let event = from_graph(&c.row.workspace_id, &v);
     if !event.cancelled
         && (v["isCancelled"] != false
             || !v["isAllDay"].is_boolean()
@@ -429,7 +429,7 @@ pub(crate) async fn single_event(c: &Conn, calendar: &str, external: &str) -> Re
     Ok(event)
 }
 
-fn from_graph(v: &Value) -> RemoteEvent {
+fn from_graph(ws: &str, v: &Value) -> RemoteEvent {
     // calendarView is asked for in UTC (Prefer header), so times carry no offset.
     let at = |k: &str| {
         v.pointer(&format!("/{k}/dateTime")).and_then(Value::as_str).and_then(|s| {
@@ -438,7 +438,7 @@ fn from_graph(v: &Value) -> RemoteEvent {
                 .map(|d| d.and_utc().timestamp_millis())
         })
     };
-    RemoteEvent {
+    let mut event = RemoteEvent {
         external_id: v["id"].as_str().unwrap_or_default().into(),
         title: v["subject"].as_str().unwrap_or("(no title)").into(),
         description: v["bodyPreview"].as_str().map(str::to_string),
@@ -459,7 +459,20 @@ fn from_graph(v: &Value) -> RemoteEvent {
             .collect(),
         busy: !matches!(v["showAs"].as_str(), Some("free" | "workingElsewhere")),
         cancelled: v["isCancelled"].as_bool().unwrap_or(false),
-    }
+        series_id: v["seriesMasterId"].as_str().filter(|id| !id.is_empty()).map(str::to_owned),
+        conference: if v["isCancelled"] == false
+            && v["isOnlineMeeting"] == true
+            && (v["isOrganizer"] == true || v["responseStatus"]["response"] == "accepted")
+        {
+            v["onlineMeeting"]["joinUrl"].as_str().map(str::to_owned)
+        } else {
+            None
+        },
+        revision: v["changeKey"].as_str().map(str::to_owned),
+        conference_digest: None,
+    };
+    crate::calendar::attendance::stamp(ws, &mut event);
+    event
 }
 
 #[async_trait::async_trait]
@@ -512,7 +525,7 @@ impl Connector for OutlookCalendar {
                     .as_array()
                     .ok_or_else(crate::calendar::managed::changed)?
                     .iter()
-                    .map(from_graph)
+                    .map(|v| from_graph(&c.row.workspace_id, v))
                     .collect();
                 Ok(json!({ "events": events, "next": v["@odata.nextLink"] }))
             }
@@ -541,5 +554,30 @@ impl Connector for OutlookCalendar {
             }
             v => Err(unknown_verb(&self.0.name, v)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attendance_uses_accepted_structured_conferences_and_opaque_series() {
+        let mut event = json!({
+            "id":"instance", "seriesMasterId":"series", "changeKey":"version",
+            "isCancelled":false, "isOnlineMeeting":true, "isAllDay":false,
+            "responseStatus":{"response":"accepted"},
+            "onlineMeeting":{"joinUrl":"https://teams.microsoft.com/meet/123456789?test=fixture"},
+            "start":{"dateTime":"2026-01-05T04:35:00"},
+            "end":{"dateTime":"2026-01-05T04:55:00"},
+        });
+        let accepted = from_graph("workspace", &event);
+        assert_eq!(accepted.series_id.as_deref(), Some("series"));
+        assert!(accepted.conference_digest.is_some());
+        assert!(!serde_json::to_string(&accepted).unwrap().contains("test=fixture"));
+        event["responseStatus"]["response"] = json!("declined");
+        let declined = from_graph("workspace", &event);
+        assert!(declined.conference.is_none());
+        assert!(declined.conference_digest.is_none());
     }
 }

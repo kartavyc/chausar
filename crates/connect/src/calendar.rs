@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+pub(crate) mod attendance;
 mod check;
 pub mod managed;
 use managed::Change;
@@ -89,6 +90,14 @@ pub struct RemoteEvent {
     pub busy: bool,
     #[serde(default)]
     pub cancelled: bool,
+    #[serde(default)]
+    pub series_id: Option<String>,
+    #[serde(skip)]
+    pub conference: Option<String>,
+    #[serde(skip)]
+    pub revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conference_digest: Option<String>,
 }
 fn yes() -> bool {
     true
@@ -409,14 +418,15 @@ fn upsert(
         )
         .optional()?;
     let tz = e.timezone.clone().unwrap_or_else(|| tz.to_string());
+    let conference = &e.conference_digest;
     match existing {
         Some((id, prior_origin)) => {
             // A cancellation may contain only an ID. Keep the prior time and
             // description for the connected interview and its audit trail.
             if !e.cancelled {
                 tx.execute(
-                    "UPDATE cal_events SET title=?, description=?, location=?, start_at=?, end_at=?, all_day=?, timezone=?, attendees=?, busy=? WHERE id=?",
-                    params![e.title, e.description, e.location, e.start_at, e.end_at, e.all_day, tz, serde_json::to_string(&e.attendees)?, e.busy, id],
+                    "UPDATE cal_events SET title=?, description=?, location=?, start_at=?, end_at=?, all_day=?, timezone=?, attendees=?, busy=?, series_id=?, conference_digest=? WHERE id=?",
+                    params![e.title, e.description, e.location, e.start_at, e.end_at, e.all_day, tz, serde_json::to_string(&e.attendees)?, e.busy, e.series_id, conference, id],
                 )?;
             } else if tx
                 .query_row("SELECT state FROM cal_events WHERE id=?", [&id], |r| r.get::<_, String>(0))?
@@ -433,8 +443,8 @@ fn upsert(
         None => {
             let id = new_id("evt");
             tx.execute(
-                "INSERT INTO cal_events(id,workspace_id,calendar_id,external_id,title,description,location,start_at,end_at,all_day,timezone,attendees,busy,state,origin,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                params![id, ws, cal_id, e.external_id, e.title, e.description, e.location, e.start_at, e.end_at, e.all_day, tz, serde_json::to_string(&e.attendees)?, e.busy, if e.cancelled { "cancelled" } else { "scheduled" }, origin, tx.now, tx.now],
+                "INSERT INTO cal_events(id,workspace_id,calendar_id,external_id,title,description,location,start_at,end_at,all_day,timezone,attendees,busy,state,origin,created_at,updated_at,series_id,conference_digest) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                params![id, ws, cal_id, e.external_id, e.title, e.description, e.location, e.start_at, e.end_at, e.all_day, tz, serde_json::to_string(&e.attendees)?, e.busy, if e.cancelled { "cancelled" } else { "scheduled" }, origin, tx.now, tx.now, e.series_id, conference],
             )?;
             Ok(None)
         }
@@ -614,7 +624,7 @@ pub async fn book(ctx: &Ctx, i: Book) -> Result<Event> {
         timezone: Some(tz.clone()),
         attendees: i.attendees.clone(),
         busy: true,
-        cancelled: false,
+        ..Default::default()
     };
     if let Some(conn_id) = &cal.connection_id {
         let hub = hub(ctx)?;
@@ -917,6 +927,7 @@ async fn guest_facts(
 pub fn register(s: &mut Setup) {
     s.machine::<CalendarEventMachine>();
     check::register(s);
+    attendance::register(s);
     let o = &mut s.ops;
     o.add(Op::read("calendar.calendars", "List calendars"), |c: Ctx, _: chausar_kernel::Empty| async move {
         let ws = c.workspace()?.to_string();

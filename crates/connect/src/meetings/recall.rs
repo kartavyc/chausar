@@ -74,7 +74,7 @@ impl Connector for Recall {
     }
 }
 
-pub(super) struct Api {
+pub(crate) struct Api {
     base: String,
     pub region: String,
     client: Client,
@@ -92,7 +92,7 @@ fn unavailable() -> Error {
 
 // The region alone cannot distinguish two Recall workspaces. Bind the receipt to
 // the original connection, endpoint and sealed credential without exposing its revision.
-pub(super) fn account_in(
+pub(crate) fn account_in(
     c: &Ctx,
     db: &chausar_kernel::rusqlite::Connection,
     id: &str,
@@ -116,7 +116,7 @@ pub(super) fn account_in(
     Ok((api, binding))
 }
 
-pub(super) fn create(link: &Url) -> Value {
+pub(crate) fn create(link: &Url) -> Value {
     json!({
         "meeting_url": link.as_str(),
         "bot_name": "Chausar (taking notes)",

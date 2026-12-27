@@ -39,7 +39,7 @@ fn changed() -> Error {
 }
 
 fn prepare(c: &Ctx, i: &MeetingRequest) -> Result<Plan> {
-    let ws = owner(c)?;
+    let ws = c.workspace()?;
     let link = link::parse(ws, &i.link)?;
     let ((api, binding), last) =
         c.read(|db| Ok((recall::account_in(c, db, &i.connection_id)?, previous(db, ws, &link.room)?)))?;
@@ -49,7 +49,12 @@ fn prepare(c: &Ctx, i: &MeetingRequest) -> Result<Plan> {
         None => (format!("meeting:join:{}:first", link.room), 1),
         Some(r) => match r.state {
             ReceiptState::Sending | ReceiptState::Uncertain => return Err(external::uncertain(r)),
-            ReceiptState::NotDone | ReceiptState::Failed => (r.key.clone(), r.attempts + 1),
+            ReceiptState::NotDone | ReceiptState::Failed if r.request.get("grant").is_none() => {
+                (r.key.clone(), r.attempts + 1)
+            }
+            ReceiptState::NotDone | ReceiptState::Failed => {
+                (format!("meeting:join:{}:{}", link.room, r.id), 1)
+            }
             ReceiptState::Confirmed if participant::terminal(r).is_some() => {
                 (format!("meeting:join:{}:{}", link.room, r.id), 1)
             }
@@ -81,21 +86,78 @@ fn prepare(c: &Ctx, i: &MeetingRequest) -> Result<Plan> {
 }
 
 pub(super) fn review(c: &Ctx, meeting: &MeetingRequest) -> Result<MeetingReview> {
+    owner(c)?;
     Ok(prepare(c, meeting)?.display)
 }
 
 pub(super) async fn join(c: &Ctx, i: MeetingJoin) -> Result<MeetingVisit> {
-    let ws = owner(c)?;
+    owner(c)?;
     if !i.everyone_agreed || !i.confirm_cost {
         return Err(Error::new(
             Code::Denied,
             "Get everyone’s permission and approve Recall.ai charges for this meeting.",
         ));
     }
-    let mut plan = prepare(c, &i.meeting)?;
+    let plan = prepare(c, &i.meeting)?;
     if plan.display.review != i.review {
         return Err(changed());
     }
+    dispatch(c, &i.meeting, plan, |_, _| Ok(())).await
+}
+
+/// Only the calendar job calls this, after verifying the owner's exact grant
+/// against the original calendar. The same participant and receipt rules apply.
+pub(crate) async fn scheduled(
+    c: &Ctx,
+    meeting: &MeetingRequest,
+    occurrence: &str,
+    starts_at: i64,
+    grant: &str,
+    guard: impl Fn(&Connection) -> Result<()> + Send,
+) -> Result<MeetingVisit> {
+    let mut plan = prepare(c, meeting)?;
+    let ws = c.workspace()?;
+    let room = link::parse(ws, &meeting.link)?.room;
+    let unused = move |db: &Connection, except: &str| -> Result<()> {
+        guard(db)?;
+        if scheduled_taken(db, ws, occurrence, &room, starts_at, except)? {
+            return Err(Error::conflict("This calendar meeting was already requested."));
+        }
+        Ok(())
+    };
+    c.read(|db| unused(db, ""))?;
+    plan.request["occurrence"] = json!(occurrence);
+    plan.request["starts_at"] = json!(starts_at);
+    plan.request["grant"] = json!(grant);
+    plan.request["notice_given"] = json!(true);
+    plan.request["approve_invite"] = json!(true);
+    dispatch(c, meeting, plan, move |db, r| unused(db, &r.id)).await
+}
+
+pub(crate) fn scheduled_taken(
+    db: &Connection,
+    ws: &str,
+    occurrence: &str,
+    room: &str,
+    starts_at: i64,
+    except: &str,
+) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=?1 AND tool='meetings.join'
+              AND id<>?2 AND (json_extract(request,'$.occurrence')=?3
+                OR (json_extract(request,'$.room')=?4 AND json_extract(request,'$.starts_at')=?5)))",
+        chausar_kernel::rusqlite::params![ws, except, occurrence, room, starts_at],
+        |r| r.get(0),
+    )?)
+}
+
+async fn dispatch(
+    c: &Ctx,
+    meeting: &MeetingRequest,
+    mut plan: Plan,
+    guard: impl FnOnce(&Connection, &Receipt) -> Result<()> + Send,
+) -> Result<MeetingVisit> {
+    let ws = c.workspace()?;
     // One random marker per dispatch, kept in the intent before posting. A recovered
     // participant must carry this exact marker, even for another visit to the same room.
     let marker = Uuid::new_v4().to_string();
@@ -111,7 +173,7 @@ pub(super) async fn join(c: &Ctx, i: MeetingJoin) -> Result<MeetingVisit> {
                 // A repair or an owner decision could race the reservation. Recheck the
                 // actual reserved attempt before sending any invitation.
                 let current = c.read(|db| {
-                    let (api, binding) = recall::account_in(c, db, &i.meeting.connection_id)?;
+                    let (api, binding) = recall::account_in(c, db, &meeting.connection_id)?;
                     let r = previous(db, ws, plan.request["room"].as_str().ok_or_else(changed)?)?
                         .ok_or_else(changed)?;
                     if plan.request["binding"] != binding
@@ -121,6 +183,7 @@ pub(super) async fn join(c: &Ctx, i: MeetingJoin) -> Result<MeetingVisit> {
                     {
                         return Err(changed());
                     }
+                    guard(db, &r)?;
                     Ok(api)
                 });
                 let Ok(api) = current else { return Dispatch::Rejected(changed()) };

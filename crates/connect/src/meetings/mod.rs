@@ -1,10 +1,10 @@
 //! A participant belongs to its join receipt. The provider owns the live state, read on
 //! demand. Closing a window never creates a new bot or loses the reference to the old one.
 mod assist;
-mod join;
-mod link;
+pub(crate) mod join;
+pub(crate) mod link;
 mod participant;
-mod recall;
+pub(crate) mod recall;
 mod transcript;
 
 use participant::{Session, session};
@@ -19,7 +19,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-fn owner(c: &Ctx) -> Result<&str> {
+pub(crate) fn owner(c: &Ctx) -> Result<&str> {
     if c.actor != Actor::Owner {
         return Err(Error::new(Code::Denied, "Only the owner can manage online meetings."));
     }
@@ -27,9 +27,9 @@ fn owner(c: &Ctx) -> Result<&str> {
 }
 
 #[derive(Deserialize, JsonSchema)]
-struct MeetingRequest {
-    connection_id: String,
-    link: String,
+pub(crate) struct MeetingRequest {
+    pub connection_id: String,
+    pub link: String,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -48,7 +48,7 @@ struct MeetingJoin {
 }
 
 #[derive(Serialize, JsonSchema)]
-struct MeetingVisit {
+pub(crate) struct MeetingVisit {
     id: String,
     platform: String,
     connection_id: String,
@@ -57,7 +57,7 @@ struct MeetingVisit {
     terminal: Option<MeetingPhase>,
 }
 
-fn visit(r: &Receipt) -> Result<MeetingVisit> {
+pub(crate) fn visit(r: &Receipt) -> Result<MeetingVisit> {
     let request = &r.request;
     let field = |key: &str| {
         request[key]

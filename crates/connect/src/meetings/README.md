@@ -89,8 +89,29 @@ approve charges again. Concurrent requests for that visit share the same receipt
 
 The most recent 100 visits come from workspace receipts. The receipt retains a room hash,
 account binding, visit reference, confirmed participant ID and verified end where available.
-It omits the invite, passcode, key, reply text, signed URLs, transcript and drafts. There is no
-automatic join, response, model call or forwarding.
+It omits the invite, passcode, key, reply text, signed URLs, transcript and drafts.
+
+## Calendar attendance
+
+In **Calendar → Meeting attendance**, refresh Google or Outlook and set a calendar
+choice. A calendar event’s **Attendance** control lets you choose for that occurrence
+or for its series. An exact choice takes priority over a series choice, then the
+calendar default. Use **Skip** at any level to override a broader selection. Choosing
+**Skip** for an occurrence withdraws any outstanding approval for that occurrence.
+
+Every automatic visit needs a separate review and approval from the owner. The review
+shows the exact link, time, guests and paying account. Confirm that you gave everyone
+recording notice, everyone agreed, and you approve the invitation and charges. A visit
+uses the existing visible participant and caption settings. Admission and recording
+permissions stay with the meeting platform.
+
+Chausar checks the original accepted invitation when the meeting starts. An edit,
+cancellation, missing event or change to the winning rule or paying account requires a
+fresh review. If Chausar misses the start by two minutes, it records the missed visit.
+Recent attendance decisions appear in Calendar, and participant status and recovery
+are in **Recent online meetings**. The join receipt deduplicates an occurrence across
+restarts and copies of the same room and start time. An unconfirmed request is never
+retried automatically. Rules and approvals stay on this engine.
 
 The operation tests and browser tests use fictional credentials and a scripted loopback
 server. Only debug builds support that origin. Normal account setup accepts a fixed Recall region.
