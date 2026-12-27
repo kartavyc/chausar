@@ -199,3 +199,25 @@ async fn unmatched_calls_neither_start_work_nor_spend_the_delivery_id() {
     b.op("workflows.hook_secret", json!({"workflow_id":id,"node_id":"inbound","renew":true})).await;
     assert_eq!(post(&app, path, &headers, body).await.0, 401);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_team_post_does_not_start_a_workflow_even_on_the_whole_messages_topic() {
+    let b = Bench::new().await;
+    let ws = testkit::first_workspace(&b.k);
+    b.live(json!({"nodes": [node("news","trigger",json!({"on":"event","topic":"messages"})),tool("put","shop.put",json!({"text":"seen"}))],"edges":lines("news>put")})).await;
+    b.k.db()
+        .write(|tx| {
+            tx.emit(chausar_kernel::NewEvent::new(
+                &ws,
+                "messages",
+                "created",
+                "msg_post",
+                json!({"team_post":true}),
+            ))?;
+            tx.emit(chausar_kernel::NewEvent::new(&ws, "messages", "created", "msg_ask", json!({})))?;
+            Ok(())
+        })
+        .unwrap();
+    testkit::eventually("the ordinary message", || runs(&b).iter().any(|s| s.contains("msg_ask"))).await;
+    assert_eq!(runs(&b).len(), 1);
+}

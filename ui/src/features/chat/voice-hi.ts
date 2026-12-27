@@ -127,8 +127,8 @@ export const voiceHi = {
   "Turn off live audio": "लाइव ऑडियो बंद करें",
   "Use for this call": "इस कॉल में इस्तेमाल करें",
   "Connect OpenAI": "OpenAI जोड़ें",
-  "Sends speech and replies to OpenAI. AI-generated voice. About US$0.017 per minute of input. Output and chat cost extra.":
-    "आपकी आवाज़ और जवाब OpenAI को जाते हैं। आवाज़ AI बनाता है। बोलने के लिए लगभग US$0.017 प्रति मिनट। जवाब सुनने और चैट का अलग शुल्क है।",
+  "Sends speech and replies to OpenAI for audio processing. AI-generated voice. About US$0.017 per minute of input. Output and chat cost extra.":
+    "ऑडियो प्रोसेस करने के लिए आपकी आवाज़ और जवाब OpenAI को जाते हैं। आवाज़ AI बनाता है। बोलने के लिए लगभग US$0.017 प्रति मिनट। जवाब सुनने और चैट का अलग शुल्क है।",
   "Voices by agent": "हर एजेंट की आवाज़",
   "OpenAI voices saved on this device.": "इस डिवाइस पर चुनी गई OpenAI की आवाज़ें।",
   "Local voices saved on this device.": "इस डिवाइस पर चुनी गई स्थानीय आवाज़ें।",
@@ -147,6 +147,25 @@ export const voiceHi = {
   "Use OpenAI and keep recordings for this call": "इस कॉल में OpenAI का इस्तेमाल करें और रिकॉर्डिंग रखें",
   "Use OpenAI for this call": "इस कॉल में OpenAI का इस्तेमाल करें",
   "Keep recordings for this call": "इस कॉल की रिकॉर्डिंग रखें",
+  "For now, Chausar’s on-device transcription supports English only.":
+    "अभी डिवाइस पर Chausar सिर्फ़ अंग्रेज़ी समझता है।",
+  "The 148 MB download comes from Hugging Face under the MIT licence. Chausar verifies the file before installing it.":
+    "Hugging Face से 148 MB की फ़ाइल MIT लाइसेंस के तहत मिलती है। इंस्टॉल करने से पहले Chausar फ़ाइल की जाँच करता है।",
+  "Choose existing model": "मौजूदा मॉडल चुनें",
+  "Already have ggml-base.bin? Choose it to install a local copy.":
+    "ggml-base.bin पहले से है? उसकी कॉपी इसी कंप्यूटर पर इंस्टॉल करने के लिए फ़ाइल चुनें।",
+  "Choose the original ggml-base.bin file for Whisper base.": "Whisper base की मूल ggml-base.bin फ़ाइल चुनें।",
+  "Finish other computer control or file selection first.": "पहले कंप्यूटर नियंत्रण या फ़ाइल चुनने का काम पूरा करें।",
+  "The window or computer changed. Choose the file again.": "विंडो या कंप्यूटर बदल गया। फ़ाइल फिर चुनें।",
+  "Could not add the speech model. Check the file and try again.":
+    "बोली का मॉडल नहीं जोड़ सके। फ़ाइल जाँचकर फिर कोशिश करें।",
+  "Back to call": "कॉल पर लौटें",
+  "OpenAI transcription": "OpenAI पर आवाज़ से टेक्स्ट",
+  "On-device transcription": "इसी डिवाइस पर आवाज़ से टेक्स्ट",
+  "Server transcription": "सर्वर पर आवाज़ से टेक्स्ट",
+  "Send after silence": "इतनी देर रुकने पर भेजें",
+  "The microphone is off. Type now or set up speech.": "माइक बंद है। अभी लिखें या बोलने के लिए सेटअप करें।",
+  "Audio settings": "ऑडियो सेटिंग",
   "Voice mode": "वॉइस मोड",
   Transcript: "बातचीत",
   "Open chat": "चैट खोलें",
@@ -160,8 +179,8 @@ export const voiceHi = {
   "Pause after a sentence to send it.": "वाक्य के बाद रुकें, वह भेज दिया जाएगा।",
   "This browser cannot use a microphone.": "इस ब्राउज़र में माइक का इस्तेमाल नहीं हो सकता।",
   "Only the owner can send voice to OpenAI.": "सिर्फ़ मालिक ही OpenAI पर आवाज़ भेज सकते हैं।",
-  "Your typed draft and attachments stay in the composer. Only the transcript is sent to the chat.":
-    "आपका लिखा ड्राफ़्ट और फ़ाइलें वहीं रहेंगी। चैट में सिर्फ़ आपकी बोली हुई बात लिखकर भेजी जाएगी।",
+  "Your spoken words appear as text in chat. Your draft and attachments stay in the composer.":
+    "आपकी बोली हुई बात चैट में टेक्स्ट के रूप में दिखेगी। ड्राफ़्ट और फ़ाइलें लिखने वाली जगह पर ही रहेंगी।",
   "Connection lost. Your microphone is off.": "कनेक्शन टूट गया। आपका माइक बंद है।",
   "Next reply": "अगला जवाब",
   "Recordings are saved.": "रिकॉर्डिंग सहेजी जाती हैं।",

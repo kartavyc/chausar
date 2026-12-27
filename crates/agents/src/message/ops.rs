@@ -80,6 +80,7 @@ fn only_owner(c: &Ctx, what: &str) -> Result<()> {
 
 pub(crate) fn register(s: &mut Setup) {
     s.machine::<MessageMachine>();
+    super::team_post::register(s);
     let o = &mut s.ops;
     o.add(
         Op::read("messages.list", "Read a conversation").describe("Messages in a conversation, newest first. Page back with `before`."),
@@ -117,6 +118,9 @@ pub(crate) fn register(s: &mut Setup) {
                 // The words stay under the sender's name, so nobody else may change them.
                 if m.sender != Sender::of(&c.actor) || m.sender == Sender::Chausar {
                     return Err(Error::invalid("You can edit your own messages. Reply to correct an agent."));
+                }
+                if m.parts.iter().any(|p| matches!(p, Part::TeamPost { .. })) {
+                    return Err(Error::invalid("To correct a team post, write a new one."));
                 }
                 let before = plain(
                     &m.parts.iter().filter(|p| matches!(p, Part::Text { .. })).cloned().collect::<Vec<_>>(),

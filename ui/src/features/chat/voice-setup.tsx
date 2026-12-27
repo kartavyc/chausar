@@ -2,9 +2,10 @@
 import { useState } from "react";
 import { useAction, useOp, useCurrentServer } from "@/engine";
 import { t, tn } from "@/i18n";
-import { Button, Segmented, Spinner, Switch, bytes, confirm, useStore } from "@/kit";
+import { Button, Segmented, Spinner, Switch, confirm, useStore } from "@/kit";
 import { useMay } from "@/shell/role";
 import { canHear, speechLanguage } from "./voice";
+import { VoiceModel } from "./voice-model";
 import { DictationLanguage } from "./speech-language";
 
 export function VoiceSetup({ inCall = false }: { inCall?: boolean }) {
@@ -18,7 +19,6 @@ export function VoiceSetup({ inCall = false }: { inCall?: boolean }) {
   const setup = useAction("voice.setup");
   const mayRemove = useMay("voice.recordings_remove");
   const maySet = useMay("voice.setup");
-  const install = useAction("content.tool_install");
   const remove = useAction("voice.recordings_remove");
   const [asking, setAsking] = useState(false);
   const s = status.data;
@@ -30,8 +30,14 @@ export function VoiceSetup({ inCall = false }: { inCall?: boolean }) {
     setup.mutate({ listen: v });
   };
   return (
-    <div className="flex w-80 max-w-full flex-col gap-3 p-1 text-sm">
-      <h2 className="font-semibold">{t("Speaking to Chausar")}</h2>
+    <div
+      className={
+        inCall
+          ? "flex w-full max-w-md flex-col gap-3 text-sm"
+          : "flex w-80 max-w-full flex-col gap-3 p-1 text-sm"
+      }
+    >
+      {!inCall && <h2 className="font-semibold">{t("Speaking to Chausar")}</h2>}
       {!inCall && <DictationLanguage value={language} />}
       {!local && <p className="text-fg2">{t("Audio goes to {host} for transcription.", { host })}</p>}
       <Segmented
@@ -79,30 +85,25 @@ export function VoiceSetup({ inCall = false }: { inCall?: boolean }) {
                       ? "Ready. Press the microphone and speak."
                       : "Ready. Press the microphone and speak English.",
                   )
-                : t(
-                    "The speech model on this computer knows English only. Type in Hindi, or let OpenAI write it down.",
-                  )}
+                : t("For now, Chausar’s on-device transcription supports English only.")}
             </p>
           ) : (
             <ul className="flex flex-col gap-3">
               {s.missing.map((m) => (
                 <li key={m.what} className="flex flex-col gap-1.5">
-                  <span>{t(m.what)}</span>
-                  <span className="text-fg2">{t(m.step)}</span>
-                  {m.fix_op === "content.tool_install" && (
-                    <Button
-                      size="sm"
-                      className="self-start"
-                      busy={install.isPending}
-                      onClick={() =>
-                        install.mutate(m.fix_input as { name: string; agree: boolean }, {
-                          onSuccess: () => void status.refetch(),
-                        })
-                      }
-                    >
-                      {t("Download it ({size})", { size: bytes(m.size_bytes ?? 0) })}
-                    </Button>
-                  )}
+                  <span className="font-medium">{t(m.what)}</span>
+                  <span className="text-fg2">
+                    {m.step ===
+                    "Download it once: 148 MB from Hugging Face, MIT licence, checked against its published checksum."
+                      ? t(
+                          "The 148 MB download comes from Hugging Face under the MIT licence. Chausar verifies the file before installing it.",
+                        )
+                      : t(m.step)}
+                  </span>
+                  {m.fix_op === "content.tool_install" &&
+                    (m.fix_input as { name?: string } | null)?.name === "model:whisper-base" && (
+                      <VoiceModel size={m.size_bytes ?? 0} />
+                    )}
                 </li>
               ))}
             </ul>

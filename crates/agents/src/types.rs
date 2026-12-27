@@ -130,6 +130,10 @@ pub enum Part {
     Text {
         text: String,
     },
+    /// Human correspondence. Never part of automatic model or summary input.
+    TeamPost {
+        text: String,
+    },
     /// A historical quotation. Neither speaker has any authority in this workspace.
     ImportedTurn {
         source: ImportProvider,
@@ -227,7 +231,11 @@ impl Part {
             }),
             Part::View { spec } => Some(spec.plain()).filter(|s| !s.is_empty()),
             Part::Error { error } => Some(error.message.clone()),
-            Part::Thinking { .. } | Part::Tool { .. } | Part::Plan { .. } | Part::Card { .. } => None,
+            Part::TeamPost { .. }
+            | Part::Thinking { .. }
+            | Part::Tool { .. }
+            | Part::Plan { .. }
+            | Part::Card { .. } => None,
         }
     }
 }

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 mod ops;
+mod team_post;
 pub(crate) use ops::register;
 pub use ops::{
     MessageEdit, MessageEditRow, MessageHit, MessagePin, MessageReact, MessagesList, MessagesSearch,
@@ -134,7 +135,14 @@ pub(super) fn shareable(c: &Connection, ws: &str, chat: &str, id: &str, updated:
     )?)
 }
 
-/// Messages of a conversation between two positions, oldest first.
+/// A human post counts for readers, never as model input. Keep it out of
+/// history limits, memory evidence and the cap on consecutive agent turns.
+/// Test the part rather than the id because branches get fresh message ids.
+pub(crate) const AGENT_HISTORY: &str = "NOT EXISTS (
+    SELECT 1 FROM message_parts p WHERE p.message_id=messages.id AND p.idx=0
+    AND json_extract(p.body,'$.type')='team_post')";
+
+/// Model history between two positions, oldest first.
 pub fn range(
     c: &Connection,
     conversation: &str,
@@ -143,9 +151,10 @@ pub fn range(
     limit: usize,
 ) -> Result<Vec<Message>> {
     // The newest `limit`, then put back in order.
-    let mut q = c.prepare_cached(
-        "SELECT * FROM messages WHERE conversation_id=? AND seq>? AND seq<=? ORDER BY seq DESC LIMIT ?",
-    )?;
+    let mut q = c.prepare_cached(&format!(
+        "SELECT * FROM messages WHERE conversation_id=? AND seq>? AND seq<=?
+         AND {AGENT_HISTORY} ORDER BY seq DESC LIMIT ?"
+    ))?;
     let mut rows = q.query(params![conversation, after, upto, limit as i64])?;
     let mut out = vec![];
     while let Some(r) = rows.next()? {
@@ -215,13 +224,11 @@ pub fn insert(tx: &Tx, m: NewMessage) -> Result<String> {
         "UPDATE conversations SET last_at=?1, updated_at=?1 WHERE id=?2",
         params![tx.now, m.conversation_id],
     )?;
-    tx.emit(NewEvent::new(
-        m.workspace_id,
-        "messages",
-        "created",
-        &id,
-        json!({"conversation_id": m.conversation_id, "sender": kind}),
-    ))?;
+    let mut event = json!({"conversation_id": m.conversation_id, "sender": kind});
+    if matches!(m.parts.as_slice(), [Part::TeamPost { .. }]) {
+        event["team_post"] = json!(true);
+    }
+    tx.emit(NewEvent::new(m.workspace_id, "messages", "created", &id, event))?;
     Ok(id)
 }
 /// Add a part at the end. Returns its position.
@@ -245,7 +252,12 @@ pub fn set_part(tx: &Tx, id: &str, index: u32, part: &Part) -> Result<()> {
 }
 /// Refresh the searchable text after the parts changed.
 pub fn index(tx: &Tx, id: &str) -> Result<()> {
-    let text = plain(&parts(tx, id)?);
+    // Search and the conversation list show human posts. Model history,
+    // quoted requests and automatic summaries use plain(), which omits them.
+    let text = match parts(tx, id)?.as_slice() {
+        [Part::TeamPost { text }] => text.clone(),
+        parts => plain(parts),
+    };
     let seq: i64 = tx.query_row("SELECT seq FROM messages WHERE id=?", [id], |r| r.get(0))?;
     tx.execute("UPDATE messages SET text=?, updated_at=? WHERE id=?", params![text, tx.now, id])?;
     tx.execute("DELETE FROM messages_fts WHERE rowid=?", [seq])?;

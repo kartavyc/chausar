@@ -5,6 +5,8 @@ use crate::tools::{self, Download};
 use chausar_kernel::{Code, Ctx, Effect, Error, Op, Result, Setup};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::io::Read;
+use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Capability {
@@ -112,6 +114,49 @@ fn download(name: &str) -> Result<Download> {
         .ok_or_else(|| Error::invalid(format!("Chausar does not know a tool called \"{name}\".")))
 }
 
+// Read only an owner's selected regular file. Check the open handle as well as
+// the path and cap reads even if the file grows between the size check and EOF.
+// Keep the original location out of errors, the licence and the source receipt.
+fn selected_file(path: &Path, model: &Download) -> Result<Vec<u8>> {
+    let invalid = || Error::invalid("Choose a regular file matching the model's published size.");
+    let size = model.size_bytes.filter(|_| model.pinned()).ok_or_else(invalid)?;
+    let before = path.symlink_metadata().map_err(|_| invalid())?;
+    if !before.is_file() || before.len() != size {
+        return Err(invalid());
+    }
+    let mut open = std::fs::File::options();
+    open.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        open.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_OPEN_REPARSE_POINT: do not follow a replacement link.
+        open.custom_flags(0x0020_0000);
+    }
+    let file = open.open(path).map_err(|_| invalid())?;
+    let current = file.metadata().map_err(|_| invalid())?;
+    if !current.is_file() || current.len() != size {
+        return Err(invalid());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (current.dev(), current.ino()) != (before.dev(), before.ino()) {
+            return Err(invalid());
+        }
+    }
+    let mut bytes = Vec::with_capacity(size as usize + 1);
+    file.take(size + 1).read_to_end(&mut bytes).map_err(|_| invalid())?;
+    if bytes.len() as u64 != size {
+        return Err(invalid());
+    }
+    Ok(bytes)
+}
+
 pub fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(
@@ -143,8 +188,11 @@ pub fn register(s: &mut Setup) {
         Op::write("content.tool_add_file", "Add a model or tool from a file").describe("Use a copy of a model or tool the owner already has. Chausar copies it into its tools folder with its licence notice.").ui_only(),
         |c: Ctx, i: ToolAddFile| async move {
             let d = download(&i.name)?;
-            let bytes = std::fs::read(&i.path).map_err(|e| Error::invalid(format!("Could not read {}.", i.path)).detail(e))?;
-            Ok(tools::add_file(&c, &d, &bytes, &format!("file chosen by the owner: {}", i.path))?.to_string_lossy().to_string())
+            tokio::task::spawn_blocking(move || {
+                let bytes = selected_file(Path::new(&i.path), &d)?;
+                let installed = tools::add_file(&c, &d, &bytes, "File chosen by the owner")?;
+                Ok(installed.to_string_lossy().to_string())
+            }).await?
         },
     );
 }

@@ -146,12 +146,12 @@ pub async fn summarise(
         // Even an oversized request must remain intact. Keep every input still
         // being worked on, including an earlier one in a multi-message request.
         let protected: Option<i64> = db.query_row(
-            "SELECT min(seq) FROM (
-             SELECT max(seq) AS seq FROM messages WHERE conversation_id=?1 AND sender IN ('owner','person')
+            &format!("SELECT min(seq) FROM (
+             SELECT max(seq) AS seq FROM messages WHERE conversation_id=?1 AND sender IN ('owner','person') AND {}
              UNION ALL
              SELECT m.seq FROM runs r JOIN run_inputs i ON r.id=i.run_id JOIN messages m ON m.id=i.ref
              WHERE r.conversation_id=?1 AND m.conversation_id=?1 AND i.kind='message'
-             AND r.state NOT IN ('done','stopped','failed'))",
+             AND r.state NOT IN ('done','stopped','failed'))", message::AGENT_HISTORY),
             [conversation],
             |r| r.get(0),
         )?;

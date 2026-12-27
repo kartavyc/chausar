@@ -24,6 +24,11 @@ export function useVoiceChoice() {
   }, [host, ws]);
 }
 
+export const liveDisclosure = () =>
+  t(
+    "Sends speech and replies to OpenAI for audio processing. AI-generated voice. About US$0.017 per minute of input. Output and chat cost extra.",
+  );
+
 export function VoiceChoices({
   agents,
   live,
@@ -45,21 +50,23 @@ export function VoiceChoices({
   return (
     <div className="w-full max-w-md space-y-2 text-sm">
       {options && (
-        <div className="space-y-2 rounded-lg border border-line p-3">
-          <span className="font-medium">{t("OpenAI live audio")}</span>
-          <p className="text-xs text-fg2">
-            {t(
-              "Sends speech and replies to OpenAI. AI-generated voice. About US$0.017 per minute of input. Output and chat cost extra.",
-            )}
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line p-3">
+          <div className="flex items-center gap-2">
+            <span className="font-medium">{t("OpenAI live audio")}</span>
+            <span
+              className={
+                live
+                  ? "rounded bg-accent-soft px-2 py-0.5 text-accent-text"
+                  : "rounded bg-wash px-2 py-0.5 text-fg2"
+              }
+            >
+              {live ? t("On") : t("Off")}
+            </span>
+          </div>
+          {!live && <p className="text-sm text-fg2">{liveDisclosure()}</p>}
           <div>
             {options.connected ? (
-              <Button
-                size="sm"
-                kind={live ? "primary" : "plain"}
-                aria-pressed={live}
-                onClick={() => choose(!live)}
-              >
+              <Button size="sm" kind="plain" aria-pressed={live} onClick={() => choose(!live)}>
                 {live ? t("Turn off live audio") : t("Use for this call")}
               </Button>
             ) : (

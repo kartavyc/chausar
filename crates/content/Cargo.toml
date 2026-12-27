@@ -45,5 +45,8 @@ pdf-writer = "0.12"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 tract-onnx = "0.23"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 axum.workspace = true

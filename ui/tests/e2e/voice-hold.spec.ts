@@ -3,9 +3,35 @@ import { expect, test, type Stage } from "./fixtures";
 
 test.use({ launchOptions: { args: ["--mute-audio", "--autoplay-policy=no-user-gesture-required"] } });
 
-async function studio(page: Page, app: Stage, englishOnly = false) {
+async function studio(page: Page, app: Stage, englishOnly = false, hindi = false) {
   const ws = await app.workspace("Voice controls");
-  await page.addInitScript(() => {
+  await page.addInitScript((hi) => {
+    if (hi) {
+      const prefs = JSON.parse(localStorage.getItem("chausar.prefs") ?? "{}");
+      localStorage.setItem("chausar.prefs", JSON.stringify({ ...prefs, language: "hi" }));
+    }
+    Object.defineProperty(window, "SpeechSynthesisUtterance", {
+      value: class {
+        constructor(public text: string) {}
+      },
+    });
+    let sample: SpeechSynthesisUtterance | undefined;
+    Object.defineProperty(window, "speechSynthesis", {
+      value: {
+        getVoices: () =>
+          ["en-IN", "hi-IN"].map((lang) => ({ lang, name: "Test", voiceURI: lang, localService: true })),
+        speak: (u: SpeechSynthesisUtterance) => {
+          sample = u;
+          u.onstart?.({} as SpeechSynthesisEvent);
+        },
+        cancel: () => {
+          sample?.onend?.({} as SpeechSynthesisEvent);
+          sample = undefined;
+        },
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      },
+    });
     const tracks: MediaStreamTrack[] = [];
     const attempts: string[] = [];
     Object.defineProperty(window, "micState", {
@@ -38,7 +64,7 @@ async function studio(page: Page, app: Stage, englishOnly = false) {
       }
       return dest.stream;
     };
-  });
+  }, hindi);
   const requests: string[] = [];
   const said: string[] = [];
   const languages: string[] = [];
@@ -80,9 +106,10 @@ async function studio(page: Page, app: Stage, englishOnly = false) {
     page.evaluate(() => (window as unknown as { micState: { attempts: string[]; open: number } }).micState);
   const open = () => state().then((s) => s.open);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  const dialog = page.getByRole("dialog", { name: "Voice mode" });
-  await button("Voice mode").click();
-  await expect(button("Start talking")).toBeVisible();
+  const mode = hindi ? "वॉइस मोड" : "Voice mode";
+  const dialog = page.getByRole("dialog", { name: mode });
+  await button(mode).click();
+  await expect(button(hindi ? "बात शुरू करें" : "Start talking")).toBeVisible();
   const hold = button("Hold to talk");
   const selectHold = () => dialog.getByRole("radio", { name: "Hold to talk" }).click();
   const input = dialog.getByRole("combobox", { name: "Microphone", exact: true });
@@ -96,7 +123,23 @@ test("choose and test a microphone privately, remember timing, and handle permis
 }, info) => {
   const { button, dialog, input, state, open, requests } = await studio(page, app);
   expect((await state()).attempts).toEqual([]);
-  const pause = dialog.getByRole("combobox", { name: "Pause" });
+  await expect(button("Audio settings")).toHaveAttribute("aria-expanded", "false");
+  await expect(input).toHaveCount(0);
+  await expect(dialog.getByText("On-device transcription")).toBeVisible();
+  await expect(dialog).not.toContainText("OpenAI");
+  const shortcuts = dialog.getByText("Keyboard shortcuts");
+  await shortcuts.press("Enter");
+  await expect(dialog.getByText(/Alt \+ M to mute/)).toBeVisible();
+  await shortcuts.press("Enter");
+  await button("Preview device voice").press("Enter");
+  await button("Stop sample").press("Enter");
+  await expect(button("Preview device voice")).toBeFocused();
+  expect((await state()).attempts).toEqual([]);
+  await page.screenshot({ path: info.outputPath("ready.png"), animations: "disabled" });
+  await button("Audio settings").press("Enter");
+  await expect(button("Back to call")).toHaveAttribute("aria-expanded", "true");
+  await expect(dialog.getByText("Off", { exact: true })).toBeVisible();
+  const pause = dialog.getByRole("combobox", { name: "Send after silence" });
   const speed = dialog.getByRole("combobox", { name: "Next reply" });
   await pause.selectOption("2500");
   await speed.selectOption("1.5");
@@ -111,6 +154,7 @@ test("choose and test a microphone privately, remember timing, and handle permis
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 390, height: 844 });
   await button("Voice mode").click();
+  await button("Audio settings").click();
   await expect(input).toHaveValue("external");
   await expect(pause).toHaveValue("2500");
   await expect(speed).toHaveValue("1.5");
@@ -164,6 +208,7 @@ test("leaving the button or window cancels before even a live service can receiv
   page,
 }) => {
   const { button, hold, selectHold, said, open, requests, hearing } = await studio(page, app);
+  await button("Audio settings").click();
   await button("Use for this call").click();
   await selectHold();
   await button("Read aloud").click();
@@ -200,6 +245,7 @@ test("leaving the button or window cancels before even a live service can receiv
 
 test("a delayed microphone cannot resume after release or closing during a test", async ({ app, page }) => {
   const { button, hold, selectHold, input, state, open, requests } = await studio(page, app);
+  await button("Audio settings").click();
   await input.selectOption("slow");
   await selectHold();
   await hold.click();
@@ -219,8 +265,9 @@ test("hands-free mode waits for the chosen pause and captures the chosen microph
   page,
 }) => {
   const { button, dialog, hearing, input, requests, said, state } = await studio(page, app);
+  await button("Audio settings").click();
   await input.selectOption("external");
-  await dialog.getByRole("combobox", { name: "Pause" }).selectOption("4000");
+  await dialog.getByRole("combobox", { name: "Send after silence" }).selectOption("4000");
   await button("Start talking").click();
   await hearing();
   expect((await state()).attempts).toEqual(["external"]);
@@ -241,6 +288,7 @@ test("talk key is call-only and Hindi speech is independent of the app language"
     await studio(page, app);
   await selectHold();
   const key = dialog.getByRole("combobox", { name: "Talk key" });
+  await dialog.getByRole("button", { name: "Audio settings" }).click();
   const language = dialog.getByRole("combobox", { name: "Dictation language" });
   await language.selectOption("hi");
   await key.selectOption("V");
@@ -272,6 +320,7 @@ test("talk key is call-only and Hindi speech is independent of the app language"
   await button("End").click();
   await button("Voice mode").click();
   await expect(key).toHaveValue("");
+  await button("Audio settings").click();
   await expect(language).toHaveValue("hi");
   await hold.focus();
   await page.keyboard.press("v");
@@ -281,18 +330,83 @@ test("talk key is call-only and Hindi speech is independent of the app language"
 test("an unsupported language never picks a paid service automatically", async ({ page, app }) => {
   const { dialog, selectHold, hold, state, requests } = await studio(page, app, true);
   await selectHold();
+  await dialog.getByRole("button", { name: "Audio settings" }).click();
   const language = dialog.getByRole("combobox", { name: "Dictation language" });
   await language.selectOption("hi");
   await expect(hold).toHaveCount(0);
-  await expect(dialog).toContainText("This speech model supports English only.");
+  await expect(dialog).toContainText("For now, Chausar’s on-device transcription supports English only.");
   const service = dialog.getByRole("checkbox", { name: "Use OpenAI for this call" });
   await expect(service).not.toBeChecked();
   await service.check();
   await expect(hold).toBeVisible();
+  await expect(dialog.getByText("OpenAI transcription")).toBeVisible();
+  await expect(dialog.getByText(/OpenAI transcribes your voice. Charges apply./)).toBeVisible();
   await service.uncheck();
   await expect(hold).toHaveCount(0);
   await language.selectOption("en");
   await expect(hold).toBeVisible();
   expect((await state()).attempts).toEqual([]);
   expect(requests).toEqual([]);
+});
+
+test("Hindi voice controls keep paid audio optional and the microphone off until explicit start", async ({
+  page,
+  app,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
+  const { button, dialog, state, requests, open } = await studio(page, app, false, true);
+  const local = dialog.getByText("इसी डिवाइस पर आवाज़ से टेक्स्ट");
+  const fits = async () => {
+    expect(
+      await dialog.evaluate((box) =>
+        [box, ...box.querySelectorAll("header, footer, header span, [class*=overflow-auto]")].every(
+          (el) => el.scrollWidth <= el.clientWidth + 1,
+        ),
+      ),
+    ).toBe(true);
+  };
+  await expect(local).toBeVisible();
+  await expect(dialog.getByRole("combobox", { name: "इतनी देर रुकने पर भेजें" })).toHaveValue("900");
+  await fits();
+  await page.screenshot({ path: info.outputPath("ready-hi.png"), animations: "disabled" });
+  await button("ऑडियो सेटिंग").press("Enter");
+  await expect(dialog.getByText("बंद", { exact: true })).toBeVisible();
+  await expect(local).toBeVisible();
+  await button("इस कॉल में इस्तेमाल करें").press("Enter");
+  await expect(dialog.getByText("चालू", { exact: true })).toBeVisible();
+  await button("कॉल पर लौटें").press("Enter");
+  await expect(local).toHaveCount(0);
+  await expect(dialog.getByText("OpenAI लाइव ऑडियो")).toBeVisible();
+  await expect(dialog.getByText(/US\$0.017/)).toHaveCount(1);
+  await expect(dialog.getByText(/US\$0.017/)).toBeInViewport({ ratio: 1 });
+  await expect(button("बात शुरू करें")).toBeInViewport({ ratio: 1 });
+  await fits();
+  await page.screenshot({ path: info.outputPath("live-hi.png"), animations: "disabled" });
+  await page.keyboard.press("Escape");
+  await expect(button("वॉइस मोड")).toBeFocused();
+  await button("वॉइस मोड").press("Enter");
+  await expect(local).toBeVisible();
+  await expect(dialog).not.toContainText("OpenAI");
+  expect((await state()).attempts).toEqual([]);
+  expect(requests).toEqual([]);
+  await button("बात शुरू करें").press("Enter");
+  await expect.poll(open).toBe(1);
+  await expect(
+    dialog.locator("svg[viewBox='0 0 286 80'] rect").filter({ visible: true }).first(),
+  ).toBeVisible();
+  await expect
+    .poll(() =>
+      dialog
+        .locator("svg[viewBox='0 0 286 80'] rect[height]")
+        .evaluateAll((bars) => bars.some((b) => Number(b.getAttribute("height")) > 10)),
+    )
+    .toBe(true);
+  await page.screenshot({ path: info.outputPath("hearing-hi.png"), animations: "disabled" });
+  await page.keyboard.press("Alt+m");
+  await expect.poll(open).toBe(0);
+  await expect(button("माइक चालू करें")).toBeVisible();
+  await fits();
+  await page.keyboard.press("Escape");
+  await expect(button("वॉइस मोड")).toBeFocused();
 });

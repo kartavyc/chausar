@@ -106,18 +106,20 @@ export function VoiceInput({
   talkKey,
   setKey,
   live,
+  showDevices,
   settings,
   change,
   checking,
   setChecking,
 }: ReturnType<typeof useVoiceInput> & {
   live: boolean;
+  showDevices: boolean;
   checking: boolean;
   setChecking: (value: boolean) => void;
 }) {
   return (
     <div className="w-full max-w-md space-y-2 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-center gap-2">
         <Segmented
           label={t("When to send")}
           value={settings.hold ? "hold" : "open"}
@@ -155,7 +157,7 @@ export function VoiceInput({
         )}
         {!settings.hold && (
           <label className="flex flex-wrap items-center gap-1 text-fg2">
-            {t("Pause")}
+            {t("Send after silence")}
             <select
               className={selectStyle}
               value={settings.pause}
@@ -170,8 +172,17 @@ export function VoiceInput({
           </label>
         )}
       </div>
-      {!live && <DictationLanguage disabled={checking} value={language} choose={setLanguage} />}
-      <MicrophoneCheck settings={settings} change={change} checking={checking} setChecking={setChecking} />
+      {showDevices && (
+        <div className="mt-4 space-y-3">
+          <MicrophoneCheck
+            settings={settings}
+            change={change}
+            checking={checking}
+            setChecking={setChecking}
+          />
+          {!live && <DictationLanguage disabled={checking} value={language} choose={setLanguage} />}
+        </div>
+      )}
     </div>
   );
 }

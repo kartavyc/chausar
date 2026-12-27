@@ -1,4 +1,3 @@
-import { Mic } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { useWho } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
@@ -42,10 +41,10 @@ export function Transcript({ voice: v }: { voice: Call }) {
         const box = e.currentTarget;
         if (box.scrollHeight - box.scrollTop - box.clientHeight < 48) pinned.current = true;
       }}
-      className="min-h-28 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 pb-3 text-base leading-relaxed [overflow-wrap:anywhere] narrow:px-3"
+      className="mt-3 min-h-28 flex-1 space-y-5 overflow-y-auto overscroll-contain px-3 py-3 text-base leading-relaxed [overflow-wrap:anywhere] narrow:px-1"
     >
       {!v.lines.length && !v.partial && (
-        <p className="text-sm text-mute">
+        <p className="mt-3 text-center text-sm text-mute">
           {v.capture === "typing"
             ? t("Only new messages will appear here.")
             : t("Your words appear here after you speak.")}
@@ -54,15 +53,19 @@ export function Transcript({ voice: v }: { voice: Call }) {
       {v.lines.map((m) => {
         const text = spokenText(m);
         if (!text) return null;
+        const mine = who.mine(m.sender);
         const reading = v.reading?.id === m.id && v.speaking && text === v.reading.text ? v.reading : null;
         return (
-          <div key={m.id} className="space-y-1">
+          <div
+            key={m.id}
+            className={
+              mine
+                ? "ml-auto w-fit max-w-[88%] space-y-1 rounded-xl bg-wash px-4 py-2.5"
+                : "mr-auto max-w-[94%] space-y-1"
+            }
+          >
             <h3
-              className={
-                who.mine(m.sender)
-                  ? "text-xs font-semibold text-fg2"
-                  : "text-xs font-semibold text-accent-text"
-              }
+              className={mine ? "text-xs font-semibold text-fg2" : "text-xs font-semibold text-accent-text"}
             >
               {who.actor(m.sender)}
             </h3>
@@ -96,8 +99,11 @@ export function Signal({ levels }: { levels: number[] }) {
   // Empty positions are silence. Reduced motion keeps a single level meter.
   const last = levels.at(-1) ?? 0;
   return (
-    <div aria-hidden className="flex h-24 w-full items-center justify-center text-accent-text">
-      <svg viewBox="0 0 286 80" className="w-[min(19rem,86%)] motion-reduce:hidden" fill="currentColor">
+    <div
+      aria-hidden
+      className="flex h-10 w-36 shrink-0 items-center justify-center overflow-hidden text-accent-text narrow:w-20"
+    >
+      <svg viewBox="0 0 286 80" className="w-full motion-reduce:hidden" fill="currentColor">
         {Array.from({ length: 48 }, (_, i) => {
           const height = 4 + (levels[levels.length - 48 + i] ?? 0) * 72;
           return (
@@ -113,8 +119,7 @@ export function Signal({ levels }: { levels: number[] }) {
           );
         })}
       </svg>
-      <div className="hidden items-center gap-1 motion-reduce:flex">
-        <Mic size={18} />
+      <div className="hidden w-full items-center gap-0.5 motion-reduce:flex">
         {Array.from({ length: 24 }, (_, i) => (
           <span
             key={i}

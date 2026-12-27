@@ -2,6 +2,11 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Post to the team without asking an agent": "एजेंट से पूछे बिना टीम को संदेश भेजें",
+  "The team or chat changed. Review it before posting.": "टीम या चैट बदल गई है। भेजने से पहले जाँचें।",
+  "Keep a team post within 4,000 characters.": "टीम के लिए संदेश 4,000 अक्षरों तक रखें।",
+  "Only a current member or owner can post here.": "यहाँ सिर्फ़ मौजूदा सदस्य या मालिक संदेश भेज सकते हैं।",
+  "To correct a team post, write a new one.": "टीम के संदेश में सुधार के लिए नया संदेश लिखें।",
   "Review earlier results for a task handoff": "काम सौंपने से पहले पिछले नतीजे देखें",
   "Keep the handoff short and leave out passwords, keys and codes.":
     "काम के निर्देश छोटे रखें और पासवर्ड, कुंजियाँ या कोड शामिल न करें।",

@@ -1030,6 +1030,11 @@ export type AttachmentRevision = {
 /** What the text is for. Employers may be told a salary or a notice period; candidates must not be told terms nobody has decided. */
 export type Audience = "candidate" | "employer";
 
+export type AudienceCheck = {
+  /** Include a review of current readers in this workspace only. */
+  for_post?: boolean;
+};
+
 /** How far an agent may go without being asked. */
 export type Autonomy = "suggest" | "prepare" | "within_limits" | "autonomous";
 
@@ -1817,6 +1822,7 @@ export type ChatAudience = {
   /** Owner devices can read every workspace, and are not counted here. Neither is this caller. */
   other_devices: number;
   pending_invite: boolean;
+  review?: TeamAccess | null;
 };
 
 export type ChatData = {
@@ -8423,6 +8429,9 @@ export type Part = {
   type: "text";
   text: string;
 } | {
+  type: "team_post";
+  text: string;
+} | {
   type: "imported_turn";
   source: ImportProvider;
   speaker: ImportSpeaker;
@@ -13771,6 +13780,12 @@ export type TeachCorrection = {
   target: LessonTarget;
 };
 
+export type TeamAccess = {
+  revision: string;
+  /** The same public attribution as people.list. Owners can always read. */
+  readers: WorkspacePerson[];
+};
+
 export type TeamChat = {
   id?: string | null;
   archived: boolean;
@@ -13780,6 +13795,17 @@ export type TeamChat = {
 export type TeamChatLookup = {
   team_id: string;
   personal: boolean;
+};
+
+export type TeamPost = {
+  conversation_id: string;
+  text: string;
+  /** A new UUID per draft. Retry a lost receipt with the same key. */
+  request_id: string;
+  /** Agent ids in sorted order. */
+  expected_agents: string[];
+  /** Workspace review from people.audiences with for_post enabled. */
+  expected_access: string;
 };
 
 export type TeamRoom = {
@@ -17349,6 +17375,8 @@ export interface Ops {
   "messages.list": { input: MessagesList; output: Message[] };
   /** Pin a message (write) */
   "messages.pin": { input: MessagePin; output: Message };
+  /** Post to the team without asking an agent (write) */
+  "messages.post_to_team": { input: TeamPost; output: Message };
   /** Messages waiting their turn (read) */
   "messages.queue": { input: QueueOf; output: QueuedMessage[] };
   /** Take a message out of the queue (write) */
@@ -17598,7 +17626,7 @@ export interface Ops {
   /** Take back an approval (write) */
   "outreach.undo": { input: SequenceStepRef; output: Sequence };
   /** Check who can read workspace chats (read) */
-  "people.audiences": { input: Empty; output: ChatAudience[] };
+  "people.audiences": { input: AudienceCheck; output: ChatAudience[] };
   /** List people in this workspace (read) */
   "people.list": { input: Empty; output: WorkspacePerson[] };
   /** What this device may do (read) */

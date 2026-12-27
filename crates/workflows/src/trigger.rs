@@ -245,7 +245,7 @@ pub fn on_event(k: &Kernel, e: &Event) -> Result<()> {
     let Some(ws) = &e.workspace_id else { return Ok(()) };
     // Imported rows have a single batch trigger. Don't query or decode the same list of
     // triggers for each individual row of a large import.
-    if imported_row(e) {
+    if skip_automatic_work(e) {
         return Ok(());
     }
     if e.topic == "workspaces" && e.kind == "updated" {
@@ -295,6 +295,12 @@ fn exact_sender(filter: &str, address: &str, email: bool) -> bool {
     }
 }
 
+fn skip_automatic_work(e: &Event) -> bool {
+    // A team post asks for no automatic work, even when a workflow
+    // listens for every new message.
+    (e.topic == "messages" && e.data["team_post"] == true) || imported_row(e)
+}
+
 fn imported_row(e: &Event) -> bool {
     e.topic == "objects" && e.data.get("batch").is_some_and(|b| !b.is_null())
 }
@@ -306,7 +312,7 @@ fn fits(t: &TriggerConfig, e: &Event, now: Ms) -> bool {
     };
     // A record that came in with a file starts nothing by itself: the file's one `imported`
     // event does, once for all of them.
-    if imported_row(e) {
+    if skip_automatic_work(e) {
         return false;
     }
     match t {

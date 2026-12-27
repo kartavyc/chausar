@@ -73,6 +73,7 @@ export type ComposerHandle = {
 
 export function Composer({
   draftKey: areaKey,
+  onModeBusy,
   placeholder,
   team,
   working,
@@ -91,6 +92,7 @@ export function Composer({
   ref,
 }: {
   draftKey: string;
+  onModeBusy?: (busy: boolean) => void;
   /** Set in a conversation: there one can talk it through, with answers read aloud. */
   conversationId?: string;
   messages?: Message[];
@@ -383,6 +385,12 @@ export function Composer({
       e.preventDefault();
     }
   };
+  // Hand the editor to the other mode only when no operation needs this one.
+  const modeBusy = sending || talking || !!voice.mode || voice.stage !== "off" || uploading;
+  useLayoutEffect(() => {
+    onModeBusy?.(modeBusy);
+    return () => onModeBusy?.(false);
+  }, [modeBusy, onModeBusy]);
   const onPaste = (e: ClipboardEvent) => {
     if (!e.clipboardData.files.length) return;
     e.preventDefault();
@@ -396,7 +404,7 @@ export function Composer({
       <div
         className={conversation ? "@container flex min-w-0 flex-wrap items-center gap-x-1 pb-1" : "contents"}
       >
-        {conversation && <Audience />}
+        {conversation && !onModeBusy && <Audience />}
         <ChatModel
           key={"model" + draftKey}
           conversation={conversation}

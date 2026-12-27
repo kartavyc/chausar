@@ -322,11 +322,17 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
     if dropped {
         // Only the original human question, never page excerpts, filenames or private
         // reasoning. A quote for context cannot renew an old instruction or permission.
-        let opening: Option<(String, i64)> = c.query_row(
-            "SELECT id, seq FROM messages WHERE conversation_id=? AND sender IN ('owner','person') AND seq<=? ORDER BY seq LIMIT 1",
-            params![conv.id, cut],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        ).optional()?;
+        let opening: Option<(String, i64)> = c
+            .query_row(
+                &format!(
+                    "SELECT id, seq FROM messages WHERE conversation_id=? AND sender IN ('owner','person')
+                AND seq<=? AND {} ORDER BY seq LIMIT 1",
+                    message::AGENT_HISTORY
+                ),
+                params![conv.id, cut],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
         let mut notice =
             "[From Chausar] Earlier messages are not shown. Find them with messages.search.".to_string();
         if let Some((id, seq)) = opening

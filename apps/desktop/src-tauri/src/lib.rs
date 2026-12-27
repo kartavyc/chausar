@@ -18,6 +18,7 @@ mod screen_key;
 mod secure_key;
 mod tray;
 mod updates;
+mod voice_model;
 
 use engine::{Conn, Engine, Problem};
 use serde_json::{Value, json};
@@ -469,6 +470,8 @@ pub fn run() {
             screen_key::screen_shortcut,
             screen_key::take_screen_selection,
             secure_key::enter_connection_key,
+            voice_model::choose_voice_model,
+            voice_model::finish_voice_model,
             notify::take_notice,
             notify::notice_preferences
         ]))

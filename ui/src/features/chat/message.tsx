@@ -79,7 +79,7 @@ export type MessageProps = {
   again?: boolean;
   quoted?: Message;
   onShare?: (preview: string) => void;
-  onReply: (m: Message) => void;
+  onReply?: (m: Message) => void;
   onFollow?: (prompt: string) => void;
   onGoTo: (id: string) => void;
   found?: boolean;
@@ -100,7 +100,8 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
   const allowPost = useMemo(() => owner && designs && Boolean(replyWords(m)), [owner, designs, m]);
   const composePost = allowPost ? () => makePost(true) : undefined;
   const items = useMessageMenu(p, () => setEditing(true), composePost);
-  const replies = useMay("messages.send");
+  const teamPost = parts.some((p) => p.type === "team_post");
+  const replies = useMay("messages.send") && !teamPost && !!p.onReply;
   const mine = p.mine;
   const imported = parts.some((part) => part.type === "imported_turn");
   const name = imported ? t("Imported conversation") : agent ? agentName(agent) : (from ?? "Chausar");
@@ -162,7 +163,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
               {body}
               {lesson && lesson.proposed.length > 0 && <SuggestedSkill ids={lesson.proposed} />}
             </div>
-            {!editing && !imported && <ChatConnections sent text={textOf(parts)} />}
+            {!editing && !imported && !teamPost && <ChatConnections sent text={textOf(parts)} />}
           </div>
         ) : (
           <div className="flex gap-3">
@@ -221,7 +222,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
                 size="sm"
                 icon={MessageSquareReply}
                 label={t("Reply to this")}
-                onClick={() => p.onReply(m)}
+                onClick={() => p.onReply?.(m)}
               />
             )}
             <Menu
@@ -482,7 +483,9 @@ function useMessageMenu(
         onSelect: () => onShare(text().slice(0, 240)),
       },
     onPost && { label: t("Use in a post"), icon: ImagePlus, onSelect: onPost },
-    mine && can("messages.edit") && { label: t("Edit"), icon: Pencil, onSelect: onEdit },
+    mine &&
+      can("messages.edit") &&
+      !m.parts.some((p) => p.type === "team_post") && { label: t("Edit"), icon: Pencil, onSelect: onEdit },
     "separator",
     mine &&
       m.state === "complete" &&

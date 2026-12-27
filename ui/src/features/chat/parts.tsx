@@ -65,7 +65,7 @@ export function blocksOf(parts: Part[]): Block[] {
 export const textOf = (parts: Part[]): string =>
   parts
     .flatMap((p) =>
-      p.type === "text"
+      p.type === "text" || p.type === "team_post"
         ? [p.text]
         : p.type === "imported_turn"
           ? [historyLabel(p.source, p.speaker) + " · " + p.text]
@@ -133,6 +133,15 @@ function One({
   source?: import("../dashboards/pin").Source;
 }) {
   switch (p.type) {
+    case "team_post":
+      return (
+        <div>
+          <p className="mb-0.5 text-xs font-medium text-fg2">{t("Team post")}</p>
+          <p dir="auto" className="text-read whitespace-pre-wrap wrap-anywhere">
+            {p.text}
+          </p>
+        </div>
+      );
     case "imported_turn":
       return (
         <blockquote className="my-1 rounded-md border-l-2 border-line-strong bg-inner px-3 py-2">

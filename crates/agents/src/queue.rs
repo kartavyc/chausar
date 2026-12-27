@@ -561,7 +561,12 @@ pub fn pass_floor(tx: &Tx, r: &Run) -> Result<()> {
         team.push((id.clone(), agent::get(tx, id)?.name));
     }
     let said: u32 = tx.query_row(
-        "SELECT count(*) FROM messages WHERE conversation_id=?1 AND sender='agent' AND seq>coalesce((SELECT max(seq) FROM messages WHERE conversation_id=?1 AND sender IN ('owner','person')),0)",
+        &format!(
+            "SELECT count(*) FROM messages WHERE conversation_id=?1 AND sender='agent'
+            AND seq>coalesce((SELECT max(seq) FROM messages WHERE conversation_id=?1
+                AND sender IN ('owner','person') AND {}),0)",
+            message::AGENT_HISTORY
+        ),
         [&c.id],
         |x| x.get(0),
     )?;

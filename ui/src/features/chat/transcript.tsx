@@ -43,7 +43,7 @@ export function TranscriptView({
   conversation: Conversation;
   beside: boolean;
   jump: boolean;
-  onReply: (m: Message) => void;
+  onReply?: (m: Message) => void;
   onFollow?: (prompt: string) => void;
   /** After the last message: what is being worked on right now. */
   foot?: ReactNode;

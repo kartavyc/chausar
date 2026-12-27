@@ -20,7 +20,7 @@ CREATE TABLE device_teams(
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub(super) struct PendingPairing {
-    id: String,
+    pub(super) id: String,
     name: Option<String>,
     role: Role,
     /// Absent for broad invitations. Do not return codes, fingerprints, or pairing URLs.

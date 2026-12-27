@@ -4,7 +4,7 @@
 //! noticed it. A lower one never replaces or outranks a higher one. Forgetting deletes.
 
 use crate::mark;
-use crate::message::{forget_sessions, fts_query};
+use crate::message::{AGENT_HISTORY, forget_sessions, fts_query};
 use crate::run::Run;
 use crate::types::*;
 use chausar_kernel::{Actor, DAY, Error, Ms, NewEvent, Result, Tx, enum_col, enum_str, json_col, new_id};
@@ -170,7 +170,10 @@ fn quoted(c: &Connection, conversation: &str, quote: &str) -> Result<Option<Stri
     if want.len() < 4 {
         return Ok(None);
     }
-    let mut q = c.prepare_cached("SELECT id, text FROM messages WHERE conversation_id=? AND sender='owner' ORDER BY seq DESC LIMIT 400")?;
+    let mut q = c.prepare_cached(&format!(
+        "SELECT id, text FROM messages WHERE conversation_id=? AND sender='owner'
+         AND {AGENT_HISTORY} ORDER BY seq DESC LIMIT 400"
+    ))?;
     for r in q.query_map([conversation], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
         let (id, text) = r?;
         if format!(" {} ", words(&text).join(" ")).contains(&format!(" {want} ")) {

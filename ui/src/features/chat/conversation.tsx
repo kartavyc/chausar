@@ -1,4 +1,5 @@
 /** One conversation: what was said, what is happening, what waits in line, and where to write. */
+import { TeamPostComposer, useTeamPost } from "./team-post";
 import { useDraftWriter } from "./draft-writer";
 import { InitialChat } from "./initial";
 import { Activity, CircleAlert } from "lucide-react";
@@ -52,6 +53,8 @@ export function ConversationView({
   const writes = writer.owns;
   const mayStop = useMay("runs.stop");
   const asleep = useAsleep();
+  const mode = useTeamPost(c, writer.area, asleep);
+  const ask = writes && !mode.active;
   const [follow, setFollow] = useState<{ prompt: string; conversation_id: string; agent_id?: string } | null>(
     null,
   );
@@ -99,15 +102,15 @@ export function ConversationView({
   return (
     <div
       ref={speech.pane}
-      data-drop-zone={writes ? zone : undefined}
+      data-drop-zone={ask ? zone : undefined}
       className="relative flex h-full min-h-0 flex-col"
-      {...(writes ? drop.on : {})}
+      {...(ask ? drop.on : {})}
     >
       {!beside && !asleep && c.state !== "archived" && (c.kind === "group" || c.kind === "direct") && (
         <ChatJobs
           key={c.id}
           chat={c}
-          quote={writes && c.state === "open" ? (text) => composer.current?.quote(text) : undefined}
+          quote={ask && c.state === "open" ? (text) => composer.current?.quote(text) : undefined}
         />
       )}
       {last || !data.latest.data ? (
@@ -125,7 +128,7 @@ export function ConversationView({
             }
           >
             <AddQuote
-              value={writes && c.state !== "archived" ? (words) => composer.current?.quote(words) : null}
+              value={ask && c.state !== "archived" ? (words) => composer.current?.quote(words) : null}
             >
               <TranscriptView
                 key={data.reader}
@@ -133,7 +136,7 @@ export function ConversationView({
                 beside={Boolean(beside)}
                 jump={Boolean(goTo)}
                 data={data}
-                onReply={onReply}
+                onReply={mode.active ? undefined : onReply}
                 ref={view}
                 onFollow={
                   c.state === "open" && writes && !asleep
@@ -155,7 +158,7 @@ export function ConversationView({
           composer={composer}
           area={writer.area}
           docked={docked}
-          writable={writes && !asleep}
+          writable={ask && !asleep}
           beside={beside}
         />
       )}
@@ -209,8 +212,20 @@ export function ConversationView({
         {writer.separate && writes && (
           <p className="pb-1 text-xs text-fg2">{t("Drafts stay separate in this window.")}</p>
         )}
-        {c.state !== "archived" && writes && (
+        {c.state !== "archived" && writes && mode.choice}
+        {c.state !== "archived" && writes && mode.active && (
+          <TeamPostComposer
+            key={mode.key}
+            mode={mode}
+            chat={c}
+            onSent={() => view.current?.toEnd()}
+            onStop={canStop ? stopAll : undefined}
+            stopping={stopping}
+          />
+        )}
+        {c.state !== "archived" && ask && (
           <Composer
+            onModeBusy={mode.choice ? mode.setBusy : undefined}
             ref={composer}
             draftKey={writer.area}
             conversationId={c.id}

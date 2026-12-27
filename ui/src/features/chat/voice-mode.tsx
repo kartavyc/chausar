@@ -1,22 +1,22 @@
-import { AudioLines, Mic, MicOff, PhoneOff, ShieldCheck, Square, Volume2, VolumeX, X } from "lucide-react";
+import { AudioLines, Mic, MicOff, PhoneOff, ShieldCheck, Square, Volume2, VolumeX } from "lucide-react";
 import { Dialog as D } from "radix-ui";
 import { useLayoutEffect, useState } from "react";
 import { useOwner } from "@/shell/role";
 import { useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { VoiceSample, VoiceWork, TypedTurn } from "./voice-controls";
-import { Transcript, Signal } from "./voice-transcript";
-import { Audience } from "./audience";
-import { agentName } from "@/features/agents/names";
+import { Transcript } from "./voice-transcript";
+import { VoiceHeader, VoiceStage } from "./voice-stage";
+import { hasContents } from "./drafts";
 import { t } from "@/i18n";
-import { Button, IconButton, Spinner } from "@/kit";
-import { go } from "@/shell/router";
+import { Button, cx, useStore } from "@/kit";
 import { stopMessagePlayback, canHear, canRecord, useVoices, useLatest, canSpeak } from "./voice";
 import { useVoiceCall, type VoiceTarget } from "./voice-call";
 import { MicHelp } from "../settings/media-access";
+import { DictationLanguage } from "./speech-language";
 import { VoiceSetup } from "./voice-setup";
 import { HoldToTalk } from "./voice-hold";
-import { VoiceInput, speeds, turnHint } from "./voice-input";
-import { VoiceChoices } from "./voice-choices";
+import { VoiceInput, speeds } from "./voice-input";
+import { VoiceChoices, liveDisclosure } from "./voice-choices";
 import { openPanel } from "@/shell/panel";
 
 export function VoiceMode({
@@ -51,6 +51,13 @@ export function VoiceMode({
           <D.Overlay className="anim-fade fixed inset-0 z-40 bg-scrim" />
           <D.Content
             aria-describedby={undefined}
+            onOpenAutoFocus={(event) => {
+              // An opening key must never activate a call button.
+              if (event.target instanceof HTMLElement) {
+                event.preventDefault();
+                event.target.focus();
+              }
+            }}
             className="fixed left-1/2 top-1/2 z-40 flex h-[min(44rem,calc(100dvh-3rem))] w-[min(44rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line bg-surface text-fg shadow-lift outline-none narrow:h-dvh narrow:w-full narrow:rounded-none"
           >
             <Studio key={server.id + ":" + ws.id} target={target} close={() => setOpen(false)} />
@@ -69,11 +76,11 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
   const [live, setLive] = useState(false);
   const v = useVoiceCall(target, live);
   const [checking, setChecking] = useState(false);
+  const [settings, setSettings] = useState(false);
   const { hold } = v.settings;
   const pressed = v.capture === "starting" || v.capture === "listening" || v.capture === "hearing";
   useVoices();
   const hasVoice = canSpeak && speechSynthesis.getVoices().some((v) => v.localService);
-  const ws = useWorkspace();
   const server = useCurrentServer();
   const host = new URL(server.url).hostname;
   const local =
@@ -119,6 +126,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
     lock(undefined);
     setLive(false);
     chooseSettings(false);
+    setSettings(true);
   };
   const controls = useLatest({ ready, typing, hold, off, begin, mute: v.mute, interrupt: v.interrupt });
   useLayoutEffect(() => {
@@ -145,87 +153,54 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [controls]);
-  const agents = target.recipients.map((a) => agentName(a)).join(", ");
+  const hasDraft = hasContents(useStore(target.source));
+  const mode = live
+    ? t("OpenAI live audio")
+    : consent?.listen === "openai"
+      ? t("OpenAI transcription")
+      : local
+        ? t("On-device transcription")
+        : t("Server transcription");
   const note = !local ? t("Audio goes to {host} for transcription.", { host }) : "";
   const privacy = live
-    ? t("Live audio via OpenAI. Speech and replies leave this device. Charges apply.")
+    ? liveDisclosure()
     : consent?.listen === "openai"
       ? t("OpenAI transcribes your voice. Charges apply.")
-      : local
-        ? t("Transcribed on this device.")
-        : "";
+      : "";
   const problem = v.error || (!typing && (onDevice.error?.message || (!personal && normal.error?.message)));
+  const loading = onDevice.isPending || normal.isPending;
+  const welcome = ready && allowed && !settings;
+  const playback = live || hasVoice || !!v.reading;
   return (
     <>
-      <header className="flex items-center gap-3 px-6 py-4 narrow:px-4">
-        <AudioLines className="shrink-0 text-accent-text" aria-hidden size={22} />
-        <div className="min-w-0 flex-1">
-          <D.Title className="font-semibold">{t("Voice mode")}</D.Title>
-          <p className="truncate text-xs text-fg2">{[ws.name, agents].filter(Boolean).join(" · ")}</p>
-        </div>
-        {v.room && !ready && (
-          <Button
-            kind="ghost"
-            size="sm"
-            onClick={() => {
-              end();
-              if (!target.conversationId) go("/chat/" + v.room);
-            }}
-          >
-            {t("Open chat")}
-          </Button>
+      <VoiceHeader
+        target={target}
+        room={v.room}
+        end={end}
+        ready={ready}
+        canChangeWorkspace={ready || typing || off}
+        settings={settings}
+        toggle={() => setSettings(!settings)}
+        checking={checking}
+      />
+      <div
+        key={ready ? (settings ? "settings" : "start") : "call"}
+        className={cx(
+          "flex min-h-0 flex-1 flex-col overflow-auto px-6 py-4 narrow:px-3",
+          welcome && "items-center",
         )}
-        <D.Close asChild>
-          <IconButton icon={X} label={t("Close")} plainTip />
-        </D.Close>
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto px-6 narrow:px-4">
-        {(ready || typing || off) && (
-          <div className="mb-2 flex min-w-0 justify-center">
-            <Audience />
-          </div>
-        )}
-        <div className="flex flex-col items-center justify-center rounded-xl bg-gradient-to-b from-surface to-accent-soft px-4 pb-4 text-center">
-          {typing && !v.speaking ? (
-            <MicOff size={19} aria-hidden className="my-2 text-accent-text" />
-          ) : ready ? (
-            <div className="mt-2 mb-2 grid size-12 place-items-center rounded-full bg-accent-soft text-accent-text">
-              <AudioLines size={26} strokeWidth={1.5} aria-hidden />
-            </div>
-          ) : v.speaking && v.sentence ? (
-            <p className="my-4 line-clamp-3 max-w-md text-lg font-medium text-accent-text">
-              {v.sentence.say}
-            </p>
-          ) : (
-            <Signal levels={v.levels} />
-          )}
-          <h2 role="status" className="text-2xl font-semibold tracking-tight">
-            {checking
-              ? t("Testing microphone")
-              : ready && !allowed
-                ? onDevice.isPending || normal.isPending
-                  ? t("Loading")
-                  : t("Set up voice mode")
-                : typing && !hasVoice
-                  ? t("Keyboard mode")
-                  : v.state}
-          </h2>
-          <p className="mt-2 max-w-sm text-sm text-fg2">
-            {typing
-              ? hasVoice
-                ? t("Microphone off. Only device voices can read replies.")
-                : t("Microphone off. No device voice is available. Read replies below.")
-              : turnHint({
-                  checking,
-                  ready,
-                  allowed: !!allowed,
-                  hold,
-                  pressed,
-                  hasChat: !!v.room,
-                  speaking: !!v.speaking,
-                  off,
-                })}
-          </p>
+      >
+        <div className={cx("w-full shrink-0", welcome && "mt-auto")}>
+          <VoiceStage
+            voice={v}
+            mode={mode}
+            remote={!local || live || consent?.listen === "openai"}
+            checking={checking}
+            settings={settings}
+            loading={loading}
+            allowed={!!allowed}
+            hasVoice={hasVoice}
+          />
         </div>
         {problem && (
           <p role="alert" className="pt-3 text-center text-sm text-fail">
@@ -239,21 +214,27 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
         )}
         {v.unspoken && <p className="pt-3 text-center text-sm text-fg2">{v.unspoken}</p>}
         {ready ? (
-          <div className="mx-auto flex w-full flex-1 flex-col items-center gap-2 py-3">
-            {canRecord && (
+          <div
+            className={cx(
+              "mx-auto flex w-full max-w-md shrink-0 flex-col items-center gap-4 py-4",
+              welcome && "mb-auto",
+            )}
+          >
+            {canRecord && (settings || allowed) && (
               <VoiceInput
                 language={v.language}
                 setLanguage={v.setLanguage}
                 talkKey={v.talkKey}
                 setKey={v.setKey}
                 live={live}
+                showDevices={settings}
                 settings={v.settings}
                 change={v.change}
                 checking={checking}
                 setChecking={setChecking}
               />
             )}
-            {canRecord && (
+            {canRecord && settings && (
               <VoiceChoices
                 agents={target.recipients}
                 live={live}
@@ -267,31 +248,37 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
             )}
             {!canRecord ? (
               <p>{t("This browser cannot use a microphone.")}</p>
-            ) : onDevice.isPending || normal.isPending ? (
-              <Spinner label={t("Loading")} />
-            ) : denied ? (
+            ) : loading ? null : denied ? (
               <p>{t("Only the owner can send voice to OpenAI.")}</p>
             ) : !available && !live ? (
               consent?.ready && !consent.hindi ? (
-                <p role="status" className="text-sm text-fg2">
-                  {t("This speech model supports English only. Choose English or a multilingual model.")}
-                </p>
-              ) : (
+                <div className="space-y-3 text-sm text-fg2">
+                  <p>{t("For now, Chausar’s on-device transcription supports English only.")}</p>
+                  {!settings && <DictationLanguage value={v.language} choose={v.setLanguage} />}
+                </div>
+              ) : !settings ? (
                 <VoiceSetup inCall />
-              )
+              ) : null
             ) : (
-              <>
-                <p className="max-w-md text-center text-sm text-fg2">
-                  {t(
-                    "Your typed draft and attachments stay in the composer. Only the transcript is sent to the chat.",
+              !settings && (
+                <div className="space-y-3 text-center text-sm text-fg2">
+                  {hasDraft && (
+                    <p>
+                      {t(
+                        "Your spoken words appear as text in chat. Your draft and attachments stay in the composer.",
+                      )}
+                    </p>
                   )}
-                </p>
-                <p className="max-w-sm text-center text-xs text-fg2">
-                  {hold
-                    ? t("Alt + I to interrupt. Esc to end.")
-                    : t("Alt + M to mute or unmute. Alt + I to interrupt. Esc to end.")}
-                </p>
-              </>
+                  <details>
+                    <summary className="mx-auto w-fit cursor-pointer rounded px-2 py-1 hover:bg-hover">
+                      {t("Keyboard shortcuts")}
+                    </summary>
+                    {hold
+                      ? t("Alt + I to interrupt. Esc to end.")
+                      : t("Alt + M to mute or unmute. Alt + I to interrupt. Esc to end.")}
+                  </details>
+                </div>
+              )
             )}
             {!live &&
               owner &&
@@ -314,10 +301,6 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
           </div>
         ) : (
           <>
-            <div className="flex items-center gap-3 px-6 py-4 text-sm font-semibold narrow:px-3">
-              {t("Transcript")}
-              <span className="h-px flex-1 bg-line" />
-            </div>
             <Transcript voice={v} />
             {v.room && <VoiceWork key={v.room} room={v.room} online={v.online} />}
           </>
@@ -328,11 +311,11 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
           </p>
         )}
       </div>
-      <footer className="space-y-3 border-t border-line px-6 pt-3 pb-5 narrow:px-3">
+      <footer className="space-y-3 border-t border-line px-6 py-4 narrow:px-3">
         {typing && <TypedTurn target={target} send={v.typeTurn} online={v.online} />}
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          {ready && !checking && !live && <VoiceSample target={target} speed={v.speed} />}
-          {(!typing || hasVoice) && (
+        {playback && (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {ready && !checking && !live && <VoiceSample target={target} speed={v.speed} />}
             <Button
               kind="ghost"
               size="sm"
@@ -343,26 +326,26 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
             >
               {t("Read aloud")}
             </Button>
-          )}
-          {v.readBack && (!typing || hasVoice) && (
-            <label className="flex items-center gap-1 text-sm text-fg2">
-              {t("Next reply")}
-              <select
-                className="rounded-md border border-line bg-surface px-1 py-1 text-fg"
-                value={v.speed}
-                onChange={(e) => v.setSpeed(Number(e.target.value))}
-              >
-                {speeds.map((s) => (
-                  <option key={s} value={s}>
-                    {s}×
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
+            {v.readBack && (
+              <label className="flex items-center gap-1 text-sm text-fg2">
+                {t("Next reply")}
+                <select
+                  className="rounded-md border border-line bg-surface px-1 py-1 text-fg"
+                  value={v.speed}
+                  onChange={(e) => v.setSpeed(Number(e.target.value))}
+                >
+                  {speeds.map((s) => (
+                    <option key={s} value={s}>
+                      {s}×
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        )}
         {!typing && !checking && (available || live) && (
-          <p className="text-center text-xs text-fg2">
+          <p className="mx-auto max-w-xl text-center text-sm text-fg2 wrap-anywhere">
             <ShieldCheck size={14} aria-hidden className="mr-1 inline" />
             {[
               note,

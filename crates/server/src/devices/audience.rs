@@ -2,9 +2,41 @@
 //! about the current readers, and an outstanding invitation can admit a reader at any time.
 use crate::{Admitted, teammates};
 use chausar_kernel::rusqlite::Connection;
-use chausar_kernel::{Actor, Code, Ctx, Empty, Error, Ms, Op, Result, Setup, Theirs, Tx};
+use chausar_kernel::{Actor, Code, Ctx, Error, Ms, Op, Result, Setup, Theirs, Tx};
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize, JsonSchema)]
+struct AudienceCheck {
+    /// Include a review of current readers in this workspace only.
+    #[serde(default)]
+    for_post: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct TeamAccess {
+    pub revision: String,
+    /// The same public attribution as people.list. Owners can always read.
+    pub readers: Vec<super::WorkspacePerson>,
+}
+
+/// Compute under the same snapshot as the review or the delivery. Include
+/// current membership grants and outstanding invitations in this workspace,
+/// never the list of other rooms on a device, its name or its pairing code.
+pub fn team_access(db: &Connection, ws: &str, actor: &Actor, now: Ms) -> Result<TeamAccess> {
+    let readers = super::workspace_people(db, ws, actor)?;
+    let mut ids: Vec<_> = readers.iter().map(|p| (&p.device_id, p.role)).collect();
+    ids.sort_unstable_by_key(|p| p.0);
+    let mut grants: Vec<_> = super::task_people::list(db, ws, actor)?.into_iter().map(|p| p.key).collect();
+    grants.sort_unstable();
+    let pending: Vec<_> = super::teams::pending(db, now)?
+        .into_iter()
+        .filter(|p| p.workspaces.as_ref().is_none_or(|v| v.iter().any(|id| id == ws)))
+        .map(|p| p.id)
+        .collect();
+    let revision = super::hash(&serde_json::to_string(&(ws, ids, grants, pending))?);
+    Ok(TeamAccess { revision, readers })
+}
 
 #[derive(Serialize, JsonSchema)]
 struct ChatAudience {
@@ -12,6 +44,8 @@ struct ChatAudience {
     /// Owner devices can read every workspace, and are not counted here. Neither is this caller.
     other_devices: usize,
     pending_invite: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review: Option<TeamAccess>,
 }
 
 struct Grants {
@@ -39,6 +73,7 @@ impl Grants {
         ChatAudience {
             other_devices: self.readers.iter().filter(|g| opens(g)).count(),
             pending_invite: self.invites.iter().any(opens),
+            review: None,
             workspace_id,
         }
     }
@@ -76,11 +111,11 @@ pub(super) fn register(s: &mut Setup) {
     s.provide(std::sync::Arc::new(chausar_kernel::kernel::SharedWorkspace(shared)));
     s.ops.add(
         Op::read("people.audiences", "Check who can read workspace chats").ui_only(),
-        |c: Ctx, _: Empty| async move {
-            c.workspace()?;
+        |c: Ctx, i: AudienceCheck| async move {
+            let ws = c.workspace()?;
             c.read(|db| {
-                // Get the caller's grants and the audience in one snapshot. Return neither names
-                // nor codes, and never even a count for a workspace outside this device's grants.
+                // A review includes only the current workspace. Never return
+                // even a count for a workspace outside this device's grants.
                 let snapshot = db.unchecked_transaction()?;
                 let (scope, caller) = match &c.actor {
                     Actor::Person { device_id, .. } => (
@@ -91,17 +126,22 @@ pub(super) fn register(s: &mut Setup) {
                     Actor::Owner => (Theirs::Every, None),
                     _ => return Err(chausar_kernel::people::nothing_here()),
                 };
-                let grants = Grants::read(&snapshot, c.k.now(), caller)?;
+                let now = c.k.now();
+                let grants = Grants::read(&snapshot, now, caller)?;
                 let mut q = snapshot
                     .prepare("SELECT id FROM workspaces WHERE state='active' ORDER BY created_at,id")?;
                 let ids = q
                     .query_map([], |r| r.get::<_, String>(0))?
                     .collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?;
-                Ok(ids
-                    .into_iter()
-                    .filter(|id| scope.contains(id))
-                    .map(|id| grants.audience(id))
-                    .collect::<Vec<_>>())
+                let mut out = vec![];
+                for id in ids.into_iter().filter(|id| scope.contains(id) && (!i.for_post || id == ws)) {
+                    let mut audience = grants.audience(id);
+                    if i.for_post {
+                        audience.review = Some(team_access(&snapshot, ws, &c.actor, now)?);
+                    }
+                    out.push(audience);
+                }
+                Ok(out)
             })
         },
     );

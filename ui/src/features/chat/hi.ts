@@ -1,3 +1,4 @@
+import { teamPostHi } from "./team-post-hi";
 import { jobsHi } from "./jobs-hi";
 import { uploadHi } from "./upload-hi";
 import { tabHi } from "./tab-hi";
@@ -22,6 +23,7 @@ import { voiceHi } from "./voice-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  ...teamPostHi,
   ...jobsHi,
   "Review the reply": "जवाब जाँचें",
   "A plan step is still marked open.": "योजना का एक चरण अभी भी अधूरा दिख रहा है।",

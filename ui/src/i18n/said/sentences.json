@@ -2937,6 +2937,10 @@
       "crate": "content"
     },
     {
+      "text": "Choose a regular file matching the model's published size.",
+      "crate": "content"
+    },
+    {
       "text": "Choose a regular file on this computer.",
       "crate": "files"
     },
@@ -3791,10 +3795,6 @@
     {
       "text": "Could not reach {host}.",
       "crate": "connect"
-    },
-    {
-      "text": "Could not read {path}.",
-      "crate": "content"
     },
     {
       "text": "Could not scroll.",
@@ -6229,6 +6229,10 @@
       "crate": "agents"
     },
     {
+      "text": "Keep a team post within 4,000 characters.",
+      "crate": "agents"
+    },
+    {
       "text": "Keep each mark inside the picture and give it some size.",
       "crate": "content"
     },
@@ -8001,6 +8005,10 @@
       "crate": "business"
     },
     {
+      "text": "Only a current member or owner can post here.",
+      "crate": "agents"
+    },
+    {
       "text": "Only a draft can be issued.",
       "crate": "business"
     },
@@ -9091,6 +9099,10 @@
     {
       "text": "Post it now",
       "crate": "social"
+    },
+    {
+      "text": "Post to the team without asking an agent",
+      "crate": "agents"
     },
     {
       "text": "Post {n} of {total}: account",
@@ -15025,6 +15037,10 @@
       "crate": "agents"
     },
     {
+      "text": "The team or chat changed. Review it before posting.",
+      "crate": "agents"
+    },
+    {
       "text": "The template \"{name}\" filled in reads \"{out}\", but the text that was approved reads \"{text}\". What leaves must be what was approved.",
       "crate": "market"
     },
@@ -16743,6 +16759,10 @@
     {
       "text": "To",
       "crate": "browser"
+    },
+    {
+      "text": "To correct a team post, write a new one.",
+      "crate": "agents"
     },
     {
       "text": "To correct an invoice, issue a credit note. A copy of the file can be made and changed.",

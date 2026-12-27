@@ -12,6 +12,7 @@ import { ContextMenu, Empty, IconButton, Load, Menu, StateIcon, Time, cx, useSto
 import { useAsleep } from "@/shell/asleep";
 import { progress, progressLabel } from "./progress";
 import { Link, go } from "@/shell/router";
+import { useHasTeamDraft } from "./team-post";
 import { useDraftKeys, useHasDraft } from "./drafts";
 import { Face, useAgents, useWho } from "@/features/agents/use-agents";
 import { useNeedsYou } from "@/features/home/use-needs-you";
@@ -186,6 +187,7 @@ type ItemProps = {
 function Item({ c, work, mark, actor, asleep, needs, on, onOpen, draftKey }: ItemProps) {
   const { jumpingRef } = useListNavigation();
   const draft = useHasDraft(draftKey);
+  const teamDraft = useHasTeamDraft(draftKey, c);
   const excerpts = useStore(previews, (p) => p.excerpts);
   const { byId } = useAgents();
   const update = useAction("conversations.update");
@@ -267,7 +269,11 @@ function Item({ c, work, mark, actor, asleep, needs, on, onOpen, draftKey }: Ite
             >
               {c.title || t("New conversation")}
             </Link>
-            {draft && <span className="shrink-0 text-xs font-medium text-accent-text">{t("Draft")}</span>}
+            {(draft || teamDraft) && (
+              <span className="shrink-0 text-xs font-medium text-accent-text">
+                {teamDraft ? (draft ? t("2 drafts") : t("Team draft")) : t("Draft")}
+              </span>
+            )}
             {c.pinned && (
               <Pin size={12} aria-label={t("Pinned")} className="shrink-0 self-center text-mute" />
             )}

@@ -7,7 +7,7 @@
 mod audience;
 mod direct;
 pub(crate) mod invites;
-pub use audience::check_upload;
+pub use audience::{check_upload, team_access};
 mod sign_out;
 pub(crate) mod task_people;
 pub(crate) mod team_access;
@@ -283,6 +283,35 @@ pub fn qr_svg(text: &str) -> Option<String> {
     Some(code.render::<qrcode::render::svg::Color>().min_dimensions(240, 240).quiet_zone(true).build())
 }
 
+fn workspace_people(
+    db: &chausar_kernel::rusqlite::Connection,
+    ws: &str,
+    actor: &Actor,
+) -> Result<Vec<WorkspacePerson>> {
+    let linked = match actor {
+        Actor::Person { device_id, role: Role::Member } => {
+            let mut same = task_people::reader(db, ws, device_id)?.devices;
+            same.retain(|id| id != device_id);
+            same
+        }
+        _ => vec![],
+    };
+    let mut q = db.prepare("SELECT * FROM devices WHERE revoked_at IS NULL ORDER BY name,id")?;
+    let rows = q.query_map([], load)?.collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .filter(|d| {
+            d.role != Role::Owner && d.workspaces.as_ref().is_none_or(|ids| ids.iter().any(|id| id == ws))
+        })
+        .map(|d| WorkspacePerson {
+            linked: linked.contains(&d.id).then_some(true),
+            device_id: d.id,
+            name: d.name,
+            role: d.role,
+        })
+        .collect::<Vec<_>>())
+}
+
 pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
     s.member_write(crate::teammates::member_can_write);
     sign_out::register(s, sessions.clone());
@@ -297,30 +326,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
         Op::read("people.list", "List people in this workspace").ui_only(),
         |c: Ctx, _: Empty| async move {
             let ws = c.workspace()?.to_string();
-            c.read(|db| {
-                let linked = match &c.actor {
-                    Actor::Person { device_id, role: Role::Member } => {
-                        let mut same = task_people::reader(db, &ws, device_id)?.devices;
-                        same.retain(|id| id != device_id);
-                        same
-                    }
-                    _ => vec![],
-                };
-                let mut q = db.prepare("SELECT * FROM devices WHERE revoked_at IS NULL ORDER BY name,id")?;
-                let rows = q.query_map([], load)?.collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?;
-                Ok(rows
-                    .into_iter()
-                    .filter(|d| {
-                        d.role != Role::Owner && d.workspaces.as_ref().is_none_or(|ids| ids.contains(&ws))
-                    })
-                    .map(|d| WorkspacePerson {
-                        linked: linked.contains(&d.id).then_some(true),
-                        device_id: d.id,
-                        name: d.name,
-                        role: d.role,
-                    })
-                    .collect::<Vec<_>>())
-            })
+            c.read(|db| workspace_people(db, &ws, &c.actor))
         },
     );
     let r2 = reach.clone();

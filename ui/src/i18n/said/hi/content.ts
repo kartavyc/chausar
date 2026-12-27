@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the content crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Choose a regular file matching the model's published size.": "मॉडल के लिए बताए गए आकार की सामान्य फ़ाइल चुनें।",
   "Check the original provider account. The request will not be repeated.":
     "सेवा का वही खाता जाँचें। अनुरोध दोबारा नहीं भेजा जाएगा।",
   "Only a paused provider job with its original receipt can be checked again.":
@@ -193,7 +194,6 @@ export const hi: Words = {
   "Connect the account again with a working key.": "काम करने वाली कुंजी से खाता फिर जोड़ें।",
   "Could not download the result.": "नतीजा डाउनलोड नहीं हो सका।",
   "Could not reach the download.": "डाउनलोड तक पहुँचा नहीं जा सका।",
-  "Could not read {path}.": "{path} पढ़ा नहीं जा सका।",
   "Could not start the helper program.": "सहायक प्रोग्राम शुरू नहीं हो सका।",
   "Delete kept recordings": "रखी हुई रिकॉर्डिंग हटाएँ",
   "Download a model or tool": "कोई मॉडल या टूल डाउनलोड करें",
