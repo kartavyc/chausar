@@ -6,10 +6,10 @@
 //! Stored in `devices.agent_access` as JSON, workspace to agent to level. A workspace that is not
 //! there has no choice. Anything that cannot be read is a choice of nobody.
 
-use super::{Sessions, history, owner_only};
-use chausar_kernel::people::agents::{AgentLevel, AgentScope, AgentsNarrowed};
+use super::{Sessions, custom_roles, history, owner_only};
+use chausar_kernel::people::agents::{AgentInWorkspace, AgentLevel, AgentScope, AgentsNarrowed};
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
-use chausar_kernel::{Ctx, DONE, Effect, Error, NewEvent, Op, Result, Role, Setup};
+use chausar_kernel::{Ctx, DONE, Effect, Error, NewEvent, Op, Result, Role, Setup, Tx};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -19,21 +19,22 @@ use std::sync::Arc;
 pub const MIGRATION: &str = "ALTER TABLE devices ADD COLUMN agent_access TEXT;";
 
 /// Workspace to agent to level.
-pub(super) type Access = BTreeMap<String, BTreeMap<String, AgentLevel>>;
+type Access = BTreeMap<String, Levels>;
+pub(super) type Levels = BTreeMap<String, AgentLevel>;
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct SetAgents {
     pub id: String,
     /// One of the workspaces the device sees.
     pub workspace_id: String,
-    /// The agents it may use there and how far. One left out is hidden from it. Without a list the
-    /// choice is taken back, and its role alone decides again.
+    /// The agents it may use there and how far. One left out is hidden from it. Without a list this
+    /// device limit is removed, and its paired role and any custom role decide again.
     #[serde(default)]
-    pub agents: Option<BTreeMap<String, AgentLevel>>,
+    pub agents: Option<Levels>,
 }
 
 /// For the kernel: the choice for `device` in `ws`, `None` when there is none.
-fn scope(c: &Connection, device: &str, ws: &str) -> Result<Option<AgentScope>> {
+pub(super) fn scope(c: &Connection, device: &str, ws: &str) -> Result<Option<AgentScope>> {
     let row: Option<(String, Option<String>)> = c
         .prepare_cached("SELECT role, agent_access FROM devices WHERE id=?")?
         .query_row([device], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -42,15 +43,40 @@ fn scope(c: &Connection, device: &str, ws: &str) -> Result<Option<AgentScope>> {
     if !crate::teammates::theirs(c, device)?.is_some_and(|t| t.contains(ws)) {
         return Ok(Some(AgentScope::default()));
     }
-    let Some((role, Some(raw))) = row.filter(|(role, _)| role != "owner") else { return Ok(None) };
-    let Ok(mut all) = serde_json::from_str::<Access>(&raw) else { return Ok(Some(AgentScope::default())) };
-    let Some(mut chosen) = all.remove(ws) else { return Ok(None) };
-    if role != "member" {
-        for level in chosen.values_mut() {
-            *level = (*level).min(AgentLevel::View);
+    let Some((role, raw)) = row.filter(|(role, _)| role != "owner") else { return Ok(None) };
+    let manual = match raw.as_deref().map(serde_json::from_str::<Access>) {
+        None => None,
+        Some(Ok(mut all)) => all.remove(ws).map(AgentScope),
+        Some(Err(_)) => return Ok(Some(AgentScope::default())),
+    };
+    let combined = match (custom_roles::limit(c, device, ws)?, manual) {
+        (Some(mut role), Some(manual)) => {
+            role.0.retain(|id, level| {
+                *level = (*level).min(manual.level(id));
+                *level > AgentLevel::None
+            });
+            Some(role)
+        }
+        (role, manual) => role.or(manual),
+    };
+    Ok(combined.map(|mut chosen| {
+        if role != "member" {
+            for level in chosen.0.values_mut() {
+                *level = (*level).min(AgentLevel::View);
+            }
+        }
+        chosen
+    }))
+}
+
+pub(super) fn validate(c: &Ctx, tx: &Tx, ws: &str, chosen: &Levels) -> Result<()> {
+    let validate = c.k.ext::<AgentInWorkspace>();
+    for id in chosen.keys() {
+        if !validate.as_ref().map(|check| (check.0)(tx, ws, id)).transpose()?.unwrap_or(false) {
+            return Err(Error::not_found("agent", id));
         }
     }
-    Ok(Some(AgentScope(chosen)))
+    Ok(())
 }
 
 /// How the choice is shown to the owner.
@@ -66,6 +92,23 @@ fn less(before: Option<&AgentScope>, after: Option<&AgentScope>) -> bool {
     }
 }
 
+pub(super) fn changed(c: &Ctx, tx: &Tx, id: &str, ws: &str, prior: Option<&AgentScope>) -> Result<()> {
+    if less(prior, scope(tx, id, ws)?.as_ref())
+        && let Some(AgentsNarrowed(end_work)) = c.k.ext::<AgentsNarrowed>().as_deref()
+    {
+        end_work(tx, id, ws)?;
+    }
+    history::record(history::agents(tx, c, id));
+    tx.emit(NewEvent {
+        workspace_id: None,
+        topic: "devices".into(),
+        kind: "updated".into(),
+        entity_id: id.into(),
+        data: json!({ "agents": true }),
+    })?;
+    Ok(())
+}
+
 fn set(c: &Ctx, i: &SetAgents) -> Result<bool> {
     // Kept as chosen: no entry is the same as `none`, so it is not written down.
     let chosen = i.agents.as_ref().map(|a| {
@@ -74,7 +117,6 @@ fn set(c: &Ctx, i: &SetAgents) -> Result<bool> {
             .map(|(k, l)| (k.clone(), *l))
             .collect::<BTreeMap<_, _>>()
     });
-    let narrowed = c.k.ext::<AgentsNarrowed>();
     c.write(|tx| {
         let row: Option<(Role, Option<String>)> = tx
             .query_row(
@@ -97,16 +139,8 @@ fn set(c: &Ctx, i: &SetAgents) -> Result<bool> {
             return Err(Error::invalid("A viewer can only read an agent's chats.")
                 .recovery("Make this device a member first, or choose reading only."));
         }
-        let validate = c.k.ext::<chausar_kernel::people::agents::AgentInWorkspace>();
-        for id in chosen.iter().flat_map(BTreeMap::keys) {
-            if !validate
-                .as_ref()
-                .map(|check| (check.0)(tx, &i.workspace_id, id))
-                .transpose()?
-                .unwrap_or(false)
-            {
-                return Err(Error::not_found("agent", id));
-            }
+        if let Some(chosen) = &chosen {
+            validate(c, tx, &i.workspace_id, chosen)?;
         }
         let prior = scope(tx, &i.id, &i.workspace_id)?;
         // An unreadable choice hid every agent everywhere. Start again from this one, and keep the
@@ -129,19 +163,7 @@ fn set(c: &Ctx, i: &SetAgents) -> Result<bool> {
             return Ok(false);
         }
         tx.execute("UPDATE devices SET agent_access=? WHERE id=?", params![next, i.id])?;
-        if less(prior.as_ref(), scope(tx, &i.id, &i.workspace_id)?.as_ref())
-            && let Some(AgentsNarrowed(end_work)) = narrowed.as_deref()
-        {
-            end_work(tx, &i.id, &i.workspace_id)?;
-        }
-        history::record(history::agents(tx, c, &i.id));
-        tx.emit(NewEvent {
-            workspace_id: None,
-            topic: "devices".into(),
-            kind: "updated".into(),
-            entity_id: i.id.clone(),
-            data: json!({ "agents": true }),
-        })?;
+        changed(c, tx, &i.id, &i.workspace_id, prior.as_ref())?;
         Ok(true)
     })
 }

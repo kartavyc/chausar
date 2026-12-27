@@ -2,6 +2,33 @@ import { learningHi } from "./learning-hi";
 import { usageHi } from "./usage-hi";
 import { paletteHi } from "./palette-hi";
 export const hi = {
+  "Custom roles": "कस्टम भूमिकाएँ",
+  "Set agent access for linked members in one workspace. Each device keeps its own access limits.":
+    "एक कार्यक्षेत्र में जुड़े सदस्यों के लिए एजेंट की पहुँच तय करें। हर डिवाइस की अपनी पहुँच सीमाएँ लागू रहती हैं।",
+  "Role workspace": "भूमिका का कार्यक्षेत्र",
+  "No custom roles in this workspace.": "इस कार्यक्षेत्र में कोई कस्टम भूमिका नहीं है।",
+  "Create custom role": "कस्टम भूमिका बनाएँ",
+  "Edit role {name}": "{name} भूमिका बदलें",
+  "Linked member devices": "सदस्यों के जुड़े डिवाइस",
+  "Role revoked": "भूमिका वापस ली गई",
+  "No custom role": "कोई कस्टम भूमिका नहीं",
+  "Change custom role for {name}": "{name} की कस्टम भूमिका बदलें",
+  "Review custom role": "कस्टम भूमिका की समीक्षा करें",
+  "Edit custom role": "कस्टम भूमिका बदलें",
+  "Save custom role": "कस्टम भूमिका सहेजें",
+  "Review role": "भूमिका की समीक्षा करें",
+  "Devices using this role will receive the new limits.":
+    "इस भूमिका का इस्तेमाल करने वाले डिवाइस पर नई सीमाएँ लागू होंगी।",
+  "You can assign this role after saving it.": "इस भूमिका को सहेजने के बाद आप इसे किसी डिवाइस को दे सकते हैं।",
+  "Role name": "भूमिका का नाम",
+  "Review role change": "भूमिका में बदलाव की समीक्षा करें",
+  "Apply custom role": "कस्टम भूमिका लागू करें",
+  "Revoke custom role": "कस्टम भूमिका वापस लें",
+  "Custom role": "कस्टम भूमिका",
+  "Choose a custom role": "कस्टम भूमिका चुनें",
+  "All other agents stay hidden, including new agents.": "नए एजेंट समेत बाकी सभी एजेंट छिपे रहेंगे।",
+  "Agent access in this workspace will be closed.": "इस कार्यक्षेत्र में एजेंट की पहुँच बंद हो जाएगी।",
+  "Custom roles can further limit this access.": "कस्टम भूमिकाएँ इस पहुँच को और सीमित कर सकती हैं।",
   "Integration inventory": "इंटीग्रेशन का ब्योरा",
   "Open a workspace in a saved team to see its integration counts.":
     "इंटीग्रेशन की गिनती देखने के लिए किसी सहेजी गई टीम का कार्यक्षेत्र खोलें।",

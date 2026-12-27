@@ -477,6 +477,10 @@
       "crate": "workflows"
     },
     {
+      "text": "A custom role in this workspace already has that name.",
+      "crate": "server"
+    },
+    {
       "text": "A dashboard has between 1 and 20 pages.",
       "crate": "dashboards"
     },
@@ -1551,6 +1555,10 @@
     {
       "text": "Apply on {p}/{slug} for {who} with {with}. The advert is called \"{value}\". This exact application: {value2}",
       "crate": "careers"
+    },
+    {
+      "text": "Apply or revoke a scoped custom role",
+      "crate": "server"
     },
     {
       "text": "Apply workspace instructions to an agent",
@@ -3363,6 +3371,10 @@
     {
       "text": "Choose a limit from 0 to 100.",
       "crate": "content"
+    },
+    {
+      "text": "Choose a linked member device for this custom role.",
+      "crate": "server"
     },
     {
       "text": "Choose a listed review interval.",
@@ -6089,6 +6101,10 @@
       "crate": "connect"
     },
     {
+      "text": "Give the custom role a name of up to 80 characters.",
+      "crate": "server"
+    },
+    {
       "text": "Give the customers in a month as a whole number, at least 1.",
       "crate": "plans"
     },
@@ -7559,6 +7575,10 @@
     {
       "text": "List conversations",
       "crate": "agents"
+    },
+    {
+      "text": "List custom roles for linked devices",
+      "crate": "server"
     },
     {
       "text": "List design templates",
@@ -12099,6 +12119,10 @@
     {
       "text": "Save a routine",
       "crate": "workflows"
+    },
+    {
+      "text": "Save a scoped custom role",
+      "crate": "server"
     },
     {
       "text": "Save a skill",
@@ -18249,6 +18273,10 @@
       "crate": "providers"
     },
     {
+      "text": "This custom role changed. Review it again.",
+      "crate": "server"
+    },
+    {
       "text": "This dashboard changed since it was shown for sharing, so it is not published.",
       "crate": "dashboards"
     },
@@ -18278,6 +18306,14 @@
     },
     {
       "text": "This device was disconnected by the owner.",
+      "crate": "server"
+    },
+    {
+      "text": "This device's agent access changed. Review it again.",
+      "crate": "server"
+    },
+    {
+      "text": "This device's custom role changed. Review it again.",
       "crate": "server"
     },
     {

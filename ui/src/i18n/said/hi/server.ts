@@ -2,6 +2,17 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "List custom roles for linked devices": "जुड़े डिवाइस की कस्टम भूमिकाएँ दिखाएँ",
+  "Save a scoped custom role": "सीमित पहुँच वाली कस्टम भूमिका सहेजें",
+  "Apply or revoke a scoped custom role": "सीमित पहुँच वाली कस्टम भूमिका लागू करें या वापस लें",
+  "This custom role changed. Review it again.": "यह कस्टम भूमिका बदल गई है। इसकी फिर से समीक्षा करें।",
+  "Give the custom role a name of up to 80 characters.": "कस्टम भूमिका को 80 अक्षरों तक का नाम दें।",
+  "A custom role in this workspace already has that name.": "इस कार्यक्षेत्र में उस नाम की कस्टम भूमिका पहले से है।",
+  "Choose a linked member device for this custom role.": "इस कस्टम भूमिका के लिए सदस्य का कोई जुड़ा डिवाइस चुनें।",
+  "This device's custom role changed. Review it again.":
+    "इस डिवाइस की कस्टम भूमिका बदल गई है। इसकी फिर से समीक्षा करें।",
+  "This device's agent access changed. Review it again.":
+    "इस डिवाइस की एजेंट तक पहुँच बदल गई है। इसकी फिर से समीक्षा करें।",
   "Questions and answers authorizing employer email stay on the original engine":
     "नियोक्ता को ईमेल भेजने की अनुमति के सवाल और जवाब मूल इंजन पर रहते हैं",
   "Change which agents a device can use": "इस डिवाइस के लिए उपलब्ध एजेंट बदलें",

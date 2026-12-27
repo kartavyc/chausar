@@ -8,6 +8,7 @@ mod agent_access;
 mod audience;
 pub(crate) mod chrome;
 pub(crate) mod connections;
+mod custom_roles;
 mod direct;
 pub(crate) mod history;
 pub(crate) mod invites;
@@ -193,8 +194,8 @@ pub struct Device {
     pub workspaces: Option<Vec<String>>,
     /// Paired before workspaces could be chosen: it sees every one until the owner chooses.
     pub before_choosing: bool,
-    /// The agents the owner chose for it, by workspace. In a workspace that is not here it can use
-    /// every agent its role allows. Always empty for the owner role.
+    /// The device's own agent limits by workspace, applied together with any custom role.
+    /// A workspace omitted here has no separate device limit. Always empty for the owner role.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub agents: BTreeMap<String, BTreeMap<String, AgentLevel>>,
 }
@@ -370,6 +371,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
     })));
     s.member_write(crate::teammates::member_can_write);
     agent_access::register(s, sessions.clone());
+    custom_roles::register(s, sessions.clone());
     history::register(s);
     scim::register(s, sessions.clone());
     chrome::register(s, sessions.clone());

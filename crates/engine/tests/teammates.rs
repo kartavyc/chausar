@@ -5,6 +5,8 @@
 //! personal workspace, naming it, and naming none. Not one answer may carry any trace of it.
 
 mod common;
+#[path = "teammates/custom_roles.rs"]
+mod custom_roles;
 
 use chausar_kernel::people::{self, Without};
 use chausar_kernel::{Actor, Code, Ctx, Effect, Kernel, Role, testkit};

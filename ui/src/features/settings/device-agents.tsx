@@ -1,9 +1,20 @@
 import { useState } from "react";
 import type { AgentLevel, Device, Workspace } from "@/contracts";
-import { useAction, useOp, useWorkspace, WorkspaceScope } from "@/engine";
+import { useAction, useHas, useOp, useWorkspace, WorkspaceScope } from "@/engine";
 import { workspaceName } from "@/engine/workspace-name";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Load, Select } from "@/kit";
+
+export function agentLevelOptions(member: boolean): { value: AgentLevel; label: string }[] {
+  const options: { value: AgentLevel; label: string }[] = [
+    { value: "none", label: t("No access") },
+    { value: "view", label: t("Read chats") },
+  ];
+  if (member) {
+    options.push({ value: "chat", label: t("Read and chat") }, { value: "manage", label: t("Manage agent") });
+  }
+  return options;
+}
 
 export function ChangeDeviceAgents({
   device,
@@ -60,13 +71,8 @@ function EditAssignments({
   const [levels, setLevels] = useState<Record<string, AgentLevel>>(saved ?? {});
   const agents = useOp("agents.list", { include_archived: true }, { enabled: mode === "chosen" });
   const save = useAction("devices.set_agents", { onSuccess: close });
-  const options: { value: AgentLevel; label: string }[] = [
-    { value: "none", label: t("No access") },
-    { value: "view", label: t("Read chats") },
-  ];
-  if (device.role === "member") {
-    options.push({ value: "chat", label: t("Read and chat") }, { value: "manage", label: t("Manage agent") });
-  }
+  const customRoles = useHas("devices.custom_roles");
+  const options = agentLevelOptions(device.role === "member");
   return (
     <Dialog
       open
@@ -144,6 +150,9 @@ function EditAssignments({
               }
             </Load>
           </>
+        )}
+        {customRoles && (
+          <p className="text-sm text-fg2">{t("Custom roles can further limit this access.")}</p>
         )}
         <p className="text-sm text-fg2">{t("This device reconnects with the access you save.")}</p>
       </div>

@@ -1,5 +1,6 @@
 import { Directories } from "./directories";
 import { ChangeDeviceAgents } from "./device-agents";
+import { DeviceCustomRoles } from "./device-custom-roles";
 import { AccessHistory } from "./access-history";
 import type { ExtraDevice } from "./team-access";
 import { useTicket } from "./ticket";
@@ -89,6 +90,7 @@ export function Devices() {
           )}
         </Load>
       </Section>
+      <DeviceCustomRoles devices={devices.data ?? []} />
       <TwoPeople devices={devices.data ?? []} add={setAdding} />
       <Directories devices={devices.data ?? []} />
       <Known />
