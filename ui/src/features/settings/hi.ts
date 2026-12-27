@@ -2,6 +2,20 @@ import { learningHi } from "./learning-hi";
 import { usageHi } from "./usage-hi";
 import { paletteHi } from "./palette-hi";
 export const hi = {
+  "Integration inventory": "इंटीग्रेशन का ब्योरा",
+  "Open a workspace in a saved team to see its integration counts.":
+    "इंटीग्रेशन की गिनती देखने के लिए किसी सहेजी गई टीम का कार्यक्षेत्र खोलें।",
+  "Counts use saved app connections and enabled tool servers in this team’s workspaces. Each member counts once per row.":
+    "गिनती में इस टीम के कार्यक्षेत्रों के सहेजे गए ऐप कनेक्शन और चालू टूल सर्वर शामिल हैं। हर पंक्ति में एक सदस्य को एक बार गिना जाता है।",
+  "Workspaces counted": "गिने गए कार्यक्षेत्र",
+  "Members with personal integrations": "निजी इंटीग्रेशन वाले सदस्य",
+  "Shared integrations": "साझा इंटीग्रेशन",
+  "This team has no integrations to count.": "इस टीम में गिनने के लिए कोई इंटीग्रेशन नहीं है।",
+  "Integrations by provider": "सेवा के हिसाब से इंटीग्रेशन",
+  Integration: "इंटीग्रेशन",
+  "Connected members": "इंटीग्रेशन वाले सदस्य",
+  "Tool servers (MCP)": "टूल सर्वर (MCP)",
+  "Other apps": "अन्य ऐप",
   "Trusted chat sites": "चैट की भरोसेमंद साइटें",
   "These sites open from chat without a prompt for this login in {name} on this device.":
     "इस डिवाइस पर इस लॉगिन से {name} की चैट में ये साइटें बिना पूछे खुलती हैं।",

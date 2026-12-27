@@ -9593,6 +9593,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Only the owner can view the integration inventory.",
+      "crate": "connect"
+    },
+    {
       "text": "Only the owner can {what}.",
       "crate": "agents"
     },
@@ -19715,6 +19719,10 @@
     {
       "text": "View a private tab",
       "crate": "browser"
+    },
+    {
+      "text": "View integration inventory",
+      "crate": "connect"
     },
     {
       "text": "Visible to",

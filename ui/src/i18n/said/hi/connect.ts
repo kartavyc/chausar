@@ -3,6 +3,8 @@ import type { Words } from "../../said-match";
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
   "Ask again, and the owner will see it as it is now.": "फिर से पूछें; मालिक इसे अब जैसा है वैसा देखेंगे।",
+  "View integration inventory": "इंटीग्रेशन का ब्योरा देखें",
+  "Only the owner can view the integration inventory.": "इंटीग्रेशन का ब्योरा सिर्फ़ मालिक देख सकते हैं।",
   "Local MCP program": "इस कंप्यूटर का MCP प्रोग्राम",
   "The local MCP program changed.": "इस कंप्यूटर का MCP प्रोग्राम बदल गया है।",
   "The local MCP program could not be checked.": "इस कंप्यूटर के MCP प्रोग्राम की जाँच नहीं हो सकी।",

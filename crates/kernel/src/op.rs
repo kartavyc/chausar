@@ -182,6 +182,7 @@ pub struct Operation {
     pub(crate) facts_in: Option<FactsInFn>,
     pub(crate) ready: Option<ReadyFn>,
     team: bool,
+    owner_only: bool,
     /// Agents and workflows only with the owner's yes each time; why, in the owner's words.
     pub(crate) owners_yes: Option<String>,
     pub(crate) fixed_approval: bool,
@@ -193,7 +194,8 @@ impl Operation {
     /// Whether other people may use this operation. Even a read of the browser can show a
     /// signed-in session. This check is for people only. Agents have their own profile grants.
     pub fn owners_only(&self) -> bool {
-        self.spec.name.starts_with("browser.")
+        self.owner_only
+            || self.spec.name.starts_with("browser.")
             || self.spec.name.starts_with("billing.")
             || self.spec.name.starts_with("computer.")
             || (!self.spec.agent && self.spec.effect > Effect::Fetch && !self.team)
@@ -279,6 +281,7 @@ pub struct Op {
     facts_in: Option<FactsInFn>,
     ready: Option<ReadyFn>,
     team: bool,
+    owner_only: bool,
     owners_yes: Option<String>,
     fixed_approval: bool,
     shows: Showing,
@@ -301,6 +304,7 @@ impl Op {
             facts_in: None,
             ready: None,
             team: false,
+            owner_only: false,
             owners_yes: None,
             fixed_approval: false,
             shows: Showing::Nothing,
@@ -321,6 +325,11 @@ impl Op {
     /// that also makes it the owner's alone, unless it is `for_team`.
     pub fn ui_only(mut self) -> Self {
         self.spec.agent = false;
+        self
+    }
+    /// Require the owner role even for a read.
+    pub fn owner_only(mut self) -> Self {
+        self.owner_only = true;
         self
     }
     /// A `ui_only` operation that a paired person with the member role may use as well: everyday work
@@ -435,7 +444,7 @@ impl Registry {
         F: Fn(Ctx, I) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<O>> + Send + 'static,
     {
-        let Op { mut spec, facts, facts_in, ready, team, owners_yes, fixed_approval, shows } = op;
+        let Op { mut spec, facts, facts_in, ready, team, owner_only, owners_yes, fixed_approval, shows } = op;
         assert!(!self.ops.contains_key(&spec.name), "operation {} registered twice", spec.name);
         spec.input_schema = standalone::<I>();
         spec.output_schema.get_or_insert_with(standalone::<O>);
@@ -460,6 +469,7 @@ impl Registry {
                 facts_in,
                 ready,
                 team,
+                owner_only,
                 owners_yes,
                 fixed_approval,
                 shows,

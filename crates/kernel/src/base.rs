@@ -160,6 +160,15 @@ pub struct WorkspaceLead(pub fn(&crate::db::Tx, &str) -> Result<()>);
 /// Prepare any engine-wide tool server offers for a newly created workspace.
 pub struct WorkspaceOffers(pub fn(&crate::db::Tx, &str) -> Result<()>);
 
+/// Resolve the active workspaces in a saved team within the caller's read snapshot.
+pub struct ManagedWorkspaces(pub fn(&rusqlite::Connection, &str) -> Result<Vec<ManagedWorkspace>>);
+
+pub struct ManagedWorkspace {
+    pub id: String,
+    /// The personal workspace is the team's stable member slot, regardless of paired devices.
+    pub personal: bool,
+}
+
 /// Used by both single and team setup, in the transaction creating the rooms.
 pub fn create_ready_workspace(k: &Kernel, tx: &crate::db::Tx, w: WorkspaceCreate) -> Result<Workspace> {
     let result = create_workspace(tx, w)?;

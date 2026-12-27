@@ -24,6 +24,7 @@ import { WorkspaceSettings } from "./workspace";
 import { FindSetting } from "./find-setting";
 import { useSettingsAccess } from "./target";
 import { BrowserLanguage } from "./browser-language";
+import { IntegrationInventory } from "./integration-inventory";
 
 /** `owner`: only the owner's device sees it; everything in it is the owner's to do. */
 type Part = { id: string; title: string; needs?: OpName; owner?: boolean; Body: ComponentType };
@@ -33,6 +34,13 @@ const parts: Part[] = [
   { id: "billing", title: "Plans and credits", needs: "billing.connection", owner: true, Body: Billing },
   { id: "routines", title: "Routines", needs: "routines.list", owner: true, Body: RoutineSettings },
   { id: "workspace", title: "Workspace", Body: WorkspaceSettings },
+  {
+    id: "integration-inventory",
+    title: "Integration inventory",
+    needs: "connections.inventory",
+    owner: true,
+    Body: IntegrationInventory,
+  },
   { id: "account", title: "Email account", needs: "account.status", owner: true, Body: Account },
   { id: "this-device", title: "This device", Body: ThisDevice },
   { id: "privacy", title: "Privacy", Body: Privacy },

@@ -2,7 +2,8 @@
 //! references, never the codes themselves. No state to drift from the actual devices or pairings.
 use super::{PairStart, owner_only};
 use chausar_kernel::base::{
-    Workspace, WorkspaceCreate, WorkspaceKind, WorkspaceState, create_ready_workspace, workspace,
+    ManagedWorkspace, ManagedWorkspaces, Workspace, WorkspaceCreate, WorkspaceKind, WorkspaceState,
+    create_ready_workspace, workspace,
 };
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, Row, params};
 use chausar_kernel::{Ctx, Effect, Empty, Error, Kernel, NewEvent, Op, Result, Role, Setup, Tx};
@@ -271,7 +272,22 @@ pub(super) fn check_invite(tx: &Tx, id: &str, i: &PairStart) -> Result<String> {
     Ok(own)
 }
 
+fn managed_workspaces(db: &Connection, open: &str) -> Result<Vec<ManagedWorkspace>> {
+    let mut q = db.prepare_cached(
+        "SELECT w.id, w.id<>t.shared_id
+         FROM device_teams t
+         JOIN workspaces w ON w.id IN (t.shared_id,t.first_id,t.second_id)
+         JOIN workspaces current ON current.id=?1 AND current.state='active'
+         WHERE ?1 IN (t.shared_id,t.first_id,t.second_id) AND w.state='active'
+           AND w.kind=CASE WHEN w.id=t.shared_id THEN 'business' ELSE 'personal' END
+           AND NOT EXISTS(SELECT 1 FROM holds WHERE workspace_id IN (w.id,?1))",
+    )?;
+    Ok(q.query_map([open], |r| Ok(ManagedWorkspace { id: r.get(0)?, personal: r.get(1)? }))?
+        .collect::<chausar_kernel::rusqlite::Result<_>>()?)
+}
+
 pub(super) fn register(s: &mut Setup) {
+    s.provide(std::sync::Arc::new(ManagedWorkspaces(managed_workspaces)));
     s.ops.add(
         Op::read("devices.pairings", "List unused device codes").ui_only(),
         |c: Ctx, _: Empty| async move {

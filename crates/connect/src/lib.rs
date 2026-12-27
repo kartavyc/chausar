@@ -19,6 +19,7 @@ mod held;
 pub mod http;
 pub mod hub;
 pub mod inbox;
+mod inventory;
 pub mod manifest;
 pub mod mcp;
 pub mod mcp_import;
@@ -115,6 +116,7 @@ impl Module for Connect {
         s.machine::<connection::ConnectionMachine>();
         s.tools("connect", tools::Tools(self.hub.clone()));
         signin::register(s);
+        inventory::register(s);
         allowance::register(s);
         need::register(s);
         mcp::register(s);
