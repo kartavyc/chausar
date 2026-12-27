@@ -18,8 +18,8 @@
       {
         "id": "OB-agents-003",
         "status": "partial",
-        "file": "crates/agents/src/agent.rs",
-        "note": "Standing instructions live in the profile. There is no dedicated editor for a workspace instruction file."
+        "file": "ui/tests/e2e/agent-instructions.spec.ts",
+        "note": "Owners can compare, edit and save instructions from a local AGENTS.md or CLAUDE.md, and download either format. File edits never silently replace the profile. The provider folder guard rejects redirected directories. There is no automatic mirror in that folder."
       },
       {
         "id": "OB-agents-004",
@@ -48,8 +48,8 @@
       {
         "id": "OB-agents-008",
         "status": "partial",
-        "file": "ui/src/features/agents/agent.tsx",
-        "note": "The agent menu offers archiving and deletion. History and summarising are managed separately in chat."
+        "file": "ui/tests/e2e/agent-navigation.spec.ts",
+        "note": "Reach agent history and direct chats from the row menu. History is searchable within the first 1,000 conversations. Summaries and clearing history remain separate chat actions."
       },
       {
         "id": "OB-agents-009",
@@ -67,7 +67,7 @@
         "id": "OB-agents-011",
         "status": "partial",
         "file": "ui/tests/e2e/chat-model.spec.ts",
-        "note": "An active or queued turn locks the picker. There is no pending change for the next turn."
+        "note": "Owners can change model and effort after the current queue finishes, revise the choice, cancel it or reset to the agent default. Tests cover restart and held messages. Limit recovery across providers remains unverified."
       },
       {
         "id": "OB-agents-012",
@@ -101,9 +101,9 @@
       },
       {
         "id": "OB-agents-017",
-        "status": "partial",
-        "file": "ui/src/features/agents/agent.tsx",
-        "note": "Plan first requires an answer. There is no separate switch for a short acknowledgement without a pause."
+        "status": "tested",
+        "file": "ui/tests/e2e/agent-brief-plan.spec.ts",
+        "note": "Each agent can request a short opening plan for longer chats and tasks without pausing work. The AI may skip it. Requiring approval still takes priority. Scripted AI covered both paths."
       },
       {
         "id": "OB-agents-018",
@@ -221,9 +221,9 @@
       },
       {
         "id": "OB-messaging-009",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-drafts.spec.ts",
-        "note": "Uploads survive reload and interrupted ones need replacement. Remote streaming and count limits are unverified."
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-uploads.spec.ts",
+        "note": "Paste, drop or pick attachments, preview images and see pending slots, upload progress, cancel and retry. A lost response recovers the same attachment. Streaming above 32 MiB is tested against an isolated server. Reload requires reattaching unfinished files."
       },
       {
         "id": "OB-messaging-010",
@@ -348,8 +348,8 @@
       {
         "id": "OB-workspace-003",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-settings.spec.ts",
-        "note": "Mute, group and pin agents. The row menu does not combine duplication, marking as read, publishing and copying IDs in one place."
+        "file": "ui/tests/e2e/agent-navigation.spec.ts",
+        "note": "Use the agent menu with the keyboard or pointer to start a chat, inspect history, mark one chat read or unread, copy an ID, duplicate, group or archive. Publishing from this menu is missing."
       },
       {
         "id": "OB-workspace-004",
@@ -403,7 +403,7 @@
         "id": "OB-workspace-012",
         "status": "tested",
         "file": "ui/tests/e2e/direct-chat.spec.ts",
-        "note": "Two local users exchanged messages outside AI and group chat history. Replies, switching people, linked tabs, a missing delivery confirmation and loss of access were exercised."
+        "note": "Two people exchanged messages, quoted replies and linked exact versions of shared chats and dashboards. Following a link preserves an unsent reply until reload. Loss of access or an edit invalidates an old reference."
       },
       {
         "id": "OB-workspace-013",
@@ -575,15 +575,15 @@
       },
       {
         "id": "OB-browser-003",
-        "status": "partial",
-        "file": "crates/browser/tests/browser.rs",
-        "note": "Agents can replay recorded steps, but cannot supply a new sequence of browser actions in one call."
+        "status": "tested",
+        "file": "crates/browser/tests/browser/sequence.rs",
+        "note": "Agents and workflows can run up to sixteen actions on one page in a single call. Chrome tests cover filling and selecting, waiting, navigation, takeover, child approvals and prevention of a repeated sequence. Arbitrary JavaScript is excluded."
       },
       {
         "id": "OB-browser-004",
         "status": "partial",
         "file": "ui/tests/e2e/browser-selection.spec.ts",
-        "note": "Choose or create a named profile as you open a tab. Labels make sessions visible. There is no confirmed one-off anonymous mode."
+        "note": "Owner settings manage separate named, shared and individual profiles. Live tabs show the profile, with colour or a shared icon, and open its access settings. Renaming keeps the page live. Temporary tabs require a local owner on Mac or Unix. Windows and selecting a persistent default per agent still need work."
       },
       {
         "id": "OB-browser-005",
@@ -612,8 +612,8 @@
       {
         "id": "OB-browser-009",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-browser.spec.ts",
-        "note": "Choose a tab or open a new one beside chat and take over without leaving your draft. Sharing by mention, timed busy indicators and separate channel tabs remain gaps."
+        "file": "ui/tests/e2e/browser-mention.spec.ts",
+        "note": "Reference an open tab in a direct request, including from beside chat. Rechecks block a closed, taken-over or inaccessible tab without losing the draft. Timed busy indicators and channel isolation remain open."
       },
       {
         "id": "OB-browser-010",
@@ -757,7 +757,7 @@
         "id": "OB-marketplace-006",
         "status": "partial",
         "file": "ui/tests/e2e/market-import-skill.spec.ts",
-        "note": "Owners can preview and import one SKILL.md or a folder with plain text references, see agent access, resolve name conflicts and recover a lost receipt. Imported scripts are excluded. Multi-skill packs and repair of installed bundles need review."
+        "note": "Import one plain-text skill from a local file, folder or pack. Review changed and removed files before repairing an installation, keep agent access and undo a revision. Scripts and shared-file packs remain excluded."
       },
       {
         "id": "OB-marketplace-007",
@@ -865,7 +865,7 @@
         "id": "OB-communications-012",
         "status": "partial",
         "file": "ui/tests/e2e/voice-hold.spec.ts",
-        "note": "Switch language, select and check a microphone and set a hold key during a call. Real microphone permission prompts and an uninterrupted live call remain unverified."
+        "note": "Check a microphone in device settings or choose one in Voice. Dictation follows the same choice. Simulated permission recovery and input tests passed. Live hardware and uninterrupted provider calls remain unverified."
       },
       {
         "id": "OB-communications-013",
@@ -1002,14 +1002,14 @@
       {
         "id": "OB-workflows-001",
         "status": "partial",
-        "file": "ui/tests/e2e/browser-recorded-run.spec.ts",
-        "note": "Navigate a vertical workflow by name, step, status or zoom. Saved browser work is linked to a revision and checked again. Not every upstream editing gesture is covered."
+        "file": "ui/tests/e2e/workflow-insertion.spec.ts",
+        "note": "Click or drag a step onto a connection and choose the continuing branch. The editor checks links, keeps undo, supports manual input trials, versions and restore. Some upstream editing gestures and version limits still differ."
       },
       {
         "id": "OB-workflows-002",
         "status": "partial",
-        "file": "crates/workflows/tests/runs.rs",
-        "note": "Tests cover model steps without tools, branching, approvals and loops. Retrying with changed settings is unverified."
+        "file": "ui/tests/e2e/workflow-another-trial.spec.ts",
+        "note": "Tests cover branching, loops, approvals and model steps. A finished manual run can start a separate trial with different answers on the reviewed version. Continuing a live run keeps the original inputs."
       },
       {
         "id": "OB-workflows-003",
@@ -1235,9 +1235,9 @@
       },
       {
         "id": "OB-memory-001",
-        "status": "partial",
-        "file": "crates/agents/tests/memory.rs",
-        "note": "Agents save, find and forget memories. A configurable per-agent memory ceiling is missing."
+        "status": "tested",
+        "file": "ui/tests/e2e/agent-memory-budget.spec.ts",
+        "note": "An owner can manage each agent’s private notes and limit retained notes, including shared notes attributed to that agent. Reaching the limit pauses new additions and imports. The local tests check isolation, competing edits and preservation of earlier notes."
       },
       {
         "id": "OB-memory-002",
@@ -1308,8 +1308,8 @@
       {
         "id": "OB-onboarding-006",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-screen.spec.ts",
-        "note": "Shortcut conflicts and private screen selection are tested. First-run recording permission guidance is incomplete."
+        "file": "ui/tests/e2e/device-media.spec.ts",
+        "note": "Device settings include microphone choice, a local level check, and a guide to screen access. Dictation uses the selected input. Permission cases were simulated. Real hardware and first-run system prompts remain open."
       },
       {
         "id": "OB-onboarding-007",
@@ -1749,7 +1749,7 @@
         "name": "Choose an AI for a conversation",
         "status": "partial",
         "file": "ui/tests/e2e/chat-model.spec.ts",
-        "note": "Each chat can use a different model. Model selection and transcript continuity work differently across the two apps.",
+        "note": "Each chat can use a different AI. An owner can schedule a switch after messages already in line and cancel or reset it before it takes effect. Continuity with every provider remains unverified.",
         "upstream": [
           "packages/adapters/src/models"
         ]
