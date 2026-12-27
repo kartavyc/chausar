@@ -21,12 +21,14 @@ import { finders as extra } from "./finders";
 import { ui } from "./layout";
 import { OperationDialog } from "./operation";
 import { go } from "./router";
+import { useWorkspaceMessageSearch } from "./search-workspaces";
 
 const close = () => ui.set((v) => (v.search === false ? v : { ...v, search: false }));
 
 export function SearchDialog() {
   const initial = useStore(ui, (v) => v.search);
   const [op, setOp] = useState<OperationInfo | null>(null);
+  const returnFocus = useRef<HTMLElement>(null);
   const can = useCan();
   const online = useStatus().state === "online";
   const allowed = !!op && online && can(op.name);
@@ -42,9 +44,14 @@ export function SearchDialog() {
         <D.Overlay className="anim-fade fixed inset-0 z-40 bg-scrim" />
         <D.Content
           aria-describedby={undefined}
+          onOpenAutoFocus={() => {
+            const active = document.activeElement;
+            returnFocus.current = active instanceof HTMLElement ? active : null;
+          }}
           onCloseAutoFocus={(e) => {
-            if (document.querySelector('[role="dialog"]:not([data-state="closed"]), [role="alertdialog"]'))
-              e.preventDefault();
+            e.preventDefault();
+            if (!document.querySelector('[role="dialog"]:not([data-state="closed"]), [role="alertdialog"]'))
+              returnFocus.current?.focus();
           }}
           className={cx(
             panelLook,
@@ -52,7 +59,12 @@ export function SearchDialog() {
           )}
         >
           <D.Title className="sr-only">{t("Search")}</D.Title>
-          <Palette start={(initial || "").trim()} close={close} onOperation={setOp} />
+          <Palette
+            start={(initial || "").trim()}
+            open={initial !== false}
+            close={close}
+            onOperation={setOp}
+          />
         </D.Content>
       </D.Portal>
     </D.Root>
@@ -61,10 +73,12 @@ export function SearchDialog() {
 
 function Palette({
   start,
+  open,
   close,
   onOperation,
 }: {
   start: string;
+  open: boolean;
   close: () => void;
   onOperation: (o: OperationInfo) => void;
 }) {
@@ -80,11 +94,16 @@ function Palette({
   const mayAsk = useMay("messages.send");
   const canAsk = useHas("messages.send") && mayAsk && online;
   const found = useHits(!online || doing ? "" : query, areas);
+  const across = useWorkspaceMessageSearch(
+    query,
+    open && online && !doing && Boolean(window.__CHAUSAR__),
+    close,
+  );
   // What Enter opens. The first line, also when results arrive late, until the arrows choose another.
   const [chosen, setChosen] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
-  const shown = `${query}|${doing}|${found.groups.map((g) => g.hits.map((h) => h.id).join()).join("|")}|${ops?.size ?? 0}`;
+  const shown = `${query}|${doing}|${found.groups.map((g) => g.hits.map((h) => h.id).join()).join("|")}|${across.results.map((h) => h.id).join()}|${ops?.size ?? 0}`;
   useEffect(() => {
     // New lines are scored and put in order after they mount, so look one frame later.
     const frame = requestAnimationFrame(() => {
@@ -111,7 +130,6 @@ function Palette({
       }}
     >
       <K.Input
-        autoFocus
         value={text}
         onValueChange={(v) => {
           moved.current = false;
@@ -120,6 +138,7 @@ function Palette({
         placeholder={t("Search, or type > to do something")}
         className="h-12 w-full border-b border-line bg-transparent px-4 text-read outline-none touch:text-[16px]"
       />
+      {across.controls}
       <K.List ref={list} className="max-h-[min(26rem,60vh)] overflow-y-auto p-1.5">
         {/* Asking for it is the better answer when nothing matches. */}
         {!asks && (
@@ -143,6 +162,23 @@ function Palette({
             ))}
           </Group>
         ))}
+        {across.results.length > 0 && (
+          <Group title={t("Messages in other workspaces")}>
+            {across.results.map((h) => (
+              <Item
+                key={h.id}
+                value={"hit workspace " + h.id}
+                words={[h.title, h.excerpt]}
+                icon={<MessageSquare size={16} strokeWidth={1.75} />}
+                sub={h.excerpt}
+                origin={h.origin}
+                onSelect={h.open}
+              >
+                {h.title}
+              </Item>
+            ))}
+          </Group>
+        )}
         {!doing && (
           <Group title={t("Go to")}>
             {areas.map((a) => (
@@ -301,6 +337,7 @@ const Group = ({ title, children }: { title: string; children: ReactNode }) => (
 function Item({
   icon,
   sub,
+  origin,
   shortcut,
   words,
   children,
@@ -308,6 +345,7 @@ function Item({
 }: {
   icon?: ReactNode;
   sub?: string | null;
+  origin?: string;
   shortcut?: string;
   words?: string[];
   value: string;
@@ -322,9 +360,21 @@ function Item({
       className="flex select-none items-center gap-3 rounded-md px-2.5 py-2 data-[selected=true]:bg-hover"
     >
       <span className="flex w-4 shrink-0 justify-center text-mute">{icon}</span>
-      <span className="min-w-0 flex-1 truncate">
-        {children}
-        {sub && <span className="ml-2 text-sm text-mute">{sub}</span>}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">
+          {children}
+          {sub && (
+            <>
+              {" "}
+              <span className="ml-2 text-sm text-mute">{sub}</span>
+            </>
+          )}
+        </span>
+        {origin && (
+          <bdi dir="auto" className="block truncate text-xs text-mute" title={origin}>
+            {origin}
+          </bdi>
+        )}
       </span>
       {shortcut && <Keys combo={shortcut} className="touch:hidden" />}
     </K.Item>

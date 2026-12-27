@@ -22,6 +22,18 @@ export async function computers(page: Page, local: Stage, remote: Stage, role: "
   });
   const { ok } = await response.json();
   const host = new URL(remote.url).host;
+  await desktopComputers(page, local, here, [
+    { id: host, name: "This computer", url: remote.url, token: ok.token },
+  ]);
+  return { host, here, there, remoteAgent };
+}
+
+export async function desktopComputers(
+  page: Page,
+  local: Stage,
+  here: string,
+  saved: { id: string; name: string; url: string; token: string }[],
+) {
   const root = new URL("../../../", import.meta.url).pathname;
   const ui = process.env.CHAUSAR_UI ?? join(root, "ui/dist");
   const config = JSON.parse(readFileSync(join(root, "apps/desktop/src-tauri/tauri.conf.json"), "utf8"));
@@ -45,12 +57,8 @@ export async function computers(page: Page, local: Stage, remote: Stage, role: "
     },
   );
   // Only the first page gets the pairing. Reopened windows must find the saved computer.
-  await page.addInitScript(
-    (server) => {
-      if (location.origin === "http://tauri.localhost" && !localStorage.getItem("chausar.servers"))
-        localStorage.setItem("chausar.servers", JSON.stringify({ servers: [server], current: null }));
-    },
-    { id: host, name: "This computer", url: remote.url, token: ok.token },
-  );
-  return { host, here, there, remoteAgent };
+  await page.addInitScript((servers) => {
+    if (location.origin === "http://tauri.localhost" && !localStorage.getItem("chausar.servers"))
+      localStorage.setItem("chausar.servers", JSON.stringify({ servers, current: null }));
+  }, saved);
 }

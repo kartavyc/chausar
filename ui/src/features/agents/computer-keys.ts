@@ -1,6 +1,6 @@
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useMemo } from "react";
 import { useCurrentServer, useWorkspace } from "@/engine";
-import { canConnect, usePrivateOnly } from "@/engine/network";
+import { privateOrigin, usePrivateOnly } from "@/engine/network";
 import { type Server, servers } from "@/engine/servers";
 import { t } from "@/i18n";
 import { isMac } from "@/kit/format";
@@ -37,14 +37,16 @@ const modifiers = computerPrefix(isMac);
 // these labels never pings another computer or opens a connection.
 export function useComputerBindings() {
   const list = useStore(servers).servers;
-  usePrivateOnly();
-  if (typeof window === "undefined" || !window.__CHAUSAR__) return [];
-  const visible = list.filter(known);
-  if (visible.length < 2) return [];
-  return visible
-    .sort((a, b) => Number(local(b)) - Number(local(a)))
-    .map((server, i) => ({ server, combo: i < 9 ? modifiers + (i + 1) : undefined }))
-    .filter(({ server }) => canConnect(server.url));
+  const privateOnly = usePrivateOnly();
+  return useMemo(() => {
+    if (typeof window === "undefined" || !window.__CHAUSAR__) return [];
+    const visible = list.filter(known);
+    if (visible.length < 2) return [];
+    return visible
+      .sort((a, b) => Number(local(b)) - Number(local(a)))
+      .map((server, i) => ({ server, combo: i < 9 ? modifiers + (i + 1) : undefined }))
+      .filter(({ server }) => !privateOnly || privateOrigin(server.url));
+  }, [list, privateOnly]);
 }
 
 /** Only a desktop's main window. A free-form input, file editor, prompt,
