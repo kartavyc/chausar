@@ -1,4 +1,4 @@
-//! MCP servers the owner adds: local programs (stdio) and remote servers (streamable HTTP).
+//! MCP servers the owner adds: local programs and remote servers.
 //!
 //! Their tools appear as `mcp.<server>.<tool>`. A tool's effect is whatever the owner classified
 //! it as; until then it counts as `send`, so policy asks before an agent uses it. Secrets in
@@ -10,6 +10,7 @@ pub(crate) mod catalog;
 pub(crate) mod choice;
 pub(crate) mod email;
 mod forms;
+mod legacy_sse;
 mod memory;
 mod offer_ops;
 pub(crate) mod offers;
@@ -70,6 +71,9 @@ pub enum Transport {
         url: String,
         #[serde(default)]
         headers: BTreeMap<String, String>,
+        /// Use the legacy HTTP + SSE transport. Other web servers use Streamable HTTP.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        legacy_sse: bool,
     },
 }
 
@@ -334,7 +338,8 @@ fn insert_as(ctx: &Ctx, i: McpAdd, only_new: bool, from: Source<'_>) -> Result<O
         if let Some(parent) = parent {
             let source = get(tx, &ws, parent)?;
             if !matches!((&source.transport,&stored),
-                (Transport::Http { url: a, .. }, Transport::Http { url: b, .. }) if a == b
+                (Transport::Http { url: a, legacy_sse: legacy_a, .. },
+                Transport::Http { url: b, legacy_sse: legacy_b, .. }) if a == b && legacy_a == legacy_b
             ) {
                 return Err(Error::conflict("The tool server changed. Open it again."));
             }
@@ -443,7 +448,7 @@ fn split_secrets(id: &str, t: Transport) -> Result<(Transport, Vec<(String, Stri
                 .collect();
             Transport::Stdio { command, args, env, cwd }
         }
-        Transport::Http { url, headers } => {
+        Transport::Http { url, headers, legacy_sse } => {
             let u = url::Url::parse(&url)
                 .map_err(|_| Error::invalid("That server address is not a web address."))?;
             if !matches!(u.scheme(), "http" | "https") {
@@ -459,7 +464,7 @@ fn split_secrets(id: &str, t: Transport) -> Result<(Transport, Vec<(String, Stri
                     (k, String::new())
                 })
                 .collect();
-            Transport::Http { url, headers }
+            Transport::Http { url, headers, legacy_sse }
         }
     };
     Ok((t, secrets))
@@ -467,8 +472,7 @@ fn split_secrets(id: &str, t: Transport) -> Result<(Transport, Vec<(String, Stri
 
 type Client = RunningService<RoleClient, forms::Session>;
 
-// Both transports below use initialize. The SDK's newest default revision
-// dropped that handshake and is rejected by strict servers (Microsoft Learn).
+// Keep the initialize handshake expected by strict servers such as Microsoft Learn.
 fn handshake() -> rmcp::model::ClientConfig {
     rmcp::model::ClientConfig::default()
         .with_protocol_version(rmcp::model::ProtocolVersion::LATEST_WITH_INITIALIZE)
@@ -665,11 +669,8 @@ async fn start(
                 Error::unavailable(format!("{} started but did not speak MCP.", s.title)).detail(e)
             })
         }
-        Transport::Http { url, headers } => {
+        Transport::Http { url, headers, legacy_sse } => {
             use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
-            let mut cfg = StreamableHttpClientTransportConfig::with_uri(url.clone())
-                .max_json_response_size(result::WIRE_LIMIT)
-                .max_sse_event_size(result::WIRE_LIMIT);
             // Asked each time, so an address changed after the key was saved is caught too.
             if !headers.is_empty() {
                 chausar_net::secret::may_carry_text(url)?;
@@ -678,23 +679,38 @@ async fn start(
             if s.account_of.is_some() && (s.account_key() == oauth.is_some()) {
                 return Err(s.require_sign_in());
             }
-            if let Some((t, exp)) = oauth {
+            if let Some((_, exp)) = &oauth {
                 chausar_net::secret::may_carry_text(url)?;
-                cfg = cfg.auth_header(t.expose().to_string());
-                expires = exp;
+                expires = *exp;
             }
             let mut extra = HashMap::new();
             for k in headers.keys() {
                 if let Some(v) = vault.get(&format!("mcp:{}:header:{k}", s.id))? {
                     let name = reqwest::header::HeaderName::from_bytes(k.as_bytes())
                         .map_err(|_| Error::invalid(format!("\"{k}\" is not a valid header name.")))?;
-                    let value = reqwest::header::HeaderValue::from_str(v.expose()).map_err(|_| {
+                    let mut value = reqwest::header::HeaderValue::from_str(v.expose()).map_err(|_| {
                         Error::invalid(format!("The value of \"{k}\" is not valid in a header."))
                     })?;
+                    value.set_sensitive(true);
                     extra.insert(name, value);
                 } else if s.account_of.is_some() {
                     return Err(s.require_sign_in());
                 }
+            }
+            if *legacy_sse {
+                let t = legacy_sse::connect(s, url, extra, oauth.map(|(t, _)| t)).await?;
+                let stop = t.stop_token();
+                return forms::Session::new(ctx, s)
+                    .serve_with_ct(t, stop)
+                    .await
+                    .map(|c| (c, expires))
+                    .map_err(|e| legacy_sse::initialize_error(s, e));
+            }
+            let mut cfg = StreamableHttpClientTransportConfig::with_uri(url.clone())
+                .max_json_response_size(result::WIRE_LIMIT)
+                .max_sse_event_size(result::WIRE_LIMIT);
+            if let Some((t, _)) = oauth {
+                cfg = cfg.auth_header(t.expose().to_string());
             }
             // A redirect is never followed: the secret would go to a place nobody agreed to.
             let http = reqwest::Client::builder()
@@ -723,13 +739,18 @@ async fn start(
     }
 }
 
-fn service_error(title: &str, e: rmcp::ServiceError) -> Error {
-    let text = e.to_string();
-    if text.to_lowercase().contains("timeout") {
-        Error::new(Code::Timeout, format!("{title} did not answer in time.")).detail(text)
+fn service_error(server: &McpServer, e: rmcp::ServiceError) -> Error {
+    let title = &server.title;
+    let legacy = matches!(server.transport, Transport::Http { legacy_sse: true, .. });
+    let detail = (!legacy).then(|| e.to_string());
+    let timed_out = matches!(e, rmcp::ServiceError::Timeout { .. })
+        || detail.as_ref().is_some_and(|text| text.to_ascii_lowercase().contains("timeout"));
+    let error = if timed_out {
+        Error::new(Code::Timeout, format!("{title} did not answer in time."))
     } else {
-        Error::unavailable(format!("{title} had a problem.")).detail(text)
-    }
+        Error::unavailable(format!("{title} had a problem."))
+    };
+    if let Some(detail) = detail { error.detail(detail) } else { error }
 }
 
 /// Connect, list what the server offers and remember its tools.
@@ -750,7 +771,7 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
     let tools = match tokio::time::timeout(CALL_TIMEOUT, client.list_all_tools()).await {
         Ok(Ok(t)) => t,
         Ok(Err(e)) => {
-            let err = service_error(&s.title, e);
+            let err = service_error(s, e);
             record_failure(ctx, id, &err.message, &[]);
             hub.mcp.stop(id).await;
             return Err(err);
@@ -1025,7 +1046,7 @@ pub fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(
         Op::new(Effect::Admin, "mcp.add", "Add an MCP server")
-            .describe("Add a local program (stdio) or a remote server (streamable HTTP) that speaks MCP. Its tools count as sending until the owner classifies them.")
+            .describe("Add an MCP server using stdio, Streamable HTTP or legacy HTTP + SSE. Its tools count as sending until the owner classifies them.")
             .ready(|_c: Ctx, v: Value| async move {
                 if let Ok(t) = serde_json::from_value::<Transport>(v["transport"].clone()) {
                     check_transport(&t)?;
@@ -1238,7 +1259,7 @@ pub fn register(s: &mut Setup) {
             s.ensure_library()?;
             let client = hub(&c)?.mcp.client(&c, &s).await?;
             let _request = client.service().other();
-            let r = client.list_all_resources().await.map_err(|e| service_error(&s.title, e))?;
+            let r = client.list_all_resources().await.map_err(|e| service_error(&s, e))?;
             // Names and descriptions are the server's words: outside text.
             Ok::<Value, Error>(json!({ "untrusted": true, "result": serde_json::to_value(r)? }))
         },
@@ -1254,7 +1275,7 @@ pub fn register(s: &mut Setup) {
             let r = client
                 .read_resource(ReadResourceRequestParams::new(i.uri))
                 .await
-                .map_err(|e| service_error(&s.title, e))?;
+                .map_err(|e| service_error(&s, e))?;
             Ok::<Value, Error>(json!({ "untrusted": true, "result": serde_json::to_value(r)? }))
         },
     );
@@ -1266,7 +1287,7 @@ pub fn register(s: &mut Setup) {
             s.ensure_library()?;
             let client = hub(&c)?.mcp.client(&c, &s).await?;
             let _request = client.service().other();
-            let r = client.list_all_prompts().await.map_err(|e| service_error(&s.title, e))?;
+            let r = client.list_all_prompts().await.map_err(|e| service_error(&s, e))?;
             // Names and descriptions are the server's words: outside text.
             Ok::<Value, Error>(json!({ "untrusted": true, "result": serde_json::to_value(r)? }))
         },
@@ -1281,7 +1302,7 @@ pub fn register(s: &mut Setup) {
             let _request = client.service().other();
             let mut p = GetPromptRequestParams::new(i.name);
             p.arguments = Some(i.arguments);
-            let r = client.get_prompt(p).await.map_err(|e| service_error(&s.title, e))?;
+            let r = client.get_prompt(p).await.map_err(|e| service_error(&s, e))?;
             Ok::<Value, Error>(json!({ "untrusted": true, "result": serde_json::to_value(r)? }))
         },
     );

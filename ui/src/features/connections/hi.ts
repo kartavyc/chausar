@@ -273,6 +273,9 @@ export const hi = {
     "जब किसी एजेंट को ऐसा टूल चाहिए जो Chausar में नहीं है, तब एक जोड़ें।",
   "Where it runs": "यह कहाँ चलता है",
   "A web address": "एक वेब पता",
+  "Connection type": "कनेक्शन का प्रकार",
+  "Streamable HTTP": "स्ट्रीम करने वाला HTTP",
+  "Legacy HTTP + SSE": "पुराना HTTP + SSE",
   "A program on this computer": "इस कंप्यूटर का एक प्रोग्राम",
   "Letters and digits. Agents see its tools under this name.": "अक्षर और अंक। एजेंट इसके टूल इसी नाम से देखते हैं।",
   "A program runs on this computer with your own access. It can read your files and use anything you are signed in to. Add only a program you trust.":

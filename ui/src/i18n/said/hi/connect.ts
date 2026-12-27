@@ -2,6 +2,14 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "This tool declares invalid routing headers.": "इस टूल के रूटिंग हेडर मान्य नहीं हैं।",
+  "The tool's routing changed after it was agreed.": "मंज़ूरी मिलने के बाद टूल की रूटिंग बदल गई है।",
+  "A tool argument has the wrong type for its routing header.": "रूटिंग हेडर के लिए टूल को गलत तरह का मान मिला है।",
+  "The tool's routing headers are too large.": "इस टूल के रूटिंग हेडर बहुत बड़े हैं।",
+  "Use Streamable HTTP for tools that require routing headers.":
+    "जिन टूल को रूटिंग हेडर चाहिए, उनके लिए Streamable HTTP इस्तेमाल करें।",
+  "Connection type": "कनेक्शन का प्रकार",
+  "Legacy HTTP + SSE": "पुराना HTTP + SSE",
   "Choose at least one tool to offer.": "प्रस्ताव में शामिल करने के लिए कम से कम एक टूल चुनें।",
   "Choose more workspaces for that offer instead.": "उसी प्रस्ताव के लिए और कार्यस्थान चुनें।",
   "Choose the original tool server to make an offer.": "प्रस्ताव बनाने के लिए मूल टूल सर्वर चुनें।",

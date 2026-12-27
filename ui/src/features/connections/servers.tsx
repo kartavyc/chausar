@@ -15,6 +15,7 @@ import {
   Load,
   Row,
   Section,
+  Select,
   type StateWords,
   StateLabel,
 } from "@/kit";
@@ -143,6 +144,7 @@ function summary(s: McpServer): string {
 /** Add by address or as a program on this computer, saying plainly what a program can do. */
 export function Add({ initial, onClose }: { initial: Destination; onClose: () => void }) {
   const [kind, setKind] = useState<"http" | "stdio">("http");
+  const [httpMode, setHttpMode] = useState<"streamable" | "legacy">("streamable");
   const [name, setName] = useState(initial.name);
   const [url, setUrl] = useState(initial.url);
   const [cwd, setCwd] = useState("");
@@ -178,6 +180,7 @@ export function Add({ initial, onClose }: { initial: Destination; onClose: () =>
     if (to !== kind) {
       setToken("");
       setPairs([]);
+      setHttpMode("streamable");
       setKind(to);
     }
   };
@@ -195,6 +198,7 @@ export function Add({ initial, onClose }: { initial: Destination; onClose: () =>
                 ? {
                     kind: "http",
                     url: url.trim(),
+                    ...(httpMode === "legacy" ? { legacy_sse: true } : {}),
                     headers: token
                       ? { ...fields, Authorization: "Bearer " + token.trim().replace(/^Bearer +/i, "") }
                       : fields,
@@ -240,6 +244,20 @@ export function Add({ initial, onClose }: { initial: Destination; onClose: () =>
                 inputMode="url"
                 autoComplete="off"
                 placeholder="https://"
+              />
+            </Field>
+            <Field label={t("Connection type")}>
+              <Select
+                value={httpMode}
+                options={[
+                  { value: "streamable", label: t("Streamable HTTP") },
+                  { value: "legacy", label: t("Legacy HTTP + SSE") },
+                ]}
+                onChange={(mode) => {
+                  setHttpMode(mode);
+                  setToken("");
+                  setPairs((p) => p.map((v) => ({ ...v, value: "" })));
+                }}
               />
             </Field>
             <Field

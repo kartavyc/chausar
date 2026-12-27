@@ -288,6 +288,7 @@ export function ImportServers({ onClose }: { onClose: () => void }) {
             <p className="break-all pl-6 text-sm text-mute">
               {s.target} {s.exists ? t("Already added") : null}
             </p>
+            {s.kind === "sse" && <p className="pl-6 text-sm text-mute">{t("Legacy HTTP + SSE")}</p>}
             {!!s.secrets.length && (
               <p className="break-all pl-6 text-sm text-mute">
                 {t("Private values to import: {keys}", { keys: s.secrets.join(", ") })}

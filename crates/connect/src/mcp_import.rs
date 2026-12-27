@@ -96,7 +96,11 @@ pub fn parse(doc: &Value) -> Vec<(String, Transport)> {
                 cwd: s.get("cwd").and_then(Value::as_str).map(str::to_string),
             }
         } else if let Some(url) = s.get("url").or_else(|| s.get("serverUrl")).and_then(Value::as_str) {
-            Transport::Http { url: url.into(), headers: strings(s.get("headers")) }
+            Transport::Http {
+                url: url.into(),
+                headers: strings(s.get("headers")),
+                legacy_sse: s.get("type").and_then(Value::as_str) == Some("sse"),
+            }
         } else {
             continue;
         };
@@ -152,8 +156,8 @@ pub fn run(ctx: &Ctx, i: McpImport) -> Result<Vec<Found>> {
                 },
                 env.keys().cloned().collect(),
             ),
-            Transport::Http { url, headers } => (
-                "http",
+            Transport::Http { url, headers, legacy_sse } => (
+                if *legacy_sse { "sse" } else { "http" },
                 url::Url::parse(url)
                     .ok()
                     .filter(|u| matches!(u.scheme(), "http" | "https"))

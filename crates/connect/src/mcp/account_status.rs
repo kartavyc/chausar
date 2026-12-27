@@ -25,7 +25,7 @@ fn eligible(s: &McpServer, action: &str) -> bool {
     s.available()
         && s.signed_in
         && matches!(&s.transport,
-            Transport::Http { url, headers } if url.trim_end_matches('/')=="https://connect.composio.dev/mcp" && headers.is_empty()
+            Transport::Http { url, headers, legacy_sse: false } if url.trim_end_matches('/')=="https://connect.composio.dev/mcp" && headers.is_empty()
         )
         && s.tools.iter().any(|t| {
             t.name == LIST

@@ -1,4 +1,4 @@
-//! Signing in to a remote MCP server (streamable HTTP) the way the MCP authorization rules say:
+//! Signing in to a remote MCP server the way the MCP authorization rules say:
 //! the server names its authorization server (protected resource metadata, RFC 9728), the
 //! authorization server describes itself (RFC 8414), Chausar registers itself there (RFC 7591),
 //! the owner signs in in their browser with PKCE (RFC 7636) and a loopback return address
@@ -128,23 +128,40 @@ struct Found {
     scopes: Vec<String>,
 }
 
-async fn discover(ctx: &Ctx, server: &Url) -> Result<Found> {
+async fn discover(ctx: &Ctx, server: &Url, legacy_sse: bool) -> Result<Found> {
     // 1. An unauthenticated call: a server that wants a sign-in answers 401 and may say where its
     //    metadata is.
-    let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    headers.insert(ACCEPT, HeaderValue::from_static("application/json, text/event-stream"));
-    let probe = chausar_net::Request {
-        method: Method::POST,
-        url: server.clone(),
-        headers,
-        body: Some(br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.to_vec()),
-        timeout: Duration::from_secs(20),
-        max_bytes: 64 * 1024,
+    let timeout = Duration::from_secs(20);
+    let (status, headers) = if legacy_sse {
+        let addresses = chausar_net::resolve(server, &guard(ctx, server)).await?;
+        let answer = chausar_net::pinned(server, &addresses, timeout)?
+            .get(server.clone())
+            .header(ACCEPT, "text/event-stream")
+            .send()
+            .await
+            .map_err(|_| {
+                Error::unavailable(format!("Could not reach {}.", server.host_str().unwrap_or_default()))
+            })?;
+        // A public SSE stream may never end. The challenge is in the response headers.
+        (answer.status().as_u16(), answer.headers().clone())
+    } else {
+        let mut headers = HeaderMap::new();
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        headers.insert(ACCEPT, HeaderValue::from_static("application/json, text/event-stream"));
+        let probe = chausar_net::Request {
+            method: Method::POST,
+            url: server.clone(),
+            headers,
+            body: Some(br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.to_vec()),
+            timeout,
+            max_bytes: 64 * 1024,
+        };
+        let answer = fetch(ctx, server, probe).await?;
+        (answer.status, answer.headers)
     };
-    let answer = fetch(ctx, server, probe).await?;
-    let hint = answer
-        .header("www-authenticate")
+    let hint = headers
+        .get("www-authenticate")
+        .and_then(|h| h.to_str().ok())
         .and_then(|h| h.split("resource_metadata=\"").nth(1))
         .and_then(|h| h.split('"').next())
         .map(str::to_string);
@@ -163,7 +180,7 @@ async fn discover(ctx: &Ctx, server: &Url) -> Result<Found> {
             break;
         }
     }
-    if resource.is_none() && answer.status != 401 {
+    if resource.is_none() && status != 401 {
         return Err(Error::invalid("This server does not ask for a sign-in.")
             .recovery("Add it with a key in a header instead, or check the address."));
     }
@@ -256,12 +273,12 @@ pub async fn begin(ctx: &Ctx, hub: &Arc<Hub>, id: &str) -> Result<String> {
     let s = ctx.read(|db| mcp::get(db, &ws, id))?;
     s.ensure_enabled()?;
     s.check_login_method()?;
-    let Transport::Http { url, .. } = &s.transport else {
+    let Transport::Http { url, legacy_sse, .. } = &s.transport else {
         return Err(Error::invalid("Only a remote server (an address) can be signed in to.")
             .recovery("A program on this computer takes its key in its environment."));
     };
     let server = Url::parse(url).map_err(|_| Error::invalid("That server address is not a web address."))?;
-    let found = discover(ctx, &server).await?;
+    let found = discover(ctx, &server, *legacy_sse).await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|e| Error::unavailable("Could not open a local port for the sign-in.").detail(e))?;

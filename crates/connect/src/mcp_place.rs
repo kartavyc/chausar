@@ -620,6 +620,9 @@ pub fn shown(q: &Asking) -> Vec<Shown> {
 pub fn shown_for_add(t: &Transport) -> Vec<Shown> {
     let place = place_of(t, None);
     let mut out = vec![Shown::new("Runs", words(&place))];
+    if matches!(t, Transport::Http { legacy_sse: true, .. }) {
+        out.push(Shown::new("Connection type", "Legacy HTTP + SSE"));
+    }
     let names: Vec<String> = match t {
         Transport::Stdio { env, .. } => env.keys().map(|k| format!("{k} (environment variable)")).collect(),
         Transport::Http { headers, .. } => headers.keys().map(|k| format!("{k} (header)")).collect(),

@@ -8,7 +8,7 @@ use chausar_kernel::Actor;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct McpAddAccount {
-    /// The original HTTP server. Only its address is reused.
+    /// The original HTTP server. Its address and transport mode are reused.
     id: String,
     /// A name the owner recognises, not provider-verified identity.
     label: String,
@@ -56,7 +56,7 @@ fn add_account(ctx: &Ctx, i: McpAddAccount) -> Result<McpServer> {
     }
     let base = ctx.read(|db| get(db, ws, &i.id))?;
     base.ensure_offered()?;
-    let Transport::Http { url, .. } = base.transport else {
+    let Transport::Http { url, legacy_sse, .. } = base.transport else {
         return Err(Error::invalid("Only a remote tool server can have another account."));
     };
     if base.account_of.is_some() {
@@ -77,7 +77,7 @@ fn add_account(ctx: &Ctx, i: McpAddAccount) -> Result<McpServer> {
     }
     let entry = McpAdd {
         name: format!("{} · {label}", base.title),
-        transport: Transport::Http { url, headers },
+        transport: Transport::Http { url, headers, legacy_sse },
         origin: Some(format!("account:{}", i.id)),
     };
     insert_as(ctx, entry, true, super::Source::Account(&i.id))?

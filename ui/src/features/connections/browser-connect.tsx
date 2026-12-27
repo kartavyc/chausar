@@ -7,6 +7,7 @@ import { t } from "@/i18n";
 import { Button, Status } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { checkedLogin, githubDeviceUrl, type Route } from "./browser-route";
+import { usesLegacySse } from "./http-transport";
 
 const tab = (href: string) => window.open(href, "_blank", "noopener,noreferrer");
 
@@ -30,6 +31,7 @@ export function BrowserConnect({
     (s) =>
       !s.account_of &&
       s.transport.kind === "http" &&
+      !usesLegacySse(s.transport) &&
       s.transport.url.replace(/\/$/, "") === dest.url.replace(/\/$/, ""),
   );
   const server = matches?.find((s) => s.enabled && s.signed_in) ?? matches?.[0] ?? add.data;

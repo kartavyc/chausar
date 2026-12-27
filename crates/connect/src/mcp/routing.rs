@@ -150,7 +150,8 @@ fn fields<'a>(schema: &'a Value, configured: &BTreeMap<String, String>) -> Resul
 
 pub(super) fn offered(s: &McpServer, schema: Option<&Value>) -> bool {
     match &s.transport {
-        Transport::Http { headers, .. } => schema.is_none_or(|schema| fields(schema, headers).is_ok()),
+        Transport::Http { headers, legacy_sse, .. } => schema
+            .is_none_or(|schema| fields(schema, headers).is_ok_and(|names| !legacy_sse || names.is_empty())),
         _ => true,
     }
 }
@@ -225,10 +226,15 @@ pub(super) fn parameters<'a>(
     schema: &Value,
     args: Option<&'a Map<String, Value>>,
 ) -> Result<Option<Parameters<'a>>> {
-    let Transport::Http { url, headers } = &s.transport else { return Ok(None) };
+    let Transport::Http { url, headers, legacy_sse } = &s.transport else { return Ok(None) };
     let fields = fields(schema, headers)?;
     if fields.is_empty() {
         return Ok(None);
+    }
+    // The legacy transport posts to a server-selected session endpoint.
+    // Never silently omit required routing or forward it to that endpoint.
+    if *legacy_sse {
+        return Err(Error::invalid("Use Streamable HTTP for tools that require routing headers."));
     }
     let mut values = Vec::new();
     let mut bytes = 0;

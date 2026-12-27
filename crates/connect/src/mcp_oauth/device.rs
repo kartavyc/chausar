@@ -98,7 +98,7 @@ fn failed() -> Error {
 fn eligible(s: &McpServer) -> Result<&str> {
     s.ensure_enabled()?;
     s.check_login_method()?;
-    if let Transport::Http { url, headers } = &s.transport
+    if let Transport::Http { url, headers, legacy_sse: false } = &s.transport
         && headers.is_empty()
         && s.asking.is_none()
         && !s.signed_in

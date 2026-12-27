@@ -41,7 +41,7 @@ impl Invocation {
                 .read(|db| {
                     let s = get(db, &self.workspace, &self.server_id)?;
                     Ok(s.available()
-                        && matches!(&s.transport, Transport::Http { url, .. } if url == uri)
+                        && matches!(&s.transport, Transport::Http { url, legacy_sse: false, .. } if url == uri)
                         && s.tools.iter().any(|t| {
                             t.tool == self.tool
                                 && t.access_id == self.access

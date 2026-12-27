@@ -61,6 +61,7 @@ struct Active {
 /// than one request overlaps, neither can accept an answer until both end.
 pub(super) struct Session {
     active: Mutex<Active>,
+    legacy_sse: bool,
     pub(super) watch: catalog::Watch,
 }
 pub(super) struct Lease<'a>(&'a Session);
@@ -92,7 +93,11 @@ impl Drop for Lease<'_> {
 }
 impl Session {
     pub(super) fn new(ctx: &Ctx, s: &McpServer) -> Self {
-        Self { active: Mutex::default(), watch: catalog::Watch::new(ctx, s) }
+        Self {
+            active: Mutex::default(),
+            legacy_sse: matches!(s.transport, Transport::Http { legacy_sse: true, .. }),
+            watch: catalog::Watch::new(ctx, s),
+        }
     }
     fn state(&self) -> std::sync::MutexGuard<'_, Active> {
         self.active.lock().unwrap_or_else(|e| e.into_inner())
@@ -122,7 +127,7 @@ impl Session {
         }
         let destination = match &s.transport {
             Transport::Stdio { command, .. } => command.clone(),
-            Transport::Http { url, headers }
+            Transport::Http { url, headers, legacy_sse: false }
                 if s.signed_in || headers.keys().any(|k| k.eq_ignore_ascii_case("authorization")) =>
             {
                 url.clone()
@@ -151,6 +156,10 @@ impl rmcp::ClientHandler for Session {
         self.watch.invalidate();
     }
     fn get_info(&self) -> rmcp::model::ClientConfig {
+        if self.legacy_sse {
+            return rmcp::model::ClientConfig::default()
+                .with_protocol_version(rmcp::model::ProtocolVersion::V_2024_11_05);
+        }
         let mut config = handshake();
         config.capabilities.elicitation =
             Some(ElicitationCapability::new().with_form(FormElicitationCapability::new()));
@@ -165,7 +174,11 @@ impl rmcp::ClientHandler for Session {
         let ElicitRequestParams::FormElicitationParams { message, requested_schema, .. } = request else {
             return decline();
         };
-        if matches!(context.extensions.get::<InboundStreamOrigin>(), Some(InboundStreamOrigin::Unassociated))
+        if self.legacy_sse
+            || matches!(
+                context.extensions.get::<InboundStreamOrigin>(),
+                Some(InboundStreamOrigin::Unassociated)
+            )
         {
             return decline();
         }

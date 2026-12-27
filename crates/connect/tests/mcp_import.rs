@@ -49,6 +49,31 @@ async fn import_hides_credentials_and_preserves_existing_servers() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn import_only_uses_legacy_sse_when_settings_choose_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("settings.json");
+    let k = kernel(None).await;
+    let ctx = testkit::owner(&k);
+    std::fs::write(
+        &file,
+        json!({"servers":{
+            "legacy": {"type":"sse", "url":"http://127.0.0.1:1/events"},
+            "default": {"url":"http://127.0.0.1:1/sse"}
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    let preview = ctx.call("mcp.import", json!({"path":file,"preview":true})).await.unwrap();
+    assert_eq!(preview[0]["kind"], "http");
+    assert_eq!(preview[1]["kind"], "sse");
+    ctx.call("mcp.import", json!({"path":file})).await.unwrap();
+    let list = ctx.call("mcp.list", json!({})).await.unwrap();
+    assert!(list[0]["transport"].get("legacy_sse").is_none());
+    assert_eq!(list[1]["transport"]["legacy_sse"], true);
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn manual_retry_is_immediate_and_permissions_follow_unchanged_definitions_only() {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("server.py");

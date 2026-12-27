@@ -32,6 +32,7 @@ import { ToolSelection } from "./tool-selection";
 import { OfferServer } from "./workspace-offers";
 import { ServerAccounts, tokenAccount } from "./server-accounts";
 import { ServerLibrary, Output } from "./resources";
+import { usesLegacySse } from "./http-transport";
 
 const kinds: Effect[] = ["read", "fetch", "write", "act", "delete", "send", "publish", "spend", "admin"];
 const label = (effect: Effect) =>
@@ -78,7 +79,8 @@ function Detail({
   const mayAnswer = useHas("mcp.hand_over");
   const hasOutput = useHas("mcp.output");
   const http = s.transport.kind === "http";
-  const github = s.transport.kind === "http" && githubMcp(s.transport.url);
+  const legacy = usesLegacySse(s.transport);
+  const github = s.transport.kind === "http" && !legacy && githubMcp(s.transport.url);
   const device = github && s.transport.kind === "http" && !Object.keys(s.transport.headers ?? {}).length;
   const browser = http && !tokenAccount(s) && (!github || device || s.signed_in);
   const needsLogin = (s.account_of || device) && browser && !s.signed_in;
@@ -162,6 +164,7 @@ function Detail({
             ? s.transport.url
             : [s.transport.command, ...(s.transport.args ?? [])].join(" ")}
         </p>
+        {legacy && <p className="text-sm text-mute">{t("Legacy HTTP + SSE")}</p>}
         <div className="mt-2 flex flex-wrap items-center gap-3">
           {s.asking && s.enabled ? (
             <Status tone="needs">{t("Needs you")}</Status>

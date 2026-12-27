@@ -2,15 +2,19 @@ import type { Transport } from "@/contracts";
 import { t } from "@/i18n";
 import { effectWords } from "./words";
 import type { Output } from "@/engine";
+import { usesLegacySse } from "./http-transport";
 
 type Tool = Output<"mcp.offers">[number]["tools"][number];
 
 export function OfferTransport({ transport }: { transport: Transport }) {
   if (transport.kind === "http")
     return (
-      <p dir="ltr" className="break-all text-fg2">
-        {transport.url}
-      </p>
+      <div className="text-fg2">
+        <p dir="ltr" className="break-all">
+          {transport.url}
+        </p>
+        {usesLegacySse(transport) && <p className="text-sm">{t("Legacy HTTP + SSE")}</p>}
+      </div>
     );
   return (
     <div dir="ltr" className="wrap-anywhere text-fg2">
