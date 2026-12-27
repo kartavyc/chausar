@@ -10,7 +10,6 @@ use std::time::Duration;
 
 const RECIPIENT: &str = "dev@orbitlabs.example";
 
-#[derive(Default)]
 struct MailWithoutSenderVerifier(Senders);
 
 impl Module for MailWithoutSenderVerifier {
@@ -49,8 +48,7 @@ async fn with_state(c: &Ctx, id: &Value, state: &str) -> Value {
     .unwrap_or_else(|_| panic!("{id} never reached {state}"))
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn the_owner_can_confirm_the_saved_draft_and_its_reply_reaches_the_desk() {
+fn assembly(mail: impl Module + 'static) -> Vec<Box<dyn Module>> {
     let mut assembly = Vec::new();
     for module in modules() {
         match module.name() {
@@ -61,57 +59,143 @@ async fn the_owner_can_confirm_the_saved_draft_and_its_reply_reaches_the_desk() 
             _ => {}
         }
     }
-    assembly.push(Box::<MailWithoutSenderVerifier>::default());
+    assembly.push(Box::new(mail));
     assembly.push(Box::new(standins::Printer));
     assembly.extend(standins::model());
+    assembly
+}
 
+async fn run_employer(c: &Ctx, workflow: &str, input: Value, draft: Option<Value>, waiting_at: &str) {
+    // The only scripted step is the writer's text. All checks and handoffs run in the installed workflow.
+    let pins = draft.map_or_else(
+        || json!({}),
+        |data| json!({"draft": {"text": "Scripted answer for the playbook check.", "data": data}}),
+    );
+    let started = call(c, "workflows.run", json!({"id": workflow, "input": input, "pins": pins})).await;
+    let id = &started["id"];
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let mut answered = false;
+        loop {
+            let run = call(c, "workflows.run_get", json!({"id": id})).await;
+            match run["state"].as_str() {
+                Some("done") => {
+                    assert!(answered, "The workflow skipped the question at {waiting_at}: {run:#}");
+                    return;
+                }
+                Some("failed" | "cancelled") => panic!("{run:#}"),
+                Some("waiting") if !answered => {
+                    let questions = call(c, "workflows.questions", json!({"run_id": id})).await;
+                    if let Some(question) = questions.as_array().unwrap().first() {
+                        let step = call(c, "workflows.step_get", json!({"id": question["id"]})).await;
+                        assert_eq!(step["node_id"], waiting_at, "{step:#}");
+                        call(c, "workflows.answer", json!({"id": question["id"], "choice": "noted"})).await;
+                        answered = true;
+                    }
+                }
+                _ => {}
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("Employer workflow {id} did not finish after {waiting_at}"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owner_can_confirm_the_saved_draft_and_its_reply_reaches_the_desk() {
+    let mail = Senders::default();
     let home = testkit::temp_home();
     let day = chausar_market::show::day(DEFAULT_TODAY).unwrap();
-    let k = testkit::open(home, Clock::manual(day * 24 * HOUR + 10 * HOUR), assembly);
+    let k = testkit::open(home.clone(), Clock::manual(day * 24 * HOUR + 10 * HOUR), assembly(mail.clone()));
     k.start().await.unwrap();
-    assert!(k.ext::<SenderAuthentication>().is_none());
+    assert!(k.ext::<SenderAuthentication>().is_some());
 
-    // Reuse the ordinary candidate story up to the new handoff, before its verified-email path.
+    // Finish the ordinary profile and papers reviews with the sandbox sender verifier.
     let mut files = playbook();
     files.retain(|name, _| !name.starts_with("tests/") || name == "tests/the-story.yaml");
     let story = files.get_mut("tests/the-story.yaml").unwrap();
-    story.truncate(story.find("  # The exact employer draft already exists").expect("draft checkpoint"));
-    let first_employer_draft = story.find("  # A first text says").expect("employer draft checkpoint");
-    let mut blocked = String::new();
-    for outstanding in ["profile", "papers"] {
-        blocked.push_str(&format!(
-            r#"  - call:
-      op: objects.update
-      input: {{"id": "$record:js_client:Nisha Rao", "fields": {{"asked": "{outstanding}", "asked_on": "2026-12-17"}}}}
-      expect: {{}}
-  - workflow:
-      id: write-to-employer
-      input: {{"client_id": "$record:js_client:Nisha Rao", "company": "Orbit Labs", "to_name": "Dev Menon", "to_email": "{RECIPIENT}"}}
-      answers: {{"draft": {{"subject": "Product Manager, Payments", "text": "Hello Dev Menon. I ran the billing product for 3 years. Nisha Rao"}}}}
-      choices: {{"wait_for_answer": "noted"}}
-      expect: {{"output": {{"steps": [{{"node_id": "wait_for_answer"}}]}}}}
-  - call:
-      op: objects.query
-      input: {{"type": "js_email"}}
-      expect: {{"output": {{"total": 0}}}}
-"#,
-        ));
-    }
-    blocked.push_str(
-        r#"  - call:
-      op: objects.update
-      input: {"id": "$record:js_client:Nisha Rao", "fields": {"asked": "nothing"}}
-      expect: {}
-"#,
-    );
-    story.insert_str(first_employer_draft, &blocked);
-    let last_expect = story.rfind("      expect: {}").unwrap();
-    story.insert_str(last_expect, "      choices: {\"owner_question\": \"noted\"}\n");
+    story
+        .truncate(story.find("  # She chose nothing at Harbour Bank").expect("employer workflow checkpoint"));
     let report = check::check(&k, &files, &[]).await;
-    let result = report.scenarios.iter().find(|s| s.id == "the-story").expect("the draft story ran");
+    let result = report.scenarios.iter().find(|s| s.id == "the-story").expect("the candidate story ran");
     assert_eq!((result.failed, result.blocked), (0, 0), "{}", shown(&report));
+    k.shutdown().await;
+    let clock = Clock::manual(k.now());
+    drop(k);
 
+    // Reopen the same home and keep the local mailboxes, with no sender verifier in the new engine.
+    let k = testkit::open(home, clock, assembly(MailWithoutSenderVerifier(mail)));
+    k.start().await.unwrap();
+    assert!(k.ext::<SenderAuthentication>().is_none());
     let c = testkit::owner(&k);
+    let clients = call(
+        &c,
+        "objects.query",
+        json!({"type": "js_client", "where": [{"field": "name", "op": "eq", "value": "Nisha Rao"}]}),
+    )
+    .await;
+    assert_eq!(clients["rows"].as_array().unwrap().len(), 1, "{clients}");
+    let client = &clients["rows"][0];
+    let client_id = &client["id"];
+    assert_eq!(client["state"], "active");
+    assert_eq!(client["fields"]["asked"], "nothing");
+    let title = "Write to somebody at an employer";
+    let workflows = call(&c, "workflows.list", json!({"search": title})).await;
+    let workflow = workflows["workflows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["title"] == title)
+        .expect("the installed employer workflow")["id"]
+        .as_str()
+        .unwrap();
+
+    run_employer(
+        &c,
+        workflow,
+        json!({"client_id": client_id, "company": "Harbour Bank", "to_email": "jobs@harbourbank.example"}),
+        None,
+        "not_chosen",
+    )
+    .await;
+    assert_eq!(call(&c, "objects.query", json!({"type": "js_email"})).await["total"], 0);
+
+    let input = json!({"client_id": client_id, "company": "Orbit Labs", "to_name": "Dev Menon", "to_email": RECIPIENT});
+    let draft = json!({
+        "subject": "Product Manager, Payments: my application",
+        "text": "Hello Dev Menon,\n\nI have applied for the job of Product Manager, Payments. Your advertisement asks for somebody who has run a billing or payments product. I ran the billing product for 3 years, and we cut refund time by 18% using SQL.\n\nWould a short conversation make sense?\n\nNisha Rao"
+    });
+    for outstanding in ["profile", "papers"] {
+        call(
+            &c,
+            "objects.update",
+            json!({"id": client_id, "fields": {"asked": outstanding, "asked_on": "2026-12-17"}}),
+        )
+        .await;
+        run_employer(&c, workflow, input.clone(), Some(draft.clone()), "wait_for_answer").await;
+        assert_eq!(call(&c, "objects.query", json!({"type": "js_email"})).await["total"], 0);
+    }
+    call(
+        &c,
+        "objects.update",
+        json!({"id": client_id, "fields": {"asked": client["fields"]["asked"], "asked_on": client["fields"]["asked_on"]}}),
+    )
+    .await;
+    run_employer(
+        &c,
+        workflow,
+        input.clone(),
+        Some(json!({
+            "subject": "Product Manager, Payments",
+            "text": "Hello Dev Menon,\n\nI led a team of 40 people for 7 years and I am sure to double your revenue.\n\nNisha Rao"
+        })),
+        "refused",
+    )
+    .await;
+    assert_eq!(call(&c, "objects.query", json!({"type": "js_email"})).await["total"], 0);
+    assert_eq!(call(&c, "outreach.prepared", json!({})).await["messages"], json!([]));
+
+    run_employer(&c, workflow, input, Some(draft), "owner_question").await;
     let found = call(
         &c,
         "objects.query",
@@ -227,7 +311,7 @@ async fn the_owner_can_confirm_the_saved_draft_and_its_reply_reaches_the_desk() 
         &c,
         "sandbox.receive",
         json!({
-            "from": RECIPIENT, "text": "Thank you for writing. Could we talk next month?"
+            "from": RECIPIENT, "text": "Thank you for writing. Could we talk next month?", "unverified": true
         }),
     )
     .await;
