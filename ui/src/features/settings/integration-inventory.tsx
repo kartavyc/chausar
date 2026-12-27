@@ -2,26 +2,6 @@ import { useOp } from "@/engine";
 import { locale, t } from "@/i18n";
 import { ErrorNote, Section, Waiting } from "@/kit";
 
-type InventoryRow = {
-  kind: "app" | "tool_server";
-  provider?: string | null;
-  connected_members: number;
-  shared: number;
-};
-type Inventory = {
-  workspaces: number;
-  connected_members: number;
-  shared: number;
-  rows: InventoryRow[];
-};
-
-// Keep the operation typed until the contracts are regenerated with the engine.
-declare module "@/contracts" {
-  interface Ops {
-    "connections.inventory": { input: import("@/contracts").Empty; output: Inventory | null };
-  }
-}
-
 export function IntegrationInventory() {
   const query = useOp(
     "connections.inventory",
