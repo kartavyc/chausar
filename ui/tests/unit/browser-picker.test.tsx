@@ -47,7 +47,9 @@ vi.mock("@/features/chat/drafts", () => ({ draftStore: () => draft, useDraftKey:
 vi.mock("@/features/chat/tab-reference", () => ({
   canReadTabs: () => true,
   elementLimit: 5,
-  mentionText: () => mention(),
+  elementRole: () => "Button",
+  previewElements: () => call(),
+  reviewTabMention: () => mention(),
   tabRef: () => ({ id: "one", agent: "agent" }),
 }));
 vi.mock("@/features/chat/use-tab-choice", () => ({ useTabRecipient: () => "agent" }));

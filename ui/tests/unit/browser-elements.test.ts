@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Agent, Profile, Tab } from "@/contracts";
-import { canReadTabs, elementLimit, readTab, tabRef } from "@/features/chat/tab-reference";
+import type { useCall } from "@/engine";
+import { canReadTabs, elementLimit, readTab, reviewTabMention, tabRef } from "@/features/chat/tab-reference";
 
 const element = { ref: "e24", stamp: "a".repeat(64) };
 const tab = { id: "tab_1", workspace: "studio", profile: "profile_1", agent: "agent_1" };
@@ -19,6 +20,10 @@ describe("Element notes in a tab mention", () => {
     const fromPage = { ...element, label: "External words", url: live.url, html: "<p>Example</p>" };
     expect(readTab({ ...tab, elements: [fromPage] })).toEqual({ ...tab, elements: [element] });
     expect(readTab(tab)).toEqual(tab);
+    expect(readTab({ ...tab, elements: [{ ...fromPage, share: true }] })).toEqual({
+      ...tab,
+      elements: [{ ...element, share: true }],
+    });
     for (const elements of [
       [],
       [element, element],
@@ -45,5 +50,38 @@ describe("Element notes in a tab mention", () => {
     ).toBeUndefined();
     for (const state of ["person", "asked", "closed"] as const)
       expect(tabRef(agent, profile, { ...live, state })).toBeUndefined();
+  });
+
+  it("rechecks the reviewed excerpt and keeps page text out of the message instructions", async () => {
+    const chosen = { ...tab, elements: [{ ...element, share: true as const }] };
+    const page = { ...element, role: "button", excerpt: { text: "Read more", nearby: "A catalogue entry" } };
+    const engine = vi.fn(async (op: string) => {
+      switch (op) {
+        case "agents.get":
+          return agent;
+        case "browser.profiles":
+          return [profile];
+        case "browser.tabs":
+          return [live];
+        case "people.me":
+          return { role: "owner" };
+        case "browser.elements":
+          return { items: [page] };
+      }
+    });
+    const call = engine as unknown as ReturnType<typeof useCall>;
+    const signal = new AbortController().signal;
+    const reviewed = await reviewTabMention(call, chosen, tab.workspace, agent.id, signal);
+    expect(engine).toHaveBeenLastCalledWith(
+      "browser.elements",
+      { tab: tab.id, preview: [element.ref] },
+      signal,
+    );
+    expect(reviewed.scope).not.toContain(page.excerpt.text);
+    expect(reviewed.excerpt).toBe("Element 1 · Button\nRead more\nA catalogue entry");
+    page.stamp = "b".repeat(64);
+    await expect(reviewTabMention(call, chosen, tab.workspace, agent.id, signal)).rejects.toMatchObject({
+      code: "conflict",
+    });
   });
 });

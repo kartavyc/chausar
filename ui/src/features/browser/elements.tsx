@@ -8,7 +8,15 @@ import { useAgents } from "@/features/agents/use-agents";
 import { writableHere } from "@/features/chat/draft-writer";
 import { useBrowserDraft, newChatArea } from "@/features/chat/new-draft";
 import { draftStore, useDraftKey } from "@/features/chat/drafts";
-import { canReadTabs, elementLimit, mentionText, tabRef } from "@/features/chat/tab-reference";
+import {
+  canReadTabs,
+  elementLimit,
+  elementRole,
+  previewElements,
+  type PickedElement,
+  reviewTabMention,
+  tabRef,
+} from "@/features/chat/tab-reference";
 import { useTabRecipient } from "@/features/chat/use-tab-choice";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
@@ -17,6 +25,7 @@ import { closePanel } from "@/shell/panel";
 import { useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { useTabProfiles } from "./profile-label";
+import { ElementPreview } from "./element-preview";
 import type { Frame } from "./stream";
 import { tabSite } from "./words";
 
@@ -66,18 +75,7 @@ export function ElementButton({ tab, frame, compact }: { tab: Tab; frame: Frame 
 }
 
 function describe(el: BrowserElement) {
-  const roles: Record<string, string> = {
-    link: t("Page link"),
-    button: t("Button"),
-    heading: t("Heading"),
-    image: t("Image"),
-    tab: t("Tab"),
-    menuitem: t("Menu item"),
-    listitem: t("List item"),
-    DisclosureTriangle: t("Details"),
-    paragraph: t("Paragraph"),
-  };
-  return (roles[el.role] ?? t("Table cell")) + " · " + el.label + " [" + el.ref + "]";
+  return elementRole(el.role) + " · " + el.label + " [" + el.ref + "]";
 }
 
 // A still page needs one read. Coalesce changes on moving pages and keep at most one
@@ -141,10 +139,10 @@ function useElements(tab: Tab) {
   };
 }
 
-type Mark = { item: BrowserElement; note: string };
+type Mark = { item: BrowserElement; note: string; excerpt?: PickedElement["excerpt"]; share?: true };
 
-// Keep the live page and its labels in this dialog only. A draft stores the user's own
-// words and opaque references. It cannot be used to reconstruct the page or grant access.
+// A draft holds the person's words, opaque references and which excerpts they reviewed.
+// The excerpt itself stays here until the person sends and the engine confirms it is unchanged.
 function Picker({
   tab,
   frame,
@@ -178,9 +176,12 @@ function Picker({
   const agent = allowed.find((a) => a.id === (chat ? recipient : (to ?? current.tab?.agent ?? lead?.id)));
   const ref = agent && tabRef(agent, profile, tab);
   const call = useCall();
+  const engine = useEngine();
   const { data, error: readError, refresh } = useElements(tab);
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
+  const [previewSignal, setPreviewSignal] = useState<AbortSignal>();
+  const previewing = !!previewSignal && !previewSignal.aborted;
   const [marks, mark] = useState<Mark[]>([]);
   const [over, point] = useState("");
   const [active, select] = useState("");
@@ -190,8 +191,18 @@ function Picker({
   useLayoutEffect(() => {
     const scope = new AbortController();
     check.current = scope;
-    return () => scope.abort();
-  }, [draft, agent?.id, tab.id, frame?.document]);
+    const off = engine.onSignal(tab.id, (event) => {
+      if (event.workspace_id !== ws.id || event.channel !== tab.id || event.kind !== "navigated") return;
+      check.current?.abort();
+      check.current = new AbortController();
+      setPreviewSignal(undefined);
+    });
+    return () => {
+      off();
+      check.current?.abort();
+      check.current = null;
+    };
+  }, [draft, agent?.id, tab.id, tab.url, frame?.document, engine, ws.id]);
   const selected = marks.find((m) => m.item.stamp === active);
   const hover = data?.items.find((item) => item.stamp === over);
   const conflict =
@@ -205,7 +216,7 @@ function Picker({
     fail("");
     if (!marks.some((m) => m.item.stamp === item.stamp)) {
       if (replacing) {
-        mark(marks.map((m) => (m.item.stamp === replacing ? { ...m, item } : m)));
+        mark(marks.map((m) => (m.item.stamp === replacing ? { item, note: m.note } : m)));
       } else {
         if (marks.length >= elementLimit) return;
         mark([...marks, { item, note: "" }]);
@@ -223,15 +234,45 @@ function Picker({
     mark(rest);
     if (active === item.stamp) select(rest.at(-1)?.item.stamp ?? "");
   }
+  async function preview(item: BrowserElement) {
+    const signal = check.current?.signal;
+    if (!signal || previewing || !frame || stale) return;
+    fail("");
+    setPreviewSignal(signal);
+    try {
+      const fresh = await previewElements(call, tab.id, [item.ref], signal);
+      if (signal.aborted) return;
+      const picked = fresh.items.find((x) => x.ref === item.ref && x.stamp === item.stamp);
+      if (!picked) {
+        refresh();
+        fail(t("The page changed. Check the marked items before continuing."));
+      } else if (picked.excerpt) {
+        mark((current) =>
+          current.map((m) => (m.item.stamp === item.stamp ? { ...m, excerpt: picked.excerpt } : m)),
+        );
+      } else fail(t("There is no page text available to share for this element."));
+    } catch {
+      if (!signal.aborted) fail(t("There is no page text available to share for this element."));
+    } finally {
+      if (check.current) setPreviewSignal((pending) => (pending === signal ? undefined : pending));
+    }
+  }
   async function attach() {
     const signal = check.current?.signal;
     const id = chat && chat !== "new" ? chat : undefined;
     if (!signal || !ref || !marks.length || busy || stale || conflict || replacing) return;
-    const tab = { ...ref, elements: marks.map(({ item }) => ({ ref: item.ref, stamp: item.stamp })) };
+    const tab = {
+      ...ref,
+      elements: marks.map(({ item, share }) => ({
+        ref: item.ref,
+        stamp: item.stamp,
+        ...(share && { share }),
+      })),
+    };
     wait(true);
     fail("");
     try {
-      await mentionText(call, tab, ws.id, agent?.id, signal, id);
+      await reviewTabMention(call, tab, ws.id, agent?.id, signal, id);
       if (signal.aborted) return;
       if ((id && !writableHere(draft)) || source.get() !== current) {
         fail(t("The draft changed. Review it before adding your notes."));
@@ -264,7 +305,9 @@ function Picker({
           <Button
             kind="primary"
             busy={busy}
-            disabled={!frame || !data || !ref || conflict || stale || !!replacing || !marks.length}
+            disabled={
+              !frame || !data || !ref || conflict || stale || !!replacing || !marks.length || previewing
+            }
             onClick={() => void attach()}
           >
             {t("Add to draft")}
@@ -314,11 +357,7 @@ function Picker({
               {current.text && (
                 <p>{t("Your current draft will be kept. This selection will be added to it.")}</p>
               )}
-              <p>
-                {t(
-                  "Only your notes and references go into the draft. Everyone in this workspace can read the chat after you send.",
-                )}
-              </p>
+              <p>{t("Everyone in this workspace can read what you share after you send.")}</p>
             </>
           )}
         </div>
@@ -402,7 +441,9 @@ function Picker({
                     }))}
                   />
                 ) : (
-                  <p role="status">{t("Nothing to pick here. Fields and embedded pages are left out.")}</p>
+                  <p role="status">
+                    {t("Nothing to pick here. Private areas, forms and embedded pages are excluded.")}
+                  </p>
                 )}
                 {data.truncated && <p>{t("Only part of the page is included.")}</p>}
                 {stale && (
@@ -454,20 +495,33 @@ function Picker({
             )}
           </div>
           {selected && (
-            <label className="grid min-w-0 gap-1">
-              {t("Note or question")}
-              <textarea
-                ref={editor}
-                rows={2}
-                maxLength={2000}
-                disabled={busy}
-                className="min-w-0 rounded-md border border-field bg-surface p-2 text-base"
-                value={selected.note}
-                onChange={(e) =>
-                  mark(marks.map((m) => (m === selected ? { ...m, note: e.target.value } : m)))
-                }
-              />
-            </label>
+            <div className="grid min-w-0 gap-2">
+              <label className="grid min-w-0 gap-1">
+                {t("Note or question")}
+                <textarea
+                  ref={editor}
+                  rows={2}
+                  maxLength={2000}
+                  disabled={busy}
+                  className="min-w-0 rounded-md border border-field bg-surface p-2 text-base"
+                  value={selected.note}
+                  onChange={(e) =>
+                    mark(marks.map((m) => (m === selected ? { ...m, note: e.target.value } : m)))
+                  }
+                />
+              </label>
+              {data && frame && !stale && !replacing && (
+                <ElementPreview
+                  role={selected.item.role}
+                  excerpt={selected.excerpt}
+                  share={!!selected.share}
+                  busy={busy}
+                  previewing={previewing}
+                  preview={() => void preview(selected.item)}
+                  toggle={(share) => mark(marks.map((m) => (m === selected ? { ...m, share } : m)))}
+                />
+              )}
+            </div>
           )}
         </div>
       </div>

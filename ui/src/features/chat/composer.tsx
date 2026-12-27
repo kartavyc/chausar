@@ -26,7 +26,7 @@ import { t } from "@/i18n";
 import { usePeople } from "@/features/agents/use-agents";
 import { Button, IconButton, Keys, Menu, Spinner, Tip, prefs, toastError, useStore } from "@/kit";
 import { useNarrow } from "@/shell/layout";
-import { mentionText } from "./tab-reference";
+import { reviewTabMention, type TabRef } from "./tab-reference";
 import { useSuggest } from "./suggest";
 import { textOf } from "./parts";
 import { VoiceButtons, VoiceLine, useVoice } from "./talk";
@@ -55,6 +55,7 @@ export type Draft = {
   text: string;
   files: string[];
   expect_files?: MessageSend["expect_files"];
+  browserExcerpt?: { tab: TabRef; signal?: AbortSignal };
   skills?: string[];
   expect_skills?: string[];
   requested_tool?: MessageSend["requested_tool"];
@@ -311,7 +312,7 @@ export function Composer({
           area.current?.focus();
         }
       : undefined;
-  const empty = !text.trim() && !ready.length;
+  const empty = !text.trim() && !ready.length && !tab?.elements?.some((element) => element.share);
   const sideBlocked =
     side && (!aside.enabled || files.length > 0 || !!suggest.pin || !!suggest.tool || !!tab);
   const waiting = !side && checkingRecipient;
@@ -374,11 +375,14 @@ export function Composer({
     area.current?.focus();
     try {
       const attached = computer ? { files: [] } : await attachments();
-      const scope = tab
-        ? await mentionText(call, tab, workspace.id, target?.id, signal, conversationId)
-        : undefined;
+      const shareExcerpt = tab?.elements?.some((element) => element.share);
+      const browser =
+        tab && !shareExcerpt
+          ? await reviewTabMention(call, tab, workspace.id, target?.id, signal, conversationId)
+          : undefined;
       const draft: Draft = {
-        text: scope ? text.trim() + "\n\n" + scope : text.trim(),
+        text: browser ? [text.trim(), browser.scope].filter(Boolean).join("\n\n") : text.trim(),
+        ...(tab && shareExcerpt && { browserExcerpt: { tab, signal } }),
         ...attached,
         mode: otherRequest ? "queue" : canSteer ? now : undefined,
         ...(tab

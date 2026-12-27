@@ -156,9 +156,11 @@ export function useTabChoice(
               </span>
               <span className="block text-xs text-fg2">
                 {chosen.elements
-                  ? t("{name} will get your notes and element references only. Access stays the same.", {
-                      name: agentName(target),
-                    })
+                  ? chosen.elements.some((element) => element.share)
+                    ? t("{name} will get your selected page text when you send.", { name: agentName(target) })
+                    : t("{name} will get your notes and element references only. Access stays the same.", {
+                        name: agentName(target),
+                      })
                   : t("Only the tab ID is added. {name} can read the live page with existing permissions.", {
                       name: agentName(target),
                     })}

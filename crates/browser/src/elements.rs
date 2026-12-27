@@ -2,7 +2,7 @@
 //! locally. Neither the owner’s words nor the client’s pointer ever enter the website.
 use crate::hub::{Hub, LiveTab};
 use crate::model::TabState;
-use crate::ops::{TabIn, check_turn};
+use crate::ops::check_turn;
 use crate::reader::{frame, unavailable};
 use chausar_kernel::{Actor, Code, Ctx, Error, Op, Result, Setup, new_id};
 use futures::{StreamExt, stream};
@@ -11,6 +11,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
+
+#[derive(Deserialize, JsonSchema)]
+struct PickIn {
+    tab: String,
+    /// Return excerpts only for the refs the owner has chosen to review or send.
+    #[serde(default)]
+    preview: Vec<String>,
+}
 
 #[derive(Serialize, JsonSchema)]
 struct BrowserElement {
@@ -21,6 +29,14 @@ struct BrowserElement {
     label: String,
     /// Left, top, width and height as fractions of the live viewport.
     rect: [f64; 4],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    excerpt: Option<ElementExcerpt>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+struct ElementExcerpt {
+    text: String,
+    nearby: String,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -35,6 +51,7 @@ struct BoxInfo {
     label: String,
     destination: String,
     rect: [f64; 4],
+    excerpt: Option<ElementExcerpt>,
 }
 
 #[derive(Deserialize)]
@@ -115,6 +132,8 @@ fn current(c: &Ctx, id: &str) -> Result<Arc<LiveTab>> {
     let t = Hub::of(&c.k)?.live(id).ok_or_else(unavailable)?;
     if row.state != TabState::Agent
         || t.with_owner()
+        || row.checkout.is_some()
+        || crate::checkout::tracking(&t)
         || row.profile_id != t.profile_id
         || t.dialog.lock().unwrap_or_else(|p| p.into_inner()).is_some()
     {
@@ -123,8 +142,11 @@ fn current(c: &Ctx, id: &str) -> Result<Arc<LiveTab>> {
     Ok(t)
 }
 
-async fn elements(c: Ctx, i: TabIn) -> Result<BrowserElements> {
+async fn elements(c: Ctx, i: PickIn) -> Result<BrowserElements> {
     let t = current(&c, &i.tab)?;
+    if i.preview.len() > 8 || i.preview.iter().any(|r| r.len() > 11) {
+        return Err(unavailable());
+    }
     let document = t.refs.lock().unwrap_or_else(|p| p.into_inner()).document.clone();
     let before = frame(&t).await?;
     if !url::Url::parse(&before.2).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
@@ -166,16 +188,27 @@ async fn elements(c: Ctx, i: TabIn) -> Result<BrowserElements> {
         ) {
             continue;
         }
-        // Bind the whole label, not just its shortened preview. The random document ID is
-        // replaced on hand-back as well as a navigation, including reloads at the same URL.
-        let key =
-            json!([picker_id, t.id, before, id, r, n.role, n.name, info.label, info.destination, info.rect]);
+        // Bind the reviewed excerpt and the full label to the document and node.
+        let key = json!([
+            picker_id,
+            t.id,
+            before,
+            id,
+            r,
+            n.role,
+            n.name,
+            info.label,
+            info.destination,
+            info.rect,
+            info.excerpt,
+        ]);
         items.push(BrowserElement {
             r#ref: r.clone(),
             stamp: hex::encode(Sha256::digest(key.to_string())),
             role: n.role.clone(),
             label: info.label.chars().take(160).collect(),
             rect: info.rect,
+            excerpt: if i.preview.contains(r) { info.excerpt } else { None },
         });
     }
     Ok(BrowserElements { untrusted: true, items, truncated: cut || capture.truncated })

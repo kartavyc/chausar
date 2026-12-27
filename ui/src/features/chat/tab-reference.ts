@@ -1,4 +1,4 @@
-import type { Agent, Profile, Tab } from "@/contracts";
+import type { Agent, BrowserElement, BrowserElements, Profile, Tab } from "@/contracts";
 import type { useCall } from "@/engine";
 import { EngineError } from "@/engine";
 import { t } from "@/i18n";
@@ -6,7 +6,7 @@ import { tabSite } from "@/features/browser/words";
 
 // Only identities are attached to a draft. Owner-facing titles, addresses,
 // profile names, and page contents never belong in a reference.
-export type ElementRef = { ref: string; stamp: string };
+export type ElementRef = { ref: string; stamp: string; share?: true };
 export const elementLimit = 8;
 export type TabRef = {
   id: string;
@@ -45,7 +45,11 @@ export function readTab(tab?: TabRef): TabRef | undefined {
         profile,
         workspace,
         agent,
-        elements: tab.elements.map(({ ref, stamp }) => ({ ref, stamp })),
+        elements: tab.elements.map(({ ref, stamp, share }) => ({
+          ref,
+          stamp,
+          ...(share === true && { share }),
+        })),
       };
   }
   // A damaged draft must not silently turn into a plain message.
@@ -75,6 +79,7 @@ export function tabRef(a: Agent, profile: Profile | undefined, tab: Tab): TabRef
     profile.id !== tab.profile_id ||
     !tab.live ||
     tab.state !== "agent" ||
+    tab.checkout ||
     tab.dialog ||
     !tabSite(tab)
   )
@@ -89,8 +94,34 @@ export function tabRef(a: Agent, profile: Profile | undefined, tab: Tab): TabRef
   return ref?.id ? ref : undefined;
 }
 
-/** Plain visible message text, not a new capability or a command to run. */
-export async function mentionText(
+export type PickedElement = BrowserElement & { excerpt?: { text: string; nearby: string } };
+
+export function previewElements(
+  call: ReturnType<typeof useCall>,
+  tab: string,
+  preview: string[],
+  signal: AbortSignal,
+): Promise<Omit<BrowserElements, "items"> & { items: PickedElement[] }> {
+  const input = preview.length ? { tab, preview } : { tab };
+  return call("browser.elements", input, signal);
+}
+
+export function elementRole(role: string) {
+  const roles: Record<string, string> = {
+    link: t("Page link"),
+    button: t("Button"),
+    heading: t("Heading"),
+    image: t("Image"),
+    tab: t("Tab"),
+    menuitem: t("Menu item"),
+    listitem: t("List item"),
+    DisclosureTriangle: t("Details"),
+    paragraph: t("Paragraph"),
+  };
+  return roles[role] ?? t("Table cell");
+}
+
+export async function reviewTabMention(
   call: ReturnType<typeof useCall>,
   ref: TabRef,
   workspace: string,
@@ -139,28 +170,33 @@ export async function mentionText(
   const scope = t("Use only browser tab {id} for this request. If it is unavailable, ask me.", {
     id: ref.id,
   });
-  if (!ref.elements) return scope;
-  // Do this after checking access. No page content or fingerprint goes into chat.
+  if (!ref.elements) return { scope };
   const picks = readTab(ref)?.elements;
-  const fresh = await call("browser.elements", { tab: ref.id }, signal).catch(() => undefined);
-  if (
-    signal.aborted ||
-    !picks ||
-    !fresh ||
-    !picks.every((e) => fresh.items.some((x) => x.ref === e.ref && x.stamp === e.stamp))
-  )
+  const requested = picks?.filter((e) => e.share).map((e) => e.ref) ?? [];
+  const fresh = await previewElements(call, ref.id, requested, signal).catch(() => undefined);
+  const matched = picks?.map((e) => fresh?.items.find((x) => x.ref === e.ref && x.stamp === e.stamp));
+  if (signal.aborted || !picks || !matched || matched.some((x, i) => !x || (picks[i]?.share && !x.excerpt)))
     throw new EngineError({
       code: "conflict",
       message: t("The page changed. Remove the tab and pick the elements again. Your words are still here."),
     });
   const refs = picks.map((e, i) => t("Element {n}", { n: i + 1 }) + " [" + e.ref + "]").join(", ");
-  return (
-    scope +
-    "\n" +
-    refs +
-    "\n" +
-    t(
-      "Check these references in a fresh browser.snapshot. If anything changed, ask me. This note gives no new permissions.",
-    )
-  );
+  const excerpts = matched.flatMap((x, i) => {
+    if (!picks[i]?.share || !x?.excerpt) return [];
+    return [
+      [t("Element {n}", { n: i + 1 }) + " · " + elementRole(x.role), x.excerpt.text, x.excerpt.nearby]
+        .filter(Boolean)
+        .join("\n"),
+    ];
+  });
+  return {
+    scope: [
+      scope,
+      refs,
+      t(
+        "Check these references in a fresh browser.snapshot. If anything changed, ask me. This note gives no new permissions.",
+      ),
+    ].join("\n"),
+    excerpt: excerpts.length ? excerpts.join("\n\n") : undefined,
+  };
 }

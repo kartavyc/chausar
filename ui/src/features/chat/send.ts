@@ -5,6 +5,7 @@ import { usePeople } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
 import { go } from "@/shell/router";
 import type { Draft } from "./composer";
+import { reviewTabMention } from "./tab-reference";
 
 // The list is newest first. A reply may already follow our first message,
 // but a full page or multiple human turns cannot identify the attempted send.
@@ -17,7 +18,7 @@ function confirmsFirst(
 ) {
   // The transcript deliberately omits account bindings and skill revisions.
   // Identical words from another owner window cannot prove this request was accepted.
-  if (draft.computer || draft.requested_tool || draft.skills?.length) return false;
+  if (draft.computer || draft.requested_tool || draft.skills?.length || draft.browserExcerpt) return false;
   if (
     !history.length ||
     history.length >= recoveryLimit ||
@@ -71,15 +72,21 @@ export async function sendDraft(call: ReturnType<typeof useCall>, c: Conversatio
     });
     return;
   }
+  const browser = d.browserExcerpt;
+  const reviewed =
+    browser &&
+    (await reviewTabMention(call, browser.tab, c.workspace_id, c.agent_ids[0], browser.signal, c.id));
+  browser?.signal?.throwIfAborted();
   return call("messages.send", {
     conversation_id: c.id,
     expected_agents: c.kind === "group" ? c.agent_ids : undefined,
-    text: d.text,
+    text: reviewed ? [d.text, reviewed.scope].filter(Boolean).join("\n\n") : d.text,
     files: d.files,
     skills: d.skills,
     expect_skills: d.expect_skills,
     requested_tool: d.requested_tool,
     expect_files: d.expect_files,
+    page_excerpt: reviewed?.excerpt,
     mode: d.mode,
     reply_to: d.reply_to,
     to: c.kind === "group" ? [] : d.to,

@@ -46,8 +46,8 @@ export const hi = {
   "Live page": "लाइव पेज",
   "Visible elements": "दिख रहे हिस्से",
   "Choose an element": "एक हिस्सा चुनें",
-  "Nothing to pick here. Fields and embedded pages are left out.":
-    "यहाँ चुनने के लिए कुछ नहीं है। इनपुट फ़ील्ड और दूसरे पेज शामिल नहीं हैं।",
+  "Nothing to pick here. Private areas, forms and embedded pages are excluded.":
+    "यहाँ चुनने के लिए कुछ नहीं है। निजी हिस्से, फ़ॉर्म और एम्बेड किए गए पेज शामिल नहीं हैं।",
   "The page changed. Check the marked items before continuing.": "पेज बदल गया है। आगे बढ़ने से पहले चुने हुए हिस्से जाँचें।",
   "Choose a replacement": "दूसरा हिस्सा चुनें",
   "Pick a replacement on the page to keep this note.": "यह नोट रखने के लिए पेज पर दूसरा हिस्सा चुनें।",
@@ -56,8 +56,13 @@ export const hi = {
   "Remove the other request or tab in your draft first.": "पहले अपने ड्राफ़्ट से दूसरा अनुरोध या टैब हटाएँ।",
   "Choose a direct chat with an agent who already has access to this tab.":
     "ऐसे एजेंट के साथ सीधी चैट चुनें जिसे पहले से इस टैब की पहुँच हो।",
-  "Only your notes and references go into the draft. Everyone in this workspace can read the chat after you send.":
-    "ड्राफ़्ट में सिर्फ़ आपके नोट और संदर्भ जुड़ेंगे। भेजने के बाद इस कार्यक्षेत्र में सभी लोग चैट पढ़ सकते हैं।",
+  "Everyone in this workspace can read what you share after you send.":
+    "भेजने के बाद इस कार्यक्षेत्र में सभी लोग आपकी साझा की हुई सामग्री पढ़ सकते हैं।",
+  "There is no page text available to share for this element.":
+    "इस हिस्से से साझा करने के लिए कोई पेज टेक्स्ट उपलब्ध नहीं है।",
+  "Preview page text": "पेज का टेक्स्ट पहले देखें",
+  "Include this text when I send": "भेजते समय यह टेक्स्ट शामिल करें",
+  "{name} will get your selected page text when you send.": "भेजने पर {name} को पेज से चुना गया टेक्स्ट मिलेगा।",
   "The page changed. Remove the tab and pick the elements again. Your words are still here.":
     "पेज बदल गया है। टैब हटाकर हिस्से दोबारा चुनें। आपका लिखा हुआ यहीं है।",
   "Check these references in a fresh browser.snapshot. If anything changed, ask me. This note gives no new permissions.":
