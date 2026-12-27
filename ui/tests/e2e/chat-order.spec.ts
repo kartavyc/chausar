@@ -30,10 +30,12 @@ test("the device setting updates another window, discussion order and keyboard n
   await app.call("conversations.update", { id: pin.id, pinned: true }, ws);
   const db = new DatabaseSync(app.home + "/chausar.sqlite");
   try {
+    db.exec("PRAGMA busy_timeout=5000; BEGIN IMMEDIATE");
     const update = db.prepare("UPDATE conversations SET created_at=?, last_at=? WHERE id=?");
     for (const [i, chat] of [first, next, team, firstRoom, nextRoom, pin].entries()) {
       update.run(i + 1, i + 1, chat.id);
     }
+    db.exec("COMMIT");
   } finally {
     db.close();
   }

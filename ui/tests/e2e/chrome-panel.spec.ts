@@ -98,11 +98,18 @@ test("download, load and use the Chrome side panel with a local test tab, then r
     await site.bringToFront();
     // A cached session cannot read an excerpt while the local grant is unverifiable.
     const check = app.url + "/api/op/workspaces.list";
-    await panel.route(check, (route) => route.abort());
+    // The extension worker verifies the grant before it reads the active tab.
+    await expect(panel.locator("#attach")).toBeEnabled();
+    let blockedCheck = false;
+    await context.route(check, (route) => {
+      blockedCheck = true;
+      return route.abort();
+    });
     await panel.locator("#attach").evaluate((b: HTMLButtonElement) => b.click());
     await expect(panel.getByRole("alert")).toContainText("Cannot reach Chausar");
     await expect(panel.locator("#excerpt")).toHaveValue("");
-    await panel.unroute(check);
+    expect(blockedCheck).toBe(true);
+    await context.unroute(check);
     await panel.locator("#attach").evaluate((b: HTMLButtonElement) => b.click());
     await expect(panel.locator("#excerpt")).toHaveValue("Review the July outline.\nAnother line.");
     await panel.locator("#excerpt").fill("Review the July outline.");

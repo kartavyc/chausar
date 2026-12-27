@@ -81,7 +81,7 @@ for (const s of [
 
 test("files dropped on the desktop window are brought in and attached to the message", async ({
   page,
-  app,
+  fresh: app,
 }) => {
   const ws = await app.workspace("Desktop Drop Sweets");
   const dir = mkdtempSync(join(tmpdir(), "chausar-drop-"));
