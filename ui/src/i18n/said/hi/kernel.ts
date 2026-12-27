@@ -34,7 +34,6 @@ export const hi: Words = {
   "Answer a request": "किसी अनुरोध का जवाब दें",
   "Approve it just this once.": "बस इसी बार इसे मंज़ूर करें।",
   "Archive a workspace": "कार्यक्षेत्र संग्रह में रखें",
-  "Ask again, and the owner will see it as it is now.": "फिर से पूछें; मालिक इसे अब जैसा है वैसा देखेंगे।",
   "Bring back a workspace": "कार्यक्षेत्र वापस लाएँ",
   "Cannot combine {currency} with {currency2}.":
     "{currency} और {currency2} का हिसाब एक साथ नहीं किया जा सकता।",

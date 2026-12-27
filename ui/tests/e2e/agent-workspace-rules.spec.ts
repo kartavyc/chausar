@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
 import type { Agent } from "../../src/contracts";
-import { expect, test, type Stage } from "./fixtures";
+import { expect, KEYS, test, type Stage } from "./fixtures";
 
 test.skip(process.platform !== "darwin" && process.platform !== "linux", "Managed rules need Mac or Linux");
 
@@ -33,6 +33,7 @@ test("the owner opens, saves and reviews a file before separately applying it", 
   page,
   fresh: app,
 }) => {
+  await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
   const workspace = await app.workspace("Print studio");
   const original = "# Print orders\nCheck the paper size.";
   const edited = "# Print orders\nConfirm the paper size with the customer.";
@@ -82,6 +83,7 @@ test("reload preserves the owner's draft after an external edit invalidates a sa
   page,
   fresh: app,
 }) => {
+  await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
   const workspace = await app.workspace("Proof desk");
   const original = "Use the weekday schedule.";
   const external = "Use the weekend schedule.";
@@ -136,6 +138,7 @@ test("managed rules stay in their workspace even when an agent folder has the sa
   page,
   fresh: app,
 }) => {
+  await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
   const privateWorkspace = await app.workspace("Private studio");
   const sharedWorkspace = await app.workspace("Shared studio");
   const privateText = "Keep the unreleased kite design in the studio.";

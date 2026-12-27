@@ -94,14 +94,14 @@ export function tabRef(a: Agent, profile: Profile | undefined, tab: Tab): TabRef
   return ref?.id ? ref : undefined;
 }
 
-export type PickedElement = BrowserElement & { excerpt?: { text: string; nearby: string } };
+export type PickedElement = BrowserElement;
 
 export function previewElements(
   call: ReturnType<typeof useCall>,
   tab: string,
   preview: string[],
   signal: AbortSignal,
-): Promise<Omit<BrowserElements, "items"> & { items: PickedElement[] }> {
+): Promise<BrowserElements> {
   const input = preview.length ? { tab, preview } : { tab };
   return call("browser.elements", input, signal);
 }

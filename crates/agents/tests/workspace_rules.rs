@@ -121,7 +121,7 @@ async fn wrong_scope_and_every_non_owner_autonomy_cannot_read_write_or_apply() {
         (APPLY, approve(&agent, &seen, "")),
     ] {
         assert!(d.k.ctx(Actor::Owner, Some(&unrelated)).call(op, input.clone()).await.is_err());
-        assert!(d.k.ctx(Actor::System, Some(&ws)).call(op, input.clone()).await.is_err());
+        assert!(d.k.ctx(Actor::system("scheduler"), Some(&ws)).call(op, input.clone()).await.is_err());
         for autonomy in ["suggest", "prepare", "within_limits", "autonomous"] {
             d.ok("agents.update", json!({"id":agent,"autonomy":autonomy})).await;
             let actor = Actor::Agent { agent_id: agent.clone(), run_id: "run_fixture".into() };
