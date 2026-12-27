@@ -213,23 +213,32 @@ pub enum TestStep {
         #[serde(default = "one")]
         days: u32,
     },
-    /// The owner approves every text waiting in outreach, as shown.
+    /// The owner approves waiting texts in outreach, as shown.
     Approve {
         /// How many texts should be waiting.
         expect: usize,
+        /// Only approve texts to this exact recipient address when given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<String>,
     },
     /// How many messages the controlled senders have sent since the scenario started.
     Sent {
         expect: usize,
     },
-    /// Someone answers the last message sent to them. Waits until outreach has heard it and
-    /// workflows listening for it have finished, then compares the kind outreach decided.
+    /// Someone writes back. Waits until outreach has heard it and workflows listening for it
+    /// have finished, then compares the kind outreach decided.
     Reply {
         from: String,
         text: String,
         /// bounce, auto, complaint, stop or reply.
         expect: String,
+        /// Start a new email conversation instead of replying to the last message.
+        #[serde(default, skip_serializing_if = "is_false")]
+        unrelated: bool,
     },
+}
+fn is_false(value: &bool) -> bool {
+    !value
 }
 fn one() -> u32 {
     1

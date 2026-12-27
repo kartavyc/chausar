@@ -35,8 +35,47 @@ struct Msg {
     at: i64,
     /// `mail`, `whatsapp` or `telegram`.
     channel: String,
+    mail: Option<Mail>,
     /// Ours only: what outreach said it was for, about which record, and from which mailbox.
     meta: Value,
+}
+
+#[derive(Clone)]
+struct Mail {
+    external_id: String,
+    message_id: String,
+    in_reply_to: Option<String>,
+}
+
+impl Mail {
+    fn new(id: &str, in_reply_to: Option<String>) -> Self {
+        Self {
+            external_id: format!("sandbox-{id}"),
+            message_id: format!("<{id}@sandbox.invalid>"),
+            in_reply_to,
+        }
+    }
+
+    fn references(&self) -> &[String] {
+        self.in_reply_to.as_slice()
+    }
+}
+
+impl Msg {
+    fn inbox_meta(&self) -> Value {
+        match &self.mail {
+            Some(mail) if self.out => json!({"message_id": mail.message_id}),
+            Some(mail) => json!({"message_id": mail.message_id, "in_reply_to": mail.in_reply_to,
+                "references": mail.references()}),
+            None => json!({}),
+        }
+    }
+
+    fn sent(&self) -> Value {
+        json!({"state": "sent", "message": {"id": self.id, "thread_id": self.thread,
+            "external_id": self.mail.as_ref().map_or("sandbox", |mail| mail.external_id.as_str()),
+            "receipt_id": null, "meta": self.inbox_meta()}})
+    }
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -63,6 +102,10 @@ struct Said {
     subject: Option<String>,
     received_at: i64,
     sent_at: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    external_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    delivery: Option<&'static str>,
     meta: Value,
 }
 
@@ -268,9 +311,7 @@ impl Senders {
             .find(|m| m.key == key && !key.is_empty())
             .cloned();
         if let Some(m) = known {
-            return Ok(
-                json!({"state": "sent", "message": {"id": m.id, "thread_id": m.thread, "external_id": "sandbox", "receipt_id": null, "meta": {}}}),
-            );
+            return Ok(m.sent());
         }
         let text = i["text"].as_str().unwrap_or_default().to_string();
         let (id, thread, to, channel, text, template) = {
@@ -324,15 +365,18 @@ impl Senders {
         let m = Msg {
             key,
             id: id.clone(),
-            thread: thread.clone(),
+            thread,
             address: to,
             out: true,
             subject: i["subject"].as_str().map(Into::into),
             text,
             at: c.k.now(),
+            mail: (channel == "mail").then(|| Mail::new(&id, None)),
             channel,
             meta: json!({"purpose": i["purpose"], "about": i["about"], "from": i["from"]["connection_id"], "template": template, "files": files}),
         };
+        let mut sent = m.sent();
+        let external_id = sent["message"]["external_id"].clone();
         let r = c
             .external(
                 "sandbox.send",
@@ -343,13 +387,12 @@ impl Senders {
                     if let Ok(mut b) = me.0.lock() {
                         b.messages.push(m);
                     }
-                    Dispatch::Confirmed(json!({"id": "sandbox"}))
+                    Dispatch::Confirmed(json!({"id": external_id}))
                 },
             )
             .await?;
-        Ok(
-            json!({"state": "sent", "message": {"id": id, "thread_id": thread, "external_id": "sandbox", "receipt_id": r.id, "meta": {}}}),
-        )
+        sent["message"]["receipt_id"] = json!(r.id);
+        Ok(sent)
     }
 
     fn thread(&self, id: &str) -> Result<Opened> {
@@ -377,19 +420,21 @@ impl Senders {
                 subject: m.subject.clone(),
                 received_at: m.at,
                 sent_at: m.at,
-                meta: json!({}),
+                external_id: m.mail.as_ref().map(|mail| mail.external_id.clone()),
+                delivery: (m.out && m.mail.is_some()).then_some("sent"),
+                meta: m.inbox_meta(),
             })
             .collect();
         Ok(Opened { thread: json!({ "id": id }), person: json!({ "identities": people }), messages })
     }
 
-    /// Someone answers the last message we sent them, as the inbox announces it.
-    /// Or, with `to`, writes first to one of the sandbox accounts, as someone opening a chat does.
-    fn receive(&self, c: &Ctx, from: &str, text: &str, to: Option<&str>) -> Result<String> {
-        let (id, thread, subject, channel) = {
+    /// Someone answers the last message we sent them, writes first to `to`, or starts a separate
+    /// email conversation with `unrelated`.
+    fn receive(&self, c: &Ctx, from: &str, text: &str, to: Option<&str>, unrelated: bool) -> Result<String> {
+        let (id, thread, subject, channel, mail) = {
             let mut b = self.0.lock().map_err(Error::internal)?;
             let n = b.messages.len().max(b.issued);
-            let (thread, subject, channel) = match to {
+            let (thread, subject, channel, parent) = match to {
                 Some(acc) => {
                     let Some(conn) = b.connections.iter().find(|x| x["id"] == acc) else {
                         return Err(Error::not_found("connection", acc));
@@ -400,10 +445,10 @@ impl Senders {
                         .iter()
                         .find(|m| m.channel == ch && m.address == from)
                         .map_or_else(|| format!("thr_{n}"), |m| m.thread.clone());
-                    (thread, None, ch)
+                    (thread, None, ch, None)
                 }
                 None => {
-                    let last = b.messages.iter().rev().find(|m| m.out && m.address == from).cloned();
+                    let last = b.messages.iter().rev().find(|m| m.out && m.address == from);
                     let Some(last) = last else {
                         return Err(Error::invalid(format!(
                             "Nothing was sent to {from}, so there is nothing to answer. To write first, name the account (to)."
@@ -413,11 +458,21 @@ impl Senders {
                         last.thread.clone(),
                         last.subject.as_ref().map(|s| format!("Re: {s}")),
                         last.channel.clone(),
+                        last.mail.as_ref().map(|mail| mail.message_id.clone()),
                     )
                 }
             };
+            let (thread, subject, parent) = if unrelated {
+                if channel != "mail" {
+                    return Err(Error::invalid("Only sandbox email can start an unrelated conversation."));
+                }
+                (format!("thr_{n}"), None, None)
+            } else {
+                (thread, subject, parent)
+            };
             b.issued = n + 1;
             let id = format!("msg_{n}");
+            let mail = (channel == "mail").then(|| Mail::new(&id, parent));
             b.messages.push(Msg {
                 key: String::new(),
                 id: id.clone(),
@@ -428,17 +483,24 @@ impl Senders {
                 text: text.into(),
                 at: c.k.now(),
                 channel: channel.clone(),
+                mail: mail.clone(),
                 meta: Value::Null,
             });
-            (id, thread, subject, channel)
+            (id, thread, subject, channel, mail)
         };
         let ws = c.workspace()?.to_string();
-        let data = json!({
+        let mut data = json!({
             "message_id": id, "thread_id": thread, "channel": channel, "from": from, "subject": subject,
             "rfc_message_id": null, "in_reply_to": null, "references": null, "auto_submitted": null, "precedence": null,
             "x_autoreply": null, "delivery_failure": false, "group": false, "opted_out": false, "untrusted": true,
             "preview": text.chars().take(200).collect::<String>()
         });
+        if let Some(mail) = mail {
+            data["external_id"] = json!(mail.external_id);
+            data["rfc_message_id"] = json!(mail.message_id);
+            data["in_reply_to"] = json!(mail.in_reply_to);
+            data["references"] = json!(mail.references());
+        }
         c.write(|tx| tx.emit(NewEvent::new(&ws, "inbox", "received", &thread, data.clone())))?;
         Ok(id)
     }
@@ -532,7 +594,7 @@ impl Module for Senders {
         let b = self.clone();
         o.add(
             Op::write("sandbox.receive", "A sandbox answer arrives")
-                .describe("For the playbook check only: someone answers the last message sent to them."),
+                .describe("For the playbook check only: someone answers the last message sent to them. With `unrelated: true`, an email opens a new conversation."),
             move |c: Ctx, i: Any| {
                 let b = b.clone();
                 async move {
@@ -541,6 +603,7 @@ impl Module for Senders {
                         i.0["from"].as_str().unwrap_or_default(),
                         i.0["text"].as_str().unwrap_or_default(),
                         i.0["to"].as_str(),
+                        i.0["unrelated"].as_bool().unwrap_or_default(),
                     )?;
                     Ok(Out(json!({"message_id": id})))
                 }
@@ -681,6 +744,84 @@ impl Module for Senders {
 mod t {
     use super::*;
 
+    struct AllowSend;
+
+    impl Module for AllowSend {
+        fn name(&self) -> &'static str {
+            "allow_sandbox_send"
+        }
+
+        fn register(&self, s: &mut Setup) {
+            s.ops.add(Op::read("outreach.preflight", "Check the message"), |_: Ctx, _: Any| async {
+                Ok(Out(json!({"ok": true})))
+            });
+        }
+    }
+
+    #[tokio::test]
+    async fn sandbox_email_reply_evidence_names_only_its_actual_parent() {
+        let k =
+            chausar_kernel::testkit::kernel(vec![Box::new(Senders::default()), Box::new(AllowSend)]).await;
+        let c = chausar_kernel::testkit::owner(&k);
+        let addr = "candidate@example.test";
+        c.call("sandbox.connect", json!({"ids": ["con_desk"]})).await.unwrap();
+        let draft = json!({"to": addr, "channel": "mail", "key": "ask", "subject": "Send this email?",
+            "text": "May I send it?", "from": {"connection_id": "con_desk"}});
+        let sent = c.call("inbox.send", draft.clone()).await.unwrap()["message"].clone();
+        let retry = c.call("inbox.send", draft).await.unwrap()["message"].clone();
+        let thread_id = &sent["thread_id"];
+        let rfc_id = &sent["meta"]["message_id"];
+        assert_eq!(*rfc_id, json!(format!("<{}@sandbox.invalid>", sent["id"].as_str().unwrap())));
+        assert_eq!(retry["meta"]["message_id"], *rfc_id);
+
+        let received = c.call("sandbox.receive", json!({"from": addr, "text": "Yes"})).await.unwrap();
+        let unrelated =
+            c.call("sandbox.receive", json!({"from": addr, "text": "Yes", "unrelated": true})).await.unwrap();
+        let events = k.db().events_after(0, 1000).unwrap();
+        let arrival = |reply: &Value| {
+            &events
+                .iter()
+                .find(|e| {
+                    e.topic == "inbox" && e.kind == "received" && e.data["message_id"] == reply["message_id"]
+                })
+                .unwrap()
+                .data
+        };
+        let event = arrival(&received);
+        let other = arrival(&unrelated);
+        assert_eq!(event["thread_id"], *thread_id);
+        assert_eq!(event["in_reply_to"], *rfc_id);
+        assert_eq!(event["references"], json!([rfc_id]));
+        assert_ne!(other["thread_id"], *thread_id);
+        assert_eq!(other["in_reply_to"], Value::Null);
+        assert_eq!(other["references"], json!([]));
+
+        let opened = c.call("inbox.thread", json!({"id": thread_id})).await.unwrap();
+        let messages = opened["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0]["meta"]["message_id"], *rfc_id);
+        assert_eq!(messages[0]["delivery"], "sent");
+        assert_eq!(messages[0]["external_id"], sent["external_id"]);
+        assert_eq!(messages[1]["meta"]["in_reply_to"], *rfc_id);
+        assert_eq!(messages[1]["meta"]["references"], event["references"]);
+        assert_eq!(messages[1]["meta"]["message_id"], event["rfc_message_id"]);
+        assert_eq!(messages[1]["external_id"], event["external_id"]);
+
+        let separate = c.call("inbox.thread", json!({"id": other["thread_id"]})).await.unwrap();
+        let first = &separate["messages"][0]["meta"];
+        assert_eq!(first["message_id"], other["rfc_message_id"]);
+        assert_ne!(first["message_id"], event["rfc_message_id"]);
+        assert_eq!(first["in_reply_to"], Value::Null);
+        assert_eq!(first["references"], json!([]));
+
+        c.call("sandbox.receive", json!({"from": addr, "to": "con_desk", "text": "Hi"})).await.unwrap();
+        let legacy = c.call("inbox.thread", json!({"id": thread_id})).await.unwrap();
+        let unlinked = &legacy["messages"][2]["meta"];
+        assert_eq!(unlinked["in_reply_to"], Value::Null);
+        assert_eq!(unlinked["references"], json!([]));
+        k.shutdown().await;
+    }
+
     fn heard(st: &mut State, channel: &str, from: &str, at: i64) {
         st.messages.push(Msg {
             key: String::new(),
@@ -692,6 +833,7 @@ mod t {
             text: "hi".into(),
             at,
             channel: channel.into(),
+            mail: None,
             meta: Value::Null,
         });
     }

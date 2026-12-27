@@ -548,13 +548,17 @@ fn step_words(i: usize, step: &TestStep) -> String {
         TestStep::Owner { op, .. } => format!(
             "the owner (in this check) did {op} after the check read what it showed (a test, not the owner's own act)"
         ),
-        TestStep::Approve { .. } => {
+        TestStep::Approve { to: Some(to), .. } => format!(
+            "the scenario approved the waiting texts to {to} for this test"
+        ),
+        TestStep::Approve { to: None, .. } => {
             "the scenario approved every waiting text in place of the owner (a test approval, not the owner's)".into()
         }
         TestStep::Answer { workflow, step, choice, .. } => format!(
             "the scenario chose \"{choice}\" at {workflow}'s step {step} in place of the owner (a test choice, not the owner's)"
         ),
-        TestStep::Reply { from, .. } => format!("{from} wrote back"),
+        TestStep::Reply { from, unrelated: true, .. } => format!("{from} wrote in a new conversation"),
+        TestStep::Reply { from, unrelated: false, .. } => format!("{from} wrote back"),
         TestStep::NextDay { days } => format!("{days} day(s) passed"),
         TestStep::NextHours { hours } => format!("{hours} hour(s) passed"),
         TestStep::ClockTo { at } => format!("the clock moved on to {at}"),
@@ -989,14 +993,14 @@ async fn step_run(k: &Kernel, run: &mut Run<'_>, i: usize, step: &TestStep) {
             k.clock().advance(step.unwrap_or(i64::from(*days) * 86_400_000));
             run.passed += 1;
         }
-        TestStep::Approve { expect } => {
+        TestStep::Approve { expect, to } => {
             if k.ops().get("outreach.prepared").is_none() || k.ops().get("outreach.approve").is_none() {
                 return run.block(
                     i,
                     "approving needs the outreach module, which this engine does not have yet".into(),
                 );
             }
-            match approve_all(k).await {
+            match approve_waiting(k, to.as_deref()).await {
                 Ok(steps) => {
                     let n = steps.len();
                     let words = step_words(i, step);
@@ -1026,12 +1030,15 @@ async fn step_run(k: &Kernel, run: &mut Run<'_>, i: usize, step: &TestStep) {
                 .count();
             run.ok(n == *expect, i, || format!("{n} messages were sent, expected {expect}"));
         }
-        TestStep::Reply { from, text, expect } => {
+        TestStep::Reply { from, text, expect, unrelated } => {
             if k.ops().get("sandbox.receive").is_none() || k.ops().get("outreach.start").is_none() {
                 return run.block(i, "answering needs the outreach module and the sandbox mailboxes".into());
             }
             let c = chausar_kernel::testkit::owner(k);
-            let id = match c.call("sandbox.receive", json!({"from": from, "text": text})).await {
+            let id = match c
+                .call("sandbox.receive", json!({"from": from, "text": text, "unrelated": unrelated}))
+                .await
+            {
                 Ok(v) => v["message_id"].as_str().unwrap_or_default().to_string(),
                 Err(e) => return run.fail(i, e.message),
             };
@@ -1407,8 +1414,6 @@ fn with_fixtures(v: &Value, ids: &BTreeMap<String, String>) -> Value {
     }
 }
 
-/// Approve, as the owner, every text outreach has waiting for today, with the fingerprint shown.
-/// Returns how many were approved.
 /// The most one scenario step may move the clock: ten years, so a package cannot overflow dates
 /// or make the engine catch up on centuries of jobs.
 const MAX_DAYS: u32 = 3660;
@@ -1417,13 +1422,18 @@ const MAX_DAYS: u32 = 3660;
 /// rather than being hurried out.
 const LATER: i64 = 30 * 60_000;
 
-/// Approves every text due today, as the owner would, and gives back the outreach steps it approved.
-async fn approve_all(k: &Kernel) -> Result<Vec<String>, String> {
+/// Approves today's waiting texts, limited to the named recipient when given, and returns their steps.
+async fn approve_waiting(k: &Kernel, to: Option<&str>) -> Result<Vec<String>, String> {
     let c: Ctx = chausar_kernel::testkit::owner(k);
     let page = c.call("outreach.prepared", json!({})).await.map_err(|e| e.message)?;
     let mut approved = Vec::new();
     let mut steps = Vec::new();
-    for m in page.get("messages").and_then(Value::as_array).cloned().unwrap_or_default() {
+    for m in page["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| to.is_none_or(|to| m["recipient"]["address"] == to))
+    {
         c.call(
             "outreach.approve",
             json!({"id": m["id"], "step": m["step"], "fingerprint": m["fingerprint"]}),
@@ -1599,4 +1609,52 @@ async fn run_workflow(
         }
     }
     Err("it was still running after two minutes".into())
+}
+
+#[cfg(test)]
+mod t {
+    use super::*;
+    use chausar_kernel::{Error, Module, Op, Setup, testkit};
+
+    struct Desk;
+
+    impl Module for Desk {
+        fn name(&self) -> &'static str {
+            "test_approval_desk"
+        }
+
+        fn register(&self, s: &mut Setup) {
+            s.ops.add(Op::read("outreach.prepared", "Read the approval desk"), |_: Ctx, _: Value| async {
+                Ok(json!({"messages": [
+                    {"id": "held", "step": "employer", "recipient": {"address": "jobs@example.test"}, "fingerprint": "held-v1"},
+                    {"id": "ready", "step": "candidate", "recipient": {"address": "candidate@example.test"}, "fingerprint": "ready-v1"}
+                ]}))
+            });
+            s.ops.add(Op::write("outreach.approve", "Approve a message"), |_: Ctx, i: Value| async move {
+                if i["id"] == "held" {
+                    return Err(Error::new(Code::NotAllowedNow, "Waiting for the candidate."));
+                }
+                assert_eq!(i, json!({"id": "ready", "step": "candidate", "fingerprint": "ready-v1"}));
+                Ok(chausar_kernel::DONE)
+            });
+            s.ops.add(Op::read("outreach.get", "Read the approved message"), |_: Ctx, i: Value| async move {
+                assert_eq!(i["id"], "ready");
+                Ok(json!({"steps": [{"state": "sent"}]}))
+            });
+        }
+    }
+
+    #[tokio::test]
+    async fn sandbox_approval_selects_the_named_recipient_and_reports_refusals() {
+        let k = testkit::kernel(vec![Box::new(Desk)]).await;
+        let selected = approve_waiting(&k, Some("candidate@example.test")).await.unwrap();
+        assert_eq!(selected, ["candidate"]);
+        assert!(approve_waiting(&k, Some("example.test")).await.unwrap().is_empty());
+        assert_eq!(
+            approve_waiting(&k, Some("jobs@example.test")).await.unwrap_err(),
+            "Waiting for the candidate."
+        );
+        assert_eq!(approve_waiting(&k, None).await.unwrap_err(), "Waiting for the candidate.");
+        k.shutdown().await;
+    }
 }
