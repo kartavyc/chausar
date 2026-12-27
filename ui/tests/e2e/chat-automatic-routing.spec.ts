@@ -83,6 +83,8 @@ for (const [locale, copy] of Object.entries(copies)) {
     await settings.getByRole("button", { name: copy.save, exact: true }).click();
     await expect(page.getByText(copy.on, { exact: true })).toBeVisible();
     expect(app.ai.asked).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: copy.discussions, exact: true })).toBeHidden();
 
     await page.locator("textarea[data-message]").fill(copy.request);
     await page.getByRole("button", { name: copy.send, exact: true }).click();
