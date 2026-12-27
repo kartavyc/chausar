@@ -427,6 +427,13 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
     }
     let mut blocks = vec![text];
     if run.turn <= 1 || s.id.is_none() {
+        // A runtime that remembers writing the report may never need its history replayed.
+        if run.kind == RunKind::Ask
+            && conv.kind != ConversationKind::Work
+            && let Some(id) = crate::ask::routine_run(&run.actor)
+        {
+            blocks.push(format!("[From Chausar] Routine run {}", word(id)));
+        }
         if let Some(g) = &run.goal {
             blocks.push(goal(c, run, g));
         }

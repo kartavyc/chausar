@@ -158,15 +158,34 @@ pub fn range(
     upto: i64,
     limit: usize,
 ) -> Result<Vec<Message>> {
-    // The newest `limit`, then put back in order.
+    // The newest `limit`, then put back in order. A turn may be split when
+    // someone interrupts. Only its final message carries the report identity.
     let mut q = c.prepare_cached(&format!(
-        "SELECT * FROM messages WHERE conversation_id=? AND seq>? AND seq<=?
+        "SELECT messages.*, (
+            SELECT r.actor FROM runs r
+            WHERE r.id=messages.run_id AND r.workspace_id=messages.workspace_id
+              AND r.conversation_id=messages.conversation_id AND r.agent_id=messages.agent_id
+              AND r.kind='ask' AND r.state='done' AND r.turn=messages.turn
+              AND messages.state='complete' AND messages.sender='agent'
+              AND messages.seq=(SELECT max(m.seq) FROM messages m WHERE m.run_id=r.id
+                                AND m.workspace_id=r.workspace_id AND m.conversation_id=r.conversation_id)
+         ) AS report_actor
+         FROM messages WHERE conversation_id=? AND seq>? AND seq<=?
          AND {AGENT_HISTORY} ORDER BY seq DESC LIMIT ?"
     ))?;
     let mut rows = q.query(params![conversation, after, upto, limit as i64])?;
     let mut out = vec![];
     while let Some(r) = rows.next()? {
-        out.push(load(c, r)?.for_model());
+        let mut m = load(c, r)?.for_model();
+        // Label only the model's copy, inside the usual speaker boundary.
+        // Reading the saved actor also covers reports written before an upgrade.
+        if let Some(actor) = r.get::<_, Option<String>>("report_actor")?
+            && let Ok(actor) = serde_json::from_str(&actor)
+            && let Some(id) = crate::ask::routine_run(&actor)
+        {
+            m.parts.insert(0, Part::note(format!("Routine run {}", crate::mark::word(id))));
+        }
+        out.push(m);
     }
     out.reverse();
     Ok(out)

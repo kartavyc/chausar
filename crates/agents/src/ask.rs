@@ -71,6 +71,19 @@ pub struct Answer {
     pub data: Option<Value>,
 }
 
+/// The occurrence that asked for a report, independent of its words and of
+/// the agent's own run ID. Existing asks already keep this actor on disk.
+pub(crate) fn routine_run(actor: &Actor) -> Option<&str> {
+    match actor {
+        Actor::Workflow { workflow_id, run_id, step: Some(step), .. }
+            if workflow_id.starts_with("rtn_") && step == "work" =>
+        {
+            Some(run_id)
+        }
+        _ => None,
+    }
+}
+
 /// Stops the run when the caller goes away, unless everything is stopping.
 struct Guard(Kernel, Option<String>);
 impl Drop for Guard {
