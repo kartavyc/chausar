@@ -104,7 +104,7 @@ fn shared_with(db: &Connection, ws: &str, now: Ms, include_owners: bool) -> Resu
     let mut q = db.prepare(
         "SELECT code_hash FROM pairings WHERE (?2 OR role!='owner') AND used_at IS NULL AND expires_at>?1",
     )?;
-    let mut rows = q.query(rusqlite::params![now, include_owners])?;
+    let mut rows = q.query((now, include_owners))?;
     while let Some(row) = rows.next()? {
         if let Some(invite) = super::invites::by_hash(db, &row.get::<_, String>(0)?, now)?
             && (invite.role == "owner"
