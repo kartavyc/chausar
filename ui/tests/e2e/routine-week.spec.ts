@@ -5,8 +5,8 @@ import type { TimezoneReview } from "../../src/engine/ops";
 
 // A context override would own the device clock and prevent a later timezone change.
 test.use({
-  timezoneId: async ({}, use) => {
-    await use(undefined);
+  timezoneId: async ({ browserName: _browser }, provide) => {
+    await provide(undefined);
   },
 });
 test.beforeEach(async ({ page }) => {
