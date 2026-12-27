@@ -149,7 +149,175 @@ test("a lost receipt leaves one enabled skill and never changes any agent permis
   await page.goto(app.url + "/market?view=installed");
   const local = page.getByRole("region", { name: "Skills from files" });
   await expect(local.getByText("project-handoff", { exact: true })).toBeVisible();
-  await expect(local.getByText("Enabled", { exact: true })).toBeVisible();
+  await expect(local.getByText("Enabled", { exact: true }).filter({ visible: true })).toBeVisible();
   expect(attempts).toBe(1);
   expect(await profiles()).toEqual(before);
+});
+
+test("pick one skill from a pack, review and repair a folder without changing agents, then restore the original files", async ({
+  app,
+  page,
+}, info) => {
+  const ws = await app.workspace("Client work");
+  const pack = info.outputPath("pack");
+  await mkdir(pack + "/Handoff", { recursive: true });
+  await mkdir(pack + "/Checklist");
+  await writeFile(pack + "/Handoff/SKILL.md", document);
+  await writeFile(pack + "/Handoff/brief.md", "Original brief");
+  await writeFile(pack + "/Handoff/stale.txt", "Retired step");
+  await writeFile(pack + "/Checklist/SKILL.md", document.replace("Project handoff", "Private list"));
+  const repair = info.outputPath("revised");
+  await mkdir(repair);
+  await writeFile(repair + "/SKILL.md", document);
+  await writeFile(repair + "/brief.md", "Revised brief");
+  await writeFile(repair + "/launch.md", "New instructions");
+  await app.open(page, "/market?kind=skill", ws);
+  await page.getByRole("button", { name: "Import skill" }).click();
+  const folder = page.getByLabel("Skill folder", { exact: true });
+  await folder.setInputFiles(pack);
+  const picker = page.getByRole("dialog", { name: "Choose one skill" });
+  await picker.getByRole("button", { name: "Handoff" }).press("Enter");
+  await page.getByRole("button", { name: "Install and enable" }).click();
+  const saved = page.getByRole("dialog", { name: "project-handoff", exact: true });
+  await expect(saved.getByText("Who can use this skill?")).toBeVisible();
+  const list = async () =>
+    ((await app.call("skills.list", {}, ws)) as Skill[]).filter((s) => s.origin === "skill-file");
+  const original = (await list())[0]!;
+  expect((await list()).map((x) => x.name)).toEqual(["project-handoff"]);
+  await app.call("agents.create", { name: "Launch desk", skills: [original.id] }, ws);
+  await app.call("agents.create", { name: "Other desk", skills: ["@none"] }, ws);
+  const profiles = async () => await app.call("agents.list", {}, ws);
+  const before = await profiles();
+  await page.goto(app.url + "/market?view=installed");
+  await page.getByRole("button", { name: "Review files" }).click();
+  const panel = page.getByRole("dialog", { name: "Files for project-handoff" });
+  await panel.getByText("brief.md", { exact: true }).click();
+  await expect(panel.getByText("Original brief")).toBeVisible();
+  await panel.getByRole("button", { name: "Update from file or folder" }).click();
+  await folder.setInputFiles(repair);
+  const preview = page.getByRole("dialog", { name: "Update project-handoff" });
+  const save = preview.getByRole("button", { name: "Save new version" });
+  await expect(save).toBeDisabled();
+  await expect(preview.getByText(/Can use the new version/)).toContainText("Launch desk");
+  await expect(preview.getByText(/Can use the new version/)).not.toContainText("Other desk");
+  await expect(preview.getByText("Removed · stale.txt")).toBeVisible();
+  await expect(preview.getByText("Added · launch.md")).toBeVisible();
+  await preview.getByText("Changed · brief.md").press("Enter");
+  await expect(preview.getByText("Original brief")).toBeVisible();
+  await expect(preview.getByText("Revised brief")).toBeVisible();
+  await preview.getByRole("checkbox").press("Space");
+  await page.screenshot({ path: info.outputPath("update.png") });
+  await save.click();
+  await expect(saved.getByText("Version 2", { exact: true })).toBeVisible();
+  expect((await list())[0]).toMatchObject({ id: original.id, current: { version: 2 } });
+  expect((await list())[0]?.current?.files.map((f) => f.path).sort()).toEqual(["brief.md", "launch.md"]);
+  expect(await profiles()).toEqual(before);
+  await saved.getByRole("button", { name: "Go back to this one" }).click();
+  await expect.poll(async () => (await list())[0]?.current?.files).toEqual(original.current?.files);
+  expect(await profiles()).toEqual(before);
+});
+
+test("a competing correction cannot be overwritten or re-enable a disabled skill", async ({ app, page }) => {
+  const ws = await app.workspace("Competing work");
+  const first = (await app.call("skills.save", { skill_md: document, origin: "skill-file" }, ws)) as Skill;
+  await app.open(page, "/market?view=installed", ws);
+  const inspect = page.getByRole("button", { name: "Review files" });
+  await inspect.click();
+  const revise = page.getByRole("button", { name: "Update from file or folder" });
+  await revise.click();
+  await page.getByLabel("Skill file", { exact: true }).setInputFiles(single(document + "\nCheck again."));
+  const save = page.getByRole("button", { name: "Save new version" });
+  await expect(save).toBeEnabled();
+  await app.call(
+    "skills.save",
+    { id: first.id, expected_version: 1, skill_md: document + "\nSomeone changed this." },
+    ws,
+  );
+  await expect(page.getByText(/This skill changed/)).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await app.call("skills.switch", { id: first.id, on: false }, ws);
+  await expect(page.getByText("Not enabled", { exact: true }).filter({ visible: true })).toBeVisible();
+  await inspect.click();
+  await expect(page.getByText(/Only enabled skills/)).toBeVisible();
+  await expect(revise).toHaveCount(0);
+  expect(await app.call("skills.get", { id: first.id }, ws)).toMatchObject({
+    state: "off",
+    current: { version: 2 },
+  });
+});
+
+test("a Hindi document correction keeps references and explicitly confirms any name mismatch", async ({
+  app,
+  page,
+}, info) => {
+  const ws = await app.workspace("Studio");
+  const files = [{ path: "references/checklist.md", text: "Client approval details." }];
+  const first = (await app.call(
+    "skills.save",
+    { skill_md: document, files, origin: "skill-file" },
+    ws,
+  )) as Skill;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await app.open(page, "/market?view=installed", ws);
+  await page.evaluate(() => {
+    const prefs = JSON.parse(localStorage.getItem("chausar.prefs") ?? "{}");
+    localStorage.setItem("chausar.prefs", JSON.stringify({ ...prefs, language: "hi" }));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "फ़ाइलें जाँचें" }).click();
+  await page.getByRole("button", { name: "फ़ाइल या फ़ोल्डर से अपडेट करें" }).click();
+  await page
+    .getByLabel("कौशल की फ़ाइल", { exact: true })
+    .setInputFiles(
+      single(document.replace("Project handoff", "Client delivery") + "\nSee references/checklist.md."),
+    );
+  const dialog = page.getByRole("dialog", { name: "project-handoff अपडेट करें" });
+  const save = dialog.getByRole("button", { name: "नया संस्करण सहेजें" });
+  await expect(save).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: /client-delivery.*project-handoff/ }).check();
+  await expect(save).toBeEnabled();
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
+  await page.screenshot({ path: info.outputPath("correction-hi.png") });
+  await save.click();
+  await expect(page.getByRole("dialog", { name: "project-handoff", exact: true })).toBeVisible();
+  expect(await app.call("skills.get", { id: first.id }, ws)).toMatchObject({
+    name: first.name,
+    current: { version: 2, files },
+  });
+});
+
+test("a correction that arrives during save wins over the older preview", async ({ app, page }) => {
+  const ws = await app.workspace("Two owners");
+  const first = (await app.call("skills.save", { skill_md: document, origin: "skill-file" }, ws)) as Skill;
+  const requests: unknown[] = [];
+  await page.routeWebSocket(/.*/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage(async (message) => {
+      const frame = JSON.parse(String(message)) as { op?: string; input?: unknown };
+      if (frame.op === "skills.save") {
+        requests.push(frame.input);
+        await app.call(
+          "skills.save",
+          { id: first.id, expected_version: 1, skill_md: document + "\nPrefer this." },
+          ws,
+        );
+      }
+      server.send(message);
+    });
+  });
+  await app.open(page, "/market?view=installed", ws);
+  await page.getByRole("button", { name: "Review files" }).click();
+  await page.getByRole("button", { name: "Update from file or folder" }).click();
+  await page
+    .getByLabel("Skill file", { exact: true })
+    .setInputFiles(single(document + "\nOlder correction."));
+  const save = page.getByRole("button", { name: "Save new version" });
+  await save.click();
+  await expect(page.getByText(/This skill changed/)).toBeVisible();
+  await expect(save).toBeDisabled();
+  expect(requests).toHaveLength(1);
+  expect(await app.call("skills.get", { id: first.id }, ws)).toMatchObject({
+    current: { version: 2, body: "Check the agreed scope.\nPrefer this." },
+  });
 });

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { readSkill, safeName, skillName } from "@/features/market/skill-file";
+import { readSkill, safeName, skillName, skillFolders } from "@/features/market/skill-file";
 
 const text =
   "---\nname: Client review\ndescription: >\n  Check each agreed milestone.\nmetadata:\n  revision: one\n---\n\nReview before sharing.";
@@ -77,4 +77,38 @@ it("limits count and size before reading any bytes", async () => {
   ]) {
     await expect(readSkill(files)).rejects.toThrow(/200 KB/);
   }
+});
+
+it("shows folders only and reads no siblings or pack notes when choosing a skill", async () => {
+  const pack = skillFolders([
+    local("Launch/README.md"),
+    local("Launch/skills/Team/SKILL.md", text),
+    local("Launch/skills/Team/project.md", "Checklist"),
+    local("Launch/skills/Other/SKILL.md", "not a skill"),
+  ]);
+  expect(pack.map((x) => x.name)).toEqual(["skills/Other", "skills/Team"]);
+  const chosen = pack[1]!;
+  const plan = await readSkill(chosen.files, chosen);
+  expect(plan.files).toEqual([{ path: "project.md", text: "Checklist" }]);
+});
+it("rejects nested and shared packs and references that escape the selected skill", async () => {
+  const other = local("Client/other/SKILL.md", text);
+  const first = local("Client/first/SKILL.md", text + "\nSee ../other/SKILL.md");
+  expect(() => skillFolders([skill(), other])).toThrow();
+  expect(() => skillFolders([first, other, local("Client/shared.json")])).toThrow();
+  const picked = skillFolders([first, other])[0]!;
+  await expect(readSkill(picked.files, picked)).rejects.toThrow(/reference/);
+  const group = skillFolders([
+    first,
+    other,
+    local("Client/other/reference.md", "See [draft](../first/notes.md)"),
+  ])[1]!;
+  await expect(readSkill(group.files, group)).rejects.toThrow(/reference/);
+  expect(() => skillFolders(Array.from({ length: 513 }, () => other))).toThrow(/512/);
+});
+it("a document-only revision can reuse an installed reference, but replacing its folder requires the complete set", async () => {
+  const keep = [{ path: "references/dates.md", text: "Old dates" }];
+  const linked = text + "\nReview references/dates.md";
+  expect((await readSkill([local("SKILL.md", linked)], { keep })).files).toEqual(keep);
+  await expect(readSkill([skill(linked)], { keep })).rejects.toThrow(/reference/);
 });

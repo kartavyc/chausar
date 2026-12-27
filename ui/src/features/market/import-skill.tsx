@@ -8,7 +8,8 @@ import { useOwner } from "@/shell/role";
 import { agentName } from "../agents/names";
 import { SkillWindow } from "../agents/skills";
 import { useAgents } from "../agents/use-agents";
-import { readSkill, safeName, type ImportPlan } from "./skill-file";
+import { Inspect, Plain, Revision } from "./skill-revision";
+import { readSkill, safeName, skillFolders, type SkillFolder, type ImportPlan } from "./skill-file";
 
 const origin = "skill-file";
 const topics = ["skills", "skill_versions"];
@@ -31,7 +32,16 @@ export function useFileSkills(enabled: boolean, words: string[]) {
 }
 
 export function FileSkills({ items }: { items: Skill[] }) {
+  const ws = useWorkspace();
+  const server = useCurrentServer();
+  return <Library key={JSON.stringify([server.id, ws.id])} items={items} />;
+}
+
+function Library({ items }: { items: Skill[] }) {
   const [open, choose] = useState<string>();
+  const [base, inspect] = useState<Skill>();
+  const latest = base && items.find((s) => s.id === base.id && s.workspace_id === base.workspace_id);
+  const ws = useWorkspace();
   return (
     <Section title={t("Skills from files")}>
       <List>
@@ -47,9 +57,30 @@ export function FileSkills({ items }: { items: Skill[] }) {
               </Status>
             }
             onOpen={() => choose(s.id)}
+            stack
+            showActions
+            actions={
+              s.current && (
+                <Button size="sm" onClick={() => inspect(s)}>
+                  {t("Review files")}
+                </Button>
+              )
+            }
           />
         ))}
       </List>
+      {base && ws.id === base.workspace_id && (
+        <Picker
+          key={base.id}
+          base={base}
+          latest={latest}
+          close={() => inspect(undefined)}
+          done={(id) => {
+            inspect(undefined);
+            choose(id);
+          }}
+        />
+      )}
       {open && items.some((s) => s.id === open) && (
         <SkillWindow id={open} onClose={() => choose(undefined)} />
       )}
@@ -98,24 +129,42 @@ function Entry() {
   );
 }
 
-function Picker({ close, done }: { close: () => void; done: (id: string) => void }) {
+function Picker({
+  close,
+  done,
+  base,
+  latest,
+}: {
+  close: () => void;
+  done: (id: string) => void;
+  base?: Skill;
+  latest?: Skill;
+}) {
+  const [picking, start] = useState(!base);
+  const [folders, list] = useState<SkillFolder[]>([]);
   const single = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
   const [plan, setPlan] = useState<ImportPlan>();
   const ticket = useRef(0);
-  async function choose(input: HTMLInputElement) {
-    if (!input.files?.length) return;
+  async function choose(input: FileList | SkillFolder) {
     const current = ++ticket.current;
-    const files = input.files.length > 51 ? [] : Array.from(input.files);
-    input.value = "";
     setReading(true);
     setError("");
     try {
-      if (!files.length)
-        throw new Error(t("Use one SKILL.md up to 200 KB and up to 50 supporting files totalling 1 MB."));
-      const preview = await readSkill(files);
+      const pack = "folder" in input;
+      if (!pack) {
+        const groups = skillFolders(input);
+        if (groups.length) {
+          list(groups);
+          return;
+        }
+      }
+      const preview = await readSkill(pack ? input.files : Array.from(input), {
+        folder: pack ? input.folder : undefined,
+        keep: base?.current?.files,
+      });
       if (current === ticket.current) setPlan(preview);
     } catch (e) {
       if (current === ticket.current)
@@ -124,14 +173,72 @@ function Picker({ close, done }: { close: () => void; done: (id: string) => void
       if (current === ticket.current) setReading(false);
     }
   }
-  if (plan) return <Review plan={plan} reset={() => setPlan(undefined)} close={close} done={done} />;
+  function select(input: HTMLInputElement) {
+    if (!input.files?.length) return;
+    void choose(input.files);
+    input.value = "";
+  }
+  if (base && !picking)
+    return <Inspect base={base} latest={latest} close={close} choose={() => start(true)} />;
+  if (plan) {
+    const props = { plan, reset: () => setPlan(undefined), close, done };
+    return base ? <Revision {...props} base={base} latest={latest} /> : <Review {...props} />;
+  }
+  if (folders.length)
+    return (
+      <Dialog
+        open
+        title={t("Choose one skill")}
+        onOpenChange={(o) => !o && close()}
+        actions={
+          <Button
+            disabled={reading}
+            onClick={() => {
+              list([]);
+              setError("");
+            }}
+          >
+            {t("Choose again")}
+          </Button>
+        }
+      >
+        <p className="mb-3 text-fg2">
+          {t("Only the chosen folder will be read. Other skills and pack notes stay on this device.")}
+        </p>
+        <List>
+          {folders.map((f) => (
+            <Row
+              key={f.name}
+              lead={<FolderOpen size={18} aria-hidden />}
+              title={f.name}
+              sub={t("Files · {count}", { count: f.files.length })}
+              onOpen={reading ? undefined : () => void choose(f)}
+            />
+          ))}
+        </List>
+        {reading && <Waiting />}
+        {error && (
+          <p role="alert" className="mt-2 text-fail">
+            {error}
+          </p>
+        )}
+      </Dialog>
+    );
   return (
-    <Dialog open title={t("Import skill")} onOpenChange={(o) => !o && close()}>
+    <Dialog
+      open
+      title={base ? t("Update {name}", { name: base.name }) : t("Import skill")}
+      onOpenChange={(o) => !o && close()}
+    >
       <div className="space-y-4">
         <p>
-          {t(
-            "Bring in instructions you trust. Choose one SKILL.md or its folder if it needs supporting files.",
-          )}
+          {base
+            ? t(
+                "Choose SKILL.md to keep supporting files, or a whole folder to replace them. You’ll review all changes first.",
+              )
+            : t(
+                "Choose a trusted SKILL.md, a skill folder or a pack. You’ll pick one skill before installing.",
+              )}
         </p>
         <div className="rounded-xl border border-dashed border-line-strong bg-hover p-5 text-center">
           <div className="flex flex-wrap justify-center gap-2">
@@ -141,7 +248,7 @@ function Picker({ close, done }: { close: () => void; done: (id: string) => void
               type="file"
               accept=".md"
               aria-label={t("Skill file")}
-              onChange={(e) => void choose(e.currentTarget)}
+              onChange={(e) => select(e.currentTarget)}
             />
             <Button icon={FileText} kind="primary" disabled={reading} onClick={() => single.current?.click()}>
               {t("Choose SKILL.md")}
@@ -153,7 +260,7 @@ function Picker({ close, done }: { close: () => void; done: (id: string) => void
               multiple
               {...{ webkitdirectory: "" }}
               aria-label={t("Skill folder")}
-              onChange={(e) => void choose(e.currentTarget)}
+              onChange={(e) => select(e.currentTarget)}
             />
             <Button icon={FolderOpen} disabled={reading} onClick={() => folder.current?.click()}>
               {t("Choose folder")}
@@ -302,16 +409,5 @@ function Review({
         )}
       </div>
     </Dialog>
-  );
-}
-
-function Plain({ text }: { text: string }) {
-  return (
-    <pre
-      tabIndex={0}
-      className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md bg-inner p-3 text-sm"
-    >
-      {text}
-    </pre>
   );
 }

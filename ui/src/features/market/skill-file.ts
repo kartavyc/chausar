@@ -107,10 +107,62 @@ function plan(text: string, files: SkillFile[]): ImportPlan {
   };
 }
 
-export async function readSkill(input: File[]): Promise<ImportPlan> {
+export type SkillFolder = { name: string; files: File[]; folder: string };
+export const maxPackFiles = 512;
+const packError = () =>
+  new Error(t("Choose one skill folder or a pack with one folder per skill and no shared files."));
+
+// Inspect names only. Reading the contents of a sibling before a choice could
+// reveal a private document from a different folder.
+export function skillFolders(input: FileList | File[]): SkillFolder[] {
+  if (input.length > maxPackFiles)
+    throw new Error(t("This pack has over 512 files. Choose a smaller folder."));
+  const files = Array.from(input);
+  const main = files.filter((f) => /\/skill\.md$/i.test(f.webkitRelativePath));
+  if (main.length < 2) return [];
+  const root = main[0]!.webkitRelativePath.split("/")[0]!;
+  const paths = new Set<string>();
+  const groups = new Map<string, SkillFolder>();
+  for (const file of main) {
+    const folder = file.webkitRelativePath.slice(0, -"/SKILL.md".length);
+    if (!folder.startsWith(root + "/") || folder.length > 260 || folder.split("/").length > 8)
+      throw packError();
+    const parts = folder.split("/");
+    if (parts.some((p) => !/^[\p{L}\p{N}_-][\p{L}\p{N}\p{M}_. -]*$/u.test(p) || /[. ]$/.test(p)))
+      throw packError();
+    const name = folder.slice(root.length + 1);
+    check(name);
+    const key = folder.normalize().toLowerCase();
+    if (paths.has(key)) throw packError();
+    paths.add(key);
+    groups.set(folder, { name, folder, files: [] });
+  }
+  for (const file of files) {
+    const path = file.webkitRelativePath;
+    if (path.length > 320 || !path.startsWith(root + "/")) throw packError();
+    const parts = path.split("/");
+    const matches = parts.flatMap((part, i) => {
+      if (i < 2 || !part) return [];
+      const group = groups.get(parts.slice(0, i).join("/"));
+      return group ? [group] : [];
+    });
+    // A pack may have a cover note or license. Anything else outside
+    // a skill could be a required shared reference, so decline the pack.
+    if (!matches.length && /^(?:readme\.md|licen[cs]e(?:\.txt|\.md)?)$/i.test(path.slice(root.length + 1)))
+      continue;
+    if (matches.length !== 1) throw packError();
+    matches[0]!.files.push(file);
+  }
+  return Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function readSkill(
+  input: File[],
+  options: { folder?: string; keep?: SkillFile[] } = {},
+): Promise<ImportPlan> {
   if (!input.length) throw malformed();
   if (input.length > 51) throw large();
-  const root = input[0]?.webkitRelativePath?.split("/")[0];
+  const root = options.folder ?? input[0]?.webkitRelativePath?.split("/")[0];
   const seen = new Set<string>();
   let total = 0;
   const selected = input.map((file) => {
@@ -125,7 +177,7 @@ export async function readSkill(input: File[]): Promise<ImportPlan> {
       )
     )
       throw unsafe();
-    const path = root ? parts.slice(1).join("/") : relative;
+    const path = root ? relative.slice(root.length + 1) : relative;
     check(path);
     if (
       /(?:^|[/_. -])(?:credentials?|cookies?|secrets?|passwords?|tokens?|private[_-]?key)(?:[_. -]|$)/i.test(
@@ -154,7 +206,28 @@ export async function readSkill(input: File[]): Promise<ImportPlan> {
     if (main) entry = text;
     else files.push({ path, text });
   }
+  // A document-only correction leaves the installed references intact.
+  if (!root && input.length === 1 && options.keep) {
+    for (const file of options.keep) {
+      check(file.path);
+      check(file.text);
+      files.push(file);
+    }
+  }
+  if (files.length > 50) throw large();
   const paths = new Set(files.map((file) => file.path));
+  verifyLinks(entry, paths);
+  for (const file of files) {
+    if (/\.md$/i.test(file.path)) {
+      const parent = file.path.slice(0, file.path.lastIndexOf("/") + 1);
+      verifyLinks(file.text, paths, parent);
+    }
+  }
+  return plan(entry, files);
+}
+
+function verifyLinks(entry: string, paths: Set<string>, parent = "") {
+  if (/(?:^|[\s('"/\x60])\.\.[/\\]/u.test(entry)) throw missing();
   // Only check local document links. Never load a URL to complete a skill.
   for (const match of entry.matchAll(/\]\(<?([^\s<>)?#]{1,1024})/gu)) {
     const link = match[1];
@@ -165,12 +238,12 @@ export async function readSkill(input: File[]): Promise<ImportPlan> {
     } catch {
       throw malformed();
     }
-    if (/\.[a-z0-9]+$/i.test(path) && !/^skill\.md$/i.test(path) && !paths.has(path)) throw missing();
+    if (/\.[a-z0-9]+$/i.test(path) && !/^skill\.md$/i.test(path) && !paths.has(parent + path))
+      throw missing();
   }
   for (const match of entry.matchAll(
     /(?:^|[\s('"\x60])(?:\.\/)?((?:references|assets|examples|templates)\/[\p{L}\p{N}\p{M}_./-]+\.[a-z0-9]+)/giu,
   )) {
     if (match[1] && !paths.has(match[1])) throw missing();
   }
-  return plan(entry, files);
 }
