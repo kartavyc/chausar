@@ -142,7 +142,6 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Resul
                     &thread_id,
                     json!({
                         "message_id": id, "thread_id": thread_id, "channel": c.connector, "person_id": person_id,
-                    "identity_id": identity_id,
                         "why": "asked_to_be_forgotten",
                     }),
                 ))?;
