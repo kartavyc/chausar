@@ -238,7 +238,8 @@ export function Sheet({
 // --- asking before something that cannot be undone -------------------------------------------------
 
 type Ask = { title: string; about?: ReactNode; action: string; danger?: boolean };
-const asking = store<{ ask: (Ask & { answer: (yes: boolean) => void }) | null }>(null, { ask: null });
+type Confirmation = Ask & { answer: (yes: boolean) => void; returnTo: RefObject<HTMLElement | null> };
+const asking = store<{ ask: Confirmation | null }>(null, { ask: null });
 
 /** `if (await confirm({ title: "Delete 3 files?", action: "Delete", danger: true })) ...` */
 export function confirm(ask: Ask): Promise<boolean> {
@@ -246,6 +247,13 @@ export function confirm(ask: Ask): Promise<boolean> {
     asking.set({
       ask: {
         ...ask,
+        // The host is permanent. Capture the opener for this decision, including nested dialogs.
+        returnTo: {
+          current:
+            document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+              ? document.activeElement
+              : lastOutside,
+        },
         answer: (yes) => {
           asking.set({ ask: null });
           resolve(yes);
@@ -263,6 +271,7 @@ export function ConfirmHost() {
   return (
     <Dialog
       open={ask !== null}
+      returnTo={shown?.returnTo}
       onOpenChange={(o) => !o && ask?.answer(false)}
       title={shown?.title ?? ""}
       about={shown?.about}

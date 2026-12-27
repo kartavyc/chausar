@@ -1,6 +1,6 @@
 import { useState } from "react";
-import type { Evidence2, Opportunity } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import type { Opportunity } from "@/contracts";
+import { type Output, useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Input, Textarea, toast } from "@/kit";
@@ -131,7 +131,7 @@ export function MatchJobs({ id }: { id: string }) {
 }
 
 // No model writes the CV here. Every chosen line keeps the confirmed evidence behind it.
-export function Prepare({ o, claims }: { o: Opportunity; claims: Evidence2[] }) {
+export function Prepare({ o, claims }: { o: Opportunity; claims: Output<"careers.evidence"> }) {
   const can = useCan();
   const [selected, setSelected] = useState<string[]>([]);
   const draft = useAction("careers.document_draft", { quiet: true });
