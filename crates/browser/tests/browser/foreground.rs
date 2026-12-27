@@ -4,6 +4,19 @@ use chausar_kernel::{Autonomy, Module, Setup};
 
 const USE: &str = "browser.foreground";
 
+async fn watch(k: &Kernel, c: &Ctx, tab: &str) -> Value {
+    let mut signals = k.signals();
+    c.call("browser.watch", json!({"tab":tab,"on":true})).await.unwrap();
+    let mut document = Value::Null;
+    while let Ok(s) = signals.try_recv() {
+        if s.kind == "frame" && s.channel == tab {
+            document = s.data["document"].clone();
+        }
+    }
+    assert!(document.is_string());
+    document
+}
+
 struct Level(Autonomy);
 
 #[async_trait::async_trait]
@@ -52,15 +65,17 @@ async fn only_the_active_view_can_release_a_pause_and_never_an_explicit_takeover
     let two = open(&a, &format!("{base}/article")).await;
     let live = Hub::of(&k).unwrap().live(&one).unwrap();
     let tab = json!({"tab":one});
-    let key = json!({"tab":one,"events":[{"kind":"key","type":"keyDown","key":"x","text":"x"}]});
+    let mut key = json!({"tab":one,"events":[{"kind":"key","type":"keyDown","key":"x","text":"x"}]});
     assert!(c.call(USE, key.clone()).await.is_err());
-    c.call("browser.watch", json!({"tab":one,"on":true})).await.unwrap();
+    let document = watch(&k, &c, &one).await;
+    assert!(c.call(USE, key.clone()).await.is_err());
+    key["document"] = document.clone();
     for event in [
         json!({"kind":"wheel"}),
         json!({"kind":"mouse","type":"mouseMoved"}),
         json!({"kind":"key","type":"keyUp"}),
     ] {
-        assert!(c.call(USE, json!({"tab":one,"events":[event]})).await.is_err());
+        assert!(c.call(USE, json!({"tab":one,"document":document,"events":[event]})).await.is_err());
     }
     let old = find(&snap(&a, &one).await, "textbox", "Your name");
     eval(&live, "document.querySelector('input').focus();true").await.unwrap();
@@ -87,14 +102,14 @@ async fn only_the_active_view_can_release_a_pause_and_never_an_explicit_takeover
     snap(&a, &two).await;
     assert!(c.call(USE, key).await.is_err());
     assert!(c.call(USE, json!({"tab":one,"lease":"another","release":true})).await.is_err());
-    c.call(USE, json!({"tab":one,"lease":view["lease"]})).await.unwrap();
+    c.call(USE, json!({"tab":one,"lease":view["lease"],"document":document})).await.unwrap();
     let leave = json!({"tab":one,"lease":view["lease"],"release":true});
     c.call(USE, leave.clone()).await.unwrap();
     assert!(!live.with_owner());
     assert_ne!(find(&snap(&a, &one).await, "textbox", "Your name"), old);
 
     eval(&live, "window.clicks=0;document.addEventListener('mousedown',()=>clicks++);true").await.unwrap();
-    let next = c.call(USE, json!({"tab":one,"events":[{"kind":"mouse","type":"mousePressed","x":8,"y":8,"button":"left","clicks":1}]})).await.unwrap();
+    let next = c.call(USE, json!({"tab":one,"document":document,"events":[{"kind":"mouse","type":"mousePressed","x":8,"y":8,"button":"left","clicks":1}]})).await.unwrap();
     assert_eq!(eval(&live, "clicks").await.unwrap(), 1);
     assert!(c.call(USE, leave).await.is_err());
     c.call("browser.take", tab.clone()).await.unwrap();
@@ -105,5 +120,43 @@ async fn only_the_active_view_can_release_a_pause_and_never_an_explicit_takeover
     a.call("browser.ask_person", json!({"tab":one,"reason":"Check the page"})).await.unwrap();
     assert!(c.call(USE, json!({"tab":one,"lease":next["lease"],"release":true})).await.is_err());
     assert_eq!(c.call("browser.tab", tab).await.unwrap()["state"], "asked");
+    stop(&k).await;
+}
+
+#[tokio::test]
+async fn a_press_on_a_displayed_form_cannot_submit_its_replacement() {
+    let Some(k) = kernel().await else { return };
+    let (base, _, seen) = fixture::serve().await;
+    fixture::known(&k, &base);
+    let c = testkit::owner(&k);
+    let tab = open(&testkit::agent(&k, "sample"), &format!("{base}/form")).await;
+    let t = Hub::of(&k).unwrap().live(&tab).unwrap();
+    eval(
+        &t,
+        r#"document.body.innerHTML='<button style="width:250px;height:100px">View details</button>';true"#,
+    )
+    .await
+    .unwrap();
+    let document = watch(&k, &c, &tab).await;
+
+    // The same address now has a submit button at the same coordinates.
+    c.call("browser.reload", json!({"tab":tab})).await.unwrap();
+    eval(&t, r#"
+        document.body.innerHTML='<form action="/submit" method="post"><button style="width:250px;height:100px">Place order</button></form>';
+        window.actions=[];
+        for (const kind of ['mousedown','mouseup','keydown','submit']) document.addEventListener(kind,e=>{e.preventDefault();actions.push(kind)});
+        document.querySelector('button').focus();true"#).await.unwrap();
+    assert_eq!(eval(&t, "document.elementFromPoint(30,30).innerText").await.unwrap(), "Place order");
+    let mouse = |kind| json!({"kind":"mouse","type":kind,"x":30,"y":30,"button":"left","clicks":1});
+    for events in [
+        json!([mouse("mousePressed"), mouse("mouseReleased")]),
+        json!([{"kind":"key","type":"keyDown","key":"Enter","vk":13,"text":"\r"}]),
+    ] {
+        let press = json!({"tab":tab,"document":document,"events":events});
+        assert_eq!(c.call(USE, press).await.unwrap_err().code, Code::Conflict);
+    }
+    assert_eq!(eval(&t, "window.actions").await.unwrap(), json!([]));
+    assert!(!t.with_owner());
+    assert!(seen.all().is_empty());
     stop(&k).await;
 }

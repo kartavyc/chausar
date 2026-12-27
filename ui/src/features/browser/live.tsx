@@ -60,7 +60,7 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
   const reload = useAction("browser.reload");
   const dialog = useAction("browser.dialog");
   const mine = tab.state === "person";
-  const foreground = useForeground(tab.id, !compact && tab.state === "agent" && !!frame);
+  const foreground = useForeground(tab.id, !compact && tab.state === "agent" ? frame?.document : undefined);
   const interactive = mine || foreground.available;
   const teaching = useTeaching(tab.url);
   const live = tab.state !== "closed";
@@ -81,7 +81,7 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
       foreground.send(events, first.type === "mousePressed" || first.type === "keyDown");
       return;
     }
-    const packet = { tab: tab.id, events };
+    const packet = { tab: tab.id, document: frame?.document, events };
     if (kind && teaching.active) teaching.note(kind, input.mutateAsync(packet));
     else input.mutate(packet);
   };
@@ -202,6 +202,7 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
         {frame ? (
           <div className="relative">
             <img
+              key={frame.document}
               ref={img}
               src={`data:image/jpeg;base64,${frame.data}`}
               alt={t("Live view of {title}", {

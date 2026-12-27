@@ -17,6 +17,7 @@ const IDLE: Duration = Duration::from_secs(30);
 
 pub(crate) struct Lease {
     id: String,
+    document: String,
     until: Instant,
 }
 
@@ -24,6 +25,7 @@ pub(crate) struct Lease {
 #[serde(deny_unknown_fields)]
 struct ForegroundInput {
     tab: String,
+    document: Option<String>,
     #[serde(default)]
     lease: Option<String>,
     #[serde(default)]
@@ -94,11 +96,17 @@ pub(crate) fn review_changes(c: &Ctx, t: &LiveTab) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn input(c: &Ctx, t: &LiveTab, events: &[Value]) -> Result<()> {
+pub(crate) async fn input(c: &Ctx, t: &LiveTab, document: Option<&str>, events: &[Value]) -> Result<()> {
     let gate = Hub::of(&c.k)?.gate(&c.k, c.workspace()?, &t.profile_id)?;
     let mut acted = false;
     for e in events.iter().take(200) {
         let (method, p) = input_event(e)?;
+        // Each press can navigate before its release, even in a single packet.
+        if let Some(id) = document
+            && !t.matches_view(id).await
+        {
+            return Err(stale());
+        }
         if matches!(e["type"].as_str(), Some("mousePressed" | "mouseReleased" | "keyDown" | "char"))
             || method == "Input.insertText"
         {
@@ -135,6 +143,12 @@ async fn foreground(c: Ctx, i: ForegroundInput) -> Result<ForegroundView> {
             end(&c.k, &t, &mut guard);
             return if i.release { Ok(ForegroundView { lease: String::new() }) } else { Err(stale()) };
         }
+        if i.document.as_ref() != Some(&lease.document)
+            || (i.events.is_empty() && !t.matches_view(&lease.document).await)
+        {
+            end(&c.k, &t, &mut guard);
+            return Err(stale());
+        }
         lease.until = Instant::now() + IDLE;
     } else {
         let first = i.events.first().ok_or_else(stale)?;
@@ -146,17 +160,21 @@ async fn foreground(c: Ctx, i: ForegroundInput) -> Result<ForegroundView> {
         {
             return Err(stale());
         }
+        let document = i.document.as_deref().ok_or_else(stale)?;
+        if !t.matches_view(document).await {
+            return Err(stale());
+        }
         hub.select_headless(&t).await?;
         review_changes(&c, &t)?;
         let id = new_id("view");
-        *guard = Some(Lease { id: id.clone(), until: Instant::now() + IDLE });
+        *guard = Some(Lease { id: id.clone(), document: document.into(), until: Instant::now() + IDLE });
         t.person.store(true, Ordering::SeqCst);
         t.view_generation.fetch_add(1, Ordering::SeqCst);
         t.refs.lock().unwrap_or_else(|p| p.into_inner()).invalidate();
         expire(c.k.clone(), &t, id);
         c.k.signal(Some(ws), &i.tab, "control", json!({"by":"foreground"}));
     }
-    if let Err(e) = input(&c, &t, &i.events).await {
+    if let Err(e) = input(&c, &t, i.document.as_deref(), &i.events).await {
         end(&c.k, &t, &mut guard);
         return Err(e);
     }

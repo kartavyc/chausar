@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useCall, useHas } from "@/engine";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCall, useHas, useSignal, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { toast } from "@/kit";
 
@@ -7,8 +7,9 @@ type Borrow = { lease?: string; tail: Promise<void> };
 
 /** The first press and its release can arrive before the first reply from a remote engine.
  * Preserve their order. A view that has gone away only returns its own lease. */
-export function useForeground(tab: string, enabled: boolean) {
-  const available = useHas("browser.foreground") && enabled;
+export function useForeground(tab: string, generation: string | undefined) {
+  const available = useHas("browser.foreground") && !!generation;
+  const workspace = useWorkspace().id;
   const call = useCall();
   const current = useRef<Borrow | null>(null);
   const [active, setActive] = useState(false);
@@ -32,7 +33,8 @@ export function useForeground(tab: string, enabled: boolean) {
       view.tail = view.tail.then(async () => {
         if (view !== current.current) return;
         try {
-          const answer = await call("browser.foreground", { tab, lease: view.lease, events });
+          const packet = { tab, document: generation, lease: view.lease, events };
+          const answer = await call("browser.foreground", packet);
           view.lease = answer.lease;
           if (view === current.current) setActive(true);
         } catch {
@@ -43,9 +45,14 @@ export function useForeground(tab: string, enabled: boolean) {
         }
       });
     },
-    [available, call, release, tab],
+    [available, call, generation, release, tab],
   );
-  useEffect(() => {
+  // Drop the queue immediately, even when the navigation and replacement
+  // picture are batched into one render. A late reply only returns its own lease.
+  useSignal(tab, (s) => {
+    if (s.workspace_id === workspace && s.kind === "navigated") release();
+  });
+  useLayoutEffect(() => {
     if (!available) return;
     const hidden = () => {
       if (document.hidden) release();

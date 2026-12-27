@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod idle;
+mod view;
 
 pub const VIEW_W: u32 = 1280;
 pub const VIEW_H: u32 = 800;
@@ -88,6 +89,8 @@ pub struct LiveTab {
     pub session: String,
     pub cdp: Arc<dyn Cdp>,
     pub refs: Mutex<Refs>,
+    view_document: Mutex<view::ViewDocument>,
+    view_capture: tokio::sync::Mutex<()>,
     pub(crate) location: Mutex<crate::location::Location>,
     pub(crate) control: tokio::sync::Mutex<Option<crate::foreground::Lease>>,
     pub(crate) sequence: tokio::sync::Mutex<()>,
@@ -498,6 +501,8 @@ impl Hub {
             session,
             cdp,
             refs: Mutex::default(),
+            view_document: Mutex::default(),
+            view_capture: tokio::sync::Mutex::default(),
             location: Default::default(),
             control: Default::default(),
             sequence: tokio::sync::Mutex::default(),
@@ -908,9 +913,7 @@ async fn handle(
             if let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, s))
                 && p["frameId"] == t.target
             {
-                crate::location::clear(&t);
-                lock(&t.refs).invalidate();
-                k.signal(Some(ws), &t.id, "navigated", json!({}));
+                view::navigated(k, hub, &t, json!({}));
             }
         }
         "Page.frameNavigated" => {
@@ -934,15 +937,13 @@ async fn handle(
                 let url = f["url"].as_str().unwrap_or("");
                 *lock(&t.url) = url.into();
                 *lock(&t.dialog) = None;
-                crate::location::clear(&t);
-                lock(&t.refs).invalidate();
+                view::navigated(k, hub, &t, json!({"url":url}));
                 if url.starts_with("http") || url.starts_with("file") {
                     k.db().write(|tx| {
                         tx.execute("INSERT INTO browser_history(tab_id,workspace_id,url,title,at) VALUES(?,?,?,'',?)", params![t.id, ws, url, tx.now])?;
                         Ok(())
                     })?;
                 }
-                k.signal(Some(ws), &t.id, "navigated", json!({"url": url}));
             }
         }
         "Page.javascriptDialogOpening" => {
@@ -994,8 +995,10 @@ async fn handle(
             if let Some(s) = ev.session.as_deref() {
                 let _ =
                     cdp.call(Some(s), "Page.screencastFrameAck", json!({"sessionId": p["sessionId"]})).await;
-                if let Some(t) = tab_by_session(hub, s) {
-                    k.signal(Some(ws), &t.id, "frame", json!({"data": p["data"], "width": p["metadata"]["deviceWidth"], "height": p["metadata"]["deviceHeight"], "at": p["metadata"]["timestamp"]}));
+                if let Some(t) = tab_by_session(hub, s)
+                    && let Some(document) = t.screencast_document(&p["metadata"])
+                {
+                    k.signal(Some(ws), &t.id, "frame", json!({"document":document, "data": p["data"], "width": p["metadata"]["deviceWidth"], "height": p["metadata"]["deviceHeight"], "at": p["metadata"]["timestamp"]}));
                 }
             }
         }
@@ -1135,3 +1138,6 @@ pub async fn refresh(k: &Kernel, ws: &str, t: &LiveTab) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod view_tests;

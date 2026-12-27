@@ -320,6 +320,7 @@ pub struct WatchIn {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct InputIn {
     pub tab: String,
+    pub document: Option<String>,
     /// Raw events from the live view: `{"kind":"mouse","type":"mousePressed","x":..,"y":..,"button":"left","clicks":1}`,
     /// `{"kind":"wheel","x":..,"y":..,"dx":..,"dy":..}`, `{"kind":"key","type":"keyDown","key":"a","code":"KeyA","text":"a"}`,
     /// `{"kind":"text","text":"..."}`.
@@ -1972,19 +1973,11 @@ async fn picture(c: &Ctx, t: &Arc<LiveTab>, after_scroll: Option<DispatchView>) 
     if !current() {
         return;
     }
-    let shot = t
-        .cdp
-        .call(Some(&t.session), "Page.captureScreenshot", json!({"format": "jpeg", "quality": 60}))
-        .await;
-    if let Ok(v) = shot
+    if let Some(mut picture) = t.view_picture().await
         && current()
     {
-        c.k.signal(
-            Some(&t.workspace_id),
-            &t.id,
-            "frame",
-            json!({"data": v["data"], "width": VIEW_W, "height": VIEW_H, "after_scroll": after_scroll.is_some()}),
-        );
+        picture["after_scroll"] = json!(after_scroll.is_some());
+        c.k.signal(Some(&t.workspace_id), &t.id, "frame", picture);
     }
 }
 
@@ -2642,7 +2635,7 @@ pub fn register(s: &mut Setup) {
             if hub::load(&c.k, &ws, &i.tab)?.state != TabState::Person {
                 return Err(Error::new(Code::NotAllowedNow, "Take over the tab first."));
             }
-            crate::foreground::input(&c, &t, &i.events).await?;
+            crate::foreground::input(&c, &t, i.document.as_deref(), &i.events).await?;
             Ok(json!({"ok": true}))
         },
     );

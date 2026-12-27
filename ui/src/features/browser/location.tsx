@@ -19,36 +19,44 @@ export function LocationRequest({ tab }: { tab: Tab }) {
   return <Request key={JSON.stringify([tab.id, tab.url, tab.agent_id])} tab={tab} origin={origin} />;
 }
 
-function Request({ tab, origin }: { tab: Tab; origin: string }) {
+export function useLocationConsent(tab: Tab, origin: string) {
   const workspace = useWorkspace().id;
   const call = useCall();
   const [view, show] = useState<Output<"browser.location">>();
   const reading = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [remembered, remember] = useState<string | null>(null);
+  const pending = useRef<AbortController | null>(null);
+  const finding = useRef<Output<"browser.location"> | undefined>(undefined);
+  const attempted = useRef<string | null>(null);
+  const stop = useCallback(() => {
+    pending.current?.abort();
+    pending.current = null;
+    finding.current = undefined;
+    setBusy(false);
+  }, []);
+  // A second view can answer or revoke while this device is finding a fix.
   const refresh = useCallback(() => {
+    const update = (next?: Output<"browser.location">) => {
+      const fix = finding.current;
+      if (fix && (fix.request !== next?.request || fix.grant !== next?.grant)) stop();
+      show(next);
+    };
     reading.current?.abort();
     const controller = new AbortController();
     reading.current = controller;
     const { signal } = controller;
     void call("browser.location", { tab: tab.id }, signal).then(
       (result) => {
-        if (!signal.aborted) show(result.origin === origin ? result : undefined);
+        if (!signal.aborted) update(result.origin === origin ? result : undefined);
       },
       () => {
-        if (!signal.aborted) show(undefined);
+        if (!signal.aborted) update(undefined);
       },
     );
-  }, [call, origin, tab.id]);
+  }, [call, origin, stop, tab.id]);
   const request = view?.request;
   const grant = view?.grant;
-  const [busy, setBusy] = useState(false);
-  const [remembered, remember] = useState<string | null>(null);
-  const pending = useRef<AbortController | null>(null);
-  const attempted = useRef<string | null>(null);
-  const stop = () => {
-    pending.current?.abort();
-    pending.current = null;
-    setBusy(false);
-  };
   useEffect(() => {
     const hidden = () => {
       if (document.hidden) stop();
@@ -62,7 +70,7 @@ function Request({ tab, origin }: { tab: Tab; origin: string }) {
       document.removeEventListener("visibilitychange", hidden);
       stop();
     };
-  }, [refresh]);
+  }, [refresh, stop]);
   // A different live view must explicitly ask again, even on this device.
   const leave = useEffectEvent(() => {
     if (!remembered) return;
@@ -80,6 +88,7 @@ function Request({ tab, origin }: { tab: Tab; origin: string }) {
     if (s.kind === "navigated") {
       stop();
       remember(null);
+      show(undefined);
     }
     if (s.kind === "location" || s.kind === "navigated") refresh();
   });
@@ -95,9 +104,11 @@ function Request({ tab, origin }: { tab: Tab; origin: string }) {
     pending.current = controller;
     setBusy(true);
     try {
-      const position =
-        choice === "deny" || choice === "revoke" ? null : await devicePosition(navigator.geolocation, signal);
+      const share = choice !== "deny" && choice !== "revoke";
+      if (share) finding.current = view;
+      const position = share ? await devicePosition(navigator.geolocation, signal) : null;
       if (signal.aborted || document.hidden) return;
+      finding.current = undefined;
       const result = await call(
         "browser.location_answer",
         { tab: tab.id, agent_id: tab.agent_id, origin, request, grant, choice, position },
@@ -125,6 +136,11 @@ function Request({ tab, origin }: { tab: Tab; origin: string }) {
     }
   }, [request, grant, remembered, busy]);
 
+  return { request, grant, busy, answer };
+}
+
+function Request({ tab, origin }: { tab: Tab; origin: string }) {
+  const { request, grant, busy, answer } = useLocationConsent(tab, origin);
   if (!request && !grant) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-line bg-inner px-3 py-2 text-sm">

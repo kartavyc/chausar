@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Tab } from "@/contracts";
 import { useEngine, useStatus, useWorkspace } from "@/engine";
 
-export type Frame = { data: string; width: number; height: number };
+export type Frame = { document?: string; data: string; width: number; height: number };
 
 /** A still page may offer just one image. Connect the listener first. Only one watch may
  * be outstanding for this view, including while an earlier request is completing. */
@@ -37,8 +37,23 @@ export function useLiveFrame(tab: Tab) {
       if (engine.getStatus() === status)
         void engine.call("browser.watch", { tab: id, on: false }, { workspace }).catch(() => {});
     };
+    const waitForFrame = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!current() || received) return;
+        if (!attempt) retry(1);
+        else fail(true);
+      }, 2200);
+    };
     const off = engine.onSignal(id, (s) => {
-      if (!current() || s.workspace_id !== workspace || s.channel !== id || s.kind !== "frame") return;
+      if (!current() || s.workspace_id !== workspace || s.channel !== id) return;
+      if (s.kind === "navigated") {
+        received = false;
+        show(null);
+        if (watching) waitForFrame();
+        return;
+      }
+      if (s.kind !== "frame") return;
       received = true;
       clearTimeout(timer);
       fail(false);
@@ -57,13 +72,7 @@ export function useLiveFrame(tab: Tab) {
         await engine.call("browser.watch", { tab: id, on: true }, { workspace });
         watching = true;
         if (!current()) return stop();
-        if (!received) {
-          timer = setTimeout(() => {
-            if (!current() || received) return;
-            if (!attempt) retry(1);
-            else fail(true);
-          }, 2200);
-        }
+        if (!received) waitForFrame();
       } catch {
         if (current()) {
           show(null);
