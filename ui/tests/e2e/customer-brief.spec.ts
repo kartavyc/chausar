@@ -136,3 +136,40 @@ test("the customer owns each update, and completing a promise retires the draft 
   await expect(queue).toHaveCount(0);
   assertNoDelivery(app, ws);
 });
+
+test("a crowded brief discloses its limit and keeps opposite follow-ups separate", async ({ page, app }) => {
+  const ws = await app.workspace("Paperworks");
+  const save = add(app, ws);
+  const customer = await save("customer", { name: "Orchid Press" });
+  await save("commitment", { title: "Return samples", to: customer, due_on: "2024-01-03", waiting_on: "us" });
+  await save("commitment", {
+    title: "Approve samples",
+    to: customer,
+    due_on: "2024-01-04",
+    waiting_on: "customer",
+  });
+  for (let i = 0; i < 64; i++)
+    await save("commitment", {
+      title: "Later batch " + i,
+      to: customer,
+      due_on: "2032-12-01",
+      waiting_on: "us",
+    });
+  await app.open(page, "/customers?panel=customer:" + customer, ws);
+  const brief = page.getByRole("region", { name: "Customer brief" });
+  await expect(brief).toContainText("This brief covers a selection of linked records.");
+  await expect(brief.getByRole("button", { name: "Show all 64" })).toBeVisible();
+  for (const [title, right, wrong] of [
+    ["Return samples", "prioritise on our side", "share an update"],
+    ["Approve samples", "share an update", "prioritise on our side"],
+  ]) {
+    await brief.getByRole("button", { name: "Draft a follow-up about " + title }).click();
+    const dialog = page.getByRole("dialog", { name: "Draft a follow-up" });
+    const words = dialog.getByRole("textbox", { name: "Message" });
+    await expect(words).toHaveValue(new RegExp(right));
+    await expect(words).not.toHaveValue(new RegExp(wrong));
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  }
+  assertNoDelivery(app, ws);
+});
