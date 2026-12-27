@@ -411,6 +411,107 @@
   "priority": 3
  },
  {
+  "id": "OB-agents-029",
+  "area": "agents",
+  "capability": "Model choice and fallback within one side thread",
+  "behaviour": "A thread can keep its own provider, account, model and reasoning effort. If it switches to a backup, the thread records the change and the return without changing the main chat.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/thread-models.ts#L45",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/lane-models.ts#L177",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/routine-model-e2e.ts#L730"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-agents-030",
+  "area": "agents",
+  "capability": "Waiting through a second delegation",
+  "behaviour": "When a teammate passes a request on, the original sender keeps waiting. The downstream result or failure can travel back without a second copy if the teammate already answered.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/mailbox-store.ts#L1947",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/plan-continuation-e2e.ts#L7771"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-agents-031",
+  "area": "agents",
+  "capability": "Relay an open question to the requesting agent",
+  "behaviour": "An open question can wake the agent that requested the work. The relay checks who may answer and rejects a stale response after a person or another permitted responder settles the question.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/teammate-question-relay.ts#L75",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/teammate-question-relay.ts#L155"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-agents-032",
+  "area": "agents",
+  "capability": "Remove provider history when clearing a conversation",
+  "behaviour": "Clearing agent or channel history also targets the associated provider sessions. Some providers allow deletion, Codex can archive and others may retain a copy.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/agent-removal.ts#L256",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/agent-delete-provider-history-e2e.ts#L322",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/CHANGELOG.md#L26"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Provider-specific session storage and deletion support",
+  "priority": 1
+ },
+ {
+  "id": "OB-agents-033",
+  "area": "agents",
+  "capability": "Primary agent review budget and renewed consent",
+  "behaviour": "A person chooses a primary agent for background reviews, can reserve some plan capacity or cap daily cost, and controls whether suggestions arrive as messages. A different model or account needs a new selection.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/follow-ups/assistance.ts#L163",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/follow-ups/assistance.ts#L192",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/packages/ui/src/features/follow-ups/AssistancePanel.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-agents-034",
+  "area": "agents",
+  "capability": "Manage private follow-ups by asking an agent",
+  "behaviour": "In a private chat the primary agent can list follow-ups across agents. Other agents see their own items. The tool checks item IDs and supports completion, dismissal and snoozing until a local time.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/proactivity-tools.ts#L28",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/follow-ups/service.ts#L1196"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-agents-035",
+  "area": "agents",
+  "capability": "Count channel work before assigning a teammate",
+  "behaviour": "The agent list reports queued channel work separately from other messages. The count omits archived channels, stopped requests and tasks still waiting for dependencies.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/channel-service.ts#L2438",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/openbot-tool-router.ts#L3506"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
   "id": "OB-messaging-001",
   "area": "messaging",
   "capability": "FIFO message queue with pause/cancel/crash safety",
@@ -797,6 +898,78 @@
   "priority": 3
  },
  {
+  "id": "OB-messaging-028",
+  "area": "messaging",
+  "capability": "Restore the unsent draft during a queue edit",
+  "behaviour": "Saved drafts separate agents, channels and threads. While a queued message is being edited, the ordinary draft is saved from its backup. Unsent agent messages and their attachments are merged back into the draft.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/renderer/src/features/conversation/composer-draft-storage.ts#L59",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/renderer/src/features/conversation/composer-draft-storage.ts#L139"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-messaging-029",
+  "area": "messaging",
+  "capability": "Jump to a waiting or unread side thread",
+  "behaviour": "Selecting the current agent can open an unseen thread with a question, approval or takeover. With the main chat visible and a thread unread indicator, it can open the most recently updated unread thread outside the visible panes.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/adc6f6f1a887780eced203c483be2f4ba3fc7674/src/renderer/src/features/agents/agent-thread-attention.ts#L109",
+   "https://github.com/openbot-hub/openbot/blob/adc6f6f1a887780eced203c483be2f4ba3fc7674/src/renderer/src/features/sidebar/WorkspaceSidebar.tsx#L291"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-messaging-030",
+  "area": "messaging",
+  "capability": "Copy a link to an agent or a specific thread",
+  "behaviour": "Desktop and web links identify a server, agent and optional thread. Opening one requires existing access, can wait for the server and can display an archived thread without restoring it.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/packages/contracts/src/chat-links.ts",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/renderer/src/features/chat-links/chat-link-requests.ts#L29",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/renderer/src/features/servers/server-scope.tsx#L534",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/renderer/src/features/agent-threads/agent-thread-tabs.ts#L169"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-messaging-031",
+  "area": "messaging",
+  "capability": "Compact a chat by typing a command",
+  "behaviour": "For providers that compact by handing context to a new session, a bare /compact in the main chat runs separately from normal prompts. Busy work can delay it and an unavailable session reports failure.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/drain-scheduler.ts#L1201",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/mailbox-store.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-messaging-032",
+  "area": "messaging",
+  "capability": "Account for paid media after stopping a turn",
+  "behaviour": "Stopping a chat can leave a paid image or video job running. The stop notice identifies outstanding work and credits, with a later update if generation fails.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/credit-media-tools.ts#L950",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/credit-media-agent-tools-e2e.ts#L931"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "OpenBot credits and a media generation service",
+  "priority": 1
+ },
+ {
   "id": "OB-workspace-001",
   "area": "workspace",
   "capability": "Page rail navigation",
@@ -1044,6 +1217,125 @@
   "externally_dependent": false,
   "dependency": "",
   "priority": 3
+ },
+ {
+  "id": "OB-workspace-018",
+  "area": "workspace",
+  "capability": "Separate discussions inside a shared channel",
+  "behaviour": "A channel thread inherits its parent’s people, lead and settings while keeping its own messages, tasks and read positions. Restoring the channel leaves previously archived threads archived.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/channel-store.ts#L553",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/team-api/route-channel-threads.ts",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/channel-threads-e2e.ts#L193"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-workspace-019",
+  "area": "workspace",
+  "capability": "Set simultaneous work and handoff limits for a channel",
+  "behaviour": "A channel can limit both active assignments and automatic handoffs per request. Increasing capacity can start queued work. A task stopped at its handoff limit needs a deliberate continuation.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/channel-service.ts#L1040",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/channel-service.ts#L4450",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/packages/ui/src/features/channels/ChannelStoppedTasks.tsx#L210"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-workspace-020",
+  "area": "workspace",
+  "capability": "One personal follow-up list across servers",
+  "behaviour": "Today ranks up to three items across included, available servers, taking pinned work and local dates into account. The person can snooze or close an item on its source server and see prior decisions in History.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/packages/team-client/src/follow-ups.ts#L695",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/packages/ui/src/features/follow-ups/FollowUpsPanel.tsx",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/renderer/src/features/follow-ups/desktop-follow-ups.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-workspace-021",
+  "area": "workspace",
+  "capability": "Choose sources and topics for proactive suggestions",
+  "behaviour": "A person can narrow follow-ups by topic and server, choose the agent chats, mail and calendars that can contribute and control when alerts may arrive.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/packages/ui/src/features/follow-ups/PersonalFollowUpSettings.tsx#L106",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/packages/ui/src/features/follow-ups/FollowUpSettingsForm.tsx",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/packages/contracts/src/follow-up-preferences.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-workspace-022",
+  "area": "workspace",
+  "capability": "Create and reopen an App Studio project",
+  "behaviour": "An app has its own workspace, conversation, model and preview. A starter can create a working page without a model turn. Switching projects keeps their conversations separate.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/studio-starter.ts#L7",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/renderer/src/features/game-studio/AppStudioProject.tsx#L49",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/app-studio-projects-e2e.ts#L843"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-workspace-023",
+  "area": "workspace",
+  "capability": "Preview, restore and undo an app version",
+  "behaviour": "App Studio saves project changes around requests. A person can preview an older tree and restore it as another version. Restore checks the project and current files and refuses a busy project.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/studio-history.ts#L123",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/studio-version-restore.ts#L102",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/studio-history-e2e.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-workspace-024",
+  "area": "workspace",
+  "capability": "Test an app with simulated input",
+  "behaviour": "A project agent can run time-limited pointer and keyboard steps against its app and inspect the result. A host without Godot can report that it cannot test an imported Godot project.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/adc6f6f1a887780eced203c483be2f4ba3fc7674/src/backend/agent/game-playtest.ts#L80",
+   "https://github.com/openbot-hub/openbot/blob/adc6f6f1a887780eced203c483be2f4ba3fc7674/src/main/game-web-test.ts#L288"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-workspace-025",
+  "area": "workspace",
+  "capability": "Share a finished app and detect an outdated link",
+  "behaviour": "App Studio checks the page for secrets before sharing, publishes the finished app separately from its chat and compares content hashes to say when visitors see an older build. The owner can update or stop sharing.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/studio-game-sharing.ts#L167",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/studio-game-sharing.ts#L263",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/studio-share.ts"
+  ],
+  "platform": "hosted",
+  "externally_dependent": true,
+  "dependency": "OpenBot hosted sites",
+  "priority": 2
  },
  {
   "id": "OB-providers-001",
@@ -1360,6 +1652,80 @@
   "priority": 3
  },
  {
+  "id": "OB-providers-022",
+  "area": "providers",
+  "capability": "Find a newly installed provider during a conversation",
+  "behaviour": "An agent listing models or requesting a provider can trigger a fresh check for missing or outdated programs, including a program installed while OpenBot was running.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/openbot-tool-router.ts#L3552",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/provider-runtime.ts#L2355",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/update-agents-tool.ts#L80"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-providers-023",
+  "area": "providers",
+  "capability": "Release stale limits when provider settings change",
+  "behaviour": "When new launch variables replace the running provider client, OpenBot rechecks holds for that provider’s accounts so queued work need not wait for the old limit to expire.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/adc6f6f1a887780eced203c483be2f4ba3fc7674/src/backend/agent-service.ts#L8921",
+   "https://github.com/openbot-hub/openbot/blob/adc6f6f1a887780eced203c483be2f4ba3fc7674/src/backend/agent/usage-limit-gate.ts#L938",
+   "https://github.com/openbot-hub/openbot/blob/adc6f6f1a887780eced203c483be2f4ba3fc7674/scripts/backup-model-failover-e2e.ts#L5969"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-providers-024",
+  "area": "providers",
+  "capability": "Remove a busy account from a provider pool",
+  "behaviour": "Removing a Claude account from the pool can interrupt background work on it. The agent can continue on another eligible account with a record of what stopped.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent-service.ts#L6882",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/turn-lifecycle.ts",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/claude-pool-task-background-e2e.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Several eligible Claude accounts",
+  "priority": 1
+ },
+ {
+  "id": "OB-providers-025",
+  "area": "providers",
+  "capability": "Recover missed replies from the owning Codex account",
+  "behaviour": "Startup recovery looks up which account owns a saved Codex session and groups history reads by that account to recover missed replies from additional sign-ins.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/boot-recovery.ts#L873",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/boot-recovery.ts#L905",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/codex-disconnect-own-account-e2e.ts#L210"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Local Codex session history for more than one account",
+  "priority": 1
+ },
+ {
+  "id": "OB-providers-026",
+  "area": "providers",
+  "capability": "Distinguish a missing payment method from an exhausted plan",
+  "behaviour": "The Cursor adapter recognises a request for a payment method separately from a depleted plan and gives a different recovery message.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/adc6f6f1a887780eced203c483be2f4ba3fc7674/src/backend/acp-flavor.ts#L888",
+   "https://github.com/openbot-hub/openbot/blob/adc6f6f1a887780eced203c483be2f4ba3fc7674/src/backend/acp-client.ts#L5985"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Cursor agent runtime",
+  "priority": 2
+ },
+ {
   "id": "OB-browser-001",
   "area": "browser",
   "capability": "Persistent embedded browser",
@@ -1625,6 +1991,64 @@
   "priority": 3
  },
  {
+  "id": "OB-browser-019",
+  "area": "browser",
+  "capability": "Protect unsent form text during idle cleanup",
+  "behaviour": "Before closing an idle tab group, the browser checks for unsent text, including in live child frames. Losing a frame during the check need not discard text in a surviving frame.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/browser-host.ts#L1132",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/browser-unsent-text.ts#L63",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/browser-idle-close-electron.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-browser-020",
+  "area": "browser",
+  "capability": "Pause the agent when a person starts using its page",
+  "behaviour": "A click or key press in the full browser view can pause an agent on that page. Leaving the tab can release that temporary pause. Explicit takeover remains separate.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/browser-host.ts#L2377",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/browser-host.ts#L2404"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-browser-021",
+  "area": "browser",
+  "capability": "Clear one site’s data in the selected profile",
+  "behaviour": "After confirmation the browser checks the tab still shows the named origin, clears its storage and applicable cookies and reloads matching tabs in that session. A changed origin cancels the action.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/browser-host.ts#L1971",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/browser-smoke.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-browser-022",
+  "area": "browser",
+  "capability": "Share the requesting device’s location with a site",
+  "behaviour": "A site can request location for a tab. On a joined server a remote grant must include the person’s device location. A remembered remote choice is scoped to the origin and owning agent or thread.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/browser-location.ts#L97",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/browser-host.ts#L2022",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/team-api/route-browser.ts#L286"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
   "id": "OB-computer_use-001",
   "area": "computer_use",
   "capability": "Computer Use on the user's desktop",
@@ -1757,6 +2181,81 @@
   "externally_dependent": false,
   "dependency": "",
   "priority": 3
+ },
+ {
+  "id": "OB-computer_use-010",
+  "area": "computer_use",
+  "capability": "Read selected text from another desktop app",
+  "behaviour": "A person can start or stop reading selected text with a global shortcut or a floating control on supported desktops. The reader keeps its own voice and speed and can continue as the person switches apps.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/selection-speech.ts#L252",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/selection-speech-popup.ts",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/selection-speech.test.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-computer_use-011",
+  "area": "computer_use",
+  "capability": "Control use of an existing signed-in browser profile",
+  "behaviour": "The computer running Chrome has a separate setting for whether Computer Use can attach to an existing profile. Changing the grant restarts the driver, closing current connections without signing the person out.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/cua-driver-runtime.ts#L429",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/cua-driver-runtime.ts#L557",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/computer-use-chrome-e2e.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "A supported local Chrome installation and an existing profile",
+  "priority": 1
+ },
+ {
+  "id": "OB-computer_use-012",
+  "area": "computer_use",
+  "capability": "Explain why computer control is unavailable",
+  "behaviour": "When Computer Use is enabled but unavailable, the agent can read the specific problem. Guidance distinguishes the host computer from a server and directs a local user to the relevant settings.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/openbot-tool-router.ts#L2993",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/developer-instructions.ts#L131",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/computer-use-side-thread-e2e.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-computer_use-013",
+  "area": "computer_use",
+  "capability": "Withhold misleading window pictures while Windows is locked",
+  "behaviour": "On Windows, the host checks for a lock at request and response. It removes screen-derived pictures and designated unmarked captures from affected tool replies, retaining usable window text and explaining the limitation.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/cua-driver-action-tap.ts#L842",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/cua-driver-locked-screen.ts#L35",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/computer-use-locked-screen-e2e.ts"
+  ],
+  "platform": "windows",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-computer_use-014",
+  "area": "computer_use",
+  "capability": "Treat a stalled Windows input as an unknown outcome",
+  "behaviour": "On Windows, Computer Use times running input calls. A timeout warning says the action may have reached the app and calls for a fresh observation before another attempt.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/cua-driver-input-watch.ts#L33",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/cua-driver-input-watch.ts#L104",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/cua-driver-action-tap.ts#L1549"
+  ],
+  "platform": "windows",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
  },
  {
   "id": "OB-marketplace-001",
@@ -2178,6 +2677,108 @@
   "externally_dependent": true,
   "dependency": "Signal relay for public ingress",
   "priority": 1
+ },
+ {
+  "id": "OB-communications-017",
+  "area": "communications",
+  "capability": "Invite an agent to a Google Meet call",
+  "behaviour": "A meeting link in the main chat can start a guest admission request. A meeting card tracks joining and the live transcript. The person can cancel, leave or reconnect, with a separate transcript for each connection.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/meet.ts#L605",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/meet.ts#L703",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/docs/browser-call-prototype.md#L14"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Google Meet with guest admission",
+  "priority": 1
+ },
+ {
+  "id": "OB-communications-018",
+  "area": "communications",
+  "capability": "Answer participants and save private meeting notes",
+  "behaviour": "Participants can address the admitted agent by voice or a chat mention. The agent can answer in Meet chat. After the call the meeting thread can hold a summary or marked transcript excerpts if generation fails.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/meet-work.ts#L228",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/meet-work.ts#L243",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/docs/browser-call-prototype.md#L31"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Google Meet, speech recognition and a model provider",
+  "priority": 2
+ },
+ {
+  "id": "OB-communications-019",
+  "area": "communications",
+  "capability": "Check an email move before reporting success",
+  "behaviour": "The IMAP client checks source message IDs and the server’s move result. When a move lacks a destination mapping it can recheck the source and flag messages still there, with exceptions for folders that retain copies.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/email/email-apply.ts#L136",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/email-move-e2e.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "An IMAP server",
+  "priority": 1
+ },
+ {
+  "id": "OB-communications-020",
+  "area": "communications",
+  "capability": "Read the body of a large email without fetching its attachments",
+  "behaviour": "For a message above the full-source size limit, the reader can fetch multiple text and HTML parts by structure, keep attachment metadata and indicate an incomplete body.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/email/email-read.ts#L205",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/email/email-structure.ts",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/docs/architecture/email.md#L246"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "An IMAP server",
+  "priority": 2
+ },
+ {
+  "id": "OB-communications-021",
+  "area": "communications",
+  "capability": "Keep a manual WhatsApp reply in the right conversation",
+  "behaviour": "When the owner writes manually in a direct chat after an agent post, a later unquoted response can follow the owner’s message. A quoted response can still refer to the earlier agent post.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/messaging/messaging-service.ts#L1697",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/messaging/messaging-history-store.ts#L96",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/messaging-whatsapp-e2e.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "A linked WhatsApp device",
+  "priority": 2
+ },
+ {
+  "id": "OB-communications-022",
+  "area": "communications",
+  "capability": "Recover Telegram delivery alongside other connections on restart",
+  "behaviour": "The host serialises competing requests for the Signal relay when several integrations reconnect. An older request cannot replace the newer route and leave Telegram able to send but unable to receive.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/adc6f6f1a887780eced203c483be2f4ba3fc7674/src/main/signal-ingress.ts#L879",
+   "https://github.com/openbot-hub/openbot/blob/adc6f6f1a887780eced203c483be2f4ba3fc7674/changelog.d/triage-39916.md"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Telegram and the OpenBot Signal relay with another active integration",
+  "priority": 2
+ },
+ {
+  "id": "OB-communications-023",
+  "area": "communications",
+  "capability": "Distinguish microphone silence from unrecognised speech",
+  "behaviour": "Live voice can name the silent microphone and guide the person to another input. A push-to-talk recording with sound but no recognised words gets a separate notice.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/renderer/src/features/conversation/stores/live-voice-levels.ts#L41",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/renderer/src/features/conversation/stores/voice-conversation-store.ts#L253"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
  },
  {
   "id": "OB-remote-001",
@@ -2622,6 +3223,21 @@
   "priority": 3
  },
  {
+  "id": "OB-workflows-013",
+  "area": "workflows",
+  "capability": "Explain a queued workflow step to an agent",
+  "behaviour": "An agent inspecting a workflow can see why a step in another thread has not started, including a provider limit reset time when known. The agent list also reflects waiting work.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/workflows/workflow-tools.ts#L863",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/workflows/workflows.ts",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/workflow-step-false-failure-e2e.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
   "id": "OB-dashboards-001",
   "area": "dashboards",
   "capability": "Dashboard of cards",
@@ -3012,6 +3628,183 @@
   "priority": 2
  },
  {
+  "id": "OB-automation-014",
+  "area": "automation",
+  "capability": "Choose a different model for a routine",
+  "behaviour": "An agent routine can follow the agent or specify a provider, model, account and effort. The choice is resolved at the start of a run, so a waiting run can use a revised choice without moving the main chat.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/routine-models.ts#L43",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/lane-models.ts#L177",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/routine-model-e2e.ts#L476"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-automation-015",
+  "area": "automation",
+  "capability": "End a recurring check when done or at a deadline",
+  "behaviour": "A temporary repeating routine can finish when its agent reports success or when its end time arrives. The scheduler cancels waiting starts, distinguishes cutoff from completion and restricts extensions. One-time schedules have no separate end time.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/routine-scheduler.ts#L1387",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/routine-scheduler.ts#L1717",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/routine-end-time-e2e.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-automation-016",
+  "area": "automation",
+  "capability": "Answer a routine question after the provider stops waiting",
+  "behaviour": "When a provider ends a question call, an eligible routine question can remain open. A late answer starts work in the original thread. A new run or restart can end the opportunity and secret prompts are excluded.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/attention-registry.ts#L3866",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/attention-registry.ts#L4033",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/browser-takeover-deadline-e2e.ts#L926"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-automation-017",
+  "area": "automation",
+  "capability": "Show resumed work in the thread that was waiting",
+  "behaviour": "A routine that wakes a waiting thread remembers that destination and updates a run card there as work progresses, even if the routine normally reports elsewhere.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/routine-cards.ts#L237",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/routine-scheduler.ts#L1479",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/agent-waits-side-thread-e2e.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-automation-018",
+  "area": "automation",
+  "capability": "Keep unopened routine threads out of the chat list",
+  "behaviour": "Routine threads start hidden. Opening one records a visit for that member. An unopened thread can be archived after the run and outstanding work finish.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/routine-cards.ts#L160",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent-tasks/agent-tasks.ts#L488",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent-threads/agent-thread-store.ts#L472"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-automation-019",
+  "area": "automation",
+  "capability": "Identify a skipped step in a chain of routines",
+  "behaviour": "Run history distinguishes a linked agent that failed from one that never started. The explanation can identify the affected step. An intentionally quiet run that skips the entire chain is treated separately.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/routine-scheduler.ts#L1073",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent-routine-store.ts#L195",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/routine-report-failure-e2e.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-automation-020",
+  "area": "automation",
+  "capability": "Retain identical reports from different runs",
+  "behaviour": "A routine handoff includes the run ID with the result so two runs returning the same words remain distinct and repeating delivery for one run need not add another copy.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/handoff-history.ts#L216",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/routine-fresh-session-e2e.ts#L1348"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-automation-021",
+  "area": "automation",
+  "capability": "Retry a routine when its saved session cannot reopen in time",
+  "behaviour": "If opening a saved provider session times out before the routine starts, an eligible delivery returns to the queue for another start attempt.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/drain-scheduler.ts#L2052",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/acp-client.ts",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/acp-turn-stall-e2e.ts#L451"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-automation-022",
+  "area": "automation",
+  "capability": "Close an open follow-up when a teammate delivers",
+  "behaviour": "A result posted to the main chat can resolve the matching personal follow-up. A result arriving before review of the original request waits for that review, including across a restart.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/adc6f6f1a887780eced203c483be2f4ba3fc7674/src/backend/follow-ups/service.ts#L1497",
+   "https://github.com/openbot-hub/openbot/blob/adc6f6f1a887780eced203c483be2f4ba3fc7674/src/backend/follow-ups/sources.ts#L447",
+   "https://github.com/openbot-hub/openbot/blob/adc6f6f1a887780eced203c483be2f4ba3fc7674/scripts/proactive-follow-ups-e2e.ts#L3276"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-automation-023",
+  "area": "automation",
+  "capability": "Watch for a specific reply or approval by email",
+  "behaviour": "A dated follow-up can watch a selected mailbox for a particular person and subject. It checks the original recipient and timing, skips ambiguous matches and requires a clear approval when approval was requested.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/follow-ups/reply-watch.ts#L36",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/follow-ups/reply-watch.ts#L81"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "A connected mailbox with the original sent message",
+  "priority": 1
+ },
+ {
+  "id": "OB-automation-024",
+  "area": "automation",
+  "capability": "Update private reminders when a calendar meeting changes",
+  "behaviour": "Selected calendars supply meetings in the next two days. Refresh matches calendar and event IDs, updates moved meetings and removes upcoming entries that disappear from the selection.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/follow-ups/calendar.ts#L99",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/follow-ups/calendar.ts#L143"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Google Calendar or Outlook calendar access",
+  "priority": 2
+ },
+ {
+  "id": "OB-automation-025",
+  "area": "automation",
+  "capability": "Flag a late arrival against a meeting mentioned in chat",
+  "behaviour": "A primary agent can match same-day plans and notice that the stated arrival follows the meeting time at that location. It can offer a draft using the two times and recheck the underlying statements.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/follow-ups/assistance-events.ts#L276",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/follow-ups/assistance-evidence.ts#L362",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/scripts/proactive-assistance-e2e.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
   "id": "OB-memory-001",
   "area": "memory",
   "capability": "Agent memories",
@@ -3221,6 +4014,21 @@
   "externally_dependent": false,
   "dependency": "",
   "priority": 3
+ },
+ {
+  "id": "OB-onboarding-009",
+  "area": "onboarding",
+  "capability": "Suggest specialists from recent local requests",
+  "behaviour": "Desktop setup samples recent requests from supported local provider histories. With sufficient examples after the setup notice, a tool-free model can suggest specialists. Templates fill gaps and the person chooses which to create.",
+  "evidence": [
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/main/setup-history.ts#L264",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/backend/agent/setup-agents.ts#L108",
+   "https://github.com/openbot-hub/openbot/blob/e7215f207cf03d9daac9febdd1548f1caca98127/src/renderer/src/features/onboarding/first-run-specialists.ts#L230"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Local Codex, Claude Code or Gemini history and a connected provider for generated suggestions",
+  "priority": 2
  },
  {
   "id": "OB-settings-001",

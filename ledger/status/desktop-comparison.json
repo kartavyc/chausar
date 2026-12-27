@@ -172,6 +172,48 @@
         "note": "An optional check on direct replies flags open steps, a failed or uncertain last change, a missing file or repeated text. It replaces a completion notice without retrying the work or making an extra AI call. This is not a general check of whether the answer satisfies every requirement."
       },
       {
+        "id": "OB-agents-029",
+        "status": "partial",
+        "file": "crates/agents/tests/chat_ai.rs",
+        "note": "A conversation keeps a model choice across restarts and queued work. Check a delegated thread separately and show when it leaves and returns to its chosen model while sibling chats keep theirs."
+      },
+      {
+        "id": "OB-agents-030",
+        "status": "partial",
+        "file": "crates/agents/tests/team.rs",
+        "note": "Tasks support nested work, replies and cancellation. Check a message passed through two teammates across restart, including a failed final report and a direct reply racing the forwarded result."
+      },
+      {
+        "id": "OB-agents-031",
+        "status": "missing",
+        "file": "crates/agents/src/run/waits.rs",
+        "note": "Waits return answers to the originating run. No equivalent relay was found for a requesting agent to answer an open teammate question by ID while a person can still answer it."
+      },
+      {
+        "id": "OB-agents-032",
+        "status": "partial",
+        "file": "crates/agents/tests/sessions.rs",
+        "note": "Chausar requests runtime cleanup and warns about retained copies. Verify real provider outcomes for a shared conversation with several sessions, including archive only, failure and an unrelated chat that must survive."
+      },
+      {
+        "id": "OB-agents-033",
+        "status": "partial",
+        "file": "crates/business/tests/initiative.rs",
+        "note": "Home limits how many updates a workspace sees and supports snooze. Background reviews still need a spending limit, a plan reserve, separate permission to contact the person and renewed consent after a model or account change."
+      },
+      {
+        "id": "OB-agents-034",
+        "status": "missing",
+        "file": "crates/business/src/initiative.rs",
+        "note": "Home updates and dismissal are screen operations. A private agent operation still needs to restrict the list by requester, reject shared chats and apply changes only to the selected open items."
+      },
+      {
+        "id": "OB-agents-035",
+        "status": "partial",
+        "file": "crates/agents/src/agent.rs",
+        "note": "The agent record surfaces an active run. Expose a separate count of eligible queued group requests to teammates, omitting blocked dependencies, stopped work and conversations they cannot see."
+      },
+      {
         "id": "OB-messaging-001",
         "status": "tested",
         "file": "crates/agents/tests/talk.rs",
@@ -334,6 +376,36 @@
         "note": "Import selected text from a local ChatGPT export or a Codex or Claude JSONL. The app does not continuously sync provider sessions or import Grok."
       },
       {
+        "id": "OB-messaging-028",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-drafts.spec.ts",
+        "note": "Direct chat restores uploads and separates an uncertain delivery from new text. Check recovery with a queued edit open in a side thread, a different group draft and duplicate attachment references after reload."
+      },
+      {
+        "id": "OB-messaging-029",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-jobs.spec.ts",
+        "note": "The chat list can open waiting work. Verify that selecting the active agent prefers a waiting decision, skips a thread already beside the chat and then finds the newest unread reply without clearing other counts."
+      },
+      {
+        "id": "OB-messaging-030",
+        "status": "partial",
+        "file": "ui/tests/e2e/agent-navigation.spec.ts",
+        "note": "The agent menu copies an ID and opens local history. Add a shareable chat target that resolves the right server and thread, checks access again after connection and keeps an archived target archived."
+      },
+      {
+        "id": "OB-messaging-031",
+        "status": "partial",
+        "file": "crates/agents/src/compact.rs",
+        "note": "Chausar can mark a session for compaction on the next turn. Handle the command on its own, preserve other queued text and report an unavailable session without forwarding the command as a user request."
+      },
+      {
+        "id": "OB-messaging-032",
+        "status": "partial",
+        "file": "ui/tests/e2e/content-resume.spec.ts",
+        "note": "Content keeps the remote reference when checks stop. Verify that stopping the conversation also names each outstanding order and cost, then delivers the eventual file or failure to that chat without ordering again."
+      },
+      {
         "id": "OB-workspace-001",
         "status": "partial",
         "file": "ui/src/shell/sidebar.tsx",
@@ -434,6 +506,54 @@
         "status": "partial",
         "file": "ui/tests/e2e/year-review.spec.ts",
         "note": "An annual summary uses workspace activity and supports a shareable image. Animated recap video is missing."
+      },
+      {
+        "id": "OB-workspace-018",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-team.spec.ts",
+        "note": "Groups can change responders, delegate and reopen. A child discussion still needs live membership inheritance, separate task and read state and rules for restoring the parent without reopening a closed child."
+      },
+      {
+        "id": "OB-workspace-019",
+        "status": "partial",
+        "file": "crates/agents/tests/team.rs",
+        "note": "Team tests cover parallel assignments and delegation limits. Add channel-specific controls and check that raising the limit never silently restarts stopped work or cancels work already running."
+      },
+      {
+        "id": "OB-workspace-020",
+        "status": "partial",
+        "file": "ui/tests/e2e/home-primary.spec.ts",
+        "note": "Home shows workspace suggestions with source links and snooze. Combine a person’s eligible servers, preserve source ownership on each action and retain item history without leaking work from a disconnected server."
+      },
+      {
+        "id": "OB-workspace-021",
+        "status": "partial",
+        "file": "crates/business/src/initiative/evidence.rs",
+        "note": "Home uses a fixed set of eligible records and replies. Offer per-person topic and source controls and check that removing an agent, mailbox or calendar invalidates pending suggestions from it."
+      },
+      {
+        "id": "OB-workspace-022",
+        "status": "missing",
+        "file": "ui/tests/e2e/websites.spec.ts",
+        "note": "Websites builds and reviews sites from records. No matching app project was found with an editable starter, dedicated chat and model, and a live preview that reopens with the project."
+      },
+      {
+        "id": "OB-workspace-023",
+        "status": "partial",
+        "file": "ui/tests/e2e/files-browser.spec.ts",
+        "note": "Files can save, compare and restore folders. Link versions to app requests, preview an older app separately, and check undo and stale restores during external edits or a running turn."
+      },
+      {
+        "id": "OB-workspace-024",
+        "status": "missing",
+        "file": "crates/browser/src/batch.rs",
+        "note": "Browser steps target an existing tab. An isolated app preview still needs a bounded input test, observations tied to that build and a clear unsupported-engine result."
+      },
+      {
+        "id": "OB-workspace-025",
+        "status": "partial",
+        "file": "crates/content/tests/site_publish.rs",
+        "note": "Site publishing has review, replacement and revocation. Check a finished app bundle for embedded secrets, exclude project files and chat, and compare the published version with the current build."
       },
       {
         "id": "OB-providers-001",
@@ -562,6 +682,36 @@
         "note": "Settings gives account guidance for subscriptions and keys, with provider links. Each provider decides whether a particular plan permits the intended use."
       },
       {
+        "id": "OB-providers-022",
+        "status": "partial",
+        "file": "crates/providers/src/manage/ops.rs",
+        "note": "Agents can read the provider list. Detection is a separate screen operation. Check safe rediscovery from a model request without giving the agent installation rights or starting a model turn."
+      },
+      {
+        "id": "OB-providers-023",
+        "status": "unverified",
+        "file": "crates/providers/tests/manage.rs",
+        "note": "A sign-in can wake waiting work. Check that replacing an endpoint or credential removes only obsolete holds after the new client is ready and leaves other providers and already accepted actions alone."
+      },
+      {
+        "id": "OB-providers-024",
+        "status": "partial",
+        "file": "crates/agents/tests/backups.rs",
+        "note": "Backup models have rules against repeating tool actions. Check explicit pool exclusion during background work, stop new use of that account and preserve the interruption details without replaying side effects."
+      },
+      {
+        "id": "OB-providers-025",
+        "status": "missing",
+        "file": "crates/agents/tests/import_history.rs",
+        "note": "Reviewed history import exists. No automatic repair of a missed response from the owning account was found. Verify session ownership first and avoid duplicate replies or a fallback to another person’s sign-in."
+      },
+      {
+        "id": "OB-providers-026",
+        "status": "partial",
+        "file": "crates/providers/src/fault.rs",
+        "note": "Chausar distinguishes a temporary limit from exhausted credit. Verify the Cursor adapter maps a missing payment method to billing setup without advising a wait for a quota reset."
+      },
+      {
         "id": "OB-browser-001",
         "status": "partial",
         "file": "crates/browser/tests/browser.rs",
@@ -670,6 +820,30 @@
         "note": "The Chrome panel can pair, chat and share a page excerpt. It does not give an agent control of the member’s Chrome tabs."
       },
       {
+        "id": "OB-browser-019",
+        "status": "partial",
+        "file": "crates/browser/src/hub.rs",
+        "note": "Idle cleanup protects watched tabs and human handoffs. Check for unfinished edits in an unattended page and its frames before stopping a profile, including when a frame disappears."
+      },
+      {
+        "id": "OB-browser-020",
+        "status": "partial",
+        "file": "ui/src/features/browser/live.tsx",
+        "note": "There are explicit take and hand-back controls. Check automatic pausing on the first real input before the agent types again, and keep explicit takeover in force on a tab switch."
+      },
+      {
+        "id": "OB-browser-021",
+        "status": "missing",
+        "file": "crates/browser/tests/profiles.rs",
+        "note": "Forgetting a profile removes all of its sign-ins. Add a confirmed reset for just the affected site, check redirects at confirmation and keep unrelated origins and profiles intact."
+      },
+      {
+        "id": "OB-browser-022",
+        "status": "partial",
+        "file": "crates/browser/src/ops.rs",
+        "note": "Site permissions can be set by profile and origin. Add a device-side decision for the requesting page, scope reuse to its owner and clear any override on navigation. A server location must never substitute for the member’s location."
+      },
+      {
         "id": "OB-computer_use-001",
         "status": "partial",
         "file": "crates/computer/src/lib.rs",
@@ -722,6 +896,36 @@
         "status": "partial",
         "file": "ui/tests/e2e/computer-home.spec.ts",
         "note": "Review recent actions without key contents, take over a session and return it deliberately. Mac tests cover source and handoff controls. Remote machine activity is not aggregated."
+      },
+      {
+        "id": "OB-computer_use-010",
+        "status": "partial",
+        "file": "ui/tests/e2e/voice-reader.spec.ts",
+        "note": "Reading is confined to a chat message and stops when the page hides. Reading another app’s selection needs a deliberate trigger, independent playback controls and a check that the selection is still current."
+      },
+      {
+        "id": "OB-computer_use-011",
+        "status": "missing",
+        "file": "ui/tests/e2e/chrome-panel.spec.ts",
+        "note": "The Chrome panel pairs a workspace and can be revoked. No separate, locally controlled grant to use an existing signed-in window was found. Revocation must close existing attachments as well as block new ones."
+      },
+      {
+        "id": "OB-computer_use-012",
+        "status": "partial",
+        "file": "crates/computer/src/ops.rs",
+        "note": "Computer status includes permissions and session information. Check that an agent without working controls can explain the actual startup failure on the correct host and offer the right settings without revealing local paths."
+      },
+      {
+        "id": "OB-computer_use-013",
+        "status": "missing",
+        "file": "crates/computer/src/platform/windows.rs",
+        "note": "The Windows adapter reports screen pictures unavailable. Before enabling them, distinguish window pixels from desktop copies and suppress unsafe pictures and their metadata if the session locks during capture."
+      },
+      {
+        "id": "OB-computer_use-014",
+        "status": "unverified",
+        "file": "crates/computer/src/ops.rs",
+        "note": "Control operations have timeouts. Check a slow native input that lands after timeout, invalidate old control references and show that the result is uncertain before any further action."
       },
       {
         "id": "OB-marketplace-001",
@@ -890,6 +1094,48 @@
         "status": "partial",
         "file": "ui/tests/e2e/event-routine.spec.ts",
         "note": "Each reviewed routine gets its own event address, exact filters, a replaceable secret and replay checks. The owner can retrieve the secret. Hosted relay and automatic secret delivery remain open."
+      },
+      {
+        "id": "OB-communications-017",
+        "status": "missing",
+        "file": "ui/src/features/chat/meetings.tsx",
+        "note": "Meeting notes record a local microphone. There is no equivalent guest invitation, admission status, live remote transcript or leave and reconnect control for a hosted call."
+      },
+      {
+        "id": "OB-communications-018",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-meeting.spec.ts",
+        "note": "Recorded meetings support transcription and a reviewed follow-up. Separate participant questions and replies visible to the call from private notes, and identify a partial summary or transcript fallback."
+      },
+      {
+        "id": "OB-communications-019",
+        "status": "missing",
+        "file": "crates/connect/src/adapters/mail.rs",
+        "note": "The IMAP adapter reads messages and can find a sent copy. Add a folder move with per-message confirmation and distinguish partial or uncertain results from a successful move."
+      },
+      {
+        "id": "OB-communications-020",
+        "status": "partial",
+        "file": "crates/connect/src/adapters/mail.rs",
+        "note": "IMAP polling fetches the full source. Add bounded part retrieval for large messages and check that text after an attachment survives or the reader explains what was omitted."
+      },
+      {
+        "id": "OB-communications-021",
+        "status": "missing",
+        "file": "crates/connect/src/adapters/whatsapp.rs",
+        "note": "The Business API adapter is a different message source. No linked-device history check was found that detects an intervening owner message while preserving explicit reply targets."
+      },
+      {
+        "id": "OB-communications-022",
+        "status": "unverified",
+        "file": "crates/connect/tests/telegram_inbox.rs",
+        "note": "Chausar uses a configured Telegram bot. Exercise inbound and outbound delivery after concurrent connector restarts, checking missed updates and duplicates independently of any OpenBot relay."
+      },
+      {
+        "id": "OB-communications-023",
+        "status": "partial",
+        "file": "ui/src/features/chat/voice-call.ts",
+        "note": "Voice already distinguishes missing input from missing words. Include the selected microphone in the live warning and check recovery after switching devices during a call."
       },
       {
         "id": "OB-remote-001",
@@ -1072,6 +1318,12 @@
         "note": "Paid media steps wait for approval and run once. Estimates in credits for each model on the canvas are unverified."
       },
       {
+        "id": "OB-workflows-013",
+        "status": "partial",
+        "file": "crates/workflows/src/engine/store.rs",
+        "note": "A step stores a wait reason and an optional deadline. Check that a provider hold inside a separate agent task appears in both workflow inspection and agent availability, without suggesting the same work be started again."
+      },
+      {
         "id": "OB-dashboards-001",
         "status": "partial",
         "file": "ui/tests/e2e/dashboard-presentation.spec.ts",
@@ -1234,6 +1486,78 @@
         "note": "Awake settings cover power and battery. Installation waits for active work. Testing a signed release service remains outstanding."
       },
       {
+        "id": "OB-automation-014",
+        "status": "missing",
+        "file": "crates/workflows/src/routines/mod.rs",
+        "note": "An agent routine selects the agent, prompt and destination chat. Add a routine-specific model choice and check inheritance, changes while queued and fallback without changing the agent."
+      },
+      {
+        "id": "OB-automation-015",
+        "status": "partial",
+        "file": "crates/workflows/tests/routines.rs",
+        "note": "One-time schedules and pausing exist. Repeating checks need a cutoff or early completion, an owner-controlled extension, cancellation of pending starts and at most one cutoff notice even after restart."
+      },
+      {
+        "id": "OB-automation-016",
+        "status": "partial",
+        "file": "crates/workflows/tests/runs.rs",
+        "note": "A workflow can pause for a person. Check an ordinary question after its provider call has ended, route a late answer to the right run and expire stale cards without reopening secret requests."
+      },
+      {
+        "id": "OB-automation-017",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-jobs.spec.ts",
+        "note": "Chat shows a task’s attempts and prerequisites. Verify resuming work from a routine with a different destination updates the original thread in place through success or failure without moving the next scheduled report."
+      },
+      {
+        "id": "OB-automation-018",
+        "status": "missing",
+        "file": "crates/agents/src/conversation.rs",
+        "note": "Conversation lists distinguish archived and work chats. Add per-member visibility on first visit and defer automatic archiving while a question, queued message or delegated reply is outstanding."
+      },
+      {
+        "id": "OB-automation-019",
+        "status": "partial",
+        "file": "crates/workflows/src/routines/tick.rs",
+        "note": "Routines can launch a workflow and log an outcome. Surface each skipped or failed downstream agent and reason in the routine history, keeping intentional silence distinct from an incomplete handoff."
+      },
+      {
+        "id": "OB-automation-020",
+        "status": "unverified",
+        "file": "crates/workflows/src/routines/tick.rs",
+        "note": "The check can suppress unchanged inputs and history records runs. Verify two actual runs with identical answers both reach subsequent chat context while recovery of one run adds no duplicate."
+      },
+      {
+        "id": "OB-automation-021",
+        "status": "unverified",
+        "file": "crates/workflows/tests/crash.rs",
+        "note": "Crash recovery is covered separately. Simulate a saved session timing out before acceptance and check the original run resumes once. A timeout after an external action must never repeat that action."
+      },
+      {
+        "id": "OB-automation-022",
+        "status": "partial",
+        "file": "ui/tests/e2e/home-primary.spec.ts",
+        "note": "Home removes a suggestion when its source record is resolved. Match a teammate’s returned work to the specific outstanding request, including an early reply, and leave unrelated reminders and unfinished work open."
+      },
+      {
+        "id": "OB-automation-023",
+        "status": "partial",
+        "file": "ui/tests/e2e/inbox-reminders.spec.ts",
+        "note": "Inbox can set a reminder for a thread. A chat promise still needs a bounded reply watch that can retire the right reminder after matching mail, without treating a forward, a refusal or a different sender as approval."
+      },
+      {
+        "id": "OB-automation-024",
+        "status": "partial",
+        "file": "crates/connect/tests/calendar_check.rs",
+        "note": "Chausar can check the exact version of a chosen booking. Refresh upcoming private reminders from selected calendars and account for changed times, revoked access and cancellations without rebooking anything."
+      },
+      {
+        "id": "OB-automation-025",
+        "status": "missing",
+        "file": "crates/business/src/initiative/evidence.rs",
+        "note": "Home reads stored evidence. No comparison of a meeting and arrival across chat messages was found. Check the day, place and latest correction before suggesting a draft, and withdraw it when the conflict clears."
+      },
+      {
         "id": "OB-memory-001",
         "status": "tested",
         "file": "ui/tests/e2e/agent-memory-budget.spec.ts",
@@ -1322,6 +1646,12 @@
         "status": "missing",
         "file": "",
         "note": "There is no timed commercial licence reminder."
+      },
+      {
+        "id": "OB-onboarding-009",
+        "status": "missing",
+        "file": "ui/tests/e2e/first-choice.spec.ts",
+        "note": "Setup prepares an editable request from the selected goal. No history-based specialist picker was found. It would need an explicit disclosure, bounded sampling, a template fallback and a way to skip without creating anyone."
       },
       {
         "id": "OB-settings-001",
