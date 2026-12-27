@@ -7417,10 +7417,98 @@ export type McpImport = {
   names?: string[];
 };
 
+export type McpOffer = {
+  id: string;
+  title: string;
+  /** The program or address. Environment variables and headers by name, never a value. */
+  transport: Transport;
+  tools: McpOfferTool[];
+  /** Workspaces made from now on are offered it too. */
+  future: boolean;
+  /** New with every change, so an older screen cannot give back what was taken away. */
+  version: string;
+  /** Empty when nobody has it any more. The offer stays until it is removed. */
+  workspaces: McpOfferPlace[];
+  created_at: number;
+  updated_at: number;
+};
+
 export type McpOfferAll = {
   id: string;
   /** `selection.version` that was on the screen. */
   seen: string;
+};
+
+export type McpOfferAssign = {
+  id: string;
+  /** Every workspace that has it from now on. It is taken back from any other. */
+  workspaces: string[];
+  future: boolean;
+  /** `version` that was on the screen. */
+  seen: string;
+};
+
+export type McpOfferCreate = {
+  /** The server in this workspace whose setup is offered. Its keys and sign-in stay here. */
+  id: string;
+  /** Exactly what is offered, from the tools this workspace may use itself. */
+  tools: McpChosenTool[];
+  /** Workspaces that are here now. */
+  workspaces: string[];
+  /** Also offer it to every workspace made after this. */
+  future?: boolean;
+};
+
+/** An offer to this workspace that is not set up here yet. */
+export type McpOfferHere = {
+  id: string;
+  /** Names this very offer to this workspace: one taken back and made again is another. */
+  grant: string;
+  title: string;
+  transport: Transport;
+  tools: McpOfferTool[];
+};
+
+export type McpOfferPlace = {
+  workspace_id: string;
+  /** None when the workspace is not on this engine any more. */
+  name?: string | null;
+  /** The owner set the server up there. */
+  set_up: boolean;
+  /** It is switched on there. */
+  on: boolean;
+};
+
+export type McpOfferRemove = {
+  id: string;
+  seen: string;
+};
+
+export type McpOfferSetUp = {
+  id: string;
+  /** `grant` that was on the screen. */
+  grant: string;
+  /** This workspace's own value for each environment variable or header the setup names. They go to the vault. Nothing is taken from another workspace. */
+  values?: Record<string, string>;
+};
+
+/** A tool in an offer, as the owner saw it when they made the offer. */
+export type McpOfferTool = {
+  name: string;
+  /** The server's own words: outside text. */
+  description?: string;
+  /** `McpTool.definition`: the same name with another definition is not this tool. */
+  definition: string;
+  /** Set when the owner said it does something more serious than sending. A workspace starts with it. Anything milder is not handed on and counts as sending until chosen there. */
+  effect?: Effect | null;
+};
+
+/** On a server set up from an offer. */
+export type McpOffered = {
+  /** False after the owner took the offer back, or on an engine that never made it: nothing starts this server and none of its tools can be used. */
+  current: boolean;
+  /** The owner can switch it on again here after making the offer again. */
+  assigned: boolean;
 };
 
 /** Where a server's secrets go. */
@@ -7495,6 +7583,10 @@ export type McpServer = {
   tools: McpTool[];
   /** Listed by the server but not on the owner's `selection`: never offered and never called. */
   withheld?: McpTool[];
+  /** Set when the owner set it up here from an offer. It can never do more than that offer. */
+  offered?: McpOffered | null;
+  /** Listed by the server but not part of the offer: nobody can use or choose these here. */
+  not_offered?: McpTool[];
   /** The owner's list of tools, shared by all accounts of one server. None: everything it lists. */
   selection?: McpSelection | null;
   last_error?: string | null;
@@ -10610,6 +10702,8 @@ export type PreflightInput = {
   /** For purposes within an existing relationship: the invoice, order or booking behind it, or `{type: "message", id}` for something they wrote. */
   basis?: OutreachAbout | null;
   reply_to_thread?: string | null;
+  /** The inbox's dispatch key. A prepared employer email must match the actual send. */
+  send_key?: string | null;
   /** Facts the message relies on. Prices and percentages not found here are pointed out. */
   evidence?: string[];
   /** The recipient's timezone, such as `Europe/London`. The workspace's, if left out. */
@@ -13138,6 +13232,8 @@ export type SequenceStep = {
   due_at?: number | null;
   /** Pass this to `outreach.approve` to approve exactly this message. */
   fingerprint: string;
+  /** When it came to say what it says now. */
+  revised_at?: number;
   approved_by?: string | null;
   approved_at?: number | null;
   approved_until?: number | null;
@@ -18679,6 +18775,18 @@ export interface Ops {
   "mcp.memory_search": { input: MemoryLookup; output: unknown };
   /** Offer every tool an MCP server lists (admin) */
   "mcp.offer_all_tools": { input: McpOfferAll; output: McpServer };
+  /** Choose which workspaces have an offer (admin) */
+  "mcp.offer_assign": { input: McpOfferAssign; output: McpOffer };
+  /** Offer a tool server to workspaces (admin) */
+  "mcp.offer_create": { input: McpOfferCreate; output: McpOffer };
+  /** Remove an offer (admin) */
+  "mcp.offer_remove": { input: McpOfferRemove; output: Done };
+  /** Set up an offered tool server here (admin) */
+  "mcp.offer_set_up": { input: McpOfferSetUp; output: McpServer };
+  /** List tool servers offered to this workspace (read) */
+  "mcp.offered": { input: Empty; output: McpOfferHere[] };
+  /** List tool servers offered to workspaces (read) */
+  "mcp.offers": { input: Empty; output: McpOffer[] };
   /** Recent output of an MCP server (read) */
   "mcp.output": { input: ById; output: string[] };
   /** List an MCP server's prompts (act) */

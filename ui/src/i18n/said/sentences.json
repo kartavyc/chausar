@@ -477,6 +477,10 @@
       "crate": "workflows"
     },
     {
+      "text": "A device with the owner role can use every agent.",
+      "crate": "server"
+    },
+    {
       "text": "A document has between 1 and 200 lines.",
       "crate": "business"
     },
@@ -825,6 +829,10 @@
       "crate": "content"
     },
     {
+      "text": "A viewer can only read an agent's chats.",
+      "crate": "server"
+    },
+    {
       "text": "A way to earn needs a price above nothing.",
       "crate": "plans"
     },
@@ -1121,6 +1129,10 @@
       "crate": "agents"
     },
     {
+      "text": "Agent assignments do not include this action.",
+      "crate": "kernel"
+    },
+    {
       "text": "Agent templates",
       "crate": "agents"
     },
@@ -1129,12 +1141,12 @@
       "crate": "market"
     },
     {
-      "text": "Agree to fetch the background removal model in Content settings, then try again.",
-      "crate": "content"
+      "text": "Agree to background reviews and set a daily limit in US dollars.",
+      "crate": "agents"
     },
     {
-      "text": "Agree to possible AI charges before turning on background summaries.",
-      "crate": "agents"
+      "text": "Agree to fetch the background removal model in Content settings, then try again.",
+      "crate": "content"
     },
     {
       "text": "Agree to send speech or replies to OpenAI for this call. Charges apply.",
@@ -1661,6 +1673,10 @@
       "crate": "agents"
     },
     {
+      "text": "Ask the owner to change your access to this agent.",
+      "crate": "kernel"
+    },
+    {
       "text": "Ask the owner to change your role.",
       "crate": "files"
     },
@@ -1747,6 +1763,10 @@
     {
       "text": "Ask them to open the bot and press Start.",
       "crate": "market"
+    },
+    {
+      "text": "Ask them to reply “Yes” to this version. Record their whole reply. If anything changes, ask again.",
+      "crate": "careers"
     },
     {
       "text": "Ask them, and quote what they answer.",
@@ -1871,6 +1891,10 @@
     {
       "text": "Background removal needs its model on this computer.",
       "crate": "content"
+    },
+    {
+      "text": "Background review settings changed. Check them and try again.",
+      "crate": "agents"
     },
     {
       "text": "Background tasks in this chat",
@@ -2281,6 +2305,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change background review settings",
+      "crate": "agents"
+    },
+    {
       "text": "Change experimental features on this server",
       "crate": "agents"
     },
@@ -2367,6 +2395,10 @@
     {
       "text": "Change when the daily briefing comes",
       "crate": "business"
+    },
+    {
+      "text": "Change which agents a device can use",
+      "crate": "server"
     },
     {
       "text": "Change which workspaces a device sees",
@@ -3477,6 +3509,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Choose at least one tool to offer.",
+      "crate": "connect"
+    },
+    {
       "text": "Choose at least one workspace, or every workspace.",
       "crate": "server"
     },
@@ -3515,6 +3551,10 @@
     {
       "text": "Choose messages with text up to 64 KB each.",
       "crate": "agents"
+    },
+    {
+      "text": "Choose more workspaces for that offer instead.",
+      "crate": "connect"
     },
     {
       "text": "Choose no updates, one or three a day.",
@@ -3609,6 +3649,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose the original tool server to make an offer.",
+      "crate": "connect"
+    },
+    {
       "text": "Choose the primary agent and daily updates",
       "crate": "business"
     },
@@ -3689,12 +3733,20 @@
       "crate": "connect"
     },
     {
+      "text": "Choose which workspaces have an offer",
+      "crate": "connect"
+    },
+    {
       "text": "Choose which workspaces this device sees.",
       "crate": "server"
     },
     {
       "text": "Choose who should do it first.",
       "crate": "agents"
+    },
+    {
+      "text": "Choose workspaces other than the one this server is in.",
+      "crate": "connect"
     },
     {
       "text": "Chooses a way",
@@ -4825,6 +4877,10 @@
       "crate": "careers"
     },
     {
+      "text": "Employer emails with attachments cannot be approved. Prepare the emails without files and ask the candidate again.",
+      "crate": "careers"
+    },
+    {
       "text": "Employer receipt recovered from an application status check.",
       "crate": "careers"
     },
@@ -4963,6 +5019,10 @@
     {
       "text": "Enter the provider’s HTTPS origin without a path, password or query.",
       "crate": "billing"
+    },
+    {
+      "text": "Enter this workspace's own value for {name}.",
+      "crate": "connect"
     },
     {
       "text": "Erase a candidate's personal data",
@@ -5719,6 +5779,10 @@
     {
       "text": "Give it a short name, up to 120 letters.",
       "crate": "business"
+    },
+    {
+      "text": "Give it the workspace first, then choose its agents.",
+      "crate": "server"
     },
     {
       "text": "Give one file: file_id, text or base64.",
@@ -7429,6 +7493,14 @@
       "crate": "careers"
     },
     {
+      "text": "List tool servers offered to this workspace",
+      "crate": "connect"
+    },
+    {
+      "text": "List tool servers offered to workspaces",
+      "crate": "connect"
+    },
+    {
       "text": "List unused device codes",
       "crate": "server"
     },
@@ -7785,6 +7857,10 @@
       "crate": "connect"
     },
     {
+      "text": "Make it a member or a viewer first.",
+      "crate": "server"
+    },
+    {
       "text": "Make new ones, and bring them in first.",
       "crate": "careers"
     },
@@ -7823,6 +7899,10 @@
     {
       "text": "Make the instructions clearer, or make that field optional.",
       "crate": "workflows"
+    },
+    {
+      "text": "Make this device a member first, or choose reading only.",
+      "crate": "server"
     },
     {
       "text": "Make variations of a design",
@@ -8625,6 +8705,10 @@
       "crate": "business"
     },
     {
+      "text": "Offer a tool server to workspaces",
+      "crate": "connect"
+    },
+    {
       "text": "Offer every tool an MCP server lists",
       "crate": "connect"
     },
@@ -8695,6 +8779,10 @@
     {
       "text": "One of these arguments looks like a key or a password.",
       "crate": "providers"
+    },
+    {
+      "text": "One of these workspaces is archived or gone.",
+      "crate": "connect"
     },
     {
       "text": "One of this step's settings cannot be read.",
@@ -9145,6 +9233,10 @@
       "crate": "agents"
     },
     {
+      "text": "Only the owner can manage background reviews.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner can manage daily updates on Home.",
       "crate": "business"
     },
@@ -9179,6 +9271,10 @@
     {
       "text": "Only the owner can move workspaces between engines.",
       "crate": "server"
+    },
+    {
+      "text": "Only the owner can offer tool servers to workspaces.",
+      "crate": "connect"
     },
     {
       "text": "Only the owner can pick a page element.",
@@ -10470,7 +10566,7 @@
     },
     {
       "text": "Read it again and approve what it says now.",
-      "crate": "outreach"
+      "crate": "careers"
     },
     {
       "text": "Read it again as it is now, and answer that.",
@@ -10985,6 +11081,10 @@
       "crate": "market"
     },
     {
+      "text": "Remove an offer",
+      "crate": "connect"
+    },
+    {
       "text": "Remove an unused Codex copy before downloading another.",
       "crate": "providers"
     },
@@ -11223,6 +11323,10 @@
     {
       "text": "Review a campaign image for Posts",
       "crate": "content"
+    },
+    {
+      "text": "Review a chat for learning",
+      "crate": "agents"
     },
     {
       "text": "Review a direct WhatsApp reply",
@@ -12137,6 +12241,10 @@
       "crate": "agents"
     },
     {
+      "text": "See background review settings",
+      "crate": "agents"
+    },
+    {
       "text": "See defaults for new agents",
       "crate": "agents"
     },
@@ -12493,6 +12601,10 @@
       "crate": "browser"
     },
     {
+      "text": "Set a spending limit in background review settings.",
+      "crate": "agents"
+    },
+    {
       "text": "Set a spending limit to allow this from now on.",
       "crate": "kernel"
     },
@@ -12539,6 +12651,10 @@
     {
       "text": "Set up a company network on the computer hosting Chausar.",
       "crate": "browser"
+    },
+    {
+      "text": "Set up an offered tool server here",
+      "crate": "connect"
     },
     {
       "text": "Set up email sign-in",
@@ -12639,6 +12755,10 @@
     {
       "text": "Show Codex copies on this Mac",
       "crate": "providers"
+    },
+    {
+      "text": "Show a private review notice",
+      "crate": "agents"
     },
     {
       "text": "Show a table, chart or form",
@@ -14657,6 +14777,10 @@
       "crate": "agents"
     },
     {
+      "text": "That tool server offer no longer exists.",
+      "crate": "connect"
+    },
+    {
       "text": "That total is too large.",
       "crate": "business"
     },
@@ -14973,6 +15097,10 @@
       "crate": "agents"
     },
     {
+      "text": "The agent or its AI changed. Review the current choice and agree again.",
+      "crate": "agents"
+    },
+    {
       "text": "The agent says",
       "crate": "browser"
     },
@@ -15149,7 +15277,7 @@
       "crate": "content"
     },
     {
-      "text": "The candidate approved the email to {company}. {how}. Open it in outreach and approve it to send.",
+      "text": "The candidate approved the email to {company}. Open it in outreach and approve it to send.",
       "crate": "careers"
     },
     {
@@ -15166,6 +15294,10 @@
     },
     {
       "text": "The candidate has not approved this exact application.",
+      "crate": "careers"
+    },
+    {
+      "text": "The candidate has not approved this exact email.",
       "crate": "careers"
     },
     {
@@ -15809,6 +15941,14 @@
       "crate": "kernel"
     },
     {
+      "text": "The owner can make a new offer that includes it, in Connections.",
+      "crate": "connect"
+    },
+    {
+      "text": "The owner can offer it to this workspace again, or remove it in Connections.",
+      "crate": "connect"
+    },
+    {
       "text": "The owner can open it under Applications and send it.",
       "crate": "careers"
     },
@@ -15823,6 +15963,10 @@
     {
       "text": "The owner can say whose it is in Connections.",
       "crate": "connect"
+    },
+    {
+      "text": "The owner changed which agents this person can use.",
+      "crate": "agents"
     },
     {
       "text": "The owner confirmed this message was not sent.",
@@ -16413,6 +16557,10 @@
       "crate": "business"
     },
     {
+      "text": "The structured result is too large to check.",
+      "crate": "connect"
+    },
+    {
       "text": "The suggested step changed. Review it again.",
       "crate": "business"
     },
@@ -16481,7 +16629,19 @@
       "crate": "business"
     },
     {
+      "text": "The tool did not return the structured result it promised.",
+      "crate": "connect"
+    },
+    {
       "text": "The tool directory returned an unreadable list.",
+      "crate": "connect"
+    },
+    {
+      "text": "The tool returned a result that does not match its advertised format.",
+      "crate": "connect"
+    },
+    {
+      "text": "The tool sent a result too large to open.",
       "crate": "connect"
     },
     {
@@ -17165,6 +17325,10 @@
       "crate": "agents"
     },
     {
+      "text": "This AI cannot enforce a background review spending limit.",
+      "crate": "providers"
+    },
+    {
       "text": "This AI connection is not allowed in this workspace.",
       "crate": "providers"
     },
@@ -17277,6 +17441,10 @@
       "crate": "agents"
     },
     {
+      "text": "This background suggestion is unavailable.",
+      "crate": "agents"
+    },
+    {
       "text": "This backup cannot be used: it is damaged or changed.",
       "crate": "cli"
     },
@@ -17338,7 +17506,7 @@
     },
     {
       "text": "This changed after you read it, so it was not approved.",
-      "crate": "outreach"
+      "crate": "careers"
     },
     {
       "text": "This changed since your page was loaded, so nothing was done.",
@@ -17423,6 +17591,10 @@
     {
       "text": "This data was locked with the key in the {value}. Start Chausar with CHAUSAR_KEY={value2} or restore the original key.",
       "crate": "cli"
+    },
+    {
+      "text": "This device does not see that workspace.",
+      "crate": "server"
     },
     {
       "text": "This device is not connected to Chausar.",
@@ -17773,6 +17945,14 @@
       "crate": "connect"
     },
     {
+      "text": "This offer covers only the tools listed in it.",
+      "crate": "connect"
+    },
+    {
+      "text": "This offer does not ask for one of these values.",
+      "crate": "connect"
+    },
+    {
       "text": "This older message has no confirmed sending account. Check the recipient and write a new reply.",
       "crate": "connect"
     },
@@ -18101,7 +18281,19 @@
       "crate": "computer"
     },
     {
+      "text": "This tool describes a result Chausar cannot check.",
+      "crate": "connect"
+    },
+    {
       "text": "This tool question has closed. No answer was sent.",
+      "crate": "connect"
+    },
+    {
+      "text": "This tool server came from an offer itself.",
+      "crate": "connect"
+    },
+    {
+      "text": "This tool server is no longer offered to this workspace.",
       "crate": "connect"
     },
     {
@@ -18239,6 +18431,10 @@
     {
       "text": "This workspace already has its own \"{name}\" records, so ours are not copied.",
       "crate": "careers"
+    },
+    {
+      "text": "This workspace already has this tool server.",
+      "crate": "connect"
     },
     {
       "text": "This workspace already works on another engine.",
@@ -19673,6 +19869,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Who has this offer changed in another window.",
+      "crate": "connect"
+    },
+    {
       "text": "Who is told",
       "crate": "connect"
     },
@@ -20059,6 +20259,14 @@
     {
       "text": "You have not confirmed this: {text}",
       "crate": "careers"
+    },
+    {
+      "text": "You need permission to chat with this agent.",
+      "crate": "kernel"
+    },
+    {
+      "text": "You need permission to manage this agent.",
+      "crate": "kernel"
     },
     {
       "text": "You need to be 18 or older to join.",
@@ -20789,6 +20997,10 @@
       "crate": "providers"
     },
     {
+      "text": "{name} is not part of what the owner offered from {title}.",
+      "crate": "connect"
+    },
+    {
       "text": "{name} is not running.",
       "crate": "providers"
     },
@@ -21025,6 +21237,10 @@
       "crate": "content"
     },
     {
+      "text": "{server} reported an error.",
+      "crate": "connect"
+    },
+    {
       "text": "{service} asked us to slow down.",
       "crate": "connect"
     },
@@ -21133,6 +21349,10 @@
       "crate": "market"
     },
     {
+      "text": "{title} is no longer offered to this workspace.",
+      "crate": "connect"
+    },
+    {
       "text": "{title} is switched off.",
       "crate": "connect"
     },
@@ -21143,10 +21363,6 @@
     {
       "text": "{title} needs {conn}, which this Chausar cannot connect to.",
       "crate": "market"
-    },
-    {
-      "text": "{title} reported an error.",
-      "crate": "connect"
     },
     {
       "text": "{title} started but did not speak MCP.",
