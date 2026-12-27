@@ -359,9 +359,9 @@ impl Turn<'_> {
     async fn once(&mut self, ask: &Ask, shown: &mut bool) -> Result<Reply, Trouble> {
         let quiet = *shown;
         let peer = self.api.peer(Some(&ask.model));
-        let request = if ask.review_output_limit.is_some() {
+        let request = if self.mode == Mode::OneRequest {
             let url = format!("{}{}", self.api.base, self.wire.path());
-            self.api.request(http::review_client().post(url))?
+            self.api.request(http::one_request_client().post(url))?
         } else {
             self.api.post(self.wire.path())?
         }

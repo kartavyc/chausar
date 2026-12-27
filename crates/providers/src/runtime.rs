@@ -320,6 +320,14 @@ pub trait Runtime: Send + Sync {
     /// `unavailable` and so on, so the harness can wait, fall back or ask. The session from
     /// `Started` stays usable after an error.
     async fn turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended>;
+    /// Only runtimes that can stop after one model request may opt in.
+    fn supports_one_request(&self) -> bool {
+        false
+    }
+    /// A single model request, without retries, corrections or continuations.
+    async fn turn_once(&self, _req: TurnRequest, _events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        Err(chausar_kernel::Error::internal("runtime does not support a one-request turn"))
+    }
     /// Upper bound in millionths of USD for one text review. A runtime without a
     /// provable bound cannot be used by the background reviewer.
     fn review_cost_bound(&self, _model: &str, _input_bytes: usize, _now: chausar_kernel::Ms) -> Option<u64> {

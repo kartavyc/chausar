@@ -1,10 +1,25 @@
-//! The existing group queue runs reviewed recipients separately, using only a scripted AI.
+//! The group queue runs reviewed recipients separately. All AI responses are fixtures.
 mod common;
 
+use axum::{
+    Json, Router,
+    http::StatusCode,
+    response::IntoResponse,
+    routing::{get, post},
+};
 use chausar_kernel::{Actor, Code, Role};
-use chausar_providers::testkit::{Scripted, Step, answer, data};
+use chausar_providers::{
+    ProviderHub,
+    backend::{Found, Health},
+    models::{Api, Kind},
+    testkit::{Account, Scripted, Step, answer, data},
+};
 use common::*;
 use serde_json::{Value, json};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
 const REVIEW: &str = "messages.review_channel_route";
 const SEND: &str = "messages.send_channel_route";
@@ -27,6 +42,18 @@ fn picks(a: &str, b: &str) -> Value {
 
 async fn messages(d: &Desk, chat: &str) -> Vec<Value> {
     d.ok("messages.list", json!({"conversation_id":chat})).await.as_array().unwrap().clone()
+}
+
+fn routed_runs(d: &Desk, chat: &str) -> i64 {
+    d.k.db()
+        .read(|db| {
+            Ok(db.query_row(
+                "SELECT count(*) FROM runs WHERE conversation_id=? AND channel_request_id IS NOT NULL",
+                [chat],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -75,6 +102,8 @@ async fn a_review_announces_the_chosen_specialists_and_each_replies_independentl
     assert_eq!(routed["lead"], a);
     assert_eq!(routed["picks"], plan);
     assert_eq!(messages(&d, &chat).await.len(), 2);
+    assert_eq!(routed_runs(&d, &chat), 0);
+    assert_eq!(d.brain.seen().len(), 2);
 
     let seen = d.brain.last().unwrap();
     assert!(seen.history.is_empty() && seen.tools.is_empty() && seen.session.is_none());
@@ -86,6 +115,7 @@ async fn a_review_announces_the_chosen_specialists_and_each_replies_independentl
     let mut tampered = confirm.clone();
     tampered["picks"][0]["reason"] = json!("A different reason");
     assert_eq!(d.call(SEND, tampered).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(routed_runs(&d, &chat), 0);
 
     d.brain.then([answer("Unique first specialist answer")]);
     d.brain.then([answer("Unique second specialist answer")]);
@@ -143,6 +173,82 @@ async fn unavailable_or_invalid_review_never_falls_back_to_the_lead_or_broadcast
     );
     assert_eq!(d.brain.seen().len(), 3);
     assert!(messages(&d, &chat).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn review_never_resubmits_invalid_json_or_provider_errors() {
+    for failure in [
+        None,
+        Some((StatusCode::SERVICE_UNAVAILABLE, "Busy")),
+        Some((StatusCode::BAD_REQUEST, "Unknown field: stream_options")),
+    ] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let seen = calls.clone();
+        let reply = move || {
+            let first = seen.fetch_add(1, Ordering::SeqCst) == 0;
+            async move {
+                let text = if first {
+                    if let Some((status, message)) = failure {
+                        return (status, Json(json!({"error":{"message":message}}))).into_response();
+                    }
+                    "This is not JSON."
+                } else {
+                    // Every second request would appear to recover the review.
+                    r#"{"picks":[]}"#
+                };
+                let chunk = json!({"model":"fixture-model","choices":[{
+                    "index":0,"delta":{"content":text},"finish_reason":"stop"
+                }]});
+                ([("content-type", "text/event-stream")], format!("data: {chunk}\n\ndata: [DONE]\n\n"))
+                    .into_response()
+            }
+        };
+        let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", tcp.local_addr().unwrap());
+        let app = Router::new()
+            .route("/models", get(|| async { Json(json!({"data":[{"id":"fixture-model"}]})) }))
+            .route("/chat/completions", post(reply));
+        let server = tokio::spawn(async move { axum::serve(tcp, app).await.unwrap() });
+
+        let backup = Scripted::new([data(json!({"picks":[]}))]);
+        let hub = ProviderHub::empty();
+        let api = Api::new("first", "Fixture", Kind::Compatible, &url, Arc::new(|| Ok(None))).unwrap();
+        hub.add("first", "Fixture", Arc::new(api));
+        hub.add("backup", "Backup", backup.clone());
+        let d = Desk::on(hub, backup.clone()).await;
+        let (chat, a, b) = team(&d).await;
+        d.ok(
+            "agents.update",
+            json!({"id":a,"provider_id":"first","model":"fixture-model",
+            "fallbacks":[{"provider_id":"backup"}]}),
+        )
+        .await;
+
+        let i = draft(&chat, &a, &b, "Who can review the poster?");
+        let result = d.call(REVIEW, i).await;
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "{failure:?}: {result:?}");
+        assert_eq!(result.unwrap_err().code, Code::Uncertain, "{failure:?}");
+        assert!(backup.seen().is_empty());
+        assert!(messages(&d, &chat).await.is_empty());
+        assert_eq!(routed_runs(&d, &chat), 0);
+        d.k.shutdown().await;
+        server.abort();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runtime_without_one_request_support_is_never_given_the_draft() {
+    let script = Scripted::new([data(json!({"picks":[]}))]);
+    let account = Account::new(script.clone(), Health::new(Found::Proven));
+    let hub = ProviderHub::empty();
+    hub.add("unsupported", "Fixture", account);
+    let d = Desk::on(hub, script.clone()).await;
+    let (chat, a, b) = team(&d).await;
+    let result = d.call(REVIEW, draft(&chat, &a, &b, "Who can review the poster?")).await;
+    assert_eq!(result.unwrap_err().code, Code::NotAllowedNow);
+    assert!(script.seen().is_empty());
+    assert!(messages(&d, &chat).await.is_empty());
+    assert_eq!(routed_runs(&d, &chat), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]

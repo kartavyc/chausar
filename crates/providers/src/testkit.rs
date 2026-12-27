@@ -249,6 +249,12 @@ impl Runtime for Scripted {
     fn capabilities(&self) -> Capabilities {
         self.state().capabilities.clone()
     }
+    fn supports_one_request(&self) -> bool {
+        true
+    }
+    async fn turn_once(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        self.turn(req, events).await
+    }
     fn review_cost_bound(&self, model: &str, _: usize, _: chausar_kernel::Ms) -> Option<u64> {
         (model == MODEL).then_some(10_000)
     }

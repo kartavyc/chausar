@@ -197,6 +197,13 @@ async fn review(c: &Ctx, draft: Draft) -> Result<Review> {
                 {
                     return Err(changed());
                 }
+                if !current.runtime.supports_one_request() {
+                    return Err(Error::new(
+                        Code::NotAllowedNow,
+                        "This AI cannot answer without a local session or its own tools.",
+                    )
+                    .recovery("Choose a model in Settings, AI."));
+                }
                 Ok(current)
             });
             let current = match fresh {

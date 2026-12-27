@@ -16,13 +16,13 @@ pub fn client() -> &'static reqwest::Client {
     C.get_or_init(|| builder().build().unwrap_or_default())
 }
 
-pub fn review_client() -> &'static reqwest::Client {
+pub fn one_request_client() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
     C.get_or_init(|| {
         builder()
             .retry(reqwest::retry::never())
             .build()
-            .expect("the background review HTTP client can be configured")
+            .expect("the one-request HTTP client can be configured")
     })
 }
 

@@ -350,6 +350,12 @@ impl Runtime for Api {
     async fn turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
         self.turn_tracked(req, events, &mut None).await
     }
+    fn supports_one_request(&self) -> bool {
+        true
+    }
+    async fn turn_once(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        run::turn(self, req, events, run::Mode::OneRequest, &mut Steering::default()).await
+    }
     async fn turn_tracked(
         &self,
         req: TurnRequest,
@@ -367,7 +373,7 @@ impl Backend for Api {
         req: TurnRequest,
         events: mpsc::Sender<TurnEvent>,
     ) -> Option<Result<Ended>> {
-        Some(run::turn(self, req, events, run::Mode::OneRequest, &mut Steering::default()).await)
+        Some(self.turn_once(req, events).await)
     }
     async fn answer_once(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
         run::turn(self, req, events, run::Mode::NoRetry, &mut Steering::default()).await

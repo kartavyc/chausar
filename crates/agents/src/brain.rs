@@ -47,32 +47,37 @@ pub struct Thought {
     cost_micros: Option<u64>,
 }
 
+enum Mode {
+    Ordinary,
+    OneRequest,
+    Background,
+}
+
 pub async fn think(c: &Ctx, t: Think) -> Result<Thought> {
-    run(c, t, true, 2, None, false).await
+    run(c, t, true, 2, None, Mode::Ordinary).await
 }
 /// A single sample cannot inherit local programs or tools from the source run.
 pub(crate) async fn text_only(c: &Ctx, mut t: Think) -> Result<Thought> {
     t.tools = None;
     t.schema = None;
-    run(c, t, false, 2, None, false).await
+    run(c, t, false, 2, None, Mode::Ordinary).await
 }
-/// A review is a single paid structured sample. No inherited terminal or
-/// tools, no second sample if a provider gives an unusable answer.
+/// One harness turn for a structured answer, without inherited terminal or tools.
 pub(crate) async fn review(c: &Ctx, mut t: Think) -> Result<Thought> {
     t.tools = None;
-    run(c, t, false, 1, None, false).await
+    run(c, t, false, 1, None, Mode::Ordinary).await
 }
 /// One explicit request on the account checked at dispatch.
 pub(crate) async fn review_on(c: &Ctx, mut t: Think, client: Resolved) -> Result<Thought> {
     t.tools = None;
-    run(c, t, false, 1, Some(client), false).await
+    run(c, t, false, 1, Some(client), Mode::OneRequest).await
 }
 
 /// Use exactly the client checked for this background request. Resolving a
 /// default again after the check could send history to a different account.
 pub(crate) async fn background(c: &Ctx, mut t: Think, client: Resolved) -> Result<(Thought, Option<u64>)> {
     t.tools = None;
-    let answer = run(c, t, false, 1, Some(client), true).await?;
+    let answer = run(c, t, false, 1, Some(client), Mode::Background).await?;
     let cost = answer.cost_micros;
     Ok((answer, cost))
 }
@@ -82,7 +87,7 @@ async fn run(
     inherit: bool,
     attempts: u32,
     mut client: Option<Resolved>,
-    bounded: bool,
+    mode: Mode,
 ) -> Result<Thought> {
     let hub =
         c.k.ext::<ProviderHub>().ok_or_else(|| Error::missing("provider", "No AI provider is set up."))?;
@@ -95,6 +100,7 @@ async fn run(
     let mut prompt = t.prompt.clone();
     let mut last = String::new();
     let mut attempt = 0;
+    let bounded = matches!(mode, Mode::Background);
     while attempt < attempts {
         let r = match client.take() {
             Some(r) => r,
@@ -153,10 +159,10 @@ async fn run(
         let (mut again, mut killed) = (false, false);
         let out = {
             let work = tokio::time::timeout(Duration::from_secs(600), async {
-                if bounded {
-                    r.runtime.review_turn(req, events).await
-                } else {
-                    r.runtime.turn(req, events).await
+                match mode {
+                    Mode::Ordinary => r.runtime.turn(req, events).await,
+                    Mode::OneRequest => r.runtime.turn_once(req, events).await,
+                    Mode::Background => r.runtime.review_turn(req, events).await,
                 }
             });
             tokio::pin!(work);
