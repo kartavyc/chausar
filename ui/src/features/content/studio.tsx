@@ -25,7 +25,7 @@ import { Button, confirm, ErrorNote, Field, Segmented, Select } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
-import { BriefForm } from "./campaign";
+import { BriefForm, channelWord, brandOptions } from "./campaign";
 import { TOPICS, Pick } from "./common";
 import { Form as Generate } from "./generate";
 import { Canvas } from "./canvas";
@@ -81,7 +81,12 @@ function WorkspaceStudio({ draftKey }: { draftKey: string }) {
   const generate = can("content.generate");
   const carousel = useHas("content.carousel_create") && can("content.carousel_create");
   const project = can("content.project_save");
-  const design = can("content.design_from_template");
+  const design =
+    can("content.design_from_template") &&
+    can("content.templates") &&
+    can("content.presets") &&
+    can("content.brands");
+  const post = usePostContext(idea, design);
   const video = can("content.video_create");
 
   if (!(generate || project || design || video)) return null;
@@ -94,7 +99,12 @@ function WorkspaceStudio({ draftKey }: { draftKey: string }) {
           </Button>
         )}
         {project && (
-          <Button kind="ghost" icon={Megaphone} onClick={() => set("campaign")}>
+          <Button
+            kind="ghost"
+            icon={Megaphone}
+            why={design && post.loading && t("Loading the design")}
+            onClick={() => set("campaign")}
+          >
             {t("Plan a campaign")}
           </Button>
         )}
@@ -128,14 +138,12 @@ function WorkspaceStudio({ draftKey }: { draftKey: string }) {
         )}
         {generate && <Connections onMake={() => set({ kind: "video", provider: "higgsfield" })} />}
       </div>
-      {design && <Post idea={idea} edit={(patch) => put((old) => ({ ...old, ...patch }))} />}
+      {design && <Post idea={idea} context={post} edit={(patch) => put((old) => ({ ...old, ...patch }))} />}
       <div className="order-3 space-y-4">
         <Recent />
       </div>
       {start === "carousel" && <Carousel seed={idea} close={close} />}
-      {start === "campaign" && (
-        <BriefForm initial={{ goal: message.trim(), offer: extra.trim() }} onClose={close} />
-      )}
+      {start === "campaign" && <BriefForm initial={design ? post.seed : undefined} onClose={close} />}
       {start === "cut" && <WordCut onClose={close} />}
       {start === "video" && <VideoForm onClose={close} />}
       {start === "tour" && <WalkthroughForm onClose={close} />}
@@ -161,17 +169,13 @@ function WorkspaceStudio({ draftKey }: { draftKey: string }) {
   );
 }
 
-function Post({ idea, edit }: { idea: Idea; edit: (patch: Partial<Idea>) => void }) {
-  const { message, preset, extra, theme } = idea;
-  const templates = useOp("content.templates", {}, { topics: TOPICS });
+// Both destinations use the visible design. Keep hidden fields in the draft only.
+function usePostContext(idea: Idea, enabled: boolean) {
+  const can = useCan();
+  const templates = useOp("content.templates", {}, { topics: TOPICS, enabled });
+  const presets = useOp("content.presets", {}, { enabled });
+  const brands = useOp("content.brands", {}, { topics: TOPICS, enabled });
   const template = templates.data?.some((tpl) => tpl.id === idea.template) ? idea.template : "announcement";
-  const workspace = useWorkspace();
-  const trigger = useRef<HTMLButtonElement>(null);
-
-  const [open, set] = useState(false);
-  const quote = template === "quote_card";
-
-  const title = quote ? t("Quote") : t("Headline");
   const options = [
     { value: "horizon", label: t("Horizon") },
     { value: "orbit", label: t("Orbit") },
@@ -182,6 +186,95 @@ function Post({ idea, edit }: { idea: Idea; edit: (patch: Partial<Idea>) => void
   ].filter((v) => templates.data?.some((tpl) => tpl.id === v.value));
   const selected = templates.data?.find((x) => x.id === template);
   const photo = selected?.required.includes("photo");
+  const size = presets.data?.find((x) => x.id === idea.preset);
+  const layout = options.find((o) => o.value === template)?.label ?? said(selected?.title ?? "");
+  const format = formats().find((f) => f.value === idea.preset)?.label;
+  const direction =
+    size && format && layout
+      ? [layout, channelWord(size.platform), format, `${size.width} × ${size.height} px`].join(" · ")
+      : undefined;
+  const kits = brandOptions(brands.data ?? []);
+  const current = idea.brand ? kits.find((k) => k.value === idea.brand) : kits[0];
+  const brand = current?.value;
+  const extra = template === "thumbnail_bold" ? "" : idea.extra.trim();
+  const quote = template === "quote_card";
+  const goal =
+    quote && extra ? [idea.message.trim(), extra].filter(Boolean).join(" — ") : idea.message.trim();
+  const offer = quote ? "" : extra;
+  const picture =
+    photo && can("content.asset_get") && can("content.assets") && can("content.thumbnail") ? idea.photo : "";
+  const pictureCheck = useOp(
+    "content.asset_get",
+    { id: picture },
+    { enabled: enabled && !!picture, topics: TOPICS },
+  );
+  const readyPhoto =
+    !!picture &&
+    !pictureCheck.error &&
+    pictureCheck.data?.asset.id === picture &&
+    pictureCheck.data.asset.state === "active" &&
+    pictureCheck.data.asset.kind === "image";
+  const started = Boolean(
+    goal || extra || idea.brand || picture || template !== empty.template || idea.preset !== empty.preset,
+  );
+  const seed = started
+    ? { goal, offer, brand: idea.brand || brand, direction, channel: size?.platform, photo: picture }
+    : undefined;
+  return {
+    templates,
+    options,
+    selected,
+    template,
+    layout,
+    photo,
+    size,
+    kits,
+    brand,
+    quote,
+    seed,
+    loading: templates.isPending || presets.isPending || brands.isPending,
+    issue: brands.error ? brands : presets.error ? presets : null,
+    readyPhoto,
+    unavailable: !!idea.brand && !current && !!brands.data,
+    description: [current?.label, direction].filter(Boolean).join(" · "),
+  };
+}
+
+function Post({
+  idea,
+  context,
+  edit,
+}: {
+  idea: Idea;
+  context: ReturnType<typeof usePostContext>;
+  edit: (patch: Partial<Idea>) => void;
+}) {
+  const { message, preset, theme } = idea;
+  const {
+    templates,
+    options,
+    selected,
+    template,
+    layout,
+    photo,
+    size,
+    kits,
+    brand,
+    quote,
+    seed,
+    loading,
+    issue,
+    unavailable,
+    readyPhoto,
+    description,
+  } = context;
+  const extra = template === "thumbnail_bold" ? "" : idea.extra;
+  const can = useCan();
+  const workspace = useWorkspace();
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  const [open, set] = useState(false);
+  const title = quote ? t("Quote") : t("Headline");
   const [seeMore, more] = useState(false);
   const other = templates.data?.filter((tpl) => !options.some((o) => o.value === tpl.id)) ?? [];
   const roles = [
@@ -219,11 +312,16 @@ function Post({ idea, edit }: { idea: Idea; edit: (patch: Partial<Idea>) => void
     [quote ? "name" : template === "listing_card" ? "features" : "subline"]: extra.trim(),
   };
   if (photo && idea.photo) slots.photo = idea.photo;
-  const presets = useOp("content.presets", {});
-  const size = presets.data?.find((x) => x.id === preset);
-  const brands = useOp("content.brands", {}, { topics: TOPICS });
-  const can = useCan();
-  const brand = brands.data?.find((b) => b.id === idea.brand)?.id ?? brands.data?.[0]?.id;
+  const request = [
+    task.prompt,
+    description,
+    seed?.goal && [quote ? t("Quote") : t("Goal"), seed.goal].join(" — "),
+    seed?.offer && [t("Offer"), seed.offer].join(" — "),
+    readyPhoto && t("I have a photo for this layout. Leave space for it. No image is attached."),
+    t("Ask one question if the audience or offer is unclear. Do not spend, send or publish."),
+  ]
+    .filter(Boolean)
+    .join("\n");
   const startChat = useStartChat();
   const [sending, send] = useState(false);
   const [failure, failed] = useState<unknown>();
@@ -231,14 +329,7 @@ function Post({ idea, edit }: { idea: Idea; edit: (patch: Partial<Idea>) => void
     send(true);
     failed(undefined);
     try {
-      await startChat({
-        text: t(
-          "{task} Check our brand and library before recommending visuals. Ask one question if the audience or offer is unclear. Do not spend, send or publish. {idea}",
-          { task: task.prompt, idea: [message.trim(), extra.trim()].filter(Boolean).join("\n") },
-        ),
-        files: [],
-        to: [],
-      });
+      await startChat({ text: request, files: [], to: [] });
     } catch (e) {
       failed(e);
     } finally {
@@ -281,7 +372,7 @@ function Post({ idea, edit }: { idea: Idea; edit: (patch: Partial<Idea>) => void
           )}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg2">
-          <span>{options.find((o) => o.value === template)?.label ?? said(selected?.title ?? "")}</span>
+          <span>{layout}</span>
           {size && (
             <span className="nums">
               {size.width} × {size.height} px
@@ -364,14 +455,16 @@ function Post({ idea, edit }: { idea: Idea; edit: (patch: Partial<Idea>) => void
             />
           </Field>
         )}
-        {Boolean(brands.data?.length) && (
+        {kits.length > 0 && (
           <Field label={t("Brand kit")}>
-            <Select
-              value={brand ?? ""}
-              options={(brands.data ?? []).map((b) => ({ value: b.id, label: b.kit.name || b.id }))}
-              onChange={(brand) => edit({ brand })}
-            />
+            <Select value={brand ?? ""} options={kits} onChange={(brand) => edit({ brand })} />
           </Field>
+        )}
+        {issue?.error && <ErrorNote error={issue.error} onRetry={() => void issue.refetch()} />}
+        {unavailable && (
+          <Button kind="ghost" size="sm" onClick={() => edit({ brand: "" })}>
+            {t("Brand kit unavailable. Reset selection")}
+          </Button>
         )}
         <Field label={t("Size")}>
           <Segmented
@@ -414,11 +507,28 @@ function Post({ idea, edit }: { idea: Idea; edit: (patch: Partial<Idea>) => void
                   options={roles}
                 />
               </div>
-              <p className="text-sm text-fg2">{task.prompt}</p>
+              <details className="peer w-full min-w-0 text-sm text-fg2">
+                <summary className="cursor-pointer font-medium text-fg">{t("Review message")}</summary>
+                <p className="mt-2 whitespace-pre-wrap rounded-lg border border-line bg-inner p-3 [overflow-wrap:anywhere]">
+                  {request}
+                </p>
+              </details>
+              <p className="text-xs text-fg2 peer-open:hidden [overflow-wrap:anywhere]">
+                {description}
+                {photo && <span className="whitespace-nowrap"> · {t("Text only")}</span>}
+              </p>
               <Button
                 icon={MessagesSquare}
                 busy={sending}
-                why={!message.trim() && t("Write your idea first")}
+                why={
+                  !message.trim()
+                    ? t("Write your idea first")
+                    : loading
+                      ? t("Loading the design")
+                      : issue || unavailable || !size
+                        ? t("Check the design first")
+                        : false
+                }
                 onClick={() => void brief()}
               >
                 {theme === "angles" ? t("Brainstorm in chat") : t("Start in chat")}

@@ -5,14 +5,14 @@ import { SpokenText } from "@/features/chat/spoken-text";
  * posted anywhere.
  */
 import { useState, type RefObject } from "react";
-import type { ContentProject } from "@/contracts";
+import type { Brand, ContentProject } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Input, Select, Section } from "@/kit";
 import { go } from "@/shell/router";
 import { useCan } from "@/shell/role";
-import { day, Lines, Pick, ThumbOf, TOPICS } from "./common";
+import { day, Lines, Pick, Thumb, ThumbOf, TOPICS } from "./common";
 import { Storyboard, type Shot } from "./storyboard";
 import { CarouselSummary, type CarouselCopy } from "./carousel-summary";
 import { CampaignPieces } from "./campaign-pieces";
@@ -58,6 +58,17 @@ export const CHANNEL: Record<string, string> = {
 
 export const channelWord = (c: string) => (CHANNEL[c] ? t(CHANNEL[c]) : c);
 
+export function brandOptions(kits: Brand[]) {
+  const names = new Map<string, number>();
+  const labels = kits.map(({ kit }) => kit.name?.trim() || t("Brand kit"));
+  for (const label of labels) names.set(label, (names.get(label) ?? 0) + 1);
+  return kits.map(({ id }, index) => {
+    const label = labels[index]!;
+    const ambiguous = (names.get(label) ?? 0) > 1;
+    return { value: id, label: ambiguous ? `${label} · ${id.slice(-6)}` : label };
+  });
+}
+
 export function BriefForm({
   p,
   initial,
@@ -65,14 +76,28 @@ export function BriefForm({
   returnTo,
 }: {
   p?: ContentProject;
-  initial?: { goal: string; offer: string };
+  initial?: {
+    goal: string;
+    offer: string;
+    brand?: string;
+    channel?: string;
+    direction?: string;
+    photo?: string;
+  };
   onClose: () => void;
   returnTo?: RefObject<HTMLElement | null>;
 }) {
   const [base] = useState(p);
   const was = ((base?.body ?? {}) as Body).brief ?? {};
   const brands = useOp("content.brands", {}, { topics: TOPICS });
-  const [chosen, choose] = useState(base?.brand_id);
+  const [chosen, choose] = useState(base?.brand_id ?? initial?.brand);
+  const can = useCan();
+  const [seed] = useState(initial);
+  const photo = seed?.photo;
+  const showPhoto = !!photo && can("content.asset_get") && can("content.thumbnail") && can("content.assets");
+  const picture = useOp("content.asset_get", { id: photo || "" }, { enabled: showPhoto, topics: TOPICS });
+  const asset = showPhoto && !picture.error ? picture.data?.asset : undefined;
+  const usable = asset?.id === photo && asset?.kind === "image" && asset.state === "active";
   const available = brands.data ?? [];
   const selected = chosen ?? (base || available.length === 1 ? available[0]?.id : undefined);
   const locked = ((base?.body as Body | undefined)?.pieces ?? []).some(
@@ -83,8 +108,8 @@ export function BriefForm({
     goal: was.goal ?? initial?.goal ?? "",
     audience: was.audience ?? "",
     offer: was.offer ?? initial?.offer ?? "",
-    channels: was.channels ?? ["instagram"],
-    tone: was.tone ?? "",
+    channels: was.channels ?? [initial?.channel ?? "instagram"],
+    tone: was.tone ?? initial?.direction ?? "",
     start: was.start ?? "",
     end: was.end ?? "",
     asset_ids: was.asset_ids ?? [],
@@ -105,20 +130,24 @@ export function BriefForm({
     start: b.start || null,
     end: b.end || null,
   };
+  const withPhoto = !!photo && !!b.asset_ids?.includes(photo);
+  const missingBrand = !!chosen && !!brands.data && !available.some((x) => x.id === chosen);
   const why =
-    brands.isPending || brands.error
-      ? t("Check the brand kits first")
-      : available.length > 0 && !available.some((x) => x.id === selected)
-        ? t("Choose a brand kit first")
-        : b.start && b.end && b.start > b.end
-          ? t("Choose an end date after the start")
-          : !title.trim()
-            ? t("Give it a name first")
-            : !b.goal?.trim()
-              ? t("Say what it is for first")
-              : !b.audience?.trim()
-                ? t("Say who it is for first")
-                : !b.channels?.length && t("Choose where it runs first");
+    withPhoto && !usable
+      ? t("Remove the unavailable photo first")
+      : brands.isPending || brands.error
+        ? t("Check the brand kits first")
+        : missingBrand || (available.length > 0 && !available.some((x) => x.id === selected))
+          ? t("Choose a brand kit first")
+          : b.start && b.end && b.start > b.end
+            ? t("Choose an end date after the start")
+            : !title.trim()
+              ? t("Give it a name first")
+              : !b.goal?.trim()
+                ? t("Say what it is for first")
+                : !b.audience?.trim()
+                  ? t("Say who it is for first")
+                  : !b.channels?.length && t("Choose where it runs first");
   return (
     <Dialog
       returnTo={returnTo}
@@ -153,6 +182,44 @@ export function BriefForm({
       }
     >
       <div className="flex flex-col gap-4">
+        {(seed?.direction || photo) && (
+          <div className="min-w-0 space-y-2 rounded-xl border border-line bg-inner p-3 text-sm">
+            <p className="font-medium [overflow-wrap:anywhere]">{b.tone || t("From Studio")}</p>
+            <p className="text-xs text-fg2">
+              {t("Edit the visual direction under Tone. Export sizes follow the channels you choose.")}
+            </p>
+            {photo && (showPhoto || withPhoto) && (
+              <div className="flex items-center gap-3 border-t border-line pt-2">
+                {usable && <Thumb asset={asset} small />}
+                <div className="min-w-0">
+                  {(usable || withPhoto) && (
+                    <Checkbox
+                      label={t("Use this photo in the campaign")}
+                      checked={withPhoto}
+                      onChange={(on) =>
+                        set(
+                          "asset_ids",
+                          on
+                            ? [...(b.asset_ids ?? []), photo]
+                            : (b.asset_ids ?? []).filter((id) => id !== photo),
+                        )
+                      }
+                    />
+                  )}
+                  {usable ? (
+                    <p className="text-xs text-fg2 [overflow-wrap:anywhere]">{asset.name}</p>
+                  ) : (
+                    <p className="text-xs text-fg2" role="status">
+                      {picture.isPending && showPhoto
+                        ? t("Loading the photo")
+                        : t("The Studio photo is unavailable.")}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         <Field label={t("Name")}>
           <Input value={title} onChange={(e) => setTitle(e.target.value)} />
         </Field>
@@ -167,13 +234,13 @@ export function BriefForm({
                 : undefined
             }
           >
-            <Select
-              disabled={locked}
-              value={selected}
-              onChange={choose}
-              options={available.map(({ id, kit }) => ({ value: id, label: kit.name || t("Brand kit") }))}
-            />
+            <Select disabled={locked} value={selected} onChange={choose} options={brandOptions(available)} />
           </Field>
+        )}
+        {missingBrand && !locked && (
+          <Button size="sm" kind="ghost" onClick={() => choose(undefined)}>
+            {t("Brand kit unavailable. Reset selection")}
+          </Button>
         )}
         {brands.error && <ErrorNote error={brands.error} onRetry={() => void brands.refetch()} />}
         <Field label={t("What it is for")} hint={t("Such as: fill the open house on Sunday.")}>
@@ -297,6 +364,12 @@ export default function CampaignBody({ p }: { p: ContentProject }) {
           )}
           <dt className="text-mute">{t("Where it runs")}</dt>
           <dd>{(brief.channels ?? []).map(channelWord).join(", ")}</dd>
+          {brief.tone && (
+            <>
+              <dt className="text-mute">{t("Tone")}</dt>
+              <dd className="[overflow-wrap:anywhere]">{brief.tone}</dd>
+            </>
+          )}
           {(brief.start || brief.end) && (
             <>
               <dt className="text-mute">{t("When")}</dt>

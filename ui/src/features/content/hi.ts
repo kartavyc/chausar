@@ -1,3 +1,4 @@
+import { studioContextHi } from "./studio-context-hi";
 import { captionHi } from "./caption-hi";
 import { linkReviewHi } from "./link-review-hi";
 import { linkAnalysisHi } from "./link-analysis-hi";
@@ -10,6 +11,7 @@ import { designHi } from "./design-hi";
 import { videoHi } from "./video-hi";
 
 export const hi = {
+  ...studioContextHi,
   ...captionHi,
   "Notes stay in this review until you download them.": "डाउनलोड करने तक नोट सिर्फ़ इसी समीक्षा में रहेंगे।",
   "Compare cuts": "दो वीडियो की तुलना",
