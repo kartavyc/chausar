@@ -6,8 +6,8 @@
 //! Review paths are public, same-origin pages. They must sign the person in separately,
 //! check account, server and revision again, and ask for confirmation before any change.
 //! No browser session, checkout secret or arbitrary provider URL crosses the operation API.
-use super::{BillingConnection, changed};
-use chausar_kernel::{Code, Error, MINUTE, Money, Result, Secret, money::MAX_MINOR};
+use super::{BillingConnection, OwnerGrant, changed};
+use chausar_kernel::{Code, Ctx, Error, MINUTE, Money, Result, Secret, money::MAX_MINOR};
 use chausar_net::{Guard, Url, pinned, resolve, secret};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -266,13 +266,24 @@ fn offline() -> Error {
         .recovery("Check the connection and refresh billing.")
 }
 
-pub async fn fetch(c: &BillingConnection, token: &Secret, after: Option<i64>) -> Result<BillingSnapshot> {
+pub async fn fetch(
+    ctx: &Ctx,
+    grant: &OwnerGrant,
+    c: &BillingConnection,
+    token: &Secret,
+    after: Option<i64>,
+) -> Result<BillingSnapshot> {
+    #[cfg(not(test))]
     let mut url = origin(&c.origin)?;
+    #[cfg(test)]
+    let mut url = super::tests::endpoint(ctx, c);
     url.set_path("/v1/billing/snapshot");
     if let Some(n) = after {
         url.query_pairs_mut().append_pair("after", &n.to_string()).append_pair("wait", "15");
     }
     let client = client(&url, Duration::from_secs(if after.is_some() { 22 } else { 10 })).await?;
+    // Resolution can itself take seconds. Check before sending the bearer.
+    ctx.read(|db| grant.check(ctx, db))?;
     let reply = client
         .get(url)
         .bearer_auth(token.expose())

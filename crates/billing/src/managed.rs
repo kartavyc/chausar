@@ -1,7 +1,7 @@
 //! Optional managed-server extension to a billing snapshot. Each offer is one exact
 //! configuration. A client cannot assemble an unpriced combination of options.
 use super::{
-    BillingConnection, changed, current, owner,
+    BillingConnection, changed, current,
     provider::{count, identifier, invalid, valid_money},
     snapshot,
 };
@@ -222,7 +222,6 @@ struct ManagedReview {
 type Pending = Arc<Mutex<Option<ManagedReview>>>;
 
 fn direct(c: &Ctx) -> Result<()> {
-    owner(c)?;
     if !c.is_host_owner() {
         return Err(Error::new(Code::Denied, "Review managed server orders on the host itself."));
     }

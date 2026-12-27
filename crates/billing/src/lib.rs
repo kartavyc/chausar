@@ -2,12 +2,15 @@
 //! for figures. Managed orders require a separate explicit review and credential.
 mod managed;
 mod provider;
+#[cfg(test)]
+mod tests;
 
 use chausar_kernel::{
     Actor, Code, Ctx, DONE, Done, Effect, Empty, Error, Forget, Kept, Module, NewEvent, Op, Result, Secret,
     Setup, Tx, Vault,
     forget::{Held, ReadOnly},
     hold::Waking,
+    kernel::OwnerDevices,
     new_id,
     rusqlite::Connection,
 };
@@ -69,11 +72,48 @@ fn changed() -> Error {
         .recovery("Refresh billing and review the current details.")
 }
 
-fn owner(c: &Ctx) -> Result<()> {
-    if !matches!(c.actor, Actor::Owner) {
-        return Err(Error::new(Code::Denied, "Only the owner can use billing."));
+fn denied() -> Error {
+    Error::new(Code::Denied, "Only the owner can use billing.")
+}
+
+// A paired owner has the same actor as the host. The server rotates the
+// device grant on promotion, even if the device has already regained access.
+#[derive(PartialEq)]
+enum OwnerGrant {
+    Host,
+    Device(String),
+}
+
+impl OwnerGrant {
+    fn current(c: &Ctx, db: &Connection) -> Result<Self> {
+        if c.is_host_owner() {
+            return Ok(Self::Host);
+        }
+        if c.actor == Actor::Owner
+            && let Some(id) = c.protected_device()
+            && let Some(devices) = c.k.ext::<OwnerDevices>()
+            && let Some(device) = (devices.0)(db, id)?
+        {
+            return Ok(Self::Device(device.grant));
+        }
+        Err(denied())
     }
-    Ok(())
+
+    fn check(&self, c: &Ctx, db: &Connection) -> Result<()> {
+        if *self != Self::current(c, db)? {
+            return Err(denied());
+        }
+        Ok(())
+    }
+}
+
+// Read credentials and device authority from one SQLite snapshot, without
+// holding the writer while opening the vault or waiting for the provider.
+fn read_as_owner<T>(c: &Ctx, read: impl FnOnce(&Connection, OwnerGrant) -> Result<T>) -> Result<T> {
+    c.read(|db| {
+        let tx = db.unchecked_transaction()?;
+        read(&tx, OwnerGrant::current(c, &tx)?)
+    })
 }
 
 fn saved(c: &Ctx, db: &Connection) -> Result<Option<Saved>> {
@@ -110,7 +150,12 @@ fn valid_token(token: &str) -> bool {
 }
 
 async fn connect(c: Ctx, i: BillingSetup) -> Result<Done> {
-    owner(&c)?;
+    let grant = read_as_owner(&c, |db, grant| {
+        if saved(&c, db)?.is_some() {
+            return Err(changed());
+        }
+        Ok(grant)
+    })?;
     if !identifier(&i.account) || !identifier(&i.server) {
         return Err(Error::invalid("Use the account and server IDs from your billing provider.")
             .recovery("Use letters, numbers, hyphens or underscores."));
@@ -129,16 +174,15 @@ async fn connect(c: Ctx, i: BillingSetup) -> Result<Done> {
         account: i.account,
         server: i.server,
     };
-    if c.read(|db| saved(&c, db))?.is_some() {
-        return Err(changed());
-    }
-    let mut snapshot = fetch(&connection, &token, None).await?;
-    snapshot.verify(&connection, c.k.now())?;
-    let s = Saved { connection, revision: snapshot.revision, fingerprint: snapshot.fingerprint()? };
+    let reply = fetch(&c, &grant, &connection, &token, None).await;
     c.write(|tx| {
+        grant.check(&c, tx)?;
         if saved(&c, tx)?.is_some() {
             return Err(changed());
         }
+        let mut snapshot = reply?;
+        snapshot.verify(&connection, tx.now)?;
+        let s = Saved { connection, revision: snapshot.revision, fingerprint: snapshot.fingerprint()? };
         save(&c, tx, &s)?;
         c.k.vault().put(tx, &token_name(&s.connection.id), &token)?;
         notify(tx)
@@ -146,23 +190,24 @@ async fn connect(c: Ctx, i: BillingSetup) -> Result<Done> {
 }
 
 async fn snapshot(c: &Ctx, id: &str, after: Option<i64>) -> Result<(BillingConnection, BillingSnapshot)> {
-    owner(c)?;
-    let (before, token) = c.read(|db| {
+    let (grant, before, token) = read_as_owner(c, |db, grant| {
         let s = current(c, db, id)?;
         let (token, _) = c.k.vault().versioned_in(db, &token_name(id))?.ok_or_else(changed)?;
-        Ok((s, token))
+        Ok((grant, s, token))
     })?;
     if after.is_some_and(|n| n > before.revision || n < 0) {
         return Err(changed());
     }
     let wait = after.filter(|n| *n == before.revision);
-    let mut view = fetch(&before.connection, &token, wait).await?;
-    view.verify(&before.connection, c.k.now())?;
-    let fingerprint = view.fingerprint()?;
+    let reply = fetch(c, &grant, &before.connection, &token, wait).await;
     // Re-read under the write lock. A slower response cannot replace a newer one,
     // even across a restart or a disconnect and reconnect of the same account.
     c.write(|tx| {
+        grant.check(c, tx)?;
         let mut latest = current(c, tx, id)?;
+        let mut view = reply?;
+        view.verify(&before.connection, tx.now)?;
+        let fingerprint = view.fingerprint()?;
         if view.revision < latest.revision
             || (view.revision == latest.revision && fingerprint != latest.fingerprint)
         {
@@ -176,9 +221,8 @@ async fn snapshot(c: &Ctx, id: &str, after: Option<i64>) -> Result<(BillingConne
             latest.fingerprint = fingerprint;
             save(c, tx, &latest)?;
         }
-        Ok(())
-    })?;
-    Ok((before.connection, view))
+        Ok((before.connection, view))
+    })
 }
 
 async fn review(c: Ctx, i: BillingReview) -> Result<String> {
@@ -212,16 +256,15 @@ impl Module for Billing {
         s.ops.add(
             Op::read("billing.connection", "Check the billing connection").ui_only(),
             |c: Ctx, _: Empty| async move {
-                owner(&c)?;
-                c.read(|db| Ok(saved(&c, db)?.map(|s| s.connection)))
+                read_as_owner(&c, |db, _| Ok(saved(&c, db)?.map(|s| s.connection)))
             },
         );
         s.ops.add(Op::new(Effect::Admin, "billing.connect", "Connect a billing provider").ui_only(), connect);
         s.ops.add(
             Op::new(Effect::Admin, "billing.disconnect", "Disconnect billing on this server").ui_only(),
             |c: Ctx, i: chausar_kernel::ById| async move {
-                owner(&c)?;
                 c.write(|tx| {
+                    OwnerGrant::current(&c, tx)?;
                     current(&c, tx, &i.id)?;
                     Vault::remove_named(tx, &token_name(&i.id))?;
                     Vault::remove_named(tx, CONNECTION)?;
