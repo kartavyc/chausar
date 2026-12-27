@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { type Def, type NewStep, addStep, looseSteps } from "@/features/workflows/model";
+import { type Def, type NewStep, addStep, connect, looseSteps } from "@/features/workflows/model";
 
 const left = { from: "review", port: "yes", to: "offer" };
 const right = { from: "review", port: "no", to: "stop" };
@@ -39,4 +39,14 @@ it("only a loose step from this draft can be moved, retaining its identity, refe
   expect(addStep(x.def, reused, { on: right }).def).toBe(x.def);
   const other = structuredClone(def);
   expect(addStep(other, reused, { on: left }).def).toBe(other);
+});
+
+it("only connects through an outlet the current step provides", () => {
+  expect(connect(def, "spare", "yes", "stop")).toBe(def);
+  expect(connect(def, "review", "out", "spare")).toBe(def);
+  expect(connect(def, "review", "yes", "spare").edges).toContainEqual({
+    from: "review",
+    port: "yes",
+    to: "spare",
+  });
 });

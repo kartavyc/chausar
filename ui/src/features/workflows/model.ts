@@ -175,13 +175,20 @@ export function leadsTo(def: Def, from: string, to: string): boolean {
   }
   return false;
 }
-export function canConnect(def: Def, from: string, to: string): boolean {
+export function canConnect(def: Def, from: string, to: string, port: string): boolean {
   const [a, b] = [find(def, from), find(def, to)];
-  return Boolean(a && b && a.kind !== "end" && b.kind !== "trigger" && !leadsTo(def, to, from));
+  return Boolean(
+    a &&
+    b &&
+    a.kind !== "end" &&
+    b.kind !== "trigger" &&
+    waysOut(a).some((p) => p.id === port) &&
+    !leadsTo(def, to, from),
+  );
 }
 export function connect(def: Def, from: string, port: string, to: string): Def {
   const e = edge(from, port, to);
-  if (!canConnect(def, from, to) || def.edges.some((x) => same(x, e))) return def;
+  if (!canConnect(def, from, to, port) || def.edges.some((x) => same(x, e))) return def;
   return { ...def, edges: [...def.edges, e] };
 }
 export const disconnect = (def: Def, gone: WorkflowEdge): Def => ({
@@ -285,8 +292,7 @@ export function addStep(def: Def, step: NewStep, place: Place): { def: Def; id: 
       (old ?? step).kind === "end" ||
       !out ||
       !ports.some((p) => p.id === out) ||
-      !waysOut(from).some((p) => p.id === portOf(cut)) ||
-      !canConnect(def, from.id, target.id) ||
+      !canConnect(def, from.id, target.id, portOf(cut)) ||
       def.edges.filter((e) => same(e, cut)).length !== 1
     )
       return unchanged;

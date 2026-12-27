@@ -158,7 +158,7 @@ function Onward({ step, def, change }: { step: Step; def: Def; change: (f: (d: D
       {ways.map((p) => {
         const out = def.edges.filter((e) => e.from === step.id && portOf(e) === p.id);
         const free = def.nodes.filter(
-          (n) => canConnect(def, step.id, n.id) && !out.some((e) => e.to === n.id),
+          (n) => canConnect(def, step.id, n.id, p.id) && !out.some((e) => e.to === n.id),
         );
         return (
           <div key={p.id} className="flex flex-col gap-1.5">

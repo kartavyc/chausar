@@ -27,8 +27,8 @@ export function Preflight({ editing: e, names, workflow, close, ...actions }: Pr
   const canTest = useMay("workflows.tests");
   const check = useOp(
     "workflows.validate",
-    { definition: e.def },
-    { enabled: idle && may, topics: ["connections", "mcp_servers", "agents", "workflows"] },
+    { definition: e.credential ? undefined : e.def },
+    { enabled: idle && may && !e.credential, topics: ["connections", "mcp_servers", "agents", "workflows"] },
   );
   const fits =
     e.saving === "saved" && workflow.hash === e.hash() && !workflow.unpublished && workflow.state === "live";
@@ -44,7 +44,7 @@ export function Preflight({ editing: e, names, workflow, close, ...actions }: Pr
             icon={RefreshCw}
             label={t("Check again")}
             size="sm"
-            disabled={!idle || check.isFetching}
+            disabled={!idle || e.credential || check.isFetching}
             onClick={() => void check.refetch()}
           />
         )
@@ -56,7 +56,9 @@ export function Preflight({ editing: e, names, workflow, close, ...actions }: Pr
             ? t("Checking the live version. Nothing runs here.")
             : t("Checking the drawing shown here. Nothing runs here.")}
         </p>
-        {!may || !online ? (
+        {e.credential ? (
+          <p>{t("Remove the sign-in value from the workflow. Use a saved secret instead.")}</p>
+        ) : !may || !online ? (
           <p>{t("Workflow checks are not available here.")}</p>
         ) : !idle || check.isFetching ? (
           <Waiting />

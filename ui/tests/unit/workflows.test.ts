@@ -93,9 +93,9 @@ describe("editing steps", () => {
     expect(remove(d, ["one"]).edges).toMatchObject([{ from: "start", to: "two" }]);
   });
   it("never lets a path lead back to itself or into the start", () => {
-    expect(canConnect(d, "two", "one")).toBe(false);
-    expect(canConnect(d, "one", "one")).toBe(false);
-    expect(canConnect(d, "two", "start")).toBe(false);
+    expect(canConnect(d, "two", "one", "out")).toBe(false);
+    expect(canConnect(d, "one", "one", "out")).toBe(false);
+    expect(canConnect(d, "two", "start", "out")).toBe(false);
   });
   it("pastes several steps below, with their values pointing at the copies", () => {
     const with_value: Def = {

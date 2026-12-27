@@ -6,6 +6,7 @@ import { t } from "@/i18n";
 import { Button, Elapsed, ErrorNote, Status, Textarea } from "@/kit";
 import { Link } from "@/shell/router";
 import { Changes } from "./changes";
+import { hasInlineCredential } from "./drafts";
 import { type Def, defOf } from "./model";
 import { Side } from "./side";
 import { Problems } from "./step-panel";
@@ -27,8 +28,10 @@ export function AskSide({
   const [text, setText] = useState(run ? t("Put right what went wrong in this run.") : "");
   const [id, setId] = useState<string | null>(null);
   const ask = useAction("workflows.draft", { onSuccess: (d) => setId(d.id) });
+  const credential = hasInlineCredential(def);
   const send = () => {
-    if (text.trim()) ask.mutate({ prompt: text.trim(), id: workflow, definition: def, run_id: run });
+    if (!credential && text.trim())
+      ask.mutate({ prompt: text.trim(), id: workflow, definition: def, run_id: run });
   };
   return (
     <Side title={t("Change it in words")} onClose={onClose}>
@@ -57,7 +60,13 @@ export function AskSide({
           kind={id ? "plain" : "primary"}
           className="self-start"
           busy={ask.isPending}
-          why={text.trim() ? undefined : t("Write what should be different.")}
+          why={
+            credential
+              ? t("Remove the sign-in value from the workflow. Use a saved secret instead.")
+              : text.trim()
+                ? undefined
+                : t("Write what should be different.")
+          }
         >
           {id ? t("Ask again") : t("Suggest a change")}
         </Button>

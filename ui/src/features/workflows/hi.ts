@@ -213,7 +213,6 @@ export const hi = {
   "It stops running and leaves the list. You can bring it back.":
     "यह चलना बंद होगा और सूची से हट जाएगा। आप इसे वापस ला सकते हैं।",
   "Steps to add": "जोड़ने के लिए कदम",
-  "Not saved. Try again": "सहेजा नहीं गया। फिर कोशिश करें",
   "Not saved": "सहेजा नहीं गया",
   Saving: "सहेज रहे हैं",
   "It is live.": "यह चालू है।",
@@ -708,4 +707,39 @@ export const hi = {
   Thursday: "गुरुवार",
   Friday: "शुक्रवार",
   Saturday: "शनिवार",
+  "Edited after a change made elsewhere": "कहीं और हुए बदलाव के बाद संपादित",
+  "Kept my version over another change": "दूसरे बदलाव की जगह मेरा संस्करण रखा",
+  "Hide differences": "अंतर छिपाएँ",
+  "See what differs": "देखें क्या अलग है",
+  "Your changes compared with the saved workflow": "सहेजे हुए वर्कफ़्लो की तुलना में आपके बदलाव",
+  "Keeping yours adds a version after theirs. Taking theirs keeps yours on this device.":
+    "अपना रखने पर उनके बाद एक नया संस्करण जुड़ता है। उनका रखने पर आपके बदलाव इस डिवाइस पर बने रहते हैं।",
+  "This device could not set aside your changes. Keep this page open.":
+    "यह डिवाइस आपके बदलाव अलग से रख नहीं पाया। यह पेज खुला रखें।",
+  "Could not check the saved workflow. Try again.": "सहेजा गया वर्कफ़्लो जाँच नहीं पाए। फिर कोशिश करें।",
+  "The workflow could not be saved.": "वर्कफ़्लो सहेजा नहीं जा सका।",
+  "Remove the sign-in value from the workflow. Use a saved secret instead.":
+    "वर्कफ़्लो से साइन-इन की जानकारी हटाएँ। उसकी जगह सहेजा गया गुप्त कोड इस्तेमाल करें।",
+  "Added step {step}": "कदम {step} जोड़ा",
+  "Removed step {step}": "कदम {step} हटाया",
+  "Changed step {step}": "कदम {step} बदला",
+  "Renamed {before} to {after}": "{before} का नाम बदलकर {after} किया",
+  "Changed connections between steps": "कदमों के बीच की कड़ियाँ बदलीं",
+  "Changed workflow settings or inputs": "वर्कफ़्लो की सेटिंग या इनपुट बदले",
+  "Your changes are kept on this device.": "आपके बदलाव इस डिवाइस पर रखे गए हैं।",
+  "This device could not keep a copy. Keep this page open until it is saved.":
+    "यह डिवाइस कॉपी नहीं रख पाया। सहेजे जाने तक यह पेज खुला रखें।",
+  "Changes kept on this device": "इस डिवाइस पर रखे बदलाव",
+  "Save or sort out what is on screen before bringing these back.":
+    "इन्हें वापस लाने से पहले स्क्रीन पर मौजूद बदलाव सहेजें या सुलझाएँ।",
+  "Discard these unsaved changes?": "ये बिना सहेजे बदलाव हटाएँ?",
+  "They are only on this device and cannot be brought back afterwards.":
+    "ये सिर्फ़ इस डिवाइस पर हैं और बाद में वापस नहीं लाए जा सकेंगे।",
+  "Unsaved changes are kept on this device.": "बिना सहेजे बदलाव इस डिवाइस पर रखे हैं।",
+  "Bring them back": "उन्हें वापस लाएँ",
+  "Save or sort out your changes before bringing back a version.":
+    "कोई संस्करण वापस लाने से पहले अपने बदलाव सहेजें या सुलझाएँ।",
+  "Unsaved changes are still in this window.": "बिना सहेजे बदलाव अभी इस विंडो में हैं।",
+  "Newer versions": "नए संस्करण",
+  "Older versions": "पुराने संस्करण",
 };

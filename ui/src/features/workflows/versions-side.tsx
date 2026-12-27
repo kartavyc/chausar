@@ -3,29 +3,46 @@ import { useState } from "react";
 import type { WorkflowView } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { IconButton, List, Load, Menu, Row, Tag, Time, toast } from "@/kit";
+import { said } from "@/i18n/said";
+import { Button, IconButton, List, Load, Menu, Row, Tag, Time, toast, toastError } from "@/kit";
 import { Changes } from "./changes";
 import { handsLine, notOwners, sentences } from "./hands";
 import { useNames } from "./names";
 import { ReadWorkflow } from "./read-first";
 import { Side } from "./side";
+import type { Editing } from "./use-editing";
 
-/** Every version, what changed in it, and a way back. */
+const VERSIONS_PER_PAGE = 50;
+
+/** What changed in each version, and a way back. */
 export function VersionsSide({
   workflow: w,
+  editing,
   onClose,
   onPick,
 }: {
   workflow: WorkflowView;
+  editing: Editing;
   onClose: () => void;
   onPick: (node: string) => void;
 }) {
   const versions = useOp("workflows.versions", { id: w.id });
   const names = useNames();
   const [shown, setShown] = useState<number | null>(null);
-  const restore = useAction("workflows.restore", {
-    onSuccess: (_, i) => toast(t("Version {n} is back as the newest one.", { n: i.version })),
-  });
+  const [page, setPage] = useState(0);
+  const first = page * VERSIONS_PER_PAGE;
+  const restore = (n: number) =>
+    void editing
+      .restore(n)
+      .then(
+        (done) =>
+          toast(
+            done
+              ? t("Version {n} is back as the newest one.", { n })
+              : t("Save or sort out your changes before bringing back a version."),
+          ),
+        toastError,
+      );
   const publish = useAction("workflows.publish", {
     onSuccess: (_, i) => toast(t("Version {n} is live.", { n: i.version ?? "" })),
   });
@@ -34,57 +51,80 @@ export function VersionsSide({
     <Side title={t("Versions")} onClose={onClose}>
       <Load query={versions} empty={<p className="text-mute">{t("Nothing is saved yet.")}</p>}>
         {(list) => (
-          <List aria-label={t("Versions")}>
-            {list.map((v) => (
-              <Row
-                key={v.version}
-                title={t("Version {n}", { n: v.version })}
-                sub={
-                  <span className="block whitespace-normal text-pretty">
-                    {sentences([v.note, v.hands?.length === 0 ? madeBy(v.by) : handsLine(v.hands, names)])}
-                  </span>
-                }
-                selected={shown === v.version}
-                onOpen={() => setShown(shown === v.version ? null : v.version)}
-                meta={
-                  <>
-                    {v.live && <Tag>{t("Live")}</Tag>}
-                    <Time at={v.updated_at} />
-                  </>
-                }
-                actions={
-                  <Menu
-                    label={t("More for version {n}", { n: v.version })}
-                    trigger={
-                      <IconButton
-                        icon={Ellipsis}
-                        size="sm"
-                        label={t("More for version {n}", { n: v.version })}
-                        plainTip
-                      />
-                    }
-                    items={[
-                      v.version !== w.version && {
-                        label: t("Bring this one back"),
-                        onSelect: () => restore.mutate({ id: w.id, version: v.version }),
-                      },
-                      !v.live && {
-                        label: notOwners(v.hands)
-                          ? t("Make this one live and yours")
-                          : t("Make this one live"),
-                        onSelect: () =>
-                          notOwners(v.hands)
-                            ? setReading(v.version)
-                            : publish.mutate({ id: w.id, version: v.version, hash: v.hash }),
-                      },
-                    ]}
-                  />
-                }
-              >
-                {shown === v.version && <Difference id={w.id} version={v.version} onPick={onPick} />}
-              </Row>
-            ))}
-          </List>
+          <>
+            <List aria-label={t("Versions")}>
+              {list.slice(first, first + VERSIONS_PER_PAGE).map((v) => (
+                <Row
+                  key={v.version}
+                  title={t("Version {n}", { n: v.version })}
+                  sub={
+                    <span className="block whitespace-normal text-pretty">
+                      {sentences([
+                        v.note === "Edited after a change made elsewhere"
+                          ? t("Edited after a change made elsewhere")
+                          : v.note === "Kept my version over another change"
+                            ? t("Kept my version over another change")
+                            : v.note && said(v.note),
+                        v.hands?.length === 0 ? madeBy(v.by) : handsLine(v.hands, names),
+                      ])}
+                    </span>
+                  }
+                  selected={shown === v.version}
+                  onOpen={() => setShown(shown === v.version ? null : v.version)}
+                  meta={
+                    <>
+                      {v.live && <Tag>{t("Live")}</Tag>}
+                      <Time at={v.updated_at} />
+                    </>
+                  }
+                  actions={
+                    <Menu
+                      label={t("More for version {n}", { n: v.version })}
+                      trigger={
+                        <IconButton
+                          icon={Ellipsis}
+                          size="sm"
+                          label={t("More for version {n}", { n: v.version })}
+                          plainTip
+                        />
+                      }
+                      items={[
+                        v.version !== w.version && {
+                          label: t("Bring this one back"),
+                          onSelect: () => restore(v.version),
+                        },
+                        !v.live && {
+                          label: notOwners(v.hands)
+                            ? t("Make this one live and yours")
+                            : t("Make this one live"),
+                          onSelect: () =>
+                            notOwners(v.hands)
+                              ? setReading(v.version)
+                              : publish.mutate({ id: w.id, version: v.version, hash: v.hash }),
+                        },
+                      ]}
+                    />
+                  }
+                >
+                  {shown === v.version && <Difference id={w.id} version={v.version} onPick={onPick} />}
+                </Row>
+              ))}
+            </List>
+            {list.length > VERSIONS_PER_PAGE && (
+              <nav aria-label={t("Versions")} className="flex justify-between gap-2 pt-3">
+                <Button size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>
+                  {t("Newer versions")}
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={first + VERSIONS_PER_PAGE >= list.length}
+                  onClick={() => setPage(page + 1)}
+                >
+                  {t("Older versions")}
+                </Button>
+              </nav>
+            )}
+          </>
         )}
       </Load>
       {reading !== null && <ReadWorkflow id={w.id} version={reading} onClose={() => setReading(null)} />}

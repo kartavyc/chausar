@@ -1,0 +1,444 @@
+import { act, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WorkflowView } from "@/contracts";
+import { EngineError, asError } from "@/engine/client";
+import { judge, listDrafts, readDraft, scopeOf } from "@/features/workflows/drafts";
+import { type Def, defOf } from "@/features/workflows/model";
+import { type Editing, useEditing } from "@/features/workflows/use-editing";
+
+/** A definition whose one visible difference is the trigger's title. */
+const def = (title: string): Def =>
+  defOf({
+    nodes: [{ id: "start", kind: "trigger", title, config: { on: "manual" }, position: { x: 0, y: 0 } }],
+    edges: [],
+  });
+const titled = (title: string) => (d: Def) => ({ ...d, nodes: [{ ...d.nodes[0]!, title }] });
+const titleOf = (d: Def) => d.nodes[0]?.title;
+
+/** The engine's rules that matter here: revisions, and a note or publishing starts a version. */
+class FakeEngine {
+  def = def("Saved");
+  revision = 1;
+  versions: { def: Def; note?: string }[] = [{ def: this.def }];
+  asked: string[] = [];
+  /** Refuse saves with this code, or lose the answer after doing the work. */
+  refuse: "unavailable" | "invalid_input" | null = null;
+  loseAnswer = false;
+  beforeWrite?: () => Promise<void>;
+
+  view = (): WorkflowView =>
+    ({
+      id: "wfl_one",
+      revision: this.revision,
+      hash: "h" + this.revision,
+      definition: structuredClone(this.def),
+      problems: [],
+    }) as unknown as WorkflowView;
+
+  write(next: Def, note?: string) {
+    this.def = structuredClone(next);
+    if (note || this.versions.at(-1)!.note) this.versions.push({ def: this.def, note });
+    else this.versions[this.versions.length - 1] = { def: this.def };
+    this.revision++;
+  }
+
+  call = async (op: string, input: Record<string, unknown>) => {
+    this.asked.push(op);
+    if (op === "workflows.get") return this.view();
+    if (op === "workflows.restore") {
+      const old = this.versions[(input.version as number) - 1]!;
+      this.write(old.def, "Back to version " + input.version);
+      return this.view();
+    }
+    if (op !== "workflows.save") throw new Error("Unexpected " + op);
+    await this.beforeWrite?.();
+    if (this.refuse) throw new EngineError({ code: this.refuse, message: "The engine did not take it." });
+    if (input.revision !== this.revision)
+      throw new EngineError({ code: "conflict", message: "Changed elsewhere." });
+    this.write(input.definition as Def, input.note as string | undefined);
+    if (this.loseAnswer) {
+      this.loseAnswer = false;
+      throw new EngineError({ code: "unavailable", message: "Connection lost." });
+    }
+    return this.view();
+  };
+}
+
+let engine: FakeEngine;
+const status = { state: "online" };
+const call = (op: string, input: Record<string, unknown>) => engine.call(op, input);
+const server = { id: "local", url: "http://127.0.0.1:12345" };
+const workspace = { id: "" };
+let nextWorkspace = 0;
+const me = { data: { role: "owner" } };
+vi.mock("@/engine", () => ({
+  asError,
+  useCall: () => call,
+  useStatus: () => status,
+  useCurrentServer: () => server,
+  useWorkspace: () => workspace,
+  useOp: () => me,
+}));
+
+class Memory {
+  items = new Map<string, string>();
+  full = false;
+  get length() {
+    return this.items.size;
+  }
+  key(i: number) {
+    return [...this.items.keys()][i] ?? null;
+  }
+  getItem(k: string) {
+    return this.items.get(k) ?? null;
+  }
+  setItem(k: string, v: string) {
+    if (this.full) throw new Error("QuotaExceededError");
+    this.items.set(k, v);
+  }
+  removeItem(k: string) {
+    this.items.delete(k);
+  }
+}
+
+let storage: Memory;
+const roots = new Set<ReturnType<typeof createRoot>>();
+beforeEach(() => {
+  vi.useFakeTimers();
+  engine = new FakeEngine();
+  workspace.id = "test-" + ++nextWorkspace;
+  status.state = "online";
+  storage = new Memory();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("localStorage", storage);
+  vi.stubGlobal("sessionStorage", storage);
+  vi.stubGlobal("document", Object.assign(new EventTarget(), { hidden: false }));
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { HTMLIFrameElement: class {} }));
+});
+afterEach(async () => {
+  await act(() => {
+    for (const root of roots) root.unmount();
+  });
+  roots.clear();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+/** One editor screen, mounted on whatever the engine shows. */
+async function open() {
+  const host = Object.assign(new EventTarget(), { nodeType: 1, tagName: "DIV", ownerDocument: document });
+  const root = createRoot(host as unknown as HTMLElement);
+  roots.add(root);
+  let view = engine.view();
+  let editing: Editing;
+  function Probe({ shown }: { shown: WorkflowView }) {
+    const value = useEditing(shown);
+    useEffect(() => {
+      editing = value;
+    });
+    return null;
+  }
+  const render = () => act(() => root.render(<Probe shown={view} />));
+  await render();
+  return {
+    get: () => editing,
+    render,
+    /** What the engine's events do: ask again and show the answer. */
+    refresh: () => {
+      view = engine.view();
+      return render();
+    },
+    type: (title: string) => act(() => editing.change(titled(title))),
+    wait: (ms = 400) => act(() => vi.advanceTimersByTimeAsync(ms)),
+    close: () =>
+      act(() => {
+        roots.delete(root);
+        root.unmount();
+      }),
+  };
+}
+const copies = () => [...storage.items.keys()].map((k) => readDraft(k)!);
+const saves = () => engine.asked.filter((op) => op === "workflows.save").length;
+
+describe("autosave", () => {
+  it("waits for a pause, saves only the newest and keeps a copy until the engine has it", async () => {
+    const screen = await open();
+    await screen.type("A");
+    await screen.wait(399);
+    await screen.type("AB");
+    await screen.wait(399);
+    expect(saves()).toBe(0);
+    expect(copies().map((c) => titleOf(c.def))).toEqual(["AB"]);
+    await screen.wait(1);
+    expect(saves()).toBe(1);
+    expect(titleOf(engine.def)).toBe("AB");
+    expect(screen.get().saving).toBe("saved");
+    expect(copies()).toEqual([]);
+    // Saving is all it does.
+    expect(new Set(engine.asked)).toEqual(new Set(["workflows.save"]));
+  });
+
+  it.each(["unavailable", "invalid_input"] as const)(
+    "keeps work a save could not take (%s) and offers it after the screen is opened again",
+    async (code) => {
+      engine.refuse = code;
+      const first = await open();
+      await first.type("Unfinished");
+      await first.wait();
+      expect(first.get().saving).toBe("failed");
+      await first.close();
+
+      engine.refuse = null;
+      const second = await open();
+      // Nothing is applied unasked, and nothing was changed on the engine.
+      expect(titleOf(second.get().def)).toBe("Saved");
+      expect(titleOf(engine.def)).toBe("Saved");
+      const [copy] = second.get().offered;
+      expect(titleOf(copy!.def)).toBe("Unfinished");
+      await act(async () => void (await second.get().bringBack(copy!.key)));
+      await second.wait();
+      expect(titleOf(second.get().def)).toBe("Unfinished");
+      expect(titleOf(engine.def)).toBe("Unfinished");
+      expect(second.get().offered).toEqual([]);
+      expect(copies()).toEqual([]);
+    },
+  );
+
+  it("can undo a change during a pending write without losing the undo on reload", async () => {
+    const screen = await open();
+    const pending = Promise.withResolvers<void>();
+    engine.beforeWrite = () => pending.promise;
+    await screen.type("In flight");
+    await screen.wait();
+    await act(() => screen.get().undo());
+    expect(copies().map((c) => titleOf(c.def))).toEqual(["Saved"]);
+    engine.beforeWrite = undefined;
+    await act(() => pending.resolve());
+    await screen.wait();
+    expect(titleOf(engine.def)).toBe("Saved");
+    expect(copies()).toEqual([]);
+  });
+
+  it("leaves an inline authorization value in memory and saves a vault reference by name", async () => {
+    const screen = await open();
+    const request = (config: Record<string, unknown>) => (d: Def) => ({
+      ...d,
+      nodes: [...d.nodes, { id: "http", kind: "http" as const, config }],
+    });
+    await act(() => screen.get().change(request({ headers: { Authorization: "example-inline-value" } })));
+    await screen.wait();
+    expect(saves()).toBe(0);
+    expect(copies()).toEqual([]);
+    expect(screen.get().credential).toBe(true);
+
+    await act(() => screen.get().undo());
+    await act(() => screen.get().change(request({ secrets: { Authorization: "Proof desk sign-in" } })));
+    expect(copies()).toHaveLength(1);
+    await screen.wait();
+    expect(saves()).toBe(1);
+    expect(screen.get().credential).toBe(false);
+    expect(copies()).toEqual([]);
+  });
+
+  it("sends a save again after reconnecting and knows its own write when only the answer was lost", async () => {
+    engine.loseAnswer = true;
+    status.state = "online";
+    const screen = await open();
+    await screen.type("Arrived");
+    await screen.wait();
+    expect(screen.get().saving).toBe("failed");
+    status.state = "connecting";
+    await screen.render();
+    status.state = "online";
+    await screen.render();
+    await screen.wait(0);
+    expect(screen.get().saving).toBe("saved");
+    expect(titleOf(engine.def)).toBe("Arrived");
+    expect(copies()).toEqual([]);
+  });
+});
+
+describe("somebody else changed it", () => {
+  async function clashing() {
+    const screen = await open();
+    engine.write(def("Theirs"));
+    await screen.type("Mine");
+    await screen.wait();
+    await screen.refresh();
+    expect(screen.get().saving).toBe("clash");
+    return screen;
+  }
+
+  it("sends nothing more until a person chooses, and keeping mine leaves theirs in the history", async () => {
+    const screen = await clashing();
+    const before = saves();
+    await screen.type("Mine, more");
+    await screen.wait(5000);
+    expect(saves()).toBe(before);
+    await act(async () => {
+      expect(await screen.get().flush()).toBe(false);
+    });
+    expect(titleOf(engine.def)).toBe("Theirs");
+
+    await act(() => screen.get().settle("mine"));
+    expect(screen.get().saving).toBe("saved");
+    expect(engine.versions.map((v) => titleOf(v.def))).toEqual(["Theirs", "Mine, more"]);
+    expect(copies()).toEqual([]);
+  });
+
+  it("sets mine aside when theirs is taken, across a reload, and asks again when brought back", async () => {
+    const screen = await clashing();
+    await act(() => screen.get().settle("theirs"));
+    await screen.refresh();
+    expect(titleOf(screen.get().def)).toBe("Theirs");
+    expect(screen.get().offered.map((c) => titleOf(c.def))).toEqual(["Mine"]);
+    await screen.close();
+
+    const again = await open();
+    const [copy] = again.get().offered;
+    await act(async () => void (await again.get().bringBack(copy!.key)));
+    await again.wait(5000);
+    expect(again.get().saving).toBe("clash");
+    expect(titleOf(again.get().def)).toBe("Mine");
+    expect(titleOf(engine.def)).toBe("Theirs");
+    await act(() => again.get().settle("mine"));
+    expect(engine.versions.map((v) => titleOf(v.def))).toEqual(["Theirs", "Mine"]);
+  });
+
+  it("keeps both versions on screen when storage fills up during Take theirs", async () => {
+    const screen = await clashing();
+    storage.full = true;
+    await act(async () => {
+      expect(await screen.get().settle("theirs")).toBe(false);
+    });
+    expect(screen.get().saving).toBe("clash");
+    expect(titleOf(screen.get().def)).toBe("Mine");
+    expect(titleOf(engine.def)).toBe("Theirs");
+  });
+
+  it("shows another writer's newest edit before allowing Keep mine", async () => {
+    const screen = await clashing();
+    engine.write(def("Changed again"));
+    const before = saves();
+    await act(async () => {
+      expect(await screen.get().settle("mine")).toBe(false);
+    });
+    expect(saves()).toBe(before);
+    expect(titleOf(screen.get().saved)).toBe("Changed again");
+    await act(async () => {
+      expect(await screen.get().settle("mine")).toBe(true);
+    });
+    expect(engine.versions.map((v) => titleOf(v.def))).toEqual(["Changed again", "Mine"]);
+  });
+
+  it("keeps the choice open when the screen is left without making one", async () => {
+    const screen = await clashing();
+    await screen.close();
+    expect(titleOf(engine.def)).toBe("Theirs");
+    const again = await open();
+    expect(again.get().offered.map((c) => titleOf(c.def))).toEqual(["Mine"]);
+  });
+
+  it("puts the undo in its own version after somebody else saved", async () => {
+    const screen = await open();
+    await screen.type("Mine");
+    await screen.wait();
+    engine.write(def("Theirs"));
+    await screen.refresh();
+    expect(titleOf(screen.get().def)).toBe("Theirs");
+    await act(() => screen.get().undo());
+    await screen.wait();
+    expect(titleOf(engine.def)).toBe("Mine");
+    expect(engine.versions.map((v) => titleOf(v.def))).toEqual(["Theirs", "Mine"]);
+  });
+});
+
+describe("going back to a version", () => {
+  it("saves what is on screen first, and undo returns to it", async () => {
+    engine.write(def("Second"), "Named");
+    const screen = await open();
+    await screen.type("Not saved yet");
+    await act(async () => void (await screen.get().restore(1)));
+    await screen.wait(5000);
+    expect(engine.asked.filter((op) => op !== "workflows.get")).toEqual([
+      "workflows.save",
+      "workflows.restore",
+    ]);
+    expect(engine.versions.map((v) => titleOf(v.def))).toEqual(["Saved", "Second", "Not saved yet", "Saved"]);
+    expect(titleOf(screen.get().def)).toBe("Saved");
+    await act(() => screen.get().undo());
+    expect(titleOf(screen.get().def)).toBe("Not saved yet");
+  });
+
+  it("does not go back while the changes on screen cannot be saved", async () => {
+    engine.refuse = "invalid_input";
+    const screen = await open();
+    await screen.type("Kept here");
+    await act(async () => {
+      expect(await screen.get().restore(1)).toBe(false);
+    });
+    expect(engine.asked).not.toContain("workflows.restore");
+    expect(titleOf(screen.get().def)).toBe("Kept here");
+  });
+});
+
+describe("the copy on this device", () => {
+  it("says so when it cannot be written, and still saves", async () => {
+    storage.full = true;
+    engine.refuse = "invalid_input";
+    const screen = await open();
+    await screen.type("Too big");
+    await screen.wait();
+    expect(screen.get().stored).toBe(false);
+    engine.refuse = null;
+    await act(() => screen.get().flush());
+    expect(screen.get().stored).toBe(true);
+    expect(titleOf(engine.def)).toBe("Too big");
+  });
+
+  it("can recover a refused edit after navigating within a window with full storage", async () => {
+    storage.full = true;
+    engine.refuse = "invalid_input";
+    const screen = await open();
+    await screen.type("Kept in this window");
+    await screen.wait();
+    await screen.close();
+    const reopened = await open();
+    const copy = reopened.get().offered.find((draft) => titleOf(draft.def) === "Kept in this window");
+    expect(copy?.volatile).toBe(true);
+    engine.refuse = null;
+    storage.full = false;
+    await act(async () => {
+      expect(await reopened.get().bringBack(copy!.key)).toBe(true);
+    });
+    await reopened.wait();
+    expect(titleOf(engine.def)).toBe("Kept in this window");
+  });
+
+  it("belongs to one login and one workflow, and unreadable entries are left alone", () => {
+    const mine = scopeOf("local", "ws", "owner", "wfl_one");
+    const kept = { at: 1, base: { revision: 1, def: def("Saved") }, def: def("Changed") };
+    storage.setItem(mine + "a", JSON.stringify(kept));
+    storage.setItem(scopeOf("local", "ws", "phone", "wfl_one") + "b", JSON.stringify(kept));
+    storage.setItem(scopeOf("local", "ws", "owner", "wfl_one_two") + "c", JSON.stringify(kept));
+    storage.setItem(mine + "damaged", "{");
+    storage.setItem(mine + "odd", JSON.stringify({ ...kept, def: { nodes: [null], edges: [] } }));
+    expect(listDrafts(mine, mine + "current").map((c) => c.key)).toEqual([mine + "a"]);
+    expect(storage.items.size).toBe(5);
+  });
+
+  it("is judged by what the engine has now", () => {
+    const kept = {
+      at: 1,
+      base: { revision: 1, def: def("Base") },
+      sent: { def: def("Sent"), revision: 2 },
+      def: def("Newest"),
+    };
+    expect(judge(kept, { def: def("Newest"), revision: 3 })).toBe("same");
+    expect(judge(kept, { def: def("Base"), revision: 1 })).toBe("ahead");
+    expect(judge(kept, { def: def("Sent"), revision: 2 })).toBe("ahead");
+    expect(judge(kept, { def: def("Somebody else"), revision: 2 })).toBe("clash");
+    expect(judge(kept, { def: def("Sent"), revision: 3 })).toBe("clash");
+  });
+});

@@ -84,20 +84,13 @@ export function useSteps({
 }
 
 export function SavedNote({ editing: e }: { editing: Editing }) {
-  if (e.saving === "failed")
-    return (
-      <button
-        type="button"
-        title={e.error?.message}
-        onClick={() => void e.flush()}
-        className="mr-1 rounded-sm px-1 text-sm text-fail hover:bg-hover"
-      >
-        {t("Not saved. Try again")}
-      </button>
-    );
   return (
     <span className="mr-2 text-sm text-mute narrow:hidden" aria-live="polite">
-      {e.saving === "saved" ? "" : e.saving === "clash" ? t("Not saved") : t("Saving")}
+      {e.saving === "saved"
+        ? ""
+        : e.saving === "clash" || e.saving === "failed"
+          ? t("Not saved")
+          : t("Saving")}
     </span>
   );
 }
@@ -166,23 +159,6 @@ export function Hands({ view: w, names }: { view: WorkflowView; names: Names }) 
         t("Until you make it live, it can do only what they may do. Making it live makes it yours."),
       ])}
     </p>
-  );
-}
-
-export function Clash({ editing: e }: { editing: Editing }) {
-  return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2" role="alert">
-      <StateIcon tone="needs" />
-      <span className="min-w-0 flex-1">
-        {t("Someone else changed this workflow while you were editing it.")}
-      </span>
-      <Button size="sm" onClick={() => e.settle("theirs")}>
-        {t("Take theirs")}
-      </Button>
-      <Button size="sm" onClick={() => e.settle("mine")}>
-        {t("Keep mine")}
-      </Button>
-    </div>
   );
 }
 

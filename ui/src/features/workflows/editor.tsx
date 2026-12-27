@@ -55,7 +55,8 @@ import { useEditing } from "./use-editing";
 import { VersionsSide } from "./versions-side";
 import { type View, viewing } from "./view";
 import { workflowWords } from "./words";
-import { Clash, Hands, LiveButton, ProblemStrip, SavedNote, Tools, useSteps } from "./editor-bits";
+import { Hands, LiveButton, ProblemStrip, SavedNote, Tools, useSteps } from "./editor-bits";
+import { Clash, KeptCopies, NotSaved } from "./kept-bars";
 
 type SideName = "check" | "runs" | "versions" | "tests" | "settings" | "ask";
 
@@ -136,6 +137,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
     select(x.ids);
   };
   const tidy = async () => {
+    if (e.credential) return;
     const d = await call("workflows.layout", { definition: def });
     change((now) =>
       move(now, new Map(defOf(d).nodes.map((n) => [n.id, { x: n.position?.x ?? 0, y: n.position?.y ?? 0 }]))),
@@ -223,7 +225,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
       onClose={() => setSide(null)}
     />
   ) : side === "versions" ? (
-    <VersionsSide workflow={w} onClose={() => setSide(null)} onPick={(id) => select([id])} />
+    <VersionsSide workflow={w} editing={e} onClose={() => setSide(null)} onPick={(id) => select([id])} />
   ) : side === "tests" ? (
     <TestsSide
       workflow={w.id}
@@ -342,6 +344,8 @@ function Editor({ view: w }: { view: WorkflowView }) {
         )}
         <div className="flex min-w-0 flex-1 flex-col">
           {e.saving === "clash" && <Clash editing={e} />}
+          {e.saving === "failed" && <NotSaved editing={e} />}
+          <KeptCopies editing={e} />
           {notOwners(w.hands) && <Hands view={w} names={names} />}
           {run && (
             <RunStrip

@@ -1,38 +1,62 @@
-/**
- * The copy being edited: kept on screen at once, with undo, and saved by itself a moment later.
- * The engine keeps versions, so nothing here needs a save button.
- */
-import { useCallback, useEffect, useRef, useState } from "react";
+/** The workflow on screen, with undo and private recovery until the engine confirms its save. */
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { WorkflowProblem, WorkflowView } from "@/contracts";
 import { said } from "@/i18n/said";
-import { type EngineError, useCall } from "@/engine";
-import { type Def, defOf, sameDef } from "./model";
+import { asError, useCall, useCurrentServer, useOp, useStatus, useWorkspace } from "@/engine";
+import {
+  type DraftNote,
+  type Kept,
+  type Offered,
+  availableDrafts,
+  dropDraft,
+  hasInlineCredential,
+  holdDraft,
+  judge,
+  keepDraft,
+  readDraft,
+  sameValue,
+  scopeOf,
+  withDraft,
+  writerId,
+} from "./drafts";
+import { type Def, defOf } from "./model";
 
 type History = { past: Def[]; now: Def; future: Def[]; merge: string | null; at: number };
 const DEPTH = 200;
-const PAUSE = 600;
-/** Typing in one field within this time is one step back. */
+const PAUSE = 400;
 const SITTING = 1500;
 
 export type Saving = "saved" | "saving" | "unsaved" | "clash" | "failed";
 export type Editing = {
   def: Def;
-  /** `merge` joins quick changes to the same thing into one step back. */
+  saved: Def;
   change: (f: (d: Def) => Def, merge?: string) => void;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
   canRedo: boolean;
   saving: Saving;
-  error: EngineError | null;
+  credential: boolean;
   problems: WorkflowProblem[];
-  /** Save now and wait for it, before running or publishing. */
   flush: () => Promise<boolean>;
-  /** The fingerprint of what was saved last, so that this and nothing newer goes live. */
   hash: () => string;
-  /** After a clash: keep what is here, or take what the other person saved. */
-  settle: (keep: "mine" | "theirs") => void;
+  settle: (keep: "mine" | "theirs") => Promise<boolean>;
+  stored: boolean;
+  offered: Offered[];
+  bringBack: (key: string) => Promise<boolean>;
+  discard: (key: string) => Promise<boolean>;
+  restore: (version: number) => Promise<boolean>;
 };
+
+const step = (x: History, now: Def): History => ({
+  past: [...x.past, x.now].slice(-DEPTH),
+  now,
+  future: [],
+  merge: null,
+  at: 0,
+});
+const baseOf = (v: WorkflowView) => ({ def: defOf(v.definition), revision: v.revision, hash: v.hash });
+const interrupted = (code: string) => code === "unavailable" || code === "timeout";
 
 export function useEditing(view: WorkflowView): Editing {
   const call = useCall();
@@ -44,169 +68,388 @@ export function useEditing(view: WorkflowView): Editing {
     at: 0,
   }));
   const [saving, setSaving] = useState<Saving>("saved");
-  const [error, setError] = useState<EngineError | null>(null);
   const [problems, setProblems] = useState(view.problems);
-  const now = useRef(h.now);
+  const [stored, setStored] = useState(true);
+  const credential = useMemo(() => hasInlineCredential(h.now), [h.now]);
+  const [offered, setOffered] = useState<Offered[]>([]);
+  const [saved, setSaved] = useState(h.now);
+  const [other, setOther] = useState<WorkflowView | null>(null);
+  const history = useRef(h);
   const kept = useRef({ def: h.now, revision: view.revision, hash: view.hash });
+  const clash = useRef<WorkflowView | null>(null);
+  const sent = useRef<Kept["sent"]>(undefined);
+  const note = useRef<DraftNote>(undefined);
   const going = useRef<Promise<boolean> | null>(null);
-  const latest = useRef(view);
+  const choosing = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const touched = useRef(false);
+  const retryOnConnection = useRef(false);
+  const safe = useRef(true);
   const id = view.id;
 
-  /** Someone else, an agent perhaps, saved a newer one and nothing here is unsaved: show it. */
-  const adopt = useCallback((v: WorkflowView) => {
-    if (v.revision < kept.current.revision) return;
-    setProblems(v.problems);
-    if (v.revision === kept.current.revision) return;
-    const def = defOf(v.definition);
-    if (sameDef(def, now.current)) {
-      kept.current = { def: now.current, revision: v.revision, hash: v.hash };
-      return;
-    }
-    kept.current = { def, revision: v.revision, hash: v.hash };
-    now.current = def;
-    setH((x) => ({ past: [...x.past, x.now].slice(-DEPTH), now: def, future: [], merge: null, at: 0 }));
+  const server = useCurrentServer();
+  const workspace = useWorkspace();
+  const me = useOp("people.me", {}).data;
+  const person =
+    me && (me.device_id ? JSON.stringify([me.role, me.device_id]) : me.role === "owner" ? "owner" : null);
+  const scope = person ? scopeOf(server.url, workspace.id, person, id) : null;
+  const [writer] = useState(writerId);
+  const own = scope ? scope + writer : null;
+  const ownKey = useRef(own);
+
+  const markClash = useCallback((v: WorkflowView | null) => {
+    clash.current = v;
+    setOther(v);
+    if (v) setSaving("clash");
   }, []);
 
+  const record = useCallback(
+    (): Kept => ({
+      at: Date.now(),
+      base: { def: kept.current.def, revision: kept.current.revision },
+      def: history.current.now,
+      sent: sent.current,
+      note: note.current,
+    }),
+    [],
+  );
+  const persist = useCallback(() => {
+    const key = ownKey.current;
+    const clean =
+      history.current.now === kept.current.def && !going.current && !clash.current && !sent.current;
+    const ok = clean || (key !== null && keepDraft(key, record(), true));
+    if (clean && key) dropDraft(key);
+    safe.current = ok;
+    setStored(ok);
+    return ok;
+  }, [record]);
+
+  const replace = useCallback((next: History) => {
+    history.current = next;
+    setH(next);
+  }, []);
+  const show = useCallback(
+    (v: WorkflowView) => {
+      const next = baseOf(v);
+      kept.current = next;
+      setSaved(next.def);
+      markClash(null);
+      sent.current = undefined;
+      retryOnConnection.current = false;
+      setProblems(v.problems);
+      replace(step(history.current, next.def));
+      setSaving("saved");
+    },
+    [markClash, replace],
+  );
+
+  const dirty = useCallback(() => history.current.now !== kept.current.def || !!sent.current, []);
   const save = useCallback(async (): Promise<boolean> => {
-    clearTimeout(timer.current);
-    // Several flushes may be waiting on the same request. Only one may send next.
     while (going.current) if (!(await going.current)) return false;
-    const def = now.current;
-    if (def === kept.current.def) return true;
+    if (choosing.current || clash.current) return false;
+    if (!dirty()) return true;
+    const def = history.current.now;
+    if (hasInlineCredential(def)) {
+      setSaving("failed");
+      return false;
+    }
     setSaving("saving");
-    const send = () => call("workflows.save", { id, definition: def, revision: kept.current.revision });
-    const run = send()
-      .catch(async (e: EngineError) => {
-        // Going live or a new name also counts as a change. Only a changed workflow is a clash.
-        if (e.code !== "conflict") throw e;
-        const v = await call("workflows.get", { id });
-        if (!sameDef(defOf(v.definition), kept.current.def)) throw e;
-        kept.current.revision = v.revision;
-        return send();
-      })
-      .then((w) => {
-        kept.current = { def, revision: w.revision, hash: w.hash };
-        setProblems(w.problems);
-        setError(null);
-        setSaving(now.current === def ? "saved" : "unsaved");
+    retryOnConnection.current = false;
+    const why = note.current;
+    const run = (async () => {
+      // Metadata edits can change the revision without touching the graph. Retry once, after
+      // checking it, and keep the next CAS even after the user has chosen to keep their copy.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const base = kept.current;
+        const previous = sent.current;
+        const request = { def, revision: base.revision + 1 };
+        sent.current = request;
+        persist();
+        try {
+          const w = await call("workflows.save", { id, definition: def, revision: base.revision, note: why });
+          return { def, revision: w.revision, hash: w.hash, problems: w.problems };
+        } catch (e) {
+          const error = asError(e);
+          if (error.code !== "conflict") {
+            if (!interrupted(error.code)) sent.current = previous;
+            throw error;
+          }
+          sent.current = previous;
+          const v = await call("workflows.get", { id });
+          const current = baseOf(v);
+          const stands = judge({ ...record(), def, sent: previous }, current);
+          if (stands === "same") return { ...current, def, problems: v.problems };
+          if (stands === "clash") {
+            markClash(v);
+            throw error;
+          }
+          kept.current = current;
+          sent.current = undefined;
+        }
+      }
+      throw new Error("Workflow changed again during save");
+    })()
+      .then(({ problems, ...base }) => {
+        kept.current = base;
+        setSaved(base.def);
+        sent.current = undefined;
+        if (note.current === why) note.current = undefined;
+        setProblems(problems);
+        setSaving(dirty() ? "unsaved" : "saved");
         return true;
       })
-      .catch((e: EngineError) => {
-        setError(e);
-        setSaving(e.code === "conflict" ? "clash" : "failed");
+      .catch((e: unknown) => {
+        retryOnConnection.current = interrupted(asError(e).code);
+        setSaving(clash.current ? "clash" : "failed");
         return false;
       })
       .finally(() => {
         going.current = null;
+        persist();
       });
     going.current = run;
     return run;
-  }, [call, id]);
+  }, [call, dirty, id, markClash, persist, record]);
+
+  const schedule = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => void save(), PAUSE);
+  }, [save]);
+  const changed = useCallback(
+    (next: History) => {
+      touched.current = true;
+      replace(next);
+      if (clash.current && !dirty()) markClash(null);
+      if (!clash.current) {
+        setSaving(dirty() || going.current || choosing.current ? "unsaved" : "saved");
+        schedule();
+      }
+      persist();
+    },
+    [dirty, markClash, persist, replace, schedule],
+  );
 
   useEffect(() => {
-    latest.current = view;
-    if (!going.current && now.current === kept.current.def) adopt(view);
-  }, [view, adopt, saving]);
-
-  useEffect(() => {
-    now.current = h.now;
-    // Undo can return to the last saved definition while another definition is on
-    // its way to the engine. Save the undo after that write has finished.
-    if (h.now === kept.current.def && !going.current) {
-      setSaving((s) => (s === "unsaved" ? "saved" : s));
+    if (
+      going.current ||
+      choosing.current ||
+      clash.current ||
+      dirty() ||
+      view.revision < kept.current.revision
+    )
+      return;
+    setProblems(view.problems);
+    if (view.revision === kept.current.revision) return;
+    const base = baseOf(view);
+    if (sameValue(base.def, kept.current.def)) {
+      kept.current = { ...base, def: history.current.now };
       return;
     }
-    setSaving((s) => (s === "clash" ? s : "unsaved"));
-    timer.current = setTimeout(() => void save(), PAUSE);
-    return () => clearTimeout(timer.current);
-  }, [h.now, save]);
+    if (touched.current) note.current = "Edited after a change made elsewhere";
+    show(view);
+  }, [view, dirty, show, saving]);
 
-  // Leaving the screen must not lose the last change.
+  useEffect(() => {
+    ownKey.current = own;
+    const release = own ? holdDraft(own) : undefined;
+    persist();
+    return release;
+  }, [own, persist]);
+
+  const refreshCopies = useCallback(() => {
+    if (!scope || !own) return;
+    void availableDrafts(scope, own).then(setOffered);
+  }, [scope, own]);
+  useEffect(() => {
+    refreshCopies();
+    window.addEventListener("storage", refreshCopies);
+    window.addEventListener("focus", refreshCopies);
+    return () => {
+      window.removeEventListener("storage", refreshCopies);
+      window.removeEventListener("focus", refreshCopies);
+    };
+  }, [refreshCopies]);
+
   useEffect(
     () => () => {
-      if (going.current || now.current !== kept.current.def) void save();
+      clearTimeout(timer.current);
+      if (dirty() && !clash.current && !choosing.current) void save();
     },
-    [save],
+    [dirty, save],
   );
 
-  const change = useCallback((f: (d: Def) => Def, merge: string | null = null) => {
-    const t = Date.now();
-    setH((x) => {
+  const online = useStatus().state === "online";
+  const reconnect = useEffectEvent(() => {
+    if (retryOnConnection.current) void save();
+  });
+  useEffect(() => {
+    if (online) reconnect();
+  }, [online]);
+
+  useEffect(() => {
+    const ask = (e: BeforeUnloadEvent) => {
+      if (!safe.current && dirty()) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [dirty]);
+
+  const change = useCallback(
+    (f: (d: Def) => Def, merge: string | null = null) => {
+      const x = history.current;
       const next = f(x.now);
-      if (next === x.now) return x;
-      const joined = merge !== null && merge === x.merge && t - x.at < SITTING;
-      return {
-        past: joined ? x.past : [...x.past, x.now].slice(-DEPTH),
-        now: next,
-        future: [],
-        merge,
-        at: t,
-      };
-    });
-  }, []);
-  const undo = useCallback(
-    () =>
-      setH((x) => {
-        const last = x.past.at(-1);
-        return last
-          ? { past: x.past.slice(0, -1), now: last, future: [x.now, ...x.future], merge: null, at: 0 }
-          : x;
-      }),
-    [],
-  );
-  const redo = useCallback(
-    () =>
-      setH((x) => {
-        const [next, ...future] = x.future;
-        return next ? { past: [...x.past, x.now], now: next, future, merge: null, at: 0 } : x;
-      }),
-    [],
-  );
-  const flush = useCallback(async () => {
-    for (let n = 0; n < 4 && (going.current || now.current !== kept.current.def); n++)
-      if (!(await save())) return false;
-    return !going.current && now.current === kept.current.def;
-  }, [save]);
-  const hash = useCallback(() => kept.current.hash, []);
-  const settle = useCallback(
-    (keep: "mine" | "theirs") => {
-      setError(null);
-      const v = latest.current;
-      const theirs = { def: defOf(v.definition), revision: v.revision, hash: v.hash };
-      if (keep === "theirs") {
-        kept.current = theirs;
-        now.current = theirs.def;
-        setProblems(v.problems);
-        setH((x) => ({
-          past: [...x.past, x.now].slice(-DEPTH),
-          now: theirs.def,
-          future: [],
-          merge: null,
-          at: 0,
-        }));
-        setSaving("saved");
-        return;
-      }
-      kept.current = theirs;
-      setSaving("unsaved");
-      void save();
+      if (next === x.now) return;
+      const at = Date.now();
+      const joined = merge !== null && merge === x.merge && at - x.at < SITTING;
+      changed({ past: joined ? x.past : [...x.past, x.now].slice(-DEPTH), now: next, future: [], merge, at });
     },
-    [save],
+    [changed],
+  );
+  const undo = useCallback(() => {
+    const x = history.current;
+    const last = x.past.at(-1);
+    if (last)
+      changed({ past: x.past.slice(0, -1), now: last, future: [x.now, ...x.future], merge: null, at: 0 });
+  }, [changed]);
+  const redo = useCallback(() => {
+    const x = history.current;
+    const [next, ...future] = x.future;
+    if (next) changed({ past: [...x.past, x.now], now: next, future, merge: null, at: 0 });
+  }, [changed]);
+  const flush = useCallback(async () => {
+    clearTimeout(timer.current);
+    for (let n = 0; n < 4 && (going.current || dirty()); n++) if (!(await save())) return false;
+    return !choosing.current && !clash.current && !going.current && !dirty();
+  }, [dirty, save]);
+  const hash = useCallback(() => kept.current.hash, []);
+
+  /** Serialize explicit choices with saves. Edits that arrive meanwhile still stay on screen. */
+  const choose = useCallback(
+    async (run: () => Promise<boolean>) => {
+      if (choosing.current || going.current) return false;
+      choosing.current = true;
+      try {
+        return await run();
+      } finally {
+        choosing.current = false;
+        persist();
+        if (dirty() && !clash.current) schedule();
+      }
+    },
+    [dirty, persist, schedule],
   );
 
+  const settle = useCallback(
+    async (keep: "mine" | "theirs") => {
+      const reviewed = clash.current;
+      if (!reviewed) return false;
+      const done = await choose(async () => {
+        const v = await call("workflows.get", { id });
+        if (clash.current !== reviewed) return false;
+        const current = baseOf(v);
+        if (keep === "theirs") {
+          // Never replace the work on screen if the device couldn't keep it.
+          if (!scope || !keepDraft(scope + writerId(), record())) return false;
+          note.current = "Edited after a change made elsewhere";
+          show(v);
+          refreshCopies();
+          return true;
+        }
+        if (!sameValue(current.def, defOf(reviewed.definition))) {
+          markClash(v);
+          return false;
+        }
+        kept.current = current;
+        note.current = "Kept my version over another change";
+        sent.current = undefined;
+        markClash(null);
+        return true;
+      });
+      return done && (keep === "theirs" || (await save()));
+    },
+    [call, choose, id, markClash, record, refreshCopies, save, scope, show],
+  );
+
+  const bringBack = useCallback(
+    async (key: string) => {
+      if (!scope || !key.startsWith(scope) || key === own || !(await flush())) return false;
+      const done = await choose(async () => {
+        const v = await call("workflows.get", { id });
+        if (dirty()) return false;
+        return withDraft(key, () => {
+          const copy = readDraft(key);
+          if (!copy || dirty()) return false;
+          const current = baseOf(v);
+          const stands = judge(copy, current);
+          if (stands === "same") {
+            dropDraft(key);
+            return true;
+          }
+          kept.current = stands === "clash" ? { ...copy.base, hash: "" } : current;
+          note.current = copy.note;
+          sent.current = copy.sent;
+          markClash(stands === "clash" ? v : null);
+          changed(step(history.current, copy.def));
+          if (safe.current) dropDraft(key);
+          return true;
+        });
+      });
+      refreshCopies();
+      return done;
+    },
+    [call, changed, choose, dirty, flush, id, markClash, own, refreshCopies, scope],
+  );
+  const discard = useCallback(
+    async (key: string) => {
+      if (!scope || !key.startsWith(scope) || key === own) return false;
+      const done = await withDraft(key, () => {
+        dropDraft(key);
+        return true;
+      });
+      refreshCopies();
+      return done;
+    },
+    [own, refreshCopies, scope],
+  );
+
+  const restore = useCallback(
+    async (version: number) => {
+      if (!(await flush())) return false;
+      return choose(async () => {
+        if (dirty()) return false;
+        // Restore appends a version in the engine transaction. Even a racing save stays in history.
+        await call("workflows.restore", { id, version });
+        const v = await call("workflows.get", { id });
+        if (!dirty()) show(v);
+        else if (!sameValue(baseOf(v).def, kept.current.def)) markClash(v);
+        else schedule();
+        return true;
+      });
+    },
+    [call, choose, dirty, flush, id, markClash, schedule, show],
+  );
+
+  const comparedWith = other ? defOf(other.definition) : saved;
   return {
     def: h.now,
+    saved: comparedWith,
     change,
     undo,
     redo,
     canUndo: h.past.length > 0,
     canRedo: h.future.length > 0,
     saving,
-    error,
+    credential,
     problems: problems.map((p) => ({ ...p, message: said(p.message), fix: said(p.fix) })),
     flush,
     hash,
     settle,
+    stored,
+    offered: scope
+      ? offered.filter((copy) => copy.key.startsWith(scope) && !sameValue(copy.def, comparedWith))
+      : [],
+    bringBack,
+    discard,
+    restore,
   };
 }

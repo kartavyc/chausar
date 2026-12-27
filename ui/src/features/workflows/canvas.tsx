@@ -359,7 +359,7 @@ function Board({
           onPaneClick={() => setLine(null)}
           onConnect={onConnect}
           onConnectEnd={onConnectEnd}
-          isValidConnection={(c) => canConnect(def, c.source, c.target)}
+          isValidConnection={(c) => canConnect(def, c.source, c.target, c.sourceHandle ?? "out")}
           nodesDraggable={!readOnly}
           nodesConnectable={!readOnly}
           edgesReconnectable={false}
