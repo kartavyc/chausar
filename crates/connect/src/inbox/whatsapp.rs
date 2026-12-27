@@ -210,6 +210,12 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
     let dispatch_reply = async {
         let history =
             dispatch::History::read(&ctx, &bridge, &phone, &t.external_thread, dest.incoming_at).await;
+        // A STOP can arrive while files.read waits. Load the bytes before the final
+        // bridge checks and before taking the lock that serializes chat imports.
+        let file = match &i.attachment {
+            Some(file) if history.as_ref().is_ok_and(|h| h.stop.is_none()) => file.load(&ctx).await.map(Some),
+            _ => Ok(None),
+        };
         // A phone can revoke the link while WAHA reads the chat.
         if let Err(e) = bridge.check_sender(row).await {
             return Dispatch::Rejected(e);
@@ -218,7 +224,7 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
             Ok(history) => history,
             Err(e) => return Dispatch::Rejected(e),
         };
-        // A chat update can arrive while the final identity request is in flight.
+        // A chat update can arrive during file loading or the final identity request.
         // Keep both observations so a later read cannot erase an earlier change.
         let latest_history = if history.stop.is_none() {
             match dispatch::History::read(&ctx, &bridge, &phone, &t.external_thread, dest.incoming_at).await {
@@ -247,12 +253,9 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
             });
             return Dispatch::Rejected(saved.err().unwrap_or_else(dispatch::stopped));
         }
-        let file = match &i.attachment {
-            Some(file) => match file.load(&ctx).await {
-                Ok(file) => Some(file),
-                Err(e) => return Dispatch::Rejected(e),
-            },
-            None => None,
+        let file = match file {
+            Ok(file) => file,
+            Err(e) => return Dispatch::Rejected(e),
         };
         let request = bridge.reply(&t.external_thread, &i.text, file.as_ref());
         // One local snapshot with no awaited work before the POST. Local revocation,

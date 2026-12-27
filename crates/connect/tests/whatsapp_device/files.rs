@@ -1,5 +1,6 @@
 use super::*;
-use chausar_kernel::{Kernel, MINUTE};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use chausar_kernel::{Kernel, MINUTE, Module, Op, Setup};
 use send::{REVIEW, SEND};
 
 const CAPTION: &str = "Here is the collection slip.";
@@ -21,14 +22,48 @@ pub(super) async fn send_file(
     }))
 }
 
-async fn kernel() -> Kernel {
-    testkit::kernel(vec![
+#[derive(Clone, Default)]
+struct PausedFileRead {
+    entered: Arc<Notify>,
+    resume: Arc<Notify>,
+}
+
+#[async_trait::async_trait]
+impl Module for PausedFileRead {
+    fn name(&self) -> &'static str {
+        "paused_file_read"
+    }
+
+    fn register(&self, s: &mut Setup) {
+        s.ops.retain(|name| name != "files.read");
+        let pause = self.clone();
+        s.ops.add(Op::read("files.read", "Read a file"), move |c: Ctx, i: Value| {
+            let pause = pause.clone();
+            async move {
+                let ws = c.workspace()?;
+                let store = chausar_files::Store::new(c.k.clone());
+                let file = store.find(ws, i["id"].as_str(), None)?;
+                assert_eq!(i, json!({"id":file.id,"version":file.version,"encoding":"base64"}));
+                let bytes = store.read_bytes(ws, &file, Some(file.version), file.size)?;
+                pause.entered.notify_one();
+                pause.resume.notified().await;
+                Ok(json!({"file":file,"base64":STANDARD.encode(bytes)}))
+            }
+        });
+    }
+}
+
+async fn kernel(pause: Option<PausedFileRead>) -> Kernel {
+    let mut modules: Vec<Box<dyn Module>> = vec![
         Box::new(chausar_connect::Connect::default()),
         Box::new(chausar_files::FilesModule::default()),
         Box::new(chausar_server::ServerModule::default()),
         Box::new(common::Outreach::default()),
-    ])
-    .await
+    ];
+    if let Some(pause) = pause {
+        modules.push(Box::new(pause));
+    }
+    testkit::kernel(modules).await
 }
 
 pub(super) async fn request(c: &Ctx, view: &Value) -> Value {
@@ -41,7 +76,7 @@ pub(super) async fn request(c: &Ctx, view: &Value) -> Value {
 #[tokio::test]
 async fn a_reviewed_document_leaves_once_with_its_exact_caption_and_bytes() {
     let (m, port) = server().await;
-    let k = kernel().await;
+    let k = kernel(None).await;
     let c = testkit::owner(&k);
     let id = start(&c, &port).await;
     link(&c, &m, &id).await;
@@ -109,9 +144,62 @@ async fn a_reviewed_document_leaves_once_with_its_exact_caption_and_bytes() {
 }
 
 #[tokio::test]
+async fn a_stop_during_file_read_prevents_dispatch_and_retry() {
+    let (m, port) = server().await;
+    let pause = PausedFileRead::default();
+    let k = kernel(Some(pause.clone())).await;
+    let c = testkit::owner(&k);
+    let id = start(&c, &port).await;
+    link(&c, &m, &id).await;
+    let view = send::import(&c, &m, &id, "first").await;
+    let input = request(&c, &view).await;
+    let review = c.call(REVIEW, input).await.unwrap();
+    m.expect_sent.store(true, Ordering::SeqCst);
+    let sending = c.call(SEND, review.clone());
+    tokio::pin!(sending);
+    tokio::select! {
+        _ = pause.entered.notified() => (),
+        result = &mut sending => panic!("send finished before reading the file: {result:?}"),
+    }
+    // The STOP exists only on the bridge while the numbered read is still pending.
+    m.messages.lock().unwrap().push(json!({
+        "id":"late-stop","fromMe":false,"from":CHAT,"to":PHONE,"hasMedia":false,
+        "timestamp":k.now()/SECOND,"body":"STOP"
+    }));
+    pause.resume.notify_one();
+    let blocked = sending.await.unwrap_err();
+    assert_eq!(blocked.code, Code::Denied);
+    assert!(m.posts.lock().unwrap().is_empty());
+
+    let read_thread = json!({"id":view["thread"]["id"]});
+    let current = c.call("inbox.thread", read_thread.clone()).await.unwrap();
+    assert!(current["person"]["opted_out_at"].is_number());
+    let messages = current["messages"].as_array().unwrap();
+    assert!(messages.iter().any(|m| m["direction"] == "in" && m["text"] == "STOP"));
+    let outgoing = messages.iter().find(|m| m["direction"] == "out").unwrap();
+    assert_eq!(outgoing["delivery"], "failed");
+    assert!(outgoing["external_id"].is_null());
+    let receipts = c.call("receipts.list", json!({})).await.unwrap();
+    let receipt = receipts.as_array().unwrap().iter().find(|r| r["tool"] == SEND).unwrap();
+    assert_eq!(receipt["request"]["message_id"], outgoing["id"]);
+    assert_eq!(receipt["state"], "failed");
+    assert_eq!(receipt["attempts"], 1);
+    assert!(receipt["response"].is_null());
+    let retry = tokio::select! {
+        _ = pause.entered.notified() => panic!("retry tried to read the file"),
+        result = c.call(SEND, review) => result,
+    };
+    assert_eq!(retry.unwrap_err().code, Code::Denied);
+    assert_eq!(c.call("receipts.list", json!({})).await.unwrap(), receipts);
+    assert_eq!(c.call("inbox.thread", read_thread).await.unwrap()["messages"], current["messages"]);
+    assert!(m.posts.lock().unwrap().is_empty());
+    k.shutdown().await;
+}
+
+#[tokio::test]
 async fn file_versions_sharing_marks_and_review_expiry_win_over_in_flight_checks() {
     let (m, port) = server().await;
-    let k = kernel().await;
+    let k = kernel(None).await;
     let c = testkit::owner(&k);
     let id = start(&c, &port).await;
     link(&c, &m, &id).await;
@@ -160,7 +248,7 @@ async fn file_versions_sharing_marks_and_review_expiry_win_over_in_flight_checks
 #[tokio::test]
 async fn revoked_paired_owner_grant_and_a_recent_stop_prevent_a_document_send() {
     let (m, port) = server().await;
-    let k = kernel().await;
+    let k = kernel(None).await;
     let c = testkit::owner(&k);
     let id = start(&c, &port).await;
     link(&c, &m, &id).await;
@@ -207,7 +295,7 @@ async fn revoked_paired_owner_grant_and_a_recent_stop_prevent_a_document_send() 
 #[tokio::test]
 async fn a_text_echo_cannot_confirm_a_document_and_no_fallback_or_retry_runs() {
     let (m, port) = server().await;
-    let k = kernel().await;
+    let k = kernel(None).await;
     let c = testkit::owner(&k);
     let id = start(&c, &port).await;
     link(&c, &m, &id).await;
