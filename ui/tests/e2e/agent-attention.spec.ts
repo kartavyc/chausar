@@ -72,7 +72,13 @@ test("reselecting the visible agent despite another filter prefers an unseen que
   const agent = page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /^Mira/ });
   await agent.press("Enter");
   await expect(page).toHaveURL(app.url + "/chat/" + question.id);
-  await expect(page.getByText("Which colour for the sweet boxes?", { exact: true })).toBeVisible();
+  // The transient status notice can repeat this text. Verify the actual message.
+  await expect(
+    page
+      .locator("[data-chat-main]")
+      .getByRole("article", { name: "Mira said" })
+      .getByText("Which colour for the sweet boxes?", { exact: true }),
+  ).toBeVisible();
   await expect(primary).toHaveValue("");
   await expect.poll(() => unread(question)).toBe(0);
   expect(await unread(older)).toBe(1);
