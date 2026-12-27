@@ -1,3 +1,4 @@
+import { engineFetch, privateOnly } from "@/engine/network";
 /** A workspace file goes to the engine in pieces, and a broken connection goes on from what arrived. */
 import { EngineError, useCurrentServer, useWorkspace } from "@/engine";
 
@@ -20,7 +21,7 @@ export function useSendFile() {
   };
   return async (file: File, onProgress: (sent: number) => void): Promise<string> => {
     const start = await ask(
-      fetch(`${server.url}/transfer/in`, {
+      engineFetch(server.url, "/transfer/in", {
         method: "POST",
         headers: { ...headers, "x-chausar-size": String(file.size) },
       }),
@@ -30,7 +31,7 @@ export function useSendFile() {
       try {
         const piece = file.slice(sent, sent + PIECE);
         const r = await ask(
-          fetch(`${server.url}/transfer/in/${start.id}?offset=${sent}`, {
+          engineFetch(server.url, `/transfer/in/${start.id}?offset=${sent}`, {
             method: "PUT",
             headers,
             body: piece,
@@ -41,7 +42,7 @@ export function useSendFile() {
       } catch (e) {
         if (++tries > 5) throw e;
         await new Promise((ok) => setTimeout(ok, 1000 * tries));
-        sent = (await ask(fetch(`${server.url}/transfer/in/${start.id}`, { headers }))).received;
+        sent = (await ask(engineFetch(server.url, `/transfer/in/${start.id}`, { headers }))).received;
       }
       onProgress(sent);
     }
@@ -49,8 +50,19 @@ export function useSendFile() {
   };
 }
 
-/** The engine's address for a file it made, to download once. */
-export function useDownloadUrl() {
+/** A normal download can follow a redirect. In private mode fetch the
+ * one-use file without redirects and download from the resulting blob. */
+export function useDownload() {
   const server = useCurrentServer();
-  return (path: string) => `${server.url}${path}`;
+  return async (path: string, name: string) => {
+    if (!path.startsWith("/transfer/out/")) throw new Error("route");
+    let href = server.url + path;
+    if (privateOnly()) {
+      const response = await engineFetch(server.url, path);
+      if (!response.ok) throw new Error("download");
+      href = URL.createObjectURL(await response.blob());
+      setTimeout(() => URL.revokeObjectURL(href), 10_000);
+    }
+    Object.assign(document.createElement("a"), { href, download: name }).click();
+  };
 }

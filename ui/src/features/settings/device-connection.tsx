@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useCurrentServer, useEngine, useStatus } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Section, Time } from "@/kit";
+import { PrivateNetwork } from "@/shell/private-network";
 import { InstallApp } from "@/shell/install";
 
 export function DeviceConnection() {
@@ -42,6 +43,7 @@ export function DeviceConnection() {
             "If you lose the connection, keep this page open to read it. Reopening private work requires a connection.",
           )}
         </p>
+        <PrivateNetwork />
         <InstallApp />
       </div>
     </Section>

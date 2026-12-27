@@ -14,3 +14,11 @@ Reconnect with the last `seq` you saw; nothing durable is missed. Signals are no
 `POST /api/op/{name}` does one call with `Authorization: Bearer` and optional `x-chausar-workspace`.
 
 For trusted owner scripts, see [how to ask an agent and check the result](guides/local-scripts.md).
+
+## Private addresses on desktop
+
+Under **Settings → This device → Connection on this device**, turn on **Private addresses only** to restrict direct engine connections across this desktop's windows. You can also change it before reviewing an invitation or on the connection screen. Turning it off allows saved connections to resume. The choice stays on this device.
+
+The desktop checks the destination before sending a pairing code or key, opening or retrying a socket, or transferring files. Use a trusted HTTPS certificate for the literal IP address. The allowed remote ranges are `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, shared space `100.64.0.0/10` used by some VPNs, and IPv6 `fc00::/7`. Local loopback addresses `127.0.0.1` and `[::1]` are also allowed, subject to the desktop's existing transport restrictions. Names are blocked without a DNS lookup. There is no public fallback or separate signaling server.
+
+This checks the address the app opens. It cannot verify the path through a system proxy, VPN or forwarding tunnel. It does not change incoming access to the engine, browser clients, or the engine's own outgoing connections, including work delegated to another server.

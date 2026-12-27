@@ -3,6 +3,7 @@
  * replayed from the last one seen, and live signals. Nothing here knows about React.
  */
 import type { Error as EngineErrorShape, Event } from "@/contracts";
+import { canConnect, onNetworkChange } from "./network";
 import { t } from "@/i18n";
 import type { Input, OpName, Output } from "./ops";
 
@@ -86,6 +87,7 @@ export class Engine {
   private handshake: ReturnType<typeof setTimeout> | undefined;
   private resubscribe: ReturnType<typeof setTimeout> | undefined;
   private closed = true;
+  private stopWatching?: () => void;
   private probe = false;
   private listeners = new Set<() => void>();
   private eventListeners = new Set<(e: Event) => void>();
@@ -98,6 +100,7 @@ export class Engine {
   open() {
     if (!this.closed) return;
     this.closed = false;
+    this.stopWatching = onNetworkChange(() => this.allowed());
     window.addEventListener("online", this.nudge);
     window.addEventListener("offline", this.nudge);
     window.addEventListener("pageshow", this.nudge);
@@ -107,6 +110,7 @@ export class Engine {
   }
   close() {
     this.closed = true;
+    this.stopWatching?.();
     clearTimeout(this.retry);
     clearTimeout(this.resubscribe);
     clearTimeout(this.handshake);
@@ -220,6 +224,23 @@ export class Engine {
 
   // --- connection ------------------------------------------------------------------------------
 
+  // A saved login may be open in another window or in the computer chooser.
+  // Stop it in place. Never retry it through another address.
+  private allowed() {
+    if (canConnect(this.link.url)) return true;
+    if (!this.closed && this.status.state !== "denied") {
+      if (this.status.state === "online") {
+        // Keep the usual uncertain result for changes already sent.
+        const ws = this.socket;
+        this.dropped(false);
+        ws?.close();
+      }
+      clearTimeout(this.retry);
+      this.refused(t("Private addresses only"));
+    }
+    return false;
+  }
+
   private connect() {
     if (this.closed || this.status.state !== "connecting") return;
     clearTimeout(this.handshake);
@@ -227,6 +248,7 @@ export class Engine {
     this.socket = null;
     old?.close();
     this.setStatus({ state: "connecting", since: this.lastSeen, attempt: this.attempt });
+    if (!this.allowed()) return;
     let ws: WebSocket;
     try {
       ws = new WebSocket(this.link.url.replace(/^http/, "ws").replace(/\/$/, "") + "/rpc");
@@ -238,7 +260,8 @@ export class Engine {
     // Some networks accept a socket without returning the authenticated hello.
     this.handshake = setTimeout(() => this.expire(ws), HELLO_TIMEOUT);
     ws.onopen = () => {
-      if (this.socket === ws) ws.send(JSON.stringify({ token: this.link.token, protocol: offer }));
+      if (this.socket === ws && this.allowed())
+        ws.send(JSON.stringify({ token: this.link.token, protocol: offer }));
     };
     ws.onmessage = (m) => {
       if (this.socket === ws) this.receive(JSON.parse(m.data as string) as Frame);
@@ -254,7 +277,7 @@ export class Engine {
     ws.close();
   }
 
-  private dropped() {
+  private dropped(retry = true) {
     clearTimeout(this.handshake);
     clearTimeout(this.resubscribe);
     this.socket = null;
@@ -274,7 +297,7 @@ export class Engine {
         );
       }
     }
-    if (this.closed || this.status.state === "denied") return;
+    if (!retry || this.closed || this.status.state === "denied") return;
     const wait = Math.min(MAX_WAIT, 250 * 2 ** Math.min(this.attempt, 6)) * (0.75 + Math.random() / 2);
     this.attempt++;
     this.setStatus({
@@ -361,7 +384,7 @@ export class Engine {
   }
   /** Older peers acknowledge a subscription in place of a separate connection check. */
   private subscribeNow(checkOnly = false): Promise<unknown> {
-    if (this.status.state !== "online") return Promise.resolve();
+    if (this.status.state !== "online" || !this.allowed()) return Promise.resolve();
     const id = this.nextId++;
     const frame = JSON.stringify(
       checkOnly
@@ -412,7 +435,7 @@ export class Engine {
   }
 
   private send(frame: string) {
-    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(frame);
+    if (this.socket?.readyState === WebSocket.OPEN && this.allowed()) this.socket.send(frame);
   }
   private setStatus(s: Status) {
     this.status = s;

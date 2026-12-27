@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { Output } from "./ops";
 
 export type StoredFile = Output<"files.get">;
+import { engineFetch, onNetworkChange, privateOnly } from "./network";
 import { EngineError } from "./client";
 import { useCurrentServer, useWorkspace } from "./react";
 import type { Server } from "./servers";
@@ -19,8 +20,8 @@ async function failed(r: Response): Promise<EngineError> {
   return new EngineError(body?.error ?? { code: "unavailable", message: "That file could not be moved." });
 }
 
-function fileUrl(server: Server, id: string, version?: number | null) {
-  return server.url + "/files/" + encodeURIComponent(id) + (version == null ? "" : "?v=" + version);
+function filePath(id: string, version?: number | null) {
+  return "/files/" + encodeURIComponent(id) + (version == null ? "" : "?v=" + version);
 }
 
 type Transfer = {
@@ -47,7 +48,14 @@ function trackedPost(url: string, body: File, auth: Record<string, string>, trac
       if (request.status < 200 || request.status > 599) return reject(new TypeError("Failed to fetch"));
       resolve(new Response(request.responseText || null, { status: request.status }));
     };
-    request.onloadend = () => signal.removeEventListener("abort", cancel);
+    // XHR cannot refuse redirects. Stop even a private upload when tightening the policy.
+    const stop = onNetworkChange(() => {
+      if (privateOnly()) cancel();
+    });
+    request.onloadend = () => {
+      stop();
+      signal.removeEventListener("abort", cancel);
+    };
     signal.addEventListener("abort", cancel, { once: true });
     request.send(body);
   });
@@ -57,7 +65,7 @@ export function useFiles() {
   const server = useCurrentServer();
   const workspace = useWorkspace().id;
   const read = async (id: string, version?: number | null): Promise<Blob> => {
-    const r = await fetch(fileUrl(server, id, version), { headers: headers(server, workspace) });
+    const r = await engineFetch(server.url, filePath(id, version), { headers: headers(server, workspace) });
     if (!r.ok) throw await failed(r);
     return r.blob();
   };
@@ -77,7 +85,8 @@ export function useFiles() {
       for (let n = 1; ; n++) {
         const path = retryPath ?? `${folder}/${stem}${n > 1 ? ` ${n}` : ""}${ext}`;
         const guard = ownerDraft ? "&owner_draft=true" : "";
-        const url = `${server.url}/files?expect_version=0&path=${encodeURIComponent(path)}${guard}`;
+        const receipt = tracking ? "&upload_id=" + encodeURIComponent(tracking.attempt.id) : "";
+        const url = `/files?expect_version=0&path=${encodeURIComponent(path)}${guard}${receipt}`;
         const auth = {
           ...headers(server, workspace),
           "content-type": file.type || "application/octet-stream",
@@ -86,14 +95,16 @@ export function useFiles() {
           tracking.attempt.path = path;
           tracking.report(0);
         }
-        const r = tracking
-          ? await trackedPost(
-              url + "&upload_id=" + encodeURIComponent(tracking.attempt.id),
-              file,
-              auth,
-              tracking,
-            )
-          : await fetch(url, { method: "POST", headers: auth, body: file });
+        const r =
+          tracking && !privateOnly()
+            ? await trackedPost(server.url + url, file, auth, tracking)
+            : await engineFetch(server.url, url, {
+                method: "POST",
+                headers: auth,
+                body: file,
+                signal: tracking?.signal,
+              });
+        if (tracking && r.ok) tracking.report(file.size);
         if (r.ok) {
           const [one] = ((await r.json()) as { ok: StoredFile[] }).ok;
           if (one) return one;
@@ -125,7 +136,7 @@ export function useFileUrl(
     if (!id) return;
     const stop = new AbortController();
     let made: string | null = null;
-    fetch(fileUrl(server, id, version), {
+    engineFetch(server.url, filePath(id, version), {
       headers: headers(server, workspace),
       signal: stop.signal,
     })

@@ -1,4 +1,5 @@
 import { beforeEach, afterEach, it, expect, vi } from "vitest";
+import { setPrivateOnly } from "@/engine/network";
 import { Engine } from "@/engine/client";
 
 // An in-process transport with a controllable handshake and delivery. No real servers.
@@ -9,7 +10,7 @@ class Socket {
   onmessage?: (m: { data: string }) => void;
   onclose?: () => void;
   sent: string[] = [];
-  constructor() {
+  constructor(readonly url: string) {
     sockets.push(this);
   }
   send(frame: string) {
@@ -176,3 +177,72 @@ it.each([
     expect(sockets).toHaveLength(1);
   },
 );
+
+// Simulate another desktop window writing a policy before this one gets
+// its storage event. No test ever creates a real network connection.
+function desktop() {
+  window.__CHAUSAR__ = { url: "http://127.0.0.1:4680", token: "local" };
+  let value: string | null = null;
+  vi.stubGlobal("localStorage", {
+    getItem: () => value,
+    setItem: (_key: string, next: string) => {
+      value = next;
+    },
+  });
+  return () => {
+    value = "on";
+  };
+}
+
+it("checks the route before the first socket and again before handing over a token", () => {
+  const restrict = desktop();
+  const first = sockets[0]!;
+  restrict();
+  first.onopen?.();
+  expect(first.sent).toEqual([]);
+  expect(first.readyState).toBe(3);
+  engine.close();
+  engine.open();
+  expect(engine.status.state).toBe("denied");
+  expect(sockets).toHaveLength(1);
+});
+
+it("does not retry a public address after a policy change, including wake and manual retry", async () => {
+  const restrict = desktop();
+  const first = sockets[0]!;
+  first.greet();
+  const read = engine.call("workspaces.list", {}, { repeatable: true });
+  first.close();
+  restrict();
+  engine.retryNow();
+  await expect(read).rejects.toMatchObject({ message: "Private addresses only" });
+  window.dispatchEvent(new Event("pageshow"));
+  vi.advanceTimersByTime(30000);
+  expect(sockets).toHaveLength(1);
+});
+
+it("closes a live public channel on opt-in without replaying a write, leaving private retries authenticated", async () => {
+  desktop();
+  const first = sockets[0]!;
+  first.greet();
+  const write = engine.call("workflows.archive", { id: "example" });
+  setPrivateOnly(true);
+  await expect(write).rejects.toMatchObject({ code: "uncertain" });
+  expect(first.readyState).toBe(3);
+  engine.close();
+  engine = new Engine({ url: "https://10.1.2.3:8443", token: "example" });
+  engine.open();
+  sockets[1]!.close();
+  vi.advanceTimersByTime(1000);
+  expect(sockets.map((s) => s.url)).toEqual([
+    "wss://local.invalid/rpc",
+    "wss://10.1.2.3:8443/rpc",
+    "wss://10.1.2.3:8443/rpc",
+  ]);
+  const next = sockets[2]!;
+  next.onopen?.();
+  expect(JSON.parse(next.sent[0]!)).toMatchObject({ token: "example", protocol: { min: 1, max: 2 } });
+  expect(engine.status.state).toBe("connecting");
+  next.greet();
+  expect(engine.status.state).toBe("online");
+});

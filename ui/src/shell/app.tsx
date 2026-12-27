@@ -10,6 +10,7 @@ import {
   useOperations,
   useStatus,
 } from "@/engine";
+import { usePrivateOnly } from "@/engine/network";
 import { type Server, currentServer, openServer, servers, windowComputer } from "@/engine/servers";
 import { t } from "@/i18n";
 import { Logo } from "@/kit/logo";
@@ -54,6 +55,7 @@ setActionErrorHandler((e) => {
 export function App() {
   const saved = useStore(servers);
   useStore(windowComputer);
+  usePrivateOnly();
   // Words are read outside React, so a new language redraws everything.
   const language = useStore(prefs, (p) => p.language);
   const server = currentServer(saved);

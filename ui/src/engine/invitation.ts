@@ -1,3 +1,5 @@
+import { engineFetch } from "./network";
+
 /** A one-use invitation is not an engine key. Keep it only in the open dialog. */
 export type Ticket = { origin: string; code: string; local: boolean };
 export function invitation(raw: string): Ticket | null {
@@ -29,7 +31,7 @@ export type Review = {
 
 async function post(ticket: Ticket, revision?: string) {
   const joining = !!revision;
-  const res = await fetch(ticket.origin + (joining ? "/api/pair" : "/api/pair/preview"), {
+  const res = await engineFetch(ticket.origin, joining ? "/api/pair" : "/api/pair/preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "omit",

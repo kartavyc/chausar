@@ -86,3 +86,41 @@ it("the desktop window may hold several engines, and still asks first", async ()
   expect(s.currentServer(s.servers.get())?.url).toBe(EVIL);
   expect(gone).toEqual([]);
 });
+
+it("checks desktop token and pair links again at consent, never opening a pairing page outside review", async () => {
+  const s = await page("tauri://localhost", { url: HOME, token: "mine" });
+  const { setPrivateOnly } = await import("@/engine/network");
+  const local = s.addServer({ url: HOME, token: "mine" });
+  expect(s.takeLink(`${HOME}/#token=example&server=${EVIL}`)).toBe("asks");
+  setPrivateOnly(true);
+  s.answerAsked(true);
+  expect(s.takePairLink(new URL(`${EVIL}/pair#code=ABCD-1234`))).toBe(true);
+  s.answerAsked(true);
+  expect(gone).toEqual([]);
+  expect(s.servers.get().servers).toEqual([local]);
+  const other = "https://10.0.0.8";
+  expect(s.takeLink(`${other}/#token=example`)).toBe("asks");
+  expect(s.currentServer(s.servers.get())).toEqual(local);
+  s.answerAsked(true);
+  expect(s.currentServer(s.servers.get())?.url).toBe(other);
+});
+
+it("blocks saved and window choices in place without silently switching identity or erasing logins", async () => {
+  const s = await page("tauri://localhost", { url: HOME, token: "mine" });
+  const { setPrivateOnly } = await import("@/engine/network");
+  const local = s.addServer({ url: HOME, token: "mine" });
+  const remote = s.addServer({ url: EVIL, token: "remote" }, false);
+  expect(s.selectComputer(remote)).toBe(true);
+  setPrivateOnly(true);
+  expect(s.currentServer(s.servers.get())).toBeNull();
+  expect(s.selectComputer(remote)).toBe(false);
+  s.openServer(local.id);
+  s.openServer(remote.id);
+  expect(s.currentServer(s.servers.get())).toEqual(local);
+  expect(s.servers.get().servers).toContainEqual(remote);
+  setPrivateOnly(false);
+  s.openServer(remote.id);
+  expect(s.currentServer(s.servers.get())).toEqual(remote);
+  setPrivateOnly(true);
+  expect(s.currentServer(s.servers.get())).toBeNull();
+});

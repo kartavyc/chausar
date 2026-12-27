@@ -9,7 +9,7 @@ import { said } from "@/i18n/said";
 import { Button, Code, ErrorNote, Facts, Load, Progress, Section, bytes, date, toast } from "@/kit";
 import { Arrival, PutBack } from "./arrival";
 import { Backups } from "./backups";
-import { useDownloadUrl, useSendFile } from "./upload";
+import { useDownload, useSendFile } from "./upload";
 import { useCan } from "@/shell/role";
 
 export function Data() {
@@ -61,11 +61,14 @@ export function Data() {
 function TakeAlong() {
   const ws = useWorkspace();
   const plan = useOp("transfer.plan", {});
-  const link = useDownloadUrl();
+  const download = useDownload();
+  const save = (r: { url: string; name: string }) => {
+    void download(r.url, r.name).catch(() =>
+      toast({ title: t("Could not download this workspace. Export it again."), tone: "trouble" }),
+    );
+  };
   const out = useAction("transfer.export", {
-    onSuccess: (r) => {
-      Object.assign(document.createElement("a"), { href: link(r.url), download: r.name }).click();
-    },
+    onSuccess: save,
   });
   return (
     <Section title={t("Take one workspace with you")}>
@@ -105,9 +108,9 @@ function TakeAlong() {
             n: out.data.rows,
             files: out.data.pieces,
           })}
-          <a className="underline" href={link(out.data.url)} download={out.data.name}>
+          <button className="underline" onClick={() => save(out.data!)}>
             {t("download it here")}
-          </a>
+          </button>
           .
         </p>
       )}

@@ -1,3 +1,4 @@
+import { engineFetch } from "@/engine/network";
 import { useEffect, useState, type RefObject } from "react";
 import type { Asset } from "@/contracts";
 import { asError, useAction, useCall, useCurrentServer } from "@/engine";
@@ -14,7 +15,7 @@ export function useAssetFile() {
     const link = await call("content.asset_link", { id, minutes: 2, download }, signal);
     if (!link.url.startsWith("/files/" + encodeURIComponent(id) + "?"))
       throw new Error(t("Could not open the file"));
-    const result = await fetch(server.url + link.url, {
+    const result = await engineFetch(server.url, link.url, {
       cache: "no-store",
       credentials: "omit",
       redirect: "error",

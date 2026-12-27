@@ -1,4 +1,7 @@
+import { canConnect, usePrivateOnly } from "@/engine/network";
+import { PrivateNetwork } from "./private-network";
 import { Join } from "./join";
+import { go } from "./router";
 /** The screen before there is an engine to talk to, or when it does not know this device. */
 import { InstallApp } from "./install";
 import { useState } from "react";
@@ -20,7 +23,8 @@ export function ConnectScreen({
   const [text, setText] = useState("");
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const others = known.filter((s) => s.id !== denied?.id);
+  const restricted = usePrivateOnly();
+  const others = known.filter((s) => s.id !== denied?.id && canConnect(s.url));
   const submit = () => {
     const typed = text.trim();
     // A code from "Add a device". The engine's own page trades it for this device's key.
@@ -106,12 +110,30 @@ export function ConnectScreen({
           </div>
         </>
       )}
+      {desktop && (
+        <div className="mt-5">
+          {restricted && known.some((s) => !canConnect(s.url)) && (
+            <p role="status" className="mb-3">
+              {t("Some saved logins are blocked by your private address setting.")}
+            </p>
+          )}
+          <PrivateNetwork />
+        </div>
+      )}
       {others.length > 0 && (
         <section className="mt-8">
           <h2 className="text-sm text-mute">{t("Or open")}</h2>
           <List>
             {others.map((s) => (
-              <Row key={s.id} title={s.name} sub={s.url} onOpen={() => openServer(s.id)} />
+              <Row
+                key={s.id}
+                title={s.name}
+                sub={s.url}
+                onOpen={() => {
+                  if (desktop) go("/", { replace: true });
+                  openServer(s.id);
+                }}
+              />
             ))}
           </List>
         </section>

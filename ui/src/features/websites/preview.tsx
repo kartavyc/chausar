@@ -1,3 +1,4 @@
+import { engineFetch } from "@/engine/network";
 /**
  * The site as a visitor sees it, from a version's own files. The page is read here and shown in a
  * frame that runs nothing: no script, no form, no link leaves. Links inside the site open the page
@@ -29,9 +30,9 @@ const dataUrl = (b: Blob) =>
   });
 
 /** One page made whole: its stylesheet inlined and its pictures as local addresses, scripts gone. */
-async function whole(base: string, file: string, signal: AbortSignal): Promise<string> {
+async function whole(origin: string, base: string, file: string, signal: AbortSignal): Promise<string> {
   const get = async (p: string) => {
-    const r = await fetch(base + p, { signal });
+    const r = await engineFetch(origin, base + p, { signal });
     if (!r.ok) throw new Error(String(r.status));
     return r;
   };
@@ -82,7 +83,7 @@ export function Preview({ v, n, onLatest }: { v: SiteView; n: number | null; onL
   const file = lang === langs[0] ? page : `${lang}/${page}`;
   const shown = useQuery({
     queryKey: ["sites.preview.page", link.data?.path, file],
-    queryFn: ({ signal }) => whole(`${server.url}${link.data!.path}`, file, signal),
+    queryFn: ({ signal }) => whole(server.url, link.data!.path, file, signal),
     enabled: !!link.data,
     staleTime: 60 * 60_000,
     gcTime: 5 * 60_000,

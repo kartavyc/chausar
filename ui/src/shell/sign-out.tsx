@@ -1,3 +1,4 @@
+import { engineFetch } from "@/engine/network";
 import { useState } from "react";
 import { useCurrentServer, useHas, useOp, useStatus } from "@/engine";
 import { currentServer, removeServer, servers } from "@/engine/servers";
@@ -34,7 +35,7 @@ export function DeviceSignOut() {
       // This operation closes all sockets for this identity before replying. The HTTP
       // transport lets us distinguish a confirmed revocation from a connection failure.
       try {
-        const response = await fetch(server.url + "/api/op/devices.sign_out", {
+        const response = await engineFetch(server.url, "/api/op/devices.sign_out", {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + server.token },
           credentials: "omit",

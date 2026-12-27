@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useChosenWorkspace, useCurrentServer, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
+import { canConnect, usePrivateOnly } from "@/engine/network";
 import { openServer, servers } from "@/engine/servers";
 import { useCommands } from "./commands";
 import { t } from "@/i18n";
@@ -332,6 +333,7 @@ function WorkspaceSwitcher({ rail }: { rail: boolean }) {
   const [, choose] = useChosenWorkspace();
   const all = useOp("workspaces.list", {});
   const { servers: known } = useStore(servers);
+  usePrivateOnly();
   const here = useCurrentServer();
   const remote = !!window.__CHAUSAR__ && here.url !== window.__CHAUSAR__.url;
   const [joining, setJoining] = useState(false);
@@ -369,6 +371,7 @@ function WorkspaceSwitcher({ rail }: { rail: boolean }) {
       items: known.map((s) => ({
         label: s.name,
         checked: s.id === here.id,
+        disabled: !canConnect(s.url),
         onSelect: () => {
           go("/", { replace: true });
           openServer(s.id);

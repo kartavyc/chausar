@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Link2 } from "lucide-react";
+import { canConnect, usePrivateOnly } from "@/engine/network";
+import { PrivateNetwork } from "./private-network";
 import { addServer, openServer, servers } from "@/engine/servers";
 import { inspectInvitation, invitation, joinInvitation, type Review } from "@/engine/invitation";
 import { t } from "@/i18n";
@@ -9,8 +11,11 @@ import { go } from "./router";
 export function WelcomeInvites() {
   const [open, set] = useState(false);
   const saved = useStore(servers);
+  usePrivateOnly();
   const others = window.__CHAUSAR__
-    ? saved.servers.filter((s) => s.url !== window.__CHAUSAR__?.url && s.id !== saved.current)
+    ? saved.servers.filter(
+        (s) => s.url !== window.__CHAUSAR__?.url && s.id !== saved.current && canConnect(s.url),
+      )
     : [];
   return (
     <div className="mb-6 flex flex-wrap gap-2">
@@ -33,20 +38,22 @@ export function WelcomeInvites() {
   );
 }
 
-export function Join({ onClose }: { onClose: () => void }) {
+export function Join({ onClose, initial = "" }: { onClose: () => void; initial?: string }) {
+  usePrivateOnly();
   const saved = useStore(servers);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initial);
   const [review, show] = useState<Review>();
   const [busy, wait] = useState(false);
   const [error, fail] = useState<string>();
   const now = useNow(true);
   const ticket = invitation(text);
   const desktop = !!window.__CHAUSAR__;
+  const blocked = !!ticket && !canConnect(ticket.origin);
   const has = () => ticket && servers.get().servers.some((s) => s.id === new URL(ticket.origin).host);
   const existing = ticket ? saved.servers.find((s) => s.id === new URL(ticket.origin).host) : undefined;
   const expired = review && now >= review.expires_at;
   const submit = async () => {
-    if (!ticket || has() || busy || expired) return;
+    if (!ticket || has() || busy || expired || !canConnect(ticket.origin)) return;
     if (!desktop) {
       // Browsers keep each credential on its own origin.
       window.location.assign(ticket.origin + "/pair#code=" + ticket.code);
@@ -62,7 +69,7 @@ export function Join({ onClose }: { onClose: () => void }) {
       const redeem = async () => {
         if (has()) return;
         const token = await joinInvitation(ticket, review);
-        if (has()) return;
+        if (has() || !canConnect(ticket.origin)) return;
         // Never open an old workspace's specific document or chat on another server.
         go("/chat", { replace: true });
         addServer({ url: ticket.origin, token });
@@ -86,11 +93,13 @@ export function Join({ onClose }: { onClose: () => void }) {
       wait(false);
     }
   };
-  const problem = existing
-    ? t("You already have a login here. Use another browser profile for a different person.")
-    : expired
-      ? t("This invitation has expired. Ask for a new one.")
-      : error;
+  const problem = blocked
+    ? t("This address is blocked. Ask for an invitation with a private IP address.")
+    : existing
+      ? t("You already have a login here. Use another browser profile for a different person.")
+      : expired
+        ? t("This invitation has expired. Ask for a new one.")
+        : error;
   return (
     <Dialog
       open
@@ -107,6 +116,7 @@ export function Join({ onClose }: { onClose: () => void }) {
           {existing ? (
             <Button
               kind="primary"
+              disabled={blocked || !canConnect(existing.url)}
               onClick={() => {
                 onClose();
                 go("/", { replace: true });
@@ -116,7 +126,12 @@ export function Join({ onClose }: { onClose: () => void }) {
               {t("Open existing login")}
             </Button>
           ) : (
-            <Button kind="primary" busy={busy} disabled={!ticket || expired} onClick={() => void submit()}>
+            <Button
+              kind="primary"
+              busy={busy}
+              disabled={!ticket || expired || blocked}
+              onClick={() => void submit()}
+            >
               {review ? t("Join server") : t("Review invitation")}
             </Button>
           )}
@@ -124,6 +139,7 @@ export function Join({ onClose }: { onClose: () => void }) {
       }
     >
       <div className="space-y-3">
+        {desktop && !review && !busy && <PrivateNetwork />}
         {!review && (
           <Field
             label={t("One-time invitation link")}

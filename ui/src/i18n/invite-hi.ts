@@ -1,4 +1,23 @@
 export const inviteHi = {
+  "Private addresses only": "सिर्फ़ निजी पते",
+  "Use private addresses only?": "सिर्फ़ निजी पतों से जुड़ें?",
+  "Use private addresses": "निजी पते इस्तेमाल करें",
+  "All desktop windows will disconnect from public addresses and server names. Unfinished transfers may stop. Your saved logins stay here.":
+    "डेस्कटॉप की सभी विंडो में सार्वजनिक पतों और सर्वर के नामों से जुड़े कनेक्शन बंद हो जाएँगे। अधूरे ट्रांसफ़र रुक सकते हैं। आपके सहेजे हुए लॉगिन यहीं रहेंगे।",
+  "Allow public addresses again?": "सार्वजनिक पतों की फिर से अनुमति दें?",
+  "Allow public addresses": "सार्वजनिक पतों की अनुमति दें",
+  "All desktop windows can use public addresses and server names again. An open window may reconnect with its saved login.":
+    "डेस्कटॉप की सभी विंडो फिर से सार्वजनिक पते और सर्वर के नाम इस्तेमाल कर सकेंगी। खुली हुई विंडो अपने सहेजे हुए लॉगिन से फिर जुड़ सकती है।",
+  "Connect this desktop only to this computer or a private IP address over HTTPS. This includes invitations and retries. It does not limit connections made by the server.":
+    "इस डेस्कटॉप को सिर्फ़ इसी कंप्यूटर से या HTTPS पर किसी निजी IP पते से जोड़ें। यह नियम निमंत्रण और दोबारा जुड़ने पर भी लागू होता है। सर्वर के अपने कनेक्शन पर कोई रोक नहीं लगेगी।",
+  "Could not save this choice. Check storage on this device and try again.":
+    "यह चुनाव सहेजा नहीं जा सका। इस डिवाइस में जगह जाँचकर फिर कोशिश करें।",
+  "Some saved logins are blocked by your private address setting.":
+    "निजी पतों की सेटिंग के कारण कुछ सहेजे हुए लॉगिन इस्तेमाल नहीं किए जा सकते।",
+  "This address is blocked. Ask for an invitation with a private IP address.":
+    "इस पते पर रोक है। निजी IP पते वाला निमंत्रण माँगें।",
+  "Could not download this workspace. Export it again.":
+    "यह कार्यस्थान डाउनलोड नहीं हो सका। इसे फिर से निर्यात करें।",
   "Ask the owner of the computer you want to join for a one-time invitation link. You can review access before joining.":
     "जिस कंप्यूटर से जुड़ना है उसके मालिक से एक बार इस्तेमाल होने वाला निमंत्रण लिंक माँगें। जुड़ने से पहले आप अपना एक्सेस जाँच सकते हैं।",
   "To reconnect to {name}, forget this server here first, then use a new invitation.":

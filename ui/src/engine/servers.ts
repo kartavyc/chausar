@@ -1,3 +1,4 @@
+import { canConnect } from "./network";
 import { invitation } from "./invitation";
 /**
  * Which engines this device knows and how it proves itself. A token reaches us three ways: the
@@ -27,6 +28,7 @@ export const windowComputer = store<{ selected?: Server }>(null, {});
 export function selectComputer(server: Server) {
   if (
     !inShell() ||
+    !canConnect(server.url) ||
     !servers.get().servers.some((s) => s.id === server.id && s.url === server.url && s.token === server.token)
   )
     return false;
@@ -81,6 +83,7 @@ export function openServer(id: string) {
   if (s) visit(s);
 }
 function visit(s: Link) {
+  if (!canConnect(s.url)) return;
   const stay = inShell() || s.url === here();
   addServer(s, stay);
   if (!stay) window.location.assign(`${s.url}/#token=${encodeURIComponent(s.token)}`);
@@ -92,7 +95,7 @@ export const asked = store<{ link: Link | { url: string; pair: string } | null }
 /** A link from "Add a device". Its page trades the code in it for this device's own key. */
 export function takePairLink(url: URL): boolean {
   if (!invitation(url.href)) return false;
-  if (url.origin === here()) window.location.assign(url);
+  if (!inShell() && url.origin === here()) window.location.assign(url);
   else asked.set({ link: { url: url.origin, pair: url.href } });
   return true;
 }
@@ -113,7 +116,7 @@ export function readLink(href: string): Link | null {
 export function takeLink(href = window.location.href): "taken" | "asks" | null {
   const link = readLink(href);
   if (!link) return null;
-  if (link.url === here() || link.url === window.__CHAUSAR__?.url) {
+  if (canConnect(link.url) && (link.url === here() || link.url === window.__CHAUSAR__?.url)) {
     addServer(link);
     return "taken";
   }
@@ -123,9 +126,11 @@ export function takeLink(href = window.location.href): "taken" | "asks" | null {
 export function answerAsked(yes: boolean) {
   const { link } = asked.get();
   asked.set({ link: null });
-  if (!link || !yes) return;
-  if ("pair" in link) window.location.assign(link.pair);
-  else visit(link);
+  if (!link || !yes || !canConnect(link.url)) return;
+  if ("pair" in link) {
+    // Desktop opens the in-app review. Never navigate its webview to a pairing page.
+    if (!inShell()) window.location.assign(link.pair);
+  } else visit(link);
 }
 
 /** The engine's own pairing page (`/pair`) leaves the new device's key here and then opens the app. */
@@ -143,7 +148,9 @@ export function boot() {
   if (window.__CHAUSAR__) {
     // Opening the dock must not move a remote workspace back to this computer.
     const dock = new URLSearchParams(window.location.search).get("compact") === "1";
-    addServer(window.__CHAUSAR__, !dock || !currentServer(servers.get()));
+    // A blocked choice still belongs to the other window. Opening the dock
+    // must not make its workspace path resolve on a different engine.
+    addServer(window.__CHAUSAR__, !dock || !selectedServer(servers.get()));
   }
   // Out of the address bar and the history at once, whatever comes of it.
   if (takeLink()) window.history.replaceState(window.history.state, "", window.location.pathname);
@@ -183,6 +190,11 @@ function protectOtherTabs() {
 
 /** In a browser, always the engine the page came from, whatever was saved or asked for. */
 export function currentServer(v: Saved): Server | null {
+  const selected = selectedServer(v);
+  return selected && canConnect(selected.url) ? selected : null;
+}
+
+function selectedServer(v: Saved): Server | null {
   const own = v.servers.find((s) => s.url === here()) ?? null;
   if (!inShell()) return own;
   const choice = windowComputer.get().selected;

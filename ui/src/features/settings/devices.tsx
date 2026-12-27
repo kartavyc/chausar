@@ -7,6 +7,7 @@ import { Ellipsis, Plus } from "lucide-react";
 import { useState } from "react";
 import type { Device, Pairing, Role } from "@/contracts";
 import { useAction, useCurrentServer, useEvents, useOp } from "@/engine";
+import { canConnect, usePrivateOnly } from "@/engine/network";
 import { openServer, removeServer, servers } from "@/engine/servers";
 import { t } from "@/i18n";
 import {
@@ -376,6 +377,7 @@ function Show({ code, onAgain }: { code: Pairing; onAgain: () => void }) {
 /** Other Chausars this device knows, such as one on a server. */
 function Known() {
   const saved = useStore(servers);
+  usePrivateOnly();
   const here = useCurrentServer();
   if (saved.servers.length < 2) return null;
   return (
@@ -391,7 +393,9 @@ function Known() {
               showActions
               actions={
                 <>
-                  <Button onClick={() => openServer(s.id)}>{t("Open")}</Button>
+                  <Button disabled={!canConnect(s.url)} onClick={() => openServer(s.id)}>
+                    {canConnect(s.url) ? t("Open") : t("Private addresses only")}
+                  </Button>
                   {window.__CHAUSAR__?.url !== s.url && (
                     <Button kind="ghost" onClick={() => removeServer(s.id)}>
                       {t("Forget")}
