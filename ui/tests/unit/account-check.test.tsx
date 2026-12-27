@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { Account } from "@/features/account/account";
+import { Consequences, confirmDeletion } from "@/features/account/delete-account";
 import { prefs } from "@/kit/prefs";
 import { checkPage } from "@/features/account/check-page";
 
@@ -19,11 +20,17 @@ it("opens only an independent HTTPS check page without credentials or parameters
     expect(checkPage(raw)).toBeUndefined();
 });
 
-const state = vi.hoisted(() => ({ read: vi.fn(), call: vi.fn() }));
+const state = vi.hoisted(() => ({ read: vi.fn(), call: vi.fn(), confirm: vi.fn(), toast: vi.fn() }));
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useOp: state.read,
+  useHasAll: () => true,
   useCall: () => state.call,
+}));
+vi.mock("@/kit", async (original) => ({
+  ...(await original<typeof import("@/kit")>()),
+  confirm: state.confirm,
+  toast: state.toast,
 }));
 vi.mock("@/kit/time", () => ({ useNow: () => 1000 }));
 const original = prefs.get();
@@ -65,7 +72,47 @@ it("shows only the active email session and separates email sign-out from device
   expect(active).toContain("Signed in as reader@example.test");
   expect(active).toContain("Sign out of email account");
   expect(active).not.toContain("Email me a code");
+  expect(active).toContain("Review account deletion");
+  expect(active).not.toContain("Email me a deletion code");
+  expect(active).not.toContain("Delete email account permanently");
+  expect(page(false, url, 1000)).not.toContain("Review account deletion");
   expect(page(false, url, 1000)).not.toContain("reader@example.test");
   prefs.set({ ...original, language: "hi" });
   expect(page(false, url, 3000)).toContain("ईमेल खाते से साइन आउट करें");
+});
+
+it("names the exact account, every device and exclusions in both languages before sending a code", () => {
+  const view = () => renderToStaticMarkup(<Consequences email="reader+one@example.test" count={2} />);
+  const en = view();
+  for (const words of [
+    "reader+one@example.test",
+    "every device",
+    "2 active sessions",
+    "Workspaces",
+    "credits",
+    "backups",
+    "providers",
+  ])
+    expect(en).toContain(words);
+  prefs.set({ ...original, language: "hi" });
+  const hi = view();
+  for (const words of ["reader+one@example.test", "सभी डिवाइस", "2 सत्र", "बैकअप", "क्रेडिट"])
+    expect(hi).toContain(words);
+  expect(state.call).not.toHaveBeenCalled();
+});
+
+it("waits for the final answer and sends only the reviewed proof after confirmation", async () => {
+  const email = "reader+one@example.test";
+  const proof = { review: "review", request_id: "request", code: "synthetic" };
+  const call = vi.fn().mockResolvedValue({});
+  state.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await confirmDeletion(call, email, proof);
+  expect(state.confirm).toHaveBeenCalledWith(
+    expect.objectContaining({ about: expect.stringContaining(email), danger: true }),
+  );
+  expect(call).not.toHaveBeenCalled();
+  expect(state.toast).not.toHaveBeenCalled();
+  await confirmDeletion(call, email, proof);
+  expect(call).toHaveBeenCalledExactlyOnceWith("account.delete", { ...proof, confirm: true });
+  expect(state.toast).toHaveBeenCalledOnce();
 });

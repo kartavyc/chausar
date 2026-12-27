@@ -82,6 +82,7 @@ impl Module for ServerModule {
     fn migrations(&self) -> Vec<Migration> {
         vec![
             Migration { module: "account", version: 1, sql: include_str!("account/account.sql") },
+            Migration { module: "account", version: 2, sql: include_str!("account/deletion.sql") },
             Migration { module: "server", version: 1, sql: include_str!("server.sql") },
             Migration { module: "server", version: 2, sql: include_str!("server_2.sql") },
             // The lifecycles of other engines and of work given to them, under a name of their own.

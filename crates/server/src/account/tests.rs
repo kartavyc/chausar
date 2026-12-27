@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
+mod deletion;
+
 const EMAIL: &str = "reader+one@example.test";
 const REQUEST: &str = "account.request_code";
 const VERIFY: &str = "account.verify";
@@ -38,6 +40,16 @@ fn config() -> Value {
 type Inbox = Arc<Mutex<Vec<Secret>>>;
 
 async fn start() -> (Ctx, Inbox) {
+    start_at(Autonomy::Suggest, None).await
+}
+
+#[derive(Default)]
+struct PauseDelivery {
+    started: tokio::sync::Notify,
+    resume: tokio::sync::Notify,
+}
+
+async fn start_at(level: Autonomy, pause: Option<Arc<PauseDelivery>>) -> (Ctx, Inbox) {
     let inbox = Inbox::default();
     let received = inbox.clone();
     let config = config();
@@ -64,7 +76,20 @@ async fn start() -> (Ctx, Inbox) {
                 let text = body["text"].as_str().unwrap();
                 let code = text.lines().next().unwrap();
                 assert!(code.len() == 8 && code.bytes().all(|b| b.is_ascii_digit()));
+                let deletion = body["subject"].as_str().unwrap().contains("deletion");
+                if deletion {
+                    assert_eq!(body["to"], json!([EMAIL]));
+                    assert!(text.contains("permanently delete") && text.contains("मिटाने"));
+                }
                 received.lock().unwrap().push(Secret::new(code));
+                let later = received.lock().unwrap().len() > 1;
+                if let Some(pause) = pause
+                    && !deletion
+                    && later
+                {
+                    pause.started.notify_one();
+                    pause.resume.notified().await;
+                }
                 // An upstream error can echo the entire secret message. Never retain it.
                 if body["to"][0] == "error@example.test" {
                     return (axum::http::StatusCode::BAD_REQUEST, Json(body));
@@ -75,8 +100,7 @@ async fn start() -> (Ctx, Inbox) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let k = testkit::kernel(vec![Box::new(ServerModule::default()), Box::new(Local(url, Autonomy::Suggest))])
-        .await;
+    let k = testkit::kernel(vec![Box::new(ServerModule::default()), Box::new(Local(url, level))]).await;
     let c = testkit::owner(&k);
     assert!(c.call(STATUS, json!({})).await.unwrap()["check_url"].is_null());
     assert_eq!(c.call(REQUEST, request(EMAIL)).await.unwrap_err().code, Code::Missing);
@@ -88,18 +112,29 @@ fn request(email: &str) -> Value {
     json!({"email":email,"proof":Uuid::new_v4().to_string()})
 }
 async fn challenge(c: &Ctx, inbox: &Inbox) -> Value {
-    let out = c.call(REQUEST, request(EMAIL)).await.unwrap();
+    challenge_for(c, inbox, EMAIL).await
+}
+async fn challenge_for(c: &Ctx, inbox: &Inbox, email: &str) -> Value {
+    let out = c.call(REQUEST, request(email)).await.unwrap();
     let input = inbox.lock().unwrap();
     let code = input.last().unwrap().expose();
     assert!(!out.to_string().contains(code));
-    json!({"email":EMAIL,"request_id":out["request_id"],"code":code})
+    json!({"email":email,"request_id":out["request_id"],"code":code})
 }
 fn phone(k: &Kernel) -> Ctx {
-    k.db().write(|tx| {
-        tx.execute("INSERT INTO devices(id,name,role,token_hash,created_at) VALUES('phone','phone','owner','test',0)", [])?;
-        Ok(())
-    }).unwrap();
-    testkit::owner(k).with_device(Some("phone"), true).with_remote_origin(true)
+    paired(k, "phone")
+}
+fn paired(k: &Kernel, id: &str) -> Ctx {
+    k.db()
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO devices(id,name,role,token_hash,created_at) VALUES(?1,?1,'owner',?1,0)",
+                [id],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    testkit::owner(k).with_device(Some(id), true).with_remote_origin(true)
 }
 
 #[tokio::test]

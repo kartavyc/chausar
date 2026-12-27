@@ -1,6 +1,7 @@
 //! Optional identities on this engine. A session belongs to the authenticated owner device.
 //! It is never a bearer credential, a device pairing, or a grant to a workspace.
 mod codes;
+mod deletion;
 mod delivery;
 #[cfg(test)]
 mod tests;
@@ -184,6 +185,7 @@ pub(super) fn on_start(k: &Kernel) -> Result<()> {
 
 pub(super) fn register(s: &mut Setup) {
     s.machine::<codes::EmailCode>();
+    deletion::register(s);
     s.ops.add(
         Op::read("account.status", "Check email sign-in on this device").ui_only(),
         |c: Ctx, _: Empty| async move {

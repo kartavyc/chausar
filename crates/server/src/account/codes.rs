@@ -1,4 +1,4 @@
-use super::{EmailService, EmailSession, KEY, address, delivery, device, service};
+use super::{EmailService, EmailSession, KEY, address, deletion, delivery, device, service};
 use chausar_kernel::address::Address;
 use chausar_kernel::rusqlite::{OptionalExtension, params};
 use chausar_kernel::{Code, Ctx, DAY, Error, HOUR, MINUTE, Result, Secret, Tx, new_id};
@@ -72,7 +72,7 @@ fn missing() -> Error {
     Error::missing("account", "Set up email sign-in on this computer first.")
 }
 
-fn invalid() -> Error {
+pub(super) fn invalid() -> Error {
     Error::new(Code::AuthRequired, "This code is incorrect or no longer valid.")
         .recovery("Use the latest email on the device that requested it, or ask for a new code.")
 }
@@ -91,26 +91,87 @@ pub(super) fn close(tx: &Tx, device: Option<&str>) -> Result<()> {
 }
 
 pub(super) fn prune(tx: &Tx) -> Result<()> {
-    tx.execute("DELETE FROM account_requests WHERE created_at<=?", [tx.now - HOUR])?;
+    tx.execute(
+        "DELETE FROM account_requests WHERE created_at<=? OR state IN ('used','closed')",
+        [tx.now - LIFETIME],
+    )?;
+    tx.execute("DELETE FROM account_rate_limits WHERE created_at<=?", [tx.now - HOUR])?;
     tx.execute("DELETE FROM account_sessions WHERE expires_at<=?", [tx.now])?;
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Purpose<'a> {
+    Login(&'a Address),
+    Delete(&'a str),
+}
+
+impl Purpose<'_> {
+    pub(super) fn operation(self) -> &'static str {
+        match self {
+            Self::Login(_) => "account.request_code",
+            Self::Delete(_) => "account.request_deletion_code",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Login(_) => "login",
+            Self::Delete(_) => "delete",
+        }
+    }
+
+    fn verifier(self, c: &Ctx, tx: &Tx, id: &str, email: &str, code: &Secret) -> Result<Hmac<Sha256>> {
+        let device = device(c, tx)?;
+        match self {
+            Self::Login(_) => mac(c, tx, &["code", id, device, email, code.expose()]),
+            Self::Delete(review) => mac(c, tx, &["delete", id, device, email, review, code.expose()]),
+        }
+    }
+}
+
+fn destination(c: &Ctx, tx: &Tx, email: &str) -> Result<Vec<u8>> {
+    Ok(mac(c, tx, &["destination", email])?.finalize().into_bytes().to_vec())
+}
+
+pub(super) fn erase(c: &Ctx, tx: &Tx, email: &str) -> Result<()> {
+    let tag = destination(c, tx, email)?;
+    if tx.execute("DELETE FROM account_requests WHERE destination=?", [tag])? == 0 {
+        return Err(invalid());
+    }
     Ok(())
 }
 
 fn reserve(
     c: &Ctx,
     tx: &Tx,
-    address: &Address,
+    purpose: Purpose<'_>,
     proof: &Secret,
     code: &Secret,
-) -> Result<(EmailChallenge, EmailService)> {
+) -> Result<(EmailChallenge, EmailService, String)> {
     let device = device(c, tx)?;
     let config = service(c, tx)?.ok_or_else(missing)?;
     prune(tx)?;
-    if super::session(tx, device, tx.now)?.is_some() {
-        return Err(Error::conflict("Sign out of the current email account first."));
-    }
+    let address = match purpose {
+        Purpose::Login(email) => {
+            if super::session(tx, device, tx.now)?.is_some() {
+                return Err(Error::conflict("Sign out of the current email account first."));
+            }
+            email.clone()
+        }
+        Purpose::Delete(seen) => address(&deletion::recipient(c, tx, tx.now, seen)?)?,
+    };
     let email = address.text();
     let mailbox = mac(c, tx, &["mailbox", &address.key()])?.finalize().into_bytes().to_vec();
+    if matches!(purpose, Purpose::Delete(_))
+        && tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM account_requests WHERE legacy_mailbox=?)",
+            [&mailbox],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Err(Error::conflict("An earlier sign-in code may still work. Try again in ten minutes."));
+    }
     let proof = Sha256::digest(proof.expose().as_bytes()).to_vec();
     let new_address: bool =
         tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM email_accounts WHERE email=?)", [&email], |r| {
@@ -118,13 +179,16 @@ fn reserve(
         })?;
     // Check and reserve together, before either network call. Include failed attempts and
     // aliases in the limits, but always verify the exact address the code went to.
+    // Use a separate device tag in the rate history. During the first hour
+    // after upgrade, include any legacy entries that still name this device.
+    let device_tag = hex::encode(mac(c, tx, &["device", device])?.finalize().into_bytes());
     let busy: bool = tx.query_row(
-        "SELECT count(*)>=30 OR count(*) FILTER(WHERE device=?1)>=10
+        "SELECT count(*)>=30 OR count(*) FILTER(WHERE device IN (?1,?6))>=10
             OR count(*) FILTER(WHERE mailbox=?2)>=5
-            OR count(*) FILTER(WHERE (mailbox=?2 OR device=?1) AND created_at>?3)>0
+            OR count(*) FILTER(WHERE (mailbox=?2 OR device IN (?1,?6)) AND created_at>?3)>0
             OR (?4 AND count(*) FILTER(WHERE new_address=1)>=5)
-            OR count(*) FILTER(WHERE proof=?5)>0 FROM account_requests",
-        params![device, mailbox, tx.now - MINUTE, new_address, proof],
+            OR count(*) FILTER(WHERE proof=?5)>0 FROM account_rate_limits",
+        params![device_tag, mailbox, tx.now - MINUTE, new_address, proof, device],
         |r| r.get(0),
     )?;
     if busy {
@@ -133,26 +197,37 @@ fn reserve(
     }
     close(tx, Some(device))?;
     let id = new_id("email");
-    let verifier =
-        mac(c, tx, &["code", &id, device, &email, code.expose()])?.finalize().into_bytes().to_vec();
+    let verifier = purpose.verifier(c, tx, &id, &email, code)?.finalize().into_bytes().to_vec();
+    let destination = destination(c, tx, &email)?;
     tx.execute(
-        "INSERT INTO account_requests(id,device,mailbox,proof,verifier,new_address,state,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,'sending',?,?)",
-        params![id, device, mailbox, proof, verifier, new_address, tx.now, tx.now],
+        "INSERT INTO account_rate_limits(device,mailbox,proof,new_address,created_at) VALUES(?,?,?,?,?)",
+        params![device_tag, mailbox, proof, new_address, tx.now],
     )?;
-    Ok((EmailChallenge { request_id: id, expires_at: tx.now + LIFETIME }, config))
+    tx.execute(
+        "INSERT INTO account_requests(id,device,destination,purpose,verifier,state,created_at,updated_at)
+         VALUES(?,?,?,?,?,'sending',?,?)",
+        params![id, device, destination, purpose.name(), verifier, tx.now, tx.now],
+    )?;
+    Ok((EmailChallenge { request_id: id, expires_at: tx.now + LIFETIME }, config, email))
 }
 
 pub(super) async fn request(c: Ctx, input: RequestEmailCode) -> Result<EmailChallenge> {
     let email = address(&input.email)?;
-    let proof = Secret::new(input.proof.trim());
+    issue(c, Purpose::Login(&email), &input.proof).await
+}
+
+pub(super) async fn issue(c: Ctx, purpose: Purpose<'_>, proof: &str) -> Result<EmailChallenge> {
+    let proof = Secret::new(proof.trim());
     if proof.expose().is_empty() || proof.expose().len() > 2048 {
         return Err(delivery::check_failed());
     }
     let code = code()?;
-    let (challenge, config) = c.write(|tx| reserve(&c, tx, &email, &proof, &code))?;
+    let (challenge, config, email) = c.write(|tx| reserve(&c, tx, purpose, &proof, &code))?;
     let id = &challenge.request_id;
     let active = |db: &chausar_kernel::rusqlite::Connection| {
+        if let Purpose::Delete(seen) = purpose {
+            deletion::recipient(&c, db, c.k.now(), seen)?;
+        }
         let open: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM account_requests WHERE id=? AND device=? AND state='sending')",
             params![id, device(&c, db)?],
@@ -164,17 +239,17 @@ pub(super) async fn request(c: Ctx, input: RequestEmailCode) -> Result<EmailChal
         Ok(())
     };
     let delivered = async {
-        delivery::check(&c, &config, id, &proof).await?;
+        delivery::check(&c, &config, id, &proof, purpose).await?;
         c.read(active)?;
         if let Some(ws) = c.workspace_opt()
-            && c.k.is_forgotten(&ws, &[email.text()], None)?.contains(&true)
+            && c.k.is_forgotten(&ws, std::slice::from_ref(&email), None)?.contains(&true)
         {
             return Err(Error::new(
                 Code::Denied,
                 "This person asked to be forgotten, so Chausar does not contact them.",
             ));
         }
-        delivery::send(&c, &config, id, &email.text(), &code).await
+        delivery::send(&c, &config, id, &email, &code, purpose).await
     }
     .await;
     if let Err(e) = delivered {
@@ -198,44 +273,58 @@ pub(super) async fn request(c: Ctx, input: RequestEmailCode) -> Result<EmailChal
     Ok(challenge)
 }
 
+// Return false on a miss: an error inside the transaction would roll back the attempt.
+pub(super) fn matches(
+    c: &Ctx,
+    tx: &Tx,
+    id: &str,
+    email: &str,
+    code: &Secret,
+    purpose: Purpose<'_>,
+) -> Result<bool> {
+    let device = device(c, tx)?;
+    let row = tx
+        .query_row(
+            "SELECT verifier,attempts,created_at FROM account_requests
+             WHERE id=? AND device=? AND purpose=? AND state='open'",
+            params![id, device, purpose.name()],
+            |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)),
+        )
+        .optional()?;
+    let Some((verifier, attempts, created)) = row else { return Ok(false) };
+    if tx.now < created || tx.now >= created + LIFETIME {
+        tx.advance::<EmailCode>(id, CodeEvent::Close, None)?;
+        return Ok(false);
+    }
+    if code.expose().len() != 8 || purpose.verifier(c, tx, id, email, code)?.verify_slice(&verifier).is_err()
+    {
+        tx.execute("UPDATE account_requests SET attempts=attempts+1 WHERE id=?", [id])?;
+        if attempts + 1 >= ATTEMPTS {
+            tx.advance::<EmailCode>(id, CodeEvent::Close, None)?;
+        }
+        return Ok(false);
+    }
+    Ok(true)
+}
+
 pub(super) fn verify(c: &Ctx, input: VerifyEmail) -> Result<EmailSession> {
-    let email = address(&input.email)?.text();
-    let id = input.request_id;
+    let address = address(&input.email)?;
+    let email = address.text();
     let code = Secret::new(input.code);
-    // Return None on a miss: an error inside the transaction would roll back the attempt.
     let result = c.write(|tx| {
         let device = device(c, tx)?;
-        let row = tx
-            .query_row(
-                "SELECT verifier,attempts,created_at FROM account_requests
-                 WHERE id=? AND device=? AND state='open'",
-                params![id, device],
-                |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)),
-            )
-            .optional()?;
-        let Some((verifier, attempts, created)) = row else { return Ok(None) };
-        if tx.now < created || tx.now >= created + LIFETIME {
-            tx.advance::<EmailCode>(&id, CodeEvent::Close, None)?;
+        if !matches(c, tx, &input.request_id, &email, &code, Purpose::Login(&address))? {
             return Ok(None);
         }
-        if code.expose().len() != 8
-            || mac(c, tx, &["code", &id, device, &email, code.expose()])?.verify_slice(&verifier).is_err()
-        {
-            tx.execute("UPDATE account_requests SET attempts=attempts+1 WHERE id=?", [&id])?;
-            if attempts + 1 >= ATTEMPTS {
-                tx.advance::<EmailCode>(&id, CodeEvent::Close, None)?;
-            }
-            return Ok(None);
-        }
-        tx.advance::<EmailCode>(&id, CodeEvent::Use, None)?;
+        tx.advance::<EmailCode>(&input.request_id, CodeEvent::Use, None)?;
         tx.execute(
             "INSERT INTO email_accounts(id,email,created_at) VALUES(?,?,?) ON CONFLICT(email) DO NOTHING",
             params![new_id("acct"), email, tx.now],
         )?;
         tx.execute(
-            "INSERT OR REPLACE INTO account_sessions(device,account_id,started_at,expires_at)
-             SELECT ?,id,?,? FROM email_accounts WHERE email=?",
-            params![device, tx.now, tx.now + 30 * DAY, email],
+            "INSERT OR REPLACE INTO account_sessions(device,account_id,started_at,expires_at,generation)
+             SELECT ?,id,?,?,? FROM email_accounts WHERE email=?",
+            params![device, tx.now, tx.now + 30 * DAY, new_id("login"), email],
         )?;
         super::changed(tx)?;
         super::session(tx, device, tx.now)

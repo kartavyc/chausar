@@ -1,4 +1,25 @@
 export const hi = {
+  "Review account deletion": "खाता मिटाने से पहले जाँचें",
+  "Delete the email account for {email} on this server?": "इस सर्वर से {email} का ईमेल खाता मिटाएँ?",
+  "This permanently removes the account and its codes. It signs this account out on every device.":
+    "इससे खाता और उसके कोड हमेशा के लिए मिट जाएँगे। सभी डिवाइस पर इस खाते से साइन आउट हो जाएगा।",
+  "You have 1 active session.": "आपका 1 सत्र चालू है।",
+  "You have {n} active sessions.": "आपके {n} सत्र चालू हैं।",
+  "Workspaces, files, device access, other accounts, subscriptions and credits stay as they are.":
+    "कार्यस्थान, फ़ाइलें, डिवाइस की पहुँच, दूसरे खाते, सदस्यताएँ और क्रेडिट वैसे ही रहेंगे।",
+  "This does not erase backups or records held by email and verification providers. The server keeps delivery receipts and short-term limits on code requests.":
+    "बैकअप और ईमेल व पुष्टि सेवाओं के पास मौजूद रिकॉर्ड नहीं मिटेंगे। सर्वर पर ईमेल भेजने की रसीदें रहेंगी और कोड माँगने की सीमा थोड़े समय तक लागू रहेगी।",
+  "Open Chausar separately from the person check page to request a deletion code.":
+    "खाता मिटाने का कोड माँगने के लिए चौसर को इंसान होने की पुष्टि वाले पेज से अलग खोलें।",
+  "Wait at least a minute after your last code. Complete a new person check, then request a separate deletion code.":
+    "पिछले कोड के बाद कम से कम एक मिनट रुकें। फिर से पुष्टि करें कि आप इंसान हैं और खाता मिटाने के लिए अलग कोड माँगें।",
+  "Email me a deletion code": "खाता मिटाने का कोड ईमेल से भेजें",
+  "Continue to confirmation": "पुष्टि के लिए आगे बढ़ें",
+  "Permanently delete this account?": "यह खाता हमेशा के लिए मिटाएँ?",
+  "This deletes {email} on this server and ends all its sessions. You cannot undo this.":
+    "इस सर्वर से {email} का खाता मिट जाएगा और इसके सभी सत्र समाप्त हो जाएँगे। इसे वापस नहीं लिया जा सकता।",
+  "Delete email account permanently": "ईमेल खाता हमेशा के लिए मिटाएँ",
+  "Email account deleted from this server": "इस सर्वर से ईमेल खाता मिट गया",
   "Email account": "ईमेल खाता",
   "Email sign-in is optional. You can work offline without it. Signing in here gives no access to workspaces or owner controls.":
     "ईमेल से साइन इन करना वैकल्पिक है। इसके बिना आप ऑफ़लाइन काम कर सकते हैं। यहाँ साइन इन करने से कार्यस्थानों की पहुँच या मालिक के अधिकार नहीं मिलते।",

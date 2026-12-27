@@ -2,6 +2,8 @@ import { useState } from "react";
 import { asError, type EngineError, type Input as OpInput, type Output, useCall, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Field, Input, Section, Waiting, confirm, full, useNow } from "@/kit";
+import { CodeField, PersonCheck } from "./code-fields";
+import { DeleteAccount } from "./delete-account";
 import { checkPage } from "./check-page";
 
 type Pending = Output<"account.request_code"> & { email: string };
@@ -73,6 +75,13 @@ export function Account() {
             <Button busy={busy} onClick={signOut}>
               {t("Sign out of email account")}
             </Button>
+            <DeleteAccount
+              key={JSON.stringify([session.account_id, session.expires_at])}
+              session={session}
+              page={page}
+              busy={busy}
+              run={run}
+            />
           </div>
         ) : pending ? (
           <form
@@ -92,21 +101,7 @@ export function Account() {
               <p role="status">{t("The code has expired. Start again for a new one.")}</p>
             ) : (
               <>
-                <p className="break-words">
-                  {t("Check {email} for an eight-digit code. You have five attempts and ten minutes.", {
-                    email: pending.email,
-                  })}
-                </p>
-                <Field label={t("Email code")}>
-                  <Input
-                    required
-                    name="code"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    pattern="[0-9]{8}"
-                    maxLength={8}
-                  />
-                </Field>
+                <CodeField email={pending.email} />
                 <Button kind="primary" type="submit" busy={busy}>
                   {t("Sign in")}
                 </Button>
@@ -139,20 +134,7 @@ export function Account() {
             >
               <Input name="email" type="email" required maxLength={254} autoComplete="email" />
             </Field>
-            <a
-              href={page.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="block break-words text-link"
-            >
-              {t("Complete the person check at {host}", { host: page.host })}
-            </a>
-            <Field
-              label={t("Person check result")}
-              hint={t("Copy the result from the separate page and paste it here within five minutes.")}
-            >
-              <Input name="proof" type="password" autoComplete="off" required maxLength={2048} />
-            </Field>
+            <PersonCheck page={page} />
             <Button type="submit" kind="primary" busy={busy}>
               {t("Email me a code")}
             </Button>

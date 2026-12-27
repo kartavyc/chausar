@@ -15,6 +15,15 @@ export const hi: Words = {
   "Enter the HTTPS address of your Turnstile page without any parameters.":
     "अपने Turnstile पेज का HTTPS पता बिना किसी पैरामीटर के डालें।",
   "Enter the email settings or turn off email sign-in.": "ईमेल की सेटिंग भरें या ईमेल से साइन इन बंद करें।",
+  "Review deletion of your email account": "अपना ईमेल खाता मिटाने से पहले जाँचें",
+  "Email a code to delete your account": "खाता मिटाने के लिए ईमेल से कोड भेजें",
+  "Permanently delete your email account on this server": "इस सर्वर से अपना ईमेल खाता हमेशा के लिए मिटाएँ",
+  "Review deletion again while signed in to this email account.":
+    "इस ईमेल खाते में साइन इन करके खाता मिटाने से पहले फिर से जाँचें।",
+  "Confirm that you want to delete this email account permanently.":
+    "पुष्टि करें कि आप यह ईमेल खाता हमेशा के लिए मिटाना चाहते हैं।",
+  "An earlier sign-in code may still work. Try again in ten minutes.":
+    "पहले का साइन इन कोड अभी भी काम कर सकता है। दस मिनट बाद फिर कोशिश करें।",
   "Check email sign-in on this device": "इस डिवाइस पर ईमेल से साइन इन की स्थिति जाँचें",
   "Set up email sign-in": "ईमेल से साइन इन करने की सेटिंग करें",
   "Email a sign-in code": "साइन इन कोड ईमेल से भेजें",

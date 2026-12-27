@@ -1,5 +1,5 @@
 //! Fixed destinations. Never put a token, message body or upstream response in a receipt or error.
-use super::EmailService;
+use super::{EmailService, codes::Purpose};
 use chausar_kernel::{Ctx, Dispatch, Error, Result, Secret};
 use chausar_net::{Url, secret};
 use serde_json::{Value, json};
@@ -32,12 +32,18 @@ pub(super) fn check_failed() -> Error {
     Error::invalid("Complete a fresh person check and paste the result here.")
 }
 
-pub(super) async fn check(c: &Ctx, service: &EmailService, id: &str, proof: &Secret) -> Result<()> {
+pub(super) async fn check(
+    c: &Ctx,
+    service: &EmailService,
+    id: &str,
+    proof: &Secret,
+    purpose: Purpose<'_>,
+) -> Result<()> {
     let url = Url::parse(&service.check_url).map_err(|_| check_failed())?;
     let request = post(c, "https://challenges.cloudflare.com/turnstile/v0/siteverify")?
         .json(&json!({"secret":service.turnstile_secret, "response":proof.expose()}));
     c.external(
-        "account.request_code",
+        purpose.operation(),
         &format!("check:{id}"),
         "Check the Turnstile response",
         json!({}),
@@ -64,16 +70,27 @@ pub(super) async fn send(
     id: &str,
     email: &str,
     code: &Secret,
+    purpose: Purpose<'_>,
 ) -> Result<()> {
+    let (subject, instructions) = match purpose {
+        Purpose::Login(_) => (
+            "Chausar sign-in code / चौसर साइन इन कोड",
+            "Use this code within 10 minutes to sign in to Chausar. Never share it. If you did not request it, ignore this email.\n\nचौसर में साइन इन करने के लिए 10 मिनट के अंदर इस कोड का इस्तेमाल करें। इसे किसी के साथ साझा न करें। अगर आपने कोड नहीं माँगा था तो इस ईमेल को अनदेखा करें।",
+        ),
+        Purpose::Delete(_) => (
+            "Chausar account deletion code / चौसर खाता मिटाने का कोड",
+            "Only use this code to permanently delete your email account on the Chausar server where you requested it. It expires in 10 minutes. Never share it. If you did not request deletion, ignore this email.\n\nइस कोड का इस्तेमाल सिर्फ़ उसी चौसर सर्वर पर अपना ईमेल खाता हमेशा के लिए मिटाने के लिए करें जहाँ आपने इसे माँगा था। यह 10 मिनट में समाप्त हो जाएगा। इसे किसी के साथ साझा न करें। अगर आपने खाता मिटाने के लिए नहीं कहा था तो इस ईमेल को अनदेखा करें।",
+        ),
+    };
     let request = post(c, "https://api.resend.com/emails")?
         .bearer_auth(&service.resend_key)
         .header("Idempotency-Key", id)
         .json(&json!({
-            "from":service.sender, "to":[email], "subject":"Chausar sign-in code / चौसर साइन इन कोड",
-            "text":format!("{}\n\nUse this code within 10 minutes to sign in to Chausar. Never share it. If you did not request it, ignore this email.\n\nचौसर में साइन इन करने के लिए 10 मिनट के अंदर इस कोड का इस्तेमाल करें। इसे किसी के साथ साझा न करें। अगर आपने कोड नहीं माँगा था तो इस ईमेल को अनदेखा करें।",code.expose())
+            "from":service.sender, "to":[email], "subject":subject,
+            "text":format!("{}\n\n{instructions}",code.expose())
         }));
     c.external(
-        "account.request_code",
+        purpose.operation(),
         &format!("mail:{id}"),
         "Send a one-time email code",
         json!({}),
