@@ -198,8 +198,8 @@
       {
         "id": "OB-agents-033",
         "status": "partial",
-        "file": "crates/business/tests/initiative.rs",
-        "note": "Home limits how many updates a workspace sees and supports snooze. Background reviews still need a spending limit, a plan reserve, separate permission to contact the person and renewed consent after a model or account change."
+        "file": "crates/agents/tests/server_experiments.rs",
+        "note": "Background reviews share a daily USD limit with a chosen agent and a separate suggestion opt-in. Changing accounts or models requires consent. Subscription capacity reservation is unavailable without a provider quota bound."
       },
       {
         "id": "OB-agents-034",
@@ -336,8 +336,8 @@
       {
         "id": "OB-messaging-021",
         "status": "partial",
-        "file": "ui/tests/e2e/dashboard-navigation.spec.ts",
-        "note": "Workspace search finds dashboards, pages and charts. Saved boards and templates can be searched in place. Every upstream result and shortcut has yet to be checked."
+        "file": "ui/tests/e2e/command-search.spec.ts",
+        "note": "Cmd or Ctrl with F highlights chat matches and navigates older history. Cmd or Ctrl with K searches agents, channels, files, routines, pages and permitted actions. Up to 200 matching messages are shown. Desktop search across all server workspaces needs verification."
       },
       {
         "id": "OB-messaging-022",
@@ -402,8 +402,8 @@
       {
         "id": "OB-messaging-032",
         "status": "tested",
-        "file": "crates/content/tests/stopped_chat.rs",
-        "note": "Stopping a chat records pending paid jobs with estimates or an unknown cost. Local tests check delegated work, failure, interrupted checks and exactly one later outcome in the original chat after restart. Stop does not cancel an accepted provider order."
+        "file": "ui/tests/e2e/chat-paid-media.spec.ts",
+        "note": "The approved estimate and pending charge warning stay in the conversation. English delivery and Hindi failure each produced one provider order, receipt and outcome across two restarts with a local provider. Stopping the agent does not cancel an accepted order."
       },
       {
         "id": "OB-workspace-001",
@@ -749,9 +749,9 @@
       },
       {
         "id": "OB-browser-007",
-        "status": "missing",
-        "file": "",
-        "note": "No flow links a checkout approval to a matching bank code in an email tab."
+        "status": "partial",
+        "file": "crates/browser/tests/checkout_takeover.rs",
+        "note": "A recognized verification page hands control to the owner. The owner enters verification information directly in the live tab. Automatic bank code entry is absent. Detection and changed totals still need local regression checks."
       },
       {
         "id": "OB-browser-008",
@@ -791,9 +791,9 @@
       },
       {
         "id": "OB-browser-014",
-        "status": "missing",
-        "file": "",
-        "note": "No dedicated browser identity layer aligns the reported browser and language across requests."
+        "status": "partial",
+        "file": "crates/browser/tests/language.rs",
+        "note": "Managed Chrome supports the device default, English and Hindi. Local macOS checks cover request language, visible language, temporary browsing and retaining cookies. Other platforms and website overrides remain unverified."
       },
       {
         "id": "OB-browser-015",
@@ -1182,8 +1182,8 @@
       {
         "id": "OB-remote-008",
         "status": "partial",
-        "file": "crates/server/tests/devices.rs",
-        "note": "Pairing and revocation are tested. Access levels apply to workspaces and devices, without custom levels per agent or an ownership transfer."
+        "file": "crates/engine/tests/teammates.rs",
+        "note": "Workspace owners can restrict individual paired devices to view, chat or manage selected agents and remove access. Ownership transfer and the full custom-role editor remain open."
       },
       {
         "id": "OB-remote-009",
@@ -1248,8 +1248,8 @@
       {
         "id": "OB-workflows-001",
         "status": "partial",
-        "file": "ui/tests/e2e/workflow-insertion.spec.ts",
-        "note": "Click or drag a step onto a connection and choose the continuing branch. The editor checks links, keeps undo, supports manual input trials, versions and restore. Some upstream editing gestures and version limits still differ."
+        "file": "ui/tests/e2e/workflow-autosave.spec.ts",
+        "note": "Desktop tests cover autosave, two conflicting writers, restart recovery, branch insertion, undo and restore while preserving intervening work. History is paginated at 50 rather than discarded. Full port compatibility needs verification."
       },
       {
         "id": "OB-workflows-002",
@@ -2914,9 +2914,9 @@
         "id": "RZ-075",
         "area": "Connections",
         "name": "Offer one shared MCP installation in selected or future spaces",
-        "status": "missing",
-        "file": "crates/connect/src/mcp.rs",
-        "note": "Servers are looked up by workspace. There is no corresponding organization switch covering existing and future spaces or management after removing the last space.",
+        "status": "partial",
+        "file": "crates/connect/tests/mcp_offers.rs",
+        "note": "Owners offer the configuration to current or future workspaces. Each space must grant access and supply its own credentials. Transfer, archival and revocation still need integrated checks.",
         "upstream": [
           "apps/api/src/integrations/organization-server-spaces.ts"
         ]
@@ -2995,9 +2995,9 @@
         "id": "RZ-082",
         "area": "Connections",
         "name": "Validate structured results against the advertised output schema",
-        "status": "unverified",
-        "file": "crates/connect/src/mcp.rs",
-        "note": "The wrapper stores an input schema and returns structuredContent. Whether the underlying client validates outputs against refreshed schemas and references needs a protocol fixture.",
+        "status": "partial",
+        "file": "crates/connect/tests/mcp_results.rs",
+        "note": "The configured client checks structured tool outputs against the current bounded schema subset. Integration tests must verify refusal of unsupported schemas and uncertain outcomes.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-output-schema.ts"
         ]
@@ -3006,9 +3006,9 @@
         "id": "RZ-083",
         "area": "Connections",
         "name": "Handle image parts and oversized MCP results",
-        "status": "unverified",
-        "file": "crates/connect/src/mcp.rs",
-        "note": "The wrapper forwards untrusted content and extracted text. Still-image checks, attachment rendering and omission of encoded images from truncated previews need comparison with a synthetic result.",
+        "status": "partial",
+        "file": "crates/connect/tests/mcp_results.rs",
+        "note": "The desktop can display bounded still images from pinned workspace files. Verify the combined client, workspace access and omission of encoded bytes in the provider result.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-result-images.ts",
           "packages/adapters/src/mcp/mcp-result-limit.ts"
