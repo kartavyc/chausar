@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import type { File, Sequence } from "../../src/contracts";
+import type { Agent, Conversation, File, Sequence, Todo } from "../../src/contracts";
 import { waiting } from "./careers-story";
 import { expect, test } from "./fixtures";
 import { type StandInMail, standInMail } from "./mail-stand-in";
@@ -21,6 +21,37 @@ const clean = async (page: Page) => {
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
 };
+
+function legacyAttachment(
+  home: string,
+  file: File | null,
+  step: string,
+  state: "draft" | "sent" | "skipped" = "draft",
+) {
+  const files = file
+    ? [
+        {
+          id: file.id,
+          name: file.name,
+          path: file.path,
+          size: file.size,
+          mime: file.mime,
+          sha256: file.sha256,
+        },
+      ]
+    : [];
+  const db = new DatabaseSync(join(home, "chausar.sqlite"));
+  try {
+    db.exec("PRAGMA busy_timeout = 4000");
+    db.prepare("UPDATE outreach_steps SET state=?, files=? WHERE id=?").run(
+      state,
+      JSON.stringify(files),
+      step,
+    );
+  } finally {
+    db.close();
+  }
+}
 
 test("each person sees their own employer emails, and one goes only after their yes", async ({
   page,
@@ -256,17 +287,7 @@ test("a changed employer email needs a fresh yes and an attachment blocks the wh
 
     // Legacy data can contain files even when the engine refuses to add new ones.
     const file = (await call("files.write", { path: "Private/Extra.txt", text: "Fictional CV" })) as File;
-    const { id, name, path: filePath, size, mime, sha256 } = file;
-    const db = new DatabaseSync(join(app.home, "chausar.sqlite"));
-    try {
-      db.exec("PRAGMA busy_timeout = 4000");
-      db.prepare("UPDATE outreach_steps SET files=? WHERE id=?").run(
-        JSON.stringify([{ id, name, path: filePath, size, mime, sha256 }]),
-        followUp.id,
-      );
-    } finally {
-      db.close();
-    }
+    legacyAttachment(app.home, file, followUp.id);
     for (const url of [app.url + path, outreach]) {
       await page.goto(url);
       await expect(form.getByRole("list", { name: "Attachments for email 2" })).toContainText(
@@ -276,6 +297,188 @@ test("a changed employer email needs a fresh yes and an attachment blocks the wh
       await expect(words).toHaveCount(0);
       await expect(form.getByRole("button", { name: /^(Approve|Record their yes)/ })).toHaveCount(0);
     }
+    expect(desk.sent).toHaveLength(0);
+  } finally {
+    await desk.stop();
+  }
+});
+
+for (const step of [2, null] as const) {
+  test(`Needs you releases ${step === null ? "the whole approved sequence" : "only approved email 2"}`, async ({
+    page,
+    app,
+  }) => {
+    const ws = await app.workspace("Assistant employer email review");
+    const call = (op: string, input: object = {}) => app.call(op, input, ws);
+    const desk = await standInMail();
+    try {
+      const { connection_id } = (await call("connections.start", {
+        connector: "mail",
+        config: { plain: true, poll_seconds: 5 },
+        values: desk.values("aarav@mail.example"),
+      })) as { connection_id: string };
+      const { person, role } = await waiting(app.call, ws);
+      if (step === null) await call("careers.candidate_approvals", { id: person, level: "sequence" });
+      const seq = (await call("careers.approach_start", {
+        opportunity_id: role,
+        email: "ravi.release@orbitlabs.example",
+        connection_id,
+        emails: [
+          { subject: "Product Manager role", text: "Hello Ravi, may we talk about the role?" },
+          { subject: "Following up", text: "Is the position still open?" },
+          ...(step === null ? [{ subject: "Past email", text: "A previous note about the role." }] : []),
+        ],
+      })) as Sequence;
+      const file = (await call("files.write", { path: "Private/Extra.txt", text: "Fictional CV" })) as File;
+      if (step === null) legacyAttachment(app.home, file, seq.steps[2]!.id, "skipped");
+      const current = () => call("outreach.get", { id: seq.id }) as Promise<Sequence>;
+      const reviewed = await current();
+      const fingerprint = step === null ? reviewed.fingerprint : reviewed.steps[1]!.fingerprint;
+      const { id: statement_id } = (await call("careers.statement_add", {
+        candidate_id: person,
+        kind: "call",
+        text: "Yes",
+      })) as { id: string };
+      const assistant = (await call("agents.create", {
+        name: "Email assistant",
+        autonomy: "autonomous",
+      })) as Agent;
+      const chat = (await call("conversations.create", {
+        title: "Candidate reply",
+        kind: "direct",
+        agent_ids: [assistant.id],
+      })) as Conversation;
+      const prompt = "Keep the candidate's answer for the reviewed employer email.";
+      const approval = { sequence_id: seq.id, step, fingerprint };
+      app.ai.turns.push({
+        when: prompt,
+        steps: [
+          async () => {
+            const [run] = (await call("runs.list", { conversation_id: chat.id, limit: 1 })) as {
+              id: string;
+            }[];
+            await call("careers.run_pin", { run_id: run!.id, candidate_id: person });
+            return {
+              tool: { name: "careers.approach_approve", input: { ...approval, statement_id, quote: "Yes" } },
+            };
+          },
+          () => ({ text: "I have passed on the reply." }),
+        ],
+      });
+      await call("messages.send", { conversation_id: chat.id, text: prompt });
+      const release = async () =>
+        ((await call("careers.todos")) as Todo[]).find((todo) => todo.kind === "release_email");
+      await expect.poll(release).toMatchObject({ state: "open", data: approval });
+      const todo = (await release())!;
+      expect((await current()).steps.slice(0, 2).map((x) => x.state)).toEqual(["draft", "draft"]);
+
+      await app.open(page, "/careers", ws);
+      const row = page
+        .getByRole("region", { name: "Needs you" })
+        .getByRole("listitem")
+        .filter({ hasText: "Aarav Kulkarni said yes to an email" });
+      await row.getByRole("button", { name: "Read it" }).click();
+      const form = panel(page);
+      const send = form.getByRole("button", {
+        name: step === null ? "Yes, send these emails" : "Yes, send it",
+      });
+      await expect(form.getByRole("region", { name: "Email 2" })).toContainText(
+        "Is the position still open?",
+      );
+      if (step === null) {
+        await expect(form.getByRole("region", { name: "Email 1" })).toContainText(
+          "may we talk about the role?",
+        );
+        await expect(form.getByRole("region", { name: "Email 3" })).toHaveCount(0);
+      } else {
+        await expect(form.getByRole("region", { name: "Email 1" })).toHaveCount(0);
+        await expect(send).toBeEnabled();
+
+        // A malformed selector must never be interpreted as the first draft or a whole sequence.
+        const db = new DatabaseSync(join(app.home, "chausar.sqlite"));
+        try {
+          db.exec("PRAGMA busy_timeout = 4000");
+          const update = db.prepare("UPDATE careers_todos SET data=? WHERE id=?");
+          for (const data of [
+            { ...approval, step: undefined, fingerprint: reviewed.steps[0]!.fingerprint },
+            { ...approval, step: "2" },
+            { ...approval, step: 3, fingerprint: reviewed.steps[0]!.fingerprint },
+            { ...approval, step: null, fingerprint: reviewed.fingerprint },
+            { ...approval, fingerprint: reviewed.steps[0]!.fingerprint },
+          ]) {
+            update.run(JSON.stringify(data), todo.id);
+            await page.reload();
+            await expect(form).toContainText("It changed after they said yes");
+            await expect(form.getByRole("button", { name: /^Yes, send/ })).toHaveCount(0);
+          }
+          update.run(JSON.stringify(approval), todo.id);
+        } finally {
+          db.close();
+        }
+
+        legacyAttachment(app.home, file, reviewed.steps[1]!.id);
+        await page.reload();
+        await expect(form.getByRole("list", { name: "Attachments for email 2" })).toContainText(file.path);
+        await expect(send).toHaveCount(0);
+        legacyAttachment(app.home, null, reviewed.steps[1]!.id);
+        legacyAttachment(app.home, file, reviewed.steps[0]!.id);
+        await page.reload();
+      }
+      await send.click();
+      await expect(form).toHaveCount(0);
+      await expect(row).toHaveCount(0);
+      expect((await current()).steps.map((x) => x.state)).toEqual(
+        step === null ? ["approved", "approved", "skipped"] : ["draft", "approved"],
+      );
+      expect(desk.sent).toHaveLength(0);
+    } finally {
+      await desk.stop();
+    }
+  });
+}
+
+test("only the next draft's attachments affect its own approval", async ({ page, app }) => {
+  const ws = await app.workspace("Review one employer email at a time");
+  const call = (op: string, input: object) => app.call(op, input, ws);
+  const desk = await standInMail();
+  try {
+    const { connection_id } = (await call("connections.start", {
+      connector: "mail",
+      config: { plain: true, poll_seconds: 5 },
+      values: desk.values("aarav@mail.example"),
+    })) as { connection_id: string };
+    const { person, role } = await waiting(app.call, ws);
+    const seq = (await call("careers.approach_start", {
+      opportunity_id: role,
+      email: "ravi.next@orbitlabs.example",
+      connection_id,
+      emails: [
+        { subject: "Product Manager role", text: "Hello Ravi, may we talk about the role?" },
+        { subject: "Following up", text: "Is the position still open?" },
+        { subject: "One last note", text: "Please let me know if the role is open." },
+      ],
+    })) as Sequence;
+    const file = (await call("files.write", { path: "Private/Extra.txt", text: "Fictional CV" })) as File;
+    legacyAttachment(app.home, file, seq.steps[0]!.id, "sent");
+    legacyAttachment(app.home, file, seq.steps[2]!.id);
+    await app.open(page, `/careers/people/${person}?panel=job-approach:${person}/${seq.id}`, ws);
+    const form = panel(page);
+    await expect(form.getByRole("list", { name: "Attachments for email 1" })).toContainText(file.path);
+    await expect(form.getByRole("list", { name: "Attachments for email 3" })).toContainText(file.path);
+    await expect(form).toContainText("Record it only for email 2");
+    await expect(form.getByRole("region", { name: "Email 1" })).not.toContainText(
+      "Employer emails with attachments cannot be approved",
+    );
+    await form.getByLabel("Their words").fill("Yes");
+    const record = form.getByRole("button", { name: "Record their yes" });
+    await expect(record).toBeEnabled();
+    await record.click();
+    await expect(record).toHaveCount(0);
+    await expect(form.getByRole("region", { name: "Email 3" })).toContainText(
+      "Employer emails with attachments cannot be approved",
+    );
+    const approved = (await call("outreach.get", { id: seq.id })) as Sequence;
+    expect(approved.steps.map((x) => x.state)).toEqual(["sent", "approved", "draft"]);
     expect(desk.sent).toHaveLength(0);
   } finally {
     await desk.stop();

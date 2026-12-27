@@ -2,74 +2,88 @@
  * An email to an employer that the candidate said yes to. Only a person may let it go, and only the
  * version they said yes to: if it changed since, there is nothing to send until they are asked again.
  */
-import type { SequenceStep, Todo } from "@/contracts";
+import type { OutreachApprove, Sequence, SequenceStep, Todo } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Empty, ErrorNote, Load, Status, toast, when } from "@/kit";
+import { Button, Empty, ErrorNote, Load, toast, when } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel, closePanel } from "@/shell/panel";
 import { useMay, useOwner } from "@/shell/role";
-import { EmployerAttachments } from "../outreach/message";
+import { EmployerAttachments, Note, Words } from "../outreach/message";
+import { APPROACH_PURPOSE } from "../outreach/reading";
+import { isOver } from "./record";
 import { TOPICS } from "./words";
 
-type Release = { sequence_id?: string; step?: string | null; fingerprint?: string };
+type Release = { sequence_id: string; step: number | null; fingerprint: string };
+
+function readRelease(data: unknown): Release | null {
+  if (!data || typeof data !== "object") return null;
+  const { sequence_id, step, fingerprint } = data as Record<string, unknown>;
+  if (typeof sequence_id !== "string" || !sequence_id.trim()) return null;
+  if (typeof fingerprint !== "string" || !fingerprint.trim()) return null;
+  // Careers explicitly stores null to select the whole sequence and a number for one email.
+  if (step !== null && (typeof step !== "number" || !Number.isSafeInteger(step) || step <= 0)) return null;
+  return { sequence_id, step, fingerprint };
+}
 
 export default function EmailPanel({ id }: PanelProps) {
   const todos = useOp("careers.todos", {}, { topics: TOPICS });
-  const todo = todos.data?.find((x) => x.id === id);
+  const todo = todos.data?.find((x) => x.id === id && x.kind === "release_email" && x.state === "open");
   return (
     <Panel title={t("Email to an employer")}>
       <Load query={todos}>
-        {() => (todo ? <Body todo={todo} /> : <Empty title={t("This was dealt with already")} />)}
+        {() => {
+          if (!todo) return <Empty title={t("This was dealt with already")} />;
+          const release = readRelease(todo.data);
+          return release ? <Body todo={todo} release={release} /> : <Changed />;
+        }}
       </Load>
     </Panel>
   );
 }
 
-function Body({ todo }: { todo: Todo }) {
-  const r = (todo.data ?? {}) as Release;
-  const seq = useOp(
-    "outreach.get",
-    { id: r.sequence_id ?? "" },
-    { topics: [...TOPICS, "outreach_sequences"] },
-  );
+function Changed() {
+  return <Note tone="needs">{t("It changed after they said yes. Ask them again before it can go.")}</Note>;
+}
+
+function Body({ todo, release }: { todo: Todo; release: Release }) {
+  const seq = useOp("outreach.get", { id: release.sequence_id }, { topics: [...TOPICS, "connections"] });
   return (
     <div className="flex flex-col gap-5">
       <p className="text-fg2 text-pretty">{said(todo.detail)}</p>
       <Load query={seq}>
         {(s) => {
-          const attached = s.steps.filter((x) => x.files?.length);
-          if (attached.length) return attached.map((x) => <EmployerAttachments key={x.id} step={x} />);
-          const step = s.steps.find((x) => x.id === r.step) ?? s.steps.find((x) => x.state === "draft");
-          if (!step) return <Empty title={t("There is no email left to send in this")} />;
-          return (
-            <Step
-              todo={todo}
-              sequence={s.id}
-              to={s.recipient.address ?? ""}
-              step={step}
-              yes={r.fingerprint ?? ""}
-            />
-          );
+          if (s.id !== release.sequence_id || s.purpose !== APPROACH_PURPOSE || s.about?.type !== "candidate")
+            return <Changed />;
+          const whole = release.step === null;
+          if (whole && s.approval !== "sequence") return <Changed />;
+          const drafts = isOver(s.state) ? [] : s.steps.filter((x) => x.state === "draft");
+          const chosen = whole ? drafts : drafts.filter((x) => x.n === release.step);
+          if (!drafts.length) return <Empty title={t("There is no email left to send in this")} />;
+          if (!whole && chosen.length !== 1) return <Changed />;
+          const fingerprint = whole ? s.fingerprint : chosen[0]!.fingerprint;
+          const approval =
+            fingerprint === release.fingerprint
+              ? { id: s.id, step: whole ? null : chosen[0]!.id, fingerprint }
+              : null;
+          return <Drafts todo={todo} sequence={s} chosen={chosen} approval={approval} />;
         }}
       </Load>
     </div>
   );
 }
 
-function Step({
+function Drafts({
   todo,
   sequence,
-  to,
-  step,
-  yes,
+  chosen,
+  approval,
 }: {
   todo: Todo;
-  sequence: string;
-  to: string;
-  step: SequenceStep;
-  yes: string;
+  sequence: Sequence;
+  chosen: SequenceStep[];
+  approval: OutreachApprove | null;
 }) {
   const known = useOwner() !== undefined;
   const may = useMay("outreach.approve");
@@ -77,44 +91,61 @@ function Step({
   const send = useAction("outreach.approve", {
     quiet: true,
     onSuccess: () => {
-      // Outreach does not close the to-do when the email is let go, so it is closed here.
       finish.mutate({ id: todo.id, note: "Approved to send" });
-      toast({ title: t("It goes at its time"), tone: "done" });
+      toast({
+        title: chosen.length > 1 ? t("They go at their times") : t("It goes at its time"),
+        tone: "done",
+      });
       closePanel();
     },
   });
-  const same = step.fingerprint === yes;
+  const many = chosen.length > 1;
+  const due = chosen[0]?.due_at;
+  const attached = chosen.some((x) => x.files?.length);
   return (
     <>
-      <section className="flex flex-col gap-1.5 rounded-md bg-inner px-3 py-2.5">
-        <p className="text-sm text-mute">{t("To {to}", { to })}</p>
-        {step.subject && <p className="font-semibold">{step.subject}</p>}
-        <p className="whitespace-pre-wrap">{step.text}</p>
-      </section>
-      {step.problem && <Status tone="trouble">{said(step.problem)}</Status>}
-      {!same ? (
-        <Status tone="needs">{t("It changed after they said yes. Ask them again before it can go.")}</Status>
-      ) : !may ? (
+      <p className="text-sm text-mute wrap-anywhere">
+        {t("To {to}", { to: sequence.recipient.address })}
+        {" · "}
+        {t("From {from}", { from: sequence.sender ?? t("an account that is not connected") })}
+      </p>
+      {chosen.map((step) => (
+        <section key={step.id} aria-label={t("Email {n}", { n: step.n })} className="flex flex-col gap-2">
+          <h3 className="font-semibold">{t("Email {n}", { n: step.n })}</h3>
+          {many && step.due_at != null && (
+            <p className="text-sm text-mute">{t("Would go {when}", { when: when(step.due_at) })}</p>
+          )}
+          <Words subject={step.subject} text={step.text} />
+          <EmployerAttachments step={step} />
+          {step.problem && <Note tone="trouble">{said(step.problem)}</Note>}
+        </section>
+      ))}
+      {!approval ? (
+        <Changed />
+      ) : attached ? null : !may ? (
         known && <p className="text-sm text-mute">{t("Only the owner can let an email go.")}</p>
       ) : (
         <div className="flex flex-col gap-2">
           <p className="text-sm text-fg2">
-            {step.due_at
-              ? t("If you say yes, it goes from their own mailbox {when}. You can take it back until then.", {
-                  when: when(step.due_at),
-                })
-              : t(
-                  "If you say yes, it goes from their own mailbox at its time. You can take it back until then.",
-                )}
+            {many
+              ? t(
+                  "If you say yes, these go from their own mailbox at their scheduled times. You can take each one back until it goes.",
+                )
+              : due != null
+                ? t(
+                    "If you say yes, it goes from their own mailbox {when}. You can take it back until then.",
+                    {
+                      when: when(due),
+                    },
+                  )
+                : t(
+                    "If you say yes, it goes from their own mailbox at its time. You can take it back until then.",
+                  )}
           </p>
           {send.error && <ErrorNote error={send.error} />}
           <div>
-            <Button
-              kind="primary"
-              busy={send.isPending}
-              onClick={() => send.mutate({ id: sequence, step: step.id, fingerprint: step.fingerprint })}
-            >
-              {t("Yes, send it")}
+            <Button kind="primary" busy={send.isPending} onClick={() => send.mutate(approval)}>
+              {many ? t("Yes, send these emails") : t("Yes, send it")}
             </Button>
           </div>
         </div>

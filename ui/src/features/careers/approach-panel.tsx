@@ -5,7 +5,7 @@
 import type { Candidate, Sequence } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Empty, ErrorNote, Load, full, toast } from "@/kit";
+import { Button, Empty, ErrorNote, Load, bytes, full, toast } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
 import { useCan, useOwner } from "@/shell/role";
@@ -44,6 +44,8 @@ function Body({ c, s }: { c: Candidate; s: Sequence }) {
   }
   const over = isOver(s.state);
   const drafts = over ? [] : s.steps.filter((x) => x.state === "draft");
+  // One yes covers all the drafts only where they chose that. Otherwise it is for the next one alone.
+  const asked = s.approval === "sequence" ? drafts : drafts.slice(0, 1);
   // The whole fingerprint covers edits and timing. The next draft can also change
   // without it changing, for example when another client approves the first email.
   const version = [
@@ -52,7 +54,7 @@ function Body({ c, s }: { c: Candidate; s: Sequence }) {
     s.approval,
     ...drafts.flatMap((x) => [x.id, x.fingerprint]),
   ].join(":");
-  const attached = s.steps.some((x) => x.files?.length);
+  const attached = asked.some((x) => x.files?.length);
   return (
     <div className="flex flex-col gap-5">
       <p className="text-fg2 text-pretty">{s.reason ?? s.explain}</p>
@@ -70,12 +72,24 @@ function Body({ c, s }: { c: Candidate; s: Sequence }) {
             <p className="text-sm text-mute">{t("Would go {when}", { when: full(x.due_at) })}</p>
           )}
           <Words subject={x.subject} text={x.text} />
-          <EmployerAttachments step={x} />
+          {asked.includes(x) ? (
+            <EmployerAttachments step={x} />
+          ) : (
+            !!x.files?.length && (
+              <ul className="text-sm wrap-anywhere" aria-label={t("Attachments for email {n}", { n: x.n })}>
+                {x.files.map((f) => (
+                  <li key={f.id}>
+                    {f.name} · {bytes(f.size)} · {f.path}
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
           {x.state === "draft" && !over && <Checks checks={x.checks} due={x.due_at} />}
         </section>
       ))}
-      {drafts.length > 0 ? (
-        !attached && <TheirYes key={version} c={c} s={s} drafts={drafts} />
+      {asked.length > 0 ? (
+        !attached && <TheirYes key={version} c={c} s={s} asked={asked} />
       ) : (
         <p className="text-fg2">{t("Nothing here waits for their yes.")}</p>
       )}
@@ -83,7 +97,7 @@ function Body({ c, s }: { c: Candidate; s: Sequence }) {
   );
 }
 
-function TheirYes({ c, s, drafts }: { c: Candidate; s: Sequence; drafts: Sequence["steps"] }) {
+function TheirYes({ c, s, asked }: { c: Candidate; s: Sequence; asked: Sequence["steps"] }) {
   const known = useOwner() !== undefined;
   const can = useCan();
   const words = useTheirYes(c.id);
@@ -96,9 +110,7 @@ function TheirYes({ c, s, drafts }: { c: Candidate; s: Sequence; drafts: Sequenc
   });
   if (!can("careers.approach_approve") || !can("careers.statement_add") || !can("outreach.approve"))
     return known && <p className="text-sm text-mute">{t("Only the owner can record a yes for someone.")}</p>;
-  // One yes covers them all only where they chose that. Otherwise it is for the next one alone.
-  const all = s.approval === "sequence" && drafts.length > 1;
-  const asked = all ? drafts : drafts.slice(0, 1);
+  const all = asked.length > 1;
   const next = asked[0]!;
   const error = words.error ?? yes.error;
   const run = async () => {
@@ -115,7 +127,9 @@ function TheirYes({ c, s, drafts }: { c: Candidate; s: Sequence; drafts: Sequenc
       <h3 className="font-semibold">{t("{name} said yes to you directly?", { name: first(c.name) })}</h3>
       <p className="text-sm text-fg2 text-pretty">
         {all
-          ? t("Record it only for all the emails above, which you have read. They then go at their times.")
+          ? t(
+              "Record it only for the emails above that are still waiting. Read each one first. They then go at their times.",
+            )
           : t("Record it only for email {n}, which you have read. It then goes at its time.", { n: next.n })}
       </p>
       {words.fields}

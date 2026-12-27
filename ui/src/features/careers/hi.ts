@@ -341,6 +341,7 @@ export const hi = {
   "This was dealt with already": "यह पहले ही निपटा दिया गया",
   "There is no email left to send in this": "इसमें भेजने को कोई ईमेल नहीं बचा",
   "It goes at its time": "यह अपने समय पर जाएगा",
+  "They go at their times": "ये अपने-अपने समय पर जाएँगे",
   "To {to}": "{to} को",
   "It changed after they said yes. Ask them again before it can go.":
     "उनकी हाँ के बाद यह बदल गया। भेजने से पहले उनसे दोबारा पूछें।",
@@ -349,7 +350,10 @@ export const hi = {
     "आपकी हाँ पर यह उनके अपने मेलबॉक्स से {when} जाएगा। तब तक आप इसे वापस ले सकते हैं।",
   "If you say yes, it goes from their own mailbox at its time. You can take it back until then.":
     "आपकी हाँ पर यह उनके अपने मेलबॉक्स से अपने समय पर जाएगा। तब तक आप इसे वापस ले सकते हैं।",
+  "If you say yes, these go from their own mailbox at their scheduled times. You can take each one back until it goes.":
+    "आपकी हाँ पर ये उनके अपने मेलबॉक्स से तय समय पर जाएँगे। हर ईमेल को उसके जाने तक वापस ले सकते हैं।",
   "Yes, send it": "हाँ, भेजें",
+  "Yes, send these emails": "हाँ, ये ईमेल भेजें",
 
   // Stages and states
   Invited: "बुलाया गया",
@@ -1011,8 +1015,8 @@ export const hi = {
   "Nothing is sent now. You see the exact words next, and they go only after their yes.":
     "अभी कुछ नहीं भेजा जाता। आगे आप ठीक वही शब्द देखेंगे, और वे उनकी हाँ के बाद ही जाते हैं।",
   "Prepare emails": "ईमेल तैयार करें",
-  "Record it only for all the emails above, which you have read. They then go at their times.":
-    "हाँ तभी दर्ज करें जब ऊपर के सभी ईमेल पढ़ लिए हों। फिर वे अपने समय पर जाएँगे।",
+  "Record it only for the emails above that are still waiting. Read each one first. They then go at their times.":
+    "ऊपर जो ईमेल अभी इंतज़ार में हैं, सिर्फ़ उन्हीं के लिए हाँ दर्ज करें। पहले हर ईमेल पढ़ें। फिर वे अपने-अपने समय पर जाएँगे।",
   "Record it only for email {n}, which you have read. It then goes at its time.":
     "हाँ सिर्फ़ ईमेल {n} के लिए दर्ज करें, जिसे आपने पढ़ा है। फिर वह अपने समय पर जाएगा।",
   "Remove the last one": "आख़िरी वाला हटाएँ",
