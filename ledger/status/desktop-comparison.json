@@ -66,8 +66,8 @@
       {
         "id": "OB-agents-011",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-header-model.spec.ts",
-        "note": "The Hindi desktop test schedules model and reasoning changes after the current turn. Local quota fallback and recovery tests use synthetic provider responses. Live account behavior remains unverified."
+        "file": "crates/agents/tests/provider_limits.rs",
+        "note": "A Hindi chat can change the agent model and reasoning level after the current turn. Local tests cover a sticky fallback over restart, failed primary trial, revocation and recovery. Live account quotas remain unverified."
       },
       {
         "id": "OB-agents-012",
@@ -432,8 +432,8 @@
       {
         "id": "OB-workspace-005",
         "status": "partial",
-        "file": "ui/tests/e2e/panel-tabs.spec.ts",
-        "note": "Desktop panels support reordering, split groups, moving and maximizing with keyboard alternatives. Drafts survive moves. Coverage of every listed pane type in the same tab system remains incomplete."
+        "file": "ui/tests/e2e/workspace-panes.spec.ts",
+        "note": "Two desktop passes covered chat tabs for agent settings, terminal and private side questions, file drafts, task tabs, split, maximize, close, restoration and permissions. Every upstream pane type and native window behavior have not been established."
       },
       {
         "id": "OB-workspace-006",
@@ -840,8 +840,8 @@
       {
         "id": "OB-browser-022",
         "status": "partial",
-        "file": "crates/browser/tests/browser/location.rs",
-        "note": "Scripted local coordinates cover owner consent, tab visit, expiry and cancellation. Reuse across tabs within one selected origin and agent or conversation, and requests from a joined client, remain unverified."
+        "file": "crates/browser/src/hub/location_tests.rs",
+        "note": "Two synthetic engine checks passed for remembered location permissions. Sharing defaults to the current tab. A five-minute opt-in requires the same exact origin, workspace, agent and device. Real device location was never read."
       },
       {
         "id": "OB-computer_use-001",
@@ -2266,7 +2266,7 @@
         "name": "Share a browser identity between machines",
         "status": "missing",
         "file": "crates/browser/tests/profiles.rs",
-        "note": "Local profiles can be isolated. Independently restarted remote computers do not receive a synchronised browser sign-in.",
+        "note": "Chausar retains a profile on its host. Recovery of a signed-in browser across machine replacement is missing. The pinned reference shows logical-machine continuity, without establishing continuous sync between independent machines.",
         "upstream": [
           "packages/adapters/src/computers/computer-base-snapshot.ts"
         ]
@@ -4124,9 +4124,9 @@
         "id": "RZ-177",
         "area": "Administration",
         "name": "Enroll and sign in with an account passkey",
-        "status": "missing",
-        "file": "crates/server/tests/devices.rs",
-        "note": "Device pairing and revocation are present. No account passkey enrollment or authentication through a desktop relying party was found.",
+        "status": "partial",
+        "file": "crates/server/src/account/passkey/tests.rs",
+        "note": "Desktop settings now offer enrollment, sign-in, and removal. UI checks passed. The engine ceremony, browser return and physical authenticator still need verification.",
         "upstream": [
           "apps/web/src/components/account/PasskeySettings.tsx",
           "apps/web/src/components/account/PasskeySignIn.tsx",
