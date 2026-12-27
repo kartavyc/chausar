@@ -3,6 +3,7 @@
 
 use crate::classify::{self, Gesture, Verdict};
 use crate::gate::{Gate, Standing};
+use crate::handoff::{self, HandoffExpected, HandoffTabIn};
 use crate::hub::{self, Hub, LiveTab, VIEW_H, VIEW_W};
 use crate::model::{Profile, ProfileKind, Tab, TabEvent, TabState, Untrusted, load_profile, load_tab};
 use crate::page;
@@ -329,6 +330,8 @@ pub struct HandBackIn {
     pub note: Option<String>,
     /// Explicitly discard a verification page and its back navigation before releasing the tab.
     pub clear_checkout: bool,
+    /// Require the same request the chat displayed.
+    pub handoff: Option<HandoffExpected>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WatchIn {
@@ -674,6 +677,7 @@ async fn ask_person(c: &Ctx, tab: &str, reason: &str) -> Result<()> {
         if state == "agent" {
             tx.execute("UPDATE browser_tabs SET reason=? WHERE id=?", params![reason, tab])?;
             tx.advance::<crate::model::HandoffMachine>(tab, TabEvent::Ask, Some(reason))?;
+            handoff::bind(&c.k, tx, &ws, tab, &c.actor)?;
             tx.emit(NewEvent::new(&ws, "browser_tabs", "person_needed", tab, json!({"reason": reason})))?;
         }
         Ok(state == "agent")
@@ -1667,7 +1671,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                         return Dispatch::Rejected(e);
                     }
                     if reviewed {
-                        crate::checkout::start(&c2.k, &h, &t2, &url2, &agreed);
+                        crate::checkout::start(&c2, &h, &t2, &url2, &agreed);
                     }
                     gate2.open(&t2.id, &press_id);
                 }
@@ -2632,7 +2636,19 @@ pub fn register(s: &mut Setup) {
     // multiple observers of different tabs must never fight over the foreground.
     o.add(
         Op::new(Effect::Act, "browser.select_tab", "Select a browser tab").ui_only(),
-        |c: Ctx, i: TabIn| async move {
+        |c: Ctx, i: HandoffTabIn| async move {
+            if i.handoff.is_some() {
+                let h = hub(&c)?;
+                let t = h.live(&i.tab).ok_or_else(handoff::changed)?;
+                let _control = t.control.lock().await;
+                if !h.live(&i.tab).is_some_and(|live| Arc::ptr_eq(&live, &t)) {
+                    return Err(handoff::changed());
+                }
+                c.write(|tx| handoff::require_in(&c, tx, &i.tab, i.handoff.as_ref(), TabState::Person))?;
+                c.before_acting()?;
+                h.select_headless(&t).await?;
+                return Ok(json!({"tab": i.tab}));
+            }
             let row = checked_tab(&c, &i.tab)?;
             if row.state == TabState::Closed {
                 return Err(Error::new(Code::NotAllowedNow, "That tab is closed."));
@@ -2658,16 +2674,25 @@ pub fn register(s: &mut Setup) {
         ask_person(&c, &i.tab, &i.reason).await?;
         checked_tab(&c, &i.tab)
     });
-    o.add(Op::write("browser.take", "Take over a tab").ui_only(), |c: Ctx, i: TabIn| async move {
+    o.add(Op::write("browser.take", "Take over a tab").ui_only(), |c: Ctx, i: HandoffTabIn| async move {
         let ws = c.workspace()?.to_string();
         check_turn(&c, &i.tab)?;
         let h = hub(&c)?;
-        let t = h.ensure(&c.k, &i.tab).await?;
+        let t = if i.handoff.is_some() {
+            h.live(&i.tab).ok_or_else(handoff::changed)?
+        } else {
+            h.ensure(&c.k, &i.tab).await?
+        };
         let mut control = t.control.lock().await;
+        if i.handoff.is_some() && !h.live(&i.tab).is_some_and(|live| Arc::ptr_eq(&live, &t)) {
+            return Err(handoff::changed());
+        }
+        handoff::require(&c, &i.tab, i.handoff.as_ref(), TabState::Asked)?;
         if crate::checkout::tracking(&t) {
             crate::checkout::inspect(&c.k, &h, &t, &mut control).await?;
         }
         c.write(|tx| {
+            handoff::require_in(&c, tx, &i.tab, i.handoff.as_ref(), TabState::Asked)?;
             tx.advance::<crate::model::HandoffMachine>(&i.tab, TabEvent::Take, None)?;
             Ok(())
         })?;
@@ -2727,13 +2752,23 @@ pub fn register(s: &mut Setup) {
     );
     o.add(Op::write("browser.hand_back", "Hand a tab back").ui_only(), |c: Ctx, i: HandBackIn| async move {
         let ws = c.workspace()?.to_string();
+        if i.handoff.is_some() && i.note.is_some() {
+            return Err(handoff::changed());
+        }
         checked_tab(&c, &i.tab)?;
         let h = hub(&c)?;
         let live = h.live(&i.tab);
         let mut control = match &live {
             Some(t) => Some(t.control.lock().await),
+            None if i.handoff.is_some() => return Err(handoff::changed()),
             None => None,
         };
+        if i.handoff.is_some()
+            && !live.as_ref().is_some_and(|t| h.live(&i.tab).is_some_and(|live| Arc::ptr_eq(&live, t)))
+        {
+            return Err(handoff::changed());
+        }
+        handoff::require(&c, &i.tab, i.handoff.as_ref(), TabState::Person)?;
         let row = checked_tab(&c, &i.tab)?;
         if let (Some(t), Some(guard)) = (&live, &mut control)
             && crate::checkout::tracking(t)
@@ -2746,6 +2781,7 @@ pub fn register(s: &mut Setup) {
         }
         let row = checked_tab(&c, &i.tab)?;
         let checkout = row.checkout.is_some();
+        handoff::require(&c, &i.tab, i.handoff.as_ref(), TabState::Person)?;
         let fresh = if checkout {
             if !i.clear_checkout || row.state != TabState::Person || i.note.is_some() {
                 return Err(crate::checkout::unavailable());
@@ -2761,6 +2797,7 @@ pub fn register(s: &mut Setup) {
             None
         };
         c.write(|tx| {
+            handoff::require_in(&c, tx, &i.tab, i.handoff.as_ref(), TabState::Person)?;
             if checkout {
                 tx.execute("UPDATE browser_tabs SET reason=NULL, url='about:blank', title='', opener=NULL WHERE id=?", [&i.tab])?;
             } else {

@@ -16,6 +16,7 @@ pub mod empty;
 mod foreground;
 pub mod forget;
 pub mod gate;
+mod handoff;
 pub mod held;
 pub mod hub;
 mod language;
@@ -78,6 +79,7 @@ impl Module for BrowserModule {
         s.machine::<model::DownloadMachine>();
         s.provide(Arc::new(hub::Hub::default()));
         ops::register(s);
+        handoff::register(s);
         foreground::register(s);
         location::register(s);
         defaults::register(s);

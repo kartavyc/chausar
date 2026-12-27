@@ -230,6 +230,29 @@ const RESET_DESCRIPTION: &str =
     "Start fresh with the agent and keep all earlier messages in this conversation.";
 const RESET_NOTICE: &str = "New chat started.";
 
+pub(crate) fn browser_chat_origin(
+    db: &rusqlite::Connection,
+    workspace: &str,
+    run: &str,
+    agent: &str,
+) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT c.id FROM runs r
+         JOIN conversations c ON c.id=r.conversation_id AND c.workspace_id=r.workspace_id
+         JOIN agents a ON a.id=r.agent_id AND a.workspace_id=r.workspace_id
+         WHERE r.workspace_id=? AND r.id=? AND r.agent_id=? AND r.state!='stopped'
+           AND c.state='open' AND a.state!='archived'
+           AND (c.channel_id IS NULL OR EXISTS (
+               SELECT 1 FROM conversations root
+               WHERE root.id=c.channel_id AND root.workspace_id=c.workspace_id AND root.state='open'
+           ))",
+            params![workspace, run, agent],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
 const SELECT: &str = concat!("SELECT c.id,c.workspace_id,c.title,c.kind,c.routine_run_id,c.state,c.parent_id,
   c.channel_id,c.about,c.pinned,c.next_ai,c.last_at,c.origin,c.created_at,c.updated_at,channel.state AS channel_state,
   CASE WHEN c.channel_id IS NULL THEN c.ai_choice ELSE channel.ai_choice END AS effective_ai,

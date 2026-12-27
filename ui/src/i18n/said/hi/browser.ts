@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the browser crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Browser requests in this chat": "इस चैट के ब्राउज़र अनुरोध",
+  "This browser request is no longer current.": "यह ब्राउज़र अनुरोध अब लागू नहीं है।",
   "Allow location on this device and try again.": "इस डिवाइस पर जगह जानने की अनुमति दें और फिर कोशिश करें।",
   "Answer a page’s location request": "जगह जानने के लिए पेज के अनुरोध का जवाब दें",
   "Answer location requests in the live tab on your device.":

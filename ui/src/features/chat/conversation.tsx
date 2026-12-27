@@ -34,6 +34,7 @@ import { SkillTarget } from "./use-here";
 import { AddQuote } from "./apps";
 import { type ChatFind, FindHere } from "./find-here";
 import { ThreadCartButton, ThreadCartScope } from "./thread-cart";
+import { BrowserHandoffs } from "./browser-handoff";
 
 export function ConversationView({
   conversation: c,
@@ -184,6 +185,9 @@ export function ConversationView({
       <WorkingLine conversation={c} asleep={asleep} steps={steps} />
       <div className="mx-auto w-full max-w-[47rem] px-6 pb-4 narrow:px-3 narrow:pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
         <ReadingBar key={speech.owned.scope} source={speech} messages={data.messages} />
+        {!docked && !asleep && c.state === "open" && c.channel_state !== "archived" && (
+          <BrowserHandoffs chat={c.id} writes={writes} beside={beside} />
+        )}
         <Queue
           key={c.id}
           chat={c}

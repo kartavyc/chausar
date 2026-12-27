@@ -82,6 +82,9 @@ pub struct SharedPage(pub fn(&Connection, &str, &str, &str, u32) -> Result<bool>
 /// the device was disconnected between scheduling and execution.
 pub struct ComputerOrigin(pub fn(&Connection, &str, &Actor) -> Result<bool>);
 
+/// The agents module resolves the current chat for a browser request's original run.
+pub struct BrowserChatOrigin(pub fn(&Connection, &str, &str, &str) -> Result<Option<String>>);
+
 /// The host validates the open process, then agents binds it to a fresh chat
 /// run in the same transaction. The opaque instance never conveys a grant.
 #[derive(Deserialize, JsonSchema)]

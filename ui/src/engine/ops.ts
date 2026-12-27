@@ -7,8 +7,28 @@ export type TimezoneReview = {
   schedules: { id: string; title: string; before: number; after: number }[];
 };
 
-/** Time zone review fields while using the checked-in engine contracts. */
+export type ChatBrowserHandoff = {
+  tab: string;
+  request: string;
+  state: "agent" | "asked" | "person" | "closed";
+  live: boolean;
+  clear_checkout: boolean;
+};
+type BrowserHandoffMatch = { conversation_id: string; request: string };
+type BrowserHandoffInput = { tab: string; handoff?: BrowserHandoffMatch };
+
+/** New fields while using the checked-in engine contracts. */
 export type Ops = EngineOps & {
+  "browser.chat_handoffs": {
+    input: { conversation_id: string };
+    output: ChatBrowserHandoff[];
+  };
+  "browser.select_tab": { input: BrowserHandoffInput; output: unknown };
+  "browser.take": { input: BrowserHandoffInput; output: EngineOps["browser.take"]["output"] };
+  "browser.hand_back": {
+    input: BrowserHandoffInput & EngineOps["browser.hand_back"]["input"];
+    output: EngineOps["browser.hand_back"]["output"];
+  };
   "routines.week": {
     input: { device_timezone_change?: DeviceTimezoneChange };
     output: { timezone_review?: TimezoneReview | null };

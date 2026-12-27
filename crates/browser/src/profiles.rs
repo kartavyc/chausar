@@ -105,22 +105,32 @@ pub(crate) fn visible_json(c: &Ctx, db: &rusqlite::Connection) -> Result<Option<
 
 /// The same check for a tab that is already open: knowing its id must not be enough.
 pub fn may_drive(c: &Ctx, tab: &Tab) -> Result<()> {
-    if matches!(c.actor, Actor::Owner | Actor::System { .. }) {
+    if matches!(c.actor, Actor::Owner | Actor::System { .. })
+        || c.read(|db| may_use_in(db, c.workspace()?, &c.actor, &tab.profile_id))?
+    {
         return Ok(());
     }
-    let row: Option<(ProfileKind, Option<String>)> = c.read(|db| {
-        Ok(db
-            .query_row(
-                "SELECT kind, agent_id FROM browser_profiles WHERE id=? AND workspace_id=?",
-                params![tab.profile_id, c.workspace()?],
-                |r| Ok((chausar_kernel::enum_col(r, "kind")?, r.get(1)?)),
-            )
-            .optional()?)
-    })?;
-    match row {
-        Some((kind, of_agent)) => may_use(c, &tab.profile_id, kind, of_agent.as_deref()),
-        None => Err(denied()),
-    }
+    Err(denied())
+}
+
+pub(crate) fn may_use_in(db: &rusqlite::Connection, ws: &str, actor: &Actor, profile: &str) -> Result<bool> {
+    let row = db
+        .query_row(
+            "SELECT p.kind, p.agent_id, EXISTS(
+            SELECT 1 FROM browser_profile_agents a WHERE a.profile_id=p.id
+              AND a.workspace_id=p.workspace_id AND a.agent_id=?3
+         ) FROM browser_profiles p WHERE p.id=?1 AND p.workspace_id=?2",
+            params![profile, ws, actor.agent_id()],
+            |r| {
+                Ok((
+                    chausar_kernel::enum_col(r, "kind")?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, bool>(2)?,
+                ))
+            },
+        )
+        .optional()?;
+    Ok(row.is_some_and(|(kind, of_agent, granted)| permits(actor, kind, of_agent.as_deref(), granted)))
 }
 
 pub fn register(s: &mut Setup) {

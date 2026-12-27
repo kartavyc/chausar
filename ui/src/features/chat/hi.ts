@@ -32,6 +32,19 @@ import { teammateHi } from "./teammate-hi";
 export const hi = {
   ...memoryServiceHi,
   ...elementPickerHi,
+  "Browser handoff": "ब्राउज़र का नियंत्रण",
+  "Browser handoff {n}": "ब्राउज़र का नियंत्रण {n}",
+  "This tab is unavailable. Ask the agent to open it again.":
+    "यह टैब उपलब्ध नहीं है। एजेंट से इसे फिर खोलने के लिए कहें।",
+  "An agent in this chat needs you to take over a browser tab.":
+    "इस चैट में एक एजेंट चाहता है कि आप ब्राउज़र के एक टैब का नियंत्रण लें।",
+  "You have control. Hand the tab back when you’re done.":
+    "टैब आपके नियंत्रण में है। काम पूरा होने पर इसे एजेंट को वापस दें।",
+  "Continue writing here to use the tab beside this chat.":
+    "इस चैट के बगल में टैब इस्तेमाल करने के लिए यहाँ लिखना जारी रखें।",
+  "Take over and open tab": "नियंत्रण लें और टैब खोलें",
+  "The browser request could not be updated. Check its current state and try again.":
+    "ब्राउज़र का अनुरोध अपडेट नहीं हो सका। उसकी मौजूदा स्थिति देखकर फिर कोशिश करें।",
   "Clear channel history": "चैनल का इतिहास मिटाएँ",
   "Clear channel history?": "चैनल का इतिहास मिटाएँ?",
   "Channel history cleared": "चैनल का इतिहास मिट गया",

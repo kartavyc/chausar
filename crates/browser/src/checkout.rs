@@ -3,7 +3,7 @@ use crate::foreground::Lease;
 use crate::hub::{Hub, LiveTab, load};
 use crate::model::{HandoffMachine, TabEvent, TabState};
 use chausar_kernel::shown::Shown;
-use chausar_kernel::{Code, Ctx, Error, Kernel, Money, NewEvent, Result};
+use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Money, NewEvent, Result};
 use rusqlite::params;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,7 @@ pub struct CheckoutReview {
 }
 
 pub(crate) struct Review {
+    actor: Actor,
     merchant: Option<String>,
     site: String,
     total: Option<Money>,
@@ -111,7 +112,7 @@ fn only<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
     values.all(|v| v == first).then_some(first)
 }
 
-pub(crate) fn start(k: &Kernel, h: &Arc<Hub>, t: &Arc<LiveTab>, url: &str, shown: &[Shown]) {
+pub(crate) fn start(c: &Ctx, h: &Arc<Hub>, t: &Arc<LiveTab>, url: &str, shown: &[Shown]) {
     let lines = || {
         shown
             .iter()
@@ -119,6 +120,7 @@ pub(crate) fn start(k: &Kernel, h: &Arc<Hub>, t: &Arc<LiveTab>, url: &str, shown
             .flat_map(|part| part.text.lines())
     };
     let review = Arc::new(Review {
+        actor: c.actor.clone(),
         merchant: only(lines().filter_map(merchant)),
         site: url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default(),
         total: only(lines().filter_map(total)),
@@ -126,7 +128,7 @@ pub(crate) fn start(k: &Kernel, h: &Arc<Hub>, t: &Arc<LiveTab>, url: &str, shown
         changed: AtomicBool::new(false),
     });
     if state(t).replace(Checkout::Watching(review)).is_none() {
-        monitor(k, h, t);
+        monitor(&c.k, h, t);
     }
 }
 
@@ -256,6 +258,9 @@ pub(crate) async fn inspect(k: &Kernel, h: &Hub, t: &LiveTab, control: &mut Opti
             )?;
             if row.state == TabState::Agent {
                 tx.advance::<HandoffMachine>(&t.id, TabEvent::Ask, Some(REASON))?;
+                if let Some(r) = review {
+                    crate::handoff::bind(k, tx, &t.workspace_id, &t.id, &r.actor)?;
+                }
             }
             tx.emit(NewEvent::new(
                 &t.workspace_id,
