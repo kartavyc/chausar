@@ -20,11 +20,9 @@ pub fn withheld(
     st: &Step,
     sender: Option<&str>,
 ) -> Result<Option<Withheld>> {
-    if !store::versioned(s) {
-        return Ok(None);
-    }
     let to = Address::parse(&s.address, Some(&s.channel))?;
-    let version = store::fingerprint(s, st, sender);
+    // Generic mail can still need consent. Only versioned drafts can carry an answer to it.
+    let version = store::versioned(s).then(|| store::fingerprint(s, st, sender));
     k.withheld(
         c,
         &s.workspace_id,
@@ -33,7 +31,11 @@ pub fn withheld(
             about: s.about.as_ref().map(about),
             purpose: &s.purpose,
             files: !st.files.is_empty(),
-            prepared: Some(Drafted { sequence: &s.id, version: &version, revised_at: st.revised_at }),
+            prepared: version.as_deref().map(|version| Drafted {
+                sequence: &s.id,
+                version,
+                revised_at: st.revised_at,
+            }),
         },
     )
 }
@@ -75,7 +77,14 @@ pub fn at_dispatch(
     purpose: &str,
     email: &EmailSend<'_>,
 ) -> Result<Option<Withheld>> {
-    if let Some((step, _)) = email.key.strip_prefix("outreach:").and_then(|key| key.split_once(':'))
+    // A reply in a known employer conversation still needs a reviewed version when its caller
+    // leaves out the purpose and candidate.
+    let employer_thread = c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM outreach_sequences WHERE workspace_id=? AND thread_id=? AND purpose='job_application')",
+        params![ws, email.thread], |r| r.get::<_, bool>(0),
+    )?;
+    if (!employer_thread || purpose == "job_application")
+        && let Some((step, _)) = email.key.strip_prefix("outreach:").and_then(|key| key.split_once(':'))
         && let Some(sequence) = c
             .query_row(
                 "SELECT sequence_id FROM outreach_steps WHERE id=? AND workspace_id=?",
@@ -91,6 +100,7 @@ pub fn at_dispatch(
                 .find(|st| st.id == step)
                 .ok_or_else(|| Error::not_found("message", step))?;
             let version = store::fingerprint(&s, &st, s.sender.as_deref());
+            let has_files = !st.files.is_empty();
             if st.state != super::StepState::Sending
                 || st.send_key() != email.key
                 || st.text != email.text
@@ -101,7 +111,7 @@ pub fn at_dispatch(
                 || s.about.as_ref().map(about) != email.about
                 || st.subject.as_deref().unwrap_or_default() != email.subject
                 || s.thread_id.as_deref().is_some_and(|id| id != email.thread)
-                || email.has_files
+                || email.has_files != has_files
                 || st.approved_fingerprint.as_deref() != Some(version.as_str())
             {
                 return Ok(Some(Withheld::Never(
@@ -111,12 +121,6 @@ pub fn at_dispatch(
             return withheld(k, c, &s, &st, s.sender.as_deref());
         }
     }
-    // A reply in a known employer conversation still needs a reviewed version when its caller
-    // leaves out the purpose and candidate.
-    let employer_thread = c.query_row(
-        "SELECT EXISTS(SELECT 1 FROM outreach_sequences WHERE workspace_id=? AND thread_id=? AND purpose='job_application')",
-        params![ws, email.thread], |r| r.get::<_, bool>(0),
-    )?;
     direct(
         k,
         c,
@@ -130,9 +134,6 @@ pub fn at_dispatch(
 /// Refuse to write what no yes could ever let go. A yes that is only missing is no reason: nobody
 /// can be asked about a message before it is written.
 pub fn possible(k: &Kernel, c: &Connection, s: &Seq, written: impl Fn(&Step) -> bool) -> Result<()> {
-    if !store::versioned(s) {
-        return Ok(());
-    }
     for st in store::steps(c, &s.id)? {
         if written(&st)
             && let Some(why @ Withheld::Never(_)) = withheld(k, c, s, &st, s.sender.as_deref())?

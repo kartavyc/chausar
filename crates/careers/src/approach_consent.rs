@@ -97,9 +97,18 @@ pub(crate) fn withheld(c: &Connection, ws: &str, m: &Releasing<'_>) -> Result<Op
         return Ok(None);
     }
     let to = m.to.text();
-    let candidate = match m.about {
-        Some(("candidate", id)) => Some(project::named(c, ws, id)?),
-        _ => None,
+    let (candidate, opportunity) = match m.about {
+        Some(("candidate", id)) => (Some(project::named(c, ws, id)?), None),
+        Some(("opportunity", id)) => {
+            let candidate = opt(
+                c,
+                "SELECT candidate_id FROM careers_opportunities WHERE workspace_id=? AND id=?",
+                [ws, id],
+                |r| r.get::<_, String>(0),
+            )?;
+            (candidate, Some(id))
+        }
+        _ => (None, None),
     };
     if m.purpose != PURPOSE {
         let Some(candidate) = &candidate else { return Ok(None) };
@@ -110,12 +119,21 @@ pub(crate) fn withheld(c: &Connection, ws: &str, m: &Releasing<'_>) -> Result<Op
             |r| r.get::<_, Option<String>>(0),
         )?
         .flatten();
-        if own_email
-            .as_deref()
-            .and_then(|a| Address::parse(a, None).ok())
-            .is_some_and(|a| a.key() == m.to.key())
-        {
-            return Ok(None);
+        let to_key = m.to.key();
+        let reaches_recipient =
+            |email: &str| Address::parse(email, Some("email")).is_ok_and(|a| a.key() == to_key);
+        if own_email.as_deref().is_some_and(reaches_recipient) {
+            // The candidate's address is exempt unless we also know it as their employer contact.
+            let employers = crate::db::strings(
+                c,
+                "SELECT contact_email FROM careers_opportunities WHERE workspace_id=?1 AND candidate_id=?2 AND contact_email IS NOT NULL
+                 UNION SELECT recipient FROM careers_outreach WHERE workspace_id=?1 AND candidate_id=?2
+                 UNION SELECT recipient FROM careers_sends WHERE workspace_id=?1 AND candidate_id=?2",
+                [ws, candidate],
+            )?;
+            if !employers.iter().any(|email| reaches_recipient(email)) {
+                return Ok(None);
+            }
         }
     }
     if m.files {
@@ -131,7 +149,7 @@ pub(crate) fn withheld(c: &Connection, ws: &str, m: &Releasing<'_>) -> Result<Op
          WHERE a.workspace_id=? AND a.candidate_id=? AND a.sequence_id=? AND a.ended_at IS NULL",
         params![ws, candidate, draft.sequence], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
     let Some((role, company, recipient)) = role else { return missing() };
-    if &Address::parse(&recipient, Some("email"))? != m.to {
+    if opportunity.is_some_and(|id| id != role) || &Address::parse(&recipient, Some("email"))? != m.to {
         return missing();
     }
     if let Some(block) = guard::sending(c, &candidate, &to, Some(&company))? {
