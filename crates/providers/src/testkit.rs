@@ -16,6 +16,7 @@ use async_trait::async_trait;
 use chausar_kernel::{Code, Error, Module, Result, Setup};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -84,6 +85,8 @@ pub struct Seen {
     pub history: Vec<Past>,
     pub session: Option<String>,
     pub output_schema: Option<Value>,
+    pub cwd: PathBuf,
+    pub extra_dirs: Vec<PathBuf>,
     pub network: bool,
     pub own_tools: bool,
     pub had_mcp: bool,
@@ -294,6 +297,8 @@ impl Runtime for Scripted {
             history: req.history.clone(),
             session: req.session.clone(),
             output_schema: req.output_schema.clone(),
+            cwd: req.cwd.clone(),
+            extra_dirs: req.extra_dirs.clone(),
             network: req.network,
             own_tools: req.own_tools,
             had_mcp: req.mcp.is_some(),

@@ -194,6 +194,10 @@ async fn the_same_reader_can_alternate_between_the_desktop_and_bot_without_expor
         ]
     });
     let d = Desk::start(brain.clone()).await;
+    let outside = testkit::temp_home();
+    let project = outside.dir("project").unwrap().canonicalize().unwrap();
+    op(&d.owner, "agents.update", json!({"id": d.bot, "extra_dirs": [project]})).await;
+    let home = d.k.home().root().canonicalize().unwrap();
     let first = d.model_turn(&d.first, "Fictional outside prompt").await;
     d.wait(&first, "done").await;
     let chat = field(&d.run(&d.first, &first).await, "conversation_id");
@@ -215,9 +219,13 @@ async fn the_same_reader_can_alternate_between_the_desktop_and_bot_without_expor
     for turn in &turns {
         assert!(turn.text().contains("<outside source=\"model client\">"));
         assert!(turn.tools.is_empty() && !turn.network && !turn.own_tools && !turn.had_mcp);
+        assert!(turn.extra_dirs.is_empty() && turn.cwd.is_absolute() && !turn.cwd.starts_with(&home));
         assert_eq!(turn.results.len(), 1);
         assert!(turn.results[0].is_err());
     }
+    assert_ne!(turns[0].cwd, turns[1].cwd);
+    assert_ne!(turns[1].cwd, turns[2].cwd);
+    std::fs::remove_dir_all(outside.root()).unwrap();
     assert!(turns[1].history.iter().any(|m| m.text.contains("Fictional outside prompt")));
     assert!(turns[2].history.iter().any(|m| m.text.contains("Fictional desktop prompt")));
 

@@ -14,8 +14,8 @@ use crate::session;
 use crate::toolbox::Toolbox;
 use crate::types::*;
 use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Result, Tx, kernel::WorkflowForm};
-use chausar_providers::runtime::{Ended, Input, TurnEvent, TurnRequest, Usage};
-use chausar_providers::{ProviderHub, Resolved, RunUsage};
+use chausar_providers::runtime::{Ended, Input, ToolHost, TurnEvent, TurnRequest, Usage};
+use chausar_providers::{PrivateDir, ProviderHub, Resolved, RunUsage};
 use rusqlite::params;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -80,6 +80,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         k.ext::<ProviderHub>().ok_or_else(|| Error::missing("provider", "No AI provider is set up."))?;
     let a = k.db().read(|c| agent::get(c, &run.agent_id))?;
     let model_chat = k.db().read(|c| crate::queue::openai::private_chat(c, &run.conversation_id))?;
+    let answer_only = model_chat || run.desktop_question.is_some();
     let actor = Actor::Agent { agent_id: a.id.clone(), run_id: run.id.clone() };
     let turn_cancel = cancel.child_token();
     let ctx = k.ctx(actor, Some(&run.workspace_id)).with_cancel(turn_cancel.clone());
@@ -131,16 +132,14 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if !r.runtime.capabilities().sessions {
         s.id = None;
     }
-    if independent.is_none() && !model_chat && run.desktop_question.is_none() {
+    if independent.is_none() && !answer_only {
         s = compact::before_turn(&ctx, &run, &a, &r, s).await?;
     }
 
     // A program's own tools change things the engine cannot see, so it has them only while the run
     // may change anything, and loses them the moment it may not.
-    let mut free = match run.tools {
-        None => Free::take(k, &a.id, &run.id).await?,
-        Some(_) => None,
-    };
+    let mut free =
+        if !answer_only && run.tools.is_none() { Free::take(k, &a.id, &run.id).await? } else { None };
     // Open the turn: from here a restart knows something was in progress.
     let mut codex = None;
     let mut attempt = None;
@@ -186,15 +185,24 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
 
     let provenance = Provenance { provider: Some(r.provider_id.clone()), model: r.model.clone() };
     let writer = Arc::new(Writer::new(k, live.clone(), &run, provenance));
-    let tools = Arc::new(Toolbox::new(ctx.clone(), a.clone(), &run, Some(writer.clone()))?);
-    let none = run.tools.as_ref().is_some_and(Vec::is_empty);
+    let tools: Arc<dyn ToolHost> = if answer_only {
+        Arc::new(crate::brain::NoTools)
+    } else {
+        Arc::new(Toolbox::new(ctx.clone(), a.clone(), &run, Some(writer.clone()))?)
+    };
+    let none = answer_only || run.tools.as_ref().is_some_and(Vec::is_empty);
     let lease = if none { None } else { Some(crate::mcp::lend(k, tools.clone()).await?) };
+    // ACP gives the runtime its working directory even when its own tools are off.
+    let private = answer_only.then(PrivateDir::new).transpose()?;
+    let cwd = match &private {
+        Some(dir) => dir.path().to_owned(),
+        None => agent::agent_dir(k.home(), &a)?,
+    };
     let (steer, steered) = mpsc::channel(32);
     if teammate_receipt {
         writer.add(None, Part::note(TEAMMATE_FILES_RECEIPT))?;
     }
     live.open(&run, turn_cancel.clone(), r.runtime.capabilities().steer.then_some(steer), writer.clone());
-    let cwd = if model_chat { k.home().dir("model-client")? } else { agent::agent_dir(k.home(), &a)? };
     let (reopen, binding) = attempt.unzip();
     // A native Codex approval can release a sandbox restriction. In Suggest, keep its own
     // tools read-only and ask through the same policy-bound MCP calls as a model by key.
@@ -211,12 +219,15 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         history: told.history.clone(),
         session: s.id.clone(),
         cwd,
-        extra_dirs: if model_chat { vec![] } else { agent::dirs::for_turn(&a.profile.extra_dirs) },
+        extra_dirs: if answer_only { vec![] } else { agent::dirs::for_turn(&a.profile.extra_dirs) },
         mcp: lease.as_ref().map(|l| l.address.clone()),
         tools,
         output_schema: run.output_schema.clone().filter(|_| r.runtime.capabilities().structured),
         // Commands it runs by itself are not seen by policy, so one that may only look stays offline.
-        network: !scoped && a.profile.network && run.autonomy > chausar_kernel::Autonomy::Suggest,
+        network: !answer_only
+            && !scoped
+            && a.profile.network
+            && run.autonomy > chausar_kernel::Autonomy::Suggest,
         own_tools: run.tools.is_none() && free.is_some() && !reviewed,
         cancel: turn_cancel.clone(),
         steer: steered,

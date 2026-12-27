@@ -26,3 +26,4 @@ pub mod testkit;
 pub mod workspace_rules;
 
 pub use hub::{Choice, ProviderHub, Resolved, RunUsage};
+pub use private::Private as PrivateDir;

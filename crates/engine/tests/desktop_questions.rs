@@ -1,6 +1,6 @@
 //! Offline launcher questions through the same dashboard and agent operations as the native shell.
 use chausar_kernel::{Clock, Code, Ctx, Home, Kernel, base, testkit};
-use chausar_providers::testkit::{Scripted, Step, answer, module};
+use chausar_providers::testkit::{Scripted, Step, answer, fail, module};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
@@ -185,6 +185,60 @@ async fn recovers_the_same_authorized_question_and_rejects_extra_authority() {
     assert!(seen.tools.is_empty());
     assert!(!seen.own_tools && !seen.had_mcp);
     k.shutdown().await;
+}
+
+#[tokio::test]
+async fn launcher_questions_keep_network_and_agent_folders_out_of_each_turn() {
+    use chausar_agents::run::RunState;
+
+    let home = testkit::temp_home();
+    let outside = testkit::temp_home();
+    let project = outside.dir("project").unwrap().canonicalize().unwrap();
+    let provider = Scripted::new([fail(Code::InvalidInput, "Synthetic provider refusal")]);
+    provider.then([answer("Resumed launcher answer.")]).then([answer("Ordinary answer.")]);
+    let k = open(home.clone(), provider.clone());
+    let c = testkit::owner(&k);
+    let lead = c.call("agents.lead", json!({})).await.unwrap();
+    c.call(
+        "agents.update",
+        json!({"id": lead["id"], "autonomy": "autonomous", "network": true, "extra_dirs": [project]}),
+    )
+    .await
+    .unwrap();
+    let engine_home = k.home().root().canonicalize().unwrap();
+    let launch = Launch::install(&c).await;
+    launch.approve(&c, &["ask"]);
+    let run = launch.ask(&c, REQUEST).await.unwrap();
+    let id = &run["run_id"];
+    k.start().await.unwrap();
+    until(|| state(&k, id) == RunState::Failed).await;
+    k.shutdown().await;
+
+    let k = open(home, provider.clone());
+    let c = testkit::owner(&k);
+    k.start().await.unwrap();
+    c.call("runs.resume", json!({"id": id})).await.unwrap();
+    until(|| state(&k, id) == RunState::Done).await;
+    assert_eq!(launch.status(&c).await.unwrap()["text"], "Resumed launcher answer.");
+
+    let ordinary =
+        c.call("agents.ask", json!({"prompt": "Ordinary question", "background": true})).await.unwrap();
+    until(|| state(&k, &ordinary["run_id"]) == RunState::Done).await;
+    let turns = provider.seen();
+    let [initial, resumed, ordinary_turn] = turns.as_slice() else { panic!("expected three turns") };
+    for turn in [initial, resumed] {
+        assert_eq!(turn.run_id, id.as_str().unwrap());
+        assert!(!turn.network && !turn.own_tools && !turn.had_mcp);
+        assert!(turn.tools.is_empty() && turn.extra_dirs.is_empty());
+        assert!(turn.cwd.is_absolute() && !turn.cwd.starts_with(&engine_home));
+    }
+    assert_ne!(initial.cwd, resumed.cwd);
+    assert_eq!(ordinary_turn.run_id, ordinary["run_id"].as_str().unwrap());
+    assert!(ordinary_turn.network);
+    assert_eq!(ordinary_turn.extra_dirs, [project]);
+    assert!(ordinary_turn.cwd.starts_with(engine_home.join("files")));
+    k.shutdown().await;
+    std::fs::remove_dir_all(outside.root()).unwrap();
 }
 
 #[tokio::test]
