@@ -110,6 +110,28 @@ export const hi: Words = {
   "WhatsApp needs a passkey or confirmation code. This connection supports QR pairing only. Cancel setup.":
     "WhatsApp को पासकी या पुष्टि कोड चाहिए। इस कनेक्शन में सिर्फ़ QR कोड से जोड़ सकते हैं। सेटअप रद्द करें।",
   "WAHA returned an unreadable message list.": "WAHA से मिली संदेशों की सूची पढ़ नहीं सके।",
+  "An earlier move of these emails still needs checking.":
+    "इन ईमेल को पहले ले जाने की कोशिश का नतीजा अभी जाँचना है।",
+  "Check Inbox and the destination folder before settling the receipt. Do not repeat the move.":
+    "रसीद पर फ़ैसला लेने से पहले इनबॉक्स और चुना हुआ फ़ोल्डर जाँचें। ईमेल फिर से न ले जाएँ।",
+  "Choose an existing mail folder other than Inbox.": "इनबॉक्स के अलावा कोई मौजूदा ईमेल फ़ोल्डर चुनें।",
+  "Choose between 1 and 25 received emails to move.": "ले जाने के लिए मिले हुए 1 से 25 ईमेल चुनें।",
+  "Destination folder": "जिस फ़ोल्डर में ले जाना है",
+  "Email in Inbox": "इनबॉक्स का ईमेल",
+  "Fill in each email address between separators.": "अल्पविरामों के बीच हर ईमेल पता भरें।",
+  "Keep each email header and attachment name on one line.":
+    "ईमेल का हर हेडर और साथ लगी हर फ़ाइल का नाम एक ही पंक्ति में रखें।",
+  "Keep email addresses on one line.": "ईमेल पते एक ही पंक्ति में रखें।",
+  "List each email address only once across To, Cc and Bcc.":
+    "हर ईमेल पता To, Cc और Bcc में से किसी एक में सिर्फ़ एक बार लिखें।",
+  "The account or the messages in Inbox changed. Check them before moving anything.":
+    "खाता या इनबॉक्स के संदेश बदल गए हैं। कुछ भी ले जाने से पहले उन्हें जाँचें।",
+  "The mail server confirmed {count} of {count2} moves.":
+    "मेल सर्वर ने {count2} में से {count} ईमेल के स्थान बदलने की पुष्टि की।",
+  "This key was used for a different email or account.": "यह कुंजी किसी और ईमेल या खाते के लिए इस्तेमाल हो चुकी है।",
+  "This mail server cannot move emails safely.": "यह मेल सर्वर ईमेल सुरक्षित रूप से दूसरे फ़ोल्डर में नहीं ले जा सकता।",
+  "Use a single email address without a display name.": "बिना नाम के सिर्फ़ एक ईमेल पता लिखें।",
+  "Move emails from Inbox to {folder} in {account}": "{account} में इनबॉक्स से ईमेल {folder} में ले जाएँ",
   "Check the original Message-ID.": "मूल ईमेल का Message-ID जाँचें।",
   "Check the original Outlook account.": "पहले वाला Outlook खाता जाँचें।",
   "Check the original email account.": "पहले वाला ईमेल खाता जाँचें।",

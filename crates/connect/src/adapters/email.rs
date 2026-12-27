@@ -21,6 +21,9 @@ pub struct Send {
     pub text: String,
     #[serde(default)]
     pub cc: Option<String>,
+    /// Blind copies, separated by commas. These addresses must not also appear in To or Cc.
+    #[serde(default)]
+    pub bcc: Option<String>,
     /// The provider's thread id when replying.
     #[serde(default)]
     pub thread: Option<String>,
@@ -79,33 +82,144 @@ impl Send {
     }
 }
 
-fn addrs(s: &str) -> Vec<String> {
-    s.split([',', ';']).map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect()
+pub(crate) fn direct(connector: &str, verb: &str) -> bool {
+    verb == "send" && matches!(connector, "gmail" | "outlook" | "mail")
+}
+
+/// A connection label can stay the same when the actual mailbox changes.
+pub(crate) fn binding(row: &crate::connection::Connection) -> String {
+    let config = &row.config;
+    crate::content_hash(&json!([
+        row.id,
+        row.connector,
+        row.account,
+        row.belongs_to,
+        row.method,
+        config["base_url"],
+        config["address"],
+        config["username"],
+        config["smtp_host"],
+        config["smtp_port"],
+        config["imap_host"],
+        config["imap_port"],
+        config["plain"]
+    ]))
+}
+
+pub(crate) fn sender(row: &crate::connection::Connection) -> Result<()> {
+    let changed = || Error::conflict("Check the original email account.");
+    let who = row.account.as_ref().ok_or_else(changed)?;
+    let from = who.email.as_deref().ok_or_else(changed)?;
+    if who.id.trim().is_empty()
+        || mailbox(from).is_err()
+        || (row.connector == "mail"
+            && (!who.id.eq_ignore_ascii_case(from)
+                || !row.config["address"].as_str().is_some_and(|a| a.eq_ignore_ascii_case(from))))
+    {
+        return Err(changed());
+    }
+    Ok(())
+}
+
+pub(crate) fn content(row: &crate::connection::Connection, input: &Value) -> String {
+    crate::content_hash(&json!([binding(row), input]))
+}
+
+/// A policy address must be exactly one mailbox, including when it came from an
+/// existing conversation. Do not let a provider reinterpret names, groups or URLs.
+pub(crate) fn mailbox(value: &str) -> Result<()> {
+    if !chausar_kernel::address::Address::parse(value, Some("email"))
+        .is_ok_and(|a| a.text().eq_ignore_ascii_case(value))
+    {
+        return Err(Error::invalid("Use a single email address without a display name."));
+    }
+    Ok(())
+}
+
+struct Recipients {
+    to: Vec<String>,
+    cc: Vec<String>,
+    bcc: Vec<String>,
+}
+
+impl Send {
+    fn recipients(&self) -> Result<Recipients> {
+        self.check_headers()?;
+        let addresses = |s: &str| -> Result<Vec<String>> {
+            if s.chars().any(char::is_control) {
+                return Err(Error::invalid("Keep email addresses on one line."));
+            }
+            let list = crate::tools::split_addresses(s);
+            if !s.trim().is_empty() && s.split([',', ';']).any(|part| part.trim().is_empty()) {
+                return Err(Error::invalid("Fill in each email address between separators."));
+            }
+            for a in &list {
+                mailbox(a)?;
+            }
+            Ok(list)
+        };
+        let to = addresses(&self.to)?;
+        if to.is_empty() {
+            return Err(Error::invalid("Give at least one address to send to."));
+        }
+        let cc = addresses(self.cc.as_deref().unwrap_or_default())?;
+        let bcc = addresses(self.bcc.as_deref().unwrap_or_default())?;
+        let mut seen = std::collections::HashSet::new();
+        if to.iter().chain(&cc).chain(&bcc).any(|a| !seen.insert(a.to_lowercase())) {
+            return Err(Error::invalid("List each email address only once across To, Cc and Bcc."));
+        }
+        Ok(Recipients { to, cc, bcc })
+    }
+
+    pub(crate) fn check(&self) -> Result<()> {
+        self.recipients().map(|_| ())
+    }
+
+    fn check_headers(&self) -> Result<()> {
+        let bad = |s: &str| s.contains(['\r', '\n', '\0']);
+        if self.subject.iter().chain(&self.message_id).chain(&self.in_reply_to).any(|s| bad(s))
+            || self.reference_list().iter().any(|s| bad(s))
+            || self.attachments.iter().any(|a| bad(&a.mime) || bad(&a.name))
+        {
+            return Err(Error::invalid("Keep each email header and attachment name on one line."));
+        }
+        Ok(())
+    }
 }
 
 pub fn bare_id(id: &str) -> String {
     id.trim().trim_start_matches('<').trim_end_matches('>').to_string()
 }
 
-/// The raw message to hand to Gmail, Graph (MIME send) or SMTP.
+/// Gmail and Graph take one provider submission. Their delivery service
+/// reads Bcc from this header and removes it from recipient copies.
 pub fn build(from: &str, from_name: Option<&str>, s: &Send) -> Result<Vec<u8>> {
+    let recipients = s.recipients()?;
+    mime(from, from_name, s, &recipients, true)
+}
+
+/// SMTP has a separate envelope. Never include a blind address in DATA.
+pub(super) fn smtp(from: &str, s: &Send) -> Result<(Vec<u8>, Vec<String>)> {
+    let r = s.recipients()?;
+    let raw = mime(from, None, s, &r, false)?;
+    Ok((raw, r.to.into_iter().chain(r.cc).chain(r.bcc).collect()))
+}
+
+fn mime(from: &str, from_name: Option<&str>, s: &Send, r: &Recipients, provider: bool) -> Result<Vec<u8>> {
     use base64::Engine;
     use mail_builder::MessageBuilder;
     use mail_builder::headers::address::Address;
-    let to: Vec<Address> =
-        addrs(&s.to).into_iter().map(|a| Address::new_address(None::<String>, a)).collect();
-    if to.is_empty() {
-        return Err(Error::invalid("Give at least one address to send to."));
-    }
+    mailbox(from)?;
     let mut m = MessageBuilder::new()
         .from(Address::new_address(from_name.map(str::to_string), from.to_string()))
-        .to(Address::new_list(to))
+        .to(r.to.clone())
         .subject(s.subject.clone().unwrap_or_default())
         .text_body(s.text.clone());
-    if let Some(cc) = &s.cc {
-        m = m.cc(Address::new_list(
-            addrs(cc).into_iter().map(|a| Address::new_address(None::<String>, a)).collect(),
-        ));
+    if !r.cc.is_empty() {
+        m = m.cc(r.cc.clone());
+    }
+    if provider && !r.bcc.is_empty() {
+        m = m.bcc(r.bcc.clone());
     }
     if let Some(id) = &s.message_id {
         m = m.message_id(bare_id(id));

@@ -1297,6 +1297,10 @@
       "crate": "agents"
     },
     {
+      "text": "An earlier move of these emails still needs checking.",
+      "crate": "connect"
+    },
+    {
       "text": "An email bounced. Look for another person to write to.",
       "crate": "careers"
     },
@@ -2509,6 +2513,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check Inbox and the destination folder before settling the receipt. Do not repeat the move.",
+      "crate": "connect"
+    },
+    {
       "text": "Check Inbox. Let an earlier request finish or stop it before retrying this step.",
       "crate": "agents"
     },
@@ -3177,6 +3185,10 @@
       "crate": "plans"
     },
     {
+      "text": "Choose an existing mail folder other than Inbox.",
+      "crate": "connect"
+    },
+    {
       "text": "Choose an older or a newer backup.",
       "crate": "cli"
     },
@@ -3215,6 +3227,10 @@
     {
       "text": "Choose at least one workspace, or every workspace.",
       "crate": "server"
+    },
+    {
+      "text": "Choose between 1 and 25 received emails to move.",
+      "crate": "connect"
     },
     {
       "text": "Choose between 1 and 42 days.",
@@ -4149,6 +4165,10 @@
       "crate": "agents"
     },
     {
+      "text": "Destination folder",
+      "crate": "connect"
+    },
+    {
       "text": "Disconnect a device",
       "crate": "server"
     },
@@ -4430,6 +4450,10 @@
     },
     {
       "text": "Email attachments can total up to 20 MB.",
+      "crate": "connect"
+    },
+    {
+      "text": "Email in Inbox",
       "crate": "connect"
     },
     {
@@ -4787,6 +4811,10 @@
     {
       "text": "Files it names",
       "crate": "files"
+    },
+    {
+      "text": "Fill in each email address between separators.",
+      "crate": "connect"
     },
     {
       "text": "Fill in what the server needs first.",
@@ -6405,6 +6433,10 @@
       "crate": "agents"
     },
     {
+      "text": "Keep each email header and attachment name on one line.",
+      "crate": "connect"
+    },
+    {
       "text": "Keep each mark inside the picture and give it some size.",
       "crate": "content"
     },
@@ -6419,6 +6451,10 @@
     {
       "text": "Keep each report under 64 KB or split it across pages.",
       "crate": "dashboards"
+    },
+    {
+      "text": "Keep email addresses on one line.",
+      "crate": "connect"
     },
     {
       "text": "Keep holding a request",
@@ -6771,6 +6807,10 @@
     {
       "text": "List design templates",
       "crate": "content"
+    },
+    {
+      "text": "List each email address only once across To, Cc and Bcc.",
+      "crate": "connect"
     },
     {
       "text": "List events",
@@ -7551,6 +7591,10 @@
     {
       "text": "Move an interview to a new time",
       "crate": "careers"
+    },
+    {
+      "text": "Move emails from Inbox to {folder} in {account}",
+      "crate": "connect"
     },
     {
       "text": "Move it again. Its copy there is asleep and is replaced next time.",
@@ -13985,6 +14029,10 @@
       "crate": "connect"
     },
     {
+      "text": "The account or the messages in Inbox changed. Check them before moving anything.",
+      "crate": "connect"
+    },
+    {
       "text": "The account this should go out from is no longer connected.",
       "crate": "outreach"
     },
@@ -14631,6 +14679,10 @@
     {
       "text": "The local package name or release does not match the request.",
       "crate": "files"
+    },
+    {
+      "text": "The mail server confirmed {count} of {count2} moves.",
+      "crate": "connect"
     },
     {
       "text": "The mail server does not offer encryption on that port, so the password was not sent.",
@@ -16601,6 +16653,10 @@
       "crate": "connect"
     },
     {
+      "text": "This key was used for a different email or account.",
+      "crate": "connect"
+    },
+    {
       "text": "This layout has not been confirmed by a person, so files are not read with it.",
       "crate": "business"
     },
@@ -16626,6 +16682,10 @@
     },
     {
       "text": "This linked device is read only. Reply in WhatsApp on your phone.",
+      "crate": "connect"
+    },
+    {
+      "text": "This mail server cannot move emails safely.",
       "crate": "connect"
     },
     {
@@ -17631,6 +17691,10 @@
     {
       "text": "Use a shorter name.",
       "crate": "agents"
+    },
+    {
+      "text": "Use a single email address without a display name.",
+      "crate": "connect"
     },
     {
       "text": "Use a tab directly",

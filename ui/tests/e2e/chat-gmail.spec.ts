@@ -36,13 +36,14 @@ test("Gmail review separates recipients from copies and a changed address needs 
   const ws = await app.workspace("Direct review");
   const connection_id = "con_work_" + ws;
   mailbox(app, ws, connection_id);
-  const input = { to: target, cc, text, subject, connection_id };
+  const input = { to: target, cc, bcc, text, subject, connection_id };
   const path = await request(app, ws, "gmail.send", input);
   await app.open(page, path, ws);
   const review = page.getByRole("region", { name: "Gmail draft" });
   await expect(review).toBeVisible();
   await expect(review.getByText("To", { exact: true }).locator("..")).toHaveText("To" + target);
   await expect(review.getByText("Cc", { exact: true }).locator("..")).toHaveText("Cc" + cc);
+  await expect(review.getByText("Bcc", { exact: true }).locator("..")).toHaveText("Bcc" + bcc);
   await expect(review).toContainText("office@example.invalid");
   await expect(review).toContainText(subject);
   await expect(review).toContainText(text);
@@ -50,8 +51,19 @@ test("Gmail review separates recipients from copies and a changed address needs 
   await page.screenshot({ path: info.outputPath("direct.png") });
   const before = await pending(app, ws);
   expect(before.facts.recipient).toBe(target);
-  expect(before.facts.recipients).toEqual([cc]);
+  expect(before.facts.recipients).toEqual([cc, bcc]);
   await page.getByRole("button", { name: "Edit first" }).click();
+  const blind = "second@example.invalid";
+  await page.getByRole("textbox", { name: "Bcc", exact: true }).fill(blind);
+  await expect(review).toContainText(blind);
+  await expect(review).not.toContainText(bcc);
+  await expect(
+    app.call(
+      "approvals.answer",
+      { id: before.id, approve: true, seen: before.facts.bound, input: { ...input, bcc: blind } },
+      ws,
+    ),
+  ).rejects.toThrow("This has changed since you opened it");
   const to = "warehouse@example.invalid";
   await page.getByRole("textbox", { name: "To", exact: true }).fill(to);
   await expect(review).toContainText(to);

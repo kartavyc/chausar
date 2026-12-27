@@ -7,6 +7,8 @@ use super::*;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
+pub(crate) mod move_inbox;
+
 pub struct Mail(Manifest);
 
 impl Mail {
@@ -46,6 +48,7 @@ impl Mail {
             base_url: String::new(),
             verbs: vec![
                 verb::<email::Send>("send", "Send an email", Effect::Send, "Send an email through the SMTP server.").recipient("to").words("text").subject("subject"),
+                verb::<move_inbox::Move>("move", "Move emails from Inbox", Effect::Delete, "Move received messages from the connected Inbox to an existing folder. Requires IMAP MOVE. Check both folders if the result is uncertain."),
                 verb::<FindSent>("find_sent", "Find a sent email", Effect::Fetch, "Look in the Sent folder for a message by its Message-ID."),
             ],
         })
@@ -266,7 +269,11 @@ impl Imap {
         Ok(Imap { l: Line { s: BufReader::new(io) }, n: self.n })
     }
     /// Run a command; return untagged lines, with literal bodies appended.
-    async fn cmd(&mut self, c: &str) -> Result<Vec<(String, Option<Vec<u8>>)>> {
+    async fn cmd(&mut self, c: &str) -> Result<Lines> {
+        self.command(c).await.map(|(lines, _)| lines)
+    }
+    // MOVE evidence can be in the tagged completion as well as in an untagged OK.
+    async fn command(&mut self, c: &str) -> Result<(Lines, String)> {
         self.n += 1;
         let tag = format!("a{}", self.n);
         self.l.write("IMAP", false, format!("{tag} {c}\r\n").as_bytes()).await?;
@@ -275,7 +282,7 @@ impl Imap {
             let line = self.l.read("IMAP", false).await?;
             if let Some(rest) = line.strip_prefix(&format!("{tag} ")) {
                 if rest.split_whitespace().next().is_some_and(|s| s.eq_ignore_ascii_case("OK")) {
-                    return Ok(out);
+                    return Ok((out, rest.to_string()));
                 }
                 return Err(Error::new(Code::InvalidInput, format!("The mail server refused: {rest}")));
             }
@@ -541,6 +548,7 @@ impl Connector for Mail {
     async fn call(&self, c: &Conn, verb: &str, input: Value) -> Result<Value> {
         let k = cfg(c)?;
         match verb {
+            "move" => move_inbox::run(c, k, parse(input)?).await,
             "send" => {
                 let mut s: email::Send = parse(input)?;
                 // Always carry our own Message-ID: it is how an unclear send is found later.
@@ -549,14 +557,7 @@ impl Connector for Mail {
                     .clone()
                     .unwrap_or_else(|| format!("<{}@chausar.local>", chausar_kernel::new_id("m")));
                 s.message_id = Some(mid.clone());
-                let raw = email::build(&k.address, None, &s)?;
-                let rcpts: Vec<String> =
-                    s.to.split([',', ';'])
-                        .chain(s.cc.as_deref().unwrap_or_default().split([',', ';']))
-                        .map(str::trim)
-                        .filter(|a| !a.is_empty())
-                        .map(str::to_string)
-                        .collect();
+                let (raw, rcpts) = email::smtp(&k.address, &s)?;
                 smtp_send(&k.smtp.0, k.smtp.1, k.plain, &k.user, &k.pass, &k.address, &rcpts, &raw).await?;
                 let first_ref = s.reference_list().into_iter().next();
                 let thread = s.thread.filter(|t| !t.starts_with("new:")).or(first_ref).unwrap_or(mid.clone());

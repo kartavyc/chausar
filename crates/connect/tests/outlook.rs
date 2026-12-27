@@ -338,11 +338,13 @@ async fn outlook_mail_signs_in_with_a_code_files_only_new_mail_and_sends_mime() 
 
     // Sending: raw MIME, base64, as the connected address; found again by Message-ID.
     owner
-        .call("outlook.send", json!({ "to": "ravi@example.test", "subject": "Re: Bulk order", "text": "Yes, by the 10th.", "message_id": "<c-1@chausar.local>" }))
+        .call("outlook.send", json!({ "to": "ravi@example.test", "bcc": "private@example.test", "subject": "Re: Bulk order", "text": "Yes, by the 10th.", "message_id": "<c-1@chausar.local>" }))
         .await
         .unwrap();
     let mime = m.sent.lock().unwrap()[0].clone();
     assert!(mime.contains("To: <ravi@example.test>"), "{mime}");
+    assert!(mime.contains("Bcc: <private@example.test>"), "{mime}");
+    assert_eq!(mime.matches("private@example.test").count(), 1);
     assert!(mime.contains("asha@looms.example.test"), "{mime}");
     assert!(mime.contains("Message-ID: <c-1@chausar.local>"), "{mime}");
     let f = owner.call("outlook.find_sent", json!({ "message_id": "c-1@chausar.local" })).await.unwrap();

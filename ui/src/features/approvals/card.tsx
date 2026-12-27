@@ -58,14 +58,15 @@ const past: Partial<Record<Effect, string>> = {
 type Standing = StateWords[string];
 /** How it went, once answered. A yes is only "done" when the result is in. */
 function standing(a: Approval, receipt: Receipt | undefined): Standing {
+  const completed = a.tool === "mail.move" ? "Emails moved" : (past[a.effect] ?? "Done");
   if (a.state === "pending") return ["working", "Doing it now"];
   if (a.state === "failed" && unsure(a)) {
-    if (receipt?.state === "confirmed") return ["done", past[a.effect] ?? "Done"];
+    if (receipt?.state === "confirmed") return ["done", completed];
     if (receipt?.state === "not_done") return ["quiet", "This did not happen", CircleSlash];
     return ["needs", "Please check", CircleQuestionMark];
   }
   if (changedAfterYes(a)) return ["quiet", "Not done, because it changed", CircleSlash];
-  if (a.state === "done") return ["done", past[a.effect] ?? "Done"];
+  if (a.state === "done") return ["done", completed];
   return ended[a.state];
 }
 /** The receipt to check when nobody can tell whether an approved action happened. */
@@ -82,7 +83,8 @@ const toPerson: Partial<Record<Effect, string>> = {
 };
 
 /** The verb on the button says what pressing it does. */
-export function yesLabel(a: Pick<Approval, "effect" | "facts">): string {
+export function yesLabel(a: Pick<Approval, "effect" | "facts" | "tool">): string {
+  if (a.tool === "mail.move") return t("Move emails");
   const verbs: Partial<Record<Effect, string>> = {
     send: "Send it",
     publish: "Publish it",

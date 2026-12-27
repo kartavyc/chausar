@@ -1,0 +1,314 @@
+//! A fictional mailbox on loopback. The client must establish which messages
+//! it moved, not just receive a successful command status.
+mod common;
+
+use chausar_connect::{Inbound, connection, inbox};
+use chausar_kernel::{Autonomy, Code, Effect, Kernel, Module, Secret, Setup, testkit};
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+type Commands = Arc<Mutex<Vec<String>>>;
+
+fn header(uid: u32, original: u32) -> String {
+    let head = format!("Message-ID: <item-{original}@example.test>\r\n\r\n");
+    format!(
+        "* 1 FETCH (UID {uid} FLAGS () BODY[HEADER.FIELDS (MESSAGE-ID)] {{{}}}\r\n{head})\r\n",
+        head.len()
+    )
+}
+
+async fn server(mode: &'static str) -> (u16, Commands) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let log: Commands = Arc::default();
+    let commands = log.clone();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let (read, mut write) = stream.into_split();
+            let mut input = BufReader::new(read).lines();
+            write.write_all(b"* OK local test\r\n").await.unwrap();
+            while let Ok(Some(line)) = input.next_line().await {
+                let (tag, cmd) = line.split_once(' ').unwrap();
+                let mut status = "OK done";
+                if !cmd.starts_with("LOGIN ") {
+                    commands.lock().unwrap().push(cmd.into());
+                }
+                let response = match cmd {
+                    _ if cmd.starts_with("LOGIN ") => String::new(),
+                    "CAPABILITY" if mode == "unsupported" => {
+                        "* CAPABILITY IMAP4rev1 UIDPLUS XMOVE\r\n".into()
+                    }
+                    "CAPABILITY" => "* CAPABILITY IMAP4rev1 MOVE UIDPLUS\r\n".into(),
+                    "EXAMINE \"Filed orders\"" => {
+                        "* OK [UIDVALIDITY 8] current\r\n* OK [UIDNEXT 91] next\r\n".into()
+                    }
+                    "SELECT INBOX" if mode == "stale" => "* OK [UIDVALIDITY 22] changed\r\n".into(),
+                    "SELECT INBOX" => "* OK [UIDVALIDITY 7] current\r\n".into(),
+                    _ if cmd.starts_with("UID FETCH ") => {
+                        let uid = cmd.split_ascii_whitespace().nth(2).unwrap().parse::<u32>().unwrap();
+                        assert!(cmd.ends_with("(UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"));
+                        match (mode, uid) {
+                            ("missing", 10) => String::new(),
+                            ("wrong", 10) | ("wrong-destination", 92) => header(uid, 55),
+                            ("wrong-uid", 10) => header(8, 10),
+                            (_, 91 | 92) => header(uid, uid - 82),
+                            _ => header(uid, uid),
+                        }
+                    }
+                    "UID MOVE 9,10 \"Filed orders\"" => match mode {
+                        "drop" => break,
+                        "refused" => {
+                            status = "NO failed";
+                            "* OK [COPYUID 8 9 91] copied\r\n".into()
+                        }
+                        "mapped" => "* OK [COPYUID 8 9:10 91:92] moved\r\n* 1 EXPUNGE\r\n".into(),
+                        "tagged" => {
+                            status = "OK [COPYUID 8 9,10 91:92] moved";
+                            String::new()
+                        }
+                        "partial" => "* OK [COPYUID 8 9 91] moved\r\n".into(),
+                        "old-mapping" => "* OK [COPYUID 8 9,10 5,6] moved\r\n".into(),
+                        "duplicate" => "* OK [COPYUID 8 9,10 91,91] moved\r\n".into(),
+                        "wrong-folder" => "* OK [COPYUID 7 9,10 91,92] moved\r\n".into(),
+                        "wrong-source" => "* OK [COPYUID 8 9,11 91,92] moved\r\n".into(),
+                        "huge" => "* OK [COPYUID 8 1:4294967295 1:4294967295] moved\r\n".into(),
+                        "incomplete" => "* OK [COPYUID 8 9:10 91] moved\r\n".into(),
+                        _ => String::new(),
+                    },
+                    "UID SEARCH UID 10" if matches!(mode, "partial" | "still") => "* SEARCH 10\r\n".into(),
+                    "UID SEARCH UID 10" if mode == "no-source-answer" => String::new(),
+                    "UID SEARCH UID 9" | "UID SEARCH UID 10" => "* SEARCH\r\n".into(),
+                    "UID SEARCH HEADER Message-ID \"<item-9@example.test>\"" => "* SEARCH 91\r\n".into(),
+                    "UID SEARCH HEADER Message-ID \"<item-10@example.test>\"" => match mode {
+                        "old-copy" => "* SEARCH 2\r\n".into(),
+                        "no-destination" => "* SEARCH\r\n".into(),
+                        "ambiguous" => "* SEARCH 92 93\r\n".into(),
+                        _ => "* SEARCH 92\r\n".into(),
+                    },
+                    "LOGOUT" => "* BYE\r\n".into(),
+                    _ => {
+                        status = "BAD unexpected";
+                        String::new()
+                    }
+                };
+                if write.write_all(format!("{response}{tag} {status}\r\n").as_bytes()).await.is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    (port, log)
+}
+
+struct Level(Autonomy);
+#[async_trait::async_trait]
+impl Module for Level {
+    fn name(&self) -> &'static str {
+        "level"
+    }
+    fn register(&self, setup: &mut Setup) {
+        let level = self.0;
+        setup.autonomy(move |_, _, _| Ok(level));
+    }
+}
+
+async fn setup(mode: &'static str, level: Autonomy) -> (Kernel, Value, Commands) {
+    let k =
+        testkit::kernel(vec![Box::new(chausar_connect::Connect::default()), Box::new(Level(level))]).await;
+    let ws = testkit::first_workspace(&k);
+    let (port, commands) = server(mode).await;
+    let account = common::ready_connection(&k, "mail", "desk@example.test");
+    let ids = k.db().write(|tx| {
+        let config = json!({"plain":true,"address":"desk@example.test","imap_host":"127.0.0.1","imap_port":port,"smtp_host":"127.0.0.1"});
+        tx.execute("UPDATE connections SET config=? WHERE id=?", [&config.to_string(),&account])?;
+        k.vault().put(tx,&connection::secret_name(&account,"password"),&Secret::new("fixture"))?;
+        let row = connection::get(tx,&ws,&account)?;
+        let mail = |n| Inbound {
+            from:"shop@example.test".into(),subject:Some(format!("Order {n}")),thread:"orders".into(),
+            external_id:format!("7:{n}"),sent_at:tx.now, text:"Test order".into(),
+            meta:json!({"message_id":format!("<item-{n}@example.test>")}),..Default::default()
+        };
+        Ok(inbox::ingest::file(tx,&row,&[mail(9),mail(10)])?.new_messages)
+    }).unwrap();
+    (k, json!({"connection_id":account,"message_ids":ids,"destination":"Filed orders"}), commands)
+}
+
+#[tokio::test]
+async fn exact_move_mapping_or_new_verified_destination_is_required_for_each_uid() {
+    for mode in ["mapped", "tagged", "fallback"] {
+        let (k, input, commands) = setup(mode, Autonomy::Prepare).await;
+        let owner = testkit::owner(&k);
+        let out = owner.call("mail.move", input.clone()).await.unwrap();
+        assert_eq!(
+            out["moved"],
+            json!([
+                {"message_id":input["message_ids"][0],"external_id":"8:91"},
+                {"message_id":input["message_ids"][1],"external_id":"8:92"}
+            ]),
+            "{mode}"
+        );
+        assert!(out["receipt_id"].is_string());
+        assert_eq!(owner.call("mail.move", input.clone()).await.unwrap(), out);
+        let mut other = input;
+        other["destination"] = json!("Another folder");
+        assert_eq!(owner.call("mail.move", other).await.unwrap_err().code, Code::Conflict);
+        let log = commands.lock().unwrap().clone();
+        assert_eq!(log.iter().filter(|c| c.starts_with("UID MOVE ")).count(), 1);
+        assert_eq!(log.iter().any(|c| c.starts_with("UID SEARCH UID ")), mode == "fallback");
+        k.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn partial_invalid_and_lost_answers_stay_uncertain_even_on_replay() {
+    for mode in [
+        "partial",
+        "still",
+        "old-copy",
+        "ambiguous",
+        "wrong-destination",
+        "no-source-answer",
+        "no-destination",
+        "incomplete",
+        "duplicate",
+        "old-mapping",
+        "wrong-folder",
+        "wrong-source",
+        "huge",
+        "refused",
+        "drop",
+    ] {
+        let (k, mut input, commands) = setup(mode, Autonomy::Prepare).await;
+        let owner = testkit::owner(&k);
+        let err = owner.call("mail.move", input.clone()).await.unwrap_err();
+        assert_eq!(err.code, Code::Uncertain, "{mode}: {err:?}");
+        assert!(err.recovery.unwrap().contains("Check Inbox"));
+        let details = err.data.unwrap();
+        assert!(details["receipt_id"].is_string());
+        assert!(!details["unconfirmed"].as_array().unwrap().is_empty());
+        if matches!(mode, "partial" | "still") {
+            assert_eq!(details["still_in_inbox"], json!([input["message_ids"][1]]));
+            assert_eq!(details["confirmed"][0]["message_id"], input["message_ids"][0]);
+        }
+        input["key"] = json!("another");
+        input["message_ids"].as_array_mut().unwrap().reverse();
+        let again = owner.call("mail.move", input.clone()).await.unwrap_err();
+        assert_eq!(again.code, Code::Uncertain);
+        assert_eq!(again.data.unwrap()["receipt_id"], details["receipt_id"]);
+        input["message_ids"].as_array_mut().unwrap().truncate(1);
+        let overlap = owner.call("mail.move", input).await.unwrap_err();
+        assert_eq!(overlap.code, Code::Conflict);
+        assert_eq!(overlap.data.unwrap()["receipt_id"], details["receipt_id"]);
+        let log = commands.lock().unwrap().clone();
+        assert_eq!(log.iter().filter(|c| c.starts_with("UID MOVE ")).count(), 1, "{mode}: {log:?}");
+        assert!(!log.iter().any(|c| c.contains("COPY ") || c.contains("EXPUNGE") || c.contains("STORE ")));
+        k.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn missing_stale_or_mismatched_sources_stop_the_whole_batch_before_move() {
+    for mode in ["unsupported", "missing", "wrong", "wrong-uid", "stale"] {
+        let (k, input, commands) = setup(mode, Autonomy::Prepare).await;
+        let err = testkit::owner(&k).call("mail.move", input).await.unwrap_err();
+        assert_eq!(
+            err.code,
+            if mode == "unsupported" { Code::NotAllowedNow } else { Code::Conflict },
+            "{mode}: {err:?}"
+        );
+        assert!(!commands.lock().unwrap().iter().any(|s| s.contains("MOVE ")));
+        k.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn approval_is_bound_to_inbox_account_source_and_destination_at_every_level() {
+    for level in [Autonomy::Suggest, Autonomy::Prepare, Autonomy::WithinLimits, Autonomy::Autonomous] {
+        let (k, input, commands) = setup("mapped", level).await;
+        let agent = testkit::agent(&k, "desk");
+        let owner = testkit::owner(&k);
+        let (_, facts) = agent.facts("mail.move", &input).await.unwrap();
+        assert_eq!(facts.effect, Some(Effect::Delete));
+        assert_eq!(facts.account.as_deref(), Some("desk@example.test"));
+        assert!(facts.shown.iter().any(|s| s.text.contains("Order 10")));
+        let mut bad = input.clone();
+        bad["destination"] = json!("Inbox\r\na99 UID MOVE 1 another");
+        assert_eq!(agent.call("mail.move", bad).await.unwrap_err().code, Code::InvalidInput);
+        let mut other = input.clone();
+        other["connection_id"] = json!(common::ready_connection(&k, "mail", "other@example.test"));
+        assert_eq!(agent.call("mail.move", other).await.unwrap_err().code, Code::Conflict);
+        let asked = agent.call("mail.move", input.clone()).await.unwrap_err();
+        assert_eq!(asked.code, Code::ApprovalRequired, "{level:?}: {asked:?}");
+        let id = asked.data.unwrap()["approval_id"].clone();
+        let seen = testkit::seen(&id);
+        let mut edited = input.clone();
+        edited["destination"] = json!("Another folder");
+        assert_eq!(
+            owner
+                .call("approvals.answer", json!({"id":id,"approve":true,"seen":seen,"input":edited}))
+                .await
+                .unwrap_err()
+                .code,
+            Code::Conflict
+        );
+        owner
+            .write(|tx| {
+                tx.execute(
+                    "UPDATE inbox_messages SET external_id='7:21' WHERE id=?",
+                    [input["message_ids"][1].as_str().unwrap()],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            owner
+                .call("approvals.answer", json!({"id":id,"approve":true,"seen":seen}))
+                .await
+                .unwrap_err()
+                .code,
+            Code::Conflict
+        );
+        assert!(commands.lock().unwrap().is_empty());
+        k.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn the_answered_approval_keeps_the_partial_result_and_receipt_for_the_owner() {
+    for mode in ["mapped", "partial"] {
+        let (k, input, commands) = setup(mode, Autonomy::Prepare).await;
+        let agent = testkit::agent(&k, "desk");
+        let owner = testkit::owner(&k);
+        let asked = agent.call("mail.move", input.clone()).await.unwrap_err();
+        assert_eq!(asked.code, Code::ApprovalRequired);
+        let id = asked.data.unwrap()["approval_id"].as_str().unwrap().to_owned();
+        assert!(commands.lock().unwrap().is_empty());
+        owner
+            .call("approvals.answer", json!({"id":id,"approve":true,"seen":testkit::seen(&id)}))
+            .await
+            .unwrap();
+        testkit::eventually("move approval to settle", || {
+            owner.read(|db| chausar_kernel::approval::get(db, &id)).unwrap().result.is_some()
+        })
+        .await;
+        let review = owner.call("approvals.get", json!({"id":id})).await.unwrap();
+        let result = &review["result"];
+        let (receipt_id, state) = if mode == "partial" {
+            assert_eq!(review["state"], "failed", "{result}");
+            assert_eq!(result["code"], "uncertain");
+            assert_eq!(result["data"]["confirmed"][0]["message_id"], input["message_ids"][0]);
+            assert_eq!(result["data"]["unconfirmed"], json!([input["message_ids"][1]]));
+            assert!(result["recovery"].as_str().unwrap().contains("Check Inbox"));
+            (&result["data"]["receipt_id"], "uncertain")
+        } else {
+            assert_eq!(review["state"], "done", "{result}");
+            assert_eq!(result["moved"].as_array().unwrap().len(), 2);
+            (&result["receipt_id"], "confirmed")
+        };
+        let receipt = owner.call("receipts.get", json!({"id":receipt_id})).await.unwrap();
+        assert_eq!(receipt["state"], state);
+        assert_eq!(commands.lock().unwrap().iter().filter(|s| s.starts_with("UID MOVE ")).count(), 1);
+        k.shutdown().await;
+    }
+}

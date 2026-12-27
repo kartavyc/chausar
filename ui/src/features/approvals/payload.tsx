@@ -15,7 +15,7 @@ import { EmailReview } from "./email";
 import { aboutPermission, everyone } from "./who";
 
 const LONG = ["text", "body", "message", "content", "html", "caption", "note", "prompt"];
-const SHORT = ["subject", "title", "to", "recipient", "name"];
+const SHORT = ["subject", "title", "to", "cc", "bcc", "recipient", "name"];
 /** How many of something. The usual thing to change when it costs money. */
 const COUNT = ["count", "quantity", "seconds"];
 

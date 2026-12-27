@@ -123,6 +123,17 @@ fn author(ctx: &Ctx) -> String {
     ctx.actor.to_string()
 }
 
+// Inbox conversations and their preflight checks have one destination.
+// Lists, including blind copies, belong to the direct mail verbs.
+fn check_recipient(channel: &str, to: Option<&str>) -> Result<()> {
+    if EMAIL.contains(&channel)
+        && let Some(to) = to
+    {
+        crate::adapters::email::mailbox(to.trim())?;
+    }
+    Ok(())
+}
+
 /// Find or open the conversation a send belongs to.
 fn place(ctx: &Ctx, i: &SendInput) -> Result<Thread> {
     let ws = ctx.workspace()?.to_string();
@@ -146,6 +157,7 @@ fn place(ctx: &Ctx, i: &SendInput) -> Result<Thread> {
         ));
     };
     let hub = hub(ctx)?;
+    check_recipient(channel, Some(to))?;
     let (_, m) = hub.connector(channel).map_err(|_| super::ingest::unknown_channel(channel))?;
     if !m.verbs.iter().any(|v| v.name == "send") {
         return Err(Error::invalid(format!("{} cannot send messages.", m.name)));
@@ -220,6 +232,7 @@ pub async fn ready(ctx: &Ctx, i: &SendInput) -> Result<()> {
         return Ok(());
     }
     let Some(channel) = i.channel.as_deref() else { return Ok(()) };
+    check_recipient(channel, i.to.as_deref())?;
     let (_, m) = hub.connector(channel).map_err(|_| super::ingest::unknown_channel(channel))?;
     let conn = account(ctx, &m, i.from.as_ref())?;
     crate::belongs::check_about(ctx, &conn, i.about.as_ref()).await
@@ -232,6 +245,7 @@ pub async fn check_new(ctx: &Ctx, i: &SendInput) -> Result<()> {
         return Ok(());
     }
     let Some(channel) = i.channel.as_deref() else { return Ok(()) };
+    check_recipient(channel, i.to.as_deref())?;
     let hub = hub(ctx)?;
     let Ok((_, m)) = hub.connector(channel) else { return Ok(()) };
     if !m.needs_account() {
@@ -575,6 +589,7 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
     }
     ctx.read(|db| super::routing::verify(db, &t, &m))?;
     let to = recipient(ctx, &t)?;
+    check_recipient(&t.channel, Some(&to))?;
     let template: Option<Template> =
         m.meta.get("template").cloned().and_then(|v| serde_json::from_value(v).ok());
     let now = ctx.k.now();

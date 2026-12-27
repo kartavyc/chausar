@@ -1,5 +1,6 @@
 //! Connected services as tools: `<connector>.<verb>` and `mcp.<server>.<tool>`.
 
+use crate::adapters::{email, mail::move_inbox};
 use crate::connection::{self, Connection, ConnectionState};
 use crate::hub::Hub;
 use crate::manifest::{Manifest, SignInKind, Verb};
@@ -247,21 +248,20 @@ pub(crate) async fn send_shown(
     let mut out = vec![];
     let to: Vec<String> = base.recipient.iter().chain(base.recipients.iter()).cloned().collect();
     let mut handled: Vec<String> = ["connection_id", "key"].map(String::from).to_vec();
-    if m.id == "gmail"
-        && verb.name == "send"
-        && input.get("to").is_some_and(Value::is_string)
-        && input.get("cc").is_none_or(|v| v.is_string() || v.is_null())
-        && input.get("bcc").is_none()
-    {
-        // Keep all destinations in the rule check. In the preview distinguish
-        // direct recipients and copies and preserve the exact supplied text.
-        if let Some(value) = input.get("to").and_then(Value::as_str) {
-            out.push(Shown::new("To", value));
+    let direct = email::direct(&m.id, &verb.name);
+    if direct {
+        // Policy sees everyone. The owner also needs to see which addresses
+        // will be visible to each recipient.
+        let send: email::Send = crate::connector::parse(input.clone())?;
+        send.check()?;
+        out.push(Shown::new("To", send.to));
+        if let Some(cc) = send.cc.filter(|s| !s.trim().is_empty()) {
+            out.push(Shown::new("Cc", cc));
         }
-        if let Some(copy) = input.get("cc").and_then(Value::as_str) {
-            out.push(Shown::new("Cc", copy));
-            handled.push("cc".into());
+        if let Some(bcc) = send.bcc.filter(|s| !s.trim().is_empty()) {
+            out.push(Shown::new("Bcc", bcc));
         }
+        handled.extend(["cc".into(), "bcc".into()]);
     } else if !to.is_empty() {
         out.push(Shown::new("To", to.join(", ")));
     }
@@ -329,7 +329,11 @@ pub(crate) async fn send_shown(
         })
         .unwrap_or_default();
     out.extend(chausar_kernel::shown::input_in_words(&rest));
-    let content = crate::content_hash(&json!({ "input": input, "words": filled_words }));
+    let content = if direct && let Some(row) = &row {
+        email::content(row, input)
+    } else {
+        crate::content_hash(&json!({ "input": input, "words": filled_words }))
+    };
     Ok((out, content))
 }
 
@@ -349,6 +353,10 @@ pub async fn run(ctx: &Ctx, hub: &Arc<Hub>, row: Connection, verb: &str, mut inp
     // the receipt keeps, and words written beside it that differ are refused.
     if let Some(said) = Box::pin(template_words(ctx, &m.id, &v.name, &row.id, &input)).await? {
         input["text"] = json!(said);
+    }
+    let direct = email::direct(&m.id, verb);
+    if direct {
+        email::sender(&row)?;
     }
     let conn = hub.conn(ctx, row.clone())?;
     let tool = format!("{}.{}", m.id, v.name);
@@ -372,8 +380,18 @@ pub async fn run(ctx: &Ctx, hub: &Arc<Hub>, row: Connection, verb: &str, mut inp
         if !sent.is_empty() {
             summary = format!("{summary}, with the files {}", sent.join(", "));
         }
+        let mut request = input.clone();
+        if direct {
+            request["connection_id"] = json!(row.id);
+            request["mailbox"] = json!(email::binding(&row));
+        }
         let receipt = ctx
-            .external(&tool, &key, &summary, input.clone(), || async {
+            .external(&tool, &key, &summary, request.clone(), || async {
+                if direct && !crate::who::account(ctx, &row.id).is_some_and(|now| {
+                    connection::works(&now) && !now.orphaned && email::binding(&now) == email::binding(&row)
+                }) {
+                    return Dispatch::Rejected(Error::conflict("Check the original email account."));
+                }
                 match adapter.call(&conn, &v.name, input.clone()).await {
                     Ok(v) if calendar && verb=="create_event" && v["external_id"].as_str().is_none_or(|s|s.trim().is_empty()) =>
                         Dispatch::Unknown("The calendar did not return an event reference. Check the calendar before trying again.".into()),
@@ -383,6 +401,9 @@ pub async fn run(ctx: &Ctx, hub: &Arc<Hub>, row: Connection, verb: &str, mut inp
                 }
             })
             .await?;
+        if direct && receipt.request != request {
+            return Err(Error::conflict("This key was used for a different email or account."));
+        }
         let mut out = receipt.response.clone().unwrap_or(Value::Null);
         if let Some(o) = out.as_object_mut() {
             o.insert("receipt_id".into(), json!(receipt.id));
@@ -550,6 +571,15 @@ impl ToolSource for Tools {
     }
     async fn facts_in(&self, ctx: &Ctx, name: &str, input: &Value) -> Facts {
         let mut f = self.verb_facts(ctx, name, input).await;
+        if name == "mail.move" {
+            match move_inbox::review(ctx, input) {
+                Ok(facts) => return facts,
+                Err(e) => {
+                    f.unread = Some(e);
+                    return f;
+                }
+            }
+        }
         if name.starts_with("mcp.") {
             f.object_id = ctx.workspace().ok().and_then(|ws| {
                 ctx.read(|db| crate::mcp::list(db, ws)).ok()?.into_iter().find_map(|server| {
@@ -605,10 +635,17 @@ impl ToolSource for Tools {
         let (_, m) = self.0.connector(c)?;
         let Some(verb) = m.verbs.iter().find(|x| x.name == v) else { return Ok(()) };
         let wanted = input.get("connection_id").and_then(Value::as_str);
-        if wanted.is_none() && verb.effect >= Effect::Send && m.needs_account() {
+        if wanted.is_none() && (verb.effect >= Effect::Send || name == "mail.move") && m.needs_account() {
             choose_one(ctx, &m)?;
         }
         let row = pick(ctx, &m, wanted)?;
+        if name == "mail.move" {
+            return move_inbox::review(ctx, input).map(|_| ());
+        }
+        if email::direct(&m.id, &verb.name) {
+            email::sender(&row)?;
+            return crate::connector::parse::<email::Send>(input.clone())?.check();
+        }
         // Nobody is asked about a template message whose words cannot be read or are not its own.
         template_words(ctx, &m.id, &verb.name, &row.id, input).await.map(|_| ())
     }
@@ -621,10 +658,16 @@ impl ToolSource for Tools {
         let (_, m) = self.0.connector(c)?;
         let wanted = input.get("connection_id").and_then(Value::as_str).map(str::to_string);
         let verb = m.verbs.iter().find(|x| x.name == v).ok_or_else(|| Error::not_found("tool", name))?;
-        if wanted.is_none() && verb.effect >= Effect::Send && m.needs_account() {
+        if wanted.is_none() && (verb.effect >= Effect::Send || name == "mail.move") && m.needs_account() {
             choose_one(ctx, &m)?;
         }
         let row = pick(ctx, &m, wanted.as_deref())?;
+        if email::direct(c, v)
+            && let Some(agreed) = ctx.agreed()?
+            && agreed.content != Some(email::content(&row, &input))
+        {
+            return Err(Error::conflict("The message changed after it was agreed, so nothing was sent."));
+        }
         let selected = row.id.clone();
         run(ctx, &self.0, row, v, input).await.map_err(|mut e| {
             // A provider may reject a token after selection. Bind repair to the actual account.

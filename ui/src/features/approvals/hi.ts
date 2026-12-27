@@ -1,6 +1,10 @@
 import { batchHi } from "./batch-hi";
 export const hi = {
   ...batchHi,
+  "Emails moved": "ईमेल दूसरे फ़ोल्डर में ले गए",
+  "Move emails": "ईमेल ले जाएँ",
+  Cc: "प्रतिलिपि (Cc)",
+  Bcc: "गुप्त प्रतिलिपि (Bcc)",
   "Gmail draft": "Gmail का मसौदा",
   "Email requested through a connected tool": "जुड़े हुए टूल से ईमेल भेजने का अनुरोध",
   "Chausar can’t verify the sending address. Check the account in the service before sending.":

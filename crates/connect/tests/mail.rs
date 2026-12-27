@@ -15,6 +15,7 @@ struct Box_ {
     inbox: Mutex<Vec<String>>,
     sent: Mutex<Vec<String>>,
     received: Mutex<Vec<String>>,
+    envelope: Mutex<Vec<String>>,
     drop_after_data: Mutex<bool>,
     check: Mutex<&'static str>,
     entered: tokio::sync::Notify,
@@ -46,6 +47,9 @@ async fn smtp(b: Arc<Box_>) -> u16 {
                         use base64::Engine;
                         let t = base64::engine::general_purpose::STANDARD.decode(cmd[11..].trim()).unwrap();
                         if t == b"\0shop@example.test\0app-pass" { b"235 ok\r\n" } else { b"535 no\r\n" }
+                    } else if let Some(recipient) = cmd.strip_prefix("RCPT TO:") {
+                        b.envelope.lock().unwrap().push(recipient.to_string());
+                        b"250 ok\r\n"
                     } else if cmd == "DATA" {
                         w.write_all(b"354 go\r\n").await.unwrap();
                         let mut data = String::new();
@@ -423,6 +427,32 @@ async fn the_password_is_never_said_before_the_connection_is_encrypted() {
         let heard = heard.lock().unwrap().clone();
         assert!(!heard.contains("LOGIN") && !heard.contains("s3cret"), "{case}: {heard}");
         assert!(heard.contains("CAPABILITY"), "{case}: it was asked what it offers");
+    }
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn smtp_blind_copies_are_in_the_envelope_only() {
+    let b = Arc::new(Box_::default());
+    let (sp, ip) = (smtp(b.clone()).await, imap(b.clone()).await);
+    let k = kernel(None).await;
+    let ctx = testkit::owner(&k);
+    let values = json!({ "address": "shop@example.test", "imap_host": "127.0.0.1", "imap_port": ip.to_string(), "smtp_host": "127.0.0.1", "smtp_port": sp.to_string(), "password": "app-pass" });
+    let id = connect(&ctx, "mail", values, json!({ "plain": true })).await;
+    let input = json!({"connection_id":id,"to":"team@example.test", "cc":"visible@example.test",
+        "bcc":"blind@example.test; second@example.test", "text":"A note", "key":"copies"});
+    let facts = ctx.facts("mail.send", &input).await.unwrap().1;
+    ctx.call("mail.send", input.clone()).await.unwrap();
+    ctx.call("mail.send", input).await.unwrap();
+    assert_eq!(facts.everyone().map(|a| format!("<{a}>")).collect::<Vec<_>>(), *b.envelope.lock().unwrap());
+    assert_eq!(b.envelope.lock().unwrap().len(), 4);
+    let submissions = b.received.lock().unwrap().clone();
+    assert_eq!(submissions.len(), 1);
+    let data = &submissions[0];
+    assert!(data.contains("To: <team@example.test>") && data.contains("Cc: <visible@example.test>"));
+    assert!(!data.to_ascii_lowercase().contains("bcc:"));
+    for private in ["blind@example.test", "second@example.test"] {
+        assert!(!data.contains(private), "{data}");
     }
     k.shutdown().await;
 }
