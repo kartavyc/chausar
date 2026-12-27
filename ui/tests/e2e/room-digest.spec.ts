@@ -40,7 +40,7 @@ async function room(app: Stage) {
       async post(key: string, text: string, state = "done") {
         const run = (await call("workflows.run", { id, input: { text, key } })) as { id: string };
         await expect
-          .poll(async () => ((await call("workflows.run_get", run)) as WorkflowRunView).state)
+          .poll(async () => ((await call("workflows.run_get", { id: run.id })) as WorkflowRunView).state)
           .toBe(state);
       },
     };
