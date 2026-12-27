@@ -34,6 +34,14 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | Content → Walkthrough | Delay a save and review only its saved version. Open the exported page and follow a room link. Recover unsaved edits after a conflict in another window. | content | 9 | walkthrough-spot.png walkthrough-page.png walkthrough-conflict-narrow.png |
 | Home → Daily updates | Set a daily limit and keep the existing draft with its original agent. Test snoozing, loss of owner access, a removed source and the daily limit after a restart. | home-primary | 6 | choose.png draft.png hindi-phone.png hindi-settings.png |
 | Home → Voice mode | Change the primary agent from another window. The current voice session and saved follow-up stay with the original agent. If that agent disappears before the first turn, nothing goes to the lead. | voice-keyboard | 6 | voice-home-target.png |
+| Home → Paused business | Send a message to the chosen agent while the workspace sleeps. Confirm the queue keeps it and the workspace stays paused until the owner switches it on. | asleep | 2 | asleep.png |
+| Home → Background work | Inspect the reason a job failed, stop a different one, and clear the failure. Check keyboard access and labels in English and Hindi. | background | 2 | |
+| Marketplace → Start with a skill set | Change a skill version or the agent’s access after chat creation. The message stays a draft and nothing runs. | market-set-draft | 6 | ready.png draft.png rejected-revision.png rejected-access.png |
+| Work → Hand off a task | Review an optional excerpt. Try a personal result in a shared task and a duplicate follow-up in two windows. Navigate back to the saved draft. | task-handoff | 5 | review.png reassign.png hindi-review.png links.png |
+| Dashboards → Pending decisions | Resolve one elsewhere. Check that a viewer, an export, a snapshot and a presentation cannot see private decisions. | dashboard-decisions | 4 | queue.png detail.png tray.png hindi-review.png |
+| Dashboards → Present figures | Show zero and a long negative figure. Switch to the saved grid and preserve manual positions. | dashboard-presentation | 3 | zero.png positioned.png pair.png grid.png |
+| Dashboards → Read a report | Return newer figures before the page. Preserve the reader’s selection and scroll on identical content. Hide unverified changes. | dashboard-reports | 4 | review-report.png report-1280.png report-390.png |
+| Inbox → Uncertain email | Try a rewritten Outlook identifier and an IMAP header match. Require exact evidence or an explicit owner decision. | inbox-sent | 2 | outlook-unknown.png outlook-confirmed-hi.png imap-review.png |
 
 ## Repeat locally
 

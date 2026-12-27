@@ -408,8 +408,8 @@
       {
         "id": "OB-workspace-013",
         "status": "partial",
-        "file": "ui/tests/e2e/task-guide.spec.ts",
-        "note": "Search and filter across all tasks. Compare agents and review a handoff. Side conversations remain in Chat."
+        "file": "ui/tests/e2e/task-handoff.spec.ts",
+        "note": "Search and filter tasks, compare agents and follow links between a completed task and related work. Owners can review a specific excerpt before assigning a follow-up. Side conversations remain in Chat."
       },
       {
         "id": "OB-workspace-014",
@@ -840,14 +840,14 @@
       {
         "id": "OB-communications-008",
         "status": "partial",
-        "file": "ui/tests/e2e/gmail-sync.spec.ts",
-        "note": "Direct Gmail sync can be checked per account. Vanished messages, a history restart and provider pauses are reported separately. Replies can include prechecked files, signatures and saved text. Full IMAP and SMTP folders, missed mail recovery and live accounts are outstanding."
+        "file": "ui/tests/e2e/inbox-sent.spec.ts",
+        "note": "Direct Gmail sync shows pauses and gaps. Gmail, IMAP and Outlook owners can check uncertain mail on the original account. Missing or ambiguous evidence keeps the result unknown. Live mailbox management and every IMAP dialect are unverified."
       },
       {
         "id": "OB-communications-009",
         "status": "partial",
-        "file": "crates/connect/tests/gmail_sent.rs",
-        "note": "Agents read conversations, draft replies and request sends. For a lost Gmail reply, owners can check Sent for the exact message on its original account without resending. Live mail, mailbox organisation and agent editing of signatures remain open."
+        "file": "crates/connect/tests/mail.rs",
+        "note": "Agents can read conversations and prepare replies. The owner can check for an exact match in Sent or settle a receipt in Activity. A disputed item never resends itself. Live providers and mailbox organisation need more testing."
       },
       {
         "id": "OB-communications-010",
@@ -1074,8 +1074,8 @@
       {
         "id": "OB-dashboards-001",
         "status": "partial",
-        "file": "ui/tests/e2e/dashboard-navigation.spec.ts",
-        "note": "Search, switch boards or start from eight template layouts. Pin tables, charts or selected rows with access checks. Unrestricted live data sources are unavailable."
+        "file": "ui/tests/e2e/dashboard-presentation.spec.ts",
+        "note": "Search boards, start from eight layouts or pin rows and plots. Pending decisions appear privately for owners. Present one or two figures at full size or keep the saved positions. Arbitrary live data sources remain unavailable."
       },
       {
         "id": "OB-dashboards-002",
@@ -2221,8 +2221,8 @@
         "area": "Administration",
         "name": "Reviewer control of actions",
         "status": "partial",
-        "file": "ui/tests/e2e/approvals.spec.ts",
-        "note": "Approval cards and exact action review are present. No live proof covers every adapter and delegated action.",
+        "file": "ui/tests/e2e/dashboard-decisions.spec.ts",
+        "note": "Review a pending decision from the dashboard and see it leave when resolved on another screen. Exports, presentations and paired reviewers do not get owner-only requests. Live review across all adapters is unverified.",
         "upstream": [
           "packages/adapters/src/approvals/approval-effect.ts"
         ]
