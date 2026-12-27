@@ -123,8 +123,13 @@ test("pin a table to an existing page without overwriting newer changes", async 
     ws,
   );
   const reload = editor.getByRole("button", { name: "Reload pages" });
-  if (!(await reload.isVisible())) await editor.getByRole("button", { name: "Pin and open" }).click();
+  // A second writer invalidates the selected page. Never race a click against
+  // that notification or ask Playwright to submit a known stale version.
+  const pin = editor.getByRole("button", { name: "Pin and open" });
+  await expect(reload).toBeVisible();
+  await expect(pin).toBeDisabled();
   await reload.click();
+  await expect(reload).toHaveCount(0);
   await editor.getByRole("combobox", { name: "Page" }).click();
   await page.getByRole("option", { name: "Sources", exact: true }).click();
   await editor.getByRole("button", { name: "Pin and open" }).click();
