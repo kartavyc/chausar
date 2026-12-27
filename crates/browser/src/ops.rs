@@ -1402,10 +1402,19 @@ impl DispatchView {
     }
 
     fn current(self, c: &Ctx, t: &Arc<LiveTab>) -> bool {
-        hub(c).ok().and_then(|h| h.live(&t.id)).is_some_and(|live| Arc::ptr_eq(&live, t))
-            && check_turn(c, &t.id)
-                .is_ok_and(|tab| tab.state == self.driver && tab.profile_id == t.profile_id)
-            && t.control_generation.load(Ordering::SeqCst) == self.generation
+        self.recheck(c, t).is_ok()
+    }
+
+    fn recheck(self, c: &Ctx, t: &Arc<LiveTab>) -> Result<()> {
+        let row = check_turn(c, &t.id)?;
+        if row.state != self.driver
+            || row.profile_id != t.profile_id
+            || !hub(c)?.live(&t.id).is_some_and(|live| Arc::ptr_eq(&live, t))
+            || t.control_generation.load(Ordering::SeqCst) != self.generation
+        {
+            return Err(crate::reader::unavailable());
+        }
+        Ok(())
     }
 
     // Let the owner take over throughout the wait. Serialize only the final
@@ -1586,10 +1595,11 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
         let reviewed = pays && !free && c.approval().is_some();
         let receipt = c
             .external(tool, &key, &summary, request, || async move {
-                let control = match crate::foreground::dispatch(&c2, &t2, Some(&document)).await {
-                    Ok(guard) => guard,
-                    Err(e) => return Dispatch::Rejected(e),
-                };
+                let control =
+                    match crate::foreground::dispatch(&c2, &t2, view.generation, Some(&document)).await {
+                        Ok(guard) => guard,
+                        Err(e) => return Dispatch::Rejected(e),
+                    };
                 // The last look, right before the press and after everything else: what the page
                 // says now is what the owner read, or nothing is pressed.
                 // The pointer goes over the button first: a page that changes when it arrives is
@@ -1729,7 +1739,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
         Ok(q.query_map([tab], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
     })?;
     c.before_acting()?;
-    let control = crate::foreground::dispatch(c, &t, Some(&document)).await?;
+    let control = crate::foreground::dispatch(c, &t, view.generation, Some(&document)).await?;
     let from = std::time::Instant::now();
     if free {
         // The owner acts through Chausar: what it starts is theirs.
@@ -1967,11 +1977,13 @@ async fn raw(c: &Ctx, t: &LiveTab, a: &Action, el: Option<&hub::NodeRef>) -> Res
 
 async fn take_snapshot(c: &Ctx, tab: &str) -> Result<SnapshotOut> {
     let (row, t) = drive(c, tab).await?;
+    let view = DispatchView::new(&t, row.state);
     page::settle(&t, Duration::from_secs(3)).await;
+    view.recheck(c, &t)?;
     let document = lock(&t.refs).document.clone();
     let s = page::snapshot(&t).await?;
     crate::checkout::check(c, &t).await?;
-    check_turn(c, tab)?;
+    view.recheck(c, &t)?;
     let mut state = row.state;
     if let Some(why) = &s.person_needed
         && !is_owner(c)
@@ -2296,7 +2308,7 @@ pub fn register(s: &mut Setup) {
             let view = DispatchView::new(&t, original.state);
             may_open(&c, &t.profile_id, &url)?;
             c.before_acting()?;
-            let control = crate::foreground::dispatch(&c, &t, None).await?;
+            let control = crate::foreground::dispatch(&c, &t, view.generation, None).await?;
             let (gate, from) = (load(&c, &t).await?, std::time::Instant::now());
             let r = t.cdp.call(Some(&t.session), "Page.navigate", json!({"url": url})).await?;
             let failed = r["errorText"].as_str().is_some_and(crate::network::failed);
@@ -2336,7 +2348,7 @@ pub fn register(s: &mut Setup) {
             c.before_acting()?;
             // A page that came from a form sends it again when it is loaded again: the gate holds that,
             // unless the owner does it.
-            let control = crate::foreground::dispatch(&c, &t, None).await?;
+            let control = crate::foreground::dispatch(&c, &t, view.generation, None).await?;
             let (gate, from) = (load(&c, &t).await?, std::time::Instant::now());
             if delta == 0 {
                 t.cdp.call(Some(&t.session), "Page.reload", json!({})).await?;
@@ -2411,19 +2423,21 @@ pub fn register(s: &mut Setup) {
         let (tab, t) = drive(&c, &i.tab).await?;
         let view = DispatchView::new(&t, tab.state);
         page::settle(&t, Duration::from_secs(3)).await;
+        view.recheck(&c, &t)?;
         let (url, _) = page::location(&t).await?;
         let text = page::read_text(&t).await?;
         crate::checkout::check(&c, &t).await?;
-        check_turn(&c, &i.tab)?;
         // What was read is what was seen: the page's links are addresses Chausar really saw.
         remember_links(&c, &t, view).await;
+        view.recheck(&c, &t)?;
         Ok(Untrusted::new(&url, text.chars().take(200_000).collect()))
     });
     o.add(Op::read("browser.screenshot", "Picture of the page").describe("A PNG of what the tab shows, an element (ref), or the whole page. Give save_as to keep it in your files.").timeout(60), |c: Ctx, i: ShotIn| async move {
-        let (_, t) = drive(&c, &i.tab).await?;
+        let (tab, t) = drive(&c, &i.tab).await?;
+        let view = DispatchView::new(&t, tab.state);
         let (bytes, width, height) = shot(&t, &i).await?;
         crate::checkout::check(&c, &t).await?;
-        check_turn(&c, &i.tab)?;
+        view.recheck(&c, &t)?;
         let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
         let file = match &i.save_as {
             Some(p) => Some(c.call("files.write", json!({"path": p, "base64": b64, "note": "browser screenshot"})).await?),
@@ -2432,24 +2446,26 @@ pub fn register(s: &mut Setup) {
         Ok(Shot { mime: "image/png".into(), base64: b64, width, height, file })
     });
     o.add(Op::read("browser.wait", "Wait for the page").describe("Wait for text to appear or go, the address to change, or the page to go quiet. Better than waiting a fixed time.").timeout(75), |c: Ctx, i: WaitIn| async move {
-        let (_, t) = drive(&c, &i.tab).await?;
+        let (tab, t) = drive(&c, &i.tab).await?;
+        let view = DispatchView::new(&t, tab.state);
         let limit = Duration::from_millis(i.timeout_ms.unwrap_or(15_000).min(60_000));
         let start = std::time::Instant::now();
         loop {
             if i.idle {
                 page::settle(&t, limit).await;
             }
+            view.recheck(&c, &t)?;
             if lock(&t.dialog).is_some() {
                 let (url, _) = page::location(&t).await.unwrap_or_default();
                 crate::checkout::check(&c, &t).await?;
-                check_turn(&c, &i.tab)?;
+                view.recheck(&c, &t)?;
                 return Ok(json!({"ok": false, "url": url, "dialog": lock(&t.dialog).clone()}));
             }
             let (url, _) = page::location(&t).await.unwrap_or_default();
             let need_text = i.text.is_some() || i.gone.is_some();
             let text = if need_text { page::read_text(&t).await.unwrap_or_default() } else { String::new() };
             crate::checkout::check(&c, &t).await?;
-            check_turn(&c, &i.tab)?;
+            view.recheck(&c, &t)?;
             let ok = i.text.as_ref().is_none_or(|w| text.contains(w.as_str())) && i.gone.as_ref().is_none_or(|w| !text.contains(w.as_str())) && i.url.as_ref().is_none_or(|w| url.contains(w.as_str()));
             if ok {
                 return Ok(json!({"ok": true, "url": url, "waited_ms": start.elapsed().as_millis() as u64}));
@@ -2742,9 +2758,9 @@ pub fn register(s: &mut Setup) {
                 let t = hub(&c)?.ensure(&c.k, &i.tab).await?;
                 t.view_generation.fetch_add(1, Ordering::SeqCst);
                 screencast(&t, row.state == TabState::Person).await?;
-                // A still page sends no new frames: show what is there now.
-                picture(&c, &t, None).await;
                 t.watching.fetch_add(1, Ordering::SeqCst);
+                // The first visible frame must already accept a foreground press.
+                picture(&c, &t, None).await;
             } else if let Some(t) = hub(&c)?.live(&i.tab) {
                 t.view_generation.fetch_add(1, Ordering::SeqCst);
                 // Closing a view must never relaunch a stopped browser or reload its tabs.
@@ -3062,7 +3078,7 @@ fn opened_address(c: &Ctx, raw: &str) {
 
 /// Every link on the page, frames' own documents aside, is an address Chausar really saw.
 async fn remember_links(c: &Ctx, t: &Arc<LiveTab>, view: DispatchView) {
-    if crate::checkout::tracking(t) {
+    if !view.current(c, t) || crate::checkout::tracking(t) {
         return;
     }
     let Ok(ws) = c.workspace() else { return };

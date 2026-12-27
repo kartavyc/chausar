@@ -124,9 +124,9 @@ async function mount<T>(useView: () => T) {
   };
 }
 
-async function signal(kind: string, data?: unknown) {
+async function signal(kind: string, data?: unknown, channel = tab.id) {
   await act(() => {
-    for (const listener of listeners) listener({ kind, workspace_id: "sample", channel: tab.id, data });
+    for (const listener of listeners) listener({ kind, workspace_id: "sample", channel, data });
   });
 }
 
@@ -177,6 +177,50 @@ it.each(["signal", "picture"])(
     });
   },
 );
+
+it("queues a return to a tab behind its old release without delaying input on another tab", async () => {
+  const firstReply = Promise.withResolvers<{ lease: string }>();
+  const firstRelease = Promise.withResolvers<{ lease: string }>();
+  const requests: string[] = [];
+  call.mockImplementation(async (op, input) => {
+    expect(op).toBe("browser.foreground");
+    if (input.release) {
+      requests.push(`release ${input.tab} ${input.lease}`);
+      if (input.lease === "old") return firstRelease.promise;
+      return { lease: "" };
+    }
+    requests.push(`input ${input.tab} ${input.events[0]}`);
+    if (input.events[0] === "first") return firstReply.promise;
+    return { lease: input.lease ?? `new-${input.tab}` };
+  });
+
+  const first = await mount(() => useForeground("one", "old-document"));
+  await act(() => first.get().send(["first"], true));
+  await act(() => first.get().send(["discarded"]));
+  await first.unmount();
+
+  const other = await mount(() => useForeground("two", "other-document"));
+  await act(() => other.get().send(["second tab"], true));
+  await other.unmount();
+  const returned = await mount(() => useForeground("one", "new-document"));
+  await act(() => {
+    returned.get().send(["new press"], true);
+    returned.get().send(["new release"]);
+  });
+  const beforeRelease = ["input one first", "input two second tab", "release two new-two"];
+  expect(requests).toEqual(beforeRelease);
+  await act(() => firstReply.resolve({ lease: "old" }));
+  expect(requests).toEqual([...beforeRelease, "release one old"]);
+  expect(returned.get().active).toBe(false);
+  await act(() => firstRelease.resolve({ lease: "" }));
+  expect(requests).toEqual([
+    ...beforeRelease,
+    "release one old",
+    "input one new press",
+    "input one new release",
+  ]);
+  expect(returned.get().active).toBe(true);
+});
 
 function location() {
   const status = { origin, request: "request" as string | null, grant: null as string | null };
@@ -284,7 +328,7 @@ it("stops a pending fix when this device's location permission is withdrawn", as
 const picture = (id: string) => ({ document: id, data: id, width: 1280, height: 800 });
 
 /** The real live tab, its stream and its input, over a document that can lose focus. */
-async function live(state: "person" | "agent") {
+async function live(state: "person" | "agent", clickToFocus = true) {
   shown = { ...tab, state, profile_id: "profile", title: "Sample" } as Tab;
   call.mockImplementation(async (op) => (op === "browser.foreground" ? { lease: "lease" } : {}));
   const page = new Document();
@@ -303,7 +347,12 @@ async function live(state: "person" | "agent") {
   page.body.appendChild(elsewhere);
   const root = createRoot(host as unknown as HTMLElement);
   roots.add(root);
-  await act(async () => root.render(<LiveTab id={tab.id} />));
+  const showTab = (id: string, state: "person" | "agent") =>
+    act(async () => {
+      shown = { ...shown, id, state };
+      root.render(<LiveTab key={id} id={id} />);
+    });
+  await showTab(tab.id, state);
   const one = (match: (e: Element) => boolean) => host.find(match)[0]!;
   const image = () => one((e) => e.tagName === "IMG");
   const surface = () => one((e) => e.getAttribute("role") === "group");
@@ -326,11 +375,45 @@ async function live(state: "person" | "agent") {
         [input.document, input.events[0].type, input.events[0].key].filter(Boolean).join(" "),
       );
   await signal("frame", picture("one"));
-  await fire("mousedown", image(), { button: 0, buttons: 1, detail: 1, clientX: 5, clientY: 5 });
-  await fire("mouseup", image(), { button: 0, buttons: 0, detail: 1, clientX: 5, clientY: 5 });
+  if (clickToFocus) {
+    await fire("mousedown", image(), { button: 0, buttons: 1, detail: 1, clientX: 5, clientY: 5 });
+    await fire("mouseup", image(), { button: 0, buttons: 0, detail: 1, clientX: 5, clientY: 5 });
+  }
   call.mockClear();
-  return { page, elsewhere, image, surface, fire, key, sent };
+  const button = (label: string) => one((e) => e.tagName === "BUTTON" && e.textContent === label);
+  return { page, elsewhere, image, surface, fire, key, sent, button, showTab };
 }
+
+it("pauses on the first deliberate scroll without forwarding passive pointer motion", async () => {
+  const { image, fire } = await live("agent", false);
+  await fire("mousemove", image(), { buttons: 0, clientX: 10, clientY: 20 });
+  expect(call).not.toHaveBeenCalled();
+  await fire("wheel", image(), { clientX: 10, clientY: 20, deltaX: 0, deltaY: 50 });
+  expect(call).toHaveBeenCalledExactlyOnceWith("browser.foreground", {
+    tab: "one",
+    document: "one",
+    lease: undefined,
+    events: [{ kind: "wheel", x: 10, y: 20, dx: 0, dy: 50 }],
+  });
+});
+
+it("keeps the explicit hand-back on the taken tab across rapid switches", async () => {
+  const { button, fire, showTab } = await live("agent");
+  await fire("click", button("Take over"));
+  expect(call).toHaveBeenCalledWith("browser.take", { tab: "one" });
+  // The engine's durable state can arrive after the owner has opened another tab.
+  await showTab("two", "agent");
+  await showTab("one", "person");
+  await showTab("two", "agent");
+  expect(button("Take over")).toBeDefined();
+  expect(button("Hand back")).toBeUndefined();
+  await showTab("one", "person");
+  expect(call.mock.calls.filter(([op]) => op === "browser.hand_back")).toEqual([]);
+  await fire("click", button("Hand back"));
+  expect(call.mock.calls.filter(([op]) => op === "browser.hand_back")).toEqual([
+    ["browser.hand_back", { tab: "one" }],
+  ]);
+});
 
 it.each(["person", "agent"] as const)(
   "keeps the keyboard while the picture is taken away and replaced (%s)",

@@ -69,8 +69,7 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
   const img = useRef<HTMLImageElement>(null);
   const send = (events: unknown[], kind?: Action) => {
     if (!mine) {
-      const first = events[0] as { type?: string };
-      foreground.send(events, first.type === "mousePressed" || first.type === "keyDown");
+      foreground.send(events, kind !== undefined);
       return;
     }
     const packet = { tab: tab.id, document: frame?.document, events };

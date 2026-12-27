@@ -101,7 +101,7 @@ export function Surface({
       onKeyDown={key}
       onKeyUp={key}
       onPaste={(e) => {
-        if (frame && e.target === e.currentTarget)
+        if (interactive && frame && e.target === e.currentTarget)
           send([{ kind: "text", text: e.clipboardData.getData("text") }], "input");
       }}
     >

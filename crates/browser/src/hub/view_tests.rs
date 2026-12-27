@@ -12,6 +12,9 @@ struct Form {
     finish: Notify,
     replace_on_press: AtomicBool,
     replace_on_capture: AtomicBool,
+    hold_input: AtomicBool,
+    sending_input: Notify,
+    finish_input: Notify,
     input: Mutex<Vec<(usize, String)>>,
 }
 
@@ -40,6 +43,10 @@ impl Cdp for Form {
             "Target.getTargetInfo" => return Ok(json!({"targetInfo":{"url":URL}})),
             m if m.starts_with("Input.") => {
                 lock(&self.input).push((loader, params["type"].as_str().unwrap_or(m).into()));
+                if self.hold_input.swap(false, Ordering::SeqCst) {
+                    self.sending_input.notify_one();
+                    self.finish_input.notified().await;
+                }
                 if self.replace_on_press.swap(false, Ordering::SeqCst) {
                     self.loader.fetch_add(1, Ordering::SeqCst);
                 }
@@ -89,6 +96,74 @@ async fn watched() -> (Kernel, Arc<Form>, Arc<LiveTab>, Value) {
 
 fn mouse(kind: &str) -> Value {
     json!({"kind":"mouse","type":kind,"x":25,"y":25,"button":"left","clicks":1})
+}
+
+#[tokio::test]
+async fn first_manual_input_blocks_the_agent_and_old_dispatches_cannot_cross_hand_back() {
+    for (event, kind) in [
+        (mouse("mousePressed"), "mousePressed"),
+        (json!({"kind":"key","type":"keyDown","key":"a"}), "keyDown"),
+        (json!({"kind":"wheel","x":25,"y":25,"dy":10}), "mouseWheel"),
+        (json!({"kind":"text","text":"sample"}), "Input.insertText"),
+    ] {
+        let (k, page, tab, doc) = watched().await;
+        let owner = testkit::owner(&k);
+        let agent = testkit::agent(&k, "sample");
+        owner.call("browser.profile_agents", json!({"id":tab.profile_id,"agents":["sample"]})).await.unwrap();
+        let row = json!({"tab":"one"});
+        agent.call("browser.tab", row.clone()).await.unwrap();
+        let generation = tab.control_generation.load(Ordering::SeqCst);
+
+        page.hold_input.store(true, Ordering::SeqCst);
+        let input = owner.call(USE, json!({"tab":"one","document":doc,"events":[event]}));
+        tokio::pin!(input);
+        tokio::select! {
+            r = &mut input => panic!("manual input ended before dispatch: {r:?}"),
+            () = page.sending_input.notified() => {}
+        }
+        let agent_key = json!({"tab":"one","key":"x"});
+        assert_eq!(
+            agent.call("browser.press", agent_key.clone()).await.unwrap_err().code,
+            Code::NotAllowedNow
+        );
+        assert_eq!(*lock(&page.input), [(0, kind.into())]);
+        page.finish_input.notify_one();
+        let view = input.await.unwrap();
+
+        owner.call("browser.take", row.clone()).await.unwrap();
+        owner.call("browser.watch", json!({"tab":"one","on":false})).await.unwrap();
+        owner.call("browser.watch", json!({"tab":"one","on":true})).await.unwrap();
+        assert!(owner.call(USE, json!({"tab":"one","lease":view["lease"],"release":true})).await.is_err());
+        assert_eq!(owner.call("browser.tab", row.clone()).await.unwrap()["state"], "person");
+        assert_eq!(agent.call("browser.press", agent_key).await.unwrap_err().code, Code::NotAllowedNow);
+        assert_eq!(*lock(&page.input), [(0, kind.into())]);
+
+        owner.call("browser.hand_back", row).await.unwrap();
+        // Navigation has no element reference. Its control generation must still match.
+        let old = crate::foreground::dispatch(&agent, &tab, generation, None).await;
+        assert!(matches!(old, Err(e) if e.code == Code::Conflict));
+        let current = tab.control_generation.load(Ordering::SeqCst);
+        assert!(crate::foreground::dispatch(&agent, &tab, current, None).await.is_ok());
+    }
+}
+
+#[tokio::test]
+async fn a_capture_that_spans_takeover_and_hand_back_does_not_return_a_picture() {
+    let (k, page, tab, _) = watched().await;
+    let owner = testkit::owner(&k);
+    let agent = testkit::agent(&k, "sample");
+    owner.call("browser.profile_agents", json!({"id":tab.profile_id,"agents":["sample"]})).await.unwrap();
+    let row = json!({"tab":"one"});
+    let capture = agent.call("browser.screenshot", row.clone());
+    tokio::pin!(capture);
+    tokio::select! {
+        r = &mut capture => panic!("capture ended before takeover: {r:?}"),
+        () = page.capturing.notified() => {}
+    }
+    owner.call("browser.take", row.clone()).await.unwrap();
+    owner.call("browser.hand_back", row).await.unwrap();
+    page.finish.notify_one();
+    assert_eq!(capture.await.unwrap_err().code, Code::Conflict);
 }
 
 #[tokio::test]

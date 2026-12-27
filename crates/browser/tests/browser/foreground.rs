@@ -70,11 +70,7 @@ async fn only_the_active_view_can_release_a_pause_and_never_an_explicit_takeover
     let document = watch(&k, &c, &one).await;
     assert!(c.call(USE, key.clone()).await.is_err());
     key["document"] = document.clone();
-    for event in [
-        json!({"kind":"wheel"}),
-        json!({"kind":"mouse","type":"mouseMoved"}),
-        json!({"kind":"key","type":"keyUp"}),
-    ] {
+    for event in [json!({"kind":"mouse","type":"mouseMoved"}), json!({"kind":"key","type":"keyUp"})] {
         assert!(c.call(USE, json!({"tab":one,"document":document,"events":[event]})).await.is_err());
     }
     let old = find(&snap(&a, &one).await, "textbox", "Your name");

@@ -48,17 +48,21 @@ fn stale() -> Error {
 pub(crate) async fn dispatch<'a>(
     c: &Ctx,
     t: &'a LiveTab,
+    generation: usize,
     document: Option<&Arc<()>>,
 ) -> Result<MutexGuard<'a, Option<Lease>>> {
     let mut guard = t.control.lock().await;
+    let hub = Hub::of(&c.k)?;
     check_turn(c, &t.id)?;
-    if crate::checkout::tracking(t)
-        && !crate::checkout::inspect(&c.k, &*Hub::of(&c.k)?, t, &mut guard).await?
+    if t.control_generation.load(Ordering::SeqCst) != generation
+        || !hub.live(&t.id).is_some_and(|live| std::ptr::eq(t, live.as_ref()))
     {
+        return Err(stale());
+    }
+    if crate::checkout::tracking(t) && !crate::checkout::inspect(&c.k, &hub, t, &mut guard).await? {
         return Err(crate::checkout::unavailable());
     }
-    if let Some(document) = document
-        && !Arc::ptr_eq(document, &t.refs.lock().unwrap_or_else(|p| p.into_inner()).document)
+    if document.is_some_and(|id| !Arc::ptr_eq(id, &t.refs.lock().unwrap_or_else(|p| p.into_inner()).document))
     {
         return Err(stale());
     }
@@ -163,8 +167,12 @@ async fn foreground(c: Ctx, i: ForegroundInput) -> Result<ForegroundView> {
         if i.release
             || i.lease.is_some()
             || t.watching.load(Ordering::SeqCst) == 0
-            || !(first["kind"] == "mouse" && first["type"] == "mousePressed"
-                || first["kind"] == "key" && first["type"] == "keyDown")
+            || !matches!(
+                (first["kind"].as_str(), first["type"].as_str()),
+                (Some("mouse"), Some("mousePressed"))
+                    | (Some("key"), Some("keyDown"))
+                    | (Some("wheel" | "text"), _)
+            )
         {
             return Err(stale());
         }
