@@ -116,6 +116,7 @@ impl Module for Agents {
             Migration { module: "agents", version: 18, sql: include_str!("run/routine_follow.sql") },
             Migration { module: "agents", version: 19, sql: access::MIGRATION },
             Migration { module: "agents", version: 20, sql: include_str!("conversation/limits.sql") },
+            Migration { module: "agents", version: 21, sql: include_str!("task/chat_follow_ups.sql") },
         ]
     }
     fn forget(&self, tx: &Tx, f: &Forget) -> Result<Option<Vec<Kept>>> {

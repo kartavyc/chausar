@@ -770,7 +770,7 @@ pub(crate) fn register(s: &mut Setup) {
             let topics = serde_json::to_string(&i.topics)?;
             let mut q = db.prepare_cached(
                 "SELECT * FROM events WHERE (?1 IS NULL OR workspace_id=?1) AND (?2 IS NULL OR seq<?2) AND (json_array_length(?3)=0 OR topic IN (SELECT value FROM json_each(?3))) AND (?4 IS NULL OR entity_id=?4)
-                 AND (?6 OR topic NOT GLOB 'browser_*') ORDER BY seq DESC LIMIT ?5",
+                 AND topic<>'chat_follow_ups' AND (?6 OR topic NOT GLOB 'browser_*') ORDER BY seq DESC LIMIT ?5",
             )?;
             let owner = matches!(c.actor, Actor::Owner | Actor::System { .. });
             let rows = q.query_map(params![ws, i.before, topics, i.entity_id, i.limit.min(500), owner], Event::from_row)?;
@@ -791,7 +791,7 @@ pub(crate) fn register(s: &mut Setup) {
             let owner = matches!(c.actor, Actor::Owner | Actor::System { .. });
             let mut q = db.prepare_cached(
                 "SELECT * FROM transitions WHERE entity_id=?1 AND (?2 IS NULL OR workspace_id=?2)
-              AND (?3 OR machine NOT GLOB 'browser_*') ORDER BY id",
+              AND machine<>'chat_follow_up' AND (?3 OR machine NOT GLOB 'browser_*') ORDER BY id",
             )?;
             let rows = q.query_map(params![i.id, only, owner], |r| {
                 Ok(Transition {

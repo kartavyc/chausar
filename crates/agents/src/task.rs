@@ -1,7 +1,7 @@
 //! Tasks: the Work board, and how agents hand each other work.
 //!
-//! A task is worked on in its own conversation, so its details never crowd the one that asked for
-//! it. When it ends, whoever asked is told; tasks that needed it start by themselves.
+//! A task is worked on in its own conversation. When it ends, whoever asked is told and tasks
+//! that needed it start by themselves.
 
 use crate::agent::{self, AgentState};
 use crate::conversation::{self, ConversationKind};
@@ -19,6 +19,7 @@ use serde_json::json;
 
 mod board;
 mod change;
+pub(crate) mod chat_follow_ups;
 mod chat_jobs;
 mod follow_ups;
 mod handoff;
@@ -442,7 +443,8 @@ pub fn run_ended(tx: &Tx, run: &Run) -> Result<()> {
                     text: format!("{}: {}", f.criterion, f.evidence),
                 })
                 .collect();
-            finish(tx, &t, run.result.clone(), proof)
+            finish(tx, &t, run.result.clone(), proof)?;
+            chat_follow_ups::deliver(tx, &t, run)
         }
         RunState::Blocked | RunState::OverBudget => {
             tx.execute(

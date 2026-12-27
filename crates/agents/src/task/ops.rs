@@ -113,6 +113,7 @@ impl JobHandler for Due {
 
 pub(crate) fn register(s: &mut Setup) {
     super::board::register(s);
+    super::chat_follow_ups::register(s);
     super::chat_jobs::register(s);
     super::people::register(s);
     super::routing::register(s);
@@ -171,11 +172,18 @@ pub(crate) fn register(s: &mut Setup) {
     );
     o.add(
         Op::write("tasks.delegate", "Give work to a teammate")
-            .describe("Hand a piece of work to another agent, or give them an existing task by id. Several at once run side by side; use depends_on to put them in order. You are told when each finishes or fails, so end your turn when there is nothing else to do. Say exactly what a good result is."),
+            .describe("Hand a piece of work to another agent, or give them an existing task by id. Several at once run side by side; use depends_on to put them in order. You are told when each finishes or fails, so end your turn when there is nothing else to do. Set outcome or criteria for a result the person can follow from the original chat."),
         |c: Ctx, i: TaskDelegate| async move {
             let ws = c.workspace()?.to_string();
             crate::run::goal::validate(&c, &i.criteria.iter().cloned().map(Criterion::from).collect::<Vec<_>>())?;
-            c.write(|tx| delegate(tx, &ws, &c.actor, i))
+            c.write(|tx| {
+                let new = i.id.is_none();
+                let task = delegate(tx, &ws, &c.actor, i)?;
+                if new && let Some(parent) = task.parent_run_id.as_deref() {
+                    super::chat_follow_ups::offer(tx, &task, &run::in_workspace(tx, &ws, parent)?, c.approval())?;
+                }
+                Ok(task)
+            })
         },
     );
 }

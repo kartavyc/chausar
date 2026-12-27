@@ -208,6 +208,7 @@ fn messages(tx: &Tx, ws: &str, who: &Who, tasks: &BTreeSet<String>) -> Result<BT
         named.insert(conversation);
     }
     for id in &changed {
+        task::chat_follow_ups::forget_message(tx, id)?;
         message::index(tx, id)?;
     }
     let edits = "message_id IN (SELECT id FROM messages WHERE workspace_id=?1)";

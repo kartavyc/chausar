@@ -6,6 +6,7 @@ import { currentServer, servers } from "@/engine/servers";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, Field, Input, Segmented, full, prefs, toast, useStore } from "@/kit";
 import { decide, mayAlert, readServer, serversFor } from "./follow-up-data";
+import { TeammateFollowUps } from "./teammate-follow-ups";
 import {
   type Options,
   type Row,
@@ -39,7 +40,7 @@ function usePerson() {
     (me.data?.workspaces && !me.data.workspaces.includes(workspace.id))
   )
     return null;
-  return { id, who, options };
+  return { id, who, options, role: me.data?.role };
 }
 
 type Person = NonNullable<ReturnType<typeof usePerson>>;
@@ -51,12 +52,13 @@ const live = {
   refetchInterval: 30000,
 } as const;
 
-function useList({ id, who, options }: Person, controls = false) {
+function useList({ id, who, options }: Person, controls = false, enabled = true) {
   const engine = useEngine();
   const server = useCurrentServer();
   const relay = useHasAll(["servers.call", "servers.list"]) && who === "owner";
   const directory = useQuery({
     ...live,
+    enabled,
     queryKey: ["follow-up-servers", id, relay],
     queryFn: ({ signal }) =>
       serversFor(engine, relay, server.name === "This computer" ? t("This computer") : server.name, signal),
@@ -65,7 +67,7 @@ function useList({ id, who, options }: Person, controls = false) {
   const all = directory.isSuccess && directory.isFetchedAfterMount ? directory.data : [];
   const includes = (s: (typeof all)[number]) =>
     s.remote ? options.remotes.includes(s.id) : !options.excluded.includes(s.id);
-  const selected = all.filter((s) => includes(s) && s.available);
+  const selected = enabled ? all.filter((s) => includes(s) && s.available) : [];
   const queries = useQueries({
     queries: selected.map((s) => ({
       ...live,
@@ -116,7 +118,7 @@ function useList({ id, who, options }: Person, controls = false) {
 }
 
 type View = ReturnType<typeof useList>;
-type Tab = "today" | "history" | "sources";
+type Tab = "today" | "history" | "teammates" | "sources";
 
 export function FollowUps() {
   const person = usePerson();
@@ -134,7 +136,15 @@ export function FollowUps() {
 
 function Panel({ person, close }: { person: Person; close: () => void }) {
   const [tab, select] = useState<Tab>("today");
-  const view = useList(person, tab === "sources");
+  const workspace = useWorkspace();
+  const hasTeammates = useHasAll([
+    "tasks.chat_follow_ups",
+    "tasks.track_chat_follow_up",
+    "tasks.dismiss_chat_follow_up",
+  ]);
+  const teammates = hasTeammates && (person.role === "owner" || person.role === "member");
+  const showTeammates = teammates && tab === "teammates";
+  const view = useList(person, tab === "sources", !showTeammates);
   const [message, say] = useState("");
   const [saving, wait] = useState(false);
   const pending = useRef<AbortController | null>(null);
@@ -181,9 +191,11 @@ function Panel({ person, close }: { person: Person; close: () => void }) {
       width="md"
       about={t("Only your list changes. Chats, mail and calendar events stay as they are.")}
       actions={
-        <Button icon={RefreshCw} busy={view.busy} disabled={saving} onClick={view.refresh}>
-          {t("Refresh list")}
-        </Button>
+        !showTeammates && (
+          <Button icon={RefreshCw} busy={view.busy} disabled={saving} onClick={view.refresh}>
+            {t("Refresh list")}
+          </Button>
+        )
       }
     >
       <div className="space-y-4 wrap-anywhere">
@@ -197,21 +209,27 @@ function Panel({ person, close }: { person: Person; close: () => void }) {
           options={[
             { value: "today", label: t("Today") },
             { value: "history", label: t("History") },
+            ...(teammates ? [{ value: "teammates" as const, label: t("Teammate work") }] : []),
             { value: "sources", label: t("Sources and alerts") },
           ]}
         />
-        {view.error && <p role="alert">{t("Could not check your servers. Refresh the list.")}</p>}
-        {view.missing.map((s) => (
-          <p key={s.id} role="status" className="text-sm text-fg2">
-            {t("Unavailable · {name}", { name: s.name })}
-          </p>
-        ))}
+        {!showTeammates && view.error && (
+          <p role="alert">{t("Could not check your servers. Refresh the list.")}</p>
+        )}
+        {!showTeammates &&
+          view.missing.map((s) => (
+            <p key={s.id} role="status" className="text-sm text-fg2">
+              {t("Unavailable · {name}", { name: s.name })}
+            </p>
+          ))}
         {message && (
           <p role="status" className="text-sm">
             {message}
           </p>
         )}
-        {tab === "sources" ? (
+        {showTeammates ? (
+          <TeammateFollowUps key={workspace.id} close={close} />
+        ) : tab === "sources" ? (
           <Controls person={person} view={view} disabled={saving} />
         ) : (
           <>

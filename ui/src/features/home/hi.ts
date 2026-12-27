@@ -1,6 +1,16 @@
 export const hi = {
   "A follow-up suggestion is ready.": "आगे के सवाल का सुझाव तैयार है।",
   "My follow-ups": "मेरे फ़ॉलो-अप",
+  "Teammate work": "टीम के एजेंटों का काम",
+  "Result posted": "नतीजा चैट में आ गया",
+  "Ready to review": "समीक्षा के लिए तैयार",
+  "No result posted": "चैट में कोई नतीजा नहीं आया",
+  "Waiting for the teammate’s result": "टीम के एजेंट से नतीजे का इंतज़ार है",
+  "Original request": "मूल अनुरोध",
+  "Track follow-up": "फ़ॉलो-अप पर नज़र रखें",
+  "Open posted result": "चैट में नतीजा खोलें",
+  "Dismiss follow-up": "फ़ॉलो-अप हटाएँ",
+  "No teammate follow-ups in this workspace": "इस वर्कस्पेस में टीम के काम का कोई फ़ॉलो-अप नहीं है",
   "Only your list changes. Chats, mail and calendar events stay as they are.":
     "सिर्फ़ आपकी सूची बदलेगी। चैट, ईमेल और कैलेंडर वैसे ही रहेंगे।",
   "Sources and alerts": "स्रोत और सूचनाएँ",

@@ -225,6 +225,10 @@ struct Listener;
 #[async_trait::async_trait]
 impl Subscriber for Listener {
     async fn on_event(&self, k: &Kernel, e: &Event) -> Result<()> {
+        // Personal review decisions are available only in the person's follow-ups.
+        if e.topic == "chat_follow_ups" {
+            return Ok(());
+        }
         if cfg!(debug_assertions) {
             let new = crate::events::surprises(e);
             if !new.is_empty() {

@@ -52,6 +52,15 @@ pub fn update(tx: &Tx, ws: &str, actor: &Actor, i: TaskUpdate) -> Result<Task> {
     let mut outcome = t.outcome.clone();
     patch(&mut outcome, i.outcome);
     let list = i.criteria.map(criteria).unwrap_or(t.criteria.clone());
+    if title != t.title
+        || i.brief.as_ref().is_some_and(|brief| *brief != t.brief)
+        || outcome != t.outcome
+        || list != t.criteria
+        || i.depends_on.as_ref().is_some_and(|depends| *depends != t.depends_on)
+        || matches!(i.event, Some(TaskEvent::Reopen))
+    {
+        super::chat_follow_ups::discard(tx, &t.id)?;
+    }
     let mut evidence = t.evidence.clone();
     evidence.extend(i.evidence);
     let (mine, mut hand) = (Hand::of(tx, actor)?, t.hand());
@@ -81,6 +90,9 @@ pub fn update(tx: &Tx, ws: &str, actor: &Actor, i: TaskUpdate) -> Result<Task> {
     if let Actor::Agent { run_id, .. } = actor
         && (i.agent_id.is_some() || matches!(i.event, Some(TaskEvent::Start | TaskEvent::Reopen)))
     {
+        if t.parent_run_id.as_deref() != Some(run_id.as_str()) {
+            super::chat_follow_ups::discard(tx, &t.id)?;
+        }
         // As with work it creates: what an agent sets going has no more freedom than it has itself.
         tx.execute("UPDATE tasks SET parent_run_id=? WHERE id=?", [run_id, &t.id])?;
     }
@@ -163,6 +175,7 @@ fn assign(tx: &Tx, ws: &str, t: &Task, who: &str) -> Result<()> {
     if new == t.agent_id {
         return Ok(());
     }
+    super::chat_follow_ups::discard(tx, &t.id)?;
     if matches!(t.state, TaskState::Working | TaskState::Stuck) {
         tx.advance::<TaskMachine>(&t.id, TaskEvent::Release, Some("Given to someone else"))?;
     }
@@ -215,6 +228,7 @@ pub fn delegate(tx: &Tx, ws: &str, actor: &Actor, i: TaskDelegate) -> Result<Tas
     };
     let t = in_workspace(tx, ws, &id)?;
     may_change(tx, actor, &t)?;
+    super::chat_follow_ups::discard(tx, &t.id)?;
     assign(tx, ws, &t, &who.id)?;
     let more = i.brief.filter(|b| !b.trim().is_empty());
     let (mine, hand) = (Hand::of(tx, actor)?, t.hand());

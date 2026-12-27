@@ -165,6 +165,11 @@ impl Kernel {
     }
     /// Whether an event may go to `actor`, whose workspaces are `theirs`.
     pub fn may_hear(&self, actor: &Actor, theirs: &Theirs, e: &crate::Event) -> bool {
+        // A person's decision to track a teammate's work belongs to their own list.
+        // Clients refresh the list through its reader-scoped operation.
+        if e.topic == "chat_follow_ups" {
+            return false;
+        }
         if matches!(actor, Actor::Owner | Actor::System { .. }) {
             return true;
         }
