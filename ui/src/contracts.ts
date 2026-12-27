@@ -1774,6 +1774,20 @@ export type CalendarEvent = {
   untrusted?: boolean;
 };
 
+export type CalendarReminder = {
+  id: string;
+  calendar_id: string;
+  title: string;
+  starts_at: number;
+  due: boolean;
+  untrusted: boolean;
+};
+
+export type CalendarReminders = {
+  calendars: ReminderCalendar[];
+  reminders: CalendarReminder[];
+};
+
 export type CallState = "started" | "asked" | "done" | "failed" | "lost";
 
 export type CampaignPack = {
@@ -6141,6 +6155,8 @@ export type Issue = {
   /** The version you checked. Issuing a changed draft is refused. */
   version?: number | null;
 };
+
+export type Issue2 = "access" | "connection";
 
 export type Item = {
   id: string;
@@ -12097,6 +12113,16 @@ export type ReleasedInput = {
 
 export type Remember = "no" | "same" | "tool" | "file_hour";
 
+export type ReminderCalendar = {
+  id: string;
+  name: string;
+  account?: string | null;
+  selected: boolean;
+  available: boolean;
+  checking: boolean;
+  issue?: Issue2 | null;
+};
+
 export type RemoveRecordings = {
   /** Leave out to delete them all. */
   ids?: string[] | null;
@@ -13717,6 +13743,11 @@ export type SetPortrait = {
   previous: string;
   /** Exactly 96 × 96 RGBA pixels in lowercase hexadecimal. Null removes the picture. */
   rgba?: string | null;
+};
+
+export type SetReminderCalendar = {
+  calendar_id: string;
+  enabled: boolean;
 };
 
 export type SetReviewTiming = {
@@ -18235,8 +18266,14 @@ export interface Ops {
   "calendar.free": { input: FreeQuery; output: Slot[] };
   /** Move an event (write) */
   "calendar.move": { input: Move2; output: CalendarEvent };
+  /** Choose a calendar for private meeting reminders (write) */
+  "calendar.private_reminder_source": { input: SetReminderCalendar; output: CalendarReminders };
+  /** See private meeting reminders (read) */
+  "calendar.private_reminders": { input: Empty; output: CalendarReminders };
   /** Refresh the calendars on one account (fetch) */
   "calendar.refresh_list": { input: ById; output: DirectCalendar[] };
+  /** Refresh private meeting reminders (fetch) */
+  "calendar.refresh_private_reminders": { input: Empty; output: CalendarReminders };
   /** Refresh connected calendars (fetch) */
   "calendar.sync": { input: SyncInput; output: Calendar[] };
   /** Choose which candidates an agent may see (write) */

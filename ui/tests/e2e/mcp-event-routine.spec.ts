@@ -96,7 +96,10 @@ for (const hi of [false, true]) {
       });
       expect(requests.map((r) => r.method)).toEqual(["server/discover", "events/list"]);
       await page.getByRole("button", { name: text("Resume", "फिर शुरू करें"), exact: true }).click();
-      const review = page.getByRole("dialog");
+      const review = page.getByRole("dialog", {
+        name: text('Switch "Parcel check" on?', '"Parcel check" को चालू करें?'),
+        exact: true,
+      });
       await expect(review).toContainText("parcel.created");
       await expect(review).toContainText(`127.0.0.1:${port}`);
       await expect(review).toContainText("north");
@@ -112,7 +115,7 @@ for (const hi of [false, true]) {
         db.exec("PRAGMA busy_timeout=4000; BEGIN IMMEDIATE");
         db.prepare("UPDATE routines SET anchor=?, next_at=? WHERE id=?").run(at - 60_000, at, draft.id);
         db.prepare(
-          "UPDATE jobs SET run_at=?, payload=json_set(payload,'$.at',?) WHERE kind='routines.tick' AND state='queued' AND json_extract(payload,'$.id')=?",
+          "UPDATE jobs SET run_at=?, payload=json_set(payload,'$.at',CAST(? AS INTEGER)) WHERE kind='routines.tick' AND state='queued' AND json_extract(payload,'$.id')=?",
         ).run(at, at, draft.id);
         db.exec("COMMIT");
       } finally {

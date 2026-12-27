@@ -67,7 +67,15 @@ export default function RoutinePanel({ id }: PanelProps) {
     >
       <Load query={q}>{(r) => <Detail r={r} onEdit={() => setEdit(true)} />}</Load>
       {edit && q.data && (
-        <EditRoutine routine={q.data} onClose={() => setEdit(false)} onSaved={() => setEdit(false)} />
+        <EditRoutine
+          routine={q.data}
+          onClose={() => setEdit(false)}
+          onSaved={async () => {
+            // Resume must review the just-saved event, even if the change notification is delayed.
+            await q.refetch();
+            setEdit(false);
+          }}
+        />
       )}
     </Panel>
   );

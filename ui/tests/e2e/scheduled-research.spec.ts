@@ -112,26 +112,45 @@ test("scheduled research keeps the cited report when the engine restarts and the
     await dialog.getByRole("button", { name: "Use set in chat" }).click();
     const edit = page.getByRole("dialog", { name: /New chat with/ });
     await expect(edit).toContainText("Researcher");
+    // The first turn of an installed set is deliberately read-only. Ask for
+    // the scheduled action separately, once the reviewed skills are loaded.
+    const review = "Check these skills for a printer comparison.";
+    fresh.ai.asked = [];
+    fresh.ai.turns.push({
+      when: review,
+      steps: [
+        ...skills.map(({ name }) => () => ({ tool: { name: "skills.read", input: { name } } })),
+        () => ({ text: "The printer comparison skills are ready." }),
+      ],
+    });
+    await edit.locator("textarea").fill(review);
+    await edit.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(
+      page.getByText("The printer comparison skills are ready.", { exact: true }).first(),
+    ).toBeVisible();
+    expect(fresh.ai.asked).toHaveLength(skills.length + 1);
+    for (const turn of fresh.ai.asked) expect(turn.tools?.map((tool) => tool.name)).toEqual(["skills__read"]);
+    expect(await call("routines.list")).toEqual([]);
     const at = new Date(Date.now() + 8000).toISOString();
     const prompt = `Compare dispatch times for 100 invitations using ${names.join(", ")}. Read ${urls.join(" and ")}. Save a cited comparison in ${path} and remember which version you saved.`;
     const request = `Schedule this once at ${at} for yourself. ${prompt}`;
     const task = { title: "Compare printers", schedule: { at }, do: { agent_id: agent.id, prompt } };
-    fresh.ai.asked = [];
     fresh.ai.turns.push(schedule(skills, task));
-    await edit.locator("textarea").fill(request);
-    await edit.getByRole("button", { name: "Send", exact: true }).click();
+    const followUp = page.getByRole("textbox", { name: "Message Researcher" });
+    await followUp.fill(request);
+    await followUp.press("Enter");
     const pending = () => call<Approval[]>("approvals.list", { state: "pending" });
     await expect.poll(pending).toMatchObject([{ tool: "routines.save", input: task }]);
     expect(sent).toMatchObject([
       {
         agent_id: id,
-        text: request,
+        text: review,
         skills: skills.map((s) => s.id),
         expect_skills: skills.map((s) => s.current!.id),
       },
     ]);
     const initial = JSON.stringify(fresh.ai.asked[0]?.input);
-    expect(initial).toContain(request);
+    expect(initial).toContain(review);
     for (const name of names) expect(initial).toContain("wants you to use the skill " + name);
     fresh.ai.turns = [research(skills, urls, path)];
     await page.getByRole("button", { name: "Allow this", exact: true }).first().click();
