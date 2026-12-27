@@ -145,7 +145,7 @@ fn identify(
         row,
     )? {
         if !role.text.as_ref().is_some_and(|body| body.split_whitespace().eq(p.text.split_whitespace()))
-            || role.remote != p.remote
+            || role.remote.as_deref() != p.remote
         {
             continue;
         }
