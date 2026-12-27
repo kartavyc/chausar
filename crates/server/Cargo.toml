@@ -13,6 +13,8 @@ workspace = true
 axum.workspace = true
 chausar-kernel.workspace = true
 chausar-net = { path = "../net" }
+chrono.workspace = true
+chrono-tz.workspace = true
 futures.workspace = true
 hmac = "0.13"
 hex.workspace = true

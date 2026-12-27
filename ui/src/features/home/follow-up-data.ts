@@ -1,5 +1,5 @@
 import type { Me, Workspace } from "@/contracts";
-import type { Engine, Input, Output } from "@/engine";
+import type { Engine, Input, OpName, Output } from "@/engine";
 import { workspaceName } from "@/engine/workspace-name";
 import { agentName, cleanText } from "@/features/agents/names";
 import { mailChannel } from "@/features/inbox/check-sent";
@@ -10,36 +10,9 @@ import {
   type Row,
   type Source,
   type Space,
-  lists,
+  type Topic,
   reader,
-  tomorrow,
 } from "./follow-up-model";
-
-// The relay chooses the destination by a saved server ID. Never take an
-// operation, workspace or route from a suggestion's title or message.
-type Op =
-  | "people.me"
-  | "workspaces.list"
-  | "agents.list"
-  | "conversations.list"
-  | "connections.list"
-  | "inbox.threads"
-  | "calendar.calendars"
-  | "calendar.events"
-  | "notices.list"
-  | "settings.get"
-  | "settings.set";
-function at(engine: Engine, server: Source, signal: AbortSignal) {
-  return async <N extends Op>(op: N, input: Input<N>, workspace?: string): Promise<Output<N>> => {
-    if (!server.available || signal.aborted) throw new Error();
-    if (!server.remote) return engine.call(op, input, { workspace, signal });
-    return (await engine.call(
-      "servers.call",
-      { id: server.remote, op, input, workspace },
-      { signal },
-    )) as Output<N>;
-  };
-}
 
 export async function serversFor(engine: Engine, owner: boolean, name: string, signal: AbortSignal) {
   const local: Source = { id: engine.link.url, name: cleanText(name), available: true };
@@ -58,36 +31,69 @@ export async function serversFor(engine: Engine, owner: boolean, name: string, s
   ];
 }
 
-// A server setting is machine-wide. Keep only opaque references, times
-// and decisions there. The visible words always require a live source read.
+type DecisionState = {
+  scope: string;
+  day: number;
+  name: string;
+  zone: string;
+  created_at: number;
+  decisions: Decision[];
+};
+type DecisionInput = {
+  id: string;
+  connection?: string;
+  topic: Topic;
+  scope: string;
+  day: number;
+  revision: string;
+  expected: string | null;
+  action: "snooze" | "close";
+};
+
+// Typed here until the assembled engine's contracts are regenerated.
+type DecisionOps = {
+  "follow_ups.state": { input: { refs: string[] }; output: DecisionState };
+  "follow_ups.decide": { input: DecisionInput; output: Decision };
+};
+// The relay chooses the destination by a saved server ID. Never take an
+// operation, workspace or route from a suggestion's title or message.
+type Op =
+  | "people.me"
+  | "workspaces.list"
+  | "agents.list"
+  | "conversations.list"
+  | "connections.list"
+  | "inbox.threads"
+  | "calendar.calendars"
+  | "calendar.events"
+  | "notices.list";
+type SourceCall = {
+  <N extends Op>(op: N, input: Input<N>, workspace?: string): Promise<Output<N>>;
+  <N extends keyof DecisionOps>(
+    op: N,
+    input: DecisionOps[N]["input"],
+    workspace: string,
+  ): Promise<DecisionOps[N]["output"]>;
+};
+
+function at(engine: Engine, server: Source, signal: AbortSignal): SourceCall {
+  const call = async (op: Op | keyof DecisionOps, input: unknown, workspace?: string) => {
+    if (!server.available || signal.aborted) throw new Error();
+    if (!server.remote) return engine.call(op as OpName, input as never, { workspace, signal });
+    return engine.call("servers.call", { id: server.remote, op, input, workspace }, { signal });
+  };
+  return call as SourceCall;
+}
+
+// Only opaque references and review fingerprints leave this view.
 async function opaque(parts: unknown[]) {
   const bytes = new TextEncoder().encode(JSON.stringify(parts));
   const hash = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function decisions(call: ReturnType<typeof at>, space: Space): Promise<Decision[]> {
-  const data = space.local
-    ? JSON.parse(localStorage.getItem(space.key) ?? "null")
-    : await call("settings.get", { key: space.key }, space.workspace);
-  if (data === null) return [];
-  if (
-    !Array.isArray(data) ||
-    data.some(
-      (d) =>
-        !/^[a-f0-9]{64}$/.test(d.ref) ||
-        !Number.isSafeInteger(d.at) ||
-        !Number.isFinite(new Date(d.at).getTime()) ||
-        (d.until !== null &&
-          (!Number.isSafeInteger(d.until) || !Number.isFinite(new Date(d.until).getTime()))),
-    )
-  )
-    throw new Error();
-  return data.map(({ ref, at, until }) => ({ ref, at, until }));
-}
-
 async function readSpace(
-  call: ReturnType<typeof at>,
+  call: SourceCall,
   server: Source,
   me: Me,
   ws: Workspace,
@@ -95,8 +101,8 @@ async function readSpace(
   options: Options | undefined,
   now: number,
 ) {
-  const may = (op: Op) => me.role === "owner" || me.may?.includes(op);
-  const local = me.role !== "owner";
+  const may = (op: Op | keyof DecisionOps) =>
+    me.role === "owner" || (me.may as string[] | undefined)?.includes(op);
   const scope = [server.id, reader(me), ws.id, ws.created_at];
   new Intl.DateTimeFormat("en", { timeZone: ws.timezone });
   const space: Space = {
@@ -104,14 +110,12 @@ async function readSpace(
     workspace: ws.id,
     name: cleanText(workspaceName(ws, spaces)),
     zone: ws.timezone,
-    local,
-    key: "chausar.follow-ups." + (await opaque(scope.slice(1))),
+    key: JSON.stringify(scope),
+    excluded: options?.excluded,
     items: [],
     contributors: [],
     decisions: [],
   };
-  // Device-only decisions have no server database to separate them.
-  if (local) space.key += "." + (await opaque([server.id]));
   const enabled = (key: string) => !options?.excluded.includes(key);
   function include(kind: string, id: string, label: string) {
     const key = JSON.stringify([...scope, kind, id]);
@@ -152,14 +156,17 @@ async function readSpace(
         continue;
       const topic =
         c.pinned && enabled("pinned") ? "pinned" : c.unread > 0 && enabled("unread") ? "unread" : null;
-      if (topic)
-        space.items.push({
-          topic,
-          title,
-          at: c.last_at,
-          muted: c.agent_ids.some((id) => active.get(id)?.notify === "nothing"),
-          ref: await opaque(["chat", c.id, c.created_at, c.last_at, c.agent_ids]),
-        });
+      const ref = ["chat", c.id, c.created_at, c.last_at, c.agent_ids];
+      space.items.push({
+        topic: topic ?? "unread",
+        title,
+        at: c.last_at,
+        muted: c.agent_ids.some((id) => active.get(id)?.notify === "nothing"),
+        historyOnly: !topic,
+        ref: await opaque(ref),
+        source: await opaque(["chat", c.id, c.created_at]),
+        evidence: { id: c.id, revision: await opaque([ref, c.title, c.updated_at, c.pinned]) },
+      });
     }
   };
   const ready =
@@ -181,15 +188,22 @@ async function readSpace(
           row.state !== "open" ||
           row.opted_out ||
           row.group_chat ||
-          row.preview_direction !== "in" ||
           row.channel !== a.connector
         )
           continue;
+        const ref = ["mail", a.id, a.created_at, a.account?.id, row.id, row.last_message_at];
         space.items.push({
           topic: "reply",
           title: cleanText(row.subject || row.person_name) || t("Email"),
           at: row.last_message_at,
-          ref: await opaque(["mail", a.id, a.created_at, a.account?.id, row.id, row.last_message_at]),
+          historyOnly: row.preview_direction !== "in",
+          ref: await opaque(ref),
+          source: await opaque(["mail", a.id, a.created_at, a.account?.id, row.id, row.created_at]),
+          evidence: {
+            id: row.id,
+            connection: a.id,
+            revision: await opaque([ref, row.subject, row.person_name, row.updated_at]),
+          },
         });
       }
     }
@@ -209,17 +223,36 @@ async function readSpace(
     );
     for (const event of events) {
       if (event.state !== "scheduled" || !calendar_ids.includes(event.calendar_id)) continue;
+      const calendar = calendars.find((c) => c.id === event.calendar_id);
+      const ref = ["calendar", event.calendar_id, event.id, event.start_at, event.end_at];
       space.items.push({
         topic: "meeting",
         title: cleanText(event.title) || t("Meeting"),
         at: event.start_at,
         ends: event.end_at,
-        ref: await opaque(["calendar", event.calendar_id, event.id, event.start_at, event.end_at]),
+        ref: await opaque(ref),
+        source: await opaque(["calendar", event.calendar_id, event.id]),
+        evidence: {
+          id: event.id,
+          revision: await opaque([
+            ref,
+            event.title,
+            calendar?.connection_id,
+            event.external_id,
+            event.origin,
+          ]),
+        },
       });
     }
   };
   await Promise.all([readChats(), readMail(), readEvents()]);
-  if (options && space.items.length) space.decisions = await decisions(call, space);
+  if (options && space.items.length && may("follow_ups.state")) {
+    const state = await call("follow_ups.state", { refs: space.items.map((item) => item.ref) }, ws.id);
+    if (state.name !== ws.name || state.zone !== ws.timezone || state.created_at !== ws.created_at)
+      throw new Error();
+    space.decisions = state.decisions;
+    if (may("follow_ups.decide")) space.review = { scope: state.scope, day: state.day };
+  }
   return space;
 }
 
@@ -229,7 +262,6 @@ export async function readServer(
   who: string,
   options: Options | undefined,
   signal: AbortSignal,
-  only?: string,
 ) {
   const call = at(engine, server, signal);
   const me = await call("people.me", {});
@@ -240,8 +272,19 @@ export async function readServer(
   const now = Date.now();
   const result: Space[] = [];
   for (const ws of spaces) {
-    if (only && only !== ws.id) continue;
-    result.push(await readSpace(call, server, me, ws, spaces, options, now));
+    // A scoped member may have different grants in different workspaces.
+    const person = me.role === "owner" ? me : await call("people.me", {}, ws.id);
+    if (reader(person) !== reader(me)) throw new Error();
+    const space = await readSpace(call, server, person, ws, spaces, options, now);
+    if (person.role !== "owner") {
+      const latest = await call("people.me", {}, ws.id);
+      if (
+        reader(latest) !== reader(person) ||
+        JSON.stringify(latest.agents) !== JSON.stringify(person.agents)
+      )
+        throw new Error();
+    }
+    result.push(space);
   }
   // Access may narrow during the reads, including on a remote engine
   // whose device events this window cannot receive.
@@ -260,42 +303,39 @@ export async function decide(
   engine: Engine,
   who: string,
   row: Row,
-  options: Options,
   snooze: boolean,
   signal: AbortSignal,
   current: () => boolean,
 ) {
-  const { server, workspace } = row.space;
-  const check = async () => {
-    if (!current() || reader(await engine.call("people.me", {}, { signal })) !== who) throw new Error();
-    if (server.remote) {
-      const list = await serversFor(engine, true, "", signal);
-      if (!list.some((s) => s.available && s.id === server.id && s.name === server.name)) throw new Error();
-    }
-  };
-  await check();
-  const [space] = await readServer(engine, server, who, options, signal, workspace);
-  const now = Date.now();
+  const { server, workspace, review } = row.space;
+  const { item } = row;
+  if (!review || !item.evidence || !current() || signal.aborted) throw new Error();
+  if (reader(await engine.call("people.me", {}, { signal })) !== who) throw new Error();
+  if (server.remote) {
+    const list = await serversFor(engine, true, "", signal);
+    if (!list.some((s) => s.available && s.id === server.id && s.name === server.name)) throw new Error();
+  }
+  if (!current() || signal.aborted) throw new Error();
+  const decision = await at(engine, server, signal)(
+    "follow_ups.decide",
+    {
+      ...item.evidence,
+      ...review,
+      topic: item.topic,
+      expected: row.space.decisions.find((d) => d.ref === item.ref)?.id ?? null,
+      action: snooze ? "snooze" : "close",
+    },
+    workspace,
+  );
   if (
-    !space ||
-    space.key !== row.space.key ||
-    space.name !== row.space.name ||
-    space.zone !== row.space.zone ||
-    !lists([space], now).today.some(
-      (r) =>
-        r.item.ref === row.item.ref && r.item.title === row.item.title && r.item.topic === row.item.topic,
-    ) ||
-    JSON.stringify(space.decisions) !== JSON.stringify(row.space.decisions)
+    !current() ||
+    signal.aborted ||
+    decision.ref !== item.ref ||
+    decision.topic !== item.topic ||
+    decision.source !== item.source ||
+    (decision.until !== null) !== snooze
   )
     throw new Error();
-  await check();
-  if (!current() || signal.aborted) throw new Error();
-  const value = [
-    { ref: row.item.ref, at: now, until: snooze ? tomorrow(space.zone, now) : null },
-    ...space.decisions,
-  ].slice(0, 256);
-  if (space.local) localStorage.setItem(space.key, JSON.stringify(value));
-  else await at(engine, server, signal)("settings.set", { key: space.key, value }, workspace);
 }
 
 export async function mayAlert(engine: Engine, space: Space, signal: AbortSignal) {

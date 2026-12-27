@@ -54,6 +54,16 @@ struct Inner {
     woken: Mutex<(u64, VecDeque<(u64, String)>)>,
 }
 
+/// Detect commits during asynchronous reads, then compare again while holding
+/// the writer transaction. SQLite versions can only be compared on this same connection.
+pub struct CommitObserver(Connection);
+
+impl CommitObserver {
+    pub fn version(&self) -> Result<i64> {
+        Ok(self.0.query_row("PRAGMA data_version", [], |row| row.get(0))?)
+    }
+}
+
 /// A write transaction. Dereferences to the SQLite connection for ordinary SQL.
 pub struct Tx<'a> {
     pub choices: Option<crate::tool_choice::ToolChoices>,
@@ -128,6 +138,12 @@ impl Db {
         };
         Ok(db)
     }
+    pub fn observe_commits(&self) -> Result<CommitObserver> {
+        let conn = Connection::open_with_flags(self.path(), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_secs(10))?;
+        Ok(CommitObserver(conn))
+    }
+
     pub fn path(&self) -> &Path {
         &self.inner.path
     }

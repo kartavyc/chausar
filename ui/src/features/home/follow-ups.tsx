@@ -161,7 +161,6 @@ function Panel({ person, close }: { person: Person; close: () => void }) {
         view.engine,
         person.who,
         row,
-        person.options,
         snooze,
         AbortSignal.any([ctl.signal, AbortSignal.timeout(15000)]),
         () => {
@@ -242,7 +241,7 @@ function Panel({ person, close }: { person: Person; close: () => void }) {
               <ul className="divide-y divide-line">
                 {rows.map(({ space, item, decision }, i) => (
                   <li
-                    key={JSON.stringify([space.server.id, space.key, item.ref, decision?.at, i])}
+                    key={JSON.stringify([space.server.id, space.key, item.ref, decision?.id, i])}
                     className="space-y-1 py-3"
                   >
                     <p className="text-sm text-fg2">
@@ -254,30 +253,31 @@ function Panel({ person, close }: { person: Person; close: () => void }) {
                     <p className="text-sm text-fg2">
                       {labels()[item.topic]} · {full(item.at, { timeZone: space.zone })} · {space.zone}
                     </p>
-                    {tab === "today" ? (
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        <Button size="sm" disabled={saving} onClick={() => change({ space, item }, true)}>
-                          {t("Snooze until tomorrow")}
-                        </Button>
-                        <Button size="sm" disabled={saving} onClick={() => change({ space, item }, false)}>
-                          {t("Close follow-up")}
-                        </Button>
-                      </div>
-                    ) : (
-                      decision && (
-                        <p className="text-sm">
-                          {decision.until
-                            ? t("Snoozed until {date}", {
-                                date: new Date(decision.until).toISOString().slice(0, 10),
-                              })
-                            : t("Follow-up closed")}{" "}
-                          · {full(decision.at, { timeZone: space.zone })}
-                        </p>
-                      )
-                    )}
-                    {space.local && (
-                      <p className="text-sm text-mute">{t("Your decisions are kept on this device only.")}</p>
-                    )}
+                    {tab === "today"
+                      ? space.review && (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            <Button size="sm" disabled={saving} onClick={() => change({ space, item }, true)}>
+                              {t("Snooze until tomorrow")}
+                            </Button>
+                            <Button
+                              size="sm"
+                              disabled={saving}
+                              onClick={() => change({ space, item }, false)}
+                            >
+                              {t("Close follow-up")}
+                            </Button>
+                          </div>
+                        )
+                      : decision && (
+                          <p className="text-sm">
+                            {decision.until
+                              ? t("Snoozed until {date}", {
+                                  date: new Date(decision.until).toISOString().slice(0, 10),
+                                })
+                              : t("Follow-up closed")}{" "}
+                            · {full(decision.at, { timeZone: space.zone })}
+                          </p>
+                        )}
                   </li>
                 ))}
               </ul>

@@ -720,6 +720,7 @@ impl Kernel {
             k: self.clone(),
             paired: matches!(actor, Actor::Person { .. }),
             protected_device: None,
+            authenticated_device: None,
             remote: false,
             actor,
             workspace: workspace.map(str::to_string),
@@ -758,6 +759,7 @@ pub struct Ctx {
     pub actor: Actor,
     paired: bool,
     protected_device: Option<String>,
+    authenticated_device: Option<String>,
     remote: bool,
     workspace: Option<String>,
     pub cancel: CancellationToken,
@@ -791,11 +793,17 @@ impl Ctx {
     pub fn with_device(mut self, device: Option<&str>, protected: bool) -> Self {
         if let Some(id) = device {
             self.paired = true;
+            self.authenticated_device.get_or_insert_with(|| id.to_owned());
             if protected && self.protected_device.is_none() {
                 self.protected_device = Some(id.to_owned());
             }
         }
         self
+    }
+
+    /// The device authenticated by the transport, including a relayed owner device.
+    pub fn authenticated_device(&self) -> Option<&str> {
+        self.authenticated_device.as_deref()
     }
 
     pub fn protected_device(&self) -> Option<&str> {

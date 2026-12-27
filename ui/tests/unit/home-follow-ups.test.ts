@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { defaults, lists, tomorrow, withinHours, type Space } from "@/features/home/follow-up-model";
+import { defaults, lists, withinHours, type Space } from "@/features/home/follow-up-model";
 
 it("limits Today across workspaces, pins first and evaluates meetings and snoozes on their own dates", () => {
   const now = Date.parse("2026-03-08T04:30:00Z");
@@ -8,7 +8,6 @@ it("limits Today across workspaces, pins first and evaluates meetings and snooze
     zone,
     name: "Team",
     workspace: "same",
-    local: false,
     server: { id: zone, name: "Office", available: true },
     decisions: [],
     contributors: [],
@@ -23,7 +22,7 @@ it("limits Today across workspaces, pins first and evaluates meetings and snooze
   const first = lists([west, east], now);
   expect(first.today.map((r) => r.item.ref)).toEqual(["pin", "review", "notes"]);
   expect(first.today[1]?.space).toBe(east);
-  west.decisions.push({ ref: "pin", at: now, until: tomorrow(west.zone, now) });
+  west.decisions.push({ id: "snoozed", ref: "pin", at: now, until: Date.parse("2026-03-08T00:00:00Z") });
   expect(lists([west], now).today.map((r) => r.item.ref)).toEqual(["notes"]);
   expect(lists([west], now + 1800000).today.map((r) => r.item.ref)).toEqual(["pin", "review", "notes"]);
   expect(lists([west], now + 1800000).history[0]?.item.ref).toBe("pin");

@@ -122,7 +122,7 @@ pub(crate) fn list(db: &Connection, ws: &str, actor: &Actor) -> Result<Vec<TaskP
 
 /// Share a read position only inside one uninterrupted grant. The original
 /// device id remains the key for old positions until the grant changes.
-pub(super) fn reader(db: &Connection, ws: &str, device: &str) -> Result<chausar_kernel::kernel::ChatReader> {
+pub(crate) fn reader(db: &Connection, ws: &str, device: &str) -> Result<chausar_kernel::kernel::ChatReader> {
     let mut seats = Vec::new();
     let mut q = db.prepare_cached(
         "SELECT id,task_keys FROM devices WHERE role='member' AND revoked_at IS NULL AND

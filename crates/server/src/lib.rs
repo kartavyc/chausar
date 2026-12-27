@@ -11,6 +11,7 @@
 mod account;
 pub use account::desktop_scope as desktop_account_scope;
 pub mod devices;
+mod follow_ups;
 pub mod guard;
 pub mod headers;
 pub mod moving;
@@ -100,6 +101,7 @@ impl Module for ServerModule {
             Migration { module: "server", version: 12, sql: devices::AGENT_ACCESS },
             Migration { module: "server", version: 13, sql: include_str!("server_13.sql") },
             Migration { module: "server", version: 14, sql: include_str!("server_14.sql") },
+            Migration { module: "follow_ups", version: 1, sql: follow_ups::MIGRATION },
         ]
     }
     fn register(&self, s: &mut Setup) {
@@ -108,6 +110,7 @@ impl Module for ServerModule {
         s.people(teammates::theirs);
         devices::register(s, self.sessions.clone(), self.reach.clone());
         account::register(s);
+        follow_ups::register(s);
         resources::register(s);
         servers::register(s);
         transfer::register(s);

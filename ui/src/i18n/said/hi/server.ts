@@ -6,6 +6,12 @@ export const hi: Words = {
   "View team integration settings": "टीम के इंटीग्रेशन की सेटिंग देखें",
   "Change team integration settings": "टीम के इंटीग्रेशन की सेटिंग बदलें",
   "Only the owner can manage team integration settings.": "सिर्फ़ मालिक टीम के इंटीग्रेशन की सेटिंग बदल सकते हैं।",
+  "Read your follow-up decisions": "अपने फ़ॉलो-अप के फ़ैसले पढ़ें",
+  "Change your follow-up": "अपना फ़ॉलो-अप बदलें",
+  "This follow-up changed. Refresh the list and review it again.":
+    "यह फ़ॉलो-अप बदल गया है। सूची रीफ़्रेश करें और इसे फिर से देखें।",
+  "Only the owner or a member can use personal follow-ups.":
+    "निजी फ़ॉलो-अप सिर्फ़ मालिक या सदस्य इस्तेमाल कर सकते हैं।",
   "List custom roles for linked devices": "जुड़े डिवाइस की कस्टम भूमिकाएँ दिखाएँ",
   "Save a scoped custom role": "सीमित पहुँच वाली कस्टम भूमिका सहेजें",
   "Apply or revoke a scoped custom role": "सीमित पहुँच वाली कस्टम भूमिका लागू करें या वापस लें",

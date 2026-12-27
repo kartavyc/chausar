@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import type { Conversation, Workspace } from "../../src/contracts";
 import { test, expect, KEYS, type Stage } from "./fixtures";
 import { startEngine, type World } from "./engine";
+import { caller } from "./seed";
 
 function fixture(world: World, change: (db: DatabaseSync) => void) {
   const db = new DatabaseSync(world.home + "/chausar.sqlite");
@@ -17,7 +18,7 @@ function fixture(world: World, change: (db: DatabaseSync) => void) {
 function saved(world: World) {
   let rows: unknown[] = [];
   fixture(world, (db) => {
-    rows = db.prepare("SELECT key,value FROM settings WHERE key LIKE 'chausar.follow-ups.%'").all();
+    rows = db.prepare("SELECT * FROM personal_follow_up_decisions").all();
   });
   return rows;
 }
@@ -34,6 +35,19 @@ async function pinned(app: Stage, ws: string, title: string) {
   const { id } = (await app.call("conversations.create", { title }, ws)) as Conversation;
   await app.call("conversations.update", { id, pinned: true }, ws);
   return id;
+}
+
+async function pairMember(world: World, ws: string, name: string) {
+  const { code } = (await world.call("devices.pair_start", { role: "member", workspaces: [ws] })) as {
+    code: string;
+  };
+  const res = await fetch(world.url + "/api/pair", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code, name }),
+  });
+  expect(res.ok).toBe(true);
+  return (await res.json()).ok as { token: string; device_id: string };
 }
 
 test("Today ranks matching IDs across servers, writes only there and refuses stale or revoked sources", async ({
@@ -61,10 +75,11 @@ test("Today ranks matching IDs across servers, writes only there and refuses sta
           "INSERT INTO cal_events(id,workspace_id,calendar_id,title,start_at,end_at,all_day,timezone,attendees,busy,state,origin,created_at,updated_at) VALUES('event_same',?,'cal_same',?,?,?,0,'UTC','[]',1,'scheduled','sync',?,?)",
         ).run(ws, world === app ? "Local review" : "Remote review", now - 60000, now + 3600000, now, now);
       });
+    const member = await pairMember(remote, ws, "Remote reader");
     const { id } = (await app.call("servers.add", {
       name: "Remote desk",
       url: remote.url,
-      token: remote.token,
+      token: member.token,
     })) as { id: string };
     await pinned(app, ws, "Pinned brief");
     await app.open(page, "/", here);
@@ -86,8 +101,17 @@ test("Today ranks matching IDs across servers, writes only there and refuses sta
     expect(saved(app)).toHaveLength(0);
     expect(saved(remote)).toHaveLength(1);
     expect(JSON.stringify(saved(remote))).not.toMatch(/Remote review|cal_same|event_same|Shared studio/);
+    const readDecisions = async (call: World["call"]) =>
+      ((await call("follow_ups.state", { refs: [] }, ws)) as { decisions: unknown[] }).decisions;
+    expect(await readDecisions(caller(remote.url, member.token))).toHaveLength(1);
+    expect(await readDecisions(remote.call)).toHaveLength(0);
     await dialog.getByRole("radio", { name: "History" }).click();
     await expect(there).toContainText("Snoozed until");
+    await page.reload();
+    await open(page);
+    await dialog.getByRole("radio", { name: "History" }).click();
+    await expect(there).toContainText("Snoozed until");
+    await expect(items).toHaveCount(1);
     await today.click();
     fixture(app, (db) => {
       db.exec("UPDATE cal_events SET title='Changed review' WHERE id='event_same'");
@@ -111,6 +135,20 @@ test("Today ranks matching IDs across servers, writes only there and refuses sta
     await dialog.getByRole("button", { name: "Refresh list" }).click();
     await expect(items).toHaveCount(1);
     await expect(there).toHaveCount(1);
+    const elsewhere = (await remote.call("workspaces.create", {
+      name: "Remote waiting room",
+      kind: "business",
+    })) as {
+      id: string;
+    };
+    await remote.call("devices.set_role", {
+      id: member.device_id,
+      role: "member",
+      workspaces: [elsewhere.id],
+    });
+    await dialog.getByRole("button", { name: "Refresh list" }).click();
+    await expect(there).toHaveCount(0);
+    expect(saved(remote)).toHaveLength(1);
     await app.call("servers.remove", { id });
     await dialog.getByRole("button", { name: "Refresh list" }).click();
     await expect(there).toHaveCount(0);
@@ -212,24 +250,13 @@ test("Two paired readers in the same browser have independent choices and histor
   page,
 }) => {
   const ws = await app.workspace("कागज़ स्टूडियो");
-  await pinned(app, ws, "नमूने भेजें");
+  const chat = await pinned(app, ws, "नमूने भेजें");
   await page.setViewportSize({ width: 360, height: 760 });
   await page.addInitScript(() =>
     localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi", theme: "dark" })),
   );
-  async function pair(name: string) {
-    const { code } = (await app.call("devices.pair_start", { role: "member", workspaces: [ws] })) as {
-      code: string;
-    };
-    const res = await fetch(app.url + "/api/pair", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code, name }),
-    });
-    return (await res.json()).ok as { token: string; device_id: string };
-  }
-  const first = await pair("Asha"),
-    second = await pair("Ravi");
+  const first = await pairMember(app, ws, "Asha"),
+    second = await pairMember(app, ws, "Ravi");
   const d = page.getByRole("dialog", { name: "मेरे फ़ॉलो-अप" });
   async function enter(token: string) {
     await page.goto("about:blank");
@@ -248,10 +275,19 @@ test("Two paired readers in the same browser have independent choices and histor
   await expect(d.getByRole("checkbox", { name: "मीटिंग" })).toBeChecked();
   await d.getByRole("radio", { name: "इतिहास" }).click();
   await expect(d).toContainText("हाल में कोई फ़ैसला नहीं लिया गया।");
+  await page.evaluate(() => {
+    // A new window without these browser keys still reads the first member's server decision.
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("chausar.follow-ups.")) localStorage.removeItem(key);
+    }
+  });
+  await app.call("conversations.update", { id: chat, pinned: false }, ws);
   await enter(first.token);
   await d.getByRole("radio", { name: "इतिहास" }).click();
   await expect(d.getByRole("listitem")).toContainText("नमूने भेजें");
-  expect(saved(app)).toHaveLength(0);
+  expect(saved(app)).toHaveLength(1);
+  const owner = (await app.call("follow_ups.state", { refs: [] }, ws)) as { decisions: unknown[] };
+  expect(owner.decisions).toEqual([]);
   const other = await app.workspace("Other studio");
   await app.call("devices.set_role", { id: first.device_id, role: "member", workspaces: [other] });
   await expect(d.getByText("नमूने भेजें")).toHaveCount(0);
