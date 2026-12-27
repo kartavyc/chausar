@@ -107,12 +107,127 @@ async fn an_image_port_requires_an_image_export_and_a_receiver_that_accepts_imag
     // These tools are never called. The compatibility rule is known even in a kernel without Content.
     let saved = b.op("workflows.save", json!({"definition": def})).await;
     let id = &saved["id"];
-    for (node, field, value) in [(1, "export", "pdf"), (2, "kind", "voice")] {
+    for (node, field, value, reason) in
+        [(1, "export", "pdf", "source_data"), (2, "kind", "voice", "target_data")]
+    {
         let old = def["nodes"][node]["config"]["input"][field].take();
         def["nodes"][node]["config"]["input"][field] = json!(value);
         let e = b.owner().call("workflows.save", json!({"id": id, "definition": def})).await.unwrap_err();
         assert_eq!(e.code, Code::InvalidInput);
-        assert_eq!(e.data.unwrap()["node"], "edit");
+        assert_eq!(
+            e.data.unwrap(),
+            json!({
+                "kind": "workflow_data_connection",
+                "node": "edit",
+                "from": "edit",
+                "to": "prepare",
+                "port": "out",
+                "type": "image",
+                "reason": reason
+            })
+        );
         def["nodes"][node]["config"]["input"][field] = old;
     }
+}
+
+fn nested() -> Value {
+    json!({
+        "inputs": [{"id": "route", "kind": "text", "required": true}],
+        "nodes": [
+            start(),
+            node("choose", "condition", json!({"rules": [{"value": "{{ trigger.route }}", "op": "eq", "to": "skip"}]})),
+            node("outer", "each", json!({"items": ["Batch"]})),
+            node("branch", "switch", json!({
+                "value": "Route {{ item }}",
+                "cases": [{"id": "selected", "label": "Selected", "op": "eq", "to": "Route Batch"}],
+            })),
+            node("route", "transform", json!({"value": "{{ nodes.branch.output.value }}"})),
+            node("inner", "each", json!({"items": ["first", "second"]})),
+            node("note", "transform", json!({"value": "Item {{ item }}"})),
+            node("copy", "transform", json!({"value": "{{ nodes.note.output }}"})),
+            node("count", "transform", json!({"value": "{{ nodes.inner.output.count }}"})),
+            node("skip", "end", json!({"result": "Skipped"})),
+            node("finish", "end", json!({"result": "Finished"})),
+        ],
+        "edges": [
+            {"from": "start", "type": "text", "to": "choose"},
+            {"from": "choose", "port": "yes", "to": "skip"},
+            {"from": "choose", "port": "no", "to": "outer"},
+            {"from": "outer", "port": "item", "type": "text", "to": "branch"},
+            {"from": "outer", "port": "done", "to": "finish"},
+            {"from": "branch", "port": "selected", "type": "text", "to": "route"},
+            {"from": "route", "to": "inner"},
+            {"from": "inner", "port": "item", "type": "text", "to": "note"},
+            {"from": "inner", "port": "done", "to": "count"},
+            {"from": "note", "type": "text", "to": "copy"},
+        ]
+    })
+}
+
+#[tokio::test]
+async fn restored_data_paths_run_on_the_negative_branch_and_keep_nested_repeat_scopes() {
+    let b = Bench::new().await;
+    let original = nested();
+    let saved = b.op("workflows.save", json!({"definition": original})).await;
+    let id = saved["id"].as_str().unwrap();
+    let mut newer = original.clone();
+    newer["nodes"][7]["config"]["value"] = json!("Changed");
+    let edited =
+        b.op("workflows.save", json!({"id": id, "definition": newer, "note": "Test another result"})).await;
+    assert_ne!(edited["hash"], saved["hash"]);
+
+    let restored = b.op("workflows.restore", json!({"id": id, "version": saved["version"]})).await;
+    assert_eq!(restored["version"], edited["version"].as_u64().unwrap() + 1);
+    let current = b.op("workflows.get", json!({"id": id})).await;
+    assert_eq!(current["hash"], saved["hash"]);
+    assert_eq!(current["definition"]["edges"], original["edges"]);
+    b.op("workflows.publish", json!({"id": id, "hash": current["hash"]})).await;
+
+    let run = b.run(id, json!({"route": "go"})).await;
+    let root = b.until(&run, &["done", "failed"]).await;
+    assert_eq!(root["state"], "done", "{root}");
+    assert_eq!(output(&root, "choose")["result"], false);
+    assert_eq!(output(&root, "finish"), "Finished");
+    let outer = b.op("workflows.run_get", json!({"id": run, "iter": "outer:0"})).await;
+    assert_eq!(output(&outer, "route"), "Route Batch");
+    assert_eq!(output(&outer, "count"), 2);
+    for (round, expected) in [("outer:0/inner:0", "Item first"), ("outer:0/inner:1", "Item second")] {
+        let view = b.op("workflows.run_get", json!({"id": run, "iter": round})).await;
+        assert_eq!(output(&view, "copy"), expected, "{view}");
+    }
+}
+
+#[tokio::test]
+async fn refused_data_lines_identify_the_negative_branch_or_nested_boundary() {
+    let b = Bench::new().await;
+    let def = nested();
+    let saved = b.op("workflows.save", json!({"definition": def})).await;
+    let mut cases = vec![];
+    let mut no = def.clone();
+    // This path exists, but a Condition provides a boolean, even when its answer is No.
+    no["edges"][2] = json!({"from": "choose", "port": "no", "type": "text", "to": "finish"});
+    cases.push((no, "choose", "no", "finish", "source_data"));
+    let mut item = def.clone();
+    item["nodes"][5]["config"]["items"] = json!(["first", 2]);
+    cases.push((item, "inner", "item", "note", "source_data"));
+    let mut escape = def;
+    escape["edges"].as_array_mut().unwrap().push(json!({"from": "note", "type": "text", "to": "count"}));
+    // The new line pulls Count inside Inner, leaving the existing After all path crossing its boundary.
+    cases.push((escape, "inner", "done", "count", "crosses_loop"));
+    for (changed, from, port, to, reason) in cases {
+        let rejected = b
+            .owner()
+            .call("workflows.save", json!({"id": saved["id"], "definition": changed}))
+            .await
+            .unwrap_err();
+        assert_eq!(rejected.code, Code::InvalidInput);
+        let detail = rejected.data.unwrap();
+        assert_eq!(detail["from"], from, "{detail}");
+        assert_eq!(detail["port"], port, "{detail}");
+        assert_eq!(detail["to"], to, "{detail}");
+        assert_eq!(detail["reason"], reason, "{detail}");
+    }
+    let current = b.op("workflows.get", json!({"id": saved["id"]})).await;
+    assert_eq!(current["hash"], saved["hash"]);
+    assert_eq!(current["revision"], saved["revision"]);
 }

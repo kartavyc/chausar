@@ -22,6 +22,7 @@ import { IconButton, toast } from "@/kit";
 import { DRAG, StepPopover, type PaletteDrag } from "./add-step";
 import { BoardContext, Card, type CardData } from "./card";
 import { IN, OUT, canEnter, connectionIssue, edge, endpointIssue } from "./connections";
+import { connectionFeedback } from "./connection-feedback";
 import { type WorkflowEdge, dataLabel } from "./data-ports";
 import { ActualSize, FindStep } from "./find-step";
 import { Line, type LineData } from "./line";
@@ -102,7 +103,7 @@ function Board({
     const ids = new Map(def.nodes.map((n) => [n.id, n]));
     const joined = new Set(
       def.edges
-        .filter((e) => !endpointIssue(ids.get(e.from), ids.get(e.to), e))
+        .filter((e) => !endpointIssue(ids.get(e.from), ids.get(e.to), e, def.inputs))
         .map((e) => `${e.from}:${portOf(e)}`),
     );
     const chosen = new Set(selected);
@@ -146,7 +147,7 @@ function Board({
   const edges = useMemo(() => {
     const ids = new Map(def.nodes.map((n) => [n.id, n]));
     return def.edges
-      .filter((e) => !endpointIssue(ids.get(e.from), ids.get(e.to), e))
+      .filter((e) => !endpointIssue(ids.get(e.from), ids.get(e.to), e, def.inputs))
       .map<LineEdge>((e) => {
         const id = edgeId(e);
         const to = look?.steps.get(e.to);
@@ -300,30 +301,35 @@ function Board({
   const invalidDrop = (state: FinalConnectionState, card: Step | undefined, old?: WorkflowEdge) => {
     const start = state.fromHandle;
     const end = state.toHandle;
-    const fault =
+    const candidate =
       start && end && start.type !== end.type
-        ? connectionIssue(
-            def,
-            start.type === "source"
-              ? edge(start.nodeId, start.id ?? OUT, end.nodeId, old?.type)
-              : edge(end.nodeId, end.id ?? OUT, start.nodeId, old?.type),
-            old,
-          )
+        ? start.type === "source"
+          ? edge(start.nodeId, start.id ?? OUT, end.nodeId, old?.type)
+          : edge(end.nodeId, end.id ?? OUT, start.nodeId, old?.type)
         : undefined;
+    const fault = candidate && connectionIssue(def, candidate, old);
+    const feedback = candidate?.type && connectionFeedback(def, candidate, fault);
+    if (feedback) {
+      toast({
+        title: feedback.message,
+        about: feedback.fix,
+        tone: "trouble",
+        about_key: "workflow-connection",
+      });
+      return;
+    }
     const title =
       fault === "circle"
         ? t("That line would make a circle. Use a Repeat step to repeat work.")
         : fault === "crosses_loop"
           ? t("Connect a Repeat through For each or After all.")
-          : fault === "incompatible_data"
-            ? t("A data connection does not fit these steps.")
-            : fault === "duplicate"
-              ? t("These steps already have this line.")
-              : fault === "no_input" || (card && !canEnter(card) && start?.type === "source")
-                ? t("Start steps only lead out. Choose another step.")
-                : fault === "no_output" || (card && start?.type === "target" && !waysOut(card).length)
-                  ? t("That step has no matching path out. Choose another path.")
-                  : t("Drop the line on a connection point at the edge of a step.");
+          : fault === "duplicate"
+            ? t("These steps already have this line.")
+            : fault === "no_input" || (card && !canEnter(card) && start?.type === "source")
+              ? t("Start steps only lead out. Choose another step.")
+              : fault === "no_output" || (card && start?.type === "target" && !waysOut(card).length)
+                ? t("That step has no matching path out. Choose another path.")
+                : t("Drop the line on a connection point at the edge of a step.");
     toast({ title, tone: "trouble", about_key: "workflow-connection" });
   };
   const dropPoint = (e: MouseEvent | TouchEvent) => ("changedTouches" in e ? e.changedTouches[0] : e);

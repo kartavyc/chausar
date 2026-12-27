@@ -100,7 +100,7 @@ fn plus(v: &Mini, by: &str, zone: Option<String>) -> Result<String, minijinja::E
 }
 
 /// The expression inside `{{ }}` when that is all there is, so the value keeps its type.
-fn single(text: &str) -> Option<&str> {
+pub(crate) fn single(text: &str) -> Option<&str> {
     let t = text.trim().strip_prefix("{{")?.strip_suffix("}}")?;
     (!t.contains("}}") && !t.contains("{{")).then(|| t.trim_matches('-').trim())
 }

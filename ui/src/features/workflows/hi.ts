@@ -13,12 +13,35 @@ export const hi = {
   "Choose the value to use in the next step’s settings.": "अगले कदम की सेटिंग में इस्तेमाल होने वाला डेटा चुनें।",
   "Line type to {step}": "{step} तक जाने वाली लाइन की किस्म",
   "New line type": "नई लाइन की किस्म",
+  "New line type for {path}": "{path} के लिए नई लाइन की किस्म",
   "No available step accepts this data.": "कोई उपलब्ध कदम यह डेटा नहीं ले सकता।",
   "Order only": "केवल क्रम",
   "Review connection": "लाइन देखें",
-  "{step} is connected by a data type these steps do not share.":
-    "{step} तक जाने वाली लाइन में ऐसा डेटा है जो दोनों कदमों के बीच नहीं जा सकता।",
-  "Check the line from {step}.": "{step} से आने वाली लाइन जाँचें।",
+  "{from} does not provide {type} on {path} for {to}.": "{from} के {path} रास्ते से {to} को {type} नहीं मिलता।",
+  "Choose a type this path provides, use Order only, or remove the line.":
+    "इस रास्ते पर मिलने वाली किस्म चुनें, ‘केवल क्रम’ इस्तेमाल करें या लाइन हटाएँ।",
+  "{to} cannot use {type} from {from}.": "{to} में {from} से मिलने वाला {type} इस्तेमाल नहीं हो सकता।",
+  "Choose a destination or type that fits, use Order only, or remove the line.":
+    "मेल खाने वाला कदम या डेटा की किस्म चुनें, ‘केवल क्रम’ इस्तेमाल करें या लाइन हटाएँ।",
+  "The path {path} from {from} to {to} is missing.": "{from} से {to} तक जाने वाला {path} रास्ता मौजूद नहीं है।",
+  "Choose a path that exists or remove the line.": "कोई मौजूद रास्ता चुनें या लाइन हटाएँ।",
+  "{to} is a Start step and cannot receive a line from {from}.":
+    "{to} एक शुरुआती कदम है। इसमें {from} से लाइन नहीं आ सकती।",
+  "Choose another destination or remove the line.": "दूसरा कदम चुनें या लाइन हटाएँ।",
+  "A step on the line from {from} to {to} is missing.":
+    "{from} से {to} तक जाने वाली लाइन का एक कदम मौजूद नहीं है।",
+  "The line from {from} to {to} crosses a Repeat boundary.":
+    "{from} से {to} जाने वाली लाइन दोहराव के अंदर से बाहर या बाहर से अंदर जाती है।",
+  "Keep the destination outside the Repeat. Remove the line to it from inside the Repeat.":
+    "अगला कदम दोहराव से बाहर रखें। दोहराव के अंदर से उस तक जाने वाली लाइन हटाएँ।",
+  "Connect steps within the same Repeat or remove the line. Use After all to continue outside.":
+    "एक ही दोहराव के अंदर के कदम जोड़ें या लाइन हटाएँ। बाहर आगे बढ़ने के लिए ‘सबके बाद’ इस्तेमाल करें।",
+  "The line from {from} to {to} makes a circle.": "{from} से {to} जाने वाली लाइन में कदम एक-दूसरे पर अटक जाते हैं।",
+  "Remove the line or use a Repeat step.": "लाइन हटाएँ या दोहराएँ कदम इस्तेमाल करें।",
+  "There is more than one line from {from} to {to} on this path.":
+    "इस रास्ते पर {from} से {to} तक एक से ज़्यादा लाइनें हैं।",
+  "Choose a different line type or remove the connection and add one line.":
+    "लाइन की दूसरी किस्म चुनें या जोड़ हटाकर एक लाइन लगाएँ।",
   "Change destination from {step}": "{step} की जगह दूसरा कदम चुनें",
   "Choose a path to {step}": "{step} तक जाने का रास्ता चुनें",
   "That line would make a circle. Use a Repeat step to repeat work.":

@@ -3,6 +3,7 @@ import { Copy, Ellipsis, FlaskConical, Play, Trash2 } from "lucide-react";
 import type { OnNodeError, WorkflowProblem } from "@/contracts";
 import { t } from "@/i18n";
 import { Field, IconButton, Menu, Segmented, Select, StateIcon, Textarea } from "@/kit";
+import type { DataConnectionRefusal } from "./connection-feedback";
 import { ConnectionsPanel } from "./connections-panel";
 import { type Config, type Def, type Step, configure, patch } from "./model";
 import { Fold } from "./fold";
@@ -28,6 +29,8 @@ export function StepPanel({
   tab,
   onTab,
   change,
+  dataConnection,
+  connectionFocus,
   onClose,
   onTry,
   onFrom,
@@ -44,6 +47,8 @@ export function StepPanel({
   tab: Tab;
   onTab: (t: Tab) => void;
   change: (f: (d: Def) => Def, merge?: string) => void;
+  dataConnection?: DataConnectionRefusal;
+  connectionFocus: number;
   onClose: () => void;
   onTry: () => void;
   onFrom: (run: string) => void;
@@ -112,7 +117,13 @@ export function StepPanel({
               set={set}
               change={change}
             />
-            <ConnectionsPanel step={step} def={def} change={change} />
+            <ConnectionsPanel
+              step={step}
+              def={def}
+              change={change}
+              failure={dataConnection}
+              focus={connectionFocus}
+            />
             <Care step={step} def={def} change={change} />
           </ValuesProvider>
         )}

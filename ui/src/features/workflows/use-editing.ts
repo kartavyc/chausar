@@ -3,6 +3,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import type { WorkflowProblem, WorkflowView } from "@/contracts";
 import { said } from "@/i18n/said";
 import { asError, useCall, useCurrentServer, useOp, useStatus, useWorkspace } from "@/engine";
+import type { DataConnectionRefusal } from "./connection-feedback";
 import {
   type DraftNote,
   type Kept,
@@ -37,7 +38,7 @@ export type Editing = {
   canRedo: boolean;
   saving: Saving;
   credential: boolean;
-  dataConnection?: { node?: string };
+  dataConnection?: DataConnectionRefusal;
   problems: WorkflowProblem[];
   flush: () => Promise<boolean>;
   hash: () => string;
@@ -205,8 +206,23 @@ export function useEditing(view: WorkflowView): Editing {
       .catch((e: unknown) => {
         const error = asError(e);
         retryOnConnection.current = interrupted(error.code);
+        const rejectedConnection = error.get("kind") === "workflow_data_connection";
+        if (rejectedConnection && history.current.now !== def && !clash.current) {
+          // The pending autosave or flush can now check the newer draft.
+          setSaving(dirty() ? "unsaved" : "saved");
+          return true;
+        }
         setDataConnection(
-          error.get("kind") === "workflow_data_connection" ? { node: error.get("node") } : undefined,
+          rejectedConnection
+            ? {
+                node: error.get("node"),
+                from: error.get("from"),
+                to: error.get("to"),
+                port: error.get("port"),
+                type: error.get("type"),
+                reason: error.get("reason"),
+              }
+            : undefined,
         );
         setSaving(clash.current ? "clash" : "failed");
         return false;

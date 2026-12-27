@@ -229,10 +229,25 @@ describe("autosave", () => {
   it("keeps a refused data connection recoverable and can save the repaired draft", async () => {
     const screen = await open();
     engine.refuse = "invalid_input";
-    engine.errorData = { kind: "workflow_data_connection", node: "start" };
+    engine.errorData = {
+      kind: "workflow_data_connection",
+      node: "start",
+      from: "start",
+      port: "out",
+      to: "finish",
+      type: "image",
+      reason: "source_data",
+    };
     await screen.type("Refused");
     await screen.wait();
-    expect(screen.get().dataConnection).toEqual({ node: "start" });
+    expect(screen.get().dataConnection).toEqual({
+      node: "start",
+      from: "start",
+      port: "out",
+      to: "finish",
+      type: "image",
+      reason: "source_data",
+    });
     expect(screen.get().saving).toBe("failed");
     expect(copies()[0]?.def.nodes[0]?.title).toBe("Refused");
     expect(copies()[0]?.sent).toBeUndefined();
@@ -244,6 +259,29 @@ describe("autosave", () => {
     expect(screen.get().dataConnection).toBeUndefined();
     expect(screen.get().saving).toBe("saved");
     expect(titleOf(engine.def)).toBe("Repaired");
+    expect(copies()).toEqual([]);
+  });
+
+  it("saves a repair that arrives before an older data connection refusal", async () => {
+    const screen = await open();
+    const pending = Promise.withResolvers<void>();
+    engine.beforeWrite = () => pending.promise;
+    engine.refuse = "invalid_input";
+    engine.errorData = { kind: "workflow_data_connection", node: "start" };
+    await screen.type("Refused");
+    await screen.wait();
+
+    await screen.type("Repaired while saving");
+    await screen.wait();
+    await act(async () => {
+      engine.beforeWrite = undefined;
+      pending.resolve();
+      await Promise.resolve();
+      engine.refuse = null;
+    });
+    expect(screen.get().dataConnection).toBeUndefined();
+    expect(screen.get().saving).toBe("saved");
+    expect(titleOf(engine.def)).toBe("Repaired while saving");
     expect(copies()).toEqual([]);
   });
 

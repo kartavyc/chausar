@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { t } from "@/i18n";
 import { Button, StateIcon, Time, confirm, toast } from "@/kit";
+import { connectionFeedback, refusedLine } from "./connection-feedback";
 import { sameValue, type Offered } from "./drafts";
 import { edgeId, type Def, type Step } from "./model";
 import type { Editing } from "./use-editing";
@@ -101,6 +102,8 @@ export function Clash({ editing: e }: { editing: Editing }) {
 
 export function NotSaved({ editing: e, onPick }: { editing: Editing; onPick: (id: string) => void }) {
   const source = e.dataConnection?.node;
+  const line = refusedLine(e.def, e.dataConnection);
+  const feedback = line && connectionFeedback(e.def, line, e.dataConnection?.reason);
   return (
     <div className={BAR} role="alert">
       <div className="flex flex-wrap items-center gap-2">
@@ -114,9 +117,12 @@ export function NotSaved({ editing: e, onPick }: { editing: Editing; onPick: (id
                 : t("The workflow could not be saved.")}
           </p>
           {e.dataConnection && (
-            <p className="text-sm text-mute">
-              {t("Choose a matching data type and path, or remove the line.")}
-            </p>
+            <>
+              {feedback && <p className="text-sm">{feedback.message}</p>}
+              <p className="text-sm text-mute">
+                {feedback?.fix ?? t("Choose a matching data type and path, or remove the line.")}
+              </p>
+            </>
           )}
           <p className="text-sm text-mute">
             {e.stored

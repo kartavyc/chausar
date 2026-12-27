@@ -93,6 +93,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
   const [run, setRun] = useQueryValue("run");
   const [fix, setFix] = useState<string | undefined>();
   const [tab, setTab] = useState<Tab>("result");
+  const [connectionFocus, setConnectionFocus] = useState(0);
   const shown = useRun(run);
   const look = useLook(run ? shown.data : undefined, def);
   const call = useCall();
@@ -116,7 +117,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
     const x = addStep(def, step, place);
     if (!x.id) {
       toast(
-        x.issue === "incompatible_data"
+        x.issue === "source_data" || x.issue === "target_data"
           ? t("A data connection does not fit these steps.")
           : x.issue === "crosses_loop"
             ? t("Use After all to keep the next step outside the Repeat.")
@@ -204,6 +205,8 @@ function Editor({ view: w }: { view: WorkflowView }) {
       tab={tab}
       onTab={setTab}
       change={change}
+      dataConnection={e.dataConnection}
+      connectionFocus={connectionFocus}
       onClose={() => setPicked([])}
       onTry={() => void begin({ dry: true, until: step })}
       onFrom={(from) => void begin({ dry: look?.run.mode !== "live", from: { node: step.id, run: from } })}
@@ -356,6 +359,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
               editing={e}
               onPick={(id) => {
                 setTab("setup");
+                setConnectionFocus((n) => n + 1);
                 select([id]);
               }}
             />

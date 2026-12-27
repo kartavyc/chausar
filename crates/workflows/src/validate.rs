@@ -268,7 +268,7 @@ pub fn validate(def: &Definition, cat: &Catalog) -> Vec<Problem> {
     let plan = Plan::new(def.clone());
     let mut c = Check { plan: &plan, cat, out: vec![] };
     structure(&mut c);
-    c.out.extend(crate::data_ports::problems(&plan));
+    c.out.extend(crate::data_ports::issues(&plan).iter().map(|issue| issue.problem()));
     let before: Vec<HashSet<usize>> = (0..def.nodes.len()).map(|i| plan.before(i)).collect();
     let guards = plan.guards();
     for (i, before) in before.iter().enumerate() {

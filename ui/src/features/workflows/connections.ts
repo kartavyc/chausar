@@ -61,22 +61,25 @@ export function waysOut(n: Step): Port[] {
   return n.on_error === "branch" ? [...out, { id: "error", label: t("If it fails") }] : out;
 }
 
-export function endpointIssue(from: Step | undefined, to: Step | undefined, line: WorkflowEdge) {
+export function endpointIssue(
+  from: Step | undefined,
+  to: Step | undefined,
+  line: WorkflowEdge,
+  inputs?: Def["inputs"],
+) {
   if (!from || !to) return "missing_step";
   if (!canEnter(to)) return "no_input";
   const port = portOf(line);
   if (!waysOut(from).some((p) => p.id === port)) return "no_output";
-  if (
-    line.type != null &&
-    (!outputTypes(from, port).includes(line.type) || !inputTypes(to).includes(line.type))
-  )
-    return "incompatible_data";
+  if (line.type == null) return;
+  if (!outputTypes(from, port, inputs).includes(line.type)) return "source_data";
+  if (!inputTypes(to).includes(line.type)) return "target_data";
 }
 
 export function connectionIssue(def: Def, next: WorkflowEdge, old?: WorkflowEdge) {
   const from = def.nodes.find((n) => n.id === next.from);
   const to = def.nodes.find((n) => n.id === next.to);
-  const issue = endpointIssue(from, to, next);
+  const issue = endpointIssue(from, to, next, def.inputs);
   if (issue) return issue;
   if (next.from === next.to) return "circle";
   const without = old ? def.edges.filter((e) => !same(e, old)) : def.edges;
@@ -94,7 +97,8 @@ export function connectionIssue(def: Def, next: WorkflowEdge, old?: WorkflowEdge
   }
   const crossing = lines.filter(graph.crosses);
   if (crossing.length) {
-    const before = loopPaths(def.nodes, def.edges);
+    // A typed line can pull the destination of a different line into a Repeat.
+    const before = loopPaths(def.nodes, old?.type || next.type != null ? without : def.edges);
     if (crossing.some((e) => e === next || !before.crosses(e))) return "crosses_loop";
   }
 }

@@ -387,7 +387,7 @@ export function paste(def: Def, clip: Clip, by: Spot = beside(clip)): { def: Def
   const pasted = new Map(nodes.map((n) => [n.id, n]));
   const edges = clip.edges
     .map((e) => edge(ids.get(e.from) as string, portOf(e), ids.get(e.to) as string, e.type))
-    .filter((e) => e.type == null || !endpointIssue(pasted.get(e.from), pasted.get(e.to), e));
+    .filter((e) => e.type == null || !endpointIssue(pasted.get(e.from), pasted.get(e.to), e, def.inputs));
   return {
     def: { ...def, nodes: [...def.nodes, ...nodes], edges: [...def.edges, ...edges] },
     ids: [...ids.values()],

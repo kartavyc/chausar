@@ -346,10 +346,8 @@ pub fn hash(def: &Definition) -> Result<String> {
 pub fn keep(tx: &Tx, def: &Definition) -> Result<String> {
     if def.edges.iter().any(|e| e.data_type.is_some()) {
         let plan = Plan::new(def.clone());
-        if let Some(problem) = crate::data_ports::problems(&plan).first() {
-            return Err(Error::invalid(problem.message.clone())
-                .recovery(problem.fix.clone())
-                .data(json!({"kind": "workflow_data_connection", "node": problem.node})));
+        if let Some(issue) = crate::data_ports::issues(&plan).first() {
+            return Err(issue.error());
         }
     }
     let body = serde_json::to_string(def)?;

@@ -260,9 +260,12 @@ test("the desktop saves matching data lines and keeps the draft when a step stop
   await panel.getByRole("radio", { name: "Named values", exact: true }).click();
   const refusal = page.getByRole("alert").filter({ hasText: "A data connection does not fit these steps." });
   await expect(refusal).toBeVisible();
+  const reason = "Review recorded does not provide Text on Continue for Close brief.";
+  await expect(refusal.getByText(reason)).toBeVisible();
   await expect(page.locator('.react-flow__edge[data-id="receipt:out>closed"]')).toHaveCount(0);
   expect((await get()).revision).toBe(prior);
   await refusal.getByRole("button", { name: "Review connection" }).click();
+  await expect(panel.getByText(reason)).toBeFocused();
   await panel.getByRole("combobox", { name: "Line type to Close brief" }).click();
   await page.getByRole("option", { name: "Order only", exact: true }).click();
   await expect
