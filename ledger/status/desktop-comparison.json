@@ -48,8 +48,8 @@
       {
         "id": "OB-agents-008",
         "status": "partial",
-        "file": "ui/tests/e2e/direct-chat-lifecycle.spec.ts",
-        "note": "Local chat tests passed for reset with preserved transcript, manual compaction, provider context cleanup and a summary used on the next turn. Provider-side deletion was tested with fixtures only."
+        "file": "ui/tests/e2e/chat-clear-channel.spec.ts",
+        "note": "Owners can clear a reviewed channel without removing the channel, child discussions, files or drafts. Deleting an active chat stops its run. Agent removal retains files and differs from upstream cleanup."
       },
       {
         "id": "OB-agents-009",
@@ -65,9 +65,9 @@
       },
       {
         "id": "OB-agents-011",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/agents/tests/provider_limits.rs",
-        "note": "A Hindi chat can change the agent model and reasoning level after the current turn. Local tests cover a sticky fallback over restart, failed primary trial, revocation and recovery. Live account quotas remain unverified."
+        "note": "The Hindi desktop applies model and reasoning changes after a turn. Scripted accounts cover fallback over restart, failed and successful primary trials, and revocation during an answer. Live provider quotas remain unverified."
       },
       {
         "id": "OB-agents-012",
@@ -192,8 +192,8 @@
       {
         "id": "OB-agents-032",
         "status": "partial",
-        "file": "crates/agents/tests/sessions.rs",
-        "note": "Removal tests cover provider deletion, archive-only replies and retained copies. Clearing history while retaining a group channel is separate from removing the conversation and remains open."
+        "file": "ui/tests/e2e/chat-clear-channel.spec.ts",
+        "note": "Clearing checks the current audience and warns when a provider retains a copy. Removal and archive outcomes on live providers are unverified."
       },
       {
         "id": "OB-agents-033",
@@ -258,8 +258,8 @@
       {
         "id": "OB-messaging-008",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-tools.spec.ts",
-        "note": "Tools groups workspace files, skills, people, app connections and meeting notes. Direct owners can request one connected tool at a time. Agent names are still editable text. Closing the file picker returns focus to the unchanged draft."
+        "file": "ui/tests/e2e/chat-composer-tokens.spec.ts",
+        "note": "Mentions bind to agent IDs and protect a changed team. The composer reviews file revisions and connected tool choices. Coverage of the combined skill, file and MCP picker is incomplete."
       },
       {
         "id": "OB-messaging-009",
@@ -425,9 +425,9 @@
       },
       {
         "id": "OB-workspace-004",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/agent-computers.spec.ts",
-        "note": "Seven checks cover unread badges, switching and reordering across two local computers. A settings check inside the linked computer is still missing."
+        "note": "Two local engines and a simulated desktop shell cover switching with either shortcut layout, unread counts, reordering, separate drafts and saving settings on the selected computer through reconnect. Hosted machines and native key delivery remain unverified."
       },
       {
         "id": "OB-workspace-005",
@@ -1248,8 +1248,8 @@
       {
         "id": "OB-workflows-001",
         "status": "partial",
-        "file": "ui/tests/e2e/workflow-connections.spec.ts",
-        "note": "Graph checks cover branch and repeat wiring, absent ports, invalid drops, approval fall-through, undo, autosave, conflict recovery and restore. Versions paginate at 50. Complete typed data-port compatibility remains open."
+        "file": "crates/workflows/tests/data_ports.rs",
+        "note": "Five engine checks cover typed connections, images, negative branches, nested repetitions and restored paths. Desktop editing includes connection repairs, autosave and history. Generic tool expressions still lack complete type checks."
       },
       {
         "id": "OB-workflows-002",
@@ -1290,8 +1290,8 @@
       {
         "id": "OB-workflows-008",
         "status": "partial",
-        "file": "crates/engine/tests/workflow_mail_folders.rs",
-        "note": "Account-specific routing checks folders and Gmail labels as well as sender, subject and attachments. Automatic mail is excluded from reply loops. Outlook and IMAP polling still covers Inbox only."
+        "file": "crates/engine/tests/imap_folders.rs",
+        "note": "Outlook and IMAP have selected-folder polling. Local Outlook checks cover account identity and first arrival. The mail output paths and IMAP run need joint verification."
       },
       {
         "id": "OB-workflows-009",
@@ -1433,9 +1433,9 @@
       },
       {
         "id": "OB-automation-005",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/routine-week.spec.ts",
-        "note": "Week navigation, quick creation, timezone display and combined schedule lookup are covered. Moving or retaining existing schedules when device timezone changes and a count of requests per week need checks."
+        "note": "The local week view requests one combined schedule per week load. Tests cover routines and workflows, quick creation, switching weeks and preserving or moving reviewed schedules across clock changes, including daylight saving."
       },
       {
         "id": "OB-automation-006",
@@ -1691,9 +1691,9 @@
       },
       {
         "id": "OB-settings-007",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/settings-shortcuts.spec.ts",
-        "note": "Personal bindings, conflicts, fixed settings and stop keys, reset and dispatch across reload are tested. The in-chat screen shortcut is rebindable. Mac system-wide capture uses a separate fixed shortcut."
+        "note": "Desktop tests rebind and reset shortcuts, reject conflicts and reserved keys, and keep dispatch after reload. A simulated native bridge tests changing system-wide capture and recovering after conflicts. Actual macOS registration needs a device check."
       },
       {
         "id": "OB-settings-008",
@@ -2808,9 +2808,9 @@
         "id": "RZ-066",
         "area": "Computer",
         "name": "Opt individual signed-in Chrome sites into sync",
-        "status": "missing",
+        "status": "partial",
         "file": "ui/tests/e2e/chrome-panel.spec.ts",
-        "note": "The side panel pairs to a workspace and can be revoked. It does not offer selected-site cookie and storage synchronization, manual resync or a pending disconnect queue for that data.",
+        "note": "The extension remembers exact HTTPS origins for reviewed page-text sharing and can retry a pending disconnect. Three local desktop checks cover pairing, tab review and revocation. Chausar does not synchronize signed-in cookies or site storage.",
         "upstream": [
           "apps/chrome/popup.html",
           "apps/chrome/worker.js"
@@ -4126,7 +4126,7 @@
         "name": "Enroll and sign in with an account passkey",
         "status": "partial",
         "file": "crates/server/src/account/passkey/tests.rs",
-        "note": "Desktop settings now offer enrollment, sign-in, and removal. UI checks passed. The engine ceremony, browser return and physical authenticator still need verification.",
+        "note": "Six local server checks cover enrollment, sign-in, revocation and refusal of invalid requests. Three CLI regressions cover restarts, interrupted restores and older backups. Connection switches, browser return and physical authenticator behavior still need verification.",
         "upstream": [
           "apps/web/src/components/account/PasskeySettings.tsx",
           "apps/web/src/components/account/PasskeySignIn.tsx",
