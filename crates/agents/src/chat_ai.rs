@@ -172,7 +172,7 @@ async fn choose(c: Ctx, i: ChooseAi) -> Result<Conversation> {
         if !check_change(&chat, &i)? {
             return Ok(chat);
         }
-        validate_picks(&c, tx, &chat, i.choice.as_ref(), backups)?;
+        validate_picks(&c, tx, &chat, i.choice.as_ref(), i.backups.as_deref().unwrap_or_default())?;
         apply(tx, &chat, i.choice, i.backups)?;
         conversation::get(tx, &i.id)
     })
