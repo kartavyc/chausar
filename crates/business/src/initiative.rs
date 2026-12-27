@@ -164,22 +164,26 @@ fn updates(tx: &Tx, ws: &str, expected: i64) -> Result<Vec<DailyUpdate>> {
     let p = util::place(tx, ws)?;
     let today = p.day(tx.now);
     let day = util::fmt_date(today);
+    let start = p.start_of(today);
     let next = p.start_of(today + Days::new(1));
     // Count the old local day as well as the new one when time zones overlap.
     // Moving the clock back cannot free a spent slot or reveal a future one.
     let used: i64 = tx.query_row(
         "SELECT COUNT(*) FROM briefing_updates WHERE workspace_id=? AND (day=? OR shown_at>=? OR reset_at>?)",
-        params![ws, day, p.start_of(today), tx.now],
+        params![ws, day, start, tx.now],
         |r| r.get(0),
     )?;
     let mut left = choice.daily - used;
     let mut items = Vec::new();
     let mut unseen = Vec::new();
     let mut seen = tx.prepare_cached(
-        "SELECT id, day, shown_at, state, snooze_until FROM briefing_updates
-                             WHERE workspace_id=? AND fingerprint=?",
+        "SELECT id, day, shown_at, state, snooze_until, reset_at FROM briefing_updates
+         WHERE workspace_id=? AND fingerprint=?",
     )?;
     for source in evidence::fresh(tx, ws, today, &agent, evidence::View::Home)? {
+        if items.len() == choice.daily as usize {
+            break;
+        }
         let fingerprint = source.fingerprint();
         let prior = seen
             .query_row(params![ws, fingerprint], |r| {
@@ -189,23 +193,40 @@ fn updates(tx: &Tx, ws: &str, expected: i64) -> Result<Vec<DailyUpdate>> {
                     r.get::<_, Ms>(2)?,
                     r.get::<_, String>(3)?,
                     r.get::<_, Option<Ms>>(4)?,
+                    r.get::<_, Ms>(5)?,
                 ))
             })
             .optional()?;
         match prior {
-            Some((id, d, at, state, until))
-                if d == day && at <= tx.now && state == "shown" && until.is_none_or(|t| t <= tx.now) =>
-            {
+            Some((id, d, at, state, None, _)) if d == day && at <= tx.now && state == "shown" => {
                 items.push(DailyUpdate { id, evidence: source });
             }
-            None if left > 0 => {
-                unseen.push((fingerprint, source));
-                left -= 1;
+            Some((id, d, at, state, Some(until), reset))
+                if at <= tx.now && state == "shown" && until <= tx.now =>
+            {
+                // A slot already counted above (including overlapping local days)
+                // costs nothing more. Otherwise wait if today's budget is full.
+                if d != day && at < start && reset <= tx.now {
+                    if left <= 0 {
+                        continue;
+                    }
+                    left -= 1;
+                }
+                // Consume even a same-day snooze so it cannot recur tomorrow.
+                // Keep the original recipient and the later reset across zone changes.
+                tx.execute(
+                    "UPDATE briefing_updates SET day=?,shown_at=?,reset_at=max(reset_at,?),
+                     snooze_until=NULL,updated_at=? WHERE workspace_id=? AND id=?",
+                    params![day, tx.now, next, tx.now, ws, id],
+                )?;
+                items.push(DailyUpdate { id, evidence: source });
             }
+            None if left > 0 => unseen.push((fingerprint, source)),
             _ => {}
         }
     }
-    for (fingerprint, source) in unseen {
+    // Give requested reminders priority over new suggestions.
+    for (fingerprint, source) in unseen.into_iter().take(left.max(0) as usize) {
         let id = new_id("upd");
         tx.execute(
             "INSERT INTO briefing_updates(id,workspace_id,fingerprint,day,shown_at,reset_at,state,updated_at,agent_id)
@@ -214,7 +235,6 @@ fn updates(tx: &Tx, ws: &str, expected: i64) -> Result<Vec<DailyUpdate>> {
         )?;
         items.push(DailyUpdate { id, evidence: source });
     }
-    items.truncate(choice.daily as usize);
     Ok(items)
 }
 

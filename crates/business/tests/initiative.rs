@@ -167,3 +167,163 @@ async fn private_at_every_level_and_only_an_active_visible_agent_here() {
         assert_eq!(call(&c, "briefings.primary", json!({})).await["revision"], 0);
     }
 }
+
+// Start at the persisted result of an approved private follow-up. The engine
+// tests cover the chat, time parsing and approval that write this timestamp.
+fn snooze(c: &Ctx, item: &Value, until: i64) {
+    c.write(|tx| {
+        assert_eq!(
+            tx.execute(
+                "UPDATE briefing_updates SET snooze_until=?, updated_at=? WHERE id=? AND state='shown'",
+                rusqlite::params![until, tx.now, item["id"].as_str().unwrap()],
+            )?,
+            1
+        );
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[tokio::test]
+async fn overnight_snooze_returns_once_on_home_across_restarts() {
+    let folder = testkit::temp_home();
+    let clock = Clock::manual(testkit::START);
+    let k = testkit::open(folder.clone(), clock.clone(), vec![Box::new(Business)]);
+    k.start().await.unwrap();
+    let c = testkit::owner(&k);
+    add_team(&c);
+    // 17:30 today to 07:30 tomorrow, both on January 5 UTC.
+    c.write(|tx| {
+        tx.execute("UPDATE workspaces SET timezone='Pacific/Auckland'", [])?;
+        Ok(())
+    })
+    .unwrap();
+    choose(&c, 0, "agt_one", 1).await;
+    due(&c, "Sample").await;
+    let original = home(&c, 1).await;
+    snooze(&c, &original[0], testkit::START + 14 * HOUR);
+    assert_eq!(home(&c, 1).await, json!([]));
+    k.shutdown().await;
+
+    let k = testkit::open(folder.clone(), clock.clone(), vec![Box::new(Business)]);
+    k.start().await.unwrap();
+    let c = testkit::owner(&k);
+    clock.advance(14 * HOUR - 1);
+    assert_eq!(home(&c, 1).await, json!([]));
+    clock.advance(1);
+    let (a, b) = tokio::join!(home(&c, 1), home(&c, 1));
+    assert_eq!(a, original);
+    assert_eq!(b, original);
+    k.shutdown().await;
+
+    let k = testkit::open(folder, clock.clone(), vec![Box::new(Business)]);
+    k.start().await.unwrap();
+    let c = testkit::owner(&k);
+    assert_eq!(home(&c, 1).await, original);
+    clock.advance(-1);
+    assert_eq!(home(&c, 1).await, json!([]));
+    clock.advance(DAY + 1);
+    assert_eq!(home(&c, 1).await, json!([]));
+}
+
+#[tokio::test]
+async fn snooze_spends_one_slot_per_display_day_and_waits_if_full() {
+    let clock = Clock::manual(testkit::START);
+    let k = testkit::open(testkit::temp_home(), clock.clone(), vec![Box::new(Business)]);
+    k.start().await.unwrap();
+    let c = testkit::owner(&k);
+    add_team(&c);
+    choose(&c, 0, "agt_one", 1).await;
+    due(&c, "Sample").await;
+    let original = home(&c, 1).await;
+    snooze(&c, &original[0], clock.now() + HOUR);
+    let other = due(&c, "Packing").await;
+    assert_eq!(home(&c, 1).await, json!([]));
+    clock.advance(HOUR);
+    assert_eq!(home(&c, 1).await, original);
+    snooze(&c, &original[0], clock.now() + DAY);
+
+    clock.advance(DAY - HOUR);
+    let next = home(&c, 1).await;
+    assert_eq!(next[0]["source_id"], other["id"]);
+    clock.advance(HOUR);
+    assert_eq!(home(&c, 1).await, next);
+    call(&c, "briefings.update_dismiss", json!({"expected":1,"id":next[0]["id"]})).await;
+    assert_eq!(home(&c, 1).await, json!([]));
+
+    clock.advance(DAY);
+    // This new, earlier deadline sorts ahead of the requested reminder.
+    call(
+        &c,
+        "objects.create",
+        json!({"type":"commitment","fields":{
+            "title":"Estimate", "due_on":"2026-01-04"
+        }}),
+    )
+    .await;
+    assert_eq!(home(&c, 1).await, original);
+    call(&c, "briefings.update_dismiss", json!({"expected":1,"id":original[0]["id"]})).await;
+    assert_eq!(home(&c, 1).await, json!([]));
+}
+
+#[tokio::test]
+async fn due_snoozes_still_need_live_permitted_evidence_and_an_awake_workspace() {
+    use chausar_kernel::hold::{self, Why};
+
+    let clock = Clock::manual(testkit::START);
+    let k = testkit::open(testkit::temp_home(), clock.clone(), vec![Box::new(Business)]);
+    k.start().await.unwrap();
+    let c = testkit::owner(&k);
+    add_team(&c);
+    choose(&c, 0, "agt_one", 3).await;
+    let done = due(&c, "Completed").await;
+    let private = due(&c, "Restricted").await;
+    let changed = due(&c, "Old name").await;
+    let shown = home(&c, 1).await;
+    for item in shown.as_array().unwrap() {
+        snooze(&c, item, clock.now() + 15 * HOUR);
+    }
+    call(&c, "objects.move", json!({"id":done["id"],"event":"complete"})).await;
+    call(
+        &c,
+        "permissions.save",
+        json!({"policy":{
+            "title":"Private record","rule":"deny",
+            "scope":{"tools":["objects.get"],"object_ids":[private["id"]]}
+        }}),
+    )
+    .await;
+    call(&c, "objects.update", json!({"id":changed["id"],"fields":{"title":"New name"}})).await;
+    clock.advance(15 * HOUR); // 01:00 in Kolkata, still the previous UTC date.
+    assert_eq!(home(&c, 1).await, json!([]));
+    c.write(|tx| hold::put(tx, c.workspace()?, Why::Leaving)).unwrap();
+    clock.advance(6 * HOUR);
+    assert_eq!(home(&c, 1).await, json!([]));
+    c.write(|tx| hold::lift(tx, c.workspace()?)).unwrap();
+    let back = home(&c, 1).await;
+    assert_eq!(back.as_array().unwrap().len(), 1);
+    assert_eq!(back[0]["source_id"], changed["id"]);
+    assert_eq!(back[0]["title"], "New name");
+    assert!(shown.as_array().unwrap().iter().any(|item| item["id"] == back[0]["id"]));
+}
+
+#[tokio::test]
+async fn same_day_snooze_does_not_repeat_or_transfer_to_a_new_primary() {
+    let clock = Clock::manual(testkit::START);
+    let k = testkit::open(testkit::temp_home(), clock.clone(), vec![Box::new(Business)]);
+    k.start().await.unwrap();
+    let c = testkit::owner(&k);
+    add_team(&c);
+    choose(&c, 0, "agt_one", 1).await;
+    due(&c, "Sample").await;
+    let original = home(&c, 1).await;
+    snooze(&c, &original[0], clock.now() + HOUR);
+    choose(&c, 1, "agt_two", 1).await;
+    clock.advance(HOUR);
+    assert_eq!(home(&c, 2).await, original);
+    let recipient: String =
+        c.read(|db| Ok(db.query_row("SELECT agent_id FROM briefing_updates", [], |r| r.get(0))?)).unwrap();
+    assert_eq!(recipient, "agt_one");
+    clock.advance(DAY);
+    assert_eq!(home(&c, 2).await, json!([]));
+}
