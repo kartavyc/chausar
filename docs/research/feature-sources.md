@@ -8,7 +8,7 @@ Run `node scripts/check-outcomes.mjs --references --files` from the repository r
 
 | Reference | Task in Chausar | Local check | What to check next |
 | --- | --- | --- | --- |
-| [OpenBot original repository](https://github.com/nightly-labs/openbot) | Bring an agent into a group, select who answers first and continue the conversation. | chat-team, chat-queue-steer, sidebar-agents, side-chat, chat-controls | Check role changes while an answer is in progress. |
+| [OpenBot original repository](https://github.com/nightly-labs/openbot) | Bring an agent into a group, select who answers first and continue the conversation. | chat-team, chat-queue-steer, sidebar-agents, agent-navigation, agent-attention, side-chat, chat-controls | Check role changes while an answer is in progress. |
 | [OpenBot templates](https://open.bot/templates) | Inspect an agent’s work and tools before installing it. | market-discovery, market-app-guide | Complete a first task after setup with only the selected tools. |
 | [OpenBot interactive replies](https://x.com/0penBot/status/2127741915059589159) | Explore a chart or form and send a considered reply from chat. | generated-replies, chat-generated-ui, chat-reply-protocol | Check that a real provider can create the requested fields and revise them after a reply. |
 | [Running agents in production](https://x.com/mardehaym/status/2130913771908694346) | Apply a limited grant once and enforce its scope across concurrent work. | approval-window | Reconcile cost, retries and outcomes across isolated workers. |

@@ -53,7 +53,7 @@ test("preview choices follow a second window, keep chat navigation and open only
   const chip = second
     .getByRole("article")
     .first()
-    .getByRole("button", { name: /Apartment.png/ });
+    .getByRole("button", { name: /^Apartment\.png\b/ });
   await expect(chip).toContainText("Version 1");
   expect(requests).toEqual([]);
   await chip.click();
