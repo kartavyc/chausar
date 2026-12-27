@@ -25,7 +25,7 @@ const NOTHING: &str = "Nothing new";
 /// The work as a workflow: a start, one step and nothing else.
 pub fn definition(b: &RoutineBody) -> Definition {
     let (kind, config) = match &b.action {
-        RoutineAction::Agent { prompt, agent_id, conversation_id } => {
+        RoutineAction::Agent { prompt, agent_id, conversation_id, .. } => {
             let said = format!(
                 "{prompt}\n\nThis runs by itself on a schedule; nobody is waiting at the screen. If there is nothing the owner needs to know, answer with only: {NOTHING}."
             );
@@ -118,6 +118,11 @@ fn begin(
 ) -> Result<Run> {
     let hash = store::keep(tx, &definition(&r.body))?;
     let mut input = Map::new();
+    if r.body.is_check_in() {
+        // Only the choice can change while a scheduled check waits for a model slot.
+        let hash = if start.schedule.is_some() { r.body.work_hash()? } else { r.hash.clone() };
+        input.insert("check_in_hash".into(), json!(hash));
+    }
     input.insert("scheduled_for".into(), json!(local(tx, r, at)?));
     input
         .insert("missed".into(), json!(if start.catch_up == Some(CatchUp::Skip) { 0 } else { start.missed }));
@@ -194,6 +199,8 @@ impl JobHandler for TickJob {
             // The clock may have gone back after claim or during a slow check.
             // Enqueuing the same key here would find this very job, then lose
             // the tick as soon as it finished. Re-arm the claimed job instead.
+            // Revision includes the work hash and AI choice. Discard a stale check
+            // even when an edit leaves the next scheduled time unchanged.
             if tx.now < before || r.revision()? != previous.revision()? || r.seen != previous.seen {
                 return Ok(Outcome::Again { at: p.at });
             }

@@ -1,12 +1,20 @@
 import { CalendarClock, Pause, Plus } from "lucide-react";
 import { useState } from "react";
-import type { RoutineRow, WorkflowSchedule } from "@/contracts";
-import { type Agent, useAction, useOp, useWorkspace } from "@/engine";
+import type { CheckInChoice, RoutineRow, WorkflowSchedule } from "@/contracts";
+import { type Agent, type Provider, useAction, useOp, useWorkspace } from "@/engine";
 import { works } from "@/features/ai/ask";
 import { useProviders } from "@/features/ai/use-providers";
+import {
+  CheckInPicker,
+  CheckInSummary,
+  eligible,
+  supports,
+  useCheckInAi,
+} from "@/features/routines/check-in-ai";
 import { TOPICS, outcomes, states, whenOf } from "@/features/routines/words";
 import { partsOf, scheduleOf } from "@/features/workflows/schedule";
 import { t } from "@/i18n";
+import { said } from "@/i18n/said";
 import {
   Button,
   Dialog,
@@ -36,7 +44,8 @@ export function CheckIns({ a }: { a: Agent }) {
   const choices = useOp("providers.choices", {}, { topics: ["providers"] });
   const providerId = a.provider_id || choices.data?.default?.provider_id;
   const available = list.some((p) => (providerId ? p.id === providerId : p.default) && works(p));
-  const ready = !asleep && available && a.state === "active";
+  const canChoose = useCheckInAi();
+  const ready = !asleep && (available || (canChoose && list.some(eligible))) && a.state === "active";
   const rows = q.data?.filter(
     (r) =>
       "prompt" in r.do &&
@@ -53,7 +62,7 @@ export function CheckIns({ a }: { a: Agent }) {
         ready &&
         rows && (
           <Button icon={Plus} size="sm" onClick={() => setAdding(true)}>
-            {t("Add check-in")}
+            {available ? t("Add check-in") : t("Use another AI")}
           </Button>
         )
       }
@@ -77,7 +86,7 @@ export function CheckIns({ a }: { a: Agent }) {
               })}
             </p>
           )}
-          {!ready && (
+          {(!ready || !available) && (
             <p className="text-sm text-mute">
               {asleep || a.state !== "active" ? (
                 t("The workspace and agent must both be active to add a check-in.")
@@ -93,7 +102,15 @@ export function CheckIns({ a }: { a: Agent }) {
           ))}
         </div>
       )}
-      {ready && adding && <NewCheckIn a={a} onClose={() => setAdding(false)} />}
+      {adding && !asleep && a.state === "active" && (
+        <NewCheckIn
+          a={a}
+          list={list}
+          canFollow={available}
+          canChoose={canChoose}
+          onClose={() => setAdding(false)}
+        />
+      )}
     </Section>
   );
 }
@@ -115,6 +132,7 @@ function CheckIn({ r }: { r: RoutineRow }) {
           <p className="mt-1 text-sm text-mute">
             {whenOf(r)} · {timeZone}
           </p>
+          {"prompt" in r.do && <CheckInSummary choice={r.do.choice} />}
           {r.next_at && r.state !== "paused" && (
             <p className="text-sm text-fg2">
               {t("Next run on {date}", { date: full(r.next_at, { timeZone }) })}
@@ -123,7 +141,11 @@ function CheckIn({ r }: { r: RoutineRow }) {
           {r.last && (
             <p className="mt-1 text-sm text-mute">
               {t("Last check")} · {t(outcomes[r.last.outcome][1])}{" "}
-              {r.last.note && <span className="line-clamp-2">{r.last.note}</span>}
+              {r.last.note && (
+                <span className="line-clamp-2">
+                  {r.last.outcome === "failed" ? said(r.last.note) : r.last.note}
+                </span>
+              )}
             </p>
           )}
           <div className="mt-2 flex flex-wrap gap-1">
@@ -162,7 +184,20 @@ function CheckIn({ r }: { r: RoutineRow }) {
   );
 }
 
-function NewCheckIn({ a, onClose }: { a: Agent; onClose: () => void }) {
+function NewCheckIn({
+  a,
+  list,
+  canFollow,
+  canChoose,
+  onClose,
+}: {
+  a: Agent;
+  list: Provider[];
+  canFollow: boolean;
+  canChoose: boolean;
+  onClose: () => void;
+}) {
+  const [choice, choose] = useState<CheckInChoice | null>(null);
   const ws = useWorkspace();
   const name = agentName(a);
   const [brief, setBrief] = useState(
@@ -175,7 +210,9 @@ function NewCheckIn({ a, onClose }: { a: Agent; onClose: () => void }) {
   const preview = useOp("routines.schedule_preview", schedule);
   const next = preview.data?.next[0];
   const save = useAction("routines.save", { quiet: true, onSuccess: () => onClose() });
-  const valid = Boolean(brief.trim() && parts.time && next && !preview.error && !preview.isFetching);
+  const valid =
+    (choice ? canChoose && supports(list, choice) : canFollow) &&
+    Boolean(brief.trim() && parts.time && next && !preview.error && !preview.isFetching);
   const title = t("{name} check-in", { name });
   return (
     <Dialog
@@ -197,7 +234,7 @@ function NewCheckIn({ a, onClose }: { a: Agent; onClose: () => void }) {
               if (!valid || save.isPending) return;
               save.mutate({
                 title,
-                do: { prompt: brief.trim(), agent_id: a.id },
+                do: { prompt: brief.trim(), agent_id: a.id, ...(choice && { choice }) },
                 schedule,
                 catch_up: "skip",
                 quiet: true,
@@ -214,6 +251,7 @@ function NewCheckIn({ a, onClose }: { a: Agent; onClose: () => void }) {
         <Field label={t("What should {name} check?", { name })}>
           <Textarea value={brief} rows={5} onChange={(e) => setBrief(e.target.value)} />
         </Field>
+        {canChoose && <CheckInPicker list={list} choice={choice} onChange={choose} canFollow={canFollow} />}
         <div className="flex flex-wrap items-end gap-3">
           <Segmented
             label={t("Repeat")}

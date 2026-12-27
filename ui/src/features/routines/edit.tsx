@@ -7,6 +7,8 @@ import { ToolInput, ToolPick } from "@/features/workflows/tool-setup";
 import { useNames } from "@/features/workflows/names";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Segmented, Select, Switch, Textarea } from "@/kit";
+import { useOwner } from "@/shell/role";
+import { CheckInPicker, supports, useCheckInAi } from "./check-in-ai";
 
 type What = "ask" | "workflow" | "op";
 const whatOf = (a?: RoutineAction): What =>
@@ -56,14 +58,28 @@ export function EditRoutine({
   );
   const save = useAction("routines.save", { quiet: true, onSuccess: (x) => onSaved(x.id) });
   const what = whatOf(act);
+  const owner = useOwner();
+  const canChoose = useCheckInAi();
+  const recurring = "prompt" in act && !act.conversation_id && !schedule.at;
+  const choice = "prompt" in act ? act.choice : undefined;
+  const accounts = useOp(
+    "providers.list",
+    {},
+    { enabled: !!owner && canChoose && (recurring || !!choice), topics: ["providers"] },
+  );
+  const providers = accounts.data ?? [];
   const missing =
-    "prompt" in act && !act.prompt.trim()
-      ? t("Say what to do.")
-      : "workflow_id" in act && !act.workflow_id
-        ? t("Choose a workflow.")
-        : check && !check.op && !typeOf(check)
-          ? t("Choose what to look at first.")
-          : undefined;
+    choice && !recurring
+      ? t("Return to the agent’s AI settings before switching to a one-time reminder.")
+      : choice && (!canChoose || !supports(providers, choice))
+        ? t("This choice is unavailable. Choose a connected account and a listed model.")
+        : "prompt" in act && !act.prompt.trim()
+          ? t("Say what to do.")
+          : "workflow_id" in act && !act.workflow_id
+            ? t("Choose a workflow.")
+            : check && !check.op && !typeOf(check)
+              ? t("Choose what to look at first.")
+              : undefined;
   const named =
     title.trim() ||
     ("prompt" in act
@@ -163,6 +179,13 @@ export function EditRoutine({
                 onChange={(e) => setAct({ ...act, prompt: e.target.value })}
               />
             </Field>
+            {owner && canChoose && (recurring || choice) && (
+              <CheckInPicker
+                list={providers}
+                choice={choice}
+                onChange={(choice) => setAct({ ...act, choice })}
+              />
+            )}
             {!assignment && names.team.length > 1 && (
               <Field label={t("Who")}>
                 <Select

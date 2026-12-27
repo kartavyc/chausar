@@ -3,6 +3,7 @@
 use super::MAX_FAILURES;
 use crate::agent::Agent;
 use crate::message;
+use crate::run::check_in::{self, Mode, Saved};
 use crate::run::live;
 use crate::run::waits::{self, WaitKind};
 use crate::run::{Run, RunEvent, RunMachine, RunState, drive, flow, get};
@@ -29,7 +30,8 @@ pub(super) fn failed(
         tried.push(provider.to_string());
     }
     let switchable = ProviderHub::worth_falling_back(&e);
-    let other = if switchable && !provider_activity && !a.profile.wait_for_ai {
+    let pinned = run.check_in == Some(Mode::Selected);
+    let other = if !pinned && switchable && !provider_activity && !a.profile.wait_for_ai {
         fallback(k, hub, a, &tried, &e)?
     } else {
         None
@@ -59,7 +61,7 @@ pub(super) fn failed(
             && !current.profile.wait_for_ai && current.profile.fallbacks == a.profile.fallbacks {
             let choice =
                 Choice { provider_id: Some(o.provider_id.clone()), model: o.model.clone(), effort: o.effort };
-            flow::set_json(tx, &run.id, "choice", &choice)?;
+            flow::set_json(tx, &run.id, "choice", &Saved { choice, check_in: run.check_in })?;
             flow::set_json(tx, &run.id, "tried", &tried)?;
             message::note(
                 tx,
@@ -78,6 +80,10 @@ pub(super) fn failed(
         };
         let shown = Part::Error { error: Error { detail: None, ..e.clone() } };
         match e.code {
+            // A later tick can pick up a repaired account. Don't park this check forever.
+            Code::AuthRequired | Code::Missing if run.check_in.is_some() => {
+                drive::fail(tx, &now, &check_in::unavailable())
+            }
             Code::AuthRequired | Code::Missing => {
                 message::note(tx, &run.workspace_id, &run.conversation_id, vec![shown])?;
                 wait(e.message.clone(), None)

@@ -5,6 +5,7 @@
 //! limit instead of holding a job slot, so a workflow waiting for an agent can never starve it.
 //! At start, `drive::recover` picks up everything that was in progress.
 
+mod check_in;
 mod deliverables;
 pub mod drive;
 pub mod flow;
@@ -120,6 +121,8 @@ pub struct Run {
     pub used: Used,
     /// What it was asked to run on. `tried` lists providers that failed on the way.
     pub choice: Choice,
+    #[serde(skip)]
+    pub(crate) check_in: Option<check_in::Mode>,
     pub tried: Vec<String>,
     /// The tightest autonomy of everyone who passed this work along.
     pub autonomy: Autonomy,
@@ -167,6 +170,7 @@ fn limit(r: &Row) -> rusqlite::Result<Option<Vec<String>>> {
     Ok(r.get::<_, Option<String>>("tools")?.map(|s| serde_json::from_str(&s).unwrap_or_default()))
 }
 fn load(r: &Row) -> rusqlite::Result<Run> {
+    let saved: check_in::Saved = json_col(r, "choice")?;
     Ok(Run {
         id: r.get("id")?,
         workspace_id: r.get("workspace_id")?,
@@ -188,7 +192,8 @@ fn load(r: &Row) -> rusqlite::Result<Run> {
         checks: r.get("checks")?,
         budget: json_col(r, "budget")?,
         used: json_col(r, "used")?,
-        choice: json_col(r, "choice")?,
+        choice: saved.choice,
+        check_in: saved.check_in,
         tried: json_col(r, "tried")?,
         autonomy: enum_col(r, "autonomy")?,
         tools: limit(r)?,
@@ -318,6 +323,7 @@ pub struct RunCall {
 }
 
 pub(crate) fn register(s: &mut Setup) {
+    s.provide(std::sync::Arc::new(chausar_kernel::check_in::ValidateCheckIn(check_in::validate)));
     s.machine::<RunMachine>();
     s.machine::<waits::WaitMachine>();
     waits::register(s);

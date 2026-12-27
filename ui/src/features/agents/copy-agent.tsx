@@ -2,6 +2,7 @@ import { CalendarClock, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Agent, RoutineRow } from "@/contracts";
 import { asError, useAction, useCall, useHas, useWorkspace } from "@/engine";
+import { CheckInSummary } from "@/features/routines/check-in-ai";
 import { whenOf } from "@/features/routines/words";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Input, Waiting, toast } from "@/kit";
@@ -212,6 +213,11 @@ export function CopyAgent({
                         {whenOf(r)} · {r.schedule.timezone || ws.timezone}
                       </p>
                       <p className="whitespace-pre-wrap pl-6">{prompt}</p>
+                      {"prompt" in r.do && r.do.choice && (
+                        <div className="pl-6">
+                          <CheckInSummary choice={r.do.choice} />
+                        </div>
+                      )}
                       <p className="pl-6 text-xs text-mute">
                         {r.quiet && <>{t("Only tell me when there is something to say")} · </>}
                         {t("If Chausar was off at that time")} ·{" "}

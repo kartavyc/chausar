@@ -1952,6 +1952,14 @@ export type Check3 = {
   options?: Options;
 };
 
+export type CheckInChoice = {
+  /** The connected account's provider ID, never a display name or credential. */
+  provider_id: string;
+  model: string;
+  /** Only a level offered by this model. Omit for the model's own setting. */
+  effort?: string | null;
+};
+
 export type CheckInput = {
   /** A playbook folder on this computer. */
   path?: string | null;
@@ -11664,6 +11672,8 @@ export type RoutineAction = {
   agent_id?: string | null;
   /** Report in this conversation. */
   conversation_id?: string | null;
+  /** Only for a recurring check-in in its own work conversation. Otherwise follow the agent. */
+  choice?: CheckInChoice | null;
 } | {
   workflow_id: string;
   input?: Record<string, unknown>;

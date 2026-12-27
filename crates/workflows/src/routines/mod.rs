@@ -4,6 +4,7 @@
 //! ordinary workflow run of a three step definition, so it resumes, waits for approvals and keeps
 //! receipts like any other.
 
+pub(crate) mod ai;
 mod copy;
 mod history;
 mod tick;
@@ -15,6 +16,7 @@ pub use tick::{definition, ended, run_now};
 
 pub fn register(s: &mut chausar_kernel::Setup) {
     tick::register(s);
+    s.provide(std::sync::Arc::new(chausar_kernel::check_in::ResolveCheckIn(ai::resolve)));
     s.provide(std::sync::Arc::new(chausar_kernel::kernel::CopyCheckIns(copy::paused)));
 }
 
@@ -23,6 +25,7 @@ use crate::engine::data::iso;
 use crate::hands::{self, Hand, Hands, Part};
 use crate::machines::{RoutineEvent, RoutineMachine, RoutineState};
 use crate::schedule::Schedule;
+use chausar_kernel::check_in::CheckInChoice;
 use chausar_kernel::event::NewEvent;
 use chausar_kernel::rusqlite::{self, Connection, OptionalExtension, Row, params};
 use chausar_kernel::{Ctx, Effect, Error, HOUR, Kernel, MINUTE, Ms, NewJob, Result, Tx, base, db, new_id};
@@ -48,7 +51,7 @@ pub struct RoutineBody {
 }
 /// Exactly one of these three.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum RoutineAction {
     Agent {
         prompt: String,
@@ -58,6 +61,9 @@ pub enum RoutineAction {
         /// Report in this conversation.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         conversation_id: Option<String>,
+        /// Only for a recurring check-in in its own work conversation. Otherwise follow the agent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        choice: Option<CheckInChoice>,
     },
     Workflow {
         workflow_id: String,
@@ -134,7 +140,15 @@ impl RoutineBody {
             }
             RoutineAction::Operation { op, input } => format!("It runs {op}{}.", with(input)),
         };
-        [Some(format!("{}.", self.schedule.words())), look, Some(does)].into_iter().flatten().collect()
+        [
+            Some(format!("{}.", self.schedule.words())),
+            look,
+            Some(does),
+            self.choice().map(|p| ai::shown(p).text),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 }
 /// Operations that run another one, named in their input. A check could reach anything through them.

@@ -25,6 +25,10 @@ export const hi: Words = {
     "यह AI इस डिवाइस पर सत्र खोले या अपने टूल इस्तेमाल किए बिना जवाब नहीं दे सकता।",
   "Use up to 4,000 characters per question and 20 earlier exchanges.":
     "हर सवाल में ज़्यादा से ज़्यादा 4,000 अक्षर और पहले के 20 सवाल-जवाब रखें।",
+  "The AI account, model or thinking level for this check-in is unavailable.":
+    "इस नियमित जाँच के लिए चुना गया AI खाता, मॉडल या सोचने का स्तर उपलब्ध नहीं है।",
+  "Check access in AI settings or change the AI for this check-in.":
+    "AI सेटिंग में पहुँच जाँचें या इस नियमित जाँच के लिए दूसरा AI चुनें।",
   "Find new messages in a group chat": "ग्रुप चैट में नए संदेश ढूँढें",
   "Post to the team without asking an agent": "एजेंट से पूछे बिना टीम को संदेश भेजें",
   "The team or chat changed. Review it before posting.": "टीम या चैट बदल गई है। भेजने से पहले जाँचें।",

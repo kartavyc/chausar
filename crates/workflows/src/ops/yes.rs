@@ -64,12 +64,15 @@ async fn routine(ctx: &Ctx, title: &str, b: &RoutineBody) -> Result<Vec<Shown>> 
         found.ok_or_else(|| Error::not_found(what, id))
     };
     match &b.action {
-        RoutineAction::Agent { prompt, agent_id, conversation_id } => {
+        RoutineAction::Agent { prompt, agent_id, conversation_id, choice } => {
             out.push(match agent_id {
                 Some(a) => Shown::new("Who does it", name(a, "agent")?),
                 None => Shown::new("Who does it", "The lead agent"),
             });
             out.push(Shown::new("What it is asked", prompt.trim()));
+            if let Some(choice) = choice {
+                out.push(crate::routines::ai::shown(choice));
+            }
             if let Some(id) = conversation_id {
                 out.push(match name(id, "conversation") {
                     Ok(place) => Shown::new("Reports in", place),

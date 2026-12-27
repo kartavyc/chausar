@@ -20,6 +20,16 @@ export const hi = {
   "Start from the beginning?": "शुरू से चलाएँ?",
   "A new run can repeat work that already finished. Review the earlier run first.":
     "नए रन में पहले से पूरा किया हुआ काम दोहराया जा सकता है। पहले पिछला रन जाँचें।",
+  "AI for this check-in": "इस नियमित जाँच के लिए AI",
+  "Follow the agent’s AI settings": "एजेंट की AI सेटिंग इस्तेमाल करें",
+  "This choice is unavailable. Choose a connected account and a listed model.":
+    "यह विकल्प उपलब्ध नहीं है। कोई जुड़ा हुआ खाता और उसकी सूची में दिया मॉडल चुनें।",
+  "Only this check-in uses this choice. If the account stops working, the check-in won’t switch accounts.":
+    "यह चुनाव सिर्फ़ इस नियमित जाँच के लिए है। खाता काम करना बंद कर दे तो जाँच अपने आप दूसरे खाते पर नहीं जाएगी।",
+  "Each check uses the agent’s AI settings when it starts. Other chats stay the same.":
+    "हर जाँच शुरू होते समय एजेंट की मौजूदा AI सेटिंग इस्तेमाल करती है। बाकी चैट में कोई बदलाव नहीं होगा।",
+  "Return to the agent’s AI settings before switching to a one-time reminder.":
+    "एक बार का रिमाइंडर लगाने से पहले एजेंट की AI सेटिंग दोबारा चुनें।",
   "Reconnect to review routines.": "नियमित काम देखने के लिए फिर से जुड़ें।",
   "Review recurring work without switching workspaces.": "कार्यक्षेत्र बदले बिना नियमित काम देखें।",
   "Open the schedule for {name}": "{name} का कार्यक्रम खोलें",

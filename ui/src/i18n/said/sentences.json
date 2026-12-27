@@ -877,6 +877,18 @@
       "crate": "agents"
     },
     {
+      "text": "AI account {provider_id}, model {model}, thinking level {level}.",
+      "crate": "workflows"
+    },
+    {
+      "text": "AI account {provider_id}, model {model}, usual thinking level.",
+      "crate": "workflows"
+    },
+    {
+      "text": "AI for this check-in",
+      "crate": "workflows"
+    },
+    {
       "text": "AI services are connected on each computer; connect them there.",
       "crate": "server"
     },
@@ -2537,6 +2549,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Check access in AI settings or change the AI for this check-in.",
+      "crate": "agents"
+    },
+    {
       "text": "Check access to a linked app",
       "crate": "connect"
     },
@@ -3099,6 +3115,10 @@
     {
       "text": "Choose an AI in an open chat.",
       "crate": "agents"
+    },
+    {
+      "text": "Choose an AI only for a recurring check-in outside a chat.",
+      "crate": "workflows"
     },
     {
       "text": "Choose an AI that is ready to answer.",
@@ -8393,6 +8413,10 @@
       "crate": "files"
     },
     {
+      "text": "Only the owner can change a check-in with its own AI.",
+      "crate": "workflows"
+    },
+    {
       "text": "Only the owner can change agent pictures.",
       "crate": "agents"
     },
@@ -10523,6 +10547,10 @@
     {
       "text": "Review the caption changes before saving this edit.",
       "crate": "content"
+    },
+    {
+      "text": "Review the check-in and run it again.",
+      "crate": "workflows"
     },
     {
       "text": "Review this agent before copying check-ins.",
@@ -13805,6 +13833,10 @@
       "crate": "careers"
     },
     {
+      "text": "The AI account, model or thinking level for this check-in is unavailable.",
+      "crate": "agents"
+    },
+    {
       "text": "The AI could not answer the side question. Try again later.",
       "crate": "agents"
     },
@@ -16183,6 +16215,10 @@
     {
       "text": "This chat has finished its work. Reopen the AI picker.",
       "crate": "agents"
+    },
+    {
+      "text": "This check-in changed before it could start.",
+      "crate": "workflows"
     },
     {
       "text": "This comparison is over.",

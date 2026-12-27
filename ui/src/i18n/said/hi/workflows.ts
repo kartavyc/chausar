@@ -2,6 +2,17 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "AI account {provider_id}, model {model}, thinking level {level}.":
+    "AI खाता {provider_id}, मॉडल {model}, सोचने का स्तर {level}।",
+  "AI account {provider_id}, model {model}, usual thinking level.":
+    "AI खाता {provider_id}, मॉडल {model}, सोचने का सामान्य स्तर।",
+  "AI for this check-in": "इस नियमित जाँच के लिए AI",
+  "Only the owner can change a check-in with its own AI.":
+    "जिस नियमित जाँच के लिए अलग AI चुना गया है, उसे सिर्फ़ मालिक बदल सकते हैं।",
+  "Choose an AI only for a recurring check-in outside a chat.":
+    "अलग AI सिर्फ़ चैट के बाहर बार-बार होने वाली जाँच के लिए चुनें।",
+  "This check-in changed before it could start.": "शुरू होने से पहले इस नियमित जाँच में बदलाव हो गया।",
+  "Review the check-in and run it again.": "नियमित जाँच का विवरण देखें और इसे फिर से चलाएँ।",
   "A check-in changed or cannot be copied. Review the check-ins again.":
     "एक नियमित जाँच बदल गई है या उसकी कॉपी नहीं बन सकती। जाँचों को फिर से देखें।",
   "Two check-ins do the same work at the same time. Choose one.":

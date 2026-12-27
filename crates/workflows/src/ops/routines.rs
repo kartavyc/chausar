@@ -4,7 +4,7 @@ use super::runs::{RunWait, waits};
 use crate::engine::store::Run;
 use crate::hands::{self, same};
 use crate::machines::{RoutineEvent, RoutineMachine, RoutineState};
-use crate::routines::{self, Log, LogOutcome, Routine, RoutineBody, RoutineSave, week};
+use crate::routines::{self, Log, LogOutcome, Routine, RoutineBody, RoutineSave, ai, week};
 use crate::schedule::Schedule;
 use chausar_kernel::rusqlite::OptionalExtension;
 use chausar_kernel::{ById, Ctx, DAY, Effect, Empty, Facts, Ms, Op, Result, Setup, base};
@@ -114,9 +114,14 @@ fn rows(ctx: &Ctx, only: Option<&str>) -> Result<Vec<RoutineRow>> {
 }
 async fn save(ctx: Ctx, i: RoutineSave) -> Result<Routine> {
     let ws = ctx.workspace()?.to_string();
+    ctx.read(|db| ai::authorise(&ctx, db, &i))?;
     let hands = routines::hands_after(&ctx, &i).await?;
     routines::check(&ctx, &i, &hands).await?;
-    ctx.write(|tx| routines::save(tx, &ws, i, &hands))
+    ctx.write(|tx| {
+        ai::authorise(&ctx, tx, &i)?;
+        ai::validate(&ctx, tx, &i.body)?;
+        routines::save(tx, &ws, i, &hands)
+    })
 }
 /// What saving it allows. Switched on, it is a standing rule.
 fn save_facts(v: &Value) -> Facts {
@@ -166,6 +171,9 @@ fn switch(
                 | (RoutineEvent::Resume, RoutineState::Active | RoutineState::Failing)
                 | (RoutineEvent::Remove, RoutineState::Removed)
         );
+        if e == RoutineEvent::Resume && !there {
+            ai::validate(ctx, tx, &r.body)?;
+        }
         if e == RoutineEvent::Resume && !there && hands::agreed(ctx) {
             let left = hands::after_yes(&r.hands, read);
             tx.execute(
@@ -197,6 +205,10 @@ pub fn register(s: &mut Setup) {
         Op::write("routines.save", "Save a routine")
             .describe("Something to do again and again, or once later: a schedule (cron, every or at, in the owner's time zone), an optional check in plain code that looks first, and one thing to do: ask an agent, run a workflow or call an operation. Use `quiet` when the owner only wants to hear about something new. With `paused` it waits for the owner to switch it on.")
             .facts(save_facts)
+            .ready(|c, v| async move {
+                let i = chausar_kernel::op::parse(v)?;
+                c.read(|db| ai::authorise(&c, db, &i))
+            })
             .shows_or(super::yes::save),
         save,
     );

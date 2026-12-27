@@ -1,0 +1,98 @@
+//! A routine's choice is late-bound after waiting for a turn. Keep it in the
+//! existing choice JSON so a crash or another turn cannot silently unpin it.
+use super::{Run, RunKind, RunState, flow, get};
+use crate::agent::Agent;
+use chausar_kernel::check_in::{CheckInChoice, CheckInModel, ResolveCheckIn};
+use chausar_kernel::{Actor, Error, Kernel, Result, rusqlite::Connection};
+use chausar_providers::{Choice, ProviderHub, Resolved};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Mode {
+    FollowAgent,
+    Selected,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Saved {
+    #[serde(flatten)]
+    pub choice: Choice,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_in: Option<Mode>,
+}
+
+pub(super) fn unavailable() -> Error {
+    Error::conflict("The AI account, model or thinking level for this check-in is unavailable.")
+        .recovery("Check access in AI settings or change the AI for this check-in.")
+}
+
+fn choice(pick: &CheckInChoice) -> Result<Choice> {
+    if pick.provider_id.trim().is_empty() || pick.model.trim().is_empty() {
+        return Err(unavailable());
+    }
+    serde_json::from_value(serde_json::to_value(pick)?).map_err(|_| unavailable())
+}
+
+pub(super) fn validate(k: &Kernel, db: &Connection, ws: &str, pick: &CheckInChoice) -> Result<()> {
+    let hub = k.ext::<ProviderHub>().ok_or_else(unavailable)?;
+    hub.check_pick(db, ws, &choice(pick)?).map_err(|_| unavailable())
+}
+
+fn requested(k: &Kernel, db: &Connection, run: &Run, a: &Agent) -> Result<Option<(Mode, Choice)>> {
+    let Some(lookup) = k.ext::<ResolveCheckIn>() else { return Ok(None) };
+    Ok(match lookup.0(db, &run.workspace_id, &run.actor)? {
+        None => None,
+        Some(CheckInModel::Selected(pick)) => Some((Mode::Selected, choice(&pick)?)),
+        Some(CheckInModel::FollowAgent) => Some((
+            Mode::FollowAgent,
+            Choice {
+                provider_id: a.profile.provider_id.clone(),
+                model: a.profile.model.clone(),
+                effort: a.profile.effort,
+            },
+        )),
+    })
+}
+
+pub(super) fn resolve(k: &Kernel, hub: &ProviderHub, run: &Run, a: &Agent) -> Result<Option<Resolved>> {
+    if run.kind != RunKind::Ask || !matches!(run.actor, Actor::Workflow { .. }) {
+        return Ok(None);
+    }
+    let ws = &run.workspace_id;
+    let (mode, want) = if let Some(mode) = run.check_in {
+        (mode, run.choice.clone())
+    } else {
+        if run.turn != 0 {
+            return Ok(None);
+        }
+        let Some(pick) = k.db().read(|db| requested(k, db, run, a))? else { return Ok(None) };
+        pick
+    };
+    let mut r = hub.resolve(k, ws, &want).map_err(|_| unavailable())?;
+    // An omitted thinking level on a specific model means its own default,
+    // even if this account is also the workspace or agent default.
+    if mode == Mode::Selected {
+        r.effort = want.effort;
+    }
+    let pick = Choice { provider_id: Some(r.provider_id.clone()), model: r.model.clone(), effort: r.effort };
+    let saved = Saved { choice: pick, check_in: Some(mode) };
+    let check = |db: &Connection| hub.check_pick(db, ws, &saved.choice).map_err(|_| unavailable());
+    if run.check_in.is_some() {
+        k.db().read(check)?;
+    } else {
+        k.db().write(|tx| {
+            // The account and the work must still match at the point we bind them.
+            let current = crate::agent::get(tx, &a.id)?;
+            if requested(k, tx, run, &current)? != Some((mode, want)) {
+                return Err(unavailable());
+            }
+            check(tx)?;
+            if get(tx, &run.id)?.state == RunState::Working {
+                flow::set_json(tx, &run.id, "choice", &saved)?;
+            }
+            Ok(())
+        })?;
+    }
+    Ok(Some(r))
+}

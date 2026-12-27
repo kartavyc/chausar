@@ -74,7 +74,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     let actor = Actor::Agent { agent_id: a.id.clone(), run_id: run.id.clone() };
     let turn_cancel = cancel.child_token();
     let ctx = k.ctx(actor, Some(&run.workspace_id)).with_cancel(turn_cancel.clone());
-    let r = match hub.resolve(k, &run.workspace_id, &run.choice) {
+    let resolved = super::check_in::resolve(k, &hub, &run, &a)
+        .and_then(|check| check.map_or_else(|| hub.resolve(k, &run.workspace_id, &run.choice), Ok));
+    let r = match resolved {
         Ok(r) => r,
         Err(e) => {
             let provider = run.choice.provider_id.clone().unwrap_or_else(|| "default".into());

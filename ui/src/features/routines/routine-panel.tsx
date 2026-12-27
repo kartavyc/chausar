@@ -25,6 +25,7 @@ import {
 import type { PanelProps } from "@/shell/feature";
 import { Panel, closePanel } from "@/shell/panel";
 import { Link } from "@/shell/router";
+import { CheckInSummary } from "./check-in-ai";
 import { EditRoutine } from "./edit";
 import { occurrence, routineOrigin } from "./origin";
 import { TOPICS, doing, outcomes, states, waits, whenOf } from "./words";
@@ -95,6 +96,9 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
       <div>
         <StateLabel state={r.state} words={states} />
         <p className="mt-2 whitespace-pre-wrap text-pretty">{doing(r.do, names)}</p>
+        {"prompt" in r.do && !r.do.conversation_id && !r.schedule.at && (
+          <CheckInSummary choice={r.do.choice} />
+        )}
         <p className="mt-1 text-sm text-mute">
           {sentences([
             handsLine(r.hands, names),
@@ -226,7 +230,7 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
                   key={x.id}
                   title={occurrence(x.at)}
                   sub={
-                    <span className="block whitespace-normal wrap-anywhere">
+                    <span className="block whitespace-normal wrap-anywhere text-pretty">
                       <span className="block">{routineOrigin(x, names)}</span>
                       {x.outcome === "skipped"
                         ? t("An earlier run was still open.")
