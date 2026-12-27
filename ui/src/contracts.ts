@@ -7322,6 +7322,14 @@ export type McpAsking = {
   untracked?: boolean;
 };
 
+/** One tool as the owner saw it when they chose it. */
+export type McpChosenTool = {
+  /** The server's own name for it, the same in every account. */
+  name: string;
+  /** `McpTool.definition` at that time. */
+  definition: string;
+};
+
 export type McpClassify = {
   id: string;
   tool: string;
@@ -7380,6 +7388,12 @@ export type McpImport = {
   names?: string[];
 };
 
+export type McpOfferAll = {
+  id: string;
+  /** `selection.version` that was on the screen. */
+  seen: string;
+};
+
 /** Where a server's secrets go. */
 export type McpPlace = {
   kind: "program";
@@ -7423,6 +7437,21 @@ export type McpRunner = {
   pinned: boolean;
 };
 
+export type McpSelectTools = {
+  id: string;
+  /** The whole list. Anything that is not on it is blocked, also what the server adds later. */
+  tools: McpChosenTool[];
+  /** `selection.version` that was on the screen. Leave out when there was no list. */
+  seen?: string | null;
+};
+
+export type McpSelection = {
+  /** New with every change, so a window showing an older list cannot save over a newer one. */
+  version: string;
+  /** Also holds chosen tools the server did not list at the last check. */
+  tools: McpChosenTool[];
+};
+
 export type McpServer = {
   id: string;
   workspace_id: string;
@@ -7433,7 +7462,12 @@ export type McpServer = {
   title: string;
   transport: Transport;
   state: McpServerState;
+  /** What may be used. With a `selection`, only the tools on it. */
   tools: McpTool[];
+  /** Listed by the server but not on the owner's `selection`: never offered and never called. */
+  withheld?: McpTool[];
+  /** The owner's list of tools, shared by all accounts of one server. None: everything it lists. */
+  selection?: McpSelection | null;
   last_error?: string | null;
   /** Switched off: nothing starts it and agents do not see its tools. */
   enabled: boolean;
@@ -7469,6 +7503,8 @@ export type McpTool = {
   classified: boolean;
   /** Identity of this installation and tool definition. A permission to skip review can be bound to it without following reused names or accounts. */
   access_id?: string | null;
+  /** Hash of what the server says this tool is. The owner's list names it, so a tool that changes under the same name has to be chosen again. */
+  definition?: string;
 };
 
 export type Me = {
@@ -8980,6 +9016,27 @@ export type PaidGenerationLimit = {
   units: number;
 };
 
+/** One paid order, in words and figures a person can check against the provider's bill. */
+export type PaidMedia = {
+  generation_id: string;
+  /** `image`, `video`, `voice` or `3d`. */
+  kind: string;
+  /** What was asked for, shortened. An agent may have written it, so it is never an instruction. */
+  name: string;
+  /** The provider's name as people know it. */
+  provider: string;
+  stage: PaidMediaStage;
+  /** From the published price list. Left out when the price is unknown. */
+  estimate?: Money | null;
+  /** What was really charged, when the provider or the owner recorded it. */
+  charge?: Money | null;
+  /** Why it did not work. */
+  why?: string | null;
+};
+
+/** Where an order stood when this was written down. */
+export type PaidMediaStage = "delivered" | "failed" | "pending" | "unchecked" | "uncertain" | "withdrawn";
+
 export type PairStart = {
   /** What to call the device once it joins; it may suggest its own. */
   name?: string | null;
@@ -9106,6 +9163,9 @@ export type Part = {
 } | {
   type: "note";
   text: string;
+} | {
+  type: "paid_media";
+  media: PaidMedia;
 } | {
   type: "error";
   error: Error;
@@ -11459,6 +11519,8 @@ export type ReceiptSettle = {
   id: string;
   happened: boolean;
   note?: string | null;
+  /** `attempts` of the receipt as the person read it. An answer about an earlier attempt is refused, never taken for the one that is open now. */
+  attempt?: number | null;
 };
 
 export type ReceiptState = "sending" | "confirmed" | "failed" | "uncertain" | "not_done";
@@ -12246,6 +12308,18 @@ export type RoutineCheck = {
   only_if?: OnlyIf;
   /** For `matches`: comparisons on the result. All must hold. */
   where?: FieldMatch[];
+};
+
+export type RoutineFollow = {
+  conversation_id: string;
+  routine_id: string;
+};
+
+export type RoutineFollowed = {
+  /** The card in the chat, read with `runs.routine_card`. */
+  card_id: string;
+  /** False when this chat was already waiting for the routine, and nothing was added. */
+  added: boolean;
 };
 
 export type RoutineHandoff = {
@@ -18183,6 +18257,8 @@ export interface Ops {
   "conversations.update": { input: ConversationUpdate; output: Conversation };
   /** Open a routine conversation (write) */
   "conversations.visit": { input: ById; output: Done };
+  /** Wait for a routine in a chat (write) */
+  "conversations.wait_for_routine": { input: RoutineFollow; output: RoutineFollowed };
   /** Review a year of workspace activity (read) */
   "conversations.year": { input: ReviewYear; output: WorkspaceYear };
   /** What agents did (read) */
@@ -18547,6 +18623,8 @@ export interface Ops {
   "mcp.list": { input: Empty; output: McpServer[] };
   /** Search an outside memory service (fetch) */
   "mcp.memory_search": { input: MemoryLookup; output: unknown };
+  /** Offer every tool an MCP server lists (admin) */
+  "mcp.offer_all_tools": { input: McpOfferAll; output: McpServer };
   /** Recent output of an MCP server (read) */
   "mcp.output": { input: ById; output: string[] };
   /** List an MCP server's prompts (act) */
@@ -18557,6 +18635,8 @@ export interface Ops {
   "mcp.remove": { input: ById; output: Done };
   /** List an MCP server's resources (act) */
   "mcp.resources": { input: ById; output: unknown };
+  /** Choose which tools an MCP server offers (admin) */
+  "mcp.select_tools": { input: McpSelectTools; output: McpServer };
   /** Switch an MCP server on or off (admin) */
   "mcp.set_enabled": { input: McpSwitch; output: McpServer };
   /** Sign in to a remote MCP server (admin) */

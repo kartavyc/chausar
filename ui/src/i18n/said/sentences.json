@@ -3409,6 +3409,10 @@
       "crate": "cli"
     },
     {
+      "text": "Choose an open chat to wait in.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose an open one-to-one chat with learning enabled.",
       "crate": "agents"
     },
@@ -3663,6 +3667,10 @@
     {
       "text": "Choose which candidates an agent may see",
       "crate": "careers"
+    },
+    {
+      "text": "Choose which tools an MCP server offers",
+      "crate": "connect"
     },
     {
       "text": "Choose which workspaces this device sees.",
@@ -7593,6 +7601,10 @@
       "crate": "agents"
     },
     {
+      "text": "Look at the list again before saving.",
+      "crate": "connect"
+    },
+    {
       "text": "Look at the list again, then switch it on.",
       "crate": "kernel"
     },
@@ -8585,6 +8597,10 @@
       "crate": "business"
     },
     {
+      "text": "Offer every tool an MCP server lists",
+      "crate": "connect"
+    },
+    {
       "text": "Offer up to 8 options.",
       "crate": "agents"
     },
@@ -8739,6 +8755,10 @@
     {
       "text": "Only a person can confirm how a client's files are read.",
       "crate": "business"
+    },
+    {
+      "text": "Only a person can do this.",
+      "crate": "agents"
     },
     {
       "text": "Only a person can say whose a connection is.",
@@ -9015,6 +9035,10 @@
     {
       "text": "Only the owner can choose the usual AI.",
       "crate": "providers"
+    },
+    {
+      "text": "Only the owner can choose which tools a server offers.",
+      "crate": "connect"
     },
     {
       "text": "Only the owner can clear site data.",
@@ -15545,6 +15569,10 @@
       "crate": "workflows"
     },
     {
+      "text": "The list of chosen tools changed in another window.",
+      "crate": "connect"
+    },
+    {
       "text": "The local package name or release does not match the request.",
       "crate": "files"
     },
@@ -15737,6 +15765,10 @@
       "crate": "outreach"
     },
     {
+      "text": "The owner can choose it under this server in Connections.",
+      "crate": "connect"
+    },
+    {
       "text": "The owner can look at the workflow and save it as their own.",
       "crate": "kernel"
     },
@@ -15775,6 +15807,10 @@
     {
       "text": "The owner has not allowed that app.",
       "crate": "computer"
+    },
+    {
+      "text": "The owner has not chosen {name} from {title} for this workspace.",
+      "crate": "connect"
     },
     {
       "text": "The owner has not given you this skill.",
@@ -17941,6 +17977,10 @@
       "crate": "connect"
     },
     {
+      "text": "This server's tools changed since you looked.",
+      "crate": "connect"
+    },
+    {
       "text": "This service has no device sign-in.",
       "crate": "connect"
     },
@@ -19035,6 +19075,10 @@
     {
       "text": "Wait before requesting another email code.",
       "crate": "server"
+    },
+    {
+      "text": "Wait for a routine in a chat",
+      "crate": "agents"
     },
     {
       "text": "Wait for an update that pins one.",
