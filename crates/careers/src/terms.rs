@@ -190,20 +190,6 @@ pub fn flag_unset(tx: &chausar_kernel::Tx, ws: &str, term: Term) -> Result<()> {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
-pub struct PaymentAsk {
-    pub candidate_id: String,
-    /// The id of the payment record, if there is one.
-    pub payment_id: Option<String>,
-}
-const PAYMENT_PENDING: &str =
-    "We haven't verified this payment yet. A team member will check with the payment provider.";
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct PaymentAnswer {
-    pub confirmed: bool,
-    pub text: String,
-}
-#[derive(Debug, Deserialize, JsonSchema)]
 pub struct RenewalAsk {
     pub candidate_id: String,
 }
@@ -250,34 +236,6 @@ pub fn register(s: &mut Setup) {
     s.ops.add(
         Op::write("careers.terms_say", "Get the approved wording for a commercial term").describe("Returns the owner's exact sentence, or neutral wording when the term is not decided. Never state a term in other words."),
         |c: Ctx, i: TermSay| async move { say(&c, i.term, i.candidate_id.as_deref()) },
-    );
-    s.ops.add(
-        Op::write("careers.payment_check", "Ask the team to verify a candidate's payment").describe(
-            "Flags the payment for a team member to verify with the provider. This local check cannot confirm payment from a record, reference or screenshot.",
-        ),
-        |c: Ctx, i: PaymentAsk| async move {
-            crate::access::check(&c, &i.candidate_id, "careers.payment_check")?;
-            let ws = c.workspace()?;
-            // A manual link entry clears immediately. link_status is an unsaved Fetch, and
-            // create_link receipts omit the provider account. Confirmation needs a trusted
-            // creation record for this workspace and candidate plus an authenticated paid
-            // result matching the live account, provider, link, amount and currency.
-            c.write(|tx| {
-                let name = crate::candidates::name(tx, &i.candidate_id)?;
-                crate::flags::raise(
-                    tx,
-                    ws,
-                    Some(&i.candidate_id),
-                    "money",
-                    "payment_claim",
-                    &format!("Check with the payment provider before confirming payment for {name}."),
-                )
-            })?;
-            Ok(PaymentAnswer {
-                confirmed: false,
-                text: PAYMENT_PENDING.into(),
-            })
-        },
     );
     s.ops.add(
         Op::write("careers.renewal_check", "See whether a renewal may be raised")

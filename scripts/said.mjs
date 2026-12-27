@@ -67,7 +67,7 @@ export const CALLS = {
 /** Where a closure or a variable, not a listed call, hands the sentence on: `say(rule, policy, because)` in policy.rs. */
 export const SCOPED = [
   { file: "connect/src/inbox/sent.rs", calls: { Some: [0] }, lets: [] },
-  { file: "careers/src/terms.rs", calls: {}, lets: [], constants: ["PAYMENT_PENDING"] },
+  { file: "careers/src/payments.rs", calls: {}, lets: [], constants: ["PAYMENT_PENDING", "PAYMENT_CONFIRMED"] },
   { file: "careers/src/booking_review.rs", calls: {}, lets: [], constants: ["CHECK"] },
   { file: "agents/src/run/deliverables.rs", calls: {}, lets: [], constants: ["DELIVERY_WARNING"] },
   // Left on a question card that nobody can answer any more.

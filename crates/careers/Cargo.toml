@@ -34,4 +34,6 @@ uuid.workspace = true
 [dev-dependencies]
 chausar-business = { path = "../business" }
 chausar-outreach = { path = "../outreach" }
+chausar-workflows = { path = "../workflows" }
+hmac = "0.13"
 rusqlite.workspace = true

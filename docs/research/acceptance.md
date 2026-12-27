@@ -24,6 +24,29 @@ For D and part of K, the [desktop check](../../ui/tests/e2e/remote-continuation.
 
 For E, run `cargo test --locked --offline -p chausar-careers --test engagement` separately. The [engine test](../../crates/careers/tests/engagement.rs) keeps one candidate through consent, duplicate detection, matching, reviewed submission and an employer reply to a separate approved email about that submission. It checks the interview, weekly report, customer links, payment record and Numbers totals after restart. The board, email and calendar services are simulated. Repeating the submission produces no second action. The manual payment counts in the owner's books and stays pending for provider verification. The test sets no business terms.
 
+### A payment the provider confirms
+
+Also for E, run `cargo test --locked --offline -p chausar-careers --test customer_payments`. This [separate test](../../crates/careers/tests/customer_payments.rs) covers what customers pay the job search service, not what an owner pays for Chausar. A provider on loopback answers in the Razorpay and Stripe formats and signs its Stripe events. The journey above stays unverified on purpose: its entry was typed in and no payment link exists.
+
+Entering a payment in the books marks the entry as cleared. Provider confirmation through `careers.payment_check` requires agreement between all three records.
+
+- the receipt for a payment link made here, with the candidate as its reference
+- the book entry, which names that link and has the same amount and currency
+- the answer from the same provider account confirming a single payment in full, outside test mode, for the same link and candidate
+
+| Case | Result |
+| --- | --- |
+| A typed entry for a real link nobody has paid | Counts in the books. Unverified, with one open question for the team. |
+| A correctly signed event for a payment the provider does not have | Starts a check. Unverified. |
+| A wrong signature, a changed body or an old signed time | Refused. No check starts. |
+| A different amount, currency, link, candidate or provider account | Unverified. |
+| A partial payment, two payments on one link, or test mode | Unverified. |
+| The same event again, signed again, or several checks at once | One confirmation. |
+| A second entry for the same link | Unverified. One payment proves one entry. |
+| Reopening with the provider away | Still confirmed, without asking again. |
+
+The signed event goes through an ordinary workflow with a signed web address. It only prompts the check, and the provider's own answer decides. Confirming adds no money to the totals. The Razorpay cases use its status answers only, because workflow addresses do not read Razorpay's signature header. A refund after confirmation is not detected. No live provider was contacted.
+
 ### Checking the desktop journeys
 
 Run `node scripts/check-outcomes.mjs --scenarios --files` to select the checks above. Use `--scenarios` before the report and output paths to check the evidence from that run. See [how to run the checks locally](outcomes.md#repeat-locally) for the test environment. Do not use a personal profile for recovery tests.

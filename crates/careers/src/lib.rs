@@ -36,6 +36,7 @@ pub mod openers;
 pub mod opportunities;
 pub mod out;
 pub mod page;
+pub mod payments;
 pub mod policy;
 pub mod prefs;
 pub mod project;
@@ -203,6 +204,7 @@ impl Module for Careers {
             openers::register,
             opportunities::register,
             page::register,
+            payments::register,
             policy::register,
             prefs::register,
             project::register,

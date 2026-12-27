@@ -39,6 +39,7 @@ export const hi = {
   "No unique match. Check the reference in Money.": "कोई एक मिलती हुई प्रविष्टि नहीं मिली। पैसों में संदर्भ जाँचें।",
   "Payment reference": "भुगतान का संदर्भ",
   "Unverified by provider": "भुगतान सेवा से पुष्टि नहीं हुई",
+  "Confirmed by provider": "भुगतान सेवा ने पुष्टि की",
   "Add a job": "नौकरी जोड़ें",
   "Change the selection first": "पहले चयन बदलें",
   "Checked {total} · New {found} · Graded {graded} · Waiting {waiting}":

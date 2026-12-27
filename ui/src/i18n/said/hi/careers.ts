@@ -625,6 +625,7 @@ export const hi: Words = {
   "{name} is paused or asked us to stop.": "{name} रुके हुए हैं या उन्होंने हमें रुकने को कहा है।",
   "Check with the payment provider before confirming payment for {name}.":
     "{name} के भुगतान की पुष्टि करने से पहले भुगतान सेवा से जाँच करें।",
+  "The payment provider confirmed this payment.": "भुगतान सेवा ने इस भुगतान की पुष्टि की।",
   "We haven't verified this payment yet. A team member will check with the payment provider.":
     "हमने अभी इस भुगतान की पुष्टि नहीं की है। टीम का एक सदस्य भुगतान सेवा से जाँच करेगा।",
   "{name}'s agreement was recorded but missing from their record. It has been copied over.":

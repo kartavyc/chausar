@@ -206,6 +206,10 @@ fn candidate(tx: &Tx, ws: &str, id: &str, why: &str) -> Result<Vec<Kept>> {
         "DELETE FROM careers_settings WHERE workspace_id=?1 AND key IN (SELECT 'prep.'||id FROM careers_interviews WHERE candidate_id=?2)",
         [ws, id],
     )?;
+    tx.execute(
+        "DELETE FROM careers_settings WHERE workspace_id=? AND key GLOB 'payment:*' AND json_extract(value,'$.candidate_id')=?",
+        [ws, id],
+    )?;
     if let Some(l) = signup {
         lead(tx, &l)?;
     }

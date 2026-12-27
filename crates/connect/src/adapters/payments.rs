@@ -42,7 +42,7 @@ fn link_verbs(name: &str) -> Vec<Verb> {
             "link_status",
             &format!("Check a {name} payment link"),
             Effect::Fetch,
-            "Whether the link has been paid.",
+            "Whether the link has been paid, with the amount, currency and account the provider reports.",
         ),
     ]
 }
@@ -50,6 +50,15 @@ fn link_verbs(name: &str) -> Vec<Verb> {
 fn short_key(key: &str) -> String {
     use sha2::Digest;
     hex::encode(&sha2::Sha256::digest(key.as_bytes())[..12])
+}
+
+/// The one item that satisfies `f`. Two payments on one link are never folded into one.
+fn only(items: Option<&Value>, f: impl Fn(&Value) -> bool) -> Option<&Value> {
+    let mut all = items.and_then(Value::as_array)?.iter().filter(|v| f(v));
+    all.next().filter(|_| all.next().is_none())
+}
+fn upper(v: &Value) -> Option<String> {
+    v.as_str().map(str::to_uppercase)
 }
 
 // ---------- Razorpay ----------
@@ -162,14 +171,19 @@ impl Connector for Razorpay {
                     }
                     other => other?,
                 };
-                Ok(json!({ "id": v["id"], "url": v["short_url"], "status": v["status"] }))
+                // The receipt keeps whose account the link belongs to, so a later check can ask the same one.
+                Ok(json!({ "id": v["id"], "url": v["short_url"], "status": v["status"], "account": id }))
             }
             "link_status" => {
                 let s: Status = parse(input)?;
                 let v = c.send(auth(c.http().get(format!("{}/v1/payment_links/{}", c.base(), s.id)))).await?;
-                Ok(
-                    json!({ "id": v["id"], "status": v["status"], "paid": v["status"] == "paid", "amount_paid": v["amount_paid"] }),
-                )
+                let payment = only(v.get("payments"), |p| p["status"] == "captured");
+                Ok(json!({
+                    "id": v["id"], "status": v["status"], "paid": v["status"] == "paid",
+                    "amount": v["amount"], "amount_paid": v["amount_paid"], "currency": upper(&v["currency"]),
+                    "reference": v.pointer("/notes/chausar_reference"), "payment_id": payment.map(|p| &p["payment_id"]),
+                    "account": id, "test": id.starts_with("rzp_test_"),
+                }))
             }
             v => Err(unknown_verb(&self.0.name, v)),
         }
@@ -179,6 +193,11 @@ impl Connector for Razorpay {
 // ---------- Stripe ----------
 
 pub struct Stripe(Manifest);
+
+/// A restricted key cannot read the account's own id, so the key stands for it.
+fn stripe_account(key: &str) -> String {
+    format!("stripe:{}", &short_key(key)[..8])
+}
 
 impl Stripe {
     pub fn new() -> Self {
@@ -224,7 +243,7 @@ impl Connector for Stripe {
         .await?;
         let test = key.expose().contains("_test_");
         Ok(Identity {
-            id: format!("stripe:{}", &short_key(key.expose())[..8]),
+            id: stripe_account(key.expose()),
             name: if test { "Stripe test mode".into() } else { "Stripe".into() },
             ..Default::default()
         })
@@ -266,24 +285,36 @@ impl Connector for Stripe {
                     )
                     .await?;
                 Ok(
-                    json!({ "id": v["id"], "url": v["url"], "status": if v["active"].as_bool() == Some(true) { "created" } else { "inactive" } }),
+                    json!({ "id": v["id"], "url": v["url"], "status": if v["active"].as_bool() == Some(true) { "created" } else { "inactive" }, "account": stripe_account(key.expose()) }),
                 )
             }
             "link_status" => {
                 let s: Status = parse(input)?;
-                // A link is paid once a completed Checkout Session exists for it.
+                // A link is paid once a completed Checkout Session exists for it. Somebody can open
+                // the link again afterwards, so the latest session alone does not say.
                 let v = c
                     .send(
                         c.http()
                             .get(format!("{b}/v1/checkout/sessions"))
                             .bearer_auth(key.expose())
-                            .query(&[("payment_link", s.id.as_str()), ("limit", "1")]),
+                            .query(&[("payment_link", s.id.as_str()), ("limit", "100")]),
                     )
                     .await?;
-                let paid = v.pointer("/data/0/payment_status").and_then(Value::as_str) == Some("paid");
-                Ok(
-                    json!({ "id": s.id, "status": if paid { "paid" } else { "created" }, "paid": paid, "amount_paid": v.pointer("/data/0/amount_total") }),
-                )
+                let is_paid = |p: &Value| p["payment_status"] == "paid";
+                let paid = v["data"].as_array().is_some_and(|a| a.iter().any(is_paid));
+                // With more pages unread there may be a second payment: say it is paid, not which one.
+                let one = only(v.get("data"), is_paid).filter(|_| v["has_more"] != true);
+                let of = |k: &str| one.map(|p| &p[k]);
+                Ok(json!({
+                    // The provider's own word for which link this is, not the id that was asked about.
+                    "id": one.map_or(json!(s.id), |p| p["payment_link"].clone()),
+                    "status": if paid { "paid" } else { "created" }, "paid": paid,
+                    "amount": of("amount_total"), "amount_paid": of("amount_total"),
+                    "currency": one.and_then(|p| upper(&p["currency"])),
+                    "reference": one.and_then(|p| p.pointer("/metadata/chausar_reference")),
+                    "payment_id": of("id"), "account": stripe_account(key.expose()),
+                    "test": one.map_or(key.expose().contains("_test_"), |p| p["livemode"] != true),
+                }))
             }
             v => Err(unknown_verb(&self.0.name, v)),
         }

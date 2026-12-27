@@ -77,6 +77,7 @@ fn types() -> Vec<(Value, &'static str)> {
                     field("deadline", "Next deadline", "datetime"),
                     field("paused", "Paused", "boolean"),
                     field("test_person", "Test person", "boolean"),
+                    json!({"key": "confirmed_payments", "title": "Payments confirmed by the provider", "kind": "relation", "to": ["payment"], "cardinality": "many"}),
                 ],
                 describe::<StageMachine>(),
                 "careers.candidate",
@@ -138,11 +139,47 @@ fn types() -> Vec<(Value, &'static str)> {
         ),
     ]
 }
+/// A type declared by an earlier version, with the fields added since. `None` when it has them all.
+/// What the owner changed about it stays.
+fn grown(old: &Value, new: &Value) -> Option<Value> {
+    let mut fields = old["fields"].as_array().cloned().unwrap_or_default();
+    let had = fields.len();
+    for f in new["fields"].as_array().into_iter().flatten() {
+        if !fields.iter().any(|x| x["key"] == f["key"]) {
+            fields.push(f.clone());
+        }
+    }
+    if fields.len() == had {
+        return None;
+    }
+    let mut t: serde_json::Map<String, Value> = [
+        "name",
+        "title",
+        "plural",
+        "icon",
+        "states",
+        "actions",
+        "title_field",
+        "origin",
+        "managed_by",
+        "change_with",
+        "version",
+    ]
+    .into_iter()
+    .filter_map(|k| Some((k.to_string(), old.get(k).filter(|v| !v.is_null())?.clone())))
+    .collect();
+    t.insert("fields".into(), json!(fields));
+    Some(Value::Object(t))
+}
 /// Declare the four record types in this workspace. Safe to repeat.
 async fn declare(c: &Ctx) -> Result<()> {
     for (t, name) in types() {
         match maybe(c, "objects.type_get", json!({ "name": name })).await {
-            Ok(Some(v)) if v["managed_by"] == "careers" => continue,
+            Ok(Some(v)) if v["managed_by"] == "careers" => {
+                if let Some(t) = grown(&v, &t) {
+                    maybe(c, "objects.type_save", t).await?;
+                }
+            }
             Ok(Some(_)) => {
                 return Err(Error::conflict(format!(
                     "This workspace already has its own \"{name}\" records, so ours are not copied."
@@ -178,14 +215,33 @@ async fn gone(c: &Ctx, kind: &str, id: &str) -> Result<Option<String>> {
     maybe(c, "objects.project", json!({"type": kind, "key": id, "gone": true})).await?;
     Ok(None)
 }
+/// Payments a person linked to this candidate's record. A copy replaces every link it does not name,
+/// so without these the next change to the candidate would drop them.
+async fn payments(c: &Ctx, reference: &str) -> Result<Vec<Value>> {
+    let q = json!({"type": "candidate", "where": [{"field": "label", "op": "eq", "value": reference}], "limit": 1});
+    let found = maybe(c, "objects.query", q).await?.unwrap_or_default();
+    let Some(id) = found["rows"][0]["id"].as_str() else { return Ok(vec![]) };
+    let r = maybe(c, "objects.get", json!({"id": id, "links": true})).await?.unwrap_or_default();
+    Ok(r["links"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|l| l["direction"] == "out" && l["rel"] == "payment")
+        .map(|l| json!({"rel": "payment", "to": l["id"]}))
+        .collect())
+}
 pub async fn copy(c: &Ctx, table: &str, id: &str) -> Result<Option<String>> {
+    let mut links = vec![];
     let (kind, title, fields, state) = match table {
         "careers_candidates" => {
             let x = c.read(|db| candidates::get(db, id))?;
             if x.name == "Erased" {
                 return gone(c, "candidate", id).await;
             }
-            let f = json!({"label": x.reference, "waiting_on": x.waiting_on.map(|w| enum_str(&w)).transpose()?, "deadline": x.deadline_at, "paused": x.clock == ClockState::Paused, "test_person": x.is_test});
+            links = payments(c, &x.reference).await?;
+            let ws = c.workspace()?;
+            let paid = Some(c.read(|db| crate::payments::confirmed(db, ws, id))?).filter(|p| !p.is_empty());
+            let f = json!({"label": x.reference, "confirmed_payments": paid, "waiting_on": x.waiting_on.map(|w| enum_str(&w)).transpose()?, "deadline": x.deadline_at, "paused": x.clock == ClockState::Paused, "test_person": x.is_test});
             ("candidate", x.name, f, enum_str(&x.stage)?)
         }
         "careers_roles" => {
@@ -240,7 +296,7 @@ pub async fn copy(c: &Ctx, table: &str, id: &str) -> Result<Option<String>> {
     let v = maybe(
         c,
         "objects.project",
-        json!({"type": kind, "key": id, "title": title, "fields": fields, "state": state}),
+        json!({"type": kind, "key": id, "title": title, "fields": fields, "state": state, "links": links}),
     )
     .await?;
     Ok(v.and_then(|v| v["id"].as_str().map(Into::into)))

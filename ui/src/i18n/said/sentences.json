@@ -15917,6 +15917,10 @@
       "crate": "market"
     },
     {
+      "text": "The payment provider confirmed this payment.",
+      "crate": "careers"
+    },
+    {
       "text": "The person at {company} was the wrong one. Ask who the right person is.",
       "crate": "careers"
     },

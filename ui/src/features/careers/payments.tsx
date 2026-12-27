@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Candidate } from "@/contracts";
+import type { Candidate, Object as ObjectRecord } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
@@ -33,6 +33,9 @@ function Receipts({ id, candidate }: { id: string; candidate: string }) {
   const can = useCan();
   const record = useOp("objects.get", { id, links: true }, { topics: ["objects"] });
   const check = useAction("careers.payment_check", { quiet: true });
+  // The engine keeps this list from the provider's own answers. Nobody can link an entry into it.
+  const confirmed = (r: ObjectRecord, payment: string) =>
+    !!r.links?.some((l) => l.direction === "out" && l.rel === "confirmed_payments" && l.id === payment);
   return (
     <Load query={record}>
       {(r) => (
@@ -44,8 +47,10 @@ function Receipts({ id, candidate }: { id: string; candidate: string }) {
                 <Button size="sm" onClick={() => openPanel("doc", l.id)}>
                   {l.title}
                 </Button>
-                <span className="text-sm text-fg2">{t("Unverified by provider")}</span>
-                {can("careers.payment_check") && (
+                <span className="text-sm text-fg2">
+                  {confirmed(r, l.id) ? t("Confirmed by provider") : t("Unverified by provider")}
+                </span>
+                {can("careers.payment_check") && !confirmed(r, l.id) && (
                   <Button
                     size="sm"
                     kind="ghost"
