@@ -176,6 +176,9 @@ pub struct Wait {
     /// When it stops waiting by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<Ms>,
+    /// Read only. A provider-confirmed reset, never a workflow timer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_at: Option<Ms>,
     /// One sentence for the owner.
     #[serde(default)]
     pub because: String,
@@ -188,7 +191,15 @@ pub struct Wait {
 }
 impl Wait {
     pub fn new(kind: WaitKind, key: impl Into<String>, because: impl Into<String>) -> Wait {
-        Wait { kind, key: key.into(), until: None, because: because.into(), asks: None, data: Value::Null }
+        Wait {
+            kind,
+            key: key.into(),
+            until: None,
+            reset_at: None,
+            because: because.into(),
+            asks: None,
+            data: Value::Null,
+        }
     }
     pub fn until(mut self, t: Ms) -> Wait {
         self.until = Some(t);

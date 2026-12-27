@@ -146,6 +146,9 @@ pub struct Agent {
     pub activity: Activity,
     /// The run it is busy with, if any.
     pub run_id: Option<String>,
+    /// Work still waiting, even when a different run has the floor. From agents.list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<chausar_kernel::kernel::AgentWait>,
     /// Messages from it that the current reader has not read.
     pub unread: u32,
     pub created_at: Ms,
@@ -153,8 +156,8 @@ pub struct Agent {
 }
 
 const SELECT: &str = "SELECT a.*, (SELECT revision FROM agent_portraits WHERE agent_id=a.id) AS portrait,
-  (SELECT id FROM runs r WHERE r.agent_id=a.id AND r.state IN ('queued','working','checking','waiting','blocked') ORDER BY r.state IN ('working','checking') DESC, r.updated_at DESC LIMIT 1) AS run_id,
-  (SELECT state FROM runs r WHERE r.agent_id=a.id AND r.state IN ('queued','working','checking','waiting','blocked') ORDER BY r.state IN ('working','checking') DESC, r.updated_at DESC LIMIT 1) AS run_state,
+  (SELECT id FROM runs r WHERE r.workspace_id=a.workspace_id AND r.agent_id=a.id AND r.state IN ('queued','working','checking','waiting','blocked') ORDER BY r.state IN ('working','checking') DESC, r.updated_at DESC, r.id DESC LIMIT 1) AS run_id,
+  (SELECT state FROM runs r WHERE r.workspace_id=a.workspace_id AND r.agent_id=a.id AND r.state IN ('queued','working','checking','waiting','blocked') ORDER BY r.state IN ('working','checking') DESC, r.updated_at DESC, r.id DESC LIMIT 1) AS run_state,
   (SELECT count(*) FROM messages m JOIN conversations c ON c.id=m.conversation_id
     LEFT JOIN conversation_reads person ON person.conversation_id=c.id AND person.device_id=?1
     WHERE m.agent_id=a.id AND m.seq>CASE WHEN ?1 IS NULL THEN c.read_upto ELSE coalesce(person.read_upto,0) END AND c.kind<>'work' AND c.state<>'archived') AS unread FROM agents a";
@@ -177,10 +180,11 @@ fn load(r: &Row) -> rusqlite::Result<Agent> {
         origin: r.get("origin")?,
         activity: match run_state.as_deref() {
             None => Activity::Idle,
-            Some("waiting" | "blocked") => Activity::Waiting,
+            Some("queued" | "waiting" | "blocked") => Activity::Waiting,
             Some(_) => Activity::Working,
         },
         run_id: r.get("run_id")?,
+        waiting: vec![],
         unread: r.get("unread")?,
         created_at: r.get("created_at")?,
         updated_at: r.get("updated_at")?,

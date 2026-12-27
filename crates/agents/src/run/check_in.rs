@@ -27,6 +27,9 @@ pub(super) struct Saved {
     /// Digest of the original routine handoff. Never put the session or login in a run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reopen: Option<String>,
+    /// Display only. A locally scheduled retry is not a provider reset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_at: Option<chausar_kernel::Ms>,
 }
 
 pub(super) fn unavailable() -> Error {
@@ -83,7 +86,7 @@ pub(super) fn resolve(k: &Kernel, hub: &ProviderHub, run: &Run, a: &Agent) -> Re
         r.effort = want.effort;
     }
     let pick = Choice { provider_id: Some(r.provider_id.clone()), model: r.model.clone(), effort: r.effort };
-    let saved = Saved { choice: pick, check_in: Some(mode), limited: None, reopen: None };
+    let saved = Saved { choice: pick, check_in: Some(mode), limited: None, reopen: None, reset_at: None };
     let check = |db: &Connection| hub.check_pick(db, ws, &saved.choice).map_err(|_| unavailable());
     if run.check_in.is_some() {
         k.db().read(check)?;

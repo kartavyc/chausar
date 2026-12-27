@@ -101,7 +101,7 @@ export const runWords: StateWords = {
 const forYou = new Set<string>(["person", "approval", "connection", "receipt", "check"]);
 /** Someone else is busy with it, so to the person it is simply running. */
 const atWork = new Set<string>(["agent", "workflow", "loop"]);
-type Held = { kind: string; asks?: string | null; because?: string };
+type Held = { kind: string; asks?: string | null; because?: string; until?: number | null };
 /** An agent at work can also need the person, for a sign-in or an answer. */
 export const needsYou = (w: Held) => forYou.has(w.kind) || Boolean(w.asks);
 /** What is in the way, in a sentence. */
@@ -111,7 +111,7 @@ export const runState = (r: { state: string; waits?: WorkflowRunWait[] }) =>
     ? r.state
     : r.waits.some(needsYou)
       ? "needs_you"
-      : r.waits.some((w) => atWork.has(w.kind))
+      : r.waits.some((w) => atWork.has(w.kind) && !w.until)
         ? "running"
         : r.state;
 
@@ -142,6 +142,7 @@ export function stepState(s: { state: string; wait?: Held | null }): {
       };
       const text = t(words[kind] ?? "Waiting");
       if (s.wait?.asks) return { tone: "needs", text: t("Its agent needs you") };
+      if (kind === "agent" && s.wait?.until) return { tone: "quiet", text: t("Waiting") };
       if (needsYou({ kind })) return { tone: "needs", text };
       return { tone: atWork.has(kind) ? "working" : "quiet", text };
     }

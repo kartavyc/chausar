@@ -1,5 +1,6 @@
 //! The operations. Types here are what the app, agents and other modules see.
 
+mod agent_waits;
 pub mod draft;
 pub mod guide;
 pub mod hooks;

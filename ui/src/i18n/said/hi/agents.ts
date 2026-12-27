@@ -2,6 +2,20 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The AI has reached its limit. Chausar will check again automatically.":
+    "AI की सीमा पूरी हो गई है। चौसर अपने आप फिर से जाँच करेगा।",
+  "The AI has reached its limit. This work will continue automatically when the limit resets.":
+    "AI की सीमा पूरी हो गई है। सीमा रीसेट होते ही यह काम अपने आप आगे बढ़ेगा।",
+  "The AI is unavailable. Chausar will check again automatically.":
+    "AI अभी उपलब्ध नहीं है। चौसर अपने आप फिर से जाँच करेगा।",
+  "The agent is waiting for AI access.": "एजेंट AI की पहुँच मिलने का इंतज़ार कर रहा है।",
+  "The agent is waiting for a connection.": "एजेंट कनेक्शन का इंतज़ार कर रहा है।",
+  "The agent is waiting for an answer.": "एजेंट जवाब का इंतज़ार कर रहा है।",
+  "The agent is waiting for another task to finish.": "एजेंट दूसरे काम के पूरा होने का इंतज़ार कर रहा है।",
+  "The agent is waiting for approval.": "एजेंट मंज़ूरी का इंतज़ार कर रहा है।",
+  "The agent is waiting for the scheduled time.": "एजेंट तय समय का इंतज़ार कर रहा है।",
+  "This work is already queued for the agent.": "यह काम पहले से ही एजेंट की कतार में है।",
+  "This work is queued while the agent is paused.": "एजेंट रुका हुआ है। यह काम कतार में है।",
   "Choose an AI that is ready to answer.": "ऐसा AI चुनें जो जवाब देने के लिए तैयार हो।",
   "Exclude an image from future AI replies": "आगे के AI जवाबों से कोई तस्वीर बाहर रखें",
   "Only the sender can exclude an image.": "सिर्फ़ भेजने वाला ही तस्वीर बाहर रख सकता है।",

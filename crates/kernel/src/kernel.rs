@@ -81,6 +81,25 @@ pub struct SharedPage(pub fn(&Connection, &str, &str, &str, u32) -> Result<bool>
 /// the device was disconnected between scheduling and execution.
 pub struct ComputerOrigin(pub fn(&Connection, &str, &Actor) -> Result<bool>);
 
+/// A read-only view of current work, supplied by agents. Only the agent module
+/// reads run state. The workflow matches both the request and the step.
+pub struct AgentWaits(pub fn(&Ctx, &Connection) -> Result<HashMap<String, AgentWait>>);
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AgentWait {
+    pub run_id: String,
+    pub because: String,
+    /// When the work will be checked again, if known.
+    pub until: Option<crate::Ms>,
+    /// Only when the provider itself gave a reset time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_at: Option<crate::Ms>,
+    #[serde(skip)]
+    pub agent_id: String,
+    #[serde(skip)]
+    pub workflow_step: Option<(String, String)>,
+}
+
 /// The workflows module resolves an inbound sender for a (workspace, run)
 /// within the caller's transaction. The result is an opaque comparison key.
 pub struct WorkflowSender(pub fn(&Connection, &str, &str) -> Result<Option<String>>);

@@ -14153,6 +14153,18 @@
       "crate": "agents"
     },
     {
+      "text": "The AI has reached its limit. Chausar will check again automatically.",
+      "crate": "agents"
+    },
+    {
+      "text": "The AI has reached its limit. This work will continue automatically when the limit resets.",
+      "crate": "agents"
+    },
+    {
+      "text": "The AI is unavailable. Chausar will check again automatically.",
+      "crate": "agents"
+    },
+    {
       "text": "The Apple menu works the whole computer. Chausar never uses it.",
       "crate": "computer"
     },
@@ -14250,6 +14262,30 @@
     },
     {
       "text": "The agent is stuck: {value}",
+      "crate": "agents"
+    },
+    {
+      "text": "The agent is waiting for AI access.",
+      "crate": "agents"
+    },
+    {
+      "text": "The agent is waiting for a connection.",
+      "crate": "agents"
+    },
+    {
+      "text": "The agent is waiting for an answer.",
+      "crate": "agents"
+    },
+    {
+      "text": "The agent is waiting for another task to finish.",
+      "crate": "agents"
+    },
+    {
+      "text": "The agent is waiting for approval.",
+      "crate": "agents"
+    },
+    {
+      "text": "The agent is waiting for the scheduled time.",
       "crate": "agents"
     },
     {
@@ -17333,8 +17369,16 @@
       "crate": "agents"
     },
     {
+      "text": "This work is already queued for the agent.",
+      "crate": "agents"
+    },
+    {
       "text": "This work is not on another engine now.",
       "crate": "server"
+    },
+    {
+      "text": "This work is queued while the agent is paused.",
+      "crate": "agents"
     },
     {
       "text": "This work was cut off too many times, so it was not started again.",

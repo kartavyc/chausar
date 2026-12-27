@@ -280,6 +280,8 @@ export type Agent = {
   activity: Activity;
   /** The run it is busy with, if any. */
   run_id?: string | null;
+  /** Work still waiting, even when a different run has the floor. From agents.list. */
+  waiting?: AgentWait[];
   /** Messages from it that the current reader has not read. */
   unread: number;
   created_at: number;
@@ -429,6 +431,15 @@ export type AgentView = {
   name: string;
   autonomy: string;
   tools: string[];
+};
+
+export type AgentWait = {
+  run_id: string;
+  because: string;
+  /** When the work will be checked again, if known. */
+  until?: number | null;
+  /** Only when the provider itself gave a reset time. */
+  reset_at?: number | null;
 };
 
 export type AgentsArrange = {
@@ -16226,6 +16237,7 @@ export type WorkflowRunWait = {
   /** What the agent at work needs from the owner. */
   asks?: string | null;
   until?: number | null;
+  reset_at?: number | null;
 };
 
 export type WorkflowRunsPage = {
@@ -16532,6 +16544,8 @@ export type WorkflowWait = {
   key: string;
   /** When it stops waiting by itself. */
   until?: number | null;
+  /** Read only. A provider-confirmed reset, never a workflow timer. */
+  reset_at?: number | null;
   /** One sentence for the owner. */
   because?: string;
   /** What the agent at work is waiting for itself, when only the owner can put it right. */

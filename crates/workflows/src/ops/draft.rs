@@ -505,7 +505,8 @@ fn diagnose(ctx: &Ctx, id: &str) -> Result<WorkflowDiagnosis> {
         let steps = store::steps(c, id)?;
         let fix = |kind, text: &str, target: Option<String>| Fix { kind, text: text.into(), target };
         if matches!(run.state, RunState::Waiting | RunState::Running) {
-            let Some(w) = runs::waits(c, id)?.into_iter().next() else {
+            let mut work = super::agent_waits::AgentWork::new(ctx, c);
+            let Some(w) = runs::waits(c, id, &mut work)?.into_iter().next() else {
                 return Ok(WorkflowDiagnosis {
                     run_id: id.into(),
                     step: None,
@@ -514,6 +515,10 @@ fn diagnose(ctx: &Ctx, id: &str) -> Result<WorkflowDiagnosis> {
                     fixes: vec![],
                 });
             };
+            let mut step = steps.into_iter().find(|s| s.id == w.step_id);
+            if let Some(s) = &mut step {
+                work.explain(s)?;
+            }
             let target = w.key.split_once(':').map(|k| k.1.to_string());
             let fixes = match w.kind {
                 WaitKind::Connection => {
@@ -529,7 +534,7 @@ fn diagnose(ctx: &Ctx, id: &str) -> Result<WorkflowDiagnosis> {
             };
             return Ok(WorkflowDiagnosis {
                 run_id: id.into(),
-                step: steps.into_iter().find(|s| s.id == w.step_id),
+                step,
                 node: def.node(&w.node_id).cloned(),
                 what: w.because,
                 fixes,

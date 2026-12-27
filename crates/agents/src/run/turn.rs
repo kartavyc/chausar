@@ -529,7 +529,7 @@ impl Turn<'_> {
             }
             if run.limited.is_some() || run.reopen.is_some() {
                 tx.execute(
-                    "UPDATE runs SET choice=json_remove(choice,'$.limited','$.reopen') WHERE id=?",
+                    "UPDATE runs SET choice=json_remove(choice,'$.limited','$.reopen','$.reset_at') WHERE id=?",
                     [&run.id],
                 )?;
             }

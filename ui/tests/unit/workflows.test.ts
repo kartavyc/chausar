@@ -121,6 +121,10 @@ describe("words", () => {
     const wait = { step_id: "s", node_id: "n", key: "k", because: "" };
     expect(runState({ state: "waiting", waits: [{ ...wait, kind: "agent" }] })).toBe("running");
     expect(runState({ state: "waiting", waits: [{ ...wait, kind: "time" }] })).toBe("waiting");
+    const held = { ...wait, kind: "agent" as const, until: 12345, reset_at: 12345 };
+    expect(runState({ state: "waiting", waits: [held] })).toBe("waiting");
+    expect(stepState({ state: "waiting", wait: held }).tone).toBe("quiet");
+    expect(needsYou(held)).toBe(false);
   });
   it("finds tools by what they are called before what they say", () => {
     const tool = (name: string, title: string, about = ""): PaletteTool =>

@@ -108,8 +108,13 @@ pub(super) fn wait(k: &Kernel, run: &Run, r: &Resolved, before: &str, error: &Er
         if candidate(k, tx, &current, r, &s)?.is_none_or(|(_, binding)| binding != before) {
             return drive::fail(tx, &current, &check_in::unavailable());
         }
-        let saved =
-            Saved { choice: choice(r), check_in: run.check_in, limited: None, reopen: Some(before.into()) };
+        let saved = Saved {
+            choice: choice(r),
+            check_in: run.check_in,
+            limited: None,
+            reset_at: None,
+            reopen: Some(before.into()),
+        };
         flow::set_json(tx, &run.id, "choice", &saved)?;
         tx.execute("UPDATE run_inputs SET turn=NULL WHERE run_id=? AND turn=?", params![run.id, run.turn])?;
         tx.execute("UPDATE runs SET turn_open=0 WHERE id=?", [&run.id])?;

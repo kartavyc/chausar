@@ -319,7 +319,20 @@ pub(crate) fn register(s: &mut Setup) {
             .describe("Everyone on the team here, what each is for and whether they are busy."),
         |c: Ctx, i: AgentsList| async move {
             let ws = c.workspace()?.to_string();
-            c.read(|db| list_for(db, &ws, i.include_archived, read_key(&c, db)?.as_deref()))
+            c.read(|db| {
+                let mut agents = list_for(db, &ws, i.include_archived, read_key(&c, db)?.as_deref())?;
+                let mut by_agent = std::collections::HashMap::new();
+                for wait in crate::run::delays::current(&c, db)?.into_values() {
+                    by_agent.entry(wait.agent_id.clone()).or_insert_with(Vec::new).push(wait);
+                }
+                for a in &mut agents {
+                    if let Some(mut waits) = by_agent.remove(&a.id) {
+                        waits.sort_by(|a, b| a.run_id.cmp(&b.run_id));
+                        a.waiting = waits;
+                    }
+                }
+                Ok::<_, Error>(agents)
+            })
         },
     );
     o.add(

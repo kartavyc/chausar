@@ -7,6 +7,7 @@
 
 mod check_in;
 mod codex;
+pub(crate) mod delays;
 mod deliverables;
 pub mod drive;
 pub mod flow;
@@ -334,6 +335,7 @@ pub(crate) fn register(s: &mut Setup) {
     s.provide(std::sync::Arc::new(chausar_kernel::check_in::ValidateCheckIn(check_in::validate)));
     s.machine::<RunMachine>();
     s.machine::<waits::WaitMachine>();
+    s.provide(std::sync::Arc::new(chausar_kernel::kernel::AgentWaits(delays::current)));
     waits::register(s);
     helpers::register(s);
     notices::register(s);

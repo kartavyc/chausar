@@ -476,6 +476,44 @@ pub(crate) fn reading_is_restricted(c: &rusqlite::Connection, ws: &str) -> Resul
     .exists([ws])?)
 }
 
+/// Optional details from a plain read with no input-dependent facts. Omit
+/// them on a matching restriction, without creating an approval on inspection.
+pub fn unrestricted_read(ctx: &crate::Ctx, db: &rusqlite::Connection, tool: &str) -> Result<bool> {
+    if !matches!(ctx.actor, crate::Actor::Agent { .. } | crate::Actor::Workflow { .. }) {
+        return Ok(true);
+    }
+    if let Some(tools) = ctx.actor.reach().and_then(|r| r.tools.as_ref())
+        && !tools.iter().any(|p| matches_tool(p, tool))
+    {
+        return Ok(false);
+    }
+    let ws = ctx.workspace()?;
+    if !reading_is_restricted(db, ws)? {
+        return Ok(true);
+    }
+    let q = Question {
+        workspace_id: ws,
+        agent_id: ctx.actor.agent_id(),
+        workflow_id: ctx.actor.workflow_id(),
+        authors: &ctx.hands(db)?,
+        tool,
+        usual: Effect::Read,
+        effect: Effect::Read,
+        facts: &Facts::default(),
+        // Neither time zones nor autonomy levels restrict ordinary reads.
+        autonomy: Autonomy::Suggest,
+        timezone: "UTC",
+    };
+    let now = ctx.k.now();
+    Ok(!list(db, ws)?.iter().any(|p| {
+        p.enabled
+            && p.rule != Rule::Allow
+            && p.limits.expires_at.is_none_or(|t| t > now)
+            && p.covers(&q, None)
+            && p.may_judge(&q)
+    }))
+}
+
 /// Decide and, when an allowance is used, count it.
 pub fn decide(tx: &Tx, q: &Question) -> Result<Decision> {
     let live: Vec<Policy> = list(tx, q.workspace_id)?

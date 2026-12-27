@@ -42,7 +42,11 @@ export function useRun(id: string | null | undefined, iter?: string) {
   return useOp(
     "workflows.run_get",
     { id: id ?? "", iter },
-    { enabled: Boolean(id), topics: ["workflow_runs", "workflow_steps", "receipts", "routines"], keep: true },
+    {
+      enabled: Boolean(id),
+      topics: ["workflow_runs", "workflow_steps", "receipts", "routines", "runs"],
+      keep: true,
+    },
   );
 }
 export function useLook(

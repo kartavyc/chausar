@@ -102,6 +102,7 @@ fn rows(ctx: &Ctx, only: Option<&str>) -> Result<Vec<RoutineRow>> {
             Some(id) => vec![routines::get(c, &ws, id)?],
             None => routines::list(c, &ws, false)?,
         };
+        let mut work = super::agent_waits::AgentWork::new(ctx, c);
         all.into_iter()
             .map(|r| {
                 let last = routines::history(c, &r.id, 0, 1)?.pop();
@@ -120,7 +121,7 @@ fn rows(ctx: &Ctx, only: Option<&str>) -> Result<Vec<RoutineRow>> {
                     ).optional()?,
                     None => None,
                 };
-                let waits = attention_run_id.as_ref().or(run_id.as_ref()).map(|id| waits(c, id)).transpose()?.unwrap_or_default();
+                let waits = attention_run_id.as_ref().or(run_id.as_ref()).map(|id| waits(c, id, &mut work)).transpose()?.unwrap_or_default();
                 let reads = r.body.lines();
                 Ok(RoutineRow { revision: r.revision()?, routine: r, last, run_id, attention_run_id, waits, reads })
             })

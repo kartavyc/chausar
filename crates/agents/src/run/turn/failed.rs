@@ -85,7 +85,8 @@ pub(super) fn failed(
             && !current.profile.wait_for_ai && current.profile.fallbacks == a.profile.fallbacks {
             let choice =
                 Choice { provider_id: Some(o.provider_id.clone()), model: o.model.clone(), effort: o.effort };
-            flow::set_json(tx, &run.id, "choice", &Saved { choice, check_in: run.check_in, limited: None, reopen: None })?;
+            let saved = Saved { choice, check_in: run.check_in, limited: None, reopen: None, reset_at: None };
+            flow::set_json(tx, &run.id, "choice", &saved)?;
             flow::set_json(tx, &run.id, "tried", &tried)?;
             message::note(
                 tx,
@@ -96,12 +97,18 @@ pub(super) fn failed(
             return get(tx, &run.id);
         }
         tx.execute("UPDATE runs SET failures=? WHERE id=?", params![failures, run.id])?;
+        let reset_at = e.data.as_ref().and_then(|d| d["retry_at"].as_i64()).filter(|t| *t > tx.now);
         if let Some(client) = client && (e.code == Code::RateLimited || now.limited.is_some()) {
             // A replacement gets just this retry. A second limit belongs to the
             // new client, and an outage must return to ordinary timed backoff.
             now.choice.provider_id = Some(client.provider_id.clone());
             now.limited = (e.code == Code::RateLimited).then(|| client.client_id.clone());
-            let saved = Saved { choice: now.choice.clone(), check_in: now.check_in, limited: now.limited.clone(), reopen: None };
+            let saved = Saved {
+                choice: now.choice.clone(),
+                check_in: now.check_in,
+                limited: now.limited.clone(),
+                reopen: None, reset_at: now.limited.as_ref().and(reset_at),
+            };
             flow::set_json(tx, &run.id, "choice", &saved)?;
         }
         let wait = |title: String, until: Option<Ms>| -> Result<Run> {
@@ -121,8 +128,7 @@ pub(super) fn failed(
                 wait(e.message.clone(), None)
             }
             Code::RateLimited => {
-                let at = e.data.as_ref().and_then(|d| d["retry_at"].as_i64()).filter(|t| *t > tx.now);
-                let at = at.unwrap_or(tx.now + flow::patience(failures));
+                let at = reset_at.unwrap_or(tx.now + flow::patience(failures));
                 if failures == 1 {
                     message::note(
                         tx,

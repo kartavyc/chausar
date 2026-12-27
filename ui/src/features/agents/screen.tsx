@@ -12,7 +12,8 @@ import { useAgentActions } from "./actions";
 import { useState, useRef } from "react";
 import { type Agent, type Run, useAction, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
-import { Button, ContextMenu, IconButton, List, Load, Menu, Page, Row, Section, StateLabel } from "@/kit";
+import { said } from "@/i18n/said";
+import { Button, ContextMenu, IconButton, List, Load, Menu, Page, Row, Section, StateLabel, full } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { go, useQueryValue } from "@/shell/router";
 import { AgentDefaults } from "./defaults";
@@ -48,7 +49,7 @@ function CurrentTeam() {
   const computers = useComputers();
   const { query, team } = useAgents();
   const controls = useAgentActions();
-  const runs = useOp("runs.list", { open: true, limit: 100 }, { topics: ["messages", "tasks"] });
+  const runs = useOp("runs.list", { open: true, limit: 100 }, { topics: ["messages", "tasks", "runs"] });
   const [isNew, setNew] = useQueryValue("new");
   // A new agent is the owner's decision (`agents.create` is Admin).
   const owner = useOwner() === true;
@@ -174,7 +175,15 @@ function Member({
 }) {
   const pause = useAction("agents.pause");
   const resume = useAction("agents.resume");
-  const waiting = runs.find((r) => r.state === "waiting");
+  const attention = runs.find(
+    (r) =>
+      r.state === "waiting" &&
+      r.waiting.some(
+        (w) => ["owner", "approval", "connection"].includes(w.kind) || (w.kind === "provider" && !w.until),
+      ),
+  );
+  const waiting = attention ?? runs.find((r) => r.state === "waiting");
+  const delay = waiting ? a.waiting?.find((w) => w.run_id === waiting.id) : a.waiting?.[0];
   const busy = runs.find((r) => r.state !== "waiting");
   const paused = a.state === "paused";
   // Anyone working here may pause one; setting it going again is the owner's, and a viewer looks.
@@ -211,14 +220,24 @@ function Member({
             {a.unread > 0 && (
               <span className="mr-2 text-accent-text">{t("{n} unread", { n: a.unread })}</span>
             )}
-            {(waiting ?? busy)?.title ?? about(a)}
+            {delay ? (
+              <>
+                {waiting && <>{waiting.title} · </>}
+                {said(delay.because)}
+                {delay.until && <> · {t("Until {time}", { time: full(delay.until) })}</>}
+              </>
+            ) : (
+              (waiting ?? busy)?.title ?? about(a)
+            )}
           </>
         }
         meta={
           paused ? (
             <StateLabel state="paused" />
-          ) : waiting ? (
+          ) : attention ? (
             <StateLabel state="needs_you" />
+          ) : waiting || delay ? (
+            <StateLabel state="waiting" />
           ) : busy ? (
             <StateLabel state="working" />
           ) : null

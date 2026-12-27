@@ -1,5 +1,6 @@
 //! Starting runs, looking at them, and answering what they ask.
 
+use super::agent_waits::AgentWork;
 use super::library::pick;
 use crate::def::{Choice, Definition, Field, Kind};
 use crate::engine::flow::{Answer, Signal};
@@ -112,6 +113,8 @@ pub struct RunWait {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asks: Option<String>,
     pub until: Option<Ms>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_at: Option<Ms>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WorkflowRunGet {
@@ -470,9 +473,12 @@ fn row(r: &Row) -> rusqlite::Result<RunRow> {
 const ROW: &str = "SELECT r.*, coalesce((SELECT sum(cost_micros) FROM workflow_steps s WHERE s.run_id=r.id),0) AS cost FROM workflow_runs r";
 
 /// What a run waits for, those that need a person first.
-pub fn waits(c: &Connection, run_id: &str) -> Result<Vec<RunWait>> {
+pub(super) fn waits(c: &Connection, run_id: &str, work: &mut AgentWork) -> Result<Vec<RunWait>> {
     let mut q = c.prepare_cached("SELECT * FROM workflow_steps WHERE run_id=? AND state='waiting' AND wait_kind<>'loop' ORDER BY rowid LIMIT 50")?;
-    let steps: Vec<Step> = q.query_map([run_id], store::load_step)?.collect::<rusqlite::Result<_>>()?;
+    let mut steps: Vec<Step> = q.query_map([run_id], store::load_step)?.collect::<rusqlite::Result<_>>()?;
+    for step in &mut steps {
+        work.explain(step)?;
+    }
     let mut out: Vec<RunWait> = steps
         .into_iter()
         .filter_map(|s| {
@@ -485,6 +491,7 @@ pub fn waits(c: &Connection, run_id: &str) -> Result<Vec<RunWait>> {
                 because: w.because,
                 asks: w.asks,
                 until: w.until,
+                reset_at: w.reset_at,
             })
         })
         .collect();
@@ -553,8 +560,9 @@ fn runs(ctx: &Ctx, i: WorkflowRunsQuery) -> Result<WorkflowRunsPage> {
         let mut runs: Vec<RunRow> = q
             .query_map(params![ws, i.workflow_id, i.routine_id, states, i.trials, i.before, limit, at, rowid], row)?
             .collect::<rusqlite::Result<_>>()?;
+        let mut work = AgentWork::new(ctx, c);
         for r in runs.iter_mut().filter(|r| matches!(r.state, RunState::Running | RunState::Waiting)) {
-            r.waits = waits(c, &r.id)?;
+            r.waits = waits(c, &r.id, &mut work)?;
         }
         let next = runs.last().filter(|_| runs.len() as u32 == limit).map(|r| r.created_at);
         let skipped = if let Some(id) = &i.workflow_id
@@ -602,11 +610,13 @@ fn view(ctx: &Ctx, i: WorkflowRunGet) -> Result<WorkflowRunView> {
         let definition = store::definition(c, &run.hash)?;
         let mut q = c.prepare_cached("SELECT * FROM workflow_steps WHERE run_id=? AND iter=? ORDER BY created_at, rowid")?;
         let mut steps = vec![];
+        let mut work = AgentWork::new(ctx, c);
         let mut rounds = Map::new();
         let mut todo = vec![String::new()];
         while let Some(iter) = todo.pop() {
             let here: Vec<Step> = q.query_map([&run.id, &iter], store::load_step)?.collect::<rusqlite::Result<_>>()?;
-            for s in here {
+            for mut s in here {
+                work.explain(&mut s)?;
                 if s.kind == Kind::Each && s.progress.as_ref().is_some_and(|p| p.started > 0) {
                     let inside = if iter.is_empty() { s.node_id.clone() } else { format!("{iter}/{}", s.node_id) };
                     // Asked for, else the first that failed, else the latest.
@@ -629,7 +639,7 @@ fn view(ctx: &Ctx, i: WorkflowRunGet) -> Result<WorkflowRunView> {
         let children = kids.query_map([&run.id], row)?.collect::<rusqlite::Result<_>>()?;
         let cost = c.query_row("SELECT coalesce(sum(cost_micros),0) FROM workflow_steps WHERE run_id=?", [&run.id], |r| r.get(0))?;
         Ok(WorkflowRunView {
-            waits: if run.finished_at.is_none() { waits(c, &run.id)? } else { vec![] },
+            waits: if run.finished_at.is_none() { waits(c, &run.id, &mut work)? } else { vec![] },
             receipts: external::of_run(c, &run.id)?.into_iter().map(|r| r.for_reader(ctx)).collect(),
             routine_log: crate::routines::for_run(c, &run)?,
             run,
@@ -775,8 +785,9 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: ById| async move {
             let ws = c.workspace()?.to_string();
             c.read(|db| {
-                let s = store::step(db, &i.id)?;
+                let mut s = store::step(db, &i.id)?;
                 mine(db, &ws, &s.run_id)?;
+                AgentWork::new(&c, db).explain(&mut s)?;
                 Ok::<Step, Error>(s)
             })
         },

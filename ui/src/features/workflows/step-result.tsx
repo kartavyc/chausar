@@ -1,6 +1,6 @@
 /** What happened at one step of a run: what went in, what came out, what it cost, what to do now. */
 import { type ReactNode, useState } from "react";
-import type { WorkflowStepView } from "@/contracts";
+import type { WorkflowStepView, WorkflowWait } from "@/contracts";
 import { useOp } from "@/engine";
 import { ApprovalById } from "@/features/approvals/by-id";
 import { t, tn } from "@/i18n";
@@ -194,12 +194,14 @@ export function Readable({ value }: { value: unknown }) {
 }
 
 /** The agent a step waits for: what it needs, and the way to its work. */
-function AgentAtWork({ id, asks }: { id: string; asks?: string | null }) {
+function AgentAtWork({ id, wait }: { id: string; wait: WorkflowWait }) {
+  const { asks, because, until } = wait;
   const run = useOp("runs.get", { id }, { topics: ["runs"] }).data;
   const ai = run?.waiting.some((w) => w.kind === "provider" && !w.until);
   return (
     <div className={asks ? "rounded-md border border-wait-ring/60 bg-surface p-3" : undefined}>
-      <p className="text-fg2">{asks || t("An agent is working on it.")}</p>
+      <p className="text-fg2">{asks || t(said(because) || "An agent is working on it.")}</p>
+      {until && <p className="text-sm text-mute">{t("Until {time}", { time: full(until) })}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         {asks && ai && <Button onClick={() => go("/settings/ai")}>{t("AI settings")}</Button>}
         {run && (
@@ -225,7 +227,7 @@ export function WaitHelp({ look, step: s }: { look: RunLook; step: WorkflowStepV
   const q = questions.data?.find((x) => x.id === s.id);
   if (q) return <QuestionCard question={q} />;
   const [area, id = ""] = w.key.split(/:(.*)/s);
-  if (w.kind === "agent") return <AgentAtWork id={id} asks={w.asks} />;
+  if (w.kind === "agent") return <AgentAtWork id={id} wait={w} />;
   if (w.kind === "approval") return <ApprovalById id={id} all />;
   return (
     <div className={asks(s) ? "rounded-md border border-wait-ring/60 bg-surface p-3" : undefined}>
