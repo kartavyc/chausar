@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { Conversation, Pairing, Message } from "../../src/contracts";
-import { type Stage, test, expect } from "./fixtures";
+import { type Stage, test, expect, KEYS } from "./fixtures";
 import { caller } from "./seed";
 
 async function group(app: Stage) {
@@ -47,10 +47,14 @@ const teamText = (page: Page) => page.getByRole("textbox", { name: "Write a team
 const editor = (page: Page) => page.locator("textarea[data-message]");
 
 test("two members can talk without starting an agent and keep separate drafts when switching", async ({
-  app,
+  fresh: app,
   page,
   browser,
 }, info) => {
+  // A shared worker may still be processing a different workspace's background request.
+  // Keep the no-provider assertion strict by measuring every call on this engine.
+  await app.call("providers.connect", { id: "openai", key: KEYS.good });
+  app.ai.seen = [];
   app.ai.asked = [];
   const { ws, id, messages, runs, a } = await group(app);
   const mina = await connect(app, ws, "Mina");
