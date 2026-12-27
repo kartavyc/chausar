@@ -5,6 +5,36 @@ export const hi: Words = {
   "These versions of Chausar cannot connect. Update the app and server.":
     "चौसर के ये संस्करण आपस में जुड़ नहीं सकते। ऐप और सर्वर को अपडेट करें।",
   "This connection does not support a separate connection check.": "इस कनेक्शन की अलग से जाँच नहीं हो सकती।",
+  "Use this computer or a securely connected owner device for email sign-in.":
+    "ईमेल से साइन इन करने के लिए इस कंप्यूटर या सुरक्षित रूप से जुड़े मालिक के डिवाइस का इस्तेमाल करें।",
+  "Enter just one email address.": "सिर्फ़ एक ईमेल पता डालें।",
+  "Set up email sign-in again on this computer.": "इस कंप्यूटर पर ईमेल से साइन इन करने की सेटिंग फिर से करें।",
+  "Only the owner on this computer can set up email sign-in.":
+    "सिर्फ़ इस कंप्यूटर पर मौजूद मालिक ईमेल से साइन इन करने की सेटिंग कर सकते हैं।",
+  "Enter both the Turnstile secret and the Resend key.": "Turnstile की गुप्त कुंजी और Resend की कुंजी दोनों डालें।",
+  "Enter the HTTPS address of your Turnstile page without any parameters.":
+    "अपने Turnstile पेज का HTTPS पता बिना किसी पैरामीटर के डालें।",
+  "Enter the email settings or turn off email sign-in.": "ईमेल की सेटिंग भरें या ईमेल से साइन इन बंद करें।",
+  "Check email sign-in on this device": "इस डिवाइस पर ईमेल से साइन इन की स्थिति जाँचें",
+  "Set up email sign-in": "ईमेल से साइन इन करने की सेटिंग करें",
+  "Email a sign-in code": "साइन इन कोड ईमेल से भेजें",
+  "Sign in with an email code": "ईमेल कोड से साइन इन करें",
+  "Sign out of the email account on this device": "इस डिवाइस पर ईमेल खाते से साइन आउट करें",
+  "Set up email sign-in on this computer first.": "पहले इस कंप्यूटर पर ईमेल से साइन इन करने की सेटिंग करें।",
+  "This code is incorrect or no longer valid.": "यह कोड गलत है या अब मान्य नहीं है।",
+  "Use the latest email on the device that requested it, or ask for a new code.":
+    "जिस डिवाइस से कोड माँगा था उस पर सबसे हाल के ईमेल का कोड इस्तेमाल करें या नया कोड माँगें।",
+  "Sign out of the current email account first.": "पहले मौजूदा ईमेल खाते से साइन आउट करें।",
+  "Wait before requesting another email code.": "ईमेल पर दूसरा कोड माँगने से पहले थोड़ा इंतज़ार करें।",
+  "Do a fresh person check in a minute. Hourly limits also apply.":
+    "एक मिनट बाद फिर से पुष्टि करें कि आप इंसान हैं। हर घंटे की सीमा भी लागू है।",
+  "Email sign-in is unavailable. Try again later.": "ईमेल से साइन इन अभी उपलब्ध नहीं है। बाद में फिर कोशिश करें।",
+  "Complete a fresh person check and paste the result here.":
+    "फिर से पुष्टि करें कि आप इंसान हैं और नतीजा यहाँ पेस्ट करें।",
+  "Check the Turnstile response": "Turnstile का जवाब जाँचें",
+  "Send a one-time email code": "ईमेल पर एक बार इस्तेमाल होने वाला कोड भेजें",
+  "Resend refused the email. Check the sender and key on this computer.":
+    "Resend ने ईमेल भेजने से मना किया। इस कंप्यूटर पर भेजने वाले का पता और कुंजी जाँचें।",
   "Change access to signed-in Chrome": "साइन इन किए हुए Chrome की पहुँच बदलें",
   "Check access to signed-in Chrome": "साइन इन किए हुए Chrome की पहुँच जाँचें",
   "Chrome access changed. Check the setting on this computer and try again.":

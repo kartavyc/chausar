@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Chausar · Person check</title>
+    <style>
+      body { color-scheme: light dark; font: 1rem/1.5 system-ui, sans-serif; margin: 10vh auto; max-width: 28rem; padding: 1rem; }
+      button, textarea { font: inherit; padding: .5rem; }
+      textarea { display: block; box-sizing: border-box; width: 100%; margin: 1rem 0; }
+    </style>
+  </head>
+  <body>
+    <h1>Chausar</h1>
+    <p>Copy the result into Chausar within five minutes. Never enter your email code on this page.</p>
+    <p lang="hi">पाँच मिनट के अंदर नतीजा कॉपी करके चौसर में डालें। इस पेज पर अपना ईमेल कोड कभी न डालें।</p>
+    <!-- Replace only the public site key. Host on a separate origin from Chausar. -->
+    <div class="cf-turnstile" data-sitekey="YOUR_PUBLIC_SITE_KEY" data-action="chausar_sign_in"
+         data-callback="ready" data-expired-callback="clearResult" data-error-callback="clearResult"></div>
+    <div id="answer" hidden>
+      <textarea readonly rows="2" id="result" aria-label="Result / नतीजा"></textarea>
+      <button type="button" id="copy">Copy result / नतीजा कॉपी करें</button>
+    </div>
+    <p role="status" id="status"></p>
+    <script>
+      const answer = document.getElementById("answer");
+      const result = document.getElementById("result");
+      const message = document.getElementById("status");
+      function ready(token) {
+        result.value = token;
+        message.textContent = "";
+        answer.hidden = false;
+      }
+      function clearResult() {
+        result.value = "";
+        answer.hidden = true;
+        message.textContent = "Reload to try again. / फिर कोशिश करने के लिए पेज दोबारा खोलें।";
+      }
+      document.getElementById("copy").addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(result.value);
+          message.textContent = "Copied. Return to Chausar. / कॉपी हो गया। चौसर पर वापस जाएँ।";
+        } catch {
+          result.select();
+          message.textContent = "Copy the selected text. / चुना हुआ टेक्स्ट कॉपी करें।";
+        }
+      });
+    </script>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  </body>
+</html>

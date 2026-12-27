@@ -8,6 +8,7 @@
 //! - Every request passes the Host and Origin checks in `guard`; the engine listens only on this
 //!   computer unless `allow_remote` is set.
 
+mod account;
 pub mod devices;
 pub mod guard;
 pub mod headers;
@@ -80,6 +81,7 @@ impl Module for ServerModule {
     }
     fn migrations(&self) -> Vec<Migration> {
         vec![
+            Migration { module: "account", version: 1, sql: include_str!("account/account.sql") },
             Migration { module: "server", version: 1, sql: include_str!("server.sql") },
             Migration { module: "server", version: 2, sql: include_str!("server_2.sql") },
             // The lifecycles of other engines and of work given to them, under a name of their own.
@@ -99,11 +101,13 @@ impl Module for ServerModule {
         s.provide(self.reach.clone());
         s.people(teammates::theirs);
         devices::register(s, self.sessions.clone(), self.reach.clone());
+        account::register(s);
         resources::register(s);
         servers::register(s);
         transfer::register(s);
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
+        account::on_start(k)?;
         devices::chrome::on_start(k)?;
         let k = k.clone();
         tokio::spawn(async move { moving::settle(&k).await });

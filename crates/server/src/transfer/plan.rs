@@ -47,6 +47,8 @@ const THIS_COMPUTER: Fate =
 
 /// The fate of every table. Sorted by name.
 pub const FATES: &[(&str, Fate)] = &[
+    ("account_requests", ENGINE),
+    ("account_sessions", ENGINE),
     ("agent_portraits", Data),
     (
         "agent_sessions",
@@ -206,6 +208,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("device_teams", ENGINE),
     ("devices", ENGINE),
     ("direct_messages", ENGINE),
+    ("email_accounts", THIS_COMPUTER),
     ("event_cursors", ENGINE),
     ("events", HISTORY),
     (

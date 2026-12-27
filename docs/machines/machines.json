@@ -3119,6 +3119,59 @@
     ]
   },
   {
+    "name": "email_code",
+    "table": "account_requests",
+    "states": [
+      {
+        "name": "sending",
+        "terminal": false,
+        "explain": "Checking the request and sending the code."
+      },
+      {
+        "name": "open",
+        "terminal": false,
+        "explain": "Waiting for the email code."
+      },
+      {
+        "name": "used",
+        "terminal": true,
+        "explain": "Signed in with this code."
+      },
+      {
+        "name": "closed",
+        "terminal": true,
+        "explain": "This code can no longer be used."
+      }
+    ],
+    "events": [
+      "sent",
+      "use",
+      "close"
+    ],
+    "transitions": [
+      [
+        "sending",
+        "sent",
+        "open"
+      ],
+      [
+        "sending",
+        "close",
+        "closed"
+      ],
+      [
+        "open",
+        "use",
+        "used"
+      ],
+      [
+        "open",
+        "close",
+        "closed"
+      ]
+    ]
+  },
+  {
     "name": "file",
     "table": "files",
     "states": [

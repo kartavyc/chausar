@@ -985,6 +985,28 @@ stateDiagram-v2
 | paused |  | Paused. Messages wait in the queue until you resume. |
 | archived |  | Put away. Writing in it brings it back. |
 
+## email_code
+
+Stored in `account_requests`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> sending
+    sending --> open: sent
+    sending --> closed: close
+    open --> used: use
+    open --> closed: close
+    used --> [*]
+    closed --> [*]
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| sending |  | Checking the request and sending the code. |
+| open |  | Waiting for the email code. |
+| used | yes | Signed in with this code. |
+| closed | yes | This code can no longer be used. |
+
 ## file
 
 Stored in `files`.

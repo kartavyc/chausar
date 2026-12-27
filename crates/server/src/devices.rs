@@ -492,6 +492,9 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
                             data: json!({ "role": i.role }),
                         })?;
                         history::record(history::changed(tx, &c, &i.id, prior));
+                        if i.role != Role::Owner {
+                            crate::account::disconnect(tx, &i.id)?;
+                        }
                         if i.role != Role::Member {
                             task_people::reset(tx, &i.id)?;
                         }
@@ -543,6 +546,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
                     )?;
                     if n > 0 {
                         history::record(history::removed(tx, &i.id, c.protected_device(), "removed"));
+                        crate::account::disconnect(tx, &i.id)?;
                         tx.emit(chausar_kernel::NewEvent {
                             workspace_id: None,
                             topic: "devices".into(),

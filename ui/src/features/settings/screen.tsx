@@ -6,6 +6,7 @@ import type { ScreenProps } from "@/shell/feature";
 import { useNarrow } from "@/shell/layout";
 import { Link, usePlace } from "@/shell/router";
 import { useOwner } from "@/shell/role";
+import { Account } from "@/features/account/account";
 import { Profiles } from "@/features/browser/profiles";
 import ComputerSettings from "@/features/computer/screen";
 import { RoutineSettings } from "@/features/routines/settings";
@@ -31,6 +32,7 @@ const parts: Part[] = [
   { id: "billing", title: "Plans and credits", needs: "billing.connection", owner: true, Body: Billing },
   { id: "routines", title: "Routines", needs: "routines.list", owner: true, Body: RoutineSettings },
   { id: "workspace", title: "Workspace", Body: WorkspaceSettings },
+  { id: "account", title: "Email account", needs: "account.status", owner: true, Body: Account },
   { id: "this-device", title: "This device", Body: ThisDevice },
   { id: "privacy", title: "Privacy", Body: Privacy },
   {
