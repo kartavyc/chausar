@@ -6,10 +6,10 @@ export const hi: Words = {
   "Check GitHub device sign-in": "GitHub पर डिवाइस से साइन इन की स्थिति जाँचें",
   "Cancel GitHub device sign-in": "GitHub पर डिवाइस से साइन इन रद्द करें",
   "GitHub could not finish the device sign-in.": "GitHub पर डिवाइस से साइन इन पूरा नहीं हो सका।",
-  "Check the app client ID and try again.": "ऐप की क्लाइंट आईडी जाँचकर फिर कोशिश करें।",
+  "Check the app client ID and try again.": "ऐप की क्लाइंट ID जाँचकर फिर कोशिश करें।",
   "Only the owner can sign in to GitHub.": "सिर्फ़ मालिक GitHub में साइन इन कर सकते हैं।",
   "Enter the client ID of a GitHub app with device flow enabled.":
-    "ऐसे GitHub ऐप की क्लाइंट आईडी डालें जिसका डिवाइस फ़्लो चालू है।",
+    "ऐसे GitHub ऐप की क्लाइंट ID डालें जिसका डिवाइस फ़्लो चालू है।",
   "Private reminders to check for your reply": "आपका जवाब जाँचने के लिए निजी रिमाइंडर",
   "These are the business’s own plans. The messages themselves are in the file.":
     "ये कारोबार की अपनी योजनाएँ हैं। संदेश फ़ाइल में हैं।",

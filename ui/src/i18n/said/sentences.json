@@ -1637,6 +1637,10 @@
       "crate": "careers"
     },
     {
+      "text": "Ask the operator to check the original submission records. Do not send the application again.",
+      "crate": "careers"
+    },
+    {
       "text": "Ask the owner a question",
       "crate": "agents"
     },
@@ -4818,6 +4822,10 @@
     },
     {
       "text": "Employer",
+      "crate": "careers"
+    },
+    {
+      "text": "Employer receipt recovered from an application status check.",
       "crate": "careers"
     },
     {
@@ -19262,6 +19270,10 @@
     },
     {
       "text": "We cannot tell whether the application to {company} arrived. Check with the employer before anything else is sent.",
+      "crate": "careers"
+    },
+    {
+      "text": "We could not verify a receipt for this exact application.",
       "crate": "careers"
     },
     {
