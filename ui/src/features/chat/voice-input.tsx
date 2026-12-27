@@ -105,6 +105,9 @@ export function VoiceInput({
   setLanguage,
   talkKey,
   setKey,
+  nameFirst,
+  setNameFirst,
+  canName,
   live,
   showDevices,
   settings,
@@ -113,6 +116,9 @@ export function VoiceInput({
   setChecking,
 }: ReturnType<typeof useVoiceInput> & {
   live: boolean;
+  nameFirst: boolean;
+  setNameFirst: (value: boolean) => void;
+  canName: boolean;
   showDevices: boolean;
   checking: boolean;
   setChecking: (value: boolean) => void;
@@ -122,12 +128,16 @@ export function VoiceInput({
       <div className="flex flex-wrap items-center justify-center gap-2">
         <Segmented
           label={t("When to send")}
-          value={settings.hold ? "hold" : "open"}
+          value={settings.hold ? "hold" : nameFirst ? "named" : "open"}
           options={[
             { value: "open", label: t("Hands-free") },
+            ...(canName ? [{ value: "named", label: t("Name first") }] : []),
             { value: "hold", label: t("Hold to talk") },
           ]}
-          onChange={(v) => change({ hold: v === "hold" })}
+          onChange={(v) => {
+            setNameFirst(v === "named");
+            if (v !== "named") change({ hold: v === "hold" });
+          }}
         />
         {settings.hold && (
           <label className="flex items-center gap-1 text-fg2">

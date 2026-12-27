@@ -1,4 +1,4 @@
-import { AudioLines, Mic, MicOff, PhoneOff, ShieldCheck, Square, Volume2, VolumeX } from "lucide-react";
+import { AudioLines, Mic, MicOff, PhoneOff, Play, ShieldCheck, Square, Volume2, VolumeX } from "lucide-react";
 import { Dialog as D } from "radix-ui";
 import { useLayoutEffect, useState } from "react";
 import { useOwner } from "@/shell/role";
@@ -72,9 +72,11 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
   // Changing the Home default in another window is for the next call.
   // Keep this call's header, typed drafts and audio bound to the same person.
   const [start] = useState(current);
-  const target = start.home ? start : current;
+  // A name learned mid-call cannot take over a spoken request.
+  const [nameFirst, setNameFirst] = useState(false);
+  const target = start.home || nameFirst ? start : current;
   const [live, setLive] = useState(false);
-  const v = useVoiceCall(target, live);
+  const v = useVoiceCall(target, live, nameFirst);
   const [checking, setChecking] = useState(false);
   const [settings, setSettings] = useState(false);
   const { hold } = v.settings;
@@ -212,7 +214,11 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
             <MicHelp />
           </div>
         )}
-        {v.unspoken && <p className="pt-3 text-center text-sm text-fg2">{v.unspoken}</p>}
+        {v.unspoken && (
+          <p aria-live="polite" className="pt-3 text-center text-sm text-fg2">
+            {v.unspoken}
+          </p>
+        )}
         {ready ? (
           <div
             className={cx(
@@ -224,6 +230,9 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
               <VoiceInput
                 language={v.language}
                 setLanguage={v.setLanguage}
+                nameFirst={nameFirst}
+                setNameFirst={setNameFirst}
+                canName={start.recipients.length === 1 || (!!v.room && start.recipients.length > 0)}
                 talkKey={v.talkKey}
                 setKey={v.setKey}
                 live={live}
@@ -269,6 +278,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
                       )}
                     </p>
                   )}
+                  {!hold && <p>{t("Say “pause reading”, “resume reading” or “mute microphone”.")}</p>}
                   <details>
                     <summary className="mx-auto w-fit cursor-pointer rounded px-2 py-1 hover:bg-hover">
                       {t("Keyboard shortcuts")}
@@ -326,6 +336,11 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
             >
               {t("Read aloud")}
             </Button>
+            {v.canResume && (
+              <Button size="sm" icon={Play} onClick={v.resume}>
+                {t("Resume reading")}
+              </Button>
+            )}
             {v.readBack && (
               <label className="flex items-center gap-1 text-sm text-fg2">
                 {t("Next reply")}

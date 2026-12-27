@@ -137,16 +137,24 @@ export function VoiceStage({
     ? hasVoice
       ? t("Microphone off. Only device voices can read replies.")
       : t("Microphone off. No device voice is available. Read replies below.")
-    : turnHint({
-        checking,
-        ready,
-        allowed,
-        hold: v.settings.hold,
-        pressed: started || v.capture === "starting",
-        hasChat: !!v.room,
-        speaking: !!v.speaking,
-        off,
-      });
+    : v.nameFirst && !checking && allowed && !off
+      ? ready
+        ? t(
+            "For this call, say “Hey” and one agent’s full name before each sentence. All speech is transcribed. Everyone in the chat can read the messages.",
+          )
+        : v.speaking
+          ? t("Say “pause reading” or start a new request with “Hey” and the agent’s name.")
+          : t("Start each request with “Hey” and the agent’s full name.")
+      : turnHint({
+          checking,
+          ready,
+          allowed,
+          hold: v.settings.hold,
+          pressed: started || v.capture === "starting",
+          hasChat: !!v.room,
+          speaking: !!v.speaking,
+          off,
+        });
   const ModeIcon = remote ? Cloud : Laptop;
   const Icon = v.speaking
     ? Volume2

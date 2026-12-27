@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef } from "react";
 import { useWho } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
-import { spokenText, type useVoiceCall } from "./voice-call";
+import type { useVoiceCall } from "./voice-call";
+import { spokenText } from "./voice-playback";
 
 type Call = ReturnType<typeof useVoiceCall>;
 

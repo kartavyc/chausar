@@ -76,7 +76,7 @@ export class Ear {
   private quiet = 0;
   private inSpeech = false;
   /** While Chausar speaks, only a voice clearly louder than its own counts. */
-  over = false;
+  playing: () => boolean = () => false;
   private overFloor = 0;
   onLevel: (l: Level) => void = () => {};
   onStart: () => void = () => {};
@@ -158,8 +158,9 @@ export class Ear {
     if (this.onFrame) return this.onFrame(this.down(x, rate));
     if (!this.inSpeech) this.floor = this.floor * 0.95 + Math.min(rms, 0.05) * 0.05;
     // While Chausar speaks, what the microphone still hears of it sets the bar; a voice must be well above it.
-    const gate = this.over ? Math.max(0.03, this.overFloor * 2.5) : Math.max(0.012, this.floor * 3);
-    if (this.over && rms < gate) this.overFloor = this.overFloor * 0.97 + rms * 0.03;
+    const over = this.playing();
+    const gate = over ? Math.max(0.03, this.overFloor * 2.5) : Math.max(0.012, this.floor * 3);
+    if (over && rms < gate) this.overFloor = this.overFloor * 0.97 + rms * 0.03;
     const speaking = rms > gate;
     if (speaking) {
       this.loud += ms;
@@ -172,7 +173,7 @@ export class Ear {
       this.before.push(this.down(x, rate));
       if (this.before.length > 6) this.before.shift();
       // Two tenths of a second of voice, so a cough or a click does not start anything.
-      if (this.loud >= (this.over ? 300 : 200)) {
+      if (this.loud >= (over ? 300 : 200)) {
         this.inSpeech = true;
         this.taking = [...this.before];
         this.before = [];

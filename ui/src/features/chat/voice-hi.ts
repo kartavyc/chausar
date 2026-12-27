@@ -103,6 +103,24 @@ export const voiceHi = {
   "Sound detected. Microphone off.": "आवाज़ आ रही है। माइक बंद है।",
   "Selected microphone unavailable. Choose another input.": "चुना हुआ माइक उपलब्ध नहीं है। दूसरा माइक चुनें।",
   "When to send": "कब भेजें",
+  "Listening for a name": "नाम सुन रहे हैं",
+  "I heard the reply through the microphone. Try headphones or lower the volume.":
+    "माइक से वही जवाब सुनाई दिया। हेडफ़ोन लगाएँ या आवाज़ धीमी करें।",
+  "Name first": "पहले नाम लें",
+  "For this call, say “Hey” and one agent’s full name before each sentence. All speech is transcribed. Everyone in the chat can read the messages.":
+    "इस कॉल में हर वाक्य की शुरुआत में “सुनो” और एक एजेंट का पूरा नाम बोलें। सारी बातचीत को टेक्स्ट में बदला जाता है। चैट में सभी लोग संदेश पढ़ सकते हैं।",
+  "Say “pause reading” or start a new request with “Hey” and the agent’s name.":
+    "“पढ़ना रोको” कहें या “सुनो” और एजेंट के नाम से नया सवाल शुरू करें।",
+  "Start each request with “Hey” and the agent’s full name.":
+    "हर सवाल की शुरुआत में “सुनो” और एजेंट का पूरा नाम बोलें।",
+  "Say “pause reading”, “resume reading” or “mute microphone”.": "“पढ़ना रोको”, “आगे पढ़ो” या “माइक बंद करो” कहें।",
+  "Resume reading": "आगे पढ़ें",
+  "No paused reply to resume.": "कोई जवाब बीच में नहीं रुका है।",
+  "The reply changed. Check the chat before reading it again.": "जवाब बदल गया है। दोबारा सुनने से पहले चैट देखें।",
+  "Nothing sent. Repeat the name and a complete sentence.": "कुछ नहीं भेजा गया। नाम और पूरा वाक्य फिर से बोलें।",
+  "Nothing sent. Start with “Hey” and one agent’s full name.":
+    "कुछ नहीं भेजा गया। पहले “सुनो” और एक एजेंट का पूरा नाम बोलें।",
+  "Check Saved drafts before trying again.": "फिर से कोशिश करने से पहले सहेजे गए ड्राफ़्ट देखें।",
   "Hands-free": "हाथ लगाए बिना",
   "{seconds} sec": "{seconds} सेकंड",
   Microphone: "माइक्रोफ़ोन",
@@ -200,5 +218,5 @@ export const voiceHi = {
   "I saved an unfinished sentence in your draft.": "मैंने अधूरा वाक्य आपके ड्राफ़्ट में रख दिया है।",
   "No local voice for this language. You can read the reply below.":
     "इस डिवाइस में इस भाषा की आवाज़ नहीं है। जवाब नीचे पढ़ें।",
-  "Playback stopped. Read the reply below.": "आवाज़ रुक गई। जवाब नीचे पढ़ें।",
+  "Playback stopped. Resume or read the reply below.": "आवाज़ रुक गई। आगे सुनें या नीचे जवाब पढ़ें।",
 };

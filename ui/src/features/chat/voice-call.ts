@@ -1,26 +1,15 @@
 /** A call belongs to one visible studio and one chat, never to the route behind it. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Agent, Choice, Message, VoiceStatus } from "@/contracts";
+import type { Agent, Choice, VoiceStatus } from "@/contracts";
 import { asError, EngineError, useCall, useOp, useStatus } from "@/engine";
 import { t } from "@/i18n";
 import type { DraftStore } from "./drafts";
 import { useStartChat } from "./send";
-import { liveTurn, readLive } from "./voice-stream";
+import { liveTurn } from "./voice-stream";
 import { inputError, useVoiceInput } from "./voice-input";
-import { useVoiceChoice } from "./voice-choices";
-import {
-  base64,
-  Ear,
-  languageOf,
-  micProblem,
-  listenIn,
-  sentences,
-  speak,
-  stopSpeaking,
-  timings,
-  useLatest,
-  voiceFor,
-} from "./voice";
+import { useVoicePlayback } from "./voice-playback";
+import { completeSentence, handsFreeTurn } from "./voice-turn";
+import { base64, Ear, micProblem, listenIn, timings, useLatest } from "./voice";
 
 export type VoiceTarget = {
   home?: { agent: string };
@@ -31,20 +20,9 @@ export type VoiceTarget = {
 };
 
 type Capture = "typing" | "ready" | "starting" | "listening" | "hearing" | "muted" | "idle";
-type Reading = { id: string; said: number; text: string; started: boolean };
-const whole = (s: string) => /[.!?।॥]["')\]]*$/.test(s.trim());
 
-export function spokenText(message: Message) {
-  let text = message.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n\n");
-  if (message.parts.some((p) => p.type === "card" && p.kind === "approval"))
-    text += "\n\n" + t("It needs your yes on the screen.");
-  return text.trim();
-}
-
-export function useVoiceCall(target: VoiceTarget, live: boolean) {
-  const voices = useVoiceChoice();
+export function useVoiceCall(target: VoiceTarget, live: boolean, nameFirst: boolean) {
   const [partial, caption] = useState("");
-  const playback = useRef<AbortController | null>(null);
   const call = useCall();
   const startChat = useStartChat();
   const online = useStatus().state === "online";
@@ -57,17 +35,15 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
   const [blocked, setBlocked] = useState(false);
   const [error, fail] = useState("");
   const [unspoken, notice] = useState("");
-  const [reading, show] = useState<Reading | null>(null);
-  const [readBack, setReadBack] = useState(true);
   const inputSettings = useVoiceInput();
-  const { settings, change } = inputSettings;
+  const { change } = inputSettings;
+  // Name first lasts for this call. Keep the device's push-to-talk choice intact.
+  const settings = nameFirst ? { ...inputSettings.settings, hold: false } : inputSettings.settings;
   const { speed, hold } = settings;
   const [levels, level] = useState<number[]>([]);
   const ear = useRef<Ear | null>(null);
-  const current = useRef<Reading | null>(null);
   const incoming = useRef(Promise.resolve());
   const startTime = useRef(0);
-  const spoken = useRef(new Set<string>());
   const pending = useRef("");
   const held = useRef<ReturnType<typeof setTimeout> | null>(null);
   const token = useRef<AbortController | null>(null);
@@ -84,6 +60,32 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
     () => (messages.data ?? []).filter((m) => m.seq > (after ?? Infinity)).reverse(),
     [messages.data, after],
   );
+  const playback = useVoicePlayback({
+    lines,
+    ear,
+    live,
+    speed,
+    startTime,
+    wait,
+    notice,
+    enabled:
+      online &&
+      !!room &&
+      after !== null &&
+      !writing &&
+      capture !== "ready" &&
+      capture !== "starting" &&
+      capture !== "hearing" &&
+      !(hold && capture === "listening") &&
+      !(live && capture === "muted"),
+  });
+  const { reading, interrupt, finish, resume } = playback;
+  const saveForReview = (text: string, uncertain = false) => {
+    target.source.set((d) => ({
+      ...d,
+      saved: [{ id: crypto.randomUUID(), text, files: [], home: target.home, uncertain }, ...d.saved],
+    }));
+  };
   const preserve = (words: string) => {
     if (words) target.source.set((d) => ({ ...d, text: [d.text, words].filter(Boolean).join("\n\n") }));
   };
@@ -92,18 +94,8 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
     preserve(pending.current);
     pending.current = "";
   };
-  const interrupt = () => {
-    const r = current.current;
-    if (!r) return;
-    current.current = null;
-    if (ear.current) ear.current.over = false;
-    playback.current?.abort();
-    playback.current = null;
-    stopSpeaking();
-    show(null);
-    void call("messages.heard", { id: r.id, upto: r.said }).catch(() => {});
-  };
   const mute = () => {
+    playback.cancelResume();
     token.current?.abort();
     token.current = null;
     ear.current?.stop();
@@ -115,13 +107,13 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
   };
   const stop = () => {
     mute();
-    interrupt();
+    void finish();
   };
   const suspend = () => {
     if (capture === "ready") return;
-    setReadBack(false);
+    playback.setReadBack(false);
     if (capture === "typing") {
-      interrupt();
+      void finish();
       return;
     }
     stop();
@@ -141,10 +133,10 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
     };
   }, [latest]);
   useEffect(() => {
-    if (!online && (ear.current || current.current)) {
+    if (!online && (ear.current || reading || token.current)) {
       latest.current.suspend();
     }
-  }, [latest, online]);
+  }, [latest, online, reading]);
 
   // Releasing the control closes the microphone straight away. Only a deliberate
   // release over the same control can leave a transcription in flight.
@@ -166,22 +158,30 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
     level([]);
     setCapture("idle");
   };
-  const deliver = async (words: string, endedAt: number, ctl: AbortController) => {
+  const deliver = async (
+    words: string,
+    endedAt: number,
+    ctl: AbortController,
+    addressed?: { id: string; name: string },
+  ) => {
+    ctl.signal.throwIfAborted();
+    await finish();
     ctl.signal.throwIfAborted();
     wait(true);
     startTime.current = endedAt;
     const id = roomRef.current;
     try {
-      if (target.home && !id) {
-        const { agent } = target.home;
+      const agent = addressed?.id ?? (!id ? target.home?.agent : undefined);
+      if (agent !== undefined) {
         const active = await call("agents.get", { id: agent }, ctl.signal);
         ctl.signal.throwIfAborted();
         if (
           active.id !== agent ||
           active.state !== "active" ||
           active.hidden ||
-          target.recipients.length !== 1 ||
-          target.recipients[0]?.id !== agent
+          (target.home && target.home.agent !== agent) ||
+          (addressed && active.name !== addressed.name) ||
+          (!id && (target.recipients.length !== 1 || target.recipients[0]?.id !== agent))
         )
           throw new EngineError({
             code: "conflict",
@@ -189,10 +189,14 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
           });
       }
       if (id) {
-        await call("messages.send", { conversation_id: id, text: words });
+        await call("messages.send", {
+          conversation_id: id,
+          text: words,
+          to: addressed ? [addressed.id] : undefined,
+        });
       } else {
         await startChat(
-          { text: words, files: [], to: [], choice: target.choice ?? undefined },
+          { text: words, files: [], to: addressed ? [addressed.id] : [], choice: target.choice ?? undefined },
           target.recipients.map((a) => a.id),
           {
             signal: ctl.signal,
@@ -220,7 +224,6 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
     const ctl = token.current;
     if (!ctl || capture !== "typing" || !online)
       throw new Error(t("Connection lost. Your microphone is off."));
-    interrupt();
     // Do not play old history or replies received while the person
     // was still deciding what to send in an existing chat.
     if (after === null && roomRef.current) {
@@ -233,10 +236,12 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
   const begin = async (consent: VoiceStatus, privateMode: boolean) => {
     if (ear.current || !online || (hold && writing)) return;
     if (hold) interrupt();
+    const named = !hold && nameFirst;
     const ctl = new AbortController();
     token.current = ctl;
     const e = new Ear();
     ear.current = e;
+    e.playing = playback.isReading;
     const active = () => token.current === ctl && !ctl.signal.aborted;
     e.pause = hold ? Infinity : settings.pause;
     if (hold)
@@ -286,7 +291,7 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
     const openStream = () => {
       caption("");
       const stream = liveTurn(call, ctl.signal, (part) => {
-        if (active() && turn === stream) caption(part.transcript);
+        if (active() && turn === stream && !named) caption(part.transcript);
       });
       turn = stream;
       void stream.result.catch(() => {
@@ -295,9 +300,10 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
         fail(t("Live audio stopped. Try the local voice."));
       });
     };
+    let cutIn: string | null = null;
     e.onStart = () => {
       if (!active()) return;
-      interrupt();
+      cutIn = playback.cutIn();
       if (held.current) clearTimeout(held.current);
       setCapture("hearing");
       if (live && !hold) openStream();
@@ -309,6 +315,7 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
         for (const sample of clips) turn?.push(sample);
         clips.length = 0;
       }
+      const pausedHere = cutIn;
       const opened = turn;
       if (opened) opened.finish();
       setCapture("listening");
@@ -334,11 +341,45 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
           const text = await hear();
           if (active() && turn === opened) caption("");
           timings.heard.push(Math.round(performance.now() - endedAt));
-          if (!active()) return preserve(text);
+          const turnInput = hold
+            ? { kind: "message" as const, text, to: undefined }
+            : handsFreeTurn(text, named ? target.recipients : undefined, pausedHere ?? undefined);
+          // Never put side conversations, controls or a late name-gated
+          // transcript into the regular composer after the microphone closed.
+          if (!active()) {
+            if (!named && turnInput.kind === "message") preserve(text);
+            return;
+          }
+          if (turnInput.kind !== "message") {
+            flush();
+            if (turnInput.kind === "mute") {
+              mute();
+              notice("");
+            } else if (turnInput.kind === "resume") {
+              if (!resume()) notice(t("No paused reply to resume."));
+            } else if (turnInput.kind === "pause") {
+              interrupt();
+              notice("");
+            } else if (turnInput.kind === "echo") {
+              notice(t("I heard the reply through the microphone. Try headphones or lower the volume."));
+            } else {
+              // Recover from noise locally. Never start a second paid read automatically.
+              if (pausedHere !== null && !live) resume();
+              notice(
+                turnInput.kind === "incomplete"
+                  ? t("Nothing sent. Repeat the name and a complete sentence.")
+                  : named
+                    ? t("Nothing sent. Start with “Hey” and one agent’s full name.")
+                    : t("No speech detected. Try again."),
+              );
+            }
+            return;
+          }
           if (!text) return;
+          notice("");
           pending.current = [pending.current, text].filter(Boolean).join(" ");
           if (held.current) clearTimeout(held.current);
-          if (!hold && !whole(pending.current)) {
+          if (!hold && !completeSentence(pending.current)) {
             held.current = setTimeout(() => {
               if (!active() || e.hearing) return;
               flush();
@@ -349,9 +390,13 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
           const words = pending.current;
           pending.current = "";
           try {
-            await deliver(words, endedAt, ctl);
+            await deliver(words, endedAt, ctl, turnInput.to);
           } catch (err) {
-            preserve(words);
+            const uncertain = asError(err).code === "uncertain";
+            if (named || uncertain) {
+              saveForReview(words, uncertain);
+              notice(t("Check Saved drafts before trying again."));
+            } else preserve(words);
             throw err;
           }
         })
@@ -377,7 +422,6 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
       startingMic = true;
       await e.start(settings.deviceId);
       if (!active()) return e.stop();
-      e.over = !!current.current;
       setCapture("listening");
     } catch (err) {
       if (!active()) return;
@@ -387,86 +431,7 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
     }
   };
 
-  useEffect(() => {
-    if (
-      document.hidden ||
-      !online ||
-      !room ||
-      after === null ||
-      capture === "ready" ||
-      capture === "starting" ||
-      capture === "hearing" ||
-      (hold && capture === "listening") ||
-      (live && capture === "muted") ||
-      writing ||
-      current.current
-    )
-      return;
-    // Let the transcript paint before reading it. A quick close or a fresh
-    // utterance in this frame cancels the pending read before any audio starts.
-    const frame = requestAnimationFrame(() => {
-      if (document.hidden || ear.current?.hearing || current.current) return;
-      for (const m of lines) {
-        if (m.sender.kind !== "agent" || m.state === "writing" || spoken.current.has(m.id)) continue;
-        spoken.current.add(m.id);
-        wait(false);
-        if (m.state !== "complete") continue;
-        const text = spokenText(m);
-        if (!text || !readBack) continue;
-        const local = voices.local(m.sender.agent_id) ?? voiceFor(languageOf(text));
-        if (!live && !local?.localService) {
-          notice(t("No local voice for this language. You can read the reply below."));
-          continue;
-        }
-        const r: Reading = { id: m.id, text, said: 0, started: false };
-        current.current = r;
-        if (ear.current) ear.current.over = true;
-        show({ ...r });
-        const ctl = new AbortController();
-        playback.current = ctl;
-        const events = {
-          started: () => {
-            if (current.current !== r) return;
-            r.started = true;
-            show({ ...r });
-            if (startTime.current) timings.spoke.push(Math.round(performance.now() - startTime.current));
-          },
-          progress: (n: number) => {
-            if (current.current === r) {
-              r.said = n;
-              show({ ...r });
-            }
-          },
-        };
-        const localRead = () => speak(m.id, text, { ...events, rate: speed, voice: local ?? undefined });
-        const play = live
-          ? readLive(call, ctl.signal, text, voices.remote(m.sender.agent_id), speed, events).catch(() => {
-              if (current.current === r && !r.started && local?.localService) {
-                notice(t("Live playback failed. Reading on this device instead."));
-                return localRead();
-              }
-              return { all: false };
-            })
-          : localRead();
-        void play.then((result) => {
-          if (current.current !== r) return;
-          playback.current = null;
-          current.current = null;
-          if (ear.current) ear.current.over = false;
-          if (!result.all) notice(t("Playback stopped. Read the reply below."));
-          show(null);
-        });
-        break;
-      }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [online, room, after, capture, writing, readBack, speed, lines, reading, live, voices, call, hold]);
-
   const speaking = reading?.started;
-  const sentence = useMemo(
-    () => (reading ? sentences(reading.text).find((s) => s.end > reading.said) : null),
-    [reading],
-  );
   const state =
     capture === "typing"
       ? speaking
@@ -488,7 +453,9 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
                     ? t("Thinking")
                     : capture === "idle"
                       ? t("Ready to talk")
-                      : t("Listening");
+                      : nameFirst
+                        ? t("Listening for a name")
+                        : t("Listening");
   return {
     room,
     keyboard,
@@ -511,20 +478,15 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
     speed,
     setSpeed: (speed: number) => change({ speed }),
     ...inputSettings,
+    settings,
     release,
     writing,
     speaking,
-    sentence,
     online,
-    readBack,
-    togglePlayback: () => {
-      if (readBack) interrupt();
-      setReadBack(!readBack);
-    },
+    nameFirst,
+    ...playback,
     begin,
     mute,
-    interrupt,
-    reading,
     stop,
   };
 }

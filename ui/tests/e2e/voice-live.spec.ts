@@ -97,7 +97,13 @@ test("live voice streams before the pause, sends only the final transcript and s
   expect(local).toBe(0);
   await button("Interrupt").click();
   await expect.poll(() => interrupted).toBe(1);
+  await expect(button("Resume reading")).toBeVisible();
+  expect(readings).toEqual(["cedar"]);
+  await button("Resume reading").click();
+  await expect(modal.getByRole("status")).toHaveText("Speaking");
+  expect(readings).toEqual(["cedar", "cedar"]);
   await button("End").click();
+  await expect.poll(() => interrupted).toBe(2);
   await expect
     .poll(() => page.evaluate(() => (window as Window & { activeMic?: boolean }).activeMic))
     .toBe(false);
@@ -112,7 +118,7 @@ test("live voice streams before the pause, sends only the final transcript and s
   await expect(modal).toContainText("Temporary words");
   await expect(modal.getByText("OpenAI live audio")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect.poll(() => interrupted).toBe(2);
+  await expect.poll(() => interrupted).toBe(3);
   expect(turns.size).toBe(0);
   expect(sent).toEqual(["Show the next task."]);
 });
