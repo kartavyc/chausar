@@ -23,6 +23,9 @@ const same = (a: Choice | null, b: Choice | null) =>
   (a?.provider_id ?? null) === (b?.provider_id ?? null) &&
   (a?.model ?? null) === (b?.model ?? null) &&
   (a?.effort ?? null) === (b?.effort ?? null);
+// A pending reset to agent settings is different from no scheduled change.
+const sameNext = (a: NextChatAi | null, b: NextChatAi | null) =>
+  Boolean(a) === Boolean(b) && same(a?.choice ?? null, b?.choice ?? null);
 
 /** The preference for the next reply. Never use this as evidence of which model replied. */
 function describe(want: Choice, usual: Choice | undefined, providers: Provider[], compact = false) {
@@ -105,11 +108,7 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
     !value.provider_id ||
     Boolean(provider && (!value.model || model) && (!value.effort || model?.efforts?.includes(value.effort)));
   const moved = openedBusy !== busy;
-  const stale =
-    moved ||
-    !same(previous, selected) ||
-    Boolean(previousNext) !== Boolean(next) ||
-    !same(previousNext?.choice ?? null, next?.choice ?? null);
+  const stale = moved || !same(previous, selected) || !sameNext(previousNext, next);
   const chosen = value.provider_id ? value : null;
   const changed = !same(previousNext ? (previousNext.choice ?? null) : previous, chosen);
   const cancelNext = busy && next && same(chosen, selected);
@@ -119,7 +118,21 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
     schedule.mutate(
       { id: c.id, previous, previous_next: previousNext, next: target },
       {
-        onSuccess: () => show(false),
+        onSuccess: (updated) => {
+          // The owner may reopen before the event refresh. Keep an already
+          // refreshed choice if another window or a drained queue won the race.
+          patch("conversations.get", { id: c.id }, (cached) => {
+            if (
+              cached.updated_at > updated.updated_at ||
+              !same(cached.choice ?? null, previous) ||
+              !sameNext(cached.next_ai ?? null, previousNext) ||
+              !(cached.active.length || cached.queued)
+            )
+              return cached;
+            return { ...cached, next_ai: updated.next_ai, updated_at: updated.updated_at };
+          });
+          show(false);
+        },
       },
     );
   };

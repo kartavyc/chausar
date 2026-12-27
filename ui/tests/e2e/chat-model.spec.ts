@@ -248,6 +248,21 @@ test("the next AI can be scheduled, revised or cancelled without redirecting que
 }, info) => {
   const ws = await fresh.workspace("Planning studio");
   const c = await openChat(fresh, ws);
+  // The cancellation acknowledgement can arrive before the conversation refresh.
+  // Hold that refresh until the picker has reopened on the acknowledged choice.
+  let hold = false;
+  const resume: Array<() => void> = [];
+  await page.routeWebSocket(/.*/, (socket) => {
+    const engine = socket.connectToServer();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (hold && frame.op === "conversations.get" && frame.input.id === c.id) {
+        resume.push(() => engine.send(message));
+        return;
+      }
+      engine.send(message);
+    });
+  });
   await fresh.call("conversations.pause", { id: c.id }, ws);
   const queued = (await fresh.call(
     "messages.send",
@@ -286,9 +301,18 @@ test("the next AI can be scheduled, revised or cancelled without redirecting que
   await expect(later).toBeDisabled();
   await page.keyboard.press("Escape");
   await pick(page).click();
+  hold = true;
   await dialog.getByRole("button", { name: "Cancel scheduled change" }).click();
   await expect(dialog).not.toBeVisible();
   await expect.poll(async () => (await current(fresh, ws, c.id)).next_ai ?? null).toBeNull();
+  await expect(pick(page)).not.toHaveAccessibleName(/After the queue clears/);
+  await pick(page).click();
+  await expect(dialog.getByRole("button", { name: "Choose next AI" })).toBeEnabled();
+  await expect.poll(() => resume.length).toBeGreaterThan(0);
+  hold = false;
+  for (const send of resume) send();
+  await expect(dialog.getByRole("button", { name: "Choose next AI" })).toBeEnabled();
+  await page.keyboard.press("Escape");
   await select();
   await fresh.call("messages.queue_cancel", { id: queued.message_id }, ws);
   await expect.poll(async () => (await current(fresh, ws, c.id)).choice).toEqual(expected);
