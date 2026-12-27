@@ -227,9 +227,9 @@
       },
       {
         "id": "OB-messaging-003",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/chat-queue-steer.spec.ts",
-        "note": "The queue supports correcting work in progress. The local test checks the transcript, but has not demonstrated delivery to the right provider with two agents streaming."
+        "note": "The selected provider receives a correction once and the other receives none. Both original runs finish. A queued message with no clear addressee requires a choice. These tests use two local streaming providers."
       },
       {
         "id": "OB-messaging-004",
@@ -239,9 +239,9 @@
       },
       {
         "id": "OB-messaging-005",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/chat-queue-steer.spec.ts",
-        "note": "A waiting message can interrupt a reply. Verify the intended recipient and exactly one delivery while another teammate is still replying."
+        "note": "Stop and send interrupts the matching sole active reply. The local test checks the recipient, request counts and pending messages. While several agents are replying it leaves the message queued."
       },
       {
         "id": "OB-messaging-006",
@@ -1097,15 +1097,15 @@
       },
       {
         "id": "OB-communications-017",
-        "status": "missing",
-        "file": "ui/src/features/chat/meetings.tsx",
-        "note": "Meeting notes record a local microphone. There is no equivalent guest invitation, admission status, live remote transcript or leave and reconnect control for a hosted call."
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-meeting-online.spec.ts",
+        "note": "The owner can request a visible Recall.ai participant, check admission and leave. The local test uses a simulated service. Live captions, a chat invitation and recovery across separate visits need verification."
       },
       {
         "id": "OB-communications-018",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-meeting.spec.ts",
-        "note": "Recorded meetings support transcription and a reviewed follow-up. Separate participant questions and replies visible to the call from private notes, and identify a partial summary or transcript fallback."
+        "file": "ui/tests/e2e/chat-meeting-online.spec.ts",
+        "note": "An owner can approve an exact group message and request a separate speaker transcript. Automatic replies to participant questions and a private meeting summary still need work."
       },
       {
         "id": "OB-communications-019",
@@ -1578,8 +1578,8 @@
       {
         "id": "OB-memory-004",
         "status": "partial",
-        "file": "crates/agents/src/context.rs",
-        "note": "Workspace instructions reach every agent. Personality is set individually."
+        "file": "ui/tests/e2e/agent-guidance.spec.ts",
+        "note": "Workspace instructions and shared style reach the lead and an existing specialist. A specialist can override and later inherit the style. Workspace settings do not automatically apply across every workspace on a server."
       },
       {
         "id": "OB-memory-005",
@@ -1595,9 +1595,9 @@
       },
       {
         "id": "OB-memory-007",
-        "status": "partial",
-        "file": "crates/agents/tests/chat_ai.rs",
-        "note": "A scripted provider received the original request and recent corrections from seeded history. Verify a real change between two local provider sessions across a restart."
+        "status": "tested",
+        "file": "crates/agents/tests/provider_handoff.rs",
+        "note": "After two restarts, a second scripted provider receives the prior decision and newest correction on its first request and retry. The previous session, raw excerpts, private reasoning and tool results are excluded."
       },
       {
         "id": "OB-onboarding-001",
@@ -2099,9 +2099,9 @@
         "id": "RZ-003",
         "area": "Conversation",
         "name": "Leave one agent running and stop another",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/chat-team.spec.ts",
-        "note": "The stop test holds work before the agents start. It checks remaining active IDs. Stop one of two streaming replies and verify only the other finishes, including after a reload.",
+        "note": "With two providers streaming, cancel one reply and let the other finish. After reopening, check that no late output from the cancelled agent appeared.",
         "upstream": [
           "packages/adapters/src/bots/group-post.ts"
         ]
@@ -2484,9 +2484,9 @@
         "id": "RZ-038",
         "area": "Voice",
         "name": "Join a meeting and answer the group",
-        "status": "missing",
-        "file": "ui/tests/e2e/chat-meeting.spec.ts",
-        "note": "Recording an in-person meeting and reviewing its transcript works locally. An agent cannot join a meeting link as a participant.",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-meeting-online.spec.ts",
+        "note": "The owner can review the link, account, consent and charge disclosure before requesting a participant. Local checks simulate status, a group reply, departure and transcript access. No live meeting, admission, delivery or bill was verified.",
         "upstream": [
           "packages/adapters/src/meetings/meeting-service.ts"
         ]
