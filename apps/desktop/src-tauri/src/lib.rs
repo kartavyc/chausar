@@ -204,9 +204,14 @@ fn show_main(app: &AppHandle) {
             Err(_) => return,
         },
     };
-    let _ = w.show();
-    let _ = w.unminimize();
-    let _ = w.set_focus();
+    let main = w.clone();
+    let _ = w.run_on_main_thread(move || {
+        if main.show().is_ok() {
+            account_passkey::reopen_window(&main.as_ref().window());
+        }
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+    });
 }
 fn navigate(app: &AppHandle, path: &str) {
     show_main(app);
@@ -512,7 +517,7 @@ pub fn run() {
         .manage(updates::Updates::default())
         .manage(Arc::new(organization_sign_in::SignIn::default()))
         .manage(Arc::new(account_passkey::Passkeys::default()))
-        .invoke_handler(permissions::trusted(tauri::generate_handler![
+        .invoke_handler(account_passkey::invoke_handler(permissions::trusted(tauri::generate_handler![
             activity::activity_strip,
             app_menu::desktop_menu,
             awake::keep_awake,
@@ -535,10 +540,9 @@ pub fn run() {
             notify::take_notice,
             notify::notice_preferences,
             organization_sign_in::desktop_organization_sign_in,
-            account_passkey::desktop_account_passkey,
             page_apps::desktop_page_manage,
             page_apps::desktop_page_window
-        ]))
+        ])))
         .setup(|app| {
             let h = app.handle().clone();
             #[cfg(target_os = "macos")]
@@ -655,8 +659,8 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             WindowEvent::Destroyed => {
+                account_passkey::close_window(window);
                 organization_sign_in::close_window(window.app_handle(), window.label());
-                account_passkey::close_window(window.app_handle(), window.label());
                 page_apps::closed(window);
                 #[cfg(target_os = "macos")]
                 {
@@ -666,13 +670,14 @@ pub fn run() {
             }
             // Closing the main window hides it: work carries on and the menu bar item stays.
             WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
+                account_passkey::close_window(window);
                 organization_sign_in::close_window(window.app_handle(), window.label());
-                account_passkey::close_window(window.app_handle(), window.label());
                 #[cfg(target_os = "macos")]
                 picture::mac::end_source(window.label());
                 api.prevent_close();
                 let _ = window.hide();
             }
+            WindowEvent::CloseRequested { .. } => account_passkey::close_window(window),
             WindowEvent::DragDrop(DragDropEvent::Drop { paths, position }) => {
                 chat_drop::deliver(window, paths, *position);
             }

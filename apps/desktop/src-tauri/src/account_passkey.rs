@@ -1,23 +1,35 @@
 //! The system browser receives a ceremony URL. An attempt can be settled only
 //! by its requesting window against the same local engine connection.
+mod lifecycle;
+
 use crate::account_browser::{self, CallError, local_engine, open_browser};
 use crate::engine::{Conn, Engine};
+use lifecycle::{AttemptSlot, WindowLifetime, WindowTicket};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::sync::{
-    Arc, Mutex,
+    Arc,
     atomic::{AtomicBool, Ordering},
 };
-use tauri::{Manager, Url, WebviewWindow};
+use tauri::{
+    Manager, Resource, Url, Window, Wry,
+    ipc::{Invoke, InvokeBody, InvokeError},
+};
 
 #[derive(Default)]
-pub struct Passkeys(Mutex<Option<WindowAttempt>>);
+pub struct Passkeys(AttemptSlot<WindowAttempt>);
 
+#[derive(Clone)]
 struct WindowAttempt {
-    window: String,
     engine: Conn,
     id: String,
     launch_failed: Option<Arc<AtomicBool>>,
+}
+
+#[derive(Deserialize)]
+struct Args {
+    address: String,
+    request: Request,
 }
 
 #[derive(Deserialize)]
@@ -114,8 +126,8 @@ fn operation<T: DeserializeOwned>(engine: &Conn, op: &str, input: Value) -> Resu
 }
 
 impl WindowAttempt {
-    fn belongs_to(&self, window: &str, engine: &Conn, attempt: &str) -> bool {
-        self.window == window && &self.engine == engine && self.id == attempt
+    fn matches(&self, engine: &Conn, attempt: &str) -> bool {
+        &self.engine == engine && self.id == attempt
     }
 
     fn cancel(&self) -> Result<ResultState, &'static str> {
@@ -127,7 +139,7 @@ impl Passkeys {
     fn handle(
         &self,
         engine: &Engine,
-        label: &str,
+        window: &WindowTicket,
         address: &str,
         request: Request,
     ) -> Result<ResultState, &'static str> {
@@ -135,83 +147,152 @@ impl Passkeys {
         if address != engine.url || !local_engine(address) {
             return Err("local");
         }
-        let mut current = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let settling = matches!(&request, Request::Cancel { .. } | Request::Finish { .. });
+        let expired = if settling { Ok(ResultState::Expired) } else { Err("expired") };
         let cancelling = matches!(&request, Request::Cancel { .. });
-        match request {
-            Request::Setup => {
-                let setup = operation(&engine, "account.passkey_status", json!({}))?;
-                Ok(ResultState::Setup { setup })
-            }
-            Request::Start { intent } => {
-                let Browser { attempt: id, authorization } = operation(
-                    &engine,
-                    "account.passkey_begin",
-                    serde_json::to_value(intent).map_err(|_| "engine")?,
-                )?;
-                let mut open = WindowAttempt { window: label.into(), engine, id, launch_failed: None };
-                if let Some(address) = authorization {
-                    match authorization_url(&address).ok_or("browser").and_then(open_browser) {
-                        Ok(failed) => open.launch_failed = Some(failed),
-                        Err(error) => {
-                            let _ = open.cancel();
-                            return Err(error);
-                        }
+        let reply = self.0.run(
+            window,
+            |attempt| {
+                let _ = attempt.cancel();
+            },
+            |current| match request {
+                Request::Setup => {
+                    let setup = operation(&engine, "account.passkey_status", json!({}))?;
+                    Ok(ResultState::Setup { setup })
+                }
+                Request::Start { intent } => {
+                    let input = serde_json::to_value(intent).map_err(|_| "engine")?;
+                    if !window.is_current() {
+                        return Err("expired");
                     }
+                    let Browser { attempt: id, authorization } =
+                        operation(&engine, "account.passkey_begin", input)?;
+                    let mut open = WindowAttempt { engine, id, launch_failed: None };
+                    // Begin may return after close. Publish and launch together under the
+                    // window gate so close can only precede or follow the browser handoff.
+                    let result = window
+                        .while_current(|| {
+                            open.launch_failed = authorization
+                                .map(|address| {
+                                    authorization_url(&address).ok_or("browser").and_then(open_browser)
+                                })
+                                .transpose()?;
+                            let result = ResultState::Started {
+                                attempt: open.id.clone(),
+                                browser: open.launch_failed.is_some(),
+                            };
+                            *current = Some((window.clone(), open.clone()));
+                            Ok(result)
+                        })
+                        .unwrap_or(Err("expired"));
+                    if result.is_err() {
+                        let _ = open.cancel();
+                    }
+                    result
                 }
-                let result =
-                    ResultState::Started { attempt: open.id.clone(), browser: open.launch_failed.is_some() };
-                *current = Some(open);
-                Ok(result)
-            }
-            Request::Finish { attempt } | Request::Cancel { attempt } => {
-                let Some(open) = current.as_ref().filter(|a| a.belongs_to(label, &engine, &attempt)) else {
-                    return Ok(ResultState::Expired);
-                };
-                let failed = open.launch_failed.as_ref().is_some_and(|f| f.load(Ordering::Acquire));
-                let result = if cancelling || failed {
-                    open.cancel()
-                } else {
-                    operation(&engine, "account.passkey_finish", json!({ "attempt": attempt }))
-                }?;
-                if !matches!(result, ResultState::Waiting) {
-                    *current = None;
+                Request::Finish { attempt } | Request::Cancel { attempt } => {
+                    let Some((_, open)) = current
+                        .as_ref()
+                        .filter(|(owner, open)| owner.matches(window) && open.matches(&engine, &attempt))
+                    else {
+                        return Ok(ResultState::Expired);
+                    };
+                    let failed = open.launch_failed.as_ref().is_some_and(|f| f.load(Ordering::Acquire));
+                    let op = if cancelling || failed {
+                        "account.passkey_cancel"
+                    } else {
+                        "account.passkey_finish"
+                    };
+                    let input = json!({ "attempt": attempt });
+                    // This is the admission point for settlement. A call already in
+                    // flight may finish while the window closes.
+                    if !window.is_current() {
+                        return Ok(ResultState::Expired);
+                    }
+                    let result = operation(&engine, op, input)?;
+                    if !matches!(result, ResultState::Waiting) {
+                        *current = None;
+                    }
+                    if failed && !cancelling { Err("browser") } else { Ok(result) }
                 }
-                if failed && !cancelling { Err("browser") } else { Ok(result) }
-            }
-        }
+            },
+        );
+        if window.is_current() { reply.unwrap_or(expired) } else { expired }
     }
 }
 
-#[tauri::command]
-pub async fn desktop_account_passkey(
-    window: WebviewWindow,
-    address: String,
-    request: Request,
-) -> Result<ResultState, &'static str> {
-    if !cfg!(desktop)
-        || window.label() == "compact"
-        || !window.url().is_ok_and(|url| crate::permissions::local(window.label(), &url))
-    {
-        return Err("unavailable");
+impl Resource for WindowLifetime {}
+
+fn lifetime(window: &Window) -> Arc<WindowLifetime> {
+    // Tauri window equality uses the label. Its resource table belongs to the
+    // actual window, even if another window later has the same label.
+    let mut resources = window.resources_table();
+    let existing =
+        resources.names().find(|(_, name)| name == std::any::type_name::<WindowLifetime>()).map(|(id, _)| id);
+    if let Some(existing) = existing {
+        return resources.get(existing).expect("passkey window lifetime");
     }
+    let lifetime = Arc::new(WindowLifetime::default());
+    resources.add_arc(lifetime.clone());
+    lifetime
+}
+
+// Capture the lifetime at IPC dispatch, before Tauri queues async command work.
+pub fn invoke_handler(next: impl Fn(Invoke<Wry>) -> bool) -> impl Fn(Invoke<Wry>) -> bool {
+    move |invoke| {
+        if invoke.message.command() != "desktop_account_passkey" {
+            return next(invoke);
+        }
+        invoke_passkey(invoke);
+        true
+    }
+}
+
+fn invoke_passkey(Invoke { message, resolver, .. }: Invoke<Wry>) {
+    let view = message.webview_ref();
+    let window = view.window();
+    if !cfg!(desktop) || view.label() == "compact" || view.label() != window.label() {
+        resolver.reject("unavailable");
+        return;
+    }
+    let ticket = lifetime(&window).ticket();
+    if !view.url().is_ok_and(|url| crate::permissions::local(view.label(), &url)) {
+        resolver.reject("local");
+        return;
+    }
+    let Some(ticket) = ticket else {
+        resolver.reject("expired");
+        return;
+    };
+    let InvokeBody::Json(body) = message.payload() else {
+        resolver.reject("engine");
+        return;
+    };
+    let Ok(Args { address, request }) = Args::deserialize(body) else {
+        resolver.reject("engine");
+        return;
+    };
     let engine = window.state::<Arc<Engine>>().inner().clone();
     let passkeys = window.state::<Arc<Passkeys>>().inner().clone();
-    let label = window.label().to_owned();
-    tauri::async_runtime::spawn_blocking(move || passkeys.handle(&engine, &label, &address, request))
-        .await
-        .map_err(|_| "engine")?
+    resolver.respond_async(async move {
+        tauri::async_runtime::spawn_blocking(move || passkeys.handle(&engine, &ticket, &address, request))
+            .await
+            .map_err(|_| InvokeError::from("engine"))?
+            .map_err(InvokeError::from)
+    });
 }
 
-pub fn close_window(app: &tauri::AppHandle, label: &str) {
-    let passkeys = app.state::<Arc<Passkeys>>().inner().clone();
-    let label = label.to_owned();
+pub fn reopen_window(window: &Window) {
+    lifetime(window).reopen();
+}
+
+pub fn close_window(window: &Window) {
+    let Some(closed) = lifetime(window).close() else { return };
+    let passkeys = window.state::<Arc<Passkeys>>().inner().clone();
     drop(tauri::async_runtime::spawn_blocking(move || {
-        let mut current = passkeys.0.lock().unwrap_or_else(|e| e.into_inner());
-        if current.as_ref().is_some_and(|a| a.window == label)
-            && let Some(attempt) = current.take()
-        {
+        passkeys.0.cleanup(&closed, |attempt| {
             let _ = attempt.cancel();
-        }
+        });
     }));
 }
 
@@ -242,23 +323,17 @@ mod tests {
     }
 
     #[test]
-    fn settling_an_attempt_requires_the_same_window_and_engine() {
+    fn settling_an_attempt_requires_the_same_id_and_engine() {
         let mut engine = Conn {
             url: "http://127.0.0.1:1234".into(),
             token: "synthetic".into(),
             version: "test".into(),
             pid: 12,
         };
-        let attempt = WindowAttempt {
-            window: "main".into(),
-            engine: engine.clone(),
-            id: "test".into(),
-            launch_failed: None,
-        };
-        assert!(attempt.belongs_to("main", &engine, "test"));
-        assert!(!attempt.belongs_to("main-2", &engine, "test"));
-        assert!(!attempt.belongs_to("main", &engine, "different"));
+        let attempt = WindowAttempt { engine: engine.clone(), id: "test".into(), launch_failed: None };
+        assert!(attempt.matches(&engine, "test"));
+        assert!(!attempt.matches(&engine, "different"));
         engine.pid += 1;
-        assert!(!attempt.belongs_to("main", &engine, "test"));
+        assert!(!attempt.matches(&engine, "test"));
     }
 }
