@@ -124,6 +124,22 @@ impl Fetched {
             _ => None,
         }
     }
+
+    fn inbox_date(&self, uid: u64) -> Option<i64> {
+        if self.broken || self.refused.is_some() {
+            return None;
+        }
+        let mut rows = self.rows.iter().filter(|r| r.number("UID") == Some(uid));
+        let row = rows.next()?;
+        if rows.next().is_some() || row.unique("UID").is_none() || row.unique("BODY[]").is_none() {
+            return None;
+        }
+        let Item::Text(raw) = row.unique("INTERNALDATE")? else { return None };
+        let date = std::str::from_utf8(raw).ok()?;
+        chrono::DateTime::parse_from_str(date.trim_start(), "%e-%b-%Y %H:%M:%S %z")
+            .ok()
+            .map(|at| at.timestamp_millis())
+    }
 }
 
 /// `UID FETCH`, keeping up to `keep` bytes of each answer. A refusal is an answer too.
@@ -195,10 +211,18 @@ pub(super) async fn read(
     for group in groups {
         let uids = group.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
         // Some servers only estimate the size, so the answer is bounded as well.
-        let got = fetch(m, &uids, &format!("UID BODY.PEEK[]<0.{}>", WHOLE + 1), WHOLE + 1 + AROUND).await?;
+        let want = format!("UID INTERNALDATE BODY.PEEK[]<0.{}>", WHOLE + 1);
+        let got = fetch(m, &uids, &want, WHOLE + 1 + AROUND).await?;
         for uid in group {
             if let Some(raw) = got.bytes(uid, "BODY[]").filter(|raw| raw.len() <= WHOLE) {
-                found.insert(uid, email::read(raw, id(uid), None, ours));
+                // A partial or ambiguous FETCH still belongs in the inbox, but
+                // only a complete body and the server's timestamp may clear a watch.
+                let reply = if validity != 0 && sizes[&uid] == Some(raw.len() as u64) {
+                    got.inbox_date(uid).map_or(email::ReplySource::None, email::ReplySource::ImapInbox)
+                } else {
+                    email::ReplySource::None
+                };
+                found.insert(uid, email::read_message(raw, id(uid), None, ours, reply));
             }
         }
     }

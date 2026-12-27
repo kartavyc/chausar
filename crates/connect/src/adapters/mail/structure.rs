@@ -121,6 +121,11 @@ impl Row {
     pub fn number(&self, name: &str) -> Option<u64> {
         self.get(name)?.number()
     }
+
+    pub fn unique(&self, name: &str) -> Option<&Item> {
+        let mut items = self.0.iter().filter(|(n, _)| n == name).map(|(_, v)| v);
+        items.next().filter(|_| items.next().is_none())
+    }
 }
 
 #[derive(Debug)]

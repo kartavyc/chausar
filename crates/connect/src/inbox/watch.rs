@@ -1,4 +1,4 @@
-//! A local reminder, pinned to a confirmed Gmail send. No polling, prompts,
+//! A local reminder, pinned to a confirmed email send. No polling, prompts,
 //! approval answers or sends of its own. Match while filing a new delivery.
 use super::*;
 use crate::adapters::email;
@@ -9,6 +9,8 @@ use chausar_kernel::{
 };
 use rusqlite::Connection as Db;
 use serde_json::json;
+
+pub(super) mod imap;
 
 const EXPIRE: &str = "inbox.reply_deadline";
 
@@ -87,6 +89,10 @@ fn changed() -> Error {
     Error::conflict("This email or reminder changed. Review the thread again.")
 }
 
+fn supported(channel: &str) -> bool {
+    matches!(channel, "gmail" | "mail")
+}
+
 struct Original {
     offer: WatchOffer,
     binding: String,
@@ -102,7 +108,7 @@ fn original(db: &Db, t: &Thread) -> Result<Original> {
     let row = connection::get(db, ws, cid)?;
     let p = person(db, ws, t.person_id.as_deref().ok_or_else(changed)?)?;
     if t.group_chat
-        || t.channel != "gmail"
+        || !supported(&t.channel)
         || t.external_thread.starts_with("new:")
         || t.external_thread.is_empty()
         || row.connector != t.channel
@@ -126,14 +132,18 @@ fn original(db: &Db, t: &Thread) -> Result<Original> {
     let req = &receipt.request;
     let answer = receipt.response.as_ref().ok_or_else(changed)?;
     let rfc = format!("<{id}@{}>", mailbox.rsplit_once('@').ok_or_else(changed)?.1);
+    let tool = format!("{}.send", t.channel);
+    // A confirmed IMAP Sent lookup can report only the exact Message-ID.
+    let same_thread = answer["thread"] == t.external_thread
+        || (t.channel == "mail" && answer["thread"] == rfc && req["thread"] == t.external_thread);
     if m.direction != Direction::Out
         || m.thread_id != t.id
         || m.meta["message_id"] != rfc
         || recipient.eq_ignore_ascii_case(&mailbox)
         || receipt.workspace_id.as_deref() != Some(ws)
         || receipt.state != external::ReceiptState::Confirmed
-        || receipt.tool != "gmail.send"
-        || receipt.key != format!("gmail.send:inbox:{cid}:{id}")
+        || receipt.tool != tool
+        || receipt.key != format!("{tool}:inbox:{cid}:{id}")
         || receipt.attempts == 0
         || req["connection_id"] != cid
         || req["mailbox"] != email::binding(&row)
@@ -144,9 +154,10 @@ fn original(db: &Db, t: &Thread) -> Result<Original> {
         || !req["cc"].is_null()
         || !req["bcc"].is_null()
         || (!req["thread"].is_null() && req["thread"] != t.external_thread)
-        || answer["thread"] != t.external_thread
+        || !same_thread
         || m.external_id.as_deref().is_none_or(str::is_empty)
         || answer["id"].as_str() != m.external_id.as_deref()
+        || (t.channel == "mail" && answer["id"] != rfc)
     {
         return Err(changed());
     }
@@ -179,7 +190,7 @@ fn original(db: &Db, t: &Thread) -> Result<Original> {
 }
 
 pub(super) fn view(db: &Db, t: &Thread, owner: bool) -> Result<(Vec<ReplyWatch>, Option<WatchOffer>)> {
-    if t.channel != "gmail" {
+    if !supported(&t.channel) {
         return Ok((vec![], None));
     }
     let mut q = db.prepare_cached(
@@ -348,7 +359,7 @@ pub(super) fn keep_reminder(
     item: Option<&Inbound>,
     incoming: &str,
 ) -> Result<bool> {
-    if c.connector != "gmail" {
+    if !supported(&c.connector) {
         return Ok(false);
     }
     let ws = &c.workspace_id;
@@ -370,12 +381,17 @@ pub(super) fn keep_reminder(
         return Ok(true);
     }
     // The same RFC message can be imported again under a new provider ID.
-    let replay: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM inbox_messages WHERE thread_id=? AND workspace_id=? AND id<>?
-         AND json_extract(meta,'$.message_id')=?)",
-        params![id, ws, incoming, it.meta["message_id"].as_str()],
-        |r| r.get(0),
-    )?;
+    let rfc = it.meta["message_id"].as_str();
+    let replay: bool = if c.connector == "mail" {
+        imap::replayed(tx, c, incoming, rfc)?
+    } else {
+        tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM inbox_messages WHERE thread_id=? AND workspace_id=? AND id<>?
+             AND json_extract(meta,'$.message_id')=?)",
+            params![id, ws, incoming, rfc],
+            |r| r.get(0),
+        )?
+    };
     if replay {
         return Ok(true);
     }
@@ -397,7 +413,12 @@ fn matches_reply(c: &Connection, t: &Thread, o: &Original, w: &ReplyWatch, it: &
     let body = text.trim_end_matches(['.', '!', '।']);
     let from = it.from.to_lowercase();
     let topic = subject(&o.offer.subject);
-    let received = it.sent_at;
+    let received = if c.connector == "mail" {
+        it.meta["imap_received_at"].as_i64()
+    } else {
+        (it.meta["gmail_direct"] == true).then_some(it.sent_at)
+    };
+    let Some(received) = received else { return false };
     let written = it.meta["written_at"].as_i64().unwrap_or_default();
     if c.state != ConnectionState::Ready
         || c.orphaned
@@ -405,8 +426,7 @@ fn matches_reply(c: &Connection, t: &Thread, o: &Original, w: &ReplyWatch, it: &
         || c.account.as_ref().and_then(|a| a.email.as_ref()) != Some(&o.offer.mailbox)
         || it.group
         || it.ours
-        || it.thread != t.external_thread
-        || it.meta["gmail_direct"] != true
+        || (it.thread != t.external_thread && !(c.connector == "mail" && imap::only_parent(it)))
         || it.meta["delivery_failure"] == true
         || !it.meta["x_autoreply"].is_null()
         || !it.meta["precedence"].is_null()

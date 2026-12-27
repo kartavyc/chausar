@@ -226,8 +226,9 @@ async fn gmail_message(c: &Conn, id: &str, me: &str) -> Result<Option<Inbound>> 
         && ms.is_some()
         && labels.contains(&"INBOX")
         && !labels.iter().any(|l| matches!(*l, "SENT" | "DRAFT" | "SPAM" | "TRASH"));
+    let reply = if direct { email::ReplySource::GmailInbox } else { email::ReplySource::None };
     let mut m =
-        email::read_message(&raw, id.to_string(), v["threadId"].as_str().map(str::to_string), me, direct);
+        email::read_message(&raw, id.to_string(), v["threadId"].as_str().map(str::to_string), me, reply);
     if let Some(m) = &mut m {
         m.ours = m.ours || labels.contains(&"SENT");
         // The history query is scoped to Inbox, but labels can change before the fetch.

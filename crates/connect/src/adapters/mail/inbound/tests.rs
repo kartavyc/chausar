@@ -53,7 +53,13 @@ fn reply(letters: &[Letter], tag: &str, uids: &str, items: &str) -> Vec<u8> {
             row.extend(&l.structure);
             row.push(b' ');
         } else {
-            let (section, range) = item.strip_prefix("BODY.PEEK[").unwrap().split_once("]<0.").unwrap();
+            let (section, range) = item
+                .strip_prefix("INTERNALDATE ")
+                .unwrap_or(item)
+                .strip_prefix("BODY.PEEK[")
+                .unwrap()
+                .split_once("]<0.")
+                .unwrap();
             let most: usize = range.trim_end_matches('>').parse().unwrap();
             if l.refuses.contains(&section) {
                 return format!("{tag} NO not this one\r\n").into_bytes();

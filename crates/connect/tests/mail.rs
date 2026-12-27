@@ -3,16 +3,20 @@
 //! drops after the end of DATA reported as unclear and found later in Sent.
 
 mod common;
+#[path = "mail/reply_watch.rs"]
+mod reply_watch;
 
 use chausar_kernel::{Code, testkit};
 use common::*;
 use serde_json::json;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 #[derive(Default)]
 struct Box_ {
     inbox: Mutex<Vec<String>>,
+    inbox_dates: Mutex<BTreeMap<usize, String>>,
     sent: Mutex<Vec<String>>,
     received: Mutex<Vec<String>>,
     envelope: Mutex<Vec<String>>,
@@ -82,17 +86,19 @@ async fn smtp(b: Arc<Box_>) -> u16 {
 
 /// What the server says about one message in INBOX. A message with `X-Large` is only its headers here:
 /// it has a text, a file and another text, and there is nothing to give to whoever asks for the file.
-fn fetched(uid: usize, m: &str, items: &str) -> String {
+fn fetched(uid: usize, m: &str, items: &str, date: Option<&str>) -> String {
     let large = m.contains("X-Large:");
-    let section =
-        |name: &str, s: &str| format!("* {uid} FETCH (UID {uid} BODY[{name}]<0> {{{}}}\r\n{s})\r\n", s.len());
+    let section = |name: &str, s: &str| {
+        let date = date.filter(|_| name.is_empty()).map_or(String::new(), |d| format!("INTERNALDATE {d} "));
+        format!("* {uid} FETCH (UID {uid} {date}BODY[{name}]<0> {{{}}}\r\n{s})\r\n", s.len())
+    };
     let item = items.trim_matches(['(', ')']).trim_start_matches("UID ");
     match item.split("<0.").next().unwrap() {
         "RFC822.SIZE" => {
-            let size = if large { 9_000_000 } else { m.len() };
+            let size = if large { 9_000_000 } else { m.len() + usize::from(m.contains("X-Estimated-Size:")) };
             format!("* {uid} FETCH (UID {uid} RFC822.SIZE {size})\r\n")
         }
-        "BODY.PEEK[]" if !large => section("", m),
+        "INTERNALDATE BODY.PEEK[]" if !large => section("", m),
         "BODY.PEEK[HEADER]" => section("HEADER", m),
         "BODYSTRUCTURE" => format!(
             "* {uid} FETCH (UID {uid} BODYSTRUCTURE ((\"text\" \"plain\" (\"charset\" \"utf-8\") NIL NIL \"7bit\" 16 1 NIL NIL NIL)(\"application\" \"pdf\" NIL NIL NIL \"base64\" 8000000 NIL (\"attachment\" (\"filename\" \"plan.pdf\")) NIL)(\"text\" \"plain\" (\"charset\" \"utf-8\") NIL NIL \"7bit\" 15 1 NIL NIL NIL) \"mixed\" (\"boundary\" \"b\") NIL NIL))\r\n"
@@ -209,8 +215,14 @@ async fn imap(b: Arc<Box_>) -> u16 {
                             None => uids.split(',').map(|u| u.parse().unwrap()).collect(),
                         };
                         let inbox = b.inbox.lock().unwrap().clone();
+                        let dates = b.inbox_dates.lock().unwrap();
                         for uid in uids.into_iter().filter(|u| *u <= inbox.len()) {
-                            out.push_str(&fetched(uid, &inbox[uid - 1], items));
+                            out.push_str(&fetched(
+                                uid,
+                                &inbox[uid - 1],
+                                items,
+                                dates.get(&uid).map(String::as_str),
+                            ));
                         }
                     }
                     out.push_str(&format!("{tag} OK done\r\n"));

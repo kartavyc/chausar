@@ -5,8 +5,8 @@
 pub mod chat;
 pub mod dev;
 pub mod email;
+mod email_reply;
 pub mod feeds;
-mod gmail_reply;
 pub mod google;
 pub mod graph;
 pub mod jobboards;

@@ -242,7 +242,13 @@ fn mime(from: &str, from_name: Option<&str>, s: &Send, r: &Recipients, provider:
 
 /// Read a raw message into what the inbox files, with the headers reply matching needs.
 pub fn read(raw: &[u8], external_id: String, thread: Option<String>, ours: &str) -> Option<Inbound> {
-    read_message(raw, external_id, thread, ours, false)
+    read_message(raw, external_id, thread, ours, ReplySource::None)
+}
+
+pub(super) enum ReplySource {
+    None,
+    GmailInbox,
+    ImapInbox(i64),
 }
 
 // Check every occurrence. A benign first header must not mask a second one.
@@ -281,7 +287,7 @@ pub(super) fn read_message(
     external_id: String,
     thread: Option<String>,
     ours: &str,
-    gmail_inbox: bool,
+    reply: ReplySource,
 ) -> Option<Inbound> {
     let m = mail_parser::MessageParser::default().parse(raw)?;
     let from = m.from().and_then(|a| a.first());
@@ -309,6 +315,7 @@ pub(super) fn read_message(
             reference: None,
         })
         .collect();
+    let automatic = automatic(&m);
     let mut item = Inbound {
         external_id,
         thread: thread.or_else(|| refs.first().cloned()).or_else(|| message_id.clone()).unwrap_or_default(),
@@ -323,7 +330,7 @@ pub(super) fn read_message(
             "message_id": message_id,
             "in_reply_to": in_reply_to,
             "references": refs,
-            "automatic": automatic(&m),
+            "automatic": automatic,
             "auto_submitted": header("Auto-Submitted"),
             "precedence": header("Precedence"),
             "x_autoreply": header("X-Autoreply").or(header("X-Autorespond")),
@@ -331,8 +338,18 @@ pub(super) fn read_message(
         }),
         ..Default::default()
     };
-    if gmail_inbox && super::gmail_reply::direct(&m, &from_addr, ours) {
-        item.meta["gmail_direct"] = json!(true);
+    let direct = match reply {
+        ReplySource::GmailInbox if super::email_reply::gmail(&m, &from_addr, ours) => {
+            item.meta["gmail_direct"] = json!(true);
+            true
+        }
+        ReplySource::ImapInbox(at) if !automatic && super::email_reply::imap(&m, &from_addr, ours) => {
+            item.meta["imap_received_at"] = json!(at);
+            true
+        }
+        _ => false,
+    };
+    if direct {
         item.meta["written_at"] = json!(item.sent_at);
         item.meta["plain_only"] = json!(m.parts().len() == 1);
     }

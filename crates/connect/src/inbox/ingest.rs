@@ -68,7 +68,11 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Resul
         }
         let (person_id, identity_id, new_person) =
             identity(tx, ws, &c.connector, &it.from, it.from_name.as_deref())?;
-        let thread_id = thread_for(tx, c, it, (!it.group).then_some(person_id.as_str()))?;
+        let linked = if polled { super::watch::imap::thread_for(tx, c, it)? } else { None };
+        let thread_id = match linked {
+            Some(id) => id,
+            None => thread_for(tx, c, it, (!it.group).then_some(person_id.as_str()))?,
+        };
         let id = new_id("msg");
         let author = identity_id.clone();
         tx.execute(
@@ -85,7 +89,8 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Resul
             "UPDATE inbox_seen SET message_id=? WHERE workspace_id=? AND source=? AND external_id=?",
             params![id, ws, src, it.external_id],
         )?;
-        let keep = super::watch::keep_reminder(tx, c, &thread_id, polled.then_some(it), &id)?;
+        let candidate = polled && !super::watch::imap::duplicate(c, it, items);
+        let keep = super::watch::keep_reminder(tx, c, &thread_id, candidate.then_some(it), &id)?;
         // Out-of-order arrivals keep the latest times; the list is ordered by when they wrote.
         tx.execute(
             "UPDATE inbox_threads SET last_message_at=max(last_message_at,?1), last_inbound_at=max(coalesce(last_inbound_at,0),?1), unread=unread+1,
