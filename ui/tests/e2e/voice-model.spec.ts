@@ -217,7 +217,13 @@ test("Hindi setup can choose English on the device without enabling paid speech"
   await expect(dialog.getByRole("radio", { name: "OpenAI" })).toHaveAttribute("aria-checked", "false");
   expect(forbidden).toEqual([]);
   await page.screenshot({ path: info.outputPath("language-hi.png"), animations: "disabled" });
-  await button(page, "अंग्रेज़ी में बोलकर लिखें").press("Enter");
+  await button(page, "बोलने की भाषा अंग्रेज़ी करें").press("Enter");
+  const input = dialog.getByRole("combobox", { name: "बोलने की भाषा" });
+  await expect(input).toHaveValue("en");
+  await input.selectOption("hi");
+  await expect(picker).toHaveCount(0);
+  await expect(button(page, "बात शुरू करें")).toHaveCount(0);
+  await input.selectOption("en");
   await expect(picker).toBeInViewport({ ratio: 1 });
   await expect(dialog.getByRole("button", { name: /148 MB/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath("model-hi.png"), animations: "disabled" });

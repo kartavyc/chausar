@@ -94,7 +94,7 @@ export function VoiceSetup({
                   call?.setLanguage("en");
                 }}
               >
-                {t("Dictate in English")}
+                {t("Use English for dictation")}
               </Button>
             </div>
           ) : s.ready ? (

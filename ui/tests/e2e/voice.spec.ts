@@ -383,6 +383,7 @@ for (const language of ["en", "hi"] as const)
       // The setup, from the microphone, with the keyboard.
       const mic = page.getByRole("button", {
         name: language === "hi" ? "बोलकर लिखें" : "Dictate",
+        exact: true,
       });
       await expect(mic).toBeEnabled();
       await mic.focus();
