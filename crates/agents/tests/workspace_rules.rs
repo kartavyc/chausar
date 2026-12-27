@@ -139,6 +139,7 @@ async fn symlinks_hard_links_and_non_private_entries_never_open_or_replace() {
     let dir = folder(&d, &agent);
     let path = dir.join("AGENTS.md");
     let outside = chausar_kernel::testkit::temp_home();
+    fs::create_dir(outside.root()).unwrap();
     let other = outside.root().join("other.md");
     write(&other, "Keep this intact.");
     let initial = d.ok(READ, json!({"id":agent})).await;

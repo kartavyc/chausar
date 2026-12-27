@@ -94,6 +94,9 @@ async fn a_review_announces_the_chosen_specialists_and_each_replies_independentl
     let original = d.say(&chat, "@Asha earlier canary").await;
     d.until(&text(&original, "run_id"), "done").await;
 
+    // The prior direct mention is itself a channel request. A review cannot add any runs.
+    let before = routed_runs(&d, &chat);
+    assert_eq!(before, 1);
     let plan = picks(&a, &b);
     d.brain.then([data(json!({"picks":plan}))]);
     let i = draft(&chat, &a, &b, "Design a poster and check its audience");
@@ -102,7 +105,7 @@ async fn a_review_announces_the_chosen_specialists_and_each_replies_independentl
     assert_eq!(routed["lead"], a);
     assert_eq!(routed["picks"], plan);
     assert_eq!(messages(&d, &chat).await.len(), 2);
-    assert_eq!(routed_runs(&d, &chat), 0);
+    assert_eq!(routed_runs(&d, &chat), before);
     assert_eq!(d.brain.seen().len(), 2);
 
     let seen = d.brain.last().unwrap();
@@ -115,7 +118,7 @@ async fn a_review_announces_the_chosen_specialists_and_each_replies_independentl
     let mut tampered = confirm.clone();
     tampered["picks"][0]["reason"] = json!("A different reason");
     assert_eq!(d.call(SEND, tampered).await.unwrap_err().code, Code::Conflict);
-    assert_eq!(routed_runs(&d, &chat), 0);
+    assert_eq!(routed_runs(&d, &chat), before);
 
     d.brain.then([answer("Unique first specialist answer")]);
     d.brain.then([answer("Unique second specialist answer")]);
