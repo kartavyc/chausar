@@ -10,6 +10,7 @@ import { draftCount, useDraftKeys } from "@/features/chat/drafts";
 import { meetingCount, meetingScope } from "@/features/chat/meeting-store";
 import { notebookKey, readBook } from "@/features/work/notebook";
 import { useCan } from "@/shell/role";
+import { TrustedChatSites } from "./trusted-chat-sites";
 
 export function Privacy() {
   const display = useStore(previews);
@@ -22,6 +23,7 @@ export function Privacy() {
   const [refresh, update] = useState(0);
   return (
     <>
+      <TrustedChatSites />
       <Section
         title={t("Chat previews")}
         aside={

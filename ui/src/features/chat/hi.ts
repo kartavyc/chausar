@@ -37,6 +37,24 @@ export const hi = {
   "Choose a UTF-8 text file up to 200 KB.": "200 KB तक की UTF-8 टेक्स्ट फ़ाइल चुनें।",
   "This local file request expired.": "स्थानीय फ़ाइल के इस अनुरोध की समय-सीमा खत्म हो गई है।",
   "This local file request is no longer open.": "स्थानीय फ़ाइल का यह अनुरोध अब खुला नहीं है।",
+  "Link blocked": "लिंक रोक दिया गया",
+  "Open link from chat?": "चैट का लिंक खोलें?",
+  "Check the destination before you open it in your browser.": "ब्राउज़र में लिंक खोलने से पहले उसका पता जाँच लें।",
+  "Open once": "एक बार खोलें",
+  "Trust and open": "भरोसा करें और खोलें",
+  "Site address": "साइट का पता",
+  "Full link": "पूरा लिंक",
+  "This link uses an unencrypted connection. You’ll be asked each time.":
+    "यह लिंक बिना एन्क्रिप्शन वाला कनेक्शन इस्तेमाल करता है। इसे खोलने से पहले हर बार पूछा जाएगा।",
+  "This link uses a nonstandard port. You’ll be asked each time.":
+    "यह लिंक अलग पोर्ट इस्तेमाल करता है। इसे खोलने से पहले हर बार पूछा जाएगा।",
+  "This link uses an internationalized site name. Check the address shown. You’ll be asked each time.":
+    "इस लिंक की साइट के नाम में अंतरराष्ट्रीय अक्षर हैं। दिखाया गया पता जाँच लें। इसे खोलने से पहले हर बार पूछा जाएगा।",
+  "Trusting this site skips this prompt for links to this exact site address in this workspace on this device.":
+    "भरोसा करने पर इस डिवाइस में इस कार्यक्षेत्र से ठीक इसी पते के लिंक खोलने से पहले दोबारा नहीं पूछा जाएगा।",
+  "Remembering sites is unavailable for this login.": "इस लॉगिन में साइट याद रखने की सुविधा उपलब्ध नहीं है।",
+  "Manage trusted chat sites": "चैट की भरोसेमंद साइटें प्रबंधित करें",
+  "Could not save trust for this site.": "इस साइट के लिए भरोसे की सेटिंग सहेजी नहीं जा सकी।",
   "Some of this result was left out.": "इस नतीजे का कुछ हिस्सा छोड़ दिया गया।",
   "Some images could not be shown.": "कुछ तस्वीरें नहीं दिखाई जा सकीं।",
   "Image from the tool": "टूल से मिली तस्वीर",

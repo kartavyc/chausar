@@ -2,6 +2,15 @@ import { learningHi } from "./learning-hi";
 import { usageHi } from "./usage-hi";
 import { paletteHi } from "./palette-hi";
 export const hi = {
+  "Trusted chat sites": "चैट की भरोसेमंद साइटें",
+  "These sites open from chat without a prompt for this login in {name} on this device.":
+    "इस डिवाइस पर इस लॉगिन से {name} की चैट में ये साइटें बिना पूछे खुलती हैं।",
+  "Saved sites are unavailable for this login.": "इस लॉगिन में सहेजी गई साइटें उपलब्ध नहीं हैं।",
+  "Remove trust for {site}": "{site} से भरोसा हटाएँ",
+  "Remove trust": "भरोसा हटाएँ",
+  "No trusted chat sites.": "चैट की कोई भरोसेमंद साइट नहीं है।",
+  "Removed trust for {site}.": "{site} से भरोसा हटा दिया गया।",
+  "Could not remove trust. Try again.": "भरोसा हटाया नहीं जा सका। फिर से कोशिश करें।",
   "Chausar browser language": "Chausar ब्राउज़र की भाषा",
   "Applies across workspaces the next time each Chausar browser starts. Websites and Chrome menus use this language where available.":
     "हर Chausar ब्राउज़र के अगली बार शुरू होने पर यह भाषा सभी वर्कस्पेस में लागू होगी। वेबसाइटें और Chrome के मेनू उपलब्ध होने पर यह भाषा इस्तेमाल करेंगे।",

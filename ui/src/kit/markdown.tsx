@@ -2,7 +2,7 @@
  * Text written by a model. Markdown only: HTML is dropped, pictures from the internet are never
  * fetched (an address can carry data out), and links say where they go.
  */
-import { type ComponentType, createContext, memo, use, useMemo } from "react";
+import { type ComponentType, type ReactNode, createContext, memo, use, useMemo } from "react";
 import Reader, { type Components } from "react-markdown";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
@@ -21,6 +21,9 @@ const schema = {
 type Fence = ComponentType<{ language: string; source: string; line?: number }>;
 const Position = createContext<{ lines: string[]; offset: number } | undefined>(undefined);
 const FenceContext = createContext<Fence | undefined>(undefined);
+export const MarkdownWebLinks = createContext<((href: string, children: ReactNode) => ReactNode) | null>(
+  null,
+);
 
 const parts: Components = {
   p: ({ children }) => <p className="my-2.5 first:mt-0 last:mb-0">{children}</p>,
@@ -94,6 +97,7 @@ const parts: Components = {
 
 /** `chausar:invoice/obj_1` opens the record beside the conversation. */
 function Anchor({ href = "", children }: { href?: string; children?: React.ReactNode }) {
+  const renderWebLink = use(MarkdownWebLinks);
   const look = "text-link underline decoration-link/35 underline-offset-2 hover:decoration-current";
   const own = /^chausar:([\w-]+)\/([\w-]+)$/.exec(href);
   if (own)
@@ -102,6 +106,7 @@ function Anchor({ href = "", children }: { href?: string; children?: React.React
         {children}
       </button>
     );
+  if (renderWebLink) return renderWebLink(href, children);
   if (href.startsWith("/") && !href.startsWith("//"))
     return (
       <Link to={href} className={look}>

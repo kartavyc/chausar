@@ -13,6 +13,7 @@ import { canOpen, openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
 import { AttachmentPreview } from "./apps";
 import { citedFile } from "./source-file";
+import { ChatWebLink } from "./web-link";
 
 type Sources = Output<"messages.sources">;
 type Source = Sources["sources"][number];
@@ -30,7 +31,7 @@ const host = (url: string) => {
 export function MessageSources({ message: m }: { message: Message }) {
   const on = m.sender.kind === "agent" && m.state !== "writing";
   const q = useOp("messages.sources", { id: m.id }, { enabled: on, topics: ["runs"] });
-  return on && q.data ? <SourcesLine data={q.data} run={m.run_id ?? undefined} /> : null;
+  return on && q.data ? <SourcesLine data={q.data} run={m.run_id ?? undefined} fromChat /> : null;
 }
 
 /** For what a run wrote, such as a workflow's agent step: its output carries the run's id. */
@@ -44,7 +45,17 @@ export function RunSources({ output }: { output: unknown }) {
   return q.data ? <SourcesLine data={q.data} run={typeof id === "string" ? id : undefined} /> : null;
 }
 
-export function SourcesLine({ data, className, run }: { data: Sources; className?: string; run?: string }) {
+function SourcesLine({
+  data,
+  className,
+  run,
+  fromChat,
+}: {
+  data: Sources;
+  className?: string;
+  run?: string;
+  fromChat?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const list = useId();
   const n = data.sources.length;
@@ -75,7 +86,7 @@ export function SourcesLine({ data, className, run }: { data: Sources; className
           {n > 0 && (
             <ol className="flex flex-col gap-1">
               {data.sources.map((s) => (
-                <SourceRow key={s.call_id + ":" + s.n} s={s} run={run} />
+                <SourceRow key={s.call_id + ":" + s.n} s={s} run={run} fromChat={fromChat} />
               ))}
             </ol>
           )}
@@ -105,9 +116,23 @@ export function SourcesLine({ data, className, run }: { data: Sources; className
   );
 }
 
-function SourceRow({ s, run }: { s: Source; run?: string }) {
+function SourceRow({ s, run, fromChat }: { s: Source; run?: string; fromChat?: boolean }) {
   const [show, setShow] = useState(false);
   const Icon = icons[s.kind];
+  const by = s.by !== "chausar" ? t("reported by {program}", { program: s.by }) : null;
+  const row = "flex w-full items-start gap-2 rounded-md px-1.5 py-1 text-left";
+  if (fromChat && s.kind === "page" && s.url) {
+    return (
+      <li className={row}>
+        <span className="nums w-4 shrink-0 text-mute">{s.n}</span>
+        <Icon size={14} className="mt-0.5 shrink-0 text-mute" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <ChatWebLink href={s.url}>{s.title}</ChatWebLink>
+          {by && <span className="block truncate text-mute">{by}</span>}
+        </div>
+      </li>
+    );
+  }
   const where =
     s.kind === "page" && s.url
       ? host(s.url)
@@ -122,7 +147,6 @@ function SourceRow({ s, run }: { s: Source; run?: string }) {
           : s.kind === "search"
             ? t("A web search")
             : null;
-  const by = s.by !== "chausar" ? t("reported by {program}", { program: s.by }) : null;
   const open =
     s.kind === "file" && s.id && canOpen("file")
       ? () => setShow(true)
@@ -143,7 +167,6 @@ function SourceRow({ s, run }: { s: Source; run?: string }) {
       </span>
     </>
   );
-  const row = "flex w-full items-start gap-2 rounded-md px-1.5 py-1 text-left";
   return (
     <li>
       {s.kind === "page" && s.url ? (

@@ -14,6 +14,7 @@ import {
   useHasAll,
 } from "@/engine";
 import { t } from "@/i18n";
+import { MarkdownWebLinks } from "@/kit/markdown";
 import { Suggestion } from "@/features/market/suggestion";
 import { RequiredConnection, requested } from "@/features/connections/required";
 import { said } from "@/i18n/said";
@@ -45,6 +46,7 @@ import { PaidOrder } from "./paid-media";
 import { useWho } from "@/features/agents/use-agents";
 import { useMay, useOwner } from "@/shell/role";
 import { LocalFileRequest } from "./local-file-request";
+import { renderChatWebLink } from "./web-link";
 
 type Block =
   { kind: "steps"; steps: Step[] } | { kind: "files"; files: FilePart[] } | { kind: "one"; part: Part };
@@ -112,7 +114,7 @@ export function Parts({
   authored?: Message;
   requestingChat?: string;
 }) {
-  return blocksOf(parts).map((b, i) =>
+  const rendered = blocksOf(parts).map((b, i) =>
     b.kind === "steps" ? (
       <Fragment key={i}>
         <Steps steps={b.steps} />
@@ -151,6 +153,7 @@ export function Parts({
       />
     ),
   );
+  return <MarkdownWebLinks value={renderChatWebLink}>{rendered}</MarkdownWebLinks>;
 }
 
 function One({
