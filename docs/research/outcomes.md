@@ -9,9 +9,11 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Start → Choose a specialist | Skip, edit a template or choose examples from a history file. Verify that only reviewed examples reach the chosen AI after consent and only an edited, confirmed specialist is created. | specialists | 4 | |
 | Start → Join a computer | Ask for the full link on the desktop and accept a short code on the host’s web page. Preview the role and spaces without using the invitation. Test cancellation, reuse and a saved login. | invitation | 4 | invite.png desktop.png |
 | Settings → Integration inventory | Inspect provider totals for a saved team in English and Hindi. Refuse a paired member both the report and the action behind it. | integration-inventory | 2 | |
+| Settings → Member roles | Apply a named role within a linked device’s existing grants and revoke the role in English and Hindi. | device-custom-roles | 2 | |
 | Settings → This device | Revoke one login across tabs. Retry a failed sign-out, archive the last space and forget a login during an outage. Check the other person still has access. | account-access | 5 | |
 | Sidebar → Your agents | Open the latest chat, filter beyond 200 conversations and switch with an unsent draft and create a workspace from chat. Verify that a paired reader sees only allowed items. | sidebar-agents | 7 | desktop-folders.png filtered-chat-list.png narrow-hindi-drawer.png |
-| Sidebar → Agent history | Use the keyboard or a narrow Hindi screen. Keep unsent drafts with their recipients, protect viewer permissions and leave other readers’ counts unchanged. | agent-navigation | 6 | menu.png narrow.png |
+| Sidebar → Agent history | Use the keyboard or a narrow Hindi screen. Keep unsent drafts with their recipients, protect viewer permissions and leave other readers’ counts unchanged. | agent-navigation | 7 | menu.png narrow.png |
+| Sidebar → Older chats | Find an older title after a thousand newer chats. Filter by access before filling a history page. | agent-history-pages | 1 | |
 | Sidebar → Return to an agent | Find the unseen question, approval or browser takeover before a newer reply. Skip visible chats, keep drafts and leave the explicit Latest chat command unchanged. | agent-attention | 4 | |
 | Settings → Display privacy | Hide previews in a second window. Keep a hidden photo unfetched until opened and show the original revision. Isolate local counts by workspace and account. | display-privacy | 2 | privacy.png privacy-phone.png |
 | Agents → Workspace instructions | Check the model request after overriding and resetting a shared style. Protect a newer change while keeping a stale draft. | agent-guidance | 2 | |
@@ -91,6 +93,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Content → Preview a tour | Follow room links before saving. Compare the exported page offline. Change room before a picture arrives and try the software fallback. | content-tour | 4 | tile.png tour.png seam.png offline.png narrow-hi.png |
 | Settings → AI sign-in | Explain which programs need a local check. Open the matching sign-in warning in Hindi, then reject a stale notice. | ai-programs | 9 | |
 | Calendar → Attendance | Review calendar, series and individual choices. Recheck invitations on restart and refuse changed or cancelled visits, including Hindi consent and Week view. | calendar-attendance | 3 | |
+| Calendar → Private reminders | Opt in to a read-only calendar. Move, cancel and remove invitations, then disconnect the source and check the Hindi opt-out. | calendar-reminders | 2 | |
 | Connections → Legacy HTTP and SSE | Choose the older protocol explicitly and keep it selected when reopening the server settings in English and Hindi. | mcp-legacy-sse | 2 | |
 | Marketplace → Browse a folder | Find an app locally, distinguish paths, inspect skipped files and change selection without transferring credentials. | plugin-folder | 6 | folder.png hi.png |
 | Chat → Team | Set up a team, change who answers first and restore the conversation. Stop only one of two streaming agents and reload. | chat-team | 5 | team.png |
@@ -132,7 +135,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Connections → Meeting credentials | Refuse a custom Recall endpoint before sending any credentials. The release check also rejects the exact development origin. | meeting-region | 1 | |
 | Chat → Recover a meeting | Lose a join confirmation. Verify the participant before leaving and review a new visit only after the first departure is confirmed. | chat-meeting-recovery | 1 | |
 | Chat → Online meetings | Select one of two simulated accounts, approve a join and edit a group reply. Reopen, avoid a duplicate and check that a partial transcript carries its warning into the download. | chat-meeting-online | 2 | meeting-consent.png meeting-edited.png |
-| Connections → WhatsApp linked device | Cancel, expire and replace a QR code. Import one direct chat, then include sent texts only with fresh consent. Review a direct text reply and check attribution, duplicate handling and unlinking. Uses a local bridge stand-in. | whatsapp-device | 1 | |
+| Connections → WhatsApp linked device | Cancel, expire and replace a QR code. Import one direct chat, then include sent texts only with fresh consent. Review a direct reply, then test a stop arriving before dispatch, duplicate handling and unlinking. Uses a local bridge stand-in. | whatsapp-device | 1 | |
 | Inbox → Phone calls | Change a reviewed call and confirm the edited message once. Stop it. Reply on the line, drop a forgotten caller and reject stale approval. Test delayed hangup status and missing references. | phone | 2 | |
 | Customers → Linked records | Follow agreements, leads and payments back to the original records. Check reversals, same-name customers, viewer access and a narrow Hindi screen. | customer-records | 4 | |
 | Customers → Daily follow-ups | Check the source of an overdue promise. Copy an edited draft, complete the promise and check the prompt disappears without sending anything. Check the warning and two opposing drafts with 66 linked commitments. | customer-brief | 3 | customer-brief.png |
@@ -185,7 +188,8 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Switch provider after quota | Review the new provider and corrected request after restart. Keep private notes behind. Check that the completed booking was written once. | chat-quota-recovery | 1 | |
 | Chat → Work record | Follow each assignment to its saved tool status, review and delivered file revision. Verify access, Hindi navigation and reopening after restart. | run-record | 1 | |
 | Search → Commands | Find agents, channels, files, routines, pages and actions. Drop old results immediately on an account change. | command-search | 2 | |
-| Chat → Forward and set backdrop | Review recipients before forwarding. Change access and membership before confirmation. Pin an image version locally, switch conversations and remove the file. | chat-message-menu | 4 | |
+| Chat → Forward and set backdrop | Review recipients and attachment revisions before forwarding. Change access, membership or a file before confirmation. Pin an image version locally, switch conversations and remove the file. | chat-message-menu | 5 | |
+| Chat → Incoming calls | Simulate a call on two screens. Only the answering screen should open voice. Decline and expiry leave the microphone off. | incoming-agent-call | 2 | |
 | Settings → Paired agent access | Give a paired device view, chat and management access to different agents. Check the owner's view and reload after granting, narrowing and removing access. | device-agent-access | 1 | |
 
 ## Repeat locally
