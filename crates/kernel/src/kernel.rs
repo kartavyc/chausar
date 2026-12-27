@@ -1095,12 +1095,12 @@ impl Ctx {
                     }
                 }
                 let ws = self.workspace()?.to_string();
-                self.authorise(&ws, &spec, effect, &facts, &input, yes)?;
+                self.authorise(&ws, &spec, &source, &facts, &input, yes).await?;
             } else if let Some(ws) = self.workspace_opt()
                 && (effect == Effect::Fetch || self.read(|c| policy::reading_is_restricted(c, &ws))?)
             {
                 // Reading is free unless a rule says otherwise; what reaches outside is kept on record.
-                self.authorise(&ws, &spec, effect, &facts, &input, None)?;
+                self.authorise(&ws, &spec, &source, &facts, &input, None).await?;
             }
         }
         if let Some(door) = door {
@@ -1202,71 +1202,165 @@ impl Ctx {
         }
     }
 
-    /// Policy only. Use when an effect is decided before the call that performs it.
-    fn authorise(
+    /// Policy governs both sides of the asynchronous review. The final transaction alone can
+    /// spend an allowance, create an approval or return permission to dispatch.
+    async fn authorise(
         &self,
         ws: &str,
         spec: &ToolSpec,
-        effect: Effect,
+        source: &Option<Arc<dyn ToolSource>>,
         facts: &Facts,
         input: &Value,
         yes: Option<&str>,
     ) -> Result<()> {
-        let autonomy = self.autonomy()?;
-        let key = crate::shown::key(&self.k)?;
-        let tz = self.k.db().read(|c| {
-            Ok(c.query_row("SELECT timezone FROM workspaces WHERE id=?", [ws], |r| r.get::<_, String>(0))
-                .optional()?)
-        })?;
-        self.write(|tx| {
-            // Nobody is asked about what cannot be done now.
-            if effect > Effect::Fetch
-                && let Some(why) = self.held_back(tx)?
-            {
-                return Ok(Err(why));
-            }
-            let hands = self.hands(tx)?;
-            let q = Question {
-                workspace_id: ws,
-                agent_id: self.actor.agent_id(),
-                workflow_id: self.actor.workflow_id(),
-                authors: &hands,
-                tool: &spec.name,
-                usual: spec.effect,
-                effect,
-                facts,
-                autonomy,
-                timezone: tz.as_deref().unwrap_or("Asia/Kolkata"),
-            };
-            let mut d = policy::decide(tx, &q)?;
-            if d.rule == Rule::Ask
-                && let Some(id) = yes
-                && approval::still_covers(tx, id, ws, &self.actor, effect, facts)?
-            {
-                d = Decision { rule: Rule::Allow, policy_id: None, because: "You already said yes to this.".into() };
-            }
-            if effect == Effect::Read && d.rule == Rule::Allow {
-                return Ok(Ok(()));
-            }
-            tx.execute(
-                "INSERT INTO decisions(workspace_id,actor,tool,effect,rule,policy_id,because,summary,at) VALUES(?,?,?,?,?,?,?,?,?)",
-                params![ws, self.actor.to_string(), spec.name, crate::db::enum_str(&effect)?, crate::db::enum_str(&d.rule)?, d.policy_id, d.because, facts.summary, tx.now],
-            )?;
-            match d.rule {
-                Rule::Allow => Ok(Ok(())),
-                Rule::Deny => Ok(Err(Error::new(Code::Denied, d.because.clone())
-                    .recovery("Do not try another route to the same result. Carry on with what is allowed, or explain what you need."))),
+        use crate::review::{self, Config, ReviewAudit, ReviewOutcome};
+
+        let work = self.k.ops().get(&spec.name).filter(|_| source.is_none()).and_then(|op| op.review);
+        let eligible = |facts: &Facts| {
+            spec.effect == Effect::Write
+                && facts.effect == Some(Effect::Write)
+                && !facts.quoted
+                && facts.everyone().next().is_none()
+                && facts.amount.is_none()
+                && facts.connector.is_none()
+                && facts.account.is_none()
+                && facts.place.is_none()
+                && facts.unread.is_none()
+        };
+        let decide = |facts: &Facts, reviewed: Option<(&Config, ReviewAudit)>| -> Result<ReviewedCall> {
+            let autonomy = self.autonomy()?;
+            let key = crate::shown::key(&self.k)?;
+            let effect = facts.effect.unwrap_or(spec.effect);
+            let tz = self.k.db().read(|c| {
+                Ok(c.query_row("SELECT timezone FROM workspaces WHERE id=?", [ws], |r| r.get::<_, String>(0))
+                    .optional()?)
+            })?;
+            self.write(|tx| {
+                // Nobody is asked about what cannot be done now.
+                if effect > Effect::Fetch
+                    && let Some(why) = self.held_back(tx)?
+                {
+                    return Ok(ReviewedCall::Settled(Err(why)));
+                }
+                let hands = self.hands(tx)?;
+                let q = Question {
+                    workspace_id: ws,
+                    agent_id: self.actor.agent_id(),
+                    workflow_id: self.actor.workflow_id(),
+                    authors: &hands,
+                    tool: &spec.name,
+                    usual: spec.effect,
+                    effect,
+                    facts,
+                    autonomy,
+                    timezone: tz.as_deref().unwrap_or("Asia/Kolkata"),
+                };
+                let mut d = policy::preview(tx, &q)?;
+                if work.is_some()
+                    && d.rule != Rule::Deny
+                    && let Some(prior) = approval::already_reviewed(tx, ws, &self.actor, &spec.name, input)?
+                {
+                    return Ok(ReviewedCall::Settled(Err(prior)));
+                }
+                if d.rule == Rule::Ask
+                    && let Some(id) = yes
+                    && approval::still_covers(tx, id, ws, &self.actor, effect, facts)?
+                {
+                    d = Decision {
+                        rule: Rule::Allow,
+                        policy_id: None,
+                        because: "You already said yes to this.".into(),
+                    };
+                    return self.finish_decision(tx, &q, spec, input, &key, &d, None);
+                }
+                let audit = if let Some((used, mut audit)) = reviewed {
+                    if !eligible(facts) || &review::config(tx)? != used || d.rule != Rule::Allow {
+                        audit.outcome = ReviewOutcome::Changed;
+                    }
+                    if d.rule == Rule::Allow {
+                        if audit.outcome == ReviewOutcome::Allowed {
+                            d.because = audit.reason().into();
+                        } else {
+                            d = Decision { rule: Rule::Ask, policy_id: None, because: audit.reason().into() };
+                        }
+                    }
+                    Some(audit)
+                } else {
+                    if work.is_some() && eligible(facts) && d.rule == Rule::Allow {
+                        let config = review::config(tx)?;
+                        if config != Config::Off {
+                            return Ok(ReviewedCall::Pending(config));
+                        }
+                    }
+                    None
+                };
+                policy::count_allowance(tx, &q, &d)?;
+                self.finish_decision(tx, &q, spec, input, &key, &d, audit.as_ref())
+            })
+        };
+        let config = match decide(facts, None)? {
+            ReviewedCall::Settled(result) => return result,
+            ReviewedCall::Pending(config) => config,
+        };
+        let request = work.expect("only opted-in operations request a review").prepare(input);
+        let mut audit = review::run(self, &config, request).await?;
+        self.awake()?;
+        if let Some(op) = self.k.ops().get(&spec.name) {
+            op.ready(self, input).await?;
+        }
+        let refreshed = self.facts_of(spec, source, input).await;
+        if self.cancel.is_cancelled() {
+            return Err(Error::new(Code::Cancelled, "Stopped."));
+        }
+        if facts.shown != refreshed.shown
+            || facts.changed(&refreshed).is_some()
+            || refreshed.changed(facts).is_some()
+        {
+            audit.outcome = ReviewOutcome::Changed;
+        }
+        match decide(&refreshed, Some((&config, audit)))? {
+            ReviewedCall::Settled(result) => result,
+            ReviewedCall::Pending(_) => unreachable!("a review is never repeated"),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_decision(
+        &self,
+        tx: &Tx,
+        q: &Question,
+        spec: &ToolSpec,
+        input: &Value,
+        key: &str,
+        d: &Decision,
+        review: Option<&crate::review::ReviewAudit>,
+    ) -> Result<ReviewedCall> {
+        let (ws, effect, facts) = (q.workspace_id, q.effect, q.facts);
+        if effect == Effect::Read && d.rule == Rule::Allow {
+            return Ok(ReviewedCall::Settled(Ok(())));
+        }
+        let summary = if review.is_some() { Some(spec.title.as_str()) } else { facts.summary.as_deref() };
+        tx.execute(
+            "INSERT INTO decisions(workspace_id,actor,tool,effect,rule,policy_id,because,summary,at) VALUES(?,?,?,?,?,?,?,?,?)",
+            params![ws, self.actor.to_string(), spec.name, crate::db::enum_str(&effect)?, crate::db::enum_str(&d.rule)?, d.policy_id, d.because, summary, tx.now],
+        )?;
+        if let Some(review) = review {
+            review.record(tx, ws, tx.last_insert_rowid())?;
+        }
+        Ok(ReviewedCall::Settled(match d.rule {
+                Rule::Allow => Ok(()),
+                Rule::Deny => Err(Error::new(Code::Denied, d.because.clone())
+                    .recovery("Do not try another route to the same result. Carry on with what is allowed, or explain what you need.")),
                 Rule::Ask => {
                     let mut facts = facts.clone();
-                    crate::shown::bind(&self.k, &key, tx, ws, &spec.name, input, &mut facts)?;
+                    crate::shown::bind(&self.k, key, tx, ws, &spec.name, input, &mut facts)?;
                     let facts = &facts;
-                    let a = approval::ask(tx, Ask { ws, tool: &spec.name, title: &spec.title, effect, input, facts, decision: &d, actor: &self.actor, agents: &hands })?;
-                    Ok(Err(Error::new(Code::ApprovalRequired, format!("Waiting for the owner: {}", a.summary))
+                    let a = approval::ask(tx, Ask { ws, tool: &spec.name, title: &spec.title, effect, input, facts, decision: d, actor: &self.actor, agents: q.authors })?;
+                    Err(Error::new(Code::ApprovalRequired, format!("Waiting for the owner: {}", a.summary))
                         .recovery("The owner has been asked. If they agree it runs exactly as requested and you will be told. Do not repeat it; continue with anything that does not depend on it.")
-                        .data(serde_json::json!({ "approval_id": a.id }))))
+                        .data(serde_json::json!({ "approval_id": a.id })))
                 }
-            }
-        })?
+            }))
     }
 
     /// Run a call whose authority was settled elsewhere (an approved request).
@@ -1311,6 +1405,11 @@ impl Ctx {
             _ = self.cancel.cancelled() => Err(Error::new(Code::Cancelled, "Stopped.")),
         }
     }
+}
+
+enum ReviewedCall {
+    Pending(crate::review::Config),
+    Settled(Result<()>),
 }
 
 /// Deliver events to one subscriber in order, remembering how far it got.

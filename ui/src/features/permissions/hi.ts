@@ -1,4 +1,7 @@
 export const hi = {
+  Unavailable: "उपलब्ध नहीं",
+  "Invalid decision": "अमान्य फ़ैसला",
+  "{reviewer} · {decision}": "{reviewer} · {decision}",
   "Allowed without asking": "बिना पूछे अनुमति",
   "Nothing yet. Choose “Always” when you answer a request, and it is listed here.":
     "अभी कुछ नहीं। जवाब देते समय “हमेशा” चुनें, तो वह यहाँ दिखेगा।",

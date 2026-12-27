@@ -38,7 +38,7 @@ const kinds: [Rule, string][] = [
 /** Every standing yes and no, when each was last used, and what was decided lately. */
 export default function Permissions() {
   const policies = useOp("permissions.list", {});
-  const decisions = useOp("permissions.decisions", {});
+  const decisions = useOp("permissions.decisions", {}, { topics: ["automatic_reviews"] });
   const { byId } = useAgents();
   const nameOf = (id: string) => byId.get(id)?.name;
   const [shown, setShown] = useState(12);
@@ -171,12 +171,31 @@ const Used = ({ at }: { at: number }) => (
   </>
 );
 
-function Decided({ d, who }: { d: DecisionRow; who: string }) {
+const attemptWords = {
+  allow: "Allowed",
+  ask: "Asked you",
+  unavailable: "Unavailable",
+  malformed: "Invalid decision",
+};
+
+function Decided({
+  d,
+  who,
+}: {
+  d: DecisionRow & { review?: { attempts: (keyof typeof attemptWords)[] } };
+  who: string;
+}) {
+  const attempts = d.review?.attempts.map((result, i) =>
+    t("{reviewer} · {decision}", {
+      reviewer: i === 0 ? t("Primary review model") : t("Backup review model {n}", { n: i }),
+      decision: t(attemptWords[result]),
+    }),
+  );
   return (
     <Row
       stack
       title={<span className="font-normal">{engine(d.summary) || d.tool}</span>}
-      sub={`${who} · ${engine(d.because)}`}
+      sub={[who, engine(d.because), ...(attempts ?? [])].filter(Boolean).join(" · ")}
       meta={
         <>
           <StateLabel state={d.rule} words={rules} />

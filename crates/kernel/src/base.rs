@@ -329,6 +329,8 @@ pub struct DecisionRow {
     pub because: String,
     pub summary: Option<String>,
     pub at: Ms,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<crate::review::ReviewAudit>,
 }
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct ToolSearch {
@@ -636,9 +638,12 @@ pub(crate) fn register(s: &mut Setup) {
         |c: Ctx, _: Empty| async move {
             let ws = c.workspace()?.to_string();
             c.read(|db| {
-                let mut q =
-                    db.prepare("SELECT * FROM decisions WHERE workspace_id=? ORDER BY id DESC LIMIT 200")?;
-                let rows = q.query_map([ws], |r| {
+                let mut q = db.prepare(
+                    "SELECT d.*, (SELECT e.data FROM events e WHERE e.entity_id=CAST(d.id AS TEXT)
+                     AND e.topic=?2 AND e.workspace_id=d.workspace_id ORDER BY e.seq DESC LIMIT 1) AS review
+                     FROM decisions d WHERE d.workspace_id=?1 ORDER BY d.id DESC LIMIT 200",
+                )?;
+                let rows = q.query_map(rusqlite::params![ws, crate::review::TOPIC], |r| {
                     let tool: String = r.get("tool")?;
                     let hide = actions::private(&c, &tool);
                     Ok(DecisionRow {
@@ -650,6 +655,12 @@ pub(crate) fn register(s: &mut Setup) {
                         because: if hide { String::new() } else { r.get("because")? },
                         summary: if hide { None } else { r.get("summary")? },
                         at: r.get("at")?,
+                        review: if hide {
+                            None
+                        } else {
+                            r.get::<_, Option<String>>("review")?
+                                .and_then(|data| serde_json::from_str(&data).ok())
+                        },
                     })
                 })?;
                 Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -871,8 +882,14 @@ pub(crate) fn register(s: &mut Setup) {
     );
 
     o.add(Op::read("settings.get", "Read a setting").ui_only(), |c: Ctx, i: SettingKey| async move {
-        if i.key.starts_with(crate::check_in::SIGN_IN_EXPIRY_PREFIX) {
+        if i.key.starts_with(crate::check_in::SIGN_IN_EXPIRY_PREFIX) || i.key == crate::review::BUDGET_KEY {
             return Err(Error::not_found("setting", &i.key));
+        }
+        if i.key == crate::review::KEY && !matches!(c.actor, Actor::Owner) {
+            return Err(Error::new(
+                crate::Code::Denied,
+                "Only the owner can access automatic review settings.",
+            ));
         }
         if i.key.starts_with("experiments.") {
             return Err(Error::new(crate::Code::Denied, "Use experimental features in server settings."));
@@ -880,8 +897,17 @@ pub(crate) fn register(s: &mut Setup) {
         c.read(|db| Ok(setting(db, &i.key)?.unwrap_or(Value::Null)))
     });
     o.add(Op::write("settings.set", "Change a setting").ui_only(), |c: Ctx, i: Setting| async move {
-        if i.key.starts_with(crate::check_in::SIGN_IN_EXPIRY_PREFIX) {
+        if i.key.starts_with(crate::check_in::SIGN_IN_EXPIRY_PREFIX) || i.key == crate::review::BUDGET_KEY {
             return Err(Error::not_found("setting", &i.key));
+        }
+        if i.key == crate::review::KEY {
+            if !matches!(c.actor, Actor::Owner) {
+                return Err(Error::new(
+                    crate::Code::Denied,
+                    "Only the owner can access automatic review settings.",
+                ));
+            }
+            crate::review::validate(&i.value)?;
         }
         if i.key.starts_with("experiments.") {
             return Err(Error::new(crate::Code::Denied, "Use experimental features in server settings."));

@@ -85,6 +85,12 @@ export const SCOPED = [
   { file: "agents/src/run/paid_media.rs", calls: {}, lets: [], constants: ["STILL_OPEN"] },
   { file: "agents/src/queue/channel_routing.rs", calls: {}, lets: ["headline"] },
   { file: "kernel/src/policy.rs", calls: { say: [2] }, lets: ["why", "asks"], constants: ["NO_PERMISSION"] },
+  {
+    file: "kernel/src/review.rs",
+    calls: {},
+    lets: [],
+    constants: ["ALLOWED", "ASKED", "EXHAUSTED", "MALFORMED", "CHANGED", "INVALID_SETTINGS"],
+  },
   // "3 items, 4 MB": how much an "all of it" call takes away.
   { file: "kernel/src/shown.rs", calls: {}, lets: ["count"] },
   // The labels of a playbook's parts and steps, chosen by a `match`, and its author's own texts.

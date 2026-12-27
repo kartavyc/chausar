@@ -23,6 +23,7 @@ pub mod paid_media;
 pub mod people;
 pub mod policy;
 pub mod quotation;
+pub mod review;
 pub mod schema_ts;
 mod shape;
 pub mod shown;

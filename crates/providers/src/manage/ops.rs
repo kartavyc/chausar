@@ -96,6 +96,16 @@ impl Desk {
         if !matches!(c.actor, Actor::Owner) {
             p.hosts.clear();
             (p.account, p.base_url) = (None, None);
+        } else if p.connected
+            && !p.disabled
+            && let Some(entry) = self.hub.entry(&p.id)
+        {
+            p.approval_review_models = p
+                .models
+                .iter()
+                .filter(|m| super::approval_review::supports(&*entry.runtime, &m.id, c.k.now()))
+                .map(|m| m.id.clone())
+                .collect();
         }
         p
     }

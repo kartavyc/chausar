@@ -128,6 +128,9 @@ pub struct Provider {
     pub account: Option<String>,
     pub base_url: Option<String>,
     pub models: Vec<ModelInfo>,
+    /// Exact models that can make a single decision under a known price bound.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approval_review_models: Vec<String>,
     pub capabilities: Option<Capabilities>,
     /// How much of the plan is used, where the provider tells.
     pub limits: Vec<Limit>,
@@ -193,6 +196,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Provider> {
         account: r.get("account")?,
         base_url: Some(reach.base_url.clone()).filter(|u| !u.is_empty()),
         models: json_col(r, "models")?,
+        approval_review_models: vec![],
         capabilities: json("capabilities")?.and_then(|v| serde_json::from_value(v).ok()),
         limits: json_col(r, "limits")?,
         reason: r.get("reason")?,

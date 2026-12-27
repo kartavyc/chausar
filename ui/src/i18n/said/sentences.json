@@ -3781,6 +3781,10 @@
       "crate": "content"
     },
     {
+      "text": "Choose one to three different review models and a daily spending limit from $0.01 to $10.00.",
+      "crate": "kernel"
+    },
+    {
       "text": "Choose one with a quick reply button, such as \"Show me\".",
       "crate": "careers"
     },
@@ -8737,6 +8741,10 @@
       "crate": "careers"
     },
     {
+      "text": "No review model was available. Please decide.",
+      "crate": "kernel"
+    },
+    {
       "text": "No row of the file has all of these columns: {expect}.",
       "crate": "files"
     },
@@ -9427,6 +9435,10 @@
     {
       "text": "Only the creating agent and the workspace owner",
       "crate": "business"
+    },
+    {
+      "text": "Only the owner can access automatic review settings.",
+      "crate": "kernel"
     },
     {
       "text": "Only the owner can add a tool account.",
@@ -16469,6 +16481,14 @@
       "crate": "agents"
     },
     {
+      "text": "The model review allowed this.",
+      "crate": "kernel"
+    },
+    {
+      "text": "The model review asked you to decide.",
+      "crate": "kernel"
+    },
+    {
       "text": "The model stopped answering.",
       "crate": "agents"
     },
@@ -16683,6 +16703,10 @@
     {
       "text": "The owner must approve the side work first.",
       "crate": "agents"
+    },
+    {
+      "text": "The owner review for this request has already ended.",
+      "crate": "kernel"
     },
     {
       "text": "The owner switches it on in Settings, Data, after looking at what would start.",
@@ -17091,6 +17115,18 @@
     {
       "text": "The result of this step is too big to pass on.",
       "crate": "workflows"
+    },
+    {
+      "text": "The review model did not give a valid decision. Please decide.",
+      "crate": "kernel"
+    },
+    {
+      "text": "The review settings are invalid. Please decide.",
+      "crate": "kernel"
+    },
+    {
+      "text": "The review settings or request changed. Please decide.",
+      "crate": "kernel"
     },
     {
       "text": "The routine \"{r}\" asks it to work and will fail from now on",
@@ -18910,6 +18946,10 @@
     },
     {
       "text": "This request changed. Ask the agent to make a new request.",
+      "crate": "kernel"
+    },
+    {
+      "text": "This request is already waiting for the owner.",
       "crate": "kernel"
     },
     {

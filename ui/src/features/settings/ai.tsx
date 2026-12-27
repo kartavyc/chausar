@@ -1,4 +1,5 @@
 import { SettingTarget } from "./target";
+import { AutomaticReview } from "./automatic-review";
 import { Plus, UserRoundPlus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { type Provider, useAction, useHas, useOp } from "@/engine";
@@ -82,6 +83,7 @@ export function Ai() {
             <Usual list={mine} requested={target === "default-ai"} />
           )}
           {may && <ChatSummarySettings />}
+          <AutomaticReview providers={list} />
           {group(t("Custom servers"), servers)}
           {group(pc.on, here)}
           {group(t("With a key, paid for as it is used"), keys, true)}

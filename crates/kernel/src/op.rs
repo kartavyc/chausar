@@ -186,6 +186,7 @@ pub struct Operation {
     /// Agents and workflows only with the owner's yes each time; why, in the owner's words.
     pub(crate) owners_yes: Option<String>,
     pub(crate) fixed_approval: bool,
+    pub(crate) review: Option<crate::review::Work>,
     pub(crate) shows: Showing,
     ts_in: Value,
     ts_out: Value,
@@ -284,6 +285,7 @@ pub struct Op {
     owner_only: bool,
     owners_yes: Option<String>,
     fixed_approval: bool,
+    review: Option<crate::review::Work>,
     shows: Showing,
 }
 impl Op {
@@ -307,6 +309,7 @@ impl Op {
             owner_only: false,
             owners_yes: None,
             fixed_approval: false,
+            review: None,
             shows: Showing::Nothing,
         }
     }
@@ -347,6 +350,11 @@ impl Op {
     /// Approve the originally shown revision once, or decline. A changed request needs a new call.
     pub fn fixed_approval(mut self) -> Self {
         self.fixed_approval = true;
+        self
+    }
+    /// A reversible local operation that can use the owner's additional model review.
+    pub fn model_review(mut self, work: crate::review::Work) -> Self {
+        self.review = Some(work);
         self
     }
     /// What a person reads before saying yes, from the input alone: the exact text that leaves,
@@ -444,7 +452,18 @@ impl Registry {
         F: Fn(Ctx, I) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<O>> + Send + 'static,
     {
-        let Op { mut spec, facts, facts_in, ready, team, owner_only, owners_yes, fixed_approval, shows } = op;
+        let Op {
+            mut spec,
+            facts,
+            facts_in,
+            ready,
+            team,
+            owner_only,
+            owners_yes,
+            fixed_approval,
+            review,
+            shows,
+        } = op;
         assert!(!self.ops.contains_key(&spec.name), "operation {} registered twice", spec.name);
         spec.input_schema = standalone::<I>();
         spec.output_schema.get_or_insert_with(standalone::<O>);
@@ -472,6 +491,7 @@ impl Registry {
                 owner_only,
                 owners_yes,
                 fixed_approval,
+                review,
                 shows,
                 ts_in,
                 ts_out,

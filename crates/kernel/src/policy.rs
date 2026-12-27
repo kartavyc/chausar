@@ -516,16 +516,42 @@ pub fn unrestricted_read(ctx: &crate::Ctx, db: &rusqlite::Connection, tool: &str
 
 /// Decide and, when an allowance is used, count it.
 pub fn decide(tx: &Tx, q: &Question) -> Result<Decision> {
+    let decision = preview(tx, q)?;
+    count_allowance(tx, q, &decision)?;
+    Ok(decision)
+}
+
+/// Count only the final automatic allowance, after any additional review.
+pub(crate) fn count_allowance(tx: &Tx, q: &Question, decision: &Decision) -> Result<()> {
+    if q.effect > Effect::Fetch
+        && decision.rule == Rule::Allow
+        && let Some(id) = &decision.policy_id
+    {
+        tx.execute(
+            "INSERT INTO policy_uses(policy_id,at,amount_minor,currency) VALUES(?,?,?,?)",
+            params![
+                id,
+                tx.now,
+                q.facts.amount.as_ref().map(|m| m.minor),
+                q.facts.amount.as_ref().map(|m| &m.currency)
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+/// Work out what policy permits in this transaction without using up an allowance.
+pub(crate) fn preview(tx: &Tx, q: &Question) -> Result<Decision> {
     judge(tx, tx.now, q, true)
 }
 
-/// Recheck a delivery already authorized and counted. A quota limits new actions, while a
-/// withdrawn permission, a changed window or a new restriction can still stop this delivery.
+/// Recheck an authorized delivery. Its quota was counted already. Revocations,
+/// changed windows and new restrictions still apply.
 pub fn recheck(c: &rusqlite::Connection, now: Ms, q: &Question) -> Result<Decision> {
     judge(c, now, q, false)
 }
 
-fn judge(c: &rusqlite::Connection, now: Ms, q: &Question, count: bool) -> Result<Decision> {
+fn judge(c: &rusqlite::Connection, now: Ms, q: &Question, check_quota: bool) -> Result<Decision> {
     let live: Vec<Policy> = list(c, q.workspace_id)?
         .into_iter()
         .filter(|p| p.enabled && p.limits.expires_at.is_none_or(|t| t > now))
@@ -576,21 +602,8 @@ fn judge(c: &rusqlite::Connection, now: Ms, q: &Question, count: bool) -> Result
         if q.effect <= Effect::Fetch {
             return Ok(say(Rule::Allow, Some(p), format!("Covered by \"{}\".", p.title)));
         }
-        match within(c, now, p, q, count)? {
-            None => {
-                if count {
-                    c.execute(
-                        "INSERT INTO policy_uses(policy_id,at,amount_minor,currency) VALUES(?,?,?,?)",
-                        params![
-                            p.id,
-                            now,
-                            q.facts.amount.as_ref().map(|m| m.minor),
-                            q.facts.amount.as_ref().map(|m| &m.currency)
-                        ],
-                    )?;
-                }
-                return Ok(say(Rule::Allow, Some(p), format!("Covered by \"{}\".", p.title)));
-            }
+        match within(c, now, p, q, check_quota)? {
+            None => return Ok(say(Rule::Allow, Some(p), format!("Covered by \"{}\".", p.title))),
             Some(why) => over = Some((p, why)),
         }
     }

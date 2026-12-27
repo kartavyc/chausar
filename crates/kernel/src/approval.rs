@@ -124,7 +124,7 @@ pub(crate) struct Ask<'a> {
 /// Ask once: the same actor repeating the same call gets the same pending request.
 pub(crate) fn ask(tx: &Tx, a: Ask) -> Result<Approval> {
     let actor = serde_json::to_string(a.actor)?;
-    let digest = hex::encode(Sha256::digest(format!("{}|{}|{}|{}", a.ws, actor, a.tool, a.input).as_bytes()));
+    let digest = request_digest(a.ws, &actor, a.tool, a.input);
     let old: Option<String> = tx
         .query_row("SELECT id FROM approvals WHERE digest=? AND state='pending'", [&digest], |r| r.get(0))
         .optional()?;
@@ -144,6 +144,44 @@ pub(crate) fn ask(tx: &Tx, a: Ask) -> Result<Approval> {
             .dedupe(format!("expiry:{id}")),
     )?;
     get(tx, &id)
+}
+
+fn request_digest(ws: &str, actor: &str, tool: &str, input: &Value) -> String {
+    hex::encode(Sha256::digest(format!("{ws}|{actor}|{tool}|{input}").as_bytes()))
+}
+
+/// Once automatic review has handed a call to the owner, repeating that same call in the
+/// same run must not obtain a second model decision or dispatch alongside its approval job.
+pub(crate) fn already_reviewed(
+    tx: &Tx,
+    ws: &str,
+    actor: &Actor,
+    tool: &str,
+    input: &Value,
+) -> Result<Option<Error>> {
+    let digest = request_digest(ws, &serde_json::to_string(actor)?, tool, input);
+    let mut rows = tx.prepare_cached(
+        "SELECT id, state, because FROM approvals WHERE workspace_id=? AND digest=? AND expires_at>?
+         AND state IN ('pending','approved','done','failed','declined','withdrawn') ORDER BY created_at DESC",
+    )?;
+    let mut rows = rows.query(params![ws, digest, tx.now])?;
+    while let Some(row) = rows.next()? {
+        let because = row.get::<_, String>("because")?;
+        if crate::review::asks_owner(&because) {
+            let id: String = row.get("id")?;
+            if row.get::<_, String>("state")? == "pending" {
+                return Ok(Some(
+                    Error::new(Code::ApprovalRequired, "This request is already waiting for the owner.")
+                        .data(json!({"approval_id": id})),
+                ));
+            }
+            return Ok(Some(Error::new(
+                Code::NotAllowedNow,
+                "The owner review for this request has already ended.",
+            )));
+        }
+    }
+    Ok(None)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

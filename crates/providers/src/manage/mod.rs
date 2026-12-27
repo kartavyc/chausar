@@ -1,6 +1,7 @@
 //! The providers module: finds what is there, keeps an eye on what the owner connected, and counts
 //! what it used.
 
+mod approval_review;
 mod codex_program;
 mod local;
 mod ops;
@@ -81,6 +82,9 @@ impl Module for Providers {
     fn register(&self, s: &mut Setup) {
         s.machine::<ProviderMachine>();
         s.provide(self.hub.clone());
+        s.provide(Arc::new(chausar_kernel::review::ReviewService(Arc::new(approval_review::Model(
+            self.hub.clone(),
+        )))));
         let hub = self.hub.clone();
         s.provide(Arc::new(chausar_kernel::kernel::AiSignIn(Box::new(move || hub.signing_in()))));
         let desk = Desk { hub: self.hub.clone(), roster: self.roster.clone() };

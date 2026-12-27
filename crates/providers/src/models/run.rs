@@ -220,6 +220,7 @@ pub(super) async fn review(api: &Api, req: TurnRequest, events: mpsc::Sender<Tur
         return Err(denied());
     }
     let wire = api.wire();
+    let strict = req.output_schema.is_some();
     let ask = Ask {
         model,
         system: req.system,
@@ -228,7 +229,7 @@ pub(super) async fn review(api: &Api, req: TurnRequest, events: mpsc::Sender<Tur
         may_call: false,
         effort: req.effort,
         info: None,
-        format: None,
+        format: req.output_schema,
         without: vec![Extra::Summary],
         official: true,
         review_output_limit: Some(REVIEW_OUTPUT),
@@ -251,13 +252,18 @@ pub(super) async fn review(api: &Api, req: TurnRequest, events: mpsc::Sender<Tur
     };
     if reply.stop != Stop::Done
         || !reply.calls.is_empty()
+        || strict && reply.texts.len() != 1
         || reply.inconsistent_model
         || reply.other_tier
         || !reply.model.as_deref().is_some_and(|m| api.review_model_matches(&ask.model, m))
         || !(1..=input_limit).contains(&reply.tokens.input())
         || reply.tokens.output > u64::from(REVIEW_OUTPUT)
     {
-        return Err(fault::lost(api.id(), api.name()));
+        let mut err = fault::lost(api.id(), api.name());
+        if strict && let Some(data) = err.data.as_mut() {
+            data["invalid_review"] = true.into();
+        }
+        return Err(err);
     }
     turn.count(&ask, &reply).await;
     Ok(Ended {

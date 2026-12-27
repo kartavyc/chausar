@@ -549,7 +549,7 @@ pub fn register(s: &mut Setup) {
         })
         .await
     });
-    o.add(quiet(Op::write("files.write", "Write a file")).describe("Create or replace a file with text or base64 bytes. Folders are created as needed and the previous version is kept. Pass expect_version to avoid overwriting someone else's change.").facts(path_summary("Write")).shows_or(write_shown), |c: Ctx, i: WriteIn| async move {
+    o.add(quiet(Op::write("files.write", "Write a file")).model_review(chausar_kernel::review::Work::FileWrite).describe("Create or replace a file with text or base64 bytes. Folders are created as needed and the previous version is kept. Pass expect_version to avoid overwriting someone else's change.").facts(path_summary("Write")).shows_or(write_shown), |c: Ctx, i: WriteIn| async move {
         let (s, ws, by) = (store(&c), c.workspace()?.to_string(), who(&c));
         let bytes = match (i.text, i.base64) {
             (Some(t), None) => t.into_bytes(),
@@ -560,7 +560,9 @@ pub fn register(s: &mut Setup) {
         blocking(move || s.write(&by, &ws, &i.path, &bytes, WriteOpts { expect_version: i.expect_version, note: i.note })).await
     });
     o.add(
-        quiet(Op::write("files.mkdir", "Make a folder")).facts(path_summary("Make folder")),
+        quiet(Op::write("files.mkdir", "Make a folder"))
+            .model_review(chausar_kernel::review::Work::FolderCreate)
+            .facts(path_summary("Make folder")),
         |c: Ctx, i: PathIn| async move {
             let (s, ws) = (store(&c), c.workspace()?.to_string());
             blocking(move || s.mkdir(&ws, &i.path)).await

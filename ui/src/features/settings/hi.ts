@@ -29,6 +29,25 @@ export const hi = {
   "All other agents stay hidden, including new agents.": "नए एजेंट समेत बाकी सभी एजेंट छिपे रहेंगे।",
   "Agent access in this workspace will be closed.": "इस कार्यक्षेत्र में एजेंट की पहुँच बंद हो जाएगी।",
   "Custom roles can further limit this access.": "कस्टम भूमिकाएँ इस पहुँच को और सीमित कर सकती हैं।",
+  "Automatic approval review": "अपने आप होने वाले कामों की समीक्षा",
+  "Adds a review before permitted file writes and folder creation by agents and workflows on this engine. Models see the kind of change and basic safety flags. Existing permissions still apply.":
+    "इस इंजन पर एजेंट और वर्कफ़्लो जब अनुमति के तहत फ़ाइल लिखते हैं या फ़ोल्डर बनाते हैं, तो पहले समीक्षा होती है। मॉडल बदलाव का प्रकार और सुरक्षा के कुछ संकेत देखते हैं। मौजूदा अनुमतियाँ लागू रहती हैं।",
+  "Backups are tried in order when a model is unavailable. A request for your approval ends the review.":
+    "कोई मॉडल उपलब्ध न हो तो बारी से अगले मॉडल आज़माए जाते हैं। आपसे मंज़ूरी माँगे जाने पर समीक्षा वहीं रुक जाती है।",
+  "Automatic approval review is on.": "अपने आप होने वाले कामों की समीक्षा चालू है।",
+  "Automatic approval review is off.": "अपने आप होने वाले कामों की समीक्षा बंद है।",
+  "Review settings need attention.": "समीक्षा की सेटिंग जाँचें।",
+  "Connect a supported AI model to set up reviews.": "समीक्षा सेट करने के लिए ऐसा AI मॉडल जोड़ें जो यह काम कर सके।",
+  "Primary review model": "समीक्षा का मुख्य मॉडल",
+  "Backup review model {n}": "समीक्षा का बैकअप मॉडल {n}",
+  "{model} (unavailable)": "{model} (उपलब्ध नहीं)",
+  "Move review model {n} up": "समीक्षा के मॉडल {n} को ऊपर ले जाएँ",
+  "Remove backup review model {n}": "समीक्षा का बैकअप मॉडल {n} हटाएँ",
+  "Add backup review model": "समीक्षा का बैकअप मॉडल जोड़ें",
+  "From $0.01 to $10.00. The limit resets at midnight UTC.":
+    "$0.01 से $10.00 तक। सीमा हर दिन आधी रात UTC पर फिर से शुरू होती है।",
+  "Save automatic review": "अपने आप होने वाली समीक्षा की सेटिंग सेव करें",
+  "Turn off automatic review": "अपने आप होने वाली समीक्षा बंद करें",
   "Integration inventory": "इंटीग्रेशन का ब्योरा",
   "Open a workspace in a saved team to see its integration counts.":
     "इंटीग्रेशन की गिनती देखने के लिए किसी सहेजी गई टीम का कार्यक्षेत्र खोलें।",

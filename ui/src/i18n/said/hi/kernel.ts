@@ -2,6 +2,19 @@ import type { Words } from "../../said-match";
 
 /** What the kernel crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Only the owner can access automatic review settings.":
+    "अपने आप होने वाली समीक्षा की सेटिंग सिर्फ़ मालिक खोल सकते हैं।",
+  "Choose one to three different review models and a daily spending limit from $0.01 to $10.00.":
+    "समीक्षा के लिए एक से तीन अलग मॉडल और $0.01 से $10.00 तक रोज़ के खर्च की सीमा चुनें।",
+  "The model review allowed this.": "समीक्षा मॉडल ने इसकी अनुमति दी।",
+  "The model review asked you to decide.": "समीक्षा मॉडल ने फ़ैसला आप पर छोड़ा।",
+  "No review model was available. Please decide.": "समीक्षा का कोई मॉडल उपलब्ध नहीं था। फ़ैसला आप करें।",
+  "The review model did not give a valid decision. Please decide.":
+    "समीक्षा मॉडल ने मान्य फ़ैसला नहीं दिया। फ़ैसला आप करें।",
+  "The review settings or request changed. Please decide.": "समीक्षा की सेटिंग या अनुरोध बदल गया। फ़ैसला आप करें।",
+  "The review settings are invalid. Please decide.": "समीक्षा की सेटिंग अमान्य हैं। फ़ैसला आप करें।",
+  "This request is already waiting for the owner.": "यह अनुरोध पहले से मालिक के जवाब का इंतज़ार कर रहा है।",
+  "The owner review for this request has already ended.": "इस अनुरोध पर मालिक की समीक्षा पहले ही पूरी हो चुकी है।",
   "The current rules do not allow this routine to read MCP events.":
     "मौजूदा नियम इस नियमित काम को MCP घटनाएँ पढ़ने की अनुमति नहीं देते।",
   "That setting no longer exists.": "वह सेटिंग अब मौजूद नहीं है।",
