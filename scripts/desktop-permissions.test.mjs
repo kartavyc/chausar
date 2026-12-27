@@ -43,6 +43,8 @@ test("each bundled native command remains registered behind the same guard", () 
     "enter_connection_key",
     "keep_awake",
     "notice_preferences",
+    "open_privacy",
+    "screen_access",
     "screen_shortcut",
     "select_screen",
     "show_palettes",
@@ -152,6 +154,22 @@ test("the Mac menu preserves native editing and keeps the inspector out of relea
   assert.doesNotMatch(read("Cargo.toml"), /"devtools"/);
   assert.match(menu, /emit_to\(current\.label\(\), "app-menu", id\)/);
   assert.match(menu, /permissions::local\(v\.label\(\), &url\)/);
+});
+
+test("only the active main window may check screen access or open a fixed privacy pane", () => {
+  const screen = read("src/screen.rs");
+  assert.match(screen, /label == "main" && crate::permissions::local\(label, url\) && focused && visible/);
+  assert.match(screen, /fn screen_access\([^{]+\{\s*ensure_main\(&window\)\?/);
+  assert.match(screen, /fn open_privacy\([^{]+\{\s*ensure_main\(&window\)\?/);
+  assert.match(screen, /let url = pane\(&permission\)\?/);
+  assert.match(screen, /CGPreflightScreenCaptureAccess\(\)/);
+  assert.doesNotMatch(screen, /CGRequestScreenCaptureAccess|\.arg\(&?permission\)/);
+  assert.deepEqual(
+    [...screen.matchAll(/"([\w-]+)" => Ok\("x-apple\.systempreferences:[^"]+\?Privacy_(\w+)"\)/g)].map(
+      ([, key, pane]) => [key, pane],
+    ),
+    [["microphone", "Microphone"], ["screen", "ScreenCapture"]],
+  );
 });
 
 test("the optional Mac activity strip stays native, aggregate and outside the capture picker", () => {
