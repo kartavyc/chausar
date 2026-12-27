@@ -40,6 +40,10 @@ test("only the owner can open browser sessions from a direct link or a side pane
         await tab.getByRole("button", { name: "Open Files", exact: true }).click();
         await expect(tab).toHaveURL(/\/files$/);
       }
+      await tab.goto(app.url + "/settings/browser");
+      await expect(tab.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
+      await expect(tab.getByRole("link", { name: "Browser profiles" })).toHaveCount(0);
+      await expect(tab.getByRole("button", { name: "New profile" })).toHaveCount(0);
       expect(calls).toEqual([]);
     } finally {
       await tab.close();

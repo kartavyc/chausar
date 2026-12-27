@@ -9,7 +9,8 @@ import { Button, Dialog, Empty, ErrorNote, IconButton, Load, SearchField, Spinne
 import { openPanel } from "@/shell/panel";
 import { usePlace } from "@/shell/router";
 import { tabSite } from "./words";
-import { NewTab, useTabProfiles } from "./new-tab";
+import { NewTab } from "./new-tab";
+import { ProfileLabel, useTabProfiles } from "./profile-label";
 
 const needs = [
   "browser.tabs",
@@ -210,7 +211,12 @@ function Picker({
                           {host}
                         </bdi>
                         <span className="block truncate text-sm text-fg2">
-                          {t("Tab {n}", { n: number })} · <bdi>{profile}</bdi>
+                          {t("Tab {n}", { n: number })} ·{" "}
+                          <ProfileLabel
+                            id={tab.profile_id}
+                            label={profile}
+                            shared={tab.profile_id === profiles.shared}
+                          />
                           {agent && (
                             <>
                               {" "}

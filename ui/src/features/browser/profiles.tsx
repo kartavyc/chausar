@@ -1,7 +1,7 @@
 import { KeyRound } from "lucide-react";
 import { useState } from "react";
 import type { Profile } from "@/contracts";
-import { useAction, useCall, useOp, useHasAll, useCurrentServer } from "@/engine";
+import { useAction, useCall, useHasAll, useCurrentServer } from "@/engine";
 import { useAgents } from "@/features/agents/use-agents";
 import { t, tn } from "@/i18n";
 import {
@@ -20,6 +20,7 @@ import {
   toast,
 } from "@/kit";
 import { Sites } from "./sites";
+import { ProfileLabel, useTabProfiles } from "./profile-label";
 import { useMay, useOwner } from "@/shell/role";
 
 const kindWords = {
@@ -30,13 +31,14 @@ const kindWords = {
 } as const;
 
 /** The browsers Chausar keeps, each with its own sign-ins. */
-export function Profiles() {
-  const list = useOp("browser.profiles", {}, { topics: ["browser_profiles"] });
+export function Profiles({ settings = false }: { settings?: boolean }) {
+  const profiles = useTabProfiles();
+  const list = profiles.query;
   const mayMake = useMay("browser.profile_create");
   const [making, setMaking] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   return (
-    <div className="px-6 pb-10 pt-3 narrow:px-4">
+    <div className={settings ? "min-w-0" : "px-6 pb-10 pt-3 narrow:px-4"}>
       <Section
         title={t("Browser profiles")}
         aside={
@@ -65,10 +67,20 @@ export function Profiles() {
               {all.map((p) => (
                 <Row
                   key={p.id}
-                  title={p.name}
+                  title={
+                    <ProfileLabel
+                      id={p.id}
+                      label={p.kind === "system" ? p.name : profiles.label(p.id)}
+                      shared={p.kind === "shared"}
+                    />
+                  }
                   sub={`${kindWords[p.kind]()}${p.kind === "named" ? ` · ${(p.agents ?? []).length ? tn((p.agents ?? []).length, "1 agent may use it", "{n} agents may use it") : t("No agents may use it")}` : ""}`}
                   meta={
-                    p.network_proxy ? t("Company network") : p.signed_in ? t("Signed in") : t("For looking")
+                    p.network_proxy
+                      ? t("Company network")
+                      : p.signed_in
+                        ? t("Account precautions")
+                        : t("Check by site")
                   }
                   onOpen={() => setEditing(p.id)}
                 />
@@ -79,7 +91,7 @@ export function Profiles() {
       </Section>
       {making && <MakeProfile close={() => setMaking(false)} />}
       {editing && list.data?.find((p) => p.id === editing) && (
-        <Edit profile={list.data.find((p) => p.id === editing)!} close={() => setEditing(null)} />
+        <EditProfile profile={list.data.find((p) => p.id === editing)!} close={() => setEditing(null)} />
       )}
     </div>
   );
@@ -169,7 +181,7 @@ export function MakeProfile({ close, onMade }: { close: () => void; onMade?: (id
   );
 }
 
-function Edit({ profile: p, close }: { profile: Profile; close: () => void }) {
+export function EditProfile({ profile: p, close }: { profile: Profile; close: () => void }) {
   const { team } = useAgents();
   const mayEdit = useMay("browser.profile_update");
   const mayAllow = useMay("browser.profile_agents");
@@ -235,7 +247,7 @@ function Edit({ profile: p, close }: { profile: Profile; close: () => void }) {
               <Checkbox
                 key={a.id}
                 checked={(p.agents ?? []).includes(a.id)}
-                disabled={!mayAllow}
+                disabled={!mayAllow || allow.isPending}
                 onChange={(on) => toggle(a.id, on)}
                 label={a.name}
               />
@@ -251,9 +263,9 @@ function Edit({ profile: p, close }: { profile: Profile; close: () => void }) {
         <p className="text-sm text-fg2">
           {p.signed_in
             ? t(
-                "Signed in: you clicked or typed in it, so agents only look here and ask before anything is sent.",
+                "Chausar treats every site as if you might be signed in. Open a site to check your account. You can review agent access below.",
               )
-            : t("For looking: nobody is signed in to anything in it.")}
+            : t("Chausar checks each site separately. Open the site to confirm which account is signed in.")}
         </p>
         <Sites profile={p.id} />
         <EmptyAgain profile={p} />

@@ -96,6 +96,8 @@ export const hi = {
     "कोड इस्तेमाल हो चुका है, रद्द हो गया है या समय पूरा हो गया है। नया कोड बनाने से पहले Chrome जाँचें।",
   "Create a Chrome code": "Chrome कोड बनाएँ",
   Browser: "ब्राउज़र",
+  "Anyone in this workspace can see downloads and saved pictures.":
+    "डाउनलोड और सहेजी हुई तस्वीरें इस कार्यक्षेत्र के सभी लोगों को दिखती हैं।",
   "Only the owner can view browser sessions": "सिर्फ़ मालिक ब्राउज़र सत्र देख सकते हैं",
   "You can still open files shared in this workspace.": "इस कार्यक्षेत्र में साझा की गई फ़ाइलें आप अब भी खोल सकते हैं।",
   "Open Files": "फ़ाइलें खोलें",
@@ -278,10 +280,13 @@ export const hi = {
   "Let it go": "जाने दें",
   "Drop it": "छोड़ दें",
   "Signed in": "साइन इन",
-  "For looking": "देखने के लिए",
-  "Signed in: you clicked or typed in it, so agents only look here and ask before anything is sent.":
-    "साइन इन: आपने इसमें क्लिक या टाइप किया, इसलिए एजेंट यहाँ सिर्फ़ देखते हैं और कुछ भी भेजने से पहले पूछते हैं।",
-  "For looking: nobody is signed in to anything in it.": "देखने के लिए: इसमें कोई किसी चीज़ में साइन इन नहीं है।",
+  "Manage browser profile {name}": "ब्राउज़र प्रोफ़ाइल {name} संभालें",
+  "Account precautions": "खाते की सुरक्षा लागू है",
+  "Check by site": "हर साइट की अलग जाँच",
+  "Chausar treats every site as if you might be signed in. Open a site to check your account. You can review agent access below.":
+    "चौसर हर साइट पर मानता है कि आप साइन इन हो सकते हैं। खाता जाँचने के लिए साइट खोलें। नीचे एजेंट की पहुँच देख सकते हैं।",
+  "Chausar checks each site separately. Open the site to confirm which account is signed in.":
+    "चौसर हर साइट की अलग से जाँच करता है। किस खाते में साइन इन है, यह देखने के लिए साइट खोलें।",
   "It is empty again": "यह फिर से खाली है",
   "Every sign-in goes, at {sites}.": "हर साइन-इन मिट जाएगा, इन पर: {sites}।",
   "No site keeps a sign-in in it.": "इसमें कोई साइट साइन-इन नहीं रखती।",

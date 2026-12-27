@@ -2049,17 +2049,29 @@ pub fn register(s: &mut Setup) {
         if name == Some("") {
             return Err(Error::invalid("Give the profile a name."));
         }
-        if i.headless == Some(false) {
-            // In a window the owner can sign in anywhere without Chausar seeing it.
-            c.write(|tx| crate::sites::everywhere(tx, &ws, &i.id))?;
+        let restart = c.write(|tx| {
+            let old: bool = tx.query_row(
+                "SELECT headless FROM browser_profiles WHERE id=? AND workspace_id=? AND kind!='system'",
+                params![i.id, ws],
+                |r| r.get(0),
+            ).optional()?.ok_or_else(|| Error::not_found("browser profile", &i.id))?;
+            if i.headless == Some(false) {
+                // The owner may sign in outside Chausar. Save that precaution only
+                // after confirming the profile belongs to this workspace.
+                crate::sites::everywhere(tx, &ws, &i.id)?;
+            }
+            tx.execute(
+                "UPDATE browser_profiles SET headless=coalesce(?,headless), name=coalesce(?,name), updated_at=? WHERE id=? AND workspace_id=?",
+                params![i.headless, name, tx.now, i.id, ws],
+            )?;
+            tx.emit(NewEvent::new(&ws, "browser_profiles", "updated", &i.id, json!({})))?;
+            Ok(i.headless.is_some_and(|new| old != new))
+        })?;
+        // A label change must not discard the current page or an unsent form.
+        if restart {
+            hub(&c)?.stop_profile(&i.id).await;
         }
-        let n = c.write(|tx| Ok(tx.execute("UPDATE browser_profiles SET headless=coalesce(?,headless), name=coalesce(?,name), updated_at=? WHERE id=? AND workspace_id=? AND kind!='system'", params![i.headless, name, tx.now, i.id, ws])?))?;
-        if n == 0 {
-            return Err(Error::not_found("browser profile", &i.id));
-        }
-        // Takes effect when it next starts.
-        hub(&c)?.stop_profile(&i.id).await;
-        Ok(json!({"id": i.id, "restarted": true}))
+        Ok(json!({"id": i.id, "restarted": restart}))
     });
 
     o.add(

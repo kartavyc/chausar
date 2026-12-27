@@ -22,7 +22,13 @@ export function OwnerBrowser({ children }: { children: ReactNode }) {
   return children;
 }
 
-export function SharedFilesNote() {
+export function SharedFilesNote({ compact = false }: { compact?: boolean }) {
+  if (compact)
+    return (
+      <p className="mt-2 shrink-0 text-xs text-fg2 narrow:mt-1">
+        {t("Anyone in this workspace can see downloads and saved pictures.")}
+      </p>
+    );
   return (
     <p className="my-3 text-sm text-fg2">
       {t(

@@ -1,51 +1,12 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
-import { useAction, useOp } from "@/engine";
-import { agentName, cleanName } from "@/features/agents/names";
-import { useAgents } from "@/features/agents/use-agents";
+import { useAction } from "@/engine";
+import { useTabProfiles } from "./profile-label";
 import { t, tn } from "@/i18n";
 import { Button, Dialog, Field, Input, Select, Switch } from "@/kit";
 import { useMay } from "@/shell/role";
 import { PrivateViewer, usePrivateTab } from "./private-tab";
 import { MakeProfile } from "./profiles";
-
-/** Profiles can have identical names, including a personal one called Shared.
- * Disambiguate those everywhere, even when there's no shared profile yet. */
-export function useTabProfiles() {
-  const query = useOp("browser.profiles", {}, { topics: ["browser_profiles"] });
-  const { byId } = useAgents();
-  const profiles = query.data ?? [];
-  const shared = profiles.find((p) => p.kind === "shared");
-  const sharedLabel = t("Shared");
-  const items = [
-    { value: shared?.id ?? "shared", label: sharedLabel },
-    ...profiles
-      .filter((p) => p.kind === "named" || p.kind === "agent")
-      .map((p) => ({
-        value: p.id,
-        label:
-          p.kind === "agent" && p.agent_id && p.name === "Agent " + p.agent_id
-            ? agentName(byId.get(p.agent_id), { always: true })
-            : cleanName(p.name) || t("Unnamed profile"),
-      })),
-  ];
-  const names = new Set<string>();
-  const repeated = new Set<string>();
-  for (const item of items) {
-    if (names.has(item.label)) repeated.add(item.label);
-    names.add(item.label);
-  }
-  const options = items.map((x) =>
-    repeated.has(x.label) && x.value !== "shared" ? { ...x, label: x.label + " · " + x.value.slice(-6) } : x,
-  );
-  const labels = new Map(options.map((x) => [x.value, x.label]));
-  return {
-    query,
-    options,
-    shared: shared?.id,
-    label: (id: string) => labels.get(id) ?? t("Profile unavailable"),
-  };
-}
 
 export function NewTab({
   initial,

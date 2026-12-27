@@ -62,7 +62,16 @@ async fn a_profile_is_made_renamed_and_given_to_chosen_agents() {
     let k = kernel(Autonomy::Prepare).await;
     let made = owner(&k, "browser.profile_create", json!({"name": "Bank"})).await.unwrap();
     let id = made["id"].as_str().unwrap();
-    owner(&k, "browser.profile_update", json!({"id": id, "name": "  Accounts  "})).await.unwrap();
+    let rename =
+        owner(&k, "browser.profile_update", json!({"id": id, "name": "  Accounts  "})).await.unwrap();
+    assert_eq!(rename["restarted"], false);
+    let show = owner(&k, "browser.profile_update", json!({"id": id, "headless":false})).await.unwrap();
+    assert_eq!(show["restarted"], true);
+    let again = owner(&k, "browser.profile_update", json!({"id": id, "headless":false})).await.unwrap();
+    assert_eq!(again["restarted"], false);
+    let missing =
+        owner(&k, "browser.profile_update", json!({"id":"missing", "headless":false})).await.unwrap_err();
+    assert_eq!(missing.code, Code::NotFound);
     assert_eq!(
         owner(&k, "browser.profile_update", json!({"id": id, "name": " "})).await.unwrap_err().code,
         Code::InvalidInput

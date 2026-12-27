@@ -6,7 +6,8 @@ import { t } from "@/i18n";
 import { Button, IconButton, Input, Load, StateLabel, type StateWords, Status, cx, toast } from "@/kit";
 import { useLiveFrame } from "./stream";
 import { tabSite } from "./words";
-import { useTabProfiles } from "./new-tab";
+import { ProfileLabel, useTabProfiles } from "./profile-label";
+import { EditProfile } from "./profiles";
 import { useTeaching } from "./teach-live";
 import type { Action } from "./lesson";
 import { PictureButton } from "./picture";
@@ -42,7 +43,10 @@ export function LiveTab({ id, compact }: { id: string; compact?: boolean }) {
 
 function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
   const { frame, failed, retry, pause } = useLiveFrame(tab);
-  const profile = useTabProfiles().label(tab.profile_id);
+  const profiles = useTabProfiles();
+  const profile = profiles.get(tab.profile_id);
+  const label = profiles.label(tab.profile_id);
+  const [editingProfile, edit] = useState(false);
   const take = useAction("browser.take");
   const back = useAction("browser.hand_back", { onSuccess: () => toast(t("Handed back to the agent")) });
   const input = useAction("browser.input", { quiet: true });
@@ -117,9 +121,17 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
         canDrive={mine}
       />
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
-        <bdi title={profile} className="min-w-0 max-w-48 truncate text-sm font-medium">
-          {profile}
-        </bdi>
+        <button
+          type="button"
+          className="inline-flex min-h-7 min-w-0 max-w-48 items-center rounded-md border border-line px-2 text-sm font-medium enabled:hover:bg-hover narrow:max-w-[55%]"
+          aria-label={profile ? t("Manage browser profile {name}", { name: label }) : label}
+          aria-haspopup="dialog"
+          disabled={!profile}
+          onClick={() => edit(true)}
+        >
+          <ProfileLabel id={tab.profile_id} label={label} shared={profiles.shared === tab.profile_id} />
+        </button>
+        {editingProfile && profile && <EditProfile profile={profile} close={() => edit(false)} />}
         <StateLabel state={tab.state} words={words} />
         {tab.reason && tab.state !== "person" && (
           <span className="min-w-0 truncate text-sm text-fg2">{tab.reason}</span>

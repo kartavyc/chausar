@@ -85,8 +85,10 @@ test("the owner says on the tab and in the profile what agents may do on a site"
   await expect(choice).toContainText("Work");
   await expect(page.getByRole("dialog").getByText("127.0.0.1", { exact: true })).toBeVisible();
   await look(page, "browser-sites-profile-1440");
-  // The browser says whether it is signed in, and can be made empty again after saying what goes.
-  await expect(page.getByRole("dialog").getByText(/^Signed in: you clicked or typed in it/)).toBeVisible();
+  // A click triggers precautions. It does not prove an account is signed in.
+  await expect(
+    page.getByRole("dialog").getByText(/^Chausar treats every site as if you might be signed in/),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Make it empty again" }).click();
   await expect(page.getByText(/Every sign-in goes, at|No site keeps a sign-in in it/)).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();

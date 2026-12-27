@@ -6,6 +6,7 @@ import type { ScreenProps } from "@/shell/feature";
 import { useNarrow } from "@/shell/layout";
 import { Link, usePlace } from "@/shell/router";
 import { useOwner } from "@/shell/role";
+import { Profiles } from "@/features/browser/profiles";
 import ComputerSettings from "@/features/computer/screen";
 import { RoutineSettings } from "@/features/routines/settings";
 import { Ai } from "./ai";
@@ -36,6 +37,13 @@ const parts: Part[] = [
     needs: "computer.status",
     owner: true,
     Body: ComputerSettings,
+  },
+  {
+    id: "browser",
+    title: "Browser profiles",
+    needs: "browser.profiles",
+    owner: true,
+    Body: () => <Profiles settings />,
   },
   { id: "watching", title: "Watching", needs: "watches.list", Body: Watching },
   { id: "devices", title: "Phones and computers", needs: "devices.list", owner: true, Body: Devices },

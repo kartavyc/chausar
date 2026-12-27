@@ -212,6 +212,13 @@ test("a watched page settles at the last scroll and same-title tabs keep distinc
   expect(tabs).toHaveLength(2);
   expect(tabs.find((x) => x.id !== tab)?.profile_id).toBe(id);
   expect(tabs.find((x) => x.id === tab)?.profile_id).not.toBe(id);
+  const badge = page.getByRole("button", { name: "Manage browser profile Samples" });
+  await badge.click();
+  const details = page.getByRole("dialog", { name: "Samples" });
+  await expect(details.getByText("Agents that may use it")).toBeVisible();
+  await details.getByRole("button", { name: "Done" }).click();
+  await expect(details).toHaveCount(0);
+  await expect(image(page)).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await newTab.click();
   await expect(picker).toHaveText("Samples");
@@ -227,4 +234,18 @@ test("a watched page settles at the last scroll and same-title tabs keep distinc
   await page.screenshot({ path: info.outputPath("profile-phone.png") });
   await second.click();
   await expect.poll(() => green(page)).toBe(false);
+  await badge.click();
+  await expect(details).toBeVisible();
+  await details.getByLabel("Name", { exact: true }).fill("Campaign");
+  await details.getByRole("button", { name: "Rename", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Campaign" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Manage browser profile Campaign" })).toBeVisible();
+  await expect(image(page)).toBeVisible();
+  await expect.poll(() => green(page)).toBe(false);
+  await app.open(page, "/settings/browser", ws);
+  await page.getByRole("button", { name: "Campaign", exact: true }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Campaign" }).getByLabel("Name", { exact: true }),
+  ).toHaveValue("Campaign");
 });

@@ -23,7 +23,8 @@ import { OwnerBrowser, SharedFilesNote } from "./access";
 import { ChromePanel } from "./chrome-panel";
 import { LiveTab } from "./live";
 import { Downloads, History } from "./keeping";
-import { NewTab, useTabProfiles } from "./new-tab";
+import { NewTab } from "./new-tab";
+import { ProfileLabel, useTabProfiles } from "./profile-label";
 import { Profiles } from "./profiles";
 import { Recordings } from "./recordings";
 import { host } from "./words";
@@ -114,7 +115,7 @@ function BrowserWorkspace() {
         </div>
       ) : (
         <div className="flex h-full min-h-0 narrow:flex-col">
-          <aside className="w-72 shrink-0 overflow-y-auto border-r border-line px-4 py-3 narrow:max-h-48 narrow:w-full narrow:border-b narrow:border-r-0">
+          <aside className="flex w-72 shrink-0 flex-col border-r border-line px-4 py-3 narrow:max-h-[min(15rem,32dvh)] narrow:w-full narrow:border-b narrow:border-r-0 narrow:py-1">
             {adding !== null && (
               <NewTab
                 initial={adding}
@@ -129,37 +130,40 @@ function BrowserWorkspace() {
                 }}
               />
             )}
-            <Load
-              query={tabs}
-              isEmpty={() => list.length === 0}
-              empty={
-                <Empty icon={Globe} title={t("No tabs open")}>
-                  {status.data?.chrome
-                    ? null
-                    : t("Chrome was not found on this computer. Install it to let agents use the web.")}
-                </Empty>
-              }
-            >
-              {() => (
-                <Section>
-                  <List>
-                    {list.map((x) => (
-                      <TabRow
-                        key={x.id}
-                        x={x}
-                        profile={profiles.label(x.profile_id)}
-                        selected={x.id === shown}
-                        open={() => {
-                          if (canSelect) select.mutate({ tab: x.id });
-                          setOpen(x.id);
-                        }}
-                      />
-                    ))}
-                  </List>
-                </Section>
-              )}
-            </Load>
-            <SharedFilesNote />
+            <div className="min-h-0 overflow-y-auto">
+              <Load
+                query={tabs}
+                isEmpty={() => list.length === 0}
+                empty={
+                  <Empty icon={Globe} title={t("No tabs open")}>
+                    {status.data?.chrome
+                      ? null
+                      : t("Chrome was not found on this computer. Install it to let agents use the web.")}
+                  </Empty>
+                }
+              >
+                {() => (
+                  <Section>
+                    <List>
+                      {list.map((x) => (
+                        <TabRow
+                          key={x.id}
+                          x={x}
+                          profile={profiles.label(x.profile_id)}
+                          shared={x.profile_id === profiles.shared}
+                          selected={x.id === shown}
+                          open={() => {
+                            if (canSelect) select.mutate({ tab: x.id });
+                            setOpen(x.id);
+                          }}
+                        />
+                      ))}
+                    </List>
+                  </Section>
+                )}
+              </Load>
+            </div>
+            <SharedFilesNote compact />
           </aside>
           <main className="min-h-0 min-w-0 flex-1">
             {shown ? <LiveTab key={shown} id={shown} /> : <Empty title={t("Open a tab to see it here")} />}
@@ -173,11 +177,13 @@ function BrowserWorkspace() {
 function TabRow({
   x,
   profile,
+  shared,
   selected,
   open,
 }: {
   x: Tab;
   profile: string;
+  shared: boolean;
   selected: boolean;
   open: () => void;
 }) {
@@ -191,8 +197,9 @@ function TabRow({
         </>
       }
       sub={
-        <span title={profile}>
-          <bdi>{profile}</bdi> · {host(x.url)}
+        <span className="flex min-w-0 items-center gap-1">
+          <ProfileLabel id={x.profile_id} label={profile} shared={shared} />
+          <span className="min-w-0 truncate">· {host(x.url)}</span>
         </span>
       }
       selected={selected}
