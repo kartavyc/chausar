@@ -155,7 +155,7 @@ for (const hindi of [false, true]) {
       });
       const { ok } = (await pair.json()) as { ok: { token: string } };
       await page.goto(app.url + "/#token=" + ok.token);
-      await expect(page.getByRole("heading", { name: "Quick actions" })).toBeVisible();
+      await expect(page.getByRole("main").getByRole("link", { name: "View calendar" })).toBeVisible();
       await expect(review).toHaveCount(0);
     },
   );

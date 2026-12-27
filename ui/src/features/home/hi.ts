@@ -1,4 +1,8 @@
 export const hi = {
+  "Write a draft now. Connect an AI before sending.": "अभी मसौदा लिख सकते हैं। भेजने से पहले AI जोड़ें।",
+  "Draft a request": "अनुरोध का मसौदा लिखें",
+  "You’ll return to Home to review your draft. Connecting won’t send it.":
+    "AI जोड़ने के बाद आप होम पर अपना मसौदा देख पाएँगे। यह अपने आप नहीं भेजा जाएगा।",
   "Primary agent and daily updates": "मुख्य एजेंट और रोज़ के सुझाव",
   "Primary agent": "मुख्य एजेंट",
   "Primary agent · {name}": "मुख्य एजेंट · {name}",
@@ -152,22 +156,11 @@ export const hi = {
   "Find a bottleneck and plan a first week of changes.": "रुकावट ढूँढें और पहले हफ़्ते की योजना बनाएँ।",
   "Help me grow the business I already run. Ask one question at a time, then suggest a seven-day test with a target and daily actions. My business is ":
     "मेरा मौजूदा कारोबार बढ़ाने में मदद करें। एक बार में एक सवाल पूछें, फिर लक्ष्य और रोज़ के काम के साथ सात दिन का प्रयोग सुझाएँ। मेरा कारोबार है ",
-  "How much would you like to earn each month?": "आप हर महीने कितना कमाना चाहते हैं?",
   "Ways to start": "शुरू करने के तरीके",
   "Recent chats": "हाल की बातचीत",
-  "Quick actions": "सीधे काम करें",
   "Manage connections": "कनेक्शन सँभालें",
-  "Add email, calendar or research tools": "ईमेल, कैलेंडर या खोज के टूल जोड़ें",
-  "Automate a task": "काम अपने आप चलाएँ",
-  "Build a repeatable set of steps": "दोहराए जाने वाले चरण बनाएँ",
-  "Track results": "नतीजे देखें",
-  "See your numbers in one place": "सभी आँकड़े एक जगह देखें",
   "Create content": "सामग्री बनाएँ",
-  "Prepare a post, image or video": "पोस्ट, तस्वीर या वीडियो बनाएँ",
   "View calendar": "कैलेंडर देखें",
-  "Check your schedule": "अपनी समय-सारणी देखें",
-  "Browse files": "फ़ाइलें देखें",
-  "Find a document or upload one": "दस्तावेज़ खोजें या अपलोड करें",
 
   "Find a business to start": "शुरू करने के लिए कोई कारोबार चुनें",
   Home: "होम",

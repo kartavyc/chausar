@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, KEYS, test } from "./fixtures";
 
 test("try the interview schedule before choosing an AI without starting work", async ({
   page,
@@ -26,8 +26,21 @@ test("try the interview schedule before choosing an AI without starting work", a
   await expect(panel.getByRole("button", { name: "Open as draft" })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("schedule-mobile.png"), animations: "disabled" });
   await panel.getByRole("button", { name: "Choose an AI" }).click();
-  await expect(trigger).toBeFocused();
-  await expect(page.getByRole("heading", { name: "Which AI should do the work?" })).toBeVisible();
+  const choices = page.getByRole("dialog", { name: "Choose an AI" });
+  await expect(choices.getByText("None was found on this computer.")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("choose-mobile.png"), animations: "disabled" });
+  await choices.getByRole("button", { name: "Add key OpenAI" }).press("Enter");
+  const key = page.getByLabel("Key", { exact: true });
+  await key.fill(KEYS.good);
+  await key.press("Enter");
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+  const box = page.locator("textarea[data-message]");
+  await expect(box).toHaveValue("");
+  await page.getByRole("button", { name: "Add to your draft" }).press("Enter");
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue(/^Ask me about my job search/);
+  await expect(box).not.toHaveValue(/Aster|Oriole/);
+  await expect(page).toHaveURL(fresh.url + "/");
   expect(await fresh.call("conversations.list", {}, ws)).toEqual([]);
 });
 

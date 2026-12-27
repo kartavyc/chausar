@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { KEYS, expect, test } from "./fixtures";
 
 test("nothing is called connected before an AI has answered", async ({ page, fresh }) => {
@@ -42,17 +43,176 @@ test("nothing is called connected before an AI has answered", async ({ page, fre
   await expect(page.getByRole("heading", { name: "What should we start with?" })).toBeVisible();
 });
 
-test("looking around first is possible, and the AI can be added later", async ({ page, fresh }) => {
-  await fresh.open(page);
+test("exploring keeps requests as drafts through cancellation, a failed test and connection", async ({
+  page,
+  fresh,
+}, info) => {
+  const ws = await fresh.workspace("Gulmohar Studio");
+  fresh.ai.asked = [];
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fresh.open(page, "/", ws);
+  await expect(page.getByText("None was found on this computer.")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("start.png") });
+  const more = page.getByRole("button", { name: /Show .* more to install/ });
+  await more.press("Enter");
+  const less = page.getByRole("button", { name: "Show less" });
+  await expect(less).toHaveAttribute("aria-expanded", "true");
+  await less.press("Tab");
+  await expect(page.locator("li button:focus")).toHaveCount(1);
+  await less.press("Enter");
+  await page.getByRole("button", { name: "Look around first" }).press("Enter");
+  const main = page.getByRole("main");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav).toBeVisible();
+  for (const name of ["Workflows", "Dashboards", "Files", "Content", "Connections"]) {
+    await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
+    await expect(main.locator(`a[href="/${name.toLowerCase()}"]`)).toHaveCount(0);
+  }
+  await expect(main.getByRole("heading", { name: "Quick actions" })).toHaveCount(0);
+  await expect(main.getByRole("link", { name: "View calendar" })).toBeVisible();
+  const draft = main.getByRole("textbox", { name: "Draft a request" });
+  await expect(draft).toHaveAccessibleDescription(/Connect an AI before sending/);
+  await expect(main.getByText("Ways to start")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("explore.png") });
+  const axe = await new AxeBuilder({ page })
+    .include("main")
+    .withTags(["wcag2a", "wcag2aa", "wcag22aa"])
+    .analyze();
+  expect(axe.violations.map((v) => v.id)).toEqual([]);
+  await main.getByRole("button", { name: /Describe my business/ }).press("Enter");
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue(/seven-day test/);
+  await draft.fill("Plan a workshop for Gulmohar Studio.");
+  await draft.press("Enter");
+  await draft.press("Control+Enter");
+  await draft.press("Meta+Enter");
+  await page.keyboard.insertText("Suggest three dates.");
+  const text = await draft.inputValue();
+  expect(text).toMatch(/^Plan a workshop for Gulmohar Studio\.\n+Suggest three dates\.$/);
+  const send = main.getByRole("button", { name: "Send", exact: true });
+  await expect(send).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Voice mode" })).toHaveCount(0);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.reload();
+  await expect(draft).toHaveValue(text);
+  await expect(main.getByText("Ways to start")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("draft-tablet.png") });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const choose = main.getByRole("button", { name: "Choose an AI" });
+  const picker = page.getByRole("dialog", { name: "Choose an AI" });
+  await choose.press("Enter");
+  await expect(picker).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(choose).toBeFocused();
+  await expect(draft).toHaveValue(text);
+  await choose.press("Enter");
+  await picker.getByRole("button", { name: "Add key OpenAI" }).press("Enter");
+  const key = page.getByLabel("Key", { exact: true });
+  await key.fill(KEYS.noCredit);
+  await key.press("Enter");
+  await expect(picker.getByText(/out of credit/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(draft).toHaveValue(text);
+  await expect(send).toHaveCount(0);
+  await choose.press("Enter");
+  await picker.getByRole("button", { name: "More for OpenAI" }).press("Enter");
+  await page.getByRole("menuitem", { name: "Change the key" }).press("Enter");
+  await key.fill(KEYS.good);
+  await key.press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const editor = main.locator("textarea[data-message]");
+  await expect(editor).toHaveValue(text);
+  await expect(editor).toBeFocused();
+  await expect(send).toBeEnabled();
+  await expect(page).toHaveURL(fresh.url + "/");
+  await page.screenshot({ path: info.outputPath("resumed.png") });
+  expect(JSON.stringify(fresh.ai.asked)).not.toContain("Gulmohar Studio");
+  expect(await fresh.call("conversations.list", {}, ws)).toEqual([]);
+  expect(await fresh.call("runs.list", {}, ws)).toEqual([]);
+});
+
+test("a file and its selected agent stay with the draft when AI availability changes", async ({
+  page,
+  fresh,
+}) => {
+  const ws = await fresh.workspace("Green Finch");
+  const agent = (await fresh.call("agents.create", { name: "Leela" }, ws)) as { id: string };
+  await fresh.call("briefings.primary_save", { agent_id: agent.id, expected: 0, daily: 0 }, ws);
+  await fresh.open(page, "/", ws);
   await page.getByRole("button", { name: "Look around first" }).click();
-  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
-  // Before anything is sent, the box says an AI is needed, and the way there.
-  await expect(page.getByText("Choose which AI does the work first.")).toBeVisible();
-  await page.getByRole("button", { name: "Choose an AI" }).click();
-  await expect(page).toHaveURL(/\/settings\/ai$/);
-  await page.goto(`${fresh.url}/settings/ai`);
-  await expect(page.getByRole("button", { name: "Add key OpenAI" })).toBeVisible();
-  await expect(page.getByText("Ready", { exact: true })).toBeHidden();
+  const main = page.getByRole("main");
+  const primary = main.getByRole("button", { name: /Primary agent and daily updates/ });
+  await expect(primary).toContainText("Leela");
+  const box = main.locator("textarea[data-message]");
+  await box.fill("Keep this thought.");
+  await box.press("Control+s");
+  await expect(box).toHaveValue("");
+  const picker = page.waitForEvent("filechooser");
+  await main.getByRole("button", { name: /Start from my CV/ }).click();
+  await (
+    await picker
+  ).setFiles({ name: "sample.txt", mimeType: "text/plain", buffer: Buffer.from("Illustration and design") });
+  const file = main.getByRole("button", { name: "Remove sample.txt" });
+  await expect(file).toBeVisible();
+  await expect(box).toHaveValue(/Here is my CV/);
+  const send = main.getByRole("button", { name: "Send", exact: true });
+  await expect(send).toHaveCount(0);
+  await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
+  await expect(send).toBeEnabled();
+  await expect(primary).toContainText("Leela");
+  await expect(file).toBeVisible();
+  await fresh.call("providers.disconnect", { id: "openai" });
+  await expect(send).toHaveCount(0);
+  await expect(file).toBeVisible();
+  await expect(box).toHaveValue(/Here is my CV/);
+  await main.getByRole("button", { name: "Saved drafts (1)" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Keep this thought.");
+  expect(await fresh.call("conversations.list", {}, ws)).toEqual([]);
+});
+
+test.describe("Hindi phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test("connect from Home and review an example alongside an existing draft", async ({
+    page,
+    fresh,
+  }, info) => {
+    const ws = await fresh.workspace("गुलमोहर स्टूडियो");
+    await page.addInitScript(() =>
+      localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi", theme: "dark" })),
+    );
+    await fresh.open(page, "/", ws);
+    await expect(page.getByText(/इस कंप्यूटर पर कोई AI नहीं मिला/)).toBeVisible();
+    const shot = async (name: string, surface = page.getByRole("main")) => {
+      expect(await surface.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await page.screenshot({ path: info.outputPath(name + ".png") });
+    };
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await shot("start-hi");
+    await page.getByRole("button", { name: "पहले देख लें" }).tap();
+    const draft = page.getByRole("textbox", { name: "अनुरोध का मसौदा लिखें" });
+    const text = "अगली कार्यशाला के लिए तीन तारीखें सुझाएँ।";
+    await draft.fill(text);
+    await expect(page.getByRole("button", { name: "भेजें", exact: true })).toHaveCount(0);
+    await expect(page.getByText("शुरू करने के तरीके")).toBeVisible();
+    await shot("explore-hi");
+    await page.getByRole("button", { name: "एक उदाहरण आज़माएँ" }).tap();
+    await page.getByRole("dialog").getByRole("button", { name: "AI चुनें" }).tap();
+    const picker = page.getByRole("dialog", { name: "AI चुनें" });
+    await expect(picker.getByText(/इस कंप्यूटर पर कोई AI नहीं मिला/)).toBeVisible();
+    await shot("choose-hi", picker);
+    await picker.getByRole("button", { name: "कुंजी जोड़ें OpenAI" }).tap();
+    const key = page.getByLabel("कुंजी", { exact: true });
+    await key.fill(KEYS.good);
+    await key.press("Enter");
+    const editor = page.locator("textarea[data-message]");
+    await expect(editor).toHaveValue(text);
+    await expect(page.getByRole("button", { name: "भेजें", exact: true })).toBeEnabled();
+    await expect(editor).toBeFocused();
+    await shot("review-hi");
+    await page.getByRole("button", { name: "अपने मसौदे में जोड़ें" }).tap();
+    await expect(editor).toHaveValue(/^अगली कार्यशाला.*\n\nमेरी नौकरी की तलाश/);
+    expect(await fresh.call("conversations.list", {}, ws)).toEqual([]);
+  });
 });
 
 type Openai = { id: string; connected: boolean; answered_at?: number | null };

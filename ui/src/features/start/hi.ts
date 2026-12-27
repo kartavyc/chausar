@@ -21,7 +21,8 @@ export const hi = {
   "No times fit. Try another part of the day or ask all four for new times.":
     "कोई समय सही नहीं है। दिन का दूसरा हिस्सा चुनें या चारों से नया समय माँगें।",
   "Your unsent draft in {name}": "{name} में आपका ड्राफ़्ट, अभी भेजा नहीं है",
-  "Choose an AI to start with your own schedule.": "अपने समय के साथ शुरुआत करने के लिए AI चुनें।",
+  "After connecting, review a request for your own schedule on Home.":
+    "AI जोड़ने के बाद होम पर अपने शेड्यूल के लिए अनुरोध की समीक्षा करें।",
   "Find a business to start": "शुरू करने के लिए कोई कारोबार चुनें",
   Language: "भाषा",
   "Which AI should do the work?": "काम कौन सा AI करे?",
@@ -31,6 +32,8 @@ export const hi = {
     "जो आपके पास है वही इस्तेमाल करें, या कुंजी जोड़ें। इसे कभी भी बदल सकते हैं।",
   "On this computer": "इस कंप्यूटर पर",
   "Looking on this computer": "इस कंप्यूटर पर खोज रहे हैं",
+  "Install an app to use your plan or key": "अपने प्लान या कुंजी से काम करने के लिए ऐप इंस्टॉल करें",
+  "Pay as you go with a key": "कुंजी जोड़ें और इस्तेमाल के हिसाब से भुगतान करें",
   "To install": "इंस्टॉल करने के लिए",
   "With a key, paid for as it is used": "कुंजी के साथ, जितना इस्तेमाल उतना भुगतान",
   "Show {n} more to install": "इंस्टॉल करने के लिए {n} और दिखाएँ",

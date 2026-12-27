@@ -1,15 +1,12 @@
 import { Example } from "./example";
 import { WelcomeInvites } from "@/shell/join";
-import { useState } from "react";
-import { type Provider, useWorkspace } from "@/engine";
+import { Choices } from "./choices";
+import { useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, ErrorNote, List, Logo, Section, Segmented, Spinner, prefs, useStore } from "@/kit";
+import { Button, Logo, Segmented, prefs, useStore } from "@/kit";
 import { go } from "@/shell/router";
 import { hasAnswered, useAsking } from "@/features/ai/ask";
-import { nextFor } from "@/features/ai/next";
-import { ProviderRow } from "@/features/ai/provider-row";
 import { useProviders } from "@/features/ai/use-providers";
-import { useComputer } from "@/features/ai/where";
 import { useRole, useMay } from "@/shell/role";
 
 /**
@@ -32,45 +29,21 @@ export function useFirstStart(): boolean | undefined {
 }
 
 export function First() {
-  const { query, list, looking, look } = useProviders(true);
   const ws = useWorkspace().id;
   const language = useStore(prefs, (p) => p.language);
-  const [more, setMore] = useState(false);
-  const asking = useAsking();
-  const pc = useComputer();
-  // In the engine's order: those Chausar can hold first, then by how near each is to working.
-  const here = list.filter((p) => p.kind !== "api" && p.state !== "not_installed");
-  const keys = list.filter((p) => p.kind === "api");
-  const absent = list.filter((p) => p.kind !== "api" && p.state === "not_installed");
   const start = (to = "/") => {
     prefs.set((p) => ({ ...p, lookedAround: [...new Set([...p.lookedAround, ws])] }));
     go(to);
   };
-  const none = !here.length && !looking;
-  // With nothing here, the first two are the ones most people already have a plan for.
-  const offered = none && !more ? absent.slice(0, 2) : absent;
-  const hidden = absent.length - (none ? offered.length : more ? absent.length : 0);
-  const busy = Object.values(asking).some(Boolean);
-  const rows = (some: Provider[], how: { main?: boolean; plain?: boolean } = {}) => (
-    <List>
-      {some.map((p, i) => (
-        <ProviderRow
-          key={p.id}
-          p={p}
-          plain={how.plain}
-          // One with a warning is never the one we put forward.
-          main={how.main && !busy && i === 0 && !p.note && nextFor(p) !== null}
-          onReady={() => start()}
-        />
-      ))}
-    </List>
-  );
   return (
     <main className="h-dvh overflow-y-auto">
       <title>Chausar</title>
-      <div className="mx-auto flex min-h-full max-w-[36rem] flex-col px-6 py-10 narrow:px-4 narrow:py-6">
+      <div className="mx-auto flex min-h-full max-w-[38rem] flex-col px-6 py-9 narrow:px-4 narrow:py-5">
         <header className="flex items-center justify-between">
-          <Logo size={28} />
+          <div className="flex items-center gap-3 text-lg font-semibold tracking-tight">
+            <Logo size={26} />
+            {t("Chausar")}
+          </div>
           <Segmented
             label={t("Language")}
             value={language}
@@ -81,43 +54,27 @@ export function First() {
             ]}
           />
         </header>
-        <h1 className="mt-[9vh] text-2xl font-semibold text-balance narrow:mt-10">
+        <h1 className="mb-2 mt-12 text-[2rem] leading-tight font-semibold tracking-[-.04em] text-balance narrow:mt-8 narrow:text-2xl">
           {t("Which AI should do the work?")}
         </h1>
-        <div className="mb-6 mt-2 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-read text-fg2" role="status">
-            {none ? pc.none : t("Use one you already have, or add a key. You can change it at any time.")}
-          </p>
-          <Example first />
+        <Choices onReady={() => start()} />
+        <div className="mt-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-t border-line pt-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={() => start()}>{t("Look around first")}</Button>
+            <Example onChoose={() => start("/?setup=ai")} />
+          </div>
+          <div className="[&>div]:mb-0">
+            <WelcomeInvites />
+          </div>
         </div>
-        <WelcomeInvites />
-        {query.error && <ErrorNote className="mb-8" error={query.error} onRetry={look} />}
-        {here.length > 0 && <Section title={pc.on}>{rows(here, { main: true })}</Section>}
-        {looking && !here.length && (
-          <p className="mb-8 flex items-center gap-2 text-fg2" role="status">
-            <Spinner /> {pc.looking}
-          </p>
-        )}
-        {none && offered.length > 0 && (
-          <Section title={t("To install")}>{rows(offered, { main: true })}</Section>
-        )}
-        {keys.length > 0 && (
-          <Section title={t("With a key, paid for as it is used")}>{rows(keys, { plain: true })}</Section>
-        )}
-        {!none && more && absent.length > 0 && <Section title={t("To install")}>{rows(absent)}</Section>}
-        {hidden > 0 && (
-          <Button kind="ghost" className="-ml-3 -mt-6 self-start" onClick={() => setMore(true)}>
-            {t("Show {n} more to install", { n: hidden })}
-          </Button>
-        )}
-        <div className="mt-auto flex flex-wrap gap-2">
-          <Button kind="ghost" className="-ml-3" onClick={() => start()}>
-            {t("Look around first")}
-          </Button>
-          <Button kind="ghost" onClick={() => start("/market?kind=playbook")}>
-            {t("Find a business to start")}
-          </Button>
-        </div>
+        <Button
+          kind="ghost"
+          size="sm"
+          className="mt-2 -ml-2.5 self-start"
+          onClick={() => start("/market?kind=playbook")}
+        >
+          {t("Find a business to start")}
+        </Button>
       </div>
     </main>
   );

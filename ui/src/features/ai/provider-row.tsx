@@ -207,13 +207,15 @@ export function ProviderRow({
           "You get a code to type on the sign-in page, in any browser. Chausar finishes signing in on the computer it runs on.",
         )
       : null;
+  // The key section and the button already explain an empty key, but keep real errors.
+  const needsKey = plain && next === "key" && why === t("{name} needs a key.", { name: p.name });
   const sub = asking
     ? t("Asking it one short question")
     : p.connected
       ? (why ?? p.account ?? costWords(p, pc.here))
       : p.note
         ? said(p.name, p.note)
-        : p.state === "needs_sign_in" && why
+        : p.state === "needs_sign_in" && why && !needsKey
           ? why
           : elsewhere
             ? elsewhere

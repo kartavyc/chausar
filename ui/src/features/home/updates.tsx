@@ -4,7 +4,7 @@ import type { DailyUpdate } from "@/contracts";
 import { asError, useAction, useWorkspace } from "@/engine";
 import { agentName, cleanText } from "@/features/agents/names";
 import { hasContents, needsOriginalWindow, park } from "@/features/chat/drafts";
-import type { ComposerHandle } from "@/features/chat/composer";
+import type { HomeBox } from "./ask";
 import { t } from "@/i18n";
 import { Button, IconButton, date, full, toast, toastError } from "@/kit";
 import { openPanel } from "@/shell/panel";
@@ -82,7 +82,7 @@ function When({ item }: { item: DailyUpdate }) {
     : t("Expected to close {when}", { when });
 }
 
-export function Updates({ home, box }: { home: Primary; box: RefObject<ComposerHandle | null> }) {
+export function Updates({ home, box }: { home: Primary; box: RefObject<HomeBox | null> }) {
   const { choice, chosen, items, source } = home;
   const dismiss = useAction("briefings.update_dismiss");
   const [busy, setBusy] = useState("");

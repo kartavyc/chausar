@@ -35,6 +35,11 @@ test("a workflow's question to the owner is on Home, counted once under the one 
   await app.open(page, "/", ws);
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { level: 2, name: "One thing needs you" })).toBeVisible();
-  await expect(main.getByText("Send the festival order to Ravi?")).toBeVisible();
+  const question = main.getByText("Send the festival order to Ravi?");
+  await expect(question).toBeVisible();
+  await expect(main.getByText("Ways to start")).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Ideas to start with" })).toBeVisible();
+  const editor = main.locator("textarea[data-message]");
+  expect((await question.boundingBox())!.y).toBeLessThan((await editor.boundingBox())!.y);
   await expect(main.getByText(/things need you|Nothing needs you/)).toHaveCount(0);
 });

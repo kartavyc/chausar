@@ -1,23 +1,18 @@
-import { NoAiYet } from "@/features/ai/no-ai-yet";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useHas, useOp, useWorkspace } from "@/engine";
 import { language, locale, t } from "@/i18n";
 import { Page, prefs, useNow } from "@/kit";
-import { agentName } from "@/features/agents/names";
-import { PrimaryButton, type Primary, usePrimary } from "./primary";
-import { AttachedUpdate, Updates } from "./updates";
-import { Composer, type ComposerHandle } from "@/features/chat/composer";
-import { useStartChat } from "@/features/chat/send";
+import { Ask } from "./ask";
+import { usePrimary } from "./primary";
 import { UseComputer } from "@/features/computer/start";
 import { ContinuePlan, usePlanStep } from "./continue-plan";
 import { ContinueWork } from "./continue-work";
-import { Begin } from "./begin";
 import { useReplyReminders, ReplyReminders } from "./reply-reminders";
 import { Briefing } from "./briefing";
 import { Finished } from "./finished";
 import { Desk } from "./desk";
 import { Daily } from "./daily";
-import { Ideas, useEmptyWorkspace } from "./ideas";
+import { useEmptyWorkspace } from "./ideas";
 import { Notices } from "./notices";
 import { OpenQuestions } from "@/features/workflows/waits";
 import { SkillProposals } from "@/features/agents/skills";
@@ -68,11 +63,6 @@ export default function Home() {
   const since = useSince();
   const talks = useHas("conversations.create") && can("conversations.create");
   const resume = usePlanStep();
-  const fresh = useEmptyWorkspace() && talks && !resume;
-  // Bring recent conversations into the main column on a quiet day only.
-  // Active requests, the earning plan and the person's own tasks stay first.
-  const recent =
-    talks && !fresh && can("conversations.list") && can("conversations.get") && can("messages.list");
   const room =
     !resume &&
     !updated.size &&
@@ -82,11 +72,15 @@ export default function Home() {
     !next.data?.length &&
     !aside &&
     !reminders.items.length;
-  const box = useRef<ComposerHandle>(null);
+  const fresh = useEmptyWorkspace() && talks && room;
+  // Bring recent conversations into the main column on a quiet day only.
+  // Active requests, the earning plan and the person's own tasks stay first.
+  const recent =
+    talks && !fresh && can("conversations.list") && can("conversations.get") && can("messages.list");
   return (
-    <Page title={t("Home")} width="wide">
+    <Page title={t("Home")} width={fresh ? "reading" : "wide"}>
       <div className="@container">
-        <div className="grid items-start gap-8 pt-2 @min-[52rem]:grid-cols-[minmax(0,1fr)_16rem] @min-[59rem]:grid-cols-[minmax(0,1fr)_17rem] @min-[59rem]:gap-12">
+        <div className="grid items-start gap-6 pt-2 @min-[52rem]:grid-cols-[minmax(0,1fr)_16rem] @min-[52rem]:gap-8 @min-[59rem]:grid-cols-[minmax(0,1fr)_17rem] @min-[59rem]:gap-12">
           <div className="contents min-w-0 @min-[52rem]:block">
             <div className="min-w-0">
               <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -98,7 +92,7 @@ export default function Home() {
                   }).format(now)}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
-                  {(!fresh || !!next.data?.length) && <WorkReview />}
+                  {!fresh && <WorkReview />}
                   {talks && <UseComputer />}
                 </div>
               </div>
@@ -129,23 +123,16 @@ export default function Home() {
               />
               {/* A slow check must not hide an already known request. */}
               <NeedsYou list={needs.list} />
+              {can("workflows.questions") && <OpenQuestions />}
+              {can("jobs.list") && <BackgroundTrouble />}
               <ReplyReminders items={reminders.items} />
               {resume && <ContinuePlan step={resume} />}
-              {/* A slow or failed briefing must never hide the composer or its draft. */}
-              {talks && (
-                <div className="mb-6 [&_textarea]:min-h-20">
-                  <Updates home={home} box={box} />
-                  <Ask box={box} home={home} />
-                  {fresh ? <Begin box={box} /> : <Ideas box={box} />}
-                </div>
-              )}
-              {recent && room && <ContinueWork />}
               <MyWork tasks={mine} />
+              {talks && <Ask home={home} fresh={fresh} />}
+              {recent && room && <ContinueWork />}
               {said.isEnabled && <Notices />}
-              {can("jobs.list") && <BackgroundTrouble />}
-              {can("workflows.questions") && <OpenQuestions />}
             </div>
-            <div className="order-3 min-w-0">
+            <div className="order-3 min-w-0 empty:hidden">
               {can("skills.list") && <SkillProposals className="mb-10" />}
               <MovedList className="mb-10" />
               {next.isEnabled && <Next updated={updated} />}
@@ -166,36 +153,6 @@ export default function Home() {
         </div>
       </div>
     </Page>
-  );
-}
-
-/** The Home default is for new drafts. A restored draft keeps its agent. */
-function Ask({ box, home }: { box: RefObject<ComposerHandle | null>; home: Primary }) {
-  const { active, target, choice } = home;
-  const start = useStartChat();
-  return (
-    <>
-      <Composer
-        ref={box}
-        draftKey="home"
-        placeholder={
-          target ? t("Ask {name} to do something", { name: agentName(target) }) : t("Ask for something")
-        }
-        team={active}
-        recipients={target ? [target] : []}
-        recent={<PrimaryButton home={home} />}
-        homeSource={<AttachedUpdate home={home} />}
-        onSend={async (d) => start(...(await home.prepare(d)))}
-      />
-      {choice && !target && (
-        <p role="status" className="mt-1 text-sm text-fg2">
-          {home.filled
-            ? t("This draft’s agent is unavailable. Set it aside to start a new chat.")
-            : t("Choose an active primary agent to start a chat.")}
-        </p>
-      )}
-      <NoAiYet />
-    </>
   );
 }
 

@@ -7,7 +7,7 @@ import { type RefObject, useState } from "react";
 import { useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button } from "@/kit";
-import type { ComposerHandle } from "@/features/chat/composer";
+import type { HomeBox } from "./ask";
 import { Begin, useNothingYet } from "./begin";
 
 /** True only once we know there is no conversation and no customer yet. */
@@ -18,7 +18,7 @@ export function useEmptyWorkspace(): boolean {
   return talked && (!records || customers.data?.total === 0);
 }
 
-export function Ideas({ box }: { box: RefObject<ComposerHandle | null> }) {
+export function Ideas({ box }: { box: RefObject<HomeBox | null> }) {
   const [open, setOpen] = useState(false);
   const Icon = open ? ChevronUp : ChevronDown;
   return (

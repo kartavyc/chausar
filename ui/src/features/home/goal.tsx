@@ -15,12 +15,11 @@ export function Goal() {
   if (!g) return null;
   if (!g.goal_minor && !g.paid.minor && !g.owed.minor)
     return may ? (
-      <div className="mb-7 rounded-xl bg-accent-soft p-4">
-        <div className="flex items-center gap-2 font-semibold">
-          <Target size={18} aria-hidden className="text-accent-text" />
+      <div className="mr-auto flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="flex items-center gap-2 text-sm font-medium text-fg2">
+          <Target size={16} aria-hidden />
           {t("Monthly goal")}
         </div>
-        <p className="my-2 text-sm text-fg2">{t("How much would you like to earn each month?")}</p>
         <Button size="sm" onClick={() => setEditing(true)}>
           {t("Set a goal")}
         </Button>
@@ -29,7 +28,7 @@ export function Goal() {
     ) : null;
   const of = (minor: number) => money({ minor, currency: g.currency });
   return (
-    <Section title={t("This month")}>
+    <Section title={t("This month")} className="mb-0! w-full">
       <p className="nums flex flex-wrap items-baseline gap-x-2 py-1">
         <span className="text-xl font-semibold">{of(g.paid.minor)}</span>
         <span className="text-fg2">

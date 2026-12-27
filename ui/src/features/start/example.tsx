@@ -8,7 +8,7 @@ import { useOfferDraft } from "@/features/chat/draft-offer";
 import { t } from "@/i18n";
 import { Button, Dialog, Segmented } from "@/kit";
 import { useMay } from "@/shell/role";
-import { go } from "@/shell/router";
+import { go, useQueryValue } from "@/shell/router";
 
 type Slot = "morning" | "afternoon" | "evening";
 const requests = [
@@ -20,19 +20,20 @@ const requests = [
 type Invitation = (typeof requests)[number];
 const times = { morning: [540, 720], afternoon: [720, 1020], evening: [1020, 1200] } as const;
 
-export function Example({ first = false }: { first?: boolean }) {
+export function Example({ onChoose }: { onChoose?: () => void }) {
   const [open, setOpen] = useState(false);
+  const [, setup] = useQueryValue("setup");
   return (
     <>
       <Button size="sm" kind="ghost" icon={CalendarDays} onClick={() => setOpen(true)}>
         {t("Try an example")}
       </Button>
-      {open && <Schedule first={first} close={() => setOpen(false)} />}
+      {open && <Schedule choose={onChoose ?? (() => setup("ai"))} close={() => setOpen(false)} />}
     </>
   );
 }
 
-function Schedule({ first, close }: { first: boolean; close: () => void }) {
+function Schedule({ choose, close }: { choose: () => void; close: () => void }) {
   const [slot, setSlot] = useState<Slot>("morning");
   const [priority, setPriority] = useState<Invitation>(requests[0]);
   const [from, until] = times[slot];
@@ -43,12 +44,13 @@ function Schedule({ first, close }: { first: boolean; close: () => void }) {
     if (inside(r) && !accepted.some((a) => a.start < r.end && a.end > r.start)) accepted.push(r);
   }
   const offer = useOfferDraft("new");
+  const review = useOfferDraft("home");
   const workspace = useWorkspace();
   const ready = useProviders().list.some(works);
   const mayWrite = useMay("messages.send");
   const canWrite = useHas("messages.send") && mayWrite;
   const mayConnect = useMayConnectAI();
-  const draft = !first && ready && canWrite;
+  const draft = ready && canWrite;
   const words = t(
     "Ask me about my job search and when I’m free. Help me check interview invitations for clashes. Prepare replies for my review. Don’t send or book anything.",
   );
@@ -86,8 +88,10 @@ function Schedule({ first, close }: { first: boolean; close: () => void }) {
             <Button
               kind="primary"
               onClick={() => {
+                // Leave the existing Home draft and its attachments untouched.
+                if (canWrite) review(words, { review: true });
                 close();
-                if (!first) go("/settings/ai");
+                choose();
               }}
             >
               {t("Choose an AI")}
@@ -161,8 +165,10 @@ function Schedule({ first, close }: { first: boolean; close: () => void }) {
             </h3>
             <p>{words}</p>
           </div>
-        ) : !ready && mayConnect ? (
-          <p className="text-sm text-mute">{t("Choose an AI to start with your own schedule.")}</p>
+        ) : !ready && mayConnect && canWrite ? (
+          <p className="text-sm text-mute">
+            {t("After connecting, review a request for your own schedule on Home.")}
+          </p>
         ) : null}
       </div>
     </Dialog>

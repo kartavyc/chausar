@@ -26,8 +26,8 @@ import { go } from "@/shell/router";
 import { useCan } from "@/shell/role";
 import { FirstChoices, type Direction } from "@/features/chat/first-choice";
 import { Example } from "@/features/start/example";
-import { DraftOffer, useOfferDraft } from "@/features/chat/draft-offer";
-import { type ComposerHandle } from "@/features/chat/composer";
+import { useOfferDraft } from "@/features/chat/draft-offer";
+import type { HomeBox } from "./ask";
 
 type Way = { file?: boolean; icon: LucideIcon; title: string; about?: string; needs?: OpName } & (
   { words: string } | { to: string }
@@ -95,7 +95,7 @@ export function useNothingYet(): boolean {
   return data?.length === 0;
 }
 
-export function Begin({ box }: { box: RefObject<ComposerHandle | null> }) {
+export function Begin({ box }: { box: RefObject<HomeBox | null> }) {
   const setDraft = useOfferDraft("home");
   const [all, setAll] = useState(false);
   const here: Partial<Record<OpName, boolean>> = {
@@ -113,13 +113,6 @@ export function Begin({ box }: { box: RefObject<ComposerHandle | null> }) {
   const open = more.filter((w) => !w.needs || (here[w.needs] && can(w.needs)));
   return (
     <>
-      <DraftOffer
-        area="home"
-        after={(file) => {
-          box.current?.focus();
-          if (file) box.current?.pick();
-        }}
-      />
       <div className="mt-7">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base font-semibold">{t("Ways to start")}</h3>

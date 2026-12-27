@@ -1,53 +1,20 @@
-import {
-  ArrowUpRight,
-  PanelRightOpen,
-  CalendarDays,
-  FileStack,
-  type LucideIcon,
-  Plug,
-  Workflow,
-  PanelsTopLeft,
-  Clapperboard,
-} from "lucide-react";
-import { useHas, useOp } from "@/engine";
+import { PanelRightOpen, CalendarDays, Plug } from "lucide-react";
+import { useHasAll, useOp } from "@/engine";
 import { t } from "@/i18n";
-
+import { Button } from "@/kit";
+import { useCan } from "@/shell/role";
 import { Link } from "@/shell/router";
 import { useAppAccess } from "@/features/connections/app-access";
 import { dockWindow, hasDock } from "@/features/chat/dock-window";
 import { Goal } from "./goal";
 import { Running } from "./running";
 
-function Shortcut({
-  to,
-  icon: Icon,
-  title,
-  hint,
-}: {
-  to: string;
-  icon: LucideIcon;
-  title: string;
-  hint: string;
-}) {
-  return (
-    <Link to={to} className="group -mx-2 flex items-center gap-3 rounded-lg p-2.5 hover:bg-inner">
-      <Icon size={17} aria-hidden className="shrink-0 text-fg2 group-hover:text-accent-text" />
-      <span className="min-w-0 flex-1">
-        <span className="block font-medium">{title}</span>
-        <span className="block text-sm text-mute">{hint}</span>
-      </span>
-      <ArrowUpRight
-        size={14}
-        aria-hidden
-        className="shrink-0 text-mute opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
-      />
-    </Link>
-  );
-}
-
+/** Calendar can be hidden in the sidebar. Other shortcuts only appear for tools in use. */
 export function Desk() {
-  const connectors = useOp("connectors.list", {});
-  const servers = useOp("mcp.list", {}, { topics: ["mcp_servers"] });
+  const can = useCan();
+  const calendar = useHasAll(["calendar.events", "calendar.book"]) && can("calendar.events");
+  const connectors = useOp("connectors.list", {}, { enabled: can("connectors.list") });
+  const servers = useOp("mcp.list", {}, { enabled: can("mcp.list"), topics: ["mcp_servers"] });
   const access = useAppAccess();
   const tools = servers.data?.filter((s) => s.enabled && !s.asking && s.state === "ready") ?? [];
   const names = new Set([
@@ -61,82 +28,44 @@ export function Desk() {
     ...tools.map((s) => s.title || s.name),
   ]);
   const hints = Array.from(names).slice(0, 3).join(", ");
-  const calendar = useHas("calendar.events");
-  const flows = useHas("workflows.list");
-  const boards = useHas("dashboards.list");
-  const content = useHas("content.assets");
-  const files = useHas("files.list");
-  const connect = useHas("connectors.list");
   return (
-    <div className="min-w-0">
+    <>
       <Running />
-      <Goal />
-      <section>
-        <h3 className="mb-1 text-base font-semibold">{t("Quick actions")}</h3>
-        <div className="mt-1 space-y-0.5">
-          {hasDock() && (
-            <button
-              type="button"
-              onClick={() => dockWindow({ action: "open" })}
-              className="-mx-2 flex w-full items-center gap-3 rounded-lg p-2.5 text-left hover:bg-inner"
-            >
-              <PanelRightOpen size={17} className="shrink-0 text-fg2" aria-hidden />
-              <span>
-                <span className="block font-medium">{t("Agent dock")}</span>
-                <span className="block text-sm text-mute">{t("Keep a small chat above other windows")}</span>
-              </span>
-            </button>
-          )}
-          {connect && (
-            <Shortcut
-              to="/connections"
-              icon={Plug}
-              title={t("Manage connections")}
-              hint={hints || t("Add email, calendar or research tools")}
-            />
-          )}
-          {flows && (
-            <Shortcut
-              to="/workflows"
-              icon={Workflow}
-              title={t("Automate a task")}
-              hint={t("Build a repeatable set of steps")}
-            />
-          )}
-          {boards && (
-            <Shortcut
-              to="/dashboards"
-              icon={PanelsTopLeft}
-              title={t("Track results")}
-              hint={t("See your numbers in one place")}
-            />
-          )}
-          {content && (
-            <Shortcut
-              to="/content"
-              icon={Clapperboard}
-              title={t("Create content")}
-              hint={t("Prepare a post, image or video")}
-            />
-          )}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 @min-[52rem]:flex-col @min-[52rem]:items-stretch">
+        <Goal />
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
           {calendar && (
-            <Shortcut
+            <Link
               to="/calendar"
-              icon={CalendarDays}
-              title={t("View calendar")}
-              hint={t("Check your schedule")}
-            />
+              className="inline-flex min-h-8 items-center gap-2 rounded text-sm font-medium text-fg2 hover:text-fg hover:underline touch:min-h-10"
+            >
+              <CalendarDays size={16} aria-hidden />
+              {t("View calendar")}
+            </Link>
           )}
-          {files && (
-            <Shortcut
-              to="/files"
-              icon={FileStack}
-              title={t("Browse files")}
-              hint={t("Find a document or upload one")}
-            />
+          {hasDock() && (
+            <Button
+              size="sm"
+              kind="ghost"
+              icon={PanelRightOpen}
+              title={t("Keep a small chat above other windows")}
+              onClick={() => dockWindow({ action: "open" })}
+            >
+              {t("Agent dock")}
+            </Button>
           )}
         </div>
-      </section>
-    </div>
+        {connectors.isEnabled && hints && (
+          <Link
+            to="/connections"
+            className="flex min-w-0 items-center gap-2 rounded text-sm text-fg2 hover:text-fg hover:underline"
+          >
+            <Plug size={16} aria-hidden className="shrink-0" />
+            <span className="sr-only">{t("Manage connections")}</span>
+            <span className="truncate">{hints}</span>
+          </Link>
+        )}
+      </div>
+    </>
   );
 }
