@@ -1,17 +1,40 @@
-import { act, useEffect } from "react";
+import { act, type ComponentProps, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Tab } from "@/contracts";
 import { useForeground } from "@/features/browser/foreground";
+import { LiveTab } from "@/features/browser/live";
 import { useLocationConsent } from "@/features/browser/location";
+import { dispatch, Document, type Element } from "./fake-dom";
 
-type Signal = { kind: string; workspace_id: string };
+type Signal = { kind: string; workspace_id: string; channel?: string; data?: unknown };
 const listeners = new Set<(s: Signal) => void>();
 const call = vi.fn();
+const status = { state: "online" };
+const engine = {
+  call,
+  getStatus: () => status,
+  confirmSubscriptions: async () => true,
+  onSignal: (_: string, f: (s: Signal) => void) => {
+    listeners.add(f);
+    return () => void listeners.delete(f);
+  },
+};
+let shown: Tab;
 vi.mock("@/engine", () => ({
   useCall: () => call,
   useHas: () => true,
+  useHasAll: () => true,
   useWorkspace: () => ({ id: "sample" }),
+  useEngine: () => engine,
+  useStatus: () => status,
+  useCurrentServer: () => ({ id: "local" }),
+  useOp: () => ({ data: shown }),
+  useAction: (op: string) => ({
+    mutate: (input: unknown) => void call(op, input),
+    mutateAsync: (input: unknown) => call(op, input),
+    isPending: false,
+  }),
   useSignal: (_: string, f: (s: Signal) => void) => {
     useEffect(() => {
       listeners.add(f);
@@ -20,7 +43,36 @@ vi.mock("@/engine", () => ({
   },
 }));
 vi.mock("@/i18n", () => ({ t: (s: string) => s }));
-vi.mock("@/kit", () => ({ toast: vi.fn() }));
+vi.mock("@/kit", () => ({
+  toast: vi.fn(),
+  cx: (...names: unknown[]) => names.filter(Boolean).join(" "),
+  Load: ({ query, children }: { query: { data: unknown }; children: (x: unknown) => unknown }) =>
+    children(query.data),
+  Button: ({ children, onClick }: ComponentProps<"button">) => <button onClick={onClick}>{children}</button>,
+  IconButton: ({ label }: { label: string }) => <button aria-label={label} />,
+  Input: (props: ComponentProps<"input">) => <input {...props} />,
+  StateLabel: () => null,
+  Status: ({ children }: ComponentProps<"span">) => <span>{children}</span>,
+}));
+// The parts around the picture have their own screens and no say in where focus goes.
+vi.mock("@/features/browser/profile-label", () => ({
+  ProfileLabel: () => null,
+  useTabProfiles: () => ({ get: () => undefined, label: () => "", query: {} }),
+}));
+vi.mock("@/features/browser/profiles", () => ({ EditProfile: () => null }));
+vi.mock("@/features/browser/teach-live", () => ({
+  useTeaching: () => ({ notice: null, controls: null, active: false }),
+}));
+vi.mock("@/features/browser/picture", () => ({ PictureButton: () => null }));
+vi.mock("@/features/browser/elements", () => ({ ElementButton: () => null }));
+vi.mock("@/features/browser/ask-page", () => ({ AskPage: () => null }));
+vi.mock("@/features/browser/site-reset", () => ({ SiteReset: () => null }));
+vi.mock("@/features/browser/reader", () => ({ ReaderButton: () => null }));
+vi.mock("@/features/browser/sites", () => ({
+  AgentChanged: () => null,
+  Held: () => null,
+  SiteLine: () => null,
+}));
 
 const origin = "http://127.0.0.1:8000";
 const tab = { id: "one", url: origin, agent_id: "agent" } as Tab;
@@ -72,9 +124,9 @@ async function mount<T>(useView: () => T) {
   };
 }
 
-async function signal(kind: string) {
+async function signal(kind: string, data?: unknown) {
   await act(() => {
-    for (const listener of listeners) listener({ kind, workspace_id: "sample" });
+    for (const listener of listeners) listener({ kind, workspace_id: "sample", channel: tab.id, data });
   });
 }
 
@@ -208,3 +260,123 @@ it("only the view that remembered the grant revokes it on leaving", async () => 
     choice: "revoke",
   });
 });
+
+const picture = (id: string) => ({ document: id, data: id, width: 1280, height: 800 });
+
+/** The real live tab, its stream and its input, over a document that can lose focus. */
+async function live(state: "person" | "agent") {
+  shown = { ...tab, state, profile_id: "profile", title: "Sample" } as Tab;
+  call.mockImplementation(async (op) => (op === "browser.foreground" ? { lease: "lease" } : {}));
+  const page = new Document();
+  const view = Object.assign(new EventTarget(), {
+    document: page,
+    setInterval,
+    clearInterval,
+    HTMLIFrameElement: class {},
+  });
+  page.defaultView = view;
+  vi.stubGlobal("document", page);
+  vi.stubGlobal("window", view);
+  const host = page.createElement("div");
+  const elsewhere = page.createElement("button");
+  page.body.appendChild(host);
+  page.body.appendChild(elsewhere);
+  const root = createRoot(host as unknown as HTMLElement);
+  roots.add(root);
+  await act(async () => root.render(<LiveTab id={tab.id} />));
+  const one = (match: (e: Element) => boolean) => host.find(match)[0]!;
+  const image = () => one((e) => e.tagName === "IMG");
+  const surface = () => one((e) => e.getAttribute("role") === "group");
+  /** A key goes wherever focus is, as it does in a browser. */
+  const fire = async (type: string, target: Element, init?: object) => {
+    let event!: ReturnType<typeof dispatch>;
+    await act(async () => {
+      event = dispatch(host, target, type, init);
+    });
+    return event;
+  };
+  const key = (type: "keydown" | "keyup", name: string, init?: object) =>
+    fire(type, page.activeElement, { key: name, code: "Key" + name.toUpperCase(), keyCode: 0, ...init });
+  const sent = () =>
+    call.mock.calls
+      .filter(
+        ([op, input]) => op === (state === "person" ? "browser.input" : "browser.foreground") && input.events,
+      )
+      .map(([, input]) =>
+        [input.document, input.events[0].type, input.events[0].key].filter(Boolean).join(" "),
+      );
+  await signal("frame", picture("one"));
+  await fire("mousedown", image(), { button: 0, buttons: 1, detail: 1, clientX: 5, clientY: 5 });
+  await fire("mouseup", image(), { button: 0, buttons: 0, detail: 1, clientX: 5, clientY: 5 });
+  call.mockClear();
+  return { page, elsewhere, image, surface, fire, key, sent };
+}
+
+it.each(["person", "agent"] as const)(
+  "keeps the keyboard while the picture is taken away and replaced (%s)",
+  async (state) => {
+    const { page, image, surface } = await live(state);
+    const held = surface();
+    const first = image();
+    expect(page.activeElement).toBe(held);
+    await signal("navigated");
+    expect(held.find((e) => e.tagName === "IMG")).toEqual([]);
+    expect(page.activeElement).toBe(held);
+    expect(held.getAttribute("tabindex")).toBe("0");
+    await signal("frame", picture("two"));
+    expect(image()).not.toBe(first);
+    expect(surface()).toBe(held);
+    expect(page.activeElement).toBe(held);
+    // A new document identity without the navigation signal first is the same case.
+    const second = image();
+    await signal("frame", picture("three"));
+    expect(image()).not.toBe(second);
+    expect(page.activeElement).toBe(held);
+  },
+);
+
+it.each(["person", "agent"] as const)("types into the new document after navigation (%s)", async (state) => {
+  const { key, sent } = await live(state);
+  await key("keydown", "a");
+  await signal("navigated");
+  // Typed blind: neither sent nor saved, and not left to scroll the app either.
+  expect((await key("keydown", "b")).defaultPrevented).toBe(true);
+  await signal("frame", picture("two"));
+  await key("keyup", "a");
+  await key("keyup", "b");
+  await key("keydown", "a", { repeat: true });
+  expect(sent()).toEqual(["one keyDown a"]);
+  await key("keydown", "c");
+  await key("keyup", "c");
+  expect(sent()).toEqual(["one keyDown a", "two keyDown c", "two keyUp c"]);
+});
+
+it("does not release or drag on a document that did not see the press", async () => {
+  const { image, fire, key, sent } = await live("person");
+  const at = { button: 0, buttons: 1, detail: 1, clientX: 5, clientY: 5 };
+  await fire("mousedown", image(), at);
+  await key("keydown", "a");
+  await signal("frame", picture("two"));
+  await fire("mousemove", image(), at);
+  await fire("mouseup", image(), at);
+  await key("keyup", "a");
+  expect(sent()).toEqual(["one mousePressed", "one keyDown a"]);
+  await fire("mousedown", image(), at);
+  await fire("mouseup", image(), at);
+  expect(sent().slice(2)).toEqual(["two mousePressed", "two mouseReleased"]);
+});
+
+it.each(["person", "agent"] as const)(
+  "leaves a person who moved elsewhere during navigation where they are (%s)",
+  async (state) => {
+    const { page, elsewhere, key, sent } = await live(state);
+    await signal("navigated");
+    // Tab is not swallowed while there is nothing to drive, so the wait is never a trap.
+    expect((await key("keydown", "Tab", { code: "Tab" })).defaultPrevented).toBe(false);
+    elsewhere.focus();
+    await signal("frame", picture("two"));
+    expect(page.activeElement).toBe(elsewhere);
+    await key("keydown", "a");
+    expect(sent()).toEqual([]);
+  },
+);

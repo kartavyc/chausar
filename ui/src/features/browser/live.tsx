@@ -1,12 +1,13 @@
 import { ArrowLeft, ArrowRight, Globe, Hand, RotateCw } from "lucide-react";
-import { type KeyboardEvent, type MouseEvent, type WheelEvent, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { Tab } from "@/contracts";
 import { useAction, useOp, useStatus, useCurrentServer, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, IconButton, Input, Load, StateLabel, type StateWords, Status, cx, toast } from "@/kit";
+import { Button, IconButton, Input, Load, StateLabel, type StateWords, Status, toast } from "@/kit";
 import { useForeground } from "./foreground";
 import { LocationRequest } from "./location";
 import { useLiveFrame } from "./stream";
+import { Surface } from "./surface";
 import { tabSite } from "./words";
 import { ProfileLabel, useTabProfiles } from "./profile-label";
 import { EditProfile } from "./profiles";
@@ -65,16 +66,6 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
   const teaching = useTeaching(tab.url);
   const live = tab.state !== "closed";
   const img = useRef<HTMLImageElement>(null);
-  /** Screen pixels to page pixels. */
-  const at = (e: { clientX: number; clientY: number }) => {
-    const r = img.current!.getBoundingClientRect();
-    const w = frame?.width ?? r.width;
-    const h = frame?.height ?? r.height;
-    return {
-      x: Math.round(((e.clientX - r.left) / r.width) * w),
-      y: Math.round(((e.clientY - r.top) / r.height) * h),
-    };
-  };
   const send = (events: unknown[], kind?: Action) => {
     if (!mine) {
       const first = events[0] as { type?: string };
@@ -84,38 +75,6 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
     const packet = { tab: tab.id, document: frame?.document, events };
     if (kind && teaching.active) teaching.note(kind, input.mutateAsync(packet));
     else input.mutate(packet);
-  };
-  const mouse = (type: string, e: MouseEvent, clicks = 0) =>
-    send(
-      [
-        {
-          kind: "mouse",
-          type,
-          ...at(e),
-          button: type === "mouseMoved" ? "none" : "left",
-          clicks,
-          buttons: e.buttons,
-        },
-      ],
-      type === "mousePressed" ? "click" : undefined,
-    );
-  const key = (e: KeyboardEvent) => {
-    if (!interactive || (!mine && e.key === "Tab")) return;
-    e.preventDefault();
-    const ev: Record<string, unknown> = {
-      kind: "key",
-      type: e.type === "keydown" ? "keyDown" : "keyUp",
-      key: e.key,
-      code: e.code,
-      // The page needs the key code for Enter, Tab, Backspace and the arrows to do anything.
-      vk: e.keyCode,
-      modifiers: (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0),
-    };
-    if (e.type === "keydown" && !e.metaKey && !e.ctrlKey) {
-      if (e.key.length === 1) ev.text = e.key;
-      else if (e.key === "Enter") ev.text = "\r";
-    }
-    send([ev], e.type === "keydown" ? (e.key === "Enter" || e.key === "Tab" ? "key" : "input") : undefined);
   };
 
   return (
@@ -199,40 +158,17 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
         </div>
       )}
       <div className="relative min-h-0 flex-1 overflow-auto bg-inner">
-        {frame ? (
-          <div className="relative">
-            <img
-              key={frame.document}
-              ref={img}
-              src={`data:image/jpeg;base64,${frame.data}`}
-              alt={t("Live view of {title}", {
-                title: compact ? tabSite(tab) || t("Browser") : tab.title || tab.url,
-              })}
-              draggable={false}
-              tabIndex={interactive ? 0 : -1}
-              className={cx(
-                "block w-full select-none",
-                interactive
-                  ? "cursor-default outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                  : "cursor-not-allowed",
-              )}
-              onMouseDown={(e) => {
-                e.currentTarget.focus();
-                mouse("mousePressed", e, e.detail);
-              }}
-              onMouseUp={(e) => mouse("mouseReleased", e, e.detail)}
-              onMouseMove={(e) => {
-                if (interactive && e.buttons) mouse("mouseMoved", e);
-              }}
-              onWheel={(e: WheelEvent) =>
-                send([{ kind: "wheel", ...at(e), dx: e.deltaX, dy: e.deltaY }], "scroll")
-              }
-              onKeyDown={key}
-              onKeyUp={key}
-              onPaste={(e) => send([{ kind: "text", text: e.clipboardData.getData("text") }], "input")}
-            />
-          </div>
-        ) : (
+        <Surface
+          frame={frame}
+          image={img}
+          title={t("Live view of {title}", {
+            title: compact ? tabSite(tab) || t("Browser") : tab.title || tab.url,
+          })}
+          mine={mine}
+          interactive={interactive}
+          driving={!failed && (mine || (!compact && tab.state === "agent"))}
+          send={send}
+        >
           <div className="flex h-full min-h-48 items-center justify-center">
             {failed && live ? (
               <div className="flex flex-col items-center gap-3 p-4 text-center">
@@ -245,7 +181,7 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
               <Status tone="quiet">{live ? t("Waiting for the page") : t("This tab is closed")}</Status>
             )}
           </div>
-        )}
+        </Surface>
       </div>
     </div>
   );

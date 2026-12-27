@@ -33,7 +33,8 @@ export function ElementButton({ tab, frame, compact }: { tab: Tab; frame: Frame 
   const { chat, draft } = useBrowserDraft();
   const [open, set] = useState(false);
   if (!owner || !available) return null;
-  const disabled = !frame || !tab.live || tab.state !== "agent" || !!tab.dialog || !tabSite(tab);
+  const locked = !tab.live || tab.state !== "agent" || !!tab.dialog || !tabSite(tab);
+  const disabled = !frame || locked;
   const why = tab.state !== "agent" ? t("Hand the tab back before picking an element.") : undefined;
   return (
     <>
@@ -56,7 +57,8 @@ export function ElementButton({ tab, frame, compact }: { tab: Tab; frame: Frame 
           {t("Pick element")}
         </Button>
       )}
-      {open && !disabled && frame && (
+      {/* A navigation takes the picture away for a moment. The open notes stay. */}
+      {open && !locked && (
         <Picker key={draft} tab={tab} frame={frame} chat={chat} draft={draft} close={() => set(false)} />
       )}
     </>
@@ -99,11 +101,13 @@ function useElements(tab: Tab) {
     async function load() {
       timer = undefined;
       running = true;
+      // A read that began on the previous page must not offer its elements on this one.
+      const began = visit;
       try {
         const data = await call("browser.elements", { tab: tab.id }, signal);
-        if (!signal.aborted) show({ url: tab.url, data });
+        if (!signal.aborted && began === visit) show({ url: tab.url, data });
       } catch (e) {
-        if (!signal.aborted) show({ url: tab.url, error: said(asError(e).message) });
+        if (!signal.aborted && began === visit) show({ url: tab.url, error: said(asError(e).message) });
       } finally {
         running = false;
         if (pending && !signal.aborted) {
@@ -112,9 +116,13 @@ function useElements(tab: Tab) {
         }
       }
     }
+    let visit = 0;
     const off = engine.onSignal(tab.id, (event) => {
       if (event.workspace_id !== workspace || event.channel !== tab.id || signal.aborted) return;
-      if (event.kind === "navigated") show(undefined);
+      if (event.kind === "navigated") {
+        visit++;
+        show(undefined);
+      }
       if (event.kind === "frame" || event.kind === "navigated") schedule();
     });
     void load();
@@ -145,7 +153,7 @@ function Picker({
   close,
 }: {
   tab: Tab;
-  frame: Frame;
+  frame: Frame | null;
   draft: string;
   chat?: string;
   close: () => void;
@@ -183,7 +191,7 @@ function Picker({
     const scope = new AbortController();
     check.current = scope;
     return () => scope.abort();
-  }, [draft, agent?.id, tab.id]);
+  }, [draft, agent?.id, tab.id, frame?.document]);
   const selected = marks.find((m) => m.item.stamp === active);
   const hover = data?.items.find((item) => item.stamp === over);
   const conflict =
@@ -256,7 +264,7 @@ function Picker({
           <Button
             kind="primary"
             busy={busy}
-            disabled={!data || !ref || conflict || stale || !!replacing || !marks.length}
+            disabled={!frame || !data || !ref || conflict || stale || !!replacing || !marks.length}
             onClick={() => void attach()}
           >
             {t("Add to draft")}
@@ -319,8 +327,8 @@ function Picker({
             {readError || error}
           </p>
         )}
-        {!data && !readError && <Waiting />}
-        {data && (
+        {(!data || !frame) && !readError && <Waiting />}
+        {data && frame && (
           <div
             className="relative mx-auto w-full overflow-hidden rounded-md border border-line bg-inner"
             style={{ maxWidth: "min(100%, 60vh)" }}
