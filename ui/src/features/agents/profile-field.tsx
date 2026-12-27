@@ -9,6 +9,7 @@ import {
   useCall,
 } from "@/engine";
 import { toastError } from "@/kit/toast";
+import { InstructionFile } from "./instruction-file";
 import { SpokenText } from "@/features/chat/spoken-text";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Field, Input, Textarea, toast } from "@/kit";
@@ -51,9 +52,9 @@ export function ProfileField({ a, field, label, hint, className }: Props) {
     compare(undefined);
     report(undefined);
   };
-  const save = async (before: string) => {
-    if (!draft || pending) return;
-    const text = draft.text.trim();
+  const save = async (before: string, proposal = draft) => {
+    if (!proposal || pending) return;
+    const text = proposal.text.trim();
     if (text === before || (field === "name" && !text)) {
       clear();
       return;
@@ -72,7 +73,7 @@ export function ProfileField({ a, field, label, hint, className }: Props) {
     report(undefined);
     try {
       const result = await change.mutateAsync(input);
-      edit((prev) => (prev === draft ? undefined : prev && { ...prev, before: result[field] ?? "" }));
+      edit((prev) => (prev === proposal ? undefined : prev && { ...prev, before: result[field] ?? "" }));
       compare(undefined);
       toast(t("Saved"));
     } catch (e) {
@@ -127,6 +128,18 @@ export function ProfileField({ a, field, label, hint, className }: Props) {
           <Input maxLength={field === "folder" ? 40 : undefined} {...props} onChange={update} />
         )}
       </Field>
+      {field === "instructions" && (
+        <InstructionFile
+          key={a.workspace_id + "-" + a.id}
+          agent={current}
+          disabled={pending || !!conflict || !!error || (!!draft && draft.text !== draft.before)}
+          apply={(text, before) => {
+            const proposed = { text, before };
+            edit(proposed);
+            void save(before, proposed);
+          }}
+        />
+      )}
       {draft && (conflict || error) && (
         <div className="mt-2 space-y-2 rounded-lg border border-line bg-inner p-3 text-sm">
           {error && <ErrorNote error={error} />}
