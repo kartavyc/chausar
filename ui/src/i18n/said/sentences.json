@@ -805,6 +805,10 @@
       "crate": "files"
     },
     {
+      "text": "A tool argument has the wrong type for its routing header.",
+      "crate": "connect"
+    },
+    {
       "text": "A tool in the list is not a tool's name.",
       "crate": "agents"
     },
@@ -3805,6 +3809,10 @@
       "crate": "browser"
     },
     {
+      "text": "Claim an AI sign-in notice",
+      "crate": "business"
+    },
+    {
       "text": "Claude Code cannot keep its commands inside the work folder on this computer.",
       "crate": "providers"
     },
@@ -4091,6 +4099,10 @@
     {
       "text": "Connect {title}. You are asked once it is installed.",
       "crate": "market"
+    },
+    {
+      "text": "Connection type",
+      "crate": "connect"
     },
     {
       "text": "Consent history of a person",
@@ -7157,6 +7169,10 @@
       "crate": "connect"
     },
     {
+      "text": "Legacy HTTP + SSE",
+      "crate": "connect"
+    },
+    {
       "text": "Length",
       "crate": "content"
     },
@@ -7819,6 +7835,10 @@
     {
       "text": "Looking for contacts with {name} does not work: {message} {recovery}",
       "crate": "careers"
+    },
+    {
+      "text": "MCP address",
+      "crate": "connect"
     },
     {
       "text": "Machine resources",
@@ -9083,6 +9103,10 @@
     {
       "text": "Only records of the same type can be merged.",
       "crate": "business"
+    },
+    {
+      "text": "Only sandbox email can start an unrelated conversation.",
+      "crate": "market"
     },
     {
       "text": "Only teammates who can draft replies can see this library.",
@@ -14705,6 +14729,10 @@
       "crate": "server"
     },
     {
+      "text": "That setting no longer exists.",
+      "crate": "kernel"
+    },
+    {
       "text": "That settings file is not valid JSON.",
       "crate": "connect"
     },
@@ -16733,6 +16761,14 @@
       "crate": "connect"
     },
     {
+      "text": "The tool's routing changed after it was agreed.",
+      "crate": "connect"
+    },
+    {
+      "text": "The tool's routing headers are too large.",
+      "crate": "connect"
+    },
+    {
       "text": "The transcript link is unavailable. Check the meeting again.",
       "crate": "connect"
     },
@@ -18369,6 +18405,10 @@
       "crate": "computer"
     },
     {
+      "text": "This tool declares invalid routing headers.",
+      "crate": "connect"
+    },
+    {
       "text": "This tool describes a result Chausar cannot check.",
       "crate": "connect"
     },
@@ -18995,6 +19035,10 @@
     {
       "text": "Use Markdown without embedded HTML, or choose HTML for the whole report.",
       "crate": "dashboards"
+    },
+    {
+      "text": "Use Streamable HTTP for tools that require routing headers.",
+      "crate": "connect"
     },
     {
       "text": "Use a Recall region such as us-west-2, us-east-1, eu-central-1 or ap-northeast-1.",

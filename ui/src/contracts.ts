@@ -7337,7 +7337,7 @@ export type McpAdd = {
 };
 
 export type McpAddAccount = {
-  /** The original HTTP server. Only its address is reused. */
+  /** The original HTTP server. Its address and transport mode are reused. */
   id: string;
   /** A name the owner recognises, not provider-verified identity. */
   label: string;
@@ -8451,7 +8451,7 @@ export type NoticeId = {
 export type NoticeLine = {
   /** What it is about, stable while it is open: the notice is tagged with it. */
   key: string;
-  /** `needs_you`, `assigned`, `briefing`, `enquiries`, `watch`, `agent_help` or `agent_done`. */
+  /** `needs_you`, `assigned`, `briefing`, `enquiries`, `watch`, `agent_help`, `agent_done` or `ai_sign_in`. */
   kind: string;
   title: string;
   body: string;
@@ -15636,6 +15636,8 @@ export type Transport = {
   kind: "http";
   url: string;
   headers?: Record<string, string>;
+  /** Use the legacy HTTP + SSE transport. Other web servers use Streamable HTTP. */
+  legacy_sse?: boolean;
 };
 
 export type Treatment = "none" | "single" | "igst" | "cgst_sgst" | "zero_rated_lut";
@@ -19110,6 +19112,8 @@ export interface Ops {
   "money.tax_suggest": { input: TaxContext; output: TaxSuggestion };
   /** Unit economics (read) */
   "money.unit_economics": { input: Period; output: UnitEconomics };
+  /** Claim an AI sign-in notice (write) */
+  "notices.claim": { input: NoticeId; output: WasShown | null };
   /** What the computer may tell you by itself (read) */
   "notices.list": { input: NoticesAsk; output: NoticesNow };
   /** Run an action on a record (write) */
