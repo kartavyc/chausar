@@ -19,12 +19,15 @@ test("Mac Desk discovers only reviewed actions without accessing Mac data", asyn
   expect(tested.state, tested.last_error ?? "connection").toBe("ready");
   expect(tested.tools.map((t) => t.name).sort()).toEqual([
     "add_note",
+    "get_current_location",
     "open_mail_draft",
+    "read_mac_messages",
     "read_mail",
     "read_note",
     "search_contacts",
     "search_mail",
     "search_notes",
+    "send_mac_message",
   ]);
   expect(tested.tools.every((t) => !t.classified && t.effect === "send")).toBe(true);
   await app.call("mcp.remove", { id }, ws);
