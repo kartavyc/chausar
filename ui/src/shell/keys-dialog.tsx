@@ -41,9 +41,11 @@ export function KeysDialog() {
     combo ? [[combo, locationName(server)]] : [],
   );
   const commands = useCommands().filter((c) => c.shortcut);
+  // Remember the current opener each time, including after a palette command.
+  if (!open) return null;
   return (
     <Dialog
-      open={open}
+      open
       onOpenChange={(keys) => ui.set((v) => ({ ...v, keys }))}
       title={t("Keyboard shortcuts")}
       width="lg"
