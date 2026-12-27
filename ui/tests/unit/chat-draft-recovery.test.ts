@@ -44,6 +44,27 @@ describe("Recovering a rejected send", () => {
     expect(recovered.saved).toEqual([]);
   });
 
+  it("joins two plain drafts only for the same single agent", () => {
+    const saved = { ...rejected, team: ["artist"] };
+    const current = { ...draft, saved: [saved], team: ["artist"] };
+    expect(recoverRejected(current, saved.id)).toMatchObject({
+      text: "Review the ink\n\nTry blue",
+      team: ["artist"],
+      saved: [],
+    });
+    for (const team of [["planner"], ["artist", "planner"], []]) {
+      const next = { ...current, team };
+      expect(recoverRejected(next, saved.id)).toEqual({
+        ...next,
+        saved: [{ ...saved, uncertain: false }],
+      });
+    }
+    const team = ["artist", "planner"];
+    expect(recoverRejected({ ...current, team, saved: [{ ...saved, team }] }, saved.id).text).toBe(
+      draft.text,
+    );
+  });
+
   it("keeps separately addressed or constrained requests available for review", () => {
     for (const context of [
       { replyTo: "original" },
