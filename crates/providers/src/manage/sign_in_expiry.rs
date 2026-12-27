@@ -63,8 +63,8 @@ pub(super) fn suspend(tx: &Tx, id: &str) -> Result<()> {
 pub(super) fn recheck(tx: &Tx) -> Result<()> {
     tx.execute(
         "UPDATE settings SET value=json_set(value,'$.current',json('false'))
-         WHERE substr(key,1,?1)=?2 AND json_extract(value,'$.current')=1",
-        params![SIGN_IN_EXPIRY_PREFIX.len(), SIGN_IN_EXPIRY_PREFIX],
+         WHERE substr(key,1,length(?1))=?1 AND json_extract(value,'$.current')=1",
+        params![SIGN_IN_EXPIRY_PREFIX],
     )?;
     Ok(())
 }
