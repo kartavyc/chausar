@@ -9353,6 +9353,10 @@
       "crate": "agents"
     },
     {
+      "text": "Read the page again.",
+      "crate": "browser"
+    },
+    {
       "text": "Read the page's text",
       "crate": "browser"
     },
@@ -11295,6 +11299,10 @@
     {
       "text": "Signs in through",
       "crate": "connect"
+    },
+    {
+      "text": "Site",
+      "crate": "browser"
     },
     {
       "text": "Size",
@@ -19579,6 +19587,11 @@
       "text": "Show your steps with runs.plan and end your turn. You continue when they say yes.",
       "crate": "agents",
       "why": "names an operation or shows code: written for an agent"
+    },
+    {
+      "text": "Step {number}",
+      "crate": "browser",
+      "why": "too little fixed text"
     },
     {
       "text": "Subject {n}",

@@ -224,6 +224,8 @@ export const hi: Words = {
   "Chrome started but did not answer.": "Chrome शुरू हुआ, पर उसने जवाब नहीं दिया।",
   "Try again.": "फिर से कोशिश करें।",
   Afterwards: "उसके बाद",
+  Site: "साइट",
+  "Read the page again.": "पेज दोबारा पढ़ें।",
   "Also deleted": "यह भी मिटेगा",
   "Everything these sites keep is deleted: {sites}": "ये साइटें जो कुछ रखती हैं, सब मिट जाएगा: {sites}",
   "Make a browser profile empty again": "ब्राउज़र प्रोफ़ाइल को फिर से खाली करें",

@@ -15,6 +15,10 @@ async fn one_view_one_run_and_a_fresh_outline() {
         {"do":"select","ref":find(&s,"combobox","Topic"),"values":["Support"]},
         {"do":"wait","text":"Your name"}
     ]});
+    let preview = k.ops().get("browser.run_steps").unwrap().shown(&agent, &input).await;
+    assert!(preview.iter().any(|line| line.label == "Step 1" && line.text.contains("Your name")));
+    assert!(preview.iter().any(|line| line.written && line.text == "नमस्ते"));
+    assert!(preview.iter().all(|line| !line.text.contains(s["snapshot_id"].as_str().unwrap())));
     for caller in [testkit::owner(&k), testkit::agent(&k, "other")] {
         caller.call("browser.run_steps", input.clone()).await.unwrap_err();
     }

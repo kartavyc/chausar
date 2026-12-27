@@ -3,9 +3,10 @@
 //!
 //! Consume the snapshot before touching the page. Navigation, takeover, process loss or a
 //! new snapshot can only invalidate an old request, never make its completed prefix runnable.
-use crate::hub::{Hub, LiveTab};
+use crate::hub::{Hub, LiveTab, Refs};
 use crate::model::TabState;
 use crate::ops::{Done, SnapshotOut, check_turn};
+use chausar_kernel::shown::Shown;
 use chausar_kernel::{Code, Ctx, Effect, Error, Op, Result, Setup, new_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -178,31 +179,73 @@ pub(crate) fn stopped(mut error: Error, completed: usize, receipts: &[BrowserRec
     error.data(data)
 }
 
-async fn run(c: Ctx, input: BrowserSequence) -> Result<BrowserReport> {
+fn actions(c: &Ctx, input: &BrowserSequence, refs: &Refs) -> Result<Vec<(&'static str, Value)>> {
     let run = c.actor.run_id().ok_or_else(|| {
         Error::new(Code::Denied, "Only an agent or a workflow can run a set of browser steps.")
     })?;
     if !(1..=16).contains(&input.steps.len()) || json!(input.steps).to_string().len() > 16384 {
         return Err(Error::invalid("Use one to sixteen short browser steps at a time."));
     }
+    let stamp = refs.batch.as_ref().ok_or_else(stale)?;
+    let steps = input.steps.iter().map(|s| s.action(&input.tab)).collect::<Result<Vec<_>>>()?;
+    if stamp.id != input.snapshot_id
+        || stamp.actor != c.actor.to_string()
+        || stamp.run != run
+        || steps
+            .iter()
+            .filter_map(|(_, a)| a["ref"].as_str())
+            .any(|r| !stamp.visible.contains(r) || !refs.by_ref.contains_key(r))
+    {
+        return Err(stale());
+    }
+    Ok(steps)
+}
+
+async fn preview(c: Ctx, value: Value) -> Result<Vec<Shown>> {
+    let input: BrowserSequence = serde_json::from_value(value).map_err(|_| stale())?;
+    check_turn(&c, &input.tab)?;
+    let tab = Hub::of(&c.k)?.live(&input.tab).ok_or_else(stale)?;
+    let address = tab.address();
+    let refs = lock(&tab.refs);
+    let actions = actions(&c, &input, &refs)?;
+    if refs.batch.as_ref().is_none_or(|s| s.address != address) {
+        return Err(stale());
+    }
+    let mut out = vec![Shown::new("Site", crate::ops::site(&address))];
+    for (i, (operation, args)) in actions.iter().enumerate() {
+        let title = c.k.ops().get(operation).ok_or_else(stale)?.spec.title.clone();
+        let control = args["ref"].as_str().and_then(|r| refs.by_ref.get(r));
+        let what = match control {
+            Some(n) => format!("{title} · {} {}", n.role, n.name),
+            None => title,
+        };
+        out.push(Shown::new(format!("Step {}", i + 1), what));
+        // Never treat a value supplied by the caller as a label or a page fact.
+        for (key, label) in
+            [("key", "Key"), ("text", "Text"), ("values", "Options"), ("dy", "Scroll distance")]
+        {
+            if let Some(v) = args.get(key) {
+                let mut line =
+                    Shown::new(label, v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()));
+                line.written = true;
+                out.push(line);
+            }
+        }
+    }
+    if input.snapshot {
+        out.push(Shown::new("Afterwards", "Read the page again."));
+    }
+    Ok(out)
+}
+
+async fn run(c: Ctx, input: BrowserSequence) -> Result<BrowserReport> {
     check_turn(&c, &input.tab)?;
     let tab = Hub::of(&c.k)?.live(&input.tab).ok_or_else(stale)?;
     let _exclusive = tab.sequence.try_lock().map_err(|_| stale())?;
-    let actions = input.steps.iter().map(|s| s.action(&input.tab)).collect::<Result<Vec<_>>>()?;
-    let (doc, address) = {
+    let (doc, address, actions) = {
         let mut refs = lock(&tab.refs);
-        let stamp = refs.batch.as_ref().ok_or_else(stale)?;
-        if stamp.id != input.snapshot_id
-            || stamp.actor != c.actor.to_string()
-            || stamp.run != run
-            || actions
-                .iter()
-                .filter_map(|(_, a)| a["ref"].as_str())
-                .any(|r| !stamp.visible.contains(r) || !refs.by_ref.contains_key(r))
-        {
-            return Err(stale());
-        }
-        (refs.document.clone(), refs.batch.take().unwrap().address)
+        let actions = actions(&c, &input, &refs)?;
+        (refs.document.clone(), refs.batch.take().ok_or_else(stale)?.address, actions)
     };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     let mut report = BrowserReport {
@@ -266,6 +309,7 @@ async fn run(c: Ctx, input: BrowserSequence) -> Result<BrowserReport> {
 pub fn register(s: &mut Setup) {
     s.ops.add(
         Op::new(Effect::Act, "browser.run_steps", "Run steps on one page")
+            .shows_or(preview)
             .timeout(70)
             .describe("Run 1-16 ordered actions on the current page with its latest snapshot_id. Each step is checked separately. Stop on a new page, hand-off, dialog, error or approval. Earlier steps stay done. Never repeat the sequence. Inspect the tab before continuing."),
         run,
