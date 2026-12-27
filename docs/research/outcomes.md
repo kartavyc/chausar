@@ -136,6 +136,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Check AI program | Detect a new local program and its changed version, without connecting or sending a model request. | chat-model-program | 1 | |
 | Chat → Reading position | Switch conversations with a partially visible message. Receive a reply and come back to the same line. Keep the new reply unread until the reader catches up. | chat-reading | 2 | |
 | Agents → Files and terminal | Browse authorized folders, withdraw access and try copied links as a viewer. Open a shell explicitly, reconnect and close it without entering a command. | agent-files | 3 | |
+| Dashboards → Correct a link | Follow a chart total to the changed link. Preview and restore its earlier value. Keep a concurrent change and refuse viewer writes. Show indirect conflicts without offering a guessed correction. | dashboard-record-links | 4 | |
 | Dashboards → Live record pages | Filter workspace rows, inspect the source, refresh and page through a large group. Keep private rows out, reject a stale edit and prevent report tables from running scripts. | dashboard-pages | 6 | |
 | Settings → Server access history | Read a join, rename a device, change its role and workspaces, and remove it. Search the original name and check that neither codes nor device tokens appear. | access-history | 1 | |
 | Settings → Keyboard | Change and reuse shortcuts, restore defaults and reject conflicting or fixed combinations. Check keyboard feedback in Hindi. | settings-shortcuts | 5 | |

@@ -118,7 +118,7 @@ fn sweep(tx: &Tx, ws: &str) -> Result<usize> {
              ORDER BY t.updated_at,t.id LIMIT ?4",
             open = crate::run::OPEN,
         ))?;
-        q.query_map(params![ws, tx.now - AGE, tx.now - DAY, BATCH], |r| r.get(0))?
+        q.query_map(params![ws, tx.now - AGE, tx.now - DAY, BATCH as i64], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?
     };
     for id in &ids {
