@@ -147,7 +147,7 @@ pub(super) fn page(c: &Ctx, ws: &str, input: PageRequest) -> Result<Page> {
              AND state='complete' AND sender IN ('owner','agent') ORDER BY seq DESC LIMIT ?3",
         )?;
         let mut rows = q
-            .query_map(params![input.id, input.before.unwrap_or(i64::MAX), PAGE + 1], |r| {
+            .query_map(params![input.id, input.before.unwrap_or(i64::MAX), PAGE as i64 + 1], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
