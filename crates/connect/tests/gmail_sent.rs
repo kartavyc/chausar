@@ -245,3 +245,43 @@ async fn revoked_during_lookup_never_updates_the_receipt() {
     assert_unknown(&c);
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn an_explicit_owner_decision_updates_only_that_email_without_another_send() {
+    for happened in [true, false] {
+        let (k, c, g, input) = lost().await;
+        let (receipt, tid) = c
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT receipt_id, thread_id FROM inbox_outbox WHERE id=?",
+                    [input["message_id"].as_str().unwrap()],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+                )?)
+            })
+            .unwrap();
+        let other = k.ctx(
+            Actor::Person { device_id: "review".into(), role: Role::Viewer },
+            Some(c.workspace().unwrap()),
+        );
+        let what = json!({"id":receipt,"happened":happened});
+        assert!(other.call("receipts.settle", what.clone()).await.is_err());
+        assert_unknown(&c);
+        c.call("receipts.settle", what).await.unwrap();
+        testkit::eventually("recorded owner's finding", || {
+            c.read(|db| {
+                Ok(db.query_row("SELECT state FROM inbox_outbox WHERE receipt_id=?", [&receipt], |r| {
+                    r.get::<_, String>(0)
+                })?)
+            })
+            .unwrap()
+                == if happened { "sent" } else { "failed" }
+        })
+        .await;
+        let thread = c.call("inbox.thread", json!({"id":tid})).await.unwrap();
+        assert_eq!(thread["sent_checks"], json!([]));
+        assert_eq!(thread["messages"][0]["error"], Value::Null);
+        assert_eq!(g.reads.load(Ordering::SeqCst), 0);
+        assert_eq!(g.posts.load(Ordering::SeqCst), 1);
+        k.shutdown().await;
+    }
+}

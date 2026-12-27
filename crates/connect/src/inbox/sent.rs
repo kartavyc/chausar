@@ -1,0 +1,294 @@
+//! Repair a lost send response. A search hit alone is not proof, and no hit
+//! cannot distinguish a failed send from a mailbox still indexing the message.
+use super::{Direction, Message, OutboxState, Thread, completion, message, routing, thread};
+use crate::{
+    adapters::{graph, mail},
+    connection::{self, Connection, ConnectionState},
+    hub::Hub,
+};
+use chausar_kernel::{
+    Actor, Code, Ctx, Error, Ms, Result,
+    external::{self, ReceiptState},
+    rusqlite::{Connection as Db, params},
+};
+use serde_json::{Value, json};
+
+pub(super) fn changed() -> Error {
+    Error::conflict(
+        "The original email account or receipt is unavailable. Check Sent in that account before writing again.",
+    )
+}
+pub(super) fn inconclusive() -> Error {
+    Error::new(Code::Uncertain, "No exact match yet. Wait and check Sent again. Nothing was resent.")
+}
+
+pub(super) struct Target {
+    account: Connection,
+    pub(super) email: String,
+    thread: Thread,
+    receipt: String,
+    at: Ms,
+    pub(super) rfc: String,
+    version: String,
+}
+
+// Never resolve an unpinned account, including a sole replacement account.
+// Check these bindings on the way in, between reads, and under the final write.
+fn target(db: &Db, ws: &str, m: &Message) -> Result<Target> {
+    let t = thread(db, ws, &m.thread_id)?;
+    if !super::send::EMAIL.contains(&t.channel.as_str())
+        || m.direction != Direction::Out
+        || m.delivery != Some(OutboxState::Uncertain)
+    {
+        return Err(changed());
+    }
+    let id = t.connection_id.as_deref().ok_or_else(changed)?;
+    let row = connection::get(db, ws, id).map_err(|_| changed())?;
+    let who = row.account.as_ref().ok_or_else(changed)?;
+    if row.connector != t.channel
+        || row.state != ConnectionState::Ready
+        || row.orphaned
+        || who.id.trim().is_empty()
+    {
+        return Err(changed());
+    }
+    let addr = who.email.as_deref().ok_or_else(changed)?;
+    let domain = addr.rsplit_once('@').map(|(_, s)| s).ok_or_else(changed)?;
+    if domain.is_empty()
+        || !domain.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+        || !m.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    {
+        return Err(changed());
+    }
+    let route = m.meta["reply_route"].as_str().ok_or_else(changed)?;
+    routing::check(db, &t, Some(route)).map_err(|_| changed())?;
+    let rfc = format!("<{}@{}>", m.id, domain);
+    let receipt = external::get(db, m.receipt_id.as_deref().ok_or_else(changed)?).map_err(|_| changed())?;
+    if receipt.workspace_id.as_deref() != Some(ws)
+        || receipt.tool != format!("{}.send", t.channel)
+        || receipt.key != format!("{}.send:inbox:{id}:{}", t.channel, m.id)
+        || receipt.state != ReceiptState::Uncertain
+        || receipt.attempts == 0
+        || receipt.request["message_id"] != rfc
+        || (t.channel == "mail"
+            && match m.meta["sent_mailbox"].as_str() {
+                Some(key) => key != mailbox_key(&row),
+                None => row.updated_at > receipt.created_at,
+            })
+        || m.meta["message_id"] != rfc
+    {
+        return Err(changed());
+    }
+    let version = crate::content_hash(&json!([
+        route,
+        row.created_at,
+        row.updated_at,
+        row.config,
+        row.scopes,
+        row.method,
+        row.belongs_to,
+        t.external_thread,
+        receipt,
+        rfc
+    ]));
+    Ok(Target {
+        email: addr.into(),
+        account: row,
+        thread: t,
+        receipt: receipt.id,
+        at: receipt.created_at,
+        rfc,
+        version,
+    })
+}
+
+// An IMAP login can change without changing the address used for SMTP.
+// Never retain the user name, host or mailbox name in a message.
+pub(super) fn mailbox_key(row: &Connection) -> String {
+    let c = &row.config;
+    crate::content_hash(&json!([
+        row.id,
+        c["address"],
+        c["username"],
+        c["imap_host"],
+        c["imap_port"],
+        c["plain"],
+        c["sent_folder"]
+    ]))
+}
+
+/// A capability for the current view, never trusted on the next request.
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
+pub struct SentCheck {
+    pub message_id: String,
+    pub account: String,
+    pub version: String,
+}
+pub(super) fn offer(db: &Db, ws: &str, m: &Message) -> Option<SentCheck> {
+    if m.delivery != Some(OutboxState::Uncertain) {
+        return None;
+    }
+    let t = target(db, ws, m).ok()?;
+    Some(SentCheck { message_id: m.id.clone(), account: t.email, version: t.version })
+}
+
+fn failure(e: Error) -> Error {
+    match e.code {
+        Code::AuthRequired | Code::Conflict => changed(),
+        Code::Uncertain | Code::NotFound => inconclusive(),
+        Code::RateLimited => {
+            Error::new(Code::RateLimited, "The mail service needs a pause. Check Sent again later.")
+        }
+        _ => Error::unavailable("Could not check Sent. Nothing was resent."),
+    }
+}
+
+pub(super) async fn check(c: &Ctx, id: &str, version: Option<&str>, gmail_only: bool) -> Result<Message> {
+    if !matches!(c.actor, Actor::Owner) {
+        return Err(Error::new(Code::Denied, "Only the owner can check Sent."));
+    }
+    let ws = c.workspace()?;
+    let hub = c.k.ext::<Hub>().ok_or_else(changed)?;
+    let _guard = hub
+        .refresh_lock(&format!("email-sent:{ws}:{id}"))
+        .try_lock_owned()
+        .map_err(|_| Error::conflict("This email is already being checked."))?;
+    let m = c.read(|db| message(db, ws, id))?;
+    if m.delivery != Some(OutboxState::Uncertain) {
+        return Ok(m);
+    }
+    let saved = c.read(|db| target(db, ws, &m))?;
+    if (gmail_only && saved.thread.channel != "gmail") || version.is_some_and(|v| v != saved.version) {
+        return Err(changed());
+    }
+    let verify = |db: &Db| {
+        let current = target(db, ws, &message(db, ws, id)?)?;
+        if current.version != saved.version {
+            return Err(changed());
+        }
+        Ok(())
+    };
+    let conn = hub.conn(c, saved.account.clone()).map_err(|_| changed())?;
+    let recheck = || c.read(verify);
+    let mut answer = match saved.thread.channel.as_str() {
+        "gmail" => super::gmail::evidence(&conn, &saved, recheck).await?,
+        "mail" => mail::find_sent(&conn, &saved.rfc, recheck).await.map_err(failure)?,
+        "outlook" => graph::find_sent(&conn, &saved.rfc, recheck).await.map_err(failure)?,
+        _ => return Err(changed()),
+    };
+    c.write(|tx| {
+        verify(tx)?;
+        // A reply can have created a different local conversation while the
+        // send was uncertain. Do not replace it or move anyone's messages.
+        let occupied: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM inbox_threads WHERE workspace_id=?
+             AND channel=? AND connection_id=? AND external_thread=? AND id!=?)",
+            params![ws, saved.thread.channel, saved.account.id, answer["thread"].as_str(), saved.thread.id],
+            |r| r.get(0),
+        )?;
+        if occupied {
+            answer["thread"] = Value::Null;
+        }
+        external::settle(tx, &saved.receipt, true, Some("matched Message-ID in Sent"))?;
+        tx.execute(
+            "UPDATE receipts SET response=?,error=NULL WHERE id=?",
+            params![answer.to_string(), saved.receipt],
+        )?;
+        completion::accepted(
+            tx,
+            &saved.thread,
+            id,
+            &saved.account.id,
+            Some(&saved.receipt),
+            &answer,
+            saved.at,
+        )?;
+        message(tx, ws, id)
+    })
+}
+
+/// Activity lets the owner record what they found outside Chausar. Mirror
+/// only that decision, never attempt a send. The direct check already updated
+/// its outbox in the same transaction, so replay of its event is a no-op.
+pub(super) struct OwnerDecision;
+#[async_trait::async_trait]
+impl chausar_kernel::Subscriber for OwnerDecision {
+    async fn on_event(&self, k: &chausar_kernel::Kernel, e: &chausar_kernel::Event) -> Result<()> {
+        use chausar_kernel::rusqlite::OptionalExtension;
+        let Some(ws) = e.workspace_id.as_deref() else {
+            return Ok(());
+        };
+        if e.kind != "state" || e.actor != "owner" || e.data["from"] != "uncertain" {
+            return Ok(());
+        }
+        let Some(state @ ("confirmed" | "not_done")) = e.data["to"].as_str() else {
+            return Ok(());
+        };
+        k.db().write_as("system:inbox", |tx| {
+            let candidate: Option<(String, String, String, i64)> = tx.query_row(
+                "SELECT o.id,t.id,t.connection_id,r.created_at FROM receipts r
+                 JOIN inbox_outbox o ON o.workspace_id=r.workspace_id AND o.receipt_id=r.id
+                 JOIN inbox_messages m ON m.id=o.id AND m.workspace_id=o.workspace_id AND m.thread_id=o.thread_id
+                 JOIN inbox_threads t ON t.id=m.thread_id AND t.workspace_id=m.workspace_id
+                 WHERE r.workspace_id=? AND r.id=? AND r.state=? AND r.updated_at=?
+                 AND t.channel IN ('gmail','mail','outlook') AND r.tool=t.channel||'.send'
+                 AND r.key=r.tool||':inbox:'||t.connection_id||':'||o.id
+                 AND json_extract(r.request,'$.message_id')=json_extract(m.meta,'$.message_id')
+                 AND o.state='uncertain' AND m.direction='out'",
+                params![ws, e.entity_id, state, e.at],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            ).optional()?;
+            let Some((id, tid, account, at)) = candidate else { return Ok(()) };
+            tx.execute("UPDATE receipts SET error=NULL WHERE id=?", [&e.entity_id])?;
+            if state == "confirmed" {
+                let t = thread(tx, ws, &tid)?;
+                completion::accepted(tx, &t, &id, &account, Some(&e.entity_id), &Value::Null, at)
+            } else {
+                tx.execute("UPDATE inbox_outbox SET error=NULL WHERE id=?", [&id])?;
+                tx.advance::<super::OutboxMachine>(
+                    &id, super::OutboxEvent::FoundNotSent,
+                    Some("The owner confirmed this email was not sent."),
+                )?;
+                super::timer::not_sent(tx, &id)
+            }
+        })
+    }
+}
+
+/// A new key must not be a back door to repeating an uncertain email.
+/// Different content or a different recipient is a distinct action.
+pub(super) fn avoid_duplicate(
+    db: &Db,
+    t: &Thread,
+    m: &Message,
+    to: &str,
+    loaded: &super::outgoing::Loaded,
+) -> Result<()> {
+    if !super::send::EMAIL.contains(&t.channel.as_str()) {
+        return Ok(());
+    }
+    let mut q = db.prepare_cached(
+        "SELECT m.thread_id,m.text,json_extract(m.meta,'$.sent_content') FROM inbox_outbox o
+        JOIN inbox_messages m ON o.id=m.id AND o.workspace_id=m.workspace_id
+        JOIN inbox_threads t ON t.id=m.thread_id AND t.workspace_id=m.workspace_id
+        WHERE o.workspace_id=? AND t.channel=? AND t.connection_id=? AND o.id<>?
+        AND o.state IN ('uncertain','sending') AND m.direction='out'",
+    )?;
+    let mut rows = q.query(params![t.workspace_id, t.channel, t.connection_id, m.id])?;
+    while let Some(row) = rows.next()? {
+        let tid: String = row.get(0)?;
+        let body: String = row.get(1)?;
+        let fingerprint: Option<String> = row.get(2)?;
+        if fingerprint
+            .map_or_else(|| body.split_whitespace().eq(loaded.text.split_whitespace()), |v| v == loaded.hash)
+            && (tid == t.id
+                || routing::recipient(db, &thread(db, &t.workspace_id, &tid)?)
+                    .is_ok_and(|s| s.eq_ignore_ascii_case(to)))
+        {
+            return Err(Error::conflict(
+                "This email may already have been sent. Check Sent or review its receipt in Activity.",
+            ));
+        }
+    }
+    Ok(())
+}

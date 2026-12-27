@@ -1,35 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import type { InboxMessage } from "../../src/contracts";
+import { lostEmail } from "./uncertain-email";
 import { expect, test, type Stage } from "./fixtures";
 import { mailbox } from "./mock-gmail";
 
 // Real local draft, no dispatch, provider or vault. Simulate a missing receipt response.
 async function lost(app: Stage, ws: string) {
   mailbox(app, ws, "con_" + ws);
-  const m = (await app.call(
-    "inbox.draft",
-    {
-      channel: "gmail",
-      to: "candidate@example.test",
-      subject: "Interview time",
-      text: "Let’s meet at the agreed time.",
-      key: "fixture",
-    },
-    ws,
-  )) as InboxMessage;
-  const db = new DatabaseSync(join(app.home, "chausar.sqlite"));
-  try {
-    db.exec("PRAGMA busy_timeout=5000");
-    db.prepare("UPDATE inbox_outbox SET state='uncertain', receipt_id='fixture' WHERE id=?").run(m.id);
-    db.prepare("UPDATE inbox_messages SET meta=json_set(meta,'$.message_id',?) WHERE id=?").run(
-      "<" + m.id + "@example.invalid>",
-      m.id,
-    );
-  } finally {
-    db.close();
-  }
-  return m;
+  return lostEmail(app, ws, "gmail", "con_" + ws);
 }
 
 test("an owner can check a delayed Gmail send without losing their draft or retrying delivery", async ({
@@ -50,7 +28,7 @@ test("an owner can check a delayed Gmail send without losing their draft or retr
         if (["inbox.check_sent", "inbox.send", "gmail.send", "inbox.check_gmail"].includes(msg.op))
           attempts.push(msg.op);
         if (msg.op !== "inbox.check_gmail") return host.send(raw);
-        expect(msg.input).toEqual({ message_id: m.id });
+        expect(msg.input).toEqual({ message_id: m.id, version: expect.any(String) });
         if (attempts.length === 1) {
           socket.send(JSON.stringify({ id: msg.id, error: { code: "uncertain", message: "Not indexed" } }));
         } else {

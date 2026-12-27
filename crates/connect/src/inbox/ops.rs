@@ -63,6 +63,9 @@ pub struct ThreadRow {
 }
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ThreadView {
+    /// Exact Sent checks available to this owner for this view.
+    #[serde(default)]
+    pub sent_checks: Vec<super::sent::SentCheck>,
     /// A direct email thread with a known working account and a file-capable send action.
     pub can_attach_files: bool,
     /// Actual recipient of a reply, which may differ from the conversation identifier.
@@ -134,6 +137,9 @@ pub struct LinkObject {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct CheckSent {
     pub message_id: String,
+    /// The account and send attempt the owner saw in inbox.thread.
+    #[serde(default)]
+    pub version: Option<String>,
 }
 
 pub fn threads(c: &rusqlite::Connection, ws: &str, q: &ThreadsQuery) -> Result<Vec<ThreadRow>> {
@@ -350,7 +356,7 @@ fn lift_forgotten(ctx: &Ctx, i: LiftForgotten) -> Result<Person> {
 
 pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
     let ws = ctx.workspace()?.to_string();
-    let (thread, person, messages, follow_ups, reply_to, route, reply_revision, draft_block) =
+    let (thread, person, messages, follow_ups, reply_to, route, reply_revision, draft_block, sent_checks) =
         ctx.read(|c| {
             let t = super::thread(c, &ws, id)?;
             let p = t.person_id.as_deref().map(|p| super::person(c, &ws, p)).transpose()?;
@@ -364,7 +370,13 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
             let reply = super::routing::recipient(c, &t).ok();
             let route = super::routing::check(c, &t, None).ok();
             let (revision, block) = assist::review(c, &t)?;
-            Ok((t, p, msgs, fu, reply, route, revision, block))
+            let sent_checks =
+                if matches!(ctx.actor, Actor::Owner) && send::EMAIL.contains(&t.channel.as_str()) {
+                    msgs.iter().filter_map(|m| super::sent::offer(c, &ws, m)).collect()
+                } else {
+                    vec![]
+                };
+            Ok((t, p, msgs, fu, reply, route, revision, block, sent_checks))
         })?;
     let mut customer = None;
     if let Some(oid) = person.as_ref().and_then(|p| p.object_id.clone())
@@ -374,6 +386,7 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         customer = sys.call("objects.get", json!({ "id": oid, "links": true })).await.ok();
     }
     Ok(ThreadView {
+        sent_checks,
         can_attach_files: route.is_some() && outgoing::pinned::available(ctx, &thread),
         thread,
         person,
@@ -436,50 +449,7 @@ pub fn follow_up(ctx: &Ctx, i: FollowUpInput) -> Result<FollowUp> {
 
 /// Look in the sent folder for a message whose outcome is unclear, and settle it.
 pub async fn check_sent(ctx: &Ctx, id: &str) -> Result<Message> {
-    let ws = ctx.workspace()?.to_string();
-    let hub = ctx.k.ext::<crate::hub::Hub>().ok_or_else(|| Error::internal("connect hub missing"))?;
-    let m = ctx.read(|c| super::message(c, &ws, id))?;
-    if m.delivery != Some(OutboxState::Uncertain) {
-        return Ok(m);
-    }
-    let t = ctx.read(|c| super::thread(c, &ws, &m.thread_id))?;
-    // Older callers use this operation. They must not bypass the Gmail
-    // proof check through a renamed or reassigned thread.
-    if t.channel == "gmail"
-        || m.receipt_id.as_deref().is_some_and(|r| {
-            ctx.read(|db| Ok(chausar_kernel::external::get(db, r)?.tool == "gmail.send")).unwrap_or(true)
-        })
-    {
-        return super::gmail::check(ctx, id).await;
-    }
-    let (_, man) = hub.connector(&t.channel)?;
-    if !man.verbs.iter().any(|v| v.name == "find_sent") {
-        return Err(Error::new(Code::Missing, format!("{} cannot look up sent messages.", man.name))
-            .recovery("Check the other service yourself, then settle the receipt in Activity."));
-    }
-    let rfc = m.meta.get("message_id").and_then(Value::as_str).unwrap_or_default().to_string();
-    let row = crate::tools::pick(ctx, &man, t.connection_id.as_deref())?;
-    let found = crate::tools::run(ctx, &hub, row, "find_sent", json!({ "message_id": rfc })).await?;
-    let ext = found.get("id").and_then(Value::as_str).map(str::to_string);
-    ctx.write(|tx| {
-        let happened = ext.is_some();
-        if let Some(r) = &m.receipt_id {
-            chausar_kernel::external::settle(tx, r, happened, Some("checked the sent folder"))?;
-        }
-        if happened {
-            tx.execute("UPDATE inbox_messages SET external_id=? WHERE id=?", params![ext, id])?;
-            tx.advance::<OutboxMachine>(id, OutboxEvent::FoundSent, Some("found in sent"))?;
-            super::timer::accepted(tx, id)?;
-            tx.emit(NewEvent::new(&ws, "inbox", "sent", &t.id, json!({
-                "thread_id": t.id, "message_id": id, "connection_id": t.connection_id, "channel": t.channel,
-            })))?;
-        } else {
-            tx.advance::<OutboxMachine>(id, OutboxEvent::FoundNotSent, Some("not in sent"))?;
-            super::timer::not_sent(tx, id)?;
-        }
-        Ok(())
-    })?;
-    ctx.read(|c| super::message(c, &ws, id))
+    super::sent::check(ctx, id, None, false).await
 }
 
 /// Who it goes to and from, by name where the records allow it. Never fails: what cannot be
@@ -743,12 +713,14 @@ pub fn register(s: &mut Setup) {
     });
     o.add(
         Op::new(Effect::Fetch, "inbox.check_gmail", "Check the original Gmail Sent folder").ui_only(),
-        |c: Ctx, i: CheckSent| async move { super::gmail::check(&c, &i.message_id).await },
+        |c: Ctx, i: CheckSent| async move {
+            super::sent::check(&c, &i.message_id, i.version.as_deref(), true).await
+        },
     );
     o.add(
         Op::new(Effect::Fetch, "inbox.check_sent", "Check whether an unclear message was sent")
-            .describe("Look in the original account’s sent folder by Message-ID. Gmail requires the owner and an exact match."),
-        |c: Ctx, i: CheckSent| async move { check_sent(&c, &i.message_id).await },
+            .ui_only().describe("Only the owner can check the original Sent folder. An exact Message-ID confirms the send. A missing result leaves it uncertain."),
+        |c: Ctx, i: CheckSent| async move { super::sent::check(&c,&i.message_id,i.version.as_deref(),false).await },
     );
     o.add(
         Op::read("inbox.settings", "Inbox settings").ui_only(),

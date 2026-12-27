@@ -23,6 +23,10 @@ struct Ms {
     refreshes: Mutex<u32>,
     token: Mutex<String>,
     sent: Mutex<Vec<String>>,
+    mode: Mutex<&'static str>,
+    reads: Mutex<u32>,
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
     delta_calls: Mutex<u32>,
     created: Mutex<Vec<Value>>,
     prefer: Mutex<Vec<String>>,
@@ -95,7 +99,7 @@ async fn me(State(m): S, h: HeaderMap) -> R {
     (
         StatusCode::OK,
         axum::Json(
-            json!({ "id": "u-1", "displayName": "Asha Kumar", "mail": null, "userPrincipalName": "asha@looms.example.test" }),
+            json!({ "id": if *m.mode.lock().unwrap()=="other"{"another"}else{"u-1"}, "displayName": "Asha Kumar", "mail": null, "userPrincipalName": "asha@looms.example.test" }),
         ),
     )
 }
@@ -139,6 +143,9 @@ async fn send_mail(State(m): S, h: HeaderMap, body: Bytes) -> Response {
     assert_eq!(h.get("content-type").and_then(|v| v.to_str().ok()), Some("text/plain"));
     let mime = base64::engine::general_purpose::STANDARD.decode(&body).expect("base64 MIME");
     m.sent.lock().unwrap().push(String::from_utf8(mime).unwrap());
+    if *m.mode.lock().unwrap() == "lost" {
+        return StatusCode::BAD_GATEWAY.into_response();
+    }
     StatusCode::ACCEPTED.into_response()
 }
 async fn sent_items(State(m): S, h: HeaderMap, Query(q): Query<HashMap<String, String>>) -> R {
@@ -147,18 +154,38 @@ async fn sent_items(State(m): S, h: HeaderMap, Query(q): Query<HashMap<String, S
     }
     let f = &q["$filter"];
     assert!(f.starts_with("internetMessageId eq '<"), "{f}");
-    let found = m
-        .sent
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|s| s.contains(f.trim_start_matches("internetMessageId eq '").trim_end_matches('\'')));
-    (
-        StatusCode::OK,
-        axum::Json(
-            json!({ "value": if found { json!([{ "id": "sent-1", "conversationId": "conv-new-1" }]) } else { json!([]) } }),
-        ),
-    )
+    let mid = f.trim_start_matches("internetMessageId eq '").trim_end_matches('\'');
+    assert_eq!(q["$top"], "2");
+    assert_eq!(q["$select"], "id,conversationId,isDraft,internetMessageId,internetMessageHeaders");
+    *m.reads.lock().unwrap() += 1;
+    let mode = *m.mode.lock().unwrap();
+    if mode == "slow" {
+        m.entered.notify_one();
+        m.release.notified().await;
+    }
+    if mode == "busy" {
+        return (StatusCode::TOO_MANY_REQUESTS, axum::Json(json!({"error":"private detail"})));
+    }
+    let found = m.sent.lock().unwrap().iter().any(|s| s.contains(mid));
+    let mut item = json!({"id":"sent-1","conversationId":"conv-new-1","isDraft":false,"internetMessageId":mid,"internetMessageHeaders":[{"name":"mEsSaGe-Id","value":mid},{"name":"Subject","value":"private detail"}]});
+    match mode {
+        "rewrite" => item["internetMessageId"] = json!("<new@example.test>"),
+        "other_header" => item["internetMessageHeaders"][0]["value"] = json!("<new@example.test>"),
+        "missing_header" => item["internetMessageHeaders"] = json!([]),
+        "two_headers" => item["internetMessageHeaders"][1] = json!({"name":"Message-ID","value":mid}),
+        "draft" => item["isDraft"] = json!(true),
+        "gone" => item["@removed"] = json!({}),
+        "empty_id" => item["id"] = json!(""),
+        _ => {}
+    }
+    let data = match mode {
+        "missing" => json!({"value":[]}),
+        "more" => json!({"value":[item],"@odata.nextLink":"redacted"}),
+        "many" => json!({"value":[item,item]}),
+        _ if !found => json!({"value":[]}),
+        _ => json!({"value":[item]}),
+    };
+    (StatusCode::OK, axum::Json(data))
 }
 async fn calendars(State(m): S, h: HeaderMap) -> R {
     if !ok(&m, &h) {
@@ -180,6 +207,14 @@ async fn view(
 ) -> R {
     if !ok(&m, &h) {
         return refused();
+    }
+    if cal == "cal-x" {
+        return (
+            StatusCode::NOT_FOUND,
+            axum::Json(
+                json!({"error":{"code":"ErrorItemNotFound","message":"The specified object was not found in the store."}}),
+            ),
+        );
     }
     assert_eq!(cal, "cal-1");
     assert!(q.contains_key("startDateTime") && q.contains_key("endDateTime"));
@@ -371,7 +406,90 @@ async fn outlook_calendar_reads_in_utc_and_writes_wall_time_with_zone() {
         .unwrap();
     let e =
         owner.call("outlook_calendar.events", json!({ "calendar_id": "cal-x", "from": 0, "to": 1 })).await;
-    assert!(e.is_err());
-    let _ = Code::NotFound;
+    let error = e.unwrap_err();
+    assert_eq!(error.code, Code::NotFound);
+    assert_eq!(
+        error.message,
+        "Outlook calendar could not find that. Outlook calendar said: The specified object was not found in the store."
+    );
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sent_items_proves_one_attempt_only_and_keeps_unknown_results_open() {
+    let (k, m, url) = fixture().await;
+    let c = testkit::owner(&k);
+    sign_in(&k, &m, &url, "outlook").await;
+    *m.mode.lock().unwrap() = "lost";
+    let draft = json!({"to":"guest@example.test","channel":"outlook","subject":"Planning","text":"See you then.","key":"one"});
+    let err = c.call("inbox.send", draft.clone()).await.unwrap_err();
+    assert_eq!(err.code, Code::Uncertain, "{err:?}");
+    let t = c.call("inbox.threads", json!({"channel":"outlook","delivery_issue":true})).await.unwrap();
+    let thread = json!({"id":t[0]["id"]});
+    let view = c.call("inbox.thread", thread.clone()).await.unwrap();
+    let offered = &view["sent_checks"][0];
+    assert_eq!(offered["account"], "asha@looms.example.test");
+    let input = json!({"message_id":offered["message_id"],"version":offered["version"]});
+    let op = "inbox.check_sent";
+    assert_eq!(c.call("inbox.check_gmail", input.clone()).await.unwrap_err().code, Code::Conflict);
+    *m.mode.lock().unwrap() = "other";
+    assert_eq!(c.call(op, input.clone()).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(*m.reads.lock().unwrap(), 0);
+    for mode in [
+        "missing",
+        "more",
+        "many",
+        "rewrite",
+        "other_header",
+        "missing_header",
+        "two_headers",
+        "draft",
+        "gone",
+        "empty_id",
+        "busy",
+    ] {
+        *m.mode.lock().unwrap() = mode;
+        let err = c.call(op, input.clone()).await.unwrap_err();
+        assert_eq!(
+            err.code,
+            if mode == "busy" { Code::RateLimited } else { Code::Uncertain },
+            "{mode} {err:?}"
+        );
+        assert!(!err.message.contains("private detail"));
+        let next = c.call("inbox.thread", thread.clone()).await.unwrap();
+        assert_eq!(next["sent_checks"], view["sent_checks"], "{mode}");
+        assert_eq!(c.call("inbox.send", draft.clone()).await.unwrap_err().code, Code::Uncertain);
+    }
+    *m.mode.lock().unwrap() = "slow";
+    let alter = async {
+        m.entered.notified().await;
+        assert_eq!(c.call(op, input.clone()).await.unwrap_err().code, Code::Conflict);
+        c.write(|tx| {
+            tx.execute("UPDATE receipts SET attempts=attempts+1 WHERE tool='outlook.send'", [])?;
+            Ok(())
+        })
+        .unwrap();
+        m.release.notify_one();
+    };
+    let stale = tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        tokio::join!(c.call(op, input.clone()), alter).0
+    })
+    .await
+    .unwrap();
+    assert_eq!(stale.unwrap_err().code, Code::Conflict);
+    *m.mode.lock().unwrap() = "ok";
+    assert_eq!(c.call(op, input.clone()).await.unwrap_err().code, Code::Conflict);
+    let now = c.call("inbox.thread", thread).await.unwrap();
+    let result = c
+        .call(op, json!({"message_id":offered["message_id"],"version":now["sent_checks"][0]["version"]}))
+        .await
+        .unwrap();
+    assert_eq!(result["delivery"], "sent");
+    assert_eq!(result["external_id"], "sent-1");
+    let r = c.call("receipts.get", json!({"id":result["receipt_id"]})).await.unwrap();
+    assert_eq!(r["state"], "confirmed");
+    assert_eq!(r["response"], json!({"id":"sent-1","thread":"conv-new-1"}));
+    assert_eq!(c.call("inbox.send", draft).await.unwrap()["state"], "sent");
+    assert_eq!(m.sent.lock().unwrap().len(), 1);
     k.shutdown().await;
 }

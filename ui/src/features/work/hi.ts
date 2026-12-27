@@ -1,5 +1,29 @@
 import { notesHi } from "./notes-hi";
 export const hi = {
+  "Follow-up tasks": "अगले काम",
+  "Review result": "नतीजा जाँचें",
+  "Check the problem": "दिक्कत देखें",
+  "See what’s missing": "देखें क्या बाकी है",
+  "Start a follow-up": "अगला काम सौंपें",
+  "Start follow-up": "अगला काम शुरू करें",
+  "Choose an agent": "एजेंट चुनें",
+  "Open original task": "मूल काम खोलें",
+  "Earlier result": "पहले का नतीजा",
+  "For {agent}": "{agent} के लिए",
+  "The original stays complete. People with access to Work can see the new task.":
+    "मूल काम पूरा ही रहेगा। जिन्हें यहाँ काम देखने की अनुमति है, वे नया काम भी देख सकेंगे।",
+  "Results from required tasks still go with the brief.": "पहले ज़रूरी कामों के नतीजे भी निर्देशों के साथ जाएँगे।",
+  "Your instructions for {agent}": "{agent} को आपके निर्देश",
+  "What should {agent} do next?": "{agent} अब क्या करे?",
+  "Directions for this attempt (optional)": "इस कोशिश के लिए निर्देश (वैकल्पिक)",
+  "What should stay the same or change?": "क्या पहले जैसा रहे और क्या बदले?",
+  "Choose up to one earlier result.": "चाहें तो पहले का एक नतीजा जोड़ें।",
+  "Quote from {agent}": "{agent} के नतीजे का अंश",
+  "Include result from {agent}": "{agent} का नतीजा जोड़ें",
+  "First 1,200 characters": "पहले 1,200 अक्षर",
+  "The quote is for reference. No chats or files are attached.":
+    "नतीजा केवल जानकारी के लिए है। कोई चैट या फ़ाइल नहीं जुड़ी है।",
+  "No earlier attempts, chats or files are attached.": "पिछली कोशिशें, चैट और फ़ाइलें नहीं जुड़ी हैं।",
   "Search and filter tasks": "काम खोजें और छाँटें",
   "Shared checklist": "साझा सूची",
   "Everyone with access to Work in {workspace} can see these items. No agent starts when you add one.":

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { repeatsPendingEmail } from "./check-sent";
 import type { InboxMessage, ThreadView } from "@/contracts";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
@@ -55,7 +56,15 @@ export function SavedDraft({
       {t("Review files")}
     </Button>
   ) : current ? (
-    <Button size="sm" disabled={busy} onClick={() => send([])}>
+    <Button
+      size="sm"
+      disabled={busy}
+      why={
+        repeatsPendingEmail(view, draft.text) &&
+        t("This matches the email above. Check Sent before repeating it.")
+      }
+      onClick={() => send([])}
+    >
       {t("Send")}
     </Button>
   ) : (

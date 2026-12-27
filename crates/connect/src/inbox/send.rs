@@ -694,6 +694,10 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
             .and_then(|e| e.rsplit_once('@').map(|x| x.1.to_string()))
             .unwrap_or_else(|| "chausar.local".into());
         let mid = format!("<{}@{}>", id, domain);
+        if t.channel == "mail" {
+            meta["sent_mailbox"] = json!(super::sent::mailbox_key(&row));
+        }
+        meta["sent_content"] = json!(loaded.hash);
         meta["message_id"] = json!(mid);
         input["message_id"] = json!(mid);
         input["subject"] = json!(m.subject.clone().or(t.subject.clone()).unwrap_or_default());
@@ -717,6 +721,7 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
     let queued=ctx.write(|tx| {
         if hold(tx)? {return Ok(true);}
         super::reminders::guard(tx,&t,&m)?;
+        super::sent::avoid_duplicate(tx,&t,&m,&to,&loaded)?;
         if rules::has_service_window(&t.channel) && template.is_none() && !rules::in_service_window(t.last_inbound_at,tx.now){
             return Err(Error::new(Code::NotAllowedNow,"WhatsApp only allows a free message within 24 hours of their last message."));
         }

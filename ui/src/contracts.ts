@@ -1965,6 +1965,8 @@ export type CheckRule = {
 
 export type CheckSent = {
   message_id: string;
+  /** The account and send attempt the owner saw in inbox.thread. */
+  version?: string | null;
 };
 
 /** What an agent or a caller asked for. Anything left out comes from the owner's default. */
@@ -4882,6 +4884,35 @@ export type Handed = {
   readme: string;
   /** Things to know that came with the version. */
   warnings: string[];
+};
+
+export type HandoffDetails = {
+  revision: string;
+  /** Only one of the exact excerpts shown in this review. */
+  result_run?: string | null;
+  /** The owner's directions for the next attempt, separate from the original brief. */
+  instructions: string;
+  /** Completed work stays complete. A title starts a new, linked piece of work. */
+  follow_up_title?: string | null;
+};
+
+export type HandoffOptions = {
+  revision: string;
+  results: HandoffResult[];
+};
+
+export type HandoffRequest = {
+  id: string;
+  agent_id: string;
+};
+
+export type HandoffResult = {
+  run_id: string;
+  agent_id: string;
+  agent_name: string;
+  at: number;
+  excerpt: string;
+  shortened: boolean;
 };
 
 export type Health = {
@@ -12075,6 +12106,13 @@ export type Sent = {
   files?: string[];
 };
 
+/** A capability for the current view, never trusted on the next request. */
+export type SentCheck = {
+  message_id: string;
+  account: string;
+  version: string;
+};
+
 export type Sequence = {
   id: string;
   state: SequenceState;
@@ -13604,6 +13642,25 @@ export type TaskEvent = "hold" | "release" | "start" | "stick" | "finish" | "fai
 
 export type TaskFocus = "all" | "open" | "overdue" | "needs_help" | "unassigned" | "mine" | "finished";
 
+export type TaskFollowUp = {
+  id: string;
+  title: string;
+  agent_id?: string | null;
+  person_key?: string | null;
+  state: TaskState;
+};
+
+export type TaskFollowUps = {
+  parent_id?: string | null;
+  items: TaskFollowUp[];
+  more: boolean;
+};
+
+export type TaskFollowUpsQuery = {
+  id: string;
+  offset?: number;
+};
+
 export type TaskHandoff = {
   id: string;
   expected_responsibility?: string | null;
@@ -13615,6 +13672,7 @@ export type TaskHandoff = {
   /** Leave blank to stop this attempt and return the task to the board. */
   agent_id?: string | null;
   expected_agent_update?: number | null;
+  details?: HandoffDetails | null;
 };
 
 export type TaskPage = {
@@ -13993,6 +14051,8 @@ export type ThreadRow = {
 export type ThreadState = "open" | "waiting" | "closed";
 
 export type ThreadView = {
+  /** Exact Sent checks available to this owner for this view. */
+  sent_checks?: SentCheck[];
   /** A direct email thread with a known working account and a file-capable send action. */
   can_attach_files: boolean;
   /** Actual recipient of a reply, which may differ from the conversation identifier. */
@@ -17931,10 +17991,14 @@ export interface Ops {
   "tasks.create_for_person": { input: NewPersonTask; output: Task };
   /** Give work to a teammate (write) */
   "tasks.delegate": { input: TaskDelegate; output: Task };
+  /** Follow-ups to a task (read) */
+  "tasks.follow_ups": { input: TaskFollowUpsQuery; output: TaskFollowUps };
   /** Look at a task (read) */
   "tasks.get": { input: ById; output: Task };
   /** Review and change who does a task (write) */
   "tasks.handoff": { input: TaskHandoff; output: Task };
+  /** Review earlier results for a task handoff (read) */
+  "tasks.handoff_options": { input: HandoffRequest; output: HandoffOptions };
   /** List tasks (read) */
   "tasks.list": { input: TasksList; output: Task[] };
   /** Who can take responsibility for work here (read) */

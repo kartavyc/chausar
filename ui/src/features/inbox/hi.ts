@@ -4,14 +4,29 @@ export const hi = {
   "Checking for this exact email…": "इसी ईमेल को खोज रहे हैं…",
   "No exact match yet. Gmail can take time. Wait and check again before writing another email.":
     "अभी तक यह ईमेल नहीं मिला। Gmail में थोड़ी देर लग सकती है। नया ईमेल लिखने से पहले कुछ देर बाद फिर जाँचें।",
-  "Check Sent in the original Gmail account. This email wasn’t resent.":
-    "जिस Gmail खाते से भेजा था, उसमें भेजे गए ईमेल जाँचें। यह ईमेल दोबारा नहीं भेजा गया।",
-  "Gmail asked us to pause. Try again later.": "Gmail ने रुकने को कहा है। थोड़ी देर बाद फिर कोशिश करें।",
+  "Outlook Sent Items · {account}": "Outlook के भेजे गए ईमेल · {account}",
+  "Sent · {account}": "भेजे गए ईमेल · {account}",
+  "Ask the owner to check Sent before repeating this email.":
+    "इस ईमेल को फिर भेजने से पहले मालिक से भेजे गए ईमेल जाँचने को कहें।",
+  "If you know the result, record it on the receipt in Activity.":
+    "अगर नतीजा पक्का है तो गतिविधि में रसीद खोलकर उसे दर्ज करें।",
+  "No exact match yet. Outlook can take time or change the message ID. Check Sent Items before sending again.":
+    "अभी तक यह ईमेल नहीं मिला। Outlook को समय लग सकता है या वह ईमेल की आईडी बदल सकता है। फिर से भेजने से पहले भेजे गए ईमेल जाँचें।",
+  "No exact match yet. Some mailboxes save copies late or skip them. Check Sent before sending again.":
+    "अभी तक यह ईमेल नहीं मिला। कुछ खाते देर से कॉपी रखते हैं या बिल्कुल नहीं रखते। दोबारा भेजने से पहले भेजे गए ईमेल जाँचें।",
+  "Check the original account and receipt. This email wasn’t resent.":
+    "मूल खाता और रसीद जाँचें। ईमेल दोबारा नहीं भेजा गया।",
+  "The mail service asked us to pause. Try again later.": "ईमेल सेवा ने रुकने को कहा है। थोड़ी देर बाद फिर कोशिश करें।",
+  "Found in Sent.": "भेजे गए ईमेल में मिला।",
+  "Check for this exact email. This won’t send it again.":
+    "जाँचें कि यही ईमेल भेजा गया था या नहीं। इसे दोबारा नहीं भेजा जाएगा।",
+  "Send new reply": "नया जवाब भेजें",
+  "This matches the email above. Check Sent before repeating it.":
+    "यह ऊपर वाले ईमेल जैसा ही है। दोबारा भेजने से पहले भेजे गए ईमेल जाँचें।",
+  "The earlier email may have been sent. Review it before sending a different reply.":
+    "पहला ईमेल शायद भेजा जा चुका है। नया जवाब भेजने से पहले उसे पढ़ लें।",
   "Couldn’t confirm the send. Check your connection and try again.":
     "ईमेल भेजे जाने की पुष्टि नहीं हुई। इंटरनेट जाँचें और फिर कोशिश करें।",
-  "Found in Gmail Sent.": "Gmail में भेजे गए ईमेल में मिला।",
-  "Check whether Gmail sent this email. This won’t send it again.":
-    "जाँचें कि Gmail ने यह ईमेल भेजा था या नहीं। इसे दोबारा नहीं भेजा जाएगा।",
   "This file changed. Copy the text and attach the correct version in a new reply.":
     "फ़ाइल बदल गई है। शब्द कॉपी करके नए जवाब में सही संस्करण जोड़ें।",
   "Only finished files that are cleared for sharing can be attached.":

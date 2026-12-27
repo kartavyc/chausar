@@ -37,7 +37,7 @@ pub(super) fn accepted(tx: &Tx, id: &str) -> Result<()> {
 
 pub(super) fn not_sent(tx: &Tx, id: &str) -> Result<()> {
     if let Some(follow) = owner(tx, id)? {
-        stop(tx, &follow, "The message was not in the sent folder.")?;
+        stop(tx, &follow, "The owner confirmed this email was not sent.")?;
     }
     Ok(())
 }

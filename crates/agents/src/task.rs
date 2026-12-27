@@ -20,6 +20,8 @@ use serde_json::json;
 mod board;
 mod change;
 mod chat_jobs;
+mod follow_ups;
+mod handoff;
 mod ops;
 mod people;
 mod routing;
@@ -193,6 +195,9 @@ fn needs_met(c: &Connection, id: &str) -> Result<bool> {
 }
 
 pub fn create(tx: &Tx, ws: &str, actor: &Actor, i: TaskCreate, parent_run: Option<&Run>) -> Result<Task> {
+    if i.origin.as_deref() == Some("follow-up") {
+        return Err(Error::invalid("Start a follow-up from the completed task."));
+    }
     let title = brief(&needed(&i.title, "Give the task a title.")?, 140);
     if i.expected_agent_update.is_some() {
         routing::check(tx, ws, i.about.as_ref(), i.agent_id.as_deref(), i.expected_agent_update)?;
@@ -265,10 +270,16 @@ pub fn start(tx: &Tx, id: &str) -> Result<()> {
         return Err(Error::new(Code::NotAllowedNow, "That agent is archived.")
             .recovery("Give the task to someone else."));
     }
+    // A different agent starts with a clean thread, even if someone added them to
+    // the previous attempt's chat or returned the task to the board in between.
+    let retry = t.run_id.as_deref().is_some_and(|id| {
+        run::in_workspace(tx, &t.workspace_id, id)
+            .is_ok_and(|r| r.agent_id == agent_id && r.task_id.as_deref() == Some(&t.id))
+    });
     let conversation = match t
         .conversation_id
         .clone()
-        .filter(|c| conversation::get(tx, c).is_ok_and(|c| c.agent_ids.contains(&agent_id)))
+        .filter(|c| retry && conversation::get(tx, c).is_ok_and(|c| c.agent_ids.contains(&agent_id)))
     {
         Some(c) => c,
         None => conversation::insert(
@@ -295,7 +306,7 @@ pub fn start(tx: &Tx, id: &str) -> Result<()> {
         (None, _) => Actor::system("tasks"),
     };
     let parent = t.parent_run_id.clone().filter(|r| run::get(tx, r).is_ok_and(|r| r.state.is_open()));
-    let again = if t.attempts > 0 {
+    let again = if retry && t.attempts > 0 {
         format!(
             " This is attempt {}. What went wrong before:\n{}",
             t.attempts + 1,

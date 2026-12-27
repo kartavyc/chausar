@@ -2,16 +2,26 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check the original Message-ID.": "मूल ईमेल का Message-ID जाँचें।",
+  "Check the original Outlook account.": "पहले वाला Outlook खाता जाँचें।",
+  "Check the original email account.": "पहले वाला ईमेल खाता जाँचें।",
+  "Could not check Sent. Nothing was resent.": "भेजे गए ईमेल जाँच नहीं सके। दोबारा कुछ नहीं भेजा गया।",
+  "No exact match yet. Wait and check Sent again. Nothing was resent.":
+    "अभी हूबहू मिलता ईमेल नहीं मिला। थोड़ी देर बाद भेजे गए ईमेल फिर जाँचें। दोबारा कुछ नहीं भेजा गया।",
+  "Only the owner can check Sent.": "सिर्फ़ मालिक ही भेजे गए ईमेल जाँच सकते हैं।",
+  "The mail service needs a pause. Check Sent again later.":
+    "ईमेल सेवा ने कुछ देर रुकने को कहा है। भेजे गए ईमेल बाद में फिर जाँचें।",
+  "The original email account or receipt is unavailable. Check Sent in that account before writing again.":
+    "मूल ईमेल खाता या रसीद उपलब्ध नहीं है। फिर से लिखने से पहले उसी खाते में भेजे गए ईमेल जाँचें।",
+  "This email may already have been sent. Check Sent or review its receipt in Activity.":
+    "यह ईमेल शायद पहले ही भेजा जा चुका है। भेजे गए ईमेल जाँचें या गतिविधि में इसकी रसीद देखें।",
+  "The owner confirmed this email was not sent.": "मालिक ने पुष्टि की है कि यह ईमेल नहीं भेजा गया।",
+  "matched Message-ID in Sent": "भेजे गए ईमेल में वही Message-ID मिला",
   "Check the original Gmail Sent folder": "जिस Gmail खाते से भेजा था, उसके भेजे गए ईमेल जाँचें",
   "Could not check Gmail. Nothing was resent.": "Gmail जाँचा नहीं जा सका। कुछ भी दोबारा नहीं भेजा गया।",
   "Gmail did not return a message reference. Check Sent before writing again.":
     "Gmail से संदेश की पहचान नहीं मिली। दोबारा लिखने से पहले भेजे गए ईमेल जाँचें।",
-  "Gmail has not confirmed this exact message. Wait and check Sent again. Nothing was resent.":
-    "Gmail ने इस संदेश की पुष्टि नहीं की है। थोड़ी देर बाद भेजे गए ईमेल फिर जाँचें। कुछ भी दोबारा नहीं भेजा गया।",
   "Gmail needs a pause. Check Sent again later.": "Gmail ने रुकने को कहा है। भेजे गए ईमेल थोड़ी देर बाद फिर जाँचें।",
-  "Only the owner can check Gmail Sent.": "सिर्फ़ मालिक ही Gmail में भेजे गए ईमेल जाँच सकते हैं।",
-  "The original Gmail account or receipt is unavailable. Check Sent in that account before writing again.":
-    "मूल Gmail खाता या रसीद उपलब्ध नहीं है। दोबारा लिखने से पहले उसी खाते में भेजे गए ईमेल जाँचें।",
   "This email is already being checked.": "इस ईमेल की जाँच पहले से चल रही है।",
   "Check one booking on its original calendar": "जिस कैलेंडर पर बुकिंग की थी, वहाँ उसे जाँचें",
   "Choose up to 100 calendar entries.": "कैलेंडर की ज़्यादा से ज़्यादा 100 प्रविष्टियाँ चुनें।",
@@ -197,8 +207,6 @@ export const hi: Words = {
     "देखें कि पूरी कुंजी चिपकाई गई है, वह रद्द नहीं हुई है, और बिलिंग सेट है।",
   "Check the app password, then repair the connection.": "ऐप पासवर्ड जाँचें, फिर कनेक्शन ठीक करें।",
   "Check the internet connection, then try again.": "इंटरनेट कनेक्शन जाँचें, फिर कोशिश करें।",
-  "Check the other service yourself, then settle the receipt in Activity.":
-    "दूसरी सेवा खुद जाँचें, फिर गतिविधि में रसीद का निपटारा करें।",
   "Check the server name and port, then try again.": "सर्वर का नाम और पोर्ट जाँचें, फिर कोशिश करें।",
   "Check whether an unclear message was sent": "जाँचें कि कोई अस्पष्ट संदेश भेजा गया था या नहीं",
   "Choose a start and an end hour between 0 and 23, or neither.":
@@ -512,7 +520,6 @@ export const hi: Words = {
   "{host_name} is not a Workday address, so nothing was sent there.":
     "{host_name} Workday का पता नहीं है, इसलिए वहाँ कुछ नहीं भेजा गया।",
   "{name} cannot be connected that way.": "{name} को उस तरह से नहीं जोड़ा जा सकता।",
-  "{name} cannot look up sent messages.": "{name} भेजे हुए संदेश नहीं खोज सकता।",
   "{name} cannot send messages.": "{name} संदेश नहीं भेज सकता।",
   "{name} did not accept that key.": "{name} ने वह कुंजी नहीं मानी।",
   "{name} does not charge per call, so it needs no allowance.":

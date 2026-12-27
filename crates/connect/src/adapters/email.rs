@@ -44,6 +44,31 @@ pub struct FindSent {
     pub message_id: String,
 }
 
+// The search is a locator. Only a single, exact header proves a match.
+pub(super) fn search_id(input: &str) -> Result<String> {
+    let raw = input.trim();
+    let id = raw.strip_prefix('<').and_then(|s| s.strip_suffix('>')).unwrap_or(raw);
+    if id.len() > 998
+        || !id.split_once('@').is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && !b.contains('@'))
+        || !id.bytes().all(|b| b.is_ascii_graphic() && !matches!(b, b'<' | b'>' | b'"' | b'\\'))
+    {
+        return Err(Error::invalid("Check the original Message-ID."));
+    }
+    Ok(format!("<{id}>"))
+}
+
+pub(crate) fn one_header(list: &Value, expected: &str) -> bool {
+    let Some(list) = list.as_array() else { return false };
+    let mut headers =
+        list.iter().filter(|h| h["name"].as_str().is_some_and(|s| s.eq_ignore_ascii_case("Message-ID")));
+    headers.next().and_then(|h| h["value"].as_str()).map(str::trim) == Some(expected)
+        && headers.next().is_none()
+}
+
+pub(super) fn no_match() -> Error {
+    Error::new(Code::Uncertain, "No exact match yet. Wait and check Sent again. Nothing was resent.")
+}
+
 impl Send {
     pub fn reference_list(&self) -> Vec<String> {
         match &self.references {

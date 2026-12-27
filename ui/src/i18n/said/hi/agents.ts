@@ -2,6 +2,11 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Review earlier results for a task handoff": "काम सौंपने से पहले पिछले नतीजे देखें",
+  "Keep the handoff short and leave out passwords, keys and codes.":
+    "काम के निर्देश छोटे रखें और पासवर्ड, कुंजियाँ या कोड शामिल न करें।",
+  "Follow-ups to a task": "किसी काम से जुड़े अगले काम",
+  "Start a follow-up from the completed task.": "पूरे हो चुके काम से अगला काम शुरू करें।",
   "Background work in the chat list": "चैट की सूची में साथ चल रहे काम",
   "Choose up to 200 conversations.": "ज़्यादा से ज़्यादा 200 चैट चुनें।",
   "Background tasks in this chat": "इस चैट के साथ चलने वाले काम",

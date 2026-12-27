@@ -18,6 +18,7 @@ mod reminders;
 mod routing;
 pub mod rules;
 pub mod send;
+mod sent;
 pub(crate) mod shown;
 mod timer;
 
@@ -302,5 +303,6 @@ pub fn register(s: &mut Setup) {
     s.machine::<ThreadMachine>();
     s.machine::<OutboxMachine>();
     s.machine::<FollowUpMachine>();
+    s.subscribe("inbox.owner_decisions", &["receipts"], sent::OwnerDecision);
     ops::register(s);
 }

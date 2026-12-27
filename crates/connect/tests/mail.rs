@@ -16,6 +16,10 @@ struct Box_ {
     sent: Mutex<Vec<String>>,
     received: Mutex<Vec<String>>,
     drop_after_data: Mutex<bool>,
+    check: Mutex<&'static str>,
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+    reads: Mutex<Vec<String>>,
 }
 
 async fn smtp(b: Arc<Box_>) -> u16 {
@@ -99,7 +103,14 @@ async fn imap(b: Arc<Box_>) -> u16 {
                             continue;
                         }
                     } else if cmd.starts_with("LIST") {
-                        out.push_str("* LIST (\\HasNoChildren) \"/\" INBOX\r\n* LIST (\\HasNoChildren \\Sent) \"/\" \"Sent Mail\"\r\n");
+                        out.push_str("* LIST (\\HasNoChildren) \"/\" INBOX\r\n");
+                        match *b.check.lock().unwrap() {
+                            "no_folder" => out.push_str("* LIST (\\Sentinel) \"/\" \"Archive\"\r\n"),
+                            "two_folders" => out.push_str(
+                                "* LIST (\\sent) \"/\" \"One\"\r\n* LIST (\\Sent) \"/\" \"Two\"\r\n",
+                            ),
+                            _ => out.push_str("* LIST (\\HasNoChildren \\sent) \"/\" \"Sent Mail\"\r\n"),
+                        }
                     } else if let Some(f) = cmd.strip_prefix("EXAMINE ") {
                         folder = f.trim_matches('"').to_string();
                         let n = b.inbox.lock().unwrap().len();
@@ -108,10 +119,58 @@ async fn imap(b: Arc<Box_>) -> u16 {
                             n + 1
                         ));
                     } else if cmd.starts_with("UID SEARCH HEADER Message-ID") {
+                        b.reads.lock().unwrap().push(cmd.into());
                         let id = cmd.rsplit(' ').next().unwrap().trim_matches('"');
                         let hit =
                             folder == "Sent Mail" && b.sent.lock().unwrap().iter().any(|m| m.contains(id));
-                        out.push_str(if hit { "* SEARCH 9\r\n" } else { "* SEARCH\r\n" });
+                        out.push_str(match *b.check.lock().unwrap() {
+                            "missing" => "* SEARCH\r\n",
+                            "many" => "* SEARCH 9 10\r\n",
+                            "two_lines" => "* SEARCH 9\r\n* SEARCH 10\r\n",
+                            "bad" => "* SEARCH 9:10\r\n",
+                            _ if hit => "* SEARCH 9\r\n",
+                            _ => "* SEARCH\r\n",
+                        });
+                    } else if cmd == "UID FETCH 9 (UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])" {
+                        b.reads.lock().unwrap().push(cmd.into());
+                        let mode = *b.check.lock().unwrap();
+                        if mode == "stale" {
+                            b.entered.notify_one();
+                            b.release.notified().await;
+                        }
+                        let mid = b
+                            .sent
+                            .lock()
+                            .unwrap()
+                            .last()
+                            .unwrap()
+                            .lines()
+                            .find_map(|s| s.strip_prefix("Message-ID: "))
+                            .unwrap()
+                            .to_string();
+                        let part = match mode {
+                            "duplicate" => format!("Message-ID: {mid}\r\nmESSAGE-Id: {mid}"),
+                            "wrong" => "Message-ID: <different@example.test>".into(),
+                            "substring" => format!("Message-ID: <prefix-{}", &mid[1..]),
+                            "no_header" => format!("References: {mid}"),
+                            _ => format!("Message-Id: {mid}"),
+                        };
+                        let header = format!("{part}\r\n\r\n");
+                        let flags = match mode {
+                            "draft" => "\\Draft",
+                            "deleted" => "\\Deleted",
+                            _ => "\\Seen",
+                        };
+                        let uid = if mode == "uid" { 10 } else { 9 };
+                        let key = if mode == "invalid_uid" { "XUID" } else { "UID" };
+                        let fetch = format!(
+                            "* 4 FETCH (FLAGS ({flags}) BODY[HEADER.FIELDS (MESSAGE-ID)] {{{}}}\r\n{header} {key} {uid})\r\n",
+                            header.len()
+                        );
+                        out.push_str(&fetch);
+                        if mode == "repeat_result" {
+                            out.push_str(&fetch);
+                        }
                     } else if let Some(range) = cmd.strip_prefix("UID FETCH ") {
                         let (from, to) = range.split(' ').next().unwrap().split_once(':').unwrap();
                         let (from, to): (usize, usize) = (from.parse().unwrap(), to.parse().unwrap());
@@ -208,7 +267,77 @@ async fn imap_and_smtp_read_reply_and_never_send_twice() {
         .as_str()
         .unwrap()
         .to_string();
-    let m = ctx.call("inbox.check_sent", json!({ "message_id": unclear })).await.unwrap();
+    let check = "inbox.check_sent";
+    let input = json!({"message_id":unclear,"version":view["sent_checks"][0]["version"]});
+    assert_eq!(view["sent_checks"][0]["account"], "shop@example.test");
+    for actor in [
+        chausar_kernel::Actor::Person { device_id: "paired".into(), role: chausar_kernel::Role::Viewer },
+        chausar_kernel::Actor::Person { device_id: "paired".into(), role: chausar_kernel::Role::Member },
+        chausar_kernel::Actor::system("workflow"),
+    ] {
+        let guest = k.ctx(actor, Some(ctx.workspace().unwrap()));
+        assert!(guest.call(check, input.clone()).await.is_err());
+    }
+    assert!(ctx.call("inbox.check_gmail", input.clone()).await.is_err());
+    assert!(ctx.call(check, json!({"message_id":unclear,"version":"old"})).await.is_err());
+    assert!(b.reads.lock().unwrap().is_empty());
+    for mode in [
+        "no_folder",
+        "two_folders",
+        "missing",
+        "many",
+        "two_lines",
+        "bad",
+        "wrong",
+        "substring",
+        "no_header",
+        "duplicate",
+        "draft",
+        "deleted",
+        "uid",
+        "invalid_uid",
+        "repeat_result",
+    ] {
+        *b.check.lock().unwrap() = mode;
+        let error = ctx.call(check, input.clone()).await.unwrap_err();
+        assert_eq!(error.code, Code::Uncertain, "{mode}: {error:?}");
+        let row = ctx.call("inbox.thread", json!({"id":t})).await.unwrap();
+        assert_eq!(row["sent_checks"], view["sent_checks"], "{mode}");
+    }
+    *b.check.lock().unwrap() = "stale";
+    let alter = async {
+        b.entered.notified().await;
+        ctx.write(|tx|{
+            tx.execute("UPDATE connections SET config=json_set(config,'$.username','a-different-login') WHERE connector='mail'",[])?;
+            Ok(())
+        }).unwrap();
+        b.release.notify_one();
+    };
+    let result = tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        tokio::join!(ctx.call(check, input.clone()), alter).0
+    })
+    .await
+    .unwrap();
+    assert_eq!(result.unwrap_err().code, Code::Conflict);
+    assert!(ctx.call(check, json!({"message_id":unclear})).await.is_err());
+    ctx.write(|tx| {
+        tx.execute(
+            "UPDATE connections SET config=json_remove(config,'$.username') WHERE connector='mail'",
+            [],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let repeat = ctx
+        .call("inbox.send", json!({"thread_id":t,"text":"Chocolate is ready.", "key":"another"}))
+        .await
+        .unwrap_err();
+    assert_eq!(repeat.code, Code::Conflict);
+    assert_eq!(b.received.lock().unwrap().len(), 2);
+    *b.check.lock().unwrap() = "ok";
+    let m = ctx.call(check, input).await.unwrap();
+    assert_eq!(ctx.call(check, json!({"message_id":unclear})).await.unwrap(), m);
+    assert_eq!(b.received.lock().unwrap().len(), 2);
     assert_eq!(m["delivery"], "sent", "{m}");
 
     // A wrong password is a repair, not a crash.

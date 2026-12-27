@@ -33,7 +33,7 @@ import { MovedList } from "@/features/connections/moved";
 import { useQueryValue } from "@/shell/router";
 import { Assign, CustomerName, PersonTools } from "./people";
 import { Follow } from "./follow";
-import { CheckGmail } from "./check-gmail";
+import { CheckSent, mailChannel, repeatsPendingEmail } from "./check-sent";
 import { SavedDraft } from "./saved-draft";
 import { Attach, FileList, useSelection, selections, type Picked } from "./files";
 import { SavedReplies } from "./library";
@@ -404,12 +404,12 @@ function Conversation({
                 <Bubble
                   key={m.id}
                   m={m}
-                  gmail={
-                    v.thread.channel === "gmail" && m.direction === "out" && m.delivery === "uncertain" ? (
-                      <CheckGmail
+                  sentCheck={
+                    mailChannel(v.thread.channel) && m.direction === "out" && m.delivery === "uncertain" ? (
+                      <CheckSent
                         key={v.thread.connection_id}
                         message={m}
-                        route={v.route}
+                        view={v}
                         account={account(v.thread.connection_id)}
                         refresh={() => void view.refetch()}
                       />
@@ -451,7 +451,7 @@ function Conversation({
   );
 }
 
-function Bubble({ m, gmail }: { m: InboxMessage; gmail?: React.ReactNode }) {
+function Bubble({ m, sentCheck }: { m: InboxMessage; sentCheck?: React.ReactNode }) {
   const out = m.direction === "out";
   return (
     <li className={out ? "self-end max-w-[80%]" : "self-start max-w-[80%]"}>
@@ -466,9 +466,9 @@ function Bubble({ m, gmail }: { m: InboxMessage; gmail?: React.ReactNode }) {
       <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-mute wrap-anywhere">
         <Time at={m.sent_at} />
         {out && m.delivery && <StateLabel state={m.delivery} />}
-        {!gmail && m.error && <span className="text-fail">{said(m.error)}</span>}
+        {!sentCheck && m.error && <span className="text-fail">{said(m.error)}</span>}
         {m.delivery === "queued" && m.scheduled_for != null && <Time at={m.scheduled_for} />}
-        {!gmail && m.delivery === "uncertain" && (
+        {!sentCheck && m.delivery === "uncertain" && (
           <span>{t("Check the sent folder before writing again.")}</span>
         )}
         {m.receipt_id && canOpen("receipt") && (
@@ -477,7 +477,7 @@ function Bubble({ m, gmail }: { m: InboxMessage; gmail?: React.ReactNode }) {
           </Button>
         )}
       </p>
-      {gmail}
+      {sentCheck}
     </li>
   );
 }
@@ -513,6 +513,10 @@ function Composer({
       revision: next.length || text ? (revision ?? view.reply_revision) : undefined,
     });
   const reply = { route, thread_id: thread, text, key, reply_revision: revision, ...selections(files) };
+  const uncertain =
+    mailChannel(view.thread.channel) &&
+    view.messages.some((m) => m.direction === "out" && m.delivery === "uncertain");
+  const repeated = uncertain && !!text.trim() && !files.length && repeatsPendingEmail(view, text);
   const why = selection.blocked ?? (text.trim() ? undefined : t("Write something first"));
   const send = useAction("inbox.send", {
     onSuccess: (out, input) => {
@@ -555,15 +559,23 @@ function Composer({
           />
         ))}
       </List>
-      <Suggest
-        view={view}
-        currentKey={key}
-        hasText={!!text}
-        busy={busy || listening || stale}
-        insert={(reply, rev) =>
-          put(scope, { key: crypto.randomUUID(), text: reply, revision: rev, before: { text, revision } })
-        }
-      />
+      {uncertain ? (
+        <p role="status" className="text-sm text-fg2">
+          {repeated
+            ? t("This matches the email above. Check Sent before repeating it.")
+            : t("The earlier email may have been sent. Review it before sending a different reply.")}
+        </p>
+      ) : (
+        <Suggest
+          view={view}
+          currentKey={key}
+          hasText={!!text}
+          busy={busy || listening || stale}
+          insert={(reply, rev) =>
+            put(scope, { key: crypto.randomUUID(), text: reply, revision: rev, before: { text, revision } })
+          }
+        />
+      )}
       {stale && (
         <div role="status" className="flex flex-col items-start gap-2 text-sm">
           <p>
@@ -605,13 +617,13 @@ function Composer({
       {maySpeak && <VoiceLine v={voice} />}
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          kind="primary"
+          kind={uncertain ? "plain" : "primary"}
           busy={busy}
-          disabled={listening || stale}
+          disabled={listening || stale || repeated}
           why={why}
           onClick={() => send.mutate(reply)}
         >
-          {t("Send")}
+          {uncertain ? t("Send new reply") : t("Send")}
         </Button>
         {mayDraft && (
           <Button busy={busy} disabled={listening || stale} why={why} onClick={() => draft.mutate(reply)}>

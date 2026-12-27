@@ -274,7 +274,7 @@ impl Imap {
         loop {
             let line = self.l.read("IMAP", false).await?;
             if let Some(rest) = line.strip_prefix(&format!("{tag} ")) {
-                if rest.starts_with("OK") {
+                if rest.split_whitespace().next().is_some_and(|s| s.eq_ignore_ascii_case("OK")) {
                     return Ok(out);
                 }
                 return Err(Error::new(Code::InvalidInput, format!("The mail server refused: {rest}")));
@@ -287,8 +287,14 @@ impl Imap {
             match lit {
                 Some(n) => {
                     use tokio::io::AsyncReadExt;
+                    if c.contains("HEADER.FIELDS (MESSAGE-ID)") && n > 8192 {
+                        return Err(email::no_match());
+                    }
                     let mut buf = vec![0; n];
-                    self.l.s.read_exact(&mut buf).await.map_err(|e| net("IMAP", false, e))?;
+                    tokio::time::timeout(std::time::Duration::from_secs(60), self.l.s.read_exact(&mut buf))
+                        .await
+                        .map_err(|_| net("IMAP", false, "timed out"))?
+                        .map_err(|e| net("IMAP", false, e))?;
                     out.push((line, Some(buf)));
                 }
                 None => out.push((line, None)),
@@ -330,22 +336,190 @@ fn cfg(c: &Conn) -> Result<Cfg> {
     })
 }
 
-/// The mailbox name at the end of a LIST line: quoted (it may hold spaces) or a bare atom.
-fn mailbox_name(line: &str) -> String {
-    let l = line.trim_end();
-    match l.strip_suffix('"').and_then(|x| x.rsplit_once('"')) {
-        Some((_, name)) => name.replace("\\\"", "\"").replace("\\\\", "\\"),
-        None => l.rsplit(' ').next().unwrap_or_default().to_string(),
+/// A LIST response ends in an atom, an IMAP quoted string or a literal.
+/// Do not guess a partial name if the response is malformed or extended.
+fn mailbox_name(after_flags: &str, literal: Option<Vec<u8>>) -> Option<String> {
+    let (_, name) = after_flags.trim().split_once(' ')?;
+    let name = name.trim();
+    if let Some(bytes) = literal {
+        return String::from_utf8(bytes).ok();
+    }
+    if let Some(quoted) = name.strip_prefix('"') {
+        let mut chars = quoted.strip_suffix('"')?.chars();
+        let mut decoded = String::new();
+        while let Some(ch) = chars.next() {
+            decoded.push(match ch {
+                '\\' => chars.next().filter(|c| matches!(c, '"' | '\\'))?,
+                '"' => return None,
+                _ => ch,
+            });
+        }
+        Some(decoded)
+    } else {
+        (!name.chars().any(char::is_whitespace)).then(|| name.into())
     }
 }
 
+/// Prefer the service's own \Sent role, including localised folder names.
+/// With no recognised folder or more than one candidate, ask the owner.
 async fn sent_folder(m: &mut Imap, configured: Option<String>) -> Result<String> {
     if let Some(f) = configured {
         return Ok(f);
     }
     let list = m.cmd("LIST \"\" \"*\"").await?;
-    let special = list.iter().find(|(l, _)| l.contains("\\Sent")).map(|(l, _)| mailbox_name(l));
-    Ok(special.unwrap_or_else(|| "Sent".into()))
+    let mut special = vec![];
+    let mut conventional = vec![];
+    for (line, literal) in list {
+        if !line.to_ascii_uppercase().starts_with("* LIST (") {
+            continue;
+        }
+        let Some((flags, rest)) = line.split_once(')') else { return Err(email::no_match()) };
+        let has = |flag: &str| flags[8..].split_whitespace().any(|f| f.eq_ignore_ascii_case(flag));
+        if has("\\NoSelect") {
+            continue;
+        }
+        let name = mailbox_name(rest, literal);
+        if has("\\Sent") {
+            let folder = name.ok_or_else(email::no_match)?;
+            special.push(folder);
+        } else if let Some(folder) = name
+            && !["\\Inbox", "\\Drafts", "\\Junk", "\\Trash", "\\Archive", "\\All"].iter().any(|f| has(f))
+            && matches!(folder.to_ascii_lowercase().as_str(), "sent" | "sent mail" | "sent items")
+        {
+            conventional.push(folder);
+        }
+    }
+    let mut candidates = if special.is_empty() { conventional } else { special };
+    if candidates.len() != 1 {
+        return Err(email::no_match());
+    }
+    candidates.pop().ok_or_else(email::no_match)
+}
+
+type Lines = Vec<(String, Option<Vec<u8>>)>;
+fn one_uid(rows: Lines) -> Option<u32> {
+    let mut uid = None;
+    for (line, _) in rows {
+        let upper = line.to_ascii_uppercase();
+        if upper.starts_with("* ESEARCH") {
+            return None;
+        }
+        if let Some(row) = upper.strip_prefix("* SEARCH") {
+            let mut fields = row.strip_prefix(' ')?.split_ascii_whitespace();
+            let n = fields.next()?.parse::<u32>().ok()?;
+            if n == 0 || uid.is_some() || fields.next().is_some() {
+                return None;
+            }
+            uid = Some(n);
+        }
+    }
+    uid
+}
+
+// Read full attributes, never a substring of a flag or another ID.
+fn sent_attributes(attrs: &str, expected: u32) -> bool {
+    let mut rest = attrs.trim();
+    let (mut uid, mut flags) = (false, false);
+    while !rest.is_empty() {
+        if let Some(value) = rest.strip_prefix("UID ") {
+            let (n, tail) = value.split_once(' ').unwrap_or((value, ""));
+            if uid || n.parse::<u32>().ok() != Some(expected) {
+                return false;
+            }
+            uid = true;
+            rest = tail.trim_start();
+        } else if let Some(value) = rest.strip_prefix("FLAGS (") {
+            let Some((list, tail)) = value.split_once(')') else {
+                return false;
+            };
+            if flags
+                || (!tail.is_empty() && !tail.starts_with(' '))
+                || list.split_ascii_whitespace().any(|f| matches!(f, "\\DRAFT" | "\\DELETED"))
+            {
+                return false;
+            }
+            flags = true;
+            rest = tail.trim_start();
+        } else {
+            return false;
+        }
+    }
+    uid && flags
+}
+
+// A UID may occur before or after the literal. Require it on that very
+// FETCH reply. HEADER search by itself is only a substring match.
+fn exact_header(rows: &Lines, uid: u32, rfc: &str) -> bool {
+    let mut matched = false;
+    for (index, (start, bytes)) in rows.iter().enumerate() {
+        let Some(bytes) = bytes else {
+            continue;
+        };
+        let Some((end, None)) = rows.get(index + 1) else {
+            return false;
+        };
+        let Some((prefix, _)) = start.rsplit_once('{') else {
+            return false;
+        };
+        let prefix = prefix.to_ascii_uppercase();
+        let Some((num, before)) = prefix.strip_prefix("* ").and_then(|s| s.split_once(" FETCH (")) else {
+            return false;
+        };
+        let Some(before) = before.trim_end().strip_suffix("BODY[HEADER.FIELDS (MESSAGE-ID)]") else {
+            return false;
+        };
+        let Some(after) = end.strip_suffix(')') else {
+            return false;
+        };
+        if matched
+            || num.parse::<u32>().ok().is_none_or(|n| n == 0)
+            || !sent_attributes(&format!("{before} {after}").to_ascii_uppercase(), uid)
+        {
+            return false;
+        }
+        let Ok(header) = std::str::from_utf8(bytes) else {
+            return false;
+        };
+        let Some((name, value)) = header.trim_end_matches(['\n', '\r']).split_once(':') else {
+            return false;
+        };
+        if !name.eq_ignore_ascii_case("Message-ID") || value.trim() != rfc {
+            return false;
+        }
+        matched = true;
+    }
+    matched
+}
+
+pub(crate) async fn find_sent(c: &Conn, rfc: &str, verify: impl Fn() -> Result<()>) -> Result<Value> {
+    let k = cfg(c)?;
+    if !c.row.account.as_ref().is_some_and(|a| {
+        a.id.eq_ignore_ascii_case(&k.address)
+            && a.email.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&k.address))
+    }) {
+        return Err(Error::conflict("Check the original email account."));
+    }
+    let mut m = Imap::connect(&k.imap.0, k.imap.1, k.plain, &k.user, &k.pass).await?;
+    verify()?;
+    let folder = sent_folder(&mut m, c.config_str("sent_folder")).await?;
+    if folder.trim().is_empty()
+        || folder.chars().any(char::is_control)
+        || folder.eq_ignore_ascii_case("INBOX")
+    {
+        return Err(email::no_match());
+    }
+    verify()?;
+    m.cmd(&format!("EXAMINE {}", quote(&folder))).await?;
+    verify()?;
+    let rows = m.cmd(&format!("UID SEARCH HEADER Message-ID {}", quote(rfc))).await?;
+    let uid = one_uid(rows).ok_or_else(email::no_match)?;
+    verify()?;
+    let rows = m.cmd(&format!("UID FETCH {uid} (UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")).await?;
+    m.logout().await;
+    if !exact_header(&rows, uid, rfc) {
+        return Err(email::no_match());
+    }
+    Ok(json!({"id":rfc,"thread":rfc}))
 }
 
 #[async_trait::async_trait]
@@ -390,17 +564,7 @@ impl Connector for Mail {
             }
             "find_sent" => {
                 let f: FindSent = parse(input)?;
-                let mut m = Imap::connect(&k.imap.0, k.imap.1, k.plain, &k.user, &k.pass).await?;
-                let folder = sent_folder(&mut m, c.config_str("sent_folder")).await?;
-                m.cmd(&format!("EXAMINE {}", quote(&folder))).await?;
-                let r = m
-                    .cmd(&format!("UID SEARCH HEADER Message-ID {}", quote(&email::bare_id(&f.message_id))))
-                    .await?;
-                m.logout().await;
-                let uid = r.iter().find_map(|(l, _)| {
-                    l.strip_prefix("* SEARCH").and_then(|s| s.split_whitespace().next().map(str::to_string))
-                });
-                Ok(json!({ "id": uid.map(|_| format!("<{}>", email::bare_id(&f.message_id))) }))
+                find_sent(c, &email::search_id(&f.message_id)?, || Ok(())).await
             }
             v => Err(unknown_verb(&self.0.name, v)),
         }

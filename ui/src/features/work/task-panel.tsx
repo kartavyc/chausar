@@ -9,6 +9,7 @@ import { Finish, Prerequisites } from "./finish";
 import { isDependencyProblem, taskProblem, taskWords } from "./words";
 import { Helpers } from "@/features/chat/helpers";
 import { Handoff } from "./handoff";
+import { FollowUps } from "./follow-ups";
 import { taskReview, taskSnapshot, useTaskTeam } from "./review";
 import { useMay } from "@/shell/role";
 import { openPanel } from "@/shell/panel";
@@ -41,6 +42,7 @@ export default function TaskPanel({ id }: PanelProps) {
               {x.problem && (!x.waiting_for?.length || !isDependencyProblem(x.problem)) && (
                 <p className="mb-5 rounded-md bg-inner px-3 py-2.5">{taskProblem(x.problem)}</p>
               )}
+              <FollowUps key={`links-${x.id}`} id={x.id} />
               <Prerequisites key={`needs-${x.id}`} task={x} />
               <div className="mb-6 flex flex-wrap gap-2">
                 {ready && ((retry && (over || x.state === "stuck")) || canStart) && (
@@ -108,7 +110,7 @@ export default function TaskPanel({ id }: PanelProps) {
                 </Section>
               )}
               {x.result && (
-                <Section title={t("Result")} className="mt-7">
+                <Section title={x.state === "done" ? t("Result") : t("Earlier result")} className="mt-7">
                   <Markdown text={x.result} />
                 </Section>
               )}

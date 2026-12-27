@@ -78,6 +78,7 @@ struct TaskHandoff {
     /// Leave blank to stop this attempt and return the task to the board.
     agent_id: Option<String>,
     expected_agent_update: Option<Ms>,
+    details: Option<super::handoff::HandoffDetails>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -169,6 +170,7 @@ async fn suggest(c: &Ctx, i: TaskSuggestionRequest) -> Result<TaskSuggestion> {
 }
 
 pub(super) fn register(s: &mut Setup) {
+    super::handoff::register(s);
     s.ops.add(
         Op::write("tasks.suggest", "Suggest someone for this task").ui_only().for_team().timeout(180),
         |c: Ctx, i: TaskSuggestionRequest| async move { suggest(&c, i).await },
@@ -188,7 +190,12 @@ pub(super) fn register(s: &mut Setup) {
                         Some(&agent),
                         Some(i.expected_agent_update.ok_or_else(changed)?),
                     )?;
+                    if let Some(details) = i.details {
+                        return super::handoff::accept(tx, &c.actor, before, agent, details);
+                    }
                     delegate(tx, ws, &c.actor, TaskDelegate { id: Some(i.id), agent, ..Default::default() })
+                } else if i.details.is_some() {
+                    Err(changed())
                 } else {
                     update(
                         tx,

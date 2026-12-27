@@ -2677,16 +2677,24 @@
       "crate": "connect"
     },
     {
+      "text": "Check the original Message-ID.",
+      "crate": "connect"
+    },
+    {
+      "text": "Check the original Outlook account.",
+      "crate": "connect"
+    },
+    {
+      "text": "Check the original email account.",
+      "crate": "connect"
+    },
+    {
       "text": "Check the original for private records, account details or secrets before sharing.",
       "crate": "market"
     },
     {
       "text": "Check the original provider account. The request will not be repeated.",
       "crate": "content"
-    },
-    {
-      "text": "Check the other service yourself, then settle the receipt in Activity.",
-      "crate": "connect"
     },
     {
       "text": "Check the other service, then mark it as done or not done. Chausar will not repeat it until then.",
@@ -3718,6 +3726,10 @@
     },
     {
       "text": "Could not check Gmail. Nothing was resent.",
+      "crate": "connect"
+    },
+    {
+      "text": "Could not check Sent. Nothing was resent.",
       "crate": "connect"
     },
     {
@@ -4773,6 +4785,10 @@
       "crate": "connect"
     },
     {
+      "text": "Follow-ups to a task",
+      "crate": "agents"
+    },
+    {
       "text": "For",
       "crate": "kernel"
     },
@@ -5342,10 +5358,6 @@
     },
     {
       "text": "Gmail did not return a message reference. Check Sent before writing again.",
-      "crate": "connect"
-    },
-    {
-      "text": "Gmail has not confirmed this exact message. Wait and check Sent again. Nothing was resent.",
       "crate": "connect"
     },
     {
@@ -6254,6 +6266,10 @@
     },
     {
       "text": "Keep the description under 1,024 characters and move long material into files.",
+      "crate": "agents"
+    },
+    {
+      "text": "Keep the handoff short and leave out passwords, keys and codes.",
       "crate": "agents"
     },
     {
@@ -7541,6 +7557,10 @@
       "crate": "business"
     },
     {
+      "text": "No exact match yet. Wait and check Sent again. Nothing was resent.",
+      "crate": "connect"
+    },
+    {
       "text": "No file the command line names could be found.",
       "crate": "files"
     },
@@ -8249,11 +8269,11 @@
       "crate": "agents"
     },
     {
-      "text": "Only the owner can check Gmail Sent.",
+      "text": "Only the owner can check Gmail sync.",
       "crate": "connect"
     },
     {
-      "text": "Only the owner can check Gmail sync.",
+      "text": "Only the owner can check Sent.",
       "crate": "connect"
     },
     {
@@ -10249,6 +10269,10 @@
       "crate": "computer"
     },
     {
+      "text": "Review earlier results for a task handoff",
+      "crate": "agents"
+    },
+    {
       "text": "Review facts for replies from this account",
       "crate": "connect"
     },
@@ -11839,6 +11863,10 @@
     {
       "text": "Start a design from a template",
       "crate": "content"
+    },
+    {
+      "text": "Start a follow-up from the completed task.",
+      "crate": "agents"
     },
     {
       "text": "Start a new one if there is something new to say.",
@@ -14233,6 +14261,10 @@
       "crate": "connect"
     },
     {
+      "text": "The mail service needs a pause. Check Sent again later.",
+      "crate": "connect"
+    },
+    {
       "text": "The mailbox the messages went through keeps its own copies; it is the client's.",
       "crate": "market"
     },
@@ -14329,12 +14361,12 @@
       "crate": "content"
     },
     {
-      "text": "The original Gmail account or receipt is unavailable. Check Sent in that account before writing again.",
-      "crate": "connect"
-    },
-    {
       "text": "The original chart or table is no longer available.",
       "crate": "dashboards"
+    },
+    {
+      "text": "The original email account or receipt is unavailable. Check Sent in that account before writing again.",
+      "crate": "connect"
     },
     {
       "text": "The original generation account or server is unavailable or has changed. Check the order with the original provider.",
@@ -14402,6 +14434,10 @@
     },
     {
       "text": "The owner can say whose it is in Connections.",
+      "crate": "connect"
+    },
+    {
+      "text": "The owner confirmed this email was not sent.",
       "crate": "connect"
     },
     {
@@ -15934,6 +15970,10 @@
     },
     {
       "text": "This email is already being checked.",
+      "crate": "connect"
+    },
+    {
+      "text": "This email may already have been sent. Check Sent or review its receipt in Activity.",
       "crate": "connect"
     },
     {
@@ -18473,6 +18513,10 @@
       "crate": "net"
     },
     {
+      "text": "matched Message-ID in Sent",
+      "crate": "connect"
+    },
+    {
       "text": "no",
       "crate": "kernel"
     },
@@ -18815,10 +18859,6 @@
     {
       "text": "{name} cannot go on a timeline.",
       "crate": "content"
-    },
-    {
-      "text": "{name} cannot look up sent messages.",
-      "crate": "connect"
     },
     {
       "text": "{name} cannot send messages.",

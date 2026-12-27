@@ -160,6 +160,53 @@ async fn mime(c: &Conn, id: &str, me: &str, conv: Option<String>) -> Result<Opti
     Ok(email::read(&raw, id.to_string(), conv, me))
 }
 
+/// Never search by subject or recipient when Exchange rewrites an ID. Ask
+/// for metadata only. Header values other than Message-ID stay out of storage.
+pub(crate) async fn find_sent(c: &Conn, rfc: &str, verify: impl Fn() -> Result<()>) -> Result<Value> {
+    let account = c.row.account.as_ref().ok_or_else(email::no_match)?;
+    let actual = me(c).await?;
+    if actual.id.is_empty()
+        || actual.id != account.id
+        || !actual
+            .email
+            .as_deref()
+            .zip(account.email.as_deref())
+            .is_some_and(|(a, b)| !a.is_empty() && a.eq_ignore_ascii_case(b))
+    {
+        return Err(Error::conflict("Check the original Outlook account."));
+    }
+    verify()?;
+    let filter = format!("internetMessageId eq '{}'", rfc.replace("'", "''"));
+    let url = format!(
+        "{}/me/mailFolders/sentitems/messages?$filter={}&$top=2&$select=id,conversationId,isDraft,internetMessageId,internetMessageHeaders",
+        c.base(),
+        url::form_urlencoded::byte_serialize(filter.as_bytes()).collect::<String>()
+    );
+    let v = get(c, &url).await?;
+    let [item] = v["value"].as_array().map(Vec::as_slice).unwrap_or_default() else {
+        return Err(email::no_match());
+    };
+    if !v["@odata.nextLink"].is_null()
+        || item.get("@removed").is_some()
+        || item["isDraft"] != false
+        || item["internetMessageId"] != rfc
+        || !email::one_header(&item["internetMessageHeaders"], rfc)
+    {
+        return Err(email::no_match());
+    }
+    let id = |key: &str| {
+        item[key]
+            .as_str()
+            .filter(|s| {
+                !s.is_empty()
+                    && s.len() <= 1024
+                    && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_+=/".contains(&b))
+            })
+            .ok_or_else(email::no_match)
+    };
+    Ok(json!({"id":id("id")?, "thread":id("conversationId")?}))
+}
+
 #[async_trait::async_trait]
 impl Connector for Outlook {
     fn manifest(&self) -> &Manifest {
@@ -218,13 +265,7 @@ impl Connector for Outlook {
             }
             "find_sent" => {
                 let f: FindSent = parse(input)?;
-                let filter = format!("internetMessageId eq '<{}>'", email::bare_id(&f.message_id));
-                let url = format!(
-                    "{b}/me/mailFolders/sentitems/messages?$filter={}&$select=id,conversationId",
-                    url::form_urlencoded::byte_serialize(filter.as_bytes()).collect::<String>()
-                );
-                let v = get(c, &url).await?;
-                Ok(json!({ "id": v.pointer("/value/0/id"), "thread": v.pointer("/value/0/conversationId") }))
+                find_sent(c, &email::search_id(&f.message_id)?, || Ok(())).await
             }
             v => Err(unknown_verb(&self.0.name, v)),
         }
