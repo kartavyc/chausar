@@ -20,10 +20,13 @@ import { openPanel } from "@/shell/panel";
 import { useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { prompt } from "./examples";
+import { ours } from "./catalog-hi";
 import type { Detail, Installed } from "./words";
 
 type Props = { d: Detail; x: Installed; leave?: () => void };
-function target(x: Installed) {
+export type SkillJob = { d: Detail; x: Installed; skill: Skill };
+type Job = Omit<SkillJob, "skill"> & { skill?: Skill };
+export function target(x: Installed) {
   const made = x.items.filter((item) => item.kind === x.kind);
   return made.length === 1 && x.health.state === "working" ? made[0]?.id : undefined;
 }
@@ -80,7 +83,12 @@ function Choose({ item, ...props }: Props & { item: string }) {
         </Field>
       )}
       {agent ? (
-        <Task key={[agent.id, props.x.version, s?.current?.id].join("/")} {...props} a={agent} skill={s} />
+        <Task
+          key={[agent.id, props.x.version, s?.current?.id].join("/")}
+          jobs={[{ d: props.d, x: props.x, skill: s }]}
+          a={agent}
+          leave={props.leave}
+        />
       ) : (
         <p className="text-sm text-fg2">
           {s && !agents.length
@@ -103,14 +111,30 @@ function repeats(r: RoutineRow, a: Agent) {
     (r.do.agent_id ? r.do.agent_id === a.id : a.lead)
   );
 }
-function changed() {
+function changed(group: boolean) {
   return new EngineError({
     code: "conflict",
-    message: t("The installation or agent changed. Reopen the package to review it."),
+    message: group
+      ? t("The set or agent changed. Reopen the set to check access and versions. Your message was not sent.")
+      : t("The installation or agent changed. Reopen the package to review it."),
   });
 }
 
-function Task({ d, x, leave, a, skill }: Props & { a: Agent; skill?: Skill }) {
+export function Task({
+  jobs,
+  leave,
+  a,
+  group,
+}: {
+  jobs: [Job] | [SkillJob, ...SkillJob[]];
+  leave?: () => void;
+  a: Agent;
+  group?: { example: string; choose: () => void; recipient: string };
+}) {
+  const { d, x, skill } = jobs[0];
+  const requested = jobs.flatMap((j) =>
+    j.skill?.current ? [{ id: j.skill.id, revision: j.skill.current.id }] : [],
+  );
   const call = useCall();
   const start = useStartChat();
   const asleep = useAsleep();
@@ -118,8 +142,12 @@ function Task({ d, x, leave, a, skill }: Props & { a: Agent; skill?: Skill }) {
   const can = useCan();
   const [mode, setMode] = useState<"chat" | "repeat">();
   const close = () => setMode(undefined);
-  const sample = prompt(d);
-  const area = ["market", x.installation, skill?.id ?? "agent", a.id].join("/");
+  const sample = group?.example ?? prompt(d);
+  // A draft belongs to a person, set and agent. It can be reopened after a
+  // reinstall, but only from a fresh review of all the installed versions.
+  const area = group
+    ? ["market-set", d.id, a.id].join("/")
+    : ["market", x.installation, skill?.id ?? "agent", a.id].join("/");
   const key = useDraftKey(area);
   const hasDraft = useHasDraft(key);
   const schedule = !!owner && !skill && can("routines.list") && can("routines.save");
@@ -129,31 +157,42 @@ function Task({ d, x, leave, a, skill }: Props & { a: Agent; skill?: Skill }) {
   const choices = useOp("providers.choices", {}, { enabled: !!owner, topics: ["providers"] });
   const provider = a.provider_id || choices.data?.default?.provider_id;
   const available = providers.data?.some((p) => (provider ? p.id === provider : p.default) && works(p));
-  const name = agentName(a);
+  const name = group?.recipient ?? agentName(a);
   const verify = async () => {
-    const [fresh, who, s] = await Promise.all([
-      call("market.installation", { installation: x.installation }),
+    const [who, checked] = await Promise.all([
       call("agents.get", { id: a.id }),
-      skill ? call("skills.get", { id: skill.id }) : undefined,
+      Promise.all(
+        jobs.map(async ({ x, skill }) => {
+          const [fresh, s] = await Promise.all([
+            call("market.installation", { installation: x.installation }),
+            skill ? call("skills.get", { id: skill.id }) : undefined,
+          ]);
+          return { fresh, s, x, skill };
+        }),
+      ),
     ]);
     if (
-      fresh.id !== x.id ||
-      fresh.kind !== x.kind ||
-      fresh.installation !== x.installation ||
-      fresh.version !== x.version ||
-      target(fresh) !== (skill?.id ?? a.id) ||
       who.id !== a.id ||
       who.workspace_id !== a.workspace_id ||
       who.state !== "active" ||
       who.hidden ||
-      (skill &&
-        (!s ||
-          s.id !== skill.id ||
-          s.workspace_id !== a.workspace_id ||
-          s.current?.id !== skill.current?.id ||
-          !hasSkill(who, s)))
+      checked.some(
+        ({ fresh, s, skill, x }) =>
+          fresh.id !== x.id ||
+          fresh.kind !== x.kind ||
+          fresh.installation !== x.installation ||
+          fresh.version !== x.version ||
+          target(fresh) !== (skill?.id ?? a.id) ||
+          (skill &&
+            (!s ||
+              s.id !== skill.id ||
+              s.workspace_id !== a.workspace_id ||
+              !s.current ||
+              s.current.id !== skill.current?.id ||
+              !hasSkill(who, s))),
+      )
     )
-      throw changed();
+      throw changed(!!group);
   };
   const openRoutine = (id: string) => {
     close();
@@ -162,8 +201,20 @@ function Task({ d, x, leave, a, skill }: Props & { a: Agent; skill?: Skill }) {
   };
   const ask = () => {
     const source = draftStore(key);
+    group?.choose();
+    source.refresh?.();
     const draft = source.get();
-    if (sample && !draft.text && !draft.files.length && !draft.saved.length && !draft.unsaved)
+    if (
+      sample &&
+      !draft.text &&
+      !draft.files.length &&
+      !draft.saved.length &&
+      !draft.unsaved &&
+      !draft.tool &&
+      !draft.tab &&
+      !draft.skill &&
+      draft.replyTo === undefined
+    )
       source.set((prev) => ({ ...prev, text: sample }));
     setMode("chat");
   };
@@ -196,7 +247,7 @@ function Task({ d, x, leave, a, skill }: Props & { a: Agent; skill?: Skill }) {
       ) : (
         <div className="flex flex-wrap gap-2">
           <Button kind="primary" size="sm" icon={MessageSquarePlus} onClick={ask}>
-            {hasDraft ? t("Resume task draft") : t("Try in chat")}
+            {hasDraft ? t("Resume task draft") : group ? t("Use set in chat") : t("Try in chat")}
           </Button>
           {existing && !existing.length && !q.error && (
             <Button size="sm" icon={CalendarClock} onClick={() => setMode("repeat")}>
@@ -227,12 +278,40 @@ function Task({ d, x, leave, a, skill }: Props & { a: Agent; skill?: Skill }) {
           width="lg"
           title={t("New chat with {name}", { name })}
           about={
-            skill
-              ? t("Ask {name} to use {skill}. Edit the task before sending.", { name, skill: skill.name })
-              : t("Edit the task before sending. Your other chat drafts stay separate.")
+            group
+              ? t("These skills will be requested together. Edit the task or add a file before sending.")
+              : skill
+                ? t("Ask {name} to use {skill}. Edit the task before sending.", { name, skill: skill.name })
+                : t("Edit the task before sending. Your other chat drafts stay separate.")
           }
           onOpenChange={(o) => !o && close()}
         >
+          {group && (
+            <div className="mb-3 flex flex-wrap items-center gap-1.5">
+              {jobs.map(({ d }) => (
+                <span className="rounded-lg bg-accent-soft px-2 py-1 text-sm text-accent-text" key={d.id}>
+                  {ours(true, d.title)}
+                </span>
+              ))}
+              <details className="text-sm text-fg2 open:w-full">
+                <summary className="cursor-pointer px-1 py-1 text-accent-ink">{t("Skill versions")}</summary>
+                <ul className="mt-1 space-y-1 rounded-lg bg-wash px-3 py-2">
+                  {jobs.map(
+                    ({ d, skill }) =>
+                      skill?.current && (
+                        <li key={d.id} className="flex flex-wrap justify-between gap-x-3">
+                          <span>{ours(true, d.title)}</span>
+                          <span>
+                            {t("Version {version}", { version: d.version })} ·{" "}
+                            {t("Revision {n}", { n: skill.current.version })}
+                          </span>
+                        </li>
+                      ),
+                  )}
+                </ul>
+              </details>
+            </div>
+          )}
           <Composer
             draftKey={area}
             team={[a]}
@@ -240,13 +319,19 @@ function Task({ d, x, leave, a, skill }: Props & { a: Agent; skill?: Skill }) {
             autoFocus
             placeholder={t("What should {name} work on?", { name })}
             onSend={async (draft) => {
+              if (
+                group &&
+                (draft.skills?.length || draft.requested_tool || draft.to.some((id) => id !== a.id))
+              )
+                throw changed(true);
+              if (skill && requested.length !== jobs.length) throw changed(!!group);
               await verify();
               await start(
                 {
                   ...draft,
                   to: [a.id],
-                  skills: skill ? [skill.id] : undefined,
-                  expect_skills: skill?.current ? [skill.current.id] : undefined,
+                  skills: skill ? requested.map((s) => s.id) : undefined,
+                  expect_skills: skill ? requested.map((s) => s.revision) : undefined,
                 },
                 [a.id],
               );

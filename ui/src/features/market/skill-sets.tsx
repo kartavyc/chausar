@@ -13,7 +13,7 @@ import {
   BriefcaseBusiness,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { asError, useCall, useCurrentServer, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
@@ -23,9 +23,17 @@ import { useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { ours } from "./catalog-hi";
 import { prompt } from "./examples";
+import { SetDraft } from "./set-draft";
 import { type Detail, type Listing, parseSuggestion, sameSuggestion } from "./words";
 
-type Group = { name: string; about: string; icon: LucideIcon; tint: string; skills: string[] };
+type Group = {
+  example: string;
+  name: string;
+  about: string;
+  icon: LucideIcon;
+  tint: string;
+  skills: string[];
+};
 function groups(): Group[] {
   return [
     {
@@ -33,6 +41,9 @@ function groups(): Group[] {
       about: t("Role fit, CV edits and interview practice"),
       icon: BriefcaseBusiness,
       tint: "bg-prod-tint text-prod",
+      example: t(
+        "Compare my CV with the job description, suggest one evidence-backed edit and ask me a practice question. Ask for any missing material first.",
+      ),
       skills: ["role-fit", "resume-evidence", "interview-practice"],
     },
     {
@@ -40,6 +51,9 @@ function groups(): Group[] {
       about: t("Sponsor fit, usage rights and results"),
       icon: Clapperboard,
       tint: "bg-mkt-tint text-mkt",
+      example: t(
+        "Review the sponsor brief against my audience, flag rights to negotiate and draft a results report using only the figures I share.",
+      ),
       skills: ["sponsor-fit", "campaign-rights", "creator-results"],
     },
     {
@@ -47,6 +61,9 @@ function groups(): Group[] {
       about: t("Listing checks, tour shots and viewings"),
       icon: House,
       tint: "bg-sales-tint text-sales",
+      example: t(
+        "Check this listing for unsupported claims, plan the tour shots and draft a viewing handoff for the sales team.",
+      ),
       skills: ["listing-audit", "tour-shot-list", "viewing-handoff"],
     },
     {
@@ -54,6 +71,9 @@ function groups(): Group[] {
       about: t("Scope changes, acceptance and renewals"),
       icon: BadgeCheck,
       tint: "bg-money-tint text-money",
+      example: t(
+        "Compare the brief with what we delivered. Separate extra requests, list acceptance checks and draft a renewal note.",
+      ),
       skills: ["scope-change", "delivery-acceptance", "renewal-brief"],
     },
     {
@@ -61,6 +81,9 @@ function groups(): Group[] {
       about: t("Buyer research, calls and introductions"),
       icon: Users,
       tint: "bg-prod-tint text-prod",
+      example: t(
+        "Build a buyer brief from my call notes, identify unresolved concerns and draft a personal introduction. Do not send it.",
+      ),
       skills: ["account-brief", "call-review", "outreach-draft"],
     },
     {
@@ -68,6 +91,9 @@ function groups(): Group[] {
       about: t("Renewals, expenses and payment matching"),
       icon: Wallet,
       tint: "bg-money-tint text-money",
+      example: t(
+        "Review my statement and invoices. List renewals, flag possible duplicate charges and match incoming payments. Keep uncertain matches separate.",
+      ),
       skills: ["recurring-costs", "spend-audit", "payment-match"],
     },
     {
@@ -75,6 +101,9 @@ function groups(): Group[] {
       about: t("Sources, competitors and trade-offs"),
       icon: Search,
       tint: "bg-sales-tint text-sales",
+      example: t(
+        "Compare these offers against my priorities, cite the evidence for each difference and tell me what could change the decision.",
+      ),
       skills: ["evidence-brief", "competitor-comparison", "decision-check"],
     },
     {
@@ -82,6 +111,9 @@ function groups(): Group[] {
       about: t("Bug reports, changes and release notes"),
       icon: Bug,
       tint: "bg-mkt-tint text-mkt",
+      example: t(
+        "Turn this issue into a reproducible report, suggest checks for the proposed fix and draft release notes for confirmed changes only.",
+      ),
       skills: ["bug-triage", "change-review", "release-notes"],
     },
     {
@@ -89,6 +121,9 @@ function groups(): Group[] {
       about: t("Interfaces, access and image descriptions"),
       icon: Accessibility,
       tint: "bg-prod-tint text-prod",
+      example: t(
+        "Review this screen for one user goal. Suggest a clearer layout, keyboard checks and descriptions for meaningful images.",
+      ),
       skills: ["interface-critique", "accessibility-review", "image-descriptions"],
     },
     {
@@ -96,6 +131,9 @@ function groups(): Group[] {
       about: t("Daily priorities, project plans and updates"),
       icon: CalendarCheck,
       tint: "bg-sales-tint text-sales",
+      example: t(
+        "Turn my notes into today’s priorities, a project plan with owners and a short update for the team. Leave unassigned work open.",
+      ),
       skills: ["daily-brief", "project-plan", "internal-update"],
     },
     {
@@ -103,6 +141,9 @@ function groups(): Group[] {
       about: t("Source checks, metrics and reports"),
       icon: Table2,
       tint: "bg-money-tint text-money",
+      example: t(
+        "Check this sheet for errors, define the key metric and test whether the report’s conclusion follows from the data.",
+      ),
       skills: ["data-audit", "metric-definition", "report-review"],
     },
   ];
@@ -260,7 +301,10 @@ function Review({ group, allowed, close }: { group: Group; allowed: boolean; clo
 
   const canAdd = (r: Row) => allowed && !!r.link && !r.blocked && !r.d?.installed;
   const selected = rows.filter((r) => canAdd(r) && !skip.includes(r.id));
-  const installed = rows.filter((r) => r.d?.installed && r.link);
+  const installed = useMemo(
+    () => rows.flatMap((r) => (r.d?.installed && r.link ? [{ d: r.d, link: r.link }] : [])),
+    [rows],
+  );
   const failed = selected.some((r) => r.error);
   function replace(row: Row) {
     if (active.current) setRows((prev) => prev.map((r) => (r.id === row.id ? row : r)));
@@ -361,6 +405,14 @@ function Review({ group, allowed, close }: { group: Group; allowed: boolean; clo
       ) : (
         <div className="space-y-3">
           {!allowed && <p>{t("Only the owner can install this.")}</p>}
+          {allowed && installed.length < rows.length && !rows.some((r) => r.blocked || r.error) && (
+            <p className="text-sm text-fg2">
+              {t("Install all {n} skills to try them together in a draft.", { n: rows.length })}
+            </p>
+          )}
+          {!busy && installed.length === group.skills.length && !rows.some((r) => r.blocked || r.error) && (
+            <SetDraft items={installed} example={group.example} open={open} close={close} />
+          )}
           {rows.map((row) => {
             const { id, d, error, blocked, link } = row;
             const title = d ? ours(true, d.title) : id;

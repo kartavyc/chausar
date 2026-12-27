@@ -2,6 +2,49 @@ import { fileSkillHi } from "./skill-file-hi";
 /** The marketplace, in Hindi. */
 export const hi = {
   ...fileSkillHi,
+  "The set or agent changed. Reopen the set to check access and versions. Your message was not sent.":
+    "समूह या एजेंट बदल गया है। पहुँच और संस्करण जाँचने के लिए समूह फिर खोलें। आपका संदेश नहीं भेजा गया।",
+  "Use set in chat": "समूह के साथ चैट करें",
+  "Skill versions": "कौशल के संस्करण",
+  "Install all {n} skills to try them together in a draft.":
+    "एक ड्राफ़्ट में साथ आज़माने के लिए सभी {n} कौशल इंस्टॉल करें।",
+  "Use together": "साथ इस्तेमाल करें",
+  "These skills will be requested together. Edit the task or add a file before sending.":
+    "ये कौशल एक साथ इस्तेमाल करने को कहा जाएगा। भेजने से पहले काम बदलें या फ़ाइल जोड़ें।",
+  "Revision {n}": "संशोधन {n}",
+  "Review this package and finish setup before using it with the set.":
+    "समूह में इस्तेमाल करने से पहले यह पैकेज जाँचें और सेटअप पूरा करें।",
+  "This skill is unavailable. Check the installed package.": "यह कौशल उपलब्ध नहीं है। इंस्टॉल किया हुआ पैकेज जाँचें।",
+  "The installed instructions differ from this set. Review and use this skill separately.":
+    "इंस्टॉल किए हुए निर्देश इस समूह से अलग हैं। इस कौशल को अलग से जाँचें और इस्तेमाल करें।",
+  "Ask the owner for access to the installed skills and chat to use this set.":
+    "इस समूह के लिए मालिक से इंस्टॉल किए हुए कौशल और चैट की पहुँच माँगें।",
+  "No active agent can use the whole set. Review who can use each skill or try one separately.":
+    "कोई सक्रिय एजेंट पूरा समूह इस्तेमाल नहीं कर सकता। हर कौशल की पहुँच जाँचें या कोई एक अलग से आज़माएँ।",
+  "Ask the owner to give one active agent access to all these skills.":
+    "मालिक से किसी एक सक्रिय एजेंट को इन सभी कौशल की पहुँच देने को कहें।",
+  "Compare my CV with the job description, suggest one evidence-backed edit and ask me a practice question. Ask for any missing material first.":
+    "मेरे सीवी को नौकरी के विवरण से मिलाएँ, सबूत के आधार पर एक सुधार सुझाएँ और अभ्यास के लिए एक सवाल पूछें। कोई जानकारी कम हो तो पहले माँग लें।",
+  "Review the sponsor brief against my audience, flag rights to negotiate and draft a results report using only the figures I share.":
+    "मेरे दर्शकों के हिसाब से प्रायोजक की माँग जाँचें, किन अधिकारों पर बात करनी है बताएँ और सिर्फ़ मेरे दिए आँकड़ों से नतीजों की रिपोर्ट का ड्राफ़्ट बनाएँ।",
+  "Check this listing for unsupported claims, plan the tour shots and draft a viewing handoff for the sales team.":
+    "इस लिस्टिंग के दावों का आधार जाँचें, टूर में कौन से शॉट लेने हैं बताएँ और बिक्री टीम के लिए प्रॉपर्टी दिखाने का नोट तैयार करें।",
+  "Compare the brief with what we delivered. Separate extra requests, list acceptance checks and draft a renewal note.":
+    "तय काम की तुलना दिए गए काम से करें। अतिरिक्त माँगें अलग लिखें, मंज़ूरी की जाँच सूची और नवीनीकरण का नोट तैयार करें।",
+  "Build a buyer brief from my call notes, identify unresolved concerns and draft a personal introduction. Do not send it.":
+    "कॉल नोट से खरीदार का सार तैयार करें, बाकी चिंताएँ पहचानें और परिचय के लिए निजी संदेश लिखें। इसे भेजें नहीं।",
+  "Review my statement and invoices. List renewals, flag possible duplicate charges and match incoming payments. Keep uncertain matches separate.":
+    "मेरा स्टेटमेंट और बिल जाँचें। नवीनीकरण और दोहराए गए संभावित शुल्क दिखाएँ और मिले भुगतानों का मिलान करें। संदेह वाले मिलान अलग रखें।",
+  "Compare these offers against my priorities, cite the evidence for each difference and tell me what could change the decision.":
+    "मेरी प्राथमिकताओं के हिसाब से इन प्रस्तावों की तुलना करें, हर अंतर का सबूत दें और बताएँ कि किस बात से फ़ैसला बदल सकता है।",
+  "Turn this issue into a reproducible report, suggest checks for the proposed fix and draft release notes for confirmed changes only.":
+    "समस्या दोहराने के चरण लिखें, सुझाए गए सुधार के लिए जाँच बताएँ और सिर्फ़ पक्के बदलावों के रिलीज़ नोट तैयार करें।",
+  "Review this screen for one user goal. Suggest a clearer layout, keyboard checks and descriptions for meaningful images.":
+    "एक उपयोगकर्ता लक्ष्य के लिए स्क्रीन जाँचें। बेहतर लेआउट, कीबोर्ड जाँच और ज़रूरी तस्वीरों के विवरण सुझाएँ।",
+  "Turn my notes into today’s priorities, a project plan with owners and a short update for the team. Leave unassigned work open.":
+    "मेरे नोट से आज की प्राथमिकताएँ, ज़िम्मेदार लोगों के साथ परियोजना की योजना और टीम के लिए छोटा अपडेट बनाएँ। बिना ज़िम्मेदार वाले काम खुले रखें।",
+  "Check this sheet for errors, define the key metric and test whether the report’s conclusion follows from the data.":
+    "शीट में गलतियाँ जाँचें, मुख्य माप परिभाषित करें और देखें कि आँकड़े रिपोर्ट के निष्कर्ष की पुष्टि करते हैं या नहीं।",
   "Sales discovery": "बिक्री की तैयारी",
   "Buyer research, calls and introductions": "खरीदार, कॉल और परिचय",
   "Finance review": "वित्त की समीक्षा",

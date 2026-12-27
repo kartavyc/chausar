@@ -281,7 +281,7 @@ function Browse({
           )}
         </div>
       )}
-      {!installed && !entered && !isStatus && (!kind || kind === "skill") && <SkillSets items={items} />}
+      {!entered && !isStatus && showSkills && <SkillSets items={items} />}
       {entered ? (
         <Gallery items={data.items.filter((x) => x.kind === "playbook" && searched(x))} compact={installed} />
       ) : (
