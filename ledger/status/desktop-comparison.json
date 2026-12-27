@@ -1127,9 +1127,9 @@
       },
       {
         "id": "OB-communications-022",
-        "status": "unverified",
-        "file": "crates/connect/tests/telegram_inbox.rs",
-        "note": "Chausar uses a configured Telegram bot. Exercise inbound and outbound delivery after concurrent connector restarts, checking missed updates and duplicates independently of any OpenBot relay."
+        "status": "tested",
+        "file": "crates/connect/tests/telegram_inbox/restart.rs",
+        "note": "A local Telegram bot receives and replies alongside a restarting Discord connection. Late responses, an older cursor and rejected replies cannot disable a repaired bot or duplicate delivery. Tests use local substitutes for both services and cover Chausar’s direct connections."
       },
       {
         "id": "OB-communications-023",

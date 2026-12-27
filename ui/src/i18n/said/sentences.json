@@ -12869,6 +12869,10 @@
       "crate": "agents"
     },
     {
+      "text": "Telegram no longer accepts this bot token.",
+      "crate": "connect"
+    },
+    {
       "text": "Tell a working agent something",
       "crate": "agents"
     },
@@ -14135,6 +14139,10 @@
     {
       "text": "The TLS {what} could not be read.",
       "crate": "server"
+    },
+    {
+      "text": "The Telegram bot token is missing.",
+      "crate": "connect"
     },
     {
       "text": "The WhatsApp link expired. Unlink the device and start again.",

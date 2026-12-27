@@ -20,6 +20,8 @@ struct Poll {
 struct Services {
     polls: mpsc::UnboundedSender<Poll>,
     sent: Mutex<Vec<(String, Value)>>,
+    sending: Notify,
+    reject_send: Notify,
     discord_started: Notify,
     release_discord: Notify,
 }
@@ -37,6 +39,11 @@ async fn telegram(
             return Json(response.await.unwrap());
         }
         "sendMessage" => {
+            if body["text"] == "Delayed fixture" {
+                s.sending.notify_one();
+                s.reject_send.notified().await;
+                return Json(json!({"ok":false,"error_code":401}));
+            }
             s.sent.lock().unwrap().push((bot, body));
             json!({"message_id":901,"chat":{"id":777}})
         }
@@ -63,6 +70,8 @@ async fn fixture() -> (String, Arc<Services>, mpsc::UnboundedReceiver<Poll>) {
     let s = Arc::new(Services {
         polls,
         sent: Default::default(),
+        sending: Notify::new(),
+        reject_send: Notify::new(),
         discord_started: Notify::new(),
         release_discord: Notify::new(),
     });
@@ -118,7 +127,6 @@ async fn a_late_token_rejection_cannot_expire_a_repaired_bot() {
         let ctx = testkit::owner(&k);
         let id = connect(&ctx, "telegram", json!({"token":TOKEN}), json!({"base_url":url})).await;
         let old = next(&mut polls, TOKEN, 0).await;
-        k.clock().advance(1000);
         rotate(&ctx, &id).await;
         let refused = json!({"ok":false,"error_code":code});
         old.send(refused.clone()).unwrap();
@@ -240,5 +248,32 @@ async fn a_late_page_cannot_roll_back_a_newer_cursor() {
     settled(&k).await;
     assert_eq!(cursor(&k, &id), json!({"offset":31}));
     assert_eq!(threads(&k).await.len(), 1);
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rejected_reply_cannot_expire_the_bot_that_replaced_it() {
+    let (url, services, mut polls) = fixture().await;
+    let k = kernel(Some(Outreach::default())).await;
+    let ctx = testkit::owner(&k);
+    let id = connect(&ctx, "telegram", json!({"token":TOKEN}), json!({"base_url":url})).await;
+    next(&mut polls, TOKEN, 0).await.send(json!({"ok":true,"result":[update(10,777,"Hello")]})).unwrap();
+    settled(&k).await;
+    let thread = threads(&k).await[0]["id"].clone();
+    for (key, repair) in [("old", true), ("current", false)] {
+        let sender = ctx.clone();
+        let args = json!({"thread_id":thread,"text":"Delayed fixture","key":key});
+        let sending = tokio::spawn(async move { sender.call("inbox.send", args).await });
+        tokio::time::timeout(Duration::from_secs(10), services.sending.notified()).await.unwrap();
+        if repair {
+            // The clock stays fixed, so timestamps alone cannot distinguish the two sign-ins.
+            rotate(&ctx, &id).await;
+        }
+        services.reject_send.notify_one();
+        assert_eq!(sending.await.unwrap().unwrap_err().code, Code::AuthRequired);
+        let bot = ctx.call("connections.get", json!({"id":id})).await.unwrap();
+        assert_eq!(bot["state"], if repair { "ready" } else { "expired" });
+        assert_eq!(sent_events(&k), 0);
+    }
     k.shutdown().await;
 }

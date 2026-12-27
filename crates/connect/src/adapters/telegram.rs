@@ -2,6 +2,8 @@
 //! Reference: https://core.telegram.org/bots/api
 
 use super::*;
+use crate::connection;
+use chausar_kernel::{Ctx, rusqlite::Connection};
 
 pub struct Telegram(Manifest);
 
@@ -72,15 +74,27 @@ impl Telegram {
     }
 }
 
-fn url(c: &Conn, method: &str) -> Result<String> {
-    // The token is part of the path by Telegram's design; it never reaches logs or errors.
-    Ok(format!("{}/bot{}/{method}", c.base(), c.secret("token")?.expose()))
+/// A repair can replace the token without changing the account or the clock.
+pub(crate) fn revision(ctx: &Ctx, db: &Connection, id: &str) -> Result<Option<String>> {
+    Ok(ctx.k.vault().versioned_in(db, &connection::secret_name(id, "token"))?.map(|(_, rev)| rev))
 }
 
 /// Telegram answers `{ok, result}` or `{ok:false, error_code, description, parameters}`.
 async fn api(c: &Conn, method: &str, body: Value) -> Result<Value> {
+    // Bind the revision to the credential used in the request. Keep the URL out of logs.
+    let (url, used) = c.ctx.read(|db| {
+        let (token, rev) =
+            c.ctx.k.vault().versioned_in(db, &connection::secret_name(&c.row.id, "token"))?.ok_or_else(
+                || {
+                    Error::new(Code::AuthRequired, "The Telegram bot token is missing.")
+                        .recovery("Open Connections and repair this connection.")
+                        .data(json!({"connector":"telegram"}))
+                },
+            )?;
+        Ok((format!("{}/bot{}/{method}", c.base(), token.expose()), rev))
+    })?;
     let r = c
-        .timed(c.http().post(url(c, method)?).json(&body))
+        .timed(c.http().post(url).json(&body))
         .send()
         .await
         .map_err(|e| crate::http::transport("Telegram", e.without_url()))?;
@@ -91,13 +105,21 @@ async fn api(c: &Conn, method: &str, body: Value) -> Result<Value> {
     }
     let code = v["error_code"].as_u64().map_or(status, |c| c as u16);
     if code == 401 || code == 404 {
-        let why = "Telegram no longer accepts this bot token.";
+        let refused = Error::new(Code::AuthRequired, "Telegram no longer accepts this bot token.");
         if method == "getUpdates" {
             // A long poll can outlive a repair. Only the poller can expire the bot
             // after checking the connection and cursor in its filing transaction.
-            return Err(Error::new(Code::AuthRequired, why).data(json!({"connector": "telegram"})));
+            return Err(refused.data(json!({"connector": "telegram"})));
         }
-        crate::connection::mark_problem(&c.ctx, &c.row.id, why, true);
+        c.ctx.write(|tx| {
+            if revision(&c.ctx, tx, &c.row.id)?.as_ref() == Some(&used) {
+                let current = connection::get(tx, &c.row.workspace_id, &c.row.id)?;
+                if current.state == c.row.state && current.config == c.row.config {
+                    connection::record_problem(tx, &current, &refused.message, true)?;
+                }
+            }
+            Ok(())
+        })?;
     }
     let retry = v.pointer("/parameters/retry_after").and_then(Value::as_u64);
     let e = crate::http::status(

@@ -484,6 +484,8 @@ export const hi: Words = {
     "जिन पेजों को असली ब्राउज़र चाहिए उन्हें पढ़ें, और वेब में खोजें, साफ़ पाठ में।",
   "Read your Notion pages and databases, and add rows and pages.":
     "अपने Notion पेज और डेटाबेस पढ़ें, और पंक्तियाँ और पेज जोड़ें।",
+  "The Telegram bot token is missing.": "Telegram बॉट का टोकन नहीं मिला।",
+  "Telegram no longer accepts this bot token.": "Telegram अब इस बॉट का टोकन स्वीकार नहीं करता।",
   "Receive and answer Telegram messages through your own bot.": "अपने बॉट से Telegram संदेश पाएँ और उनका जवाब दें।",
   "Recent output of an MCP server": "MCP सर्वर का हाल का आउटपुट",
   "Reconnect with the permission this needs, or ask the account's admin.":

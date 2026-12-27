@@ -83,7 +83,7 @@ enum Pass {
 async fn poll_once(ctx: &Ctx, id: &str, manual_gmail: bool) -> Result<Pass> {
     let hub = hub(ctx)?;
     let ws = ctx.workspace()?;
-    let (row, guard, cursor) = ctx.read(|db| {
+    let (row, guard, cursor, bot_revision) = ctx.read(|db| {
         let row = connection::get(db, ws, id)?;
         let guard = if row.connector == "gmail" {
             // Separate from OAuth token refresh so a page can refresh its own token.
@@ -91,7 +91,12 @@ async fn poll_once(ctx: &Ctx, id: &str, manual_gmail: bool) -> Result<Pass> {
         } else {
             None
         };
-        Ok((row, guard, connection::cursor(db, id)?))
+        let bot_revision = if row.connector == "telegram" {
+            crate::adapters::telegram::revision(ctx, db, id)?
+        } else {
+            None
+        };
+        Ok((row, guard, connection::cursor(db, id)?, bot_revision))
     })?;
     if !connection::works(&row) || (manual_gmail && (row.connector != "gmail" || row.orphaned)) {
         return Ok(Pass::Stopped);
@@ -128,6 +133,8 @@ async fn poll_once(ctx: &Ctx, id: &str, manual_gmail: bool) -> Result<Pass> {
             || current.account.as_ref().map(|a| (&a.id, &a.email))
                 != row.account.as_ref().map(|a| (&a.id, &a.email))
             || connection::cursor(tx, &row.id)? != cursor
+            || (row.connector == "telegram"
+                && crate::adapters::telegram::revision(ctx, tx, id)? != bot_revision)
         {
             return Ok(Pass::Changed);
         }
