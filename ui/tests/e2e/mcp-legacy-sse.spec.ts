@@ -34,7 +34,12 @@ for (const hindi of [false, true]) {
     const url = "http://127.0.0.1:1/events";
     await dialog.locator('input[inputmode="url"]').fill(url);
     await dialog.getByRole("button", { name: hindi ? "जोड़ें" : "Add", exact: true }).click();
-    await expect(page.getByText(legacy, { exact: true })).toBeVisible();
+    await expect(dialog).toBeHidden();
+    const details = page.getByRole("complementary").getByText(legacy, { exact: true });
+    await expect(details).toBeVisible();
+    await page.reload();
+    await page.getByRole("button", { name: "Desk notes", exact: true }).click();
+    await expect(details).toBeVisible();
     expect(await app.call("mcp.list", {}, ws)).toMatchObject([
       { title: "Desk notes", transport: { kind: "http", url, legacy_sse: true } },
     ]);
