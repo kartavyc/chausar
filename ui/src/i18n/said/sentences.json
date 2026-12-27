@@ -3222,7 +3222,7 @@
     },
     {
       "text": "Choose a model in Settings, AI.",
-      "crate": "providers"
+      "crate": "agents"
     },
     {
       "text": "Choose a name of up to 80 characters.",
@@ -14833,12 +14833,8 @@
       "crate": "agents"
     },
     {
-      "text": "The AI or its settings changed. Review it again.",
+      "text": "The AI, its settings or the words to send changed. Review them again.",
       "crate": "agents"
-    },
-    {
-      "text": "The AI or meeting account changed. Review it again.",
-      "crate": "connect"
     },
     {
       "text": "The Apple menu works the whole computer. Chausar never uses it.",
@@ -17175,6 +17171,10 @@
     {
       "text": "This AI no longer lists that model.",
       "crate": "providers"
+    },
+    {
+      "text": "This AI review was already used or is no longer valid. Review it again.",
+      "crate": "agents"
     },
     {
       "text": "This Codex package did not pass verification. Check for updates or use a different copy.",
@@ -20702,7 +20702,7 @@
     },
     {
       "text": "{name} has no model to use.",
-      "crate": "providers"
+      "crate": "agents"
     },
     {
       "text": "{name} has no models yet.",

@@ -7555,7 +7555,19 @@ export type Measure = {
 export type MeetingAi = {
   provider: string;
   model?: string | null;
+  /** The meeting words this AI would receive. */
+  words: string;
+  /** Works for one draft from exactly these words. */
   review: string;
+};
+
+/** The draft to review: one caption line, one pasted question or the summary. */
+export type MeetingAiRequest = {
+  id: string;
+  line?: string | null;
+  pasted?: string | null;
+  /** The language of a summary. */
+  summary?: MeetingLanguage | null;
 };
 
 export type MeetingAnswer = {
@@ -14905,12 +14917,19 @@ export type TemplateSave = {
 export type TemporaryAi = {
   provider: string;
   model?: string | null;
-  /** Pass it back with the draft, so another AI cannot be used than the one shown. */
+  /** Pass it back with the same request. It works once, for these words and the AI shown. */
   review: string;
 };
 
 export type TemporaryDraft = {
   review: string;
+  request: TemporaryRequest;
+};
+
+/** Everything one yes covers. */
+export type TemporaryRequest = {
+  /** What the words belong to, such as one meeting visit. A review for one is no use for another. */
+  about: string;
   instructions: string;
   outside: Outside[];
 };
@@ -17440,8 +17459,8 @@ export interface Ops {
   "agents.suggest_specialists": { input: SpecialistRequest; output: SpecialistIdea[] };
   /** Agent templates (read) */
   "agents.templates": { input: Empty; output: AgentTemplate[] };
-  /** Review which AI writes a temporary draft (read) */
-  "agents.temporary_ai": { input: Empty; output: TemporaryAi };
+  /** Review which AI writes a temporary draft (fetch) */
+  "agents.temporary_ai": { input: TemporaryRequest; output: TemporaryAi };
   /** Write a temporary draft from outside text (write) */
   "agents.temporary_draft": { input: TemporaryDraft; output: TemporaryText };
   /** Change an agent (write) */
@@ -18694,8 +18713,8 @@ export interface Ops {
   "meetings.reply": { input: MeetingReply; output: MeetingReplyResult };
   /** Review a meeting link and account (read) */
   "meetings.review": { input: MeetingRequest; output: MeetingReview };
-  /** Review which AI would draft from this meeting (read) */
-  "meetings.review_ai": { input: ById; output: MeetingAi };
+  /** Review which AI would draft from this meeting (fetch) */
+  "meetings.review_ai": { input: MeetingAiRequest; output: MeetingAi };
   /** Review one reply to the meeting (read) */
   "meetings.review_reply": { input: MeetingDraft; output: string };
   /** Check a meeting participant (fetch) */
