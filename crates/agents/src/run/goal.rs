@@ -2,6 +2,8 @@
 //! checks what code can check, and a fresh reviewer that sees only the goal and the evidence
 //! judges the rest.
 
+mod file;
+
 use super::waits::kind;
 use super::{Run, RunEvent, RunGoal, RunMachine, RunState, flow, get, in_workspace};
 use crate::agent;
@@ -15,6 +17,7 @@ use crate::types::*;
 use chausar_kernel::{Actor, Code, Ctx, Effect, Error, Kernel, Result};
 use rusqlite::params;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::path::{Component, Path};
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,7 +33,7 @@ pub fn validate(c: &Ctx, list: &[Criterion]) -> Result<()> {
     for x in list {
         match &x.check {
             Some(Check::Op { op, .. }) => {
-                let known = c.k.ops().get(op).filter(|o| o.spec.agent && o.spec.effect == Effect::Read);
+                let known = c.k.ops().get(op).filter(|o| toolbox::reviewable(&o.spec));
                 if known.is_none() {
                     return Err(Error::invalid(format!("\"{op}\" cannot be used as a check."))
                         .recovery("Use an operation that only reads."));
@@ -89,8 +92,51 @@ pub fn set(c: &Ctx, i: RunGoal) -> Result<Run> {
     })
 }
 
+// Pins belong to this one attempt. A restart resumes Checking and takes a
+// fresh set before asking a fresh reviewer. No partial verdict is durable.
+#[derive(Default)]
+struct Pins {
+    files: Vec<(usize, String, file::Revision)>,
+    reads: Vec<(usize, [u8; 32])>,
+}
+
+async fn read(c: &Ctx, op: &str, input: &Value) -> Result<Value> {
+    let input = if input.is_null() { json!({}) } else { input.clone() };
+    // Recheck saved goals too. A read label alone does not guarantee that
+    // this input only reads, and a dispatcher can name a different operation.
+    let (spec, facts) = c.facts(op, &input).await?;
+    if c.k.ops().get(op).is_none() || !toolbox::reviewable(&spec) || facts.effect != Some(Effect::Read) {
+        return Err(Error::invalid(format!("\"{op}\" cannot be used as a check.")));
+    }
+    c.call(op, input).await
+}
+
+fn revision(v: &Value) -> Result<[u8; 32]> {
+    Ok(Sha256::digest(serde_json::to_vec(v)?).into())
+}
+
+fn invalidate(report: &mut Report, index: usize) {
+    report.met = false;
+    // The reviewer may have relied on the changed source for any criterion.
+    // Drop its entire verdict, including the prose that claimed success.
+    report.reviewer = None;
+    for (n, f) in report.findings.iter_mut().enumerate() {
+        if n == index || f.by == "reviewer" {
+            f.met = false;
+            f.by = "check".into();
+            f.evidence = "The evidence changed or became unavailable during review.".into();
+        }
+    }
+}
+
 /// What code can decide. `None` leaves it to the reviewer.
-async fn by_code(c: &Ctx, run: &Run, x: &Criterion) -> Result<Option<Finding>> {
+async fn by_code(
+    c: &Ctx,
+    run: &Run,
+    x: &Criterion,
+    index: usize,
+    pins: &mut Pins,
+) -> Result<Option<Finding>> {
     let Some(check) = &x.check else { return Ok(None) };
     let found = |met: bool, evidence: String| {
         Some(Finding { criterion: x.text.clone(), met, evidence, by: "check".into() })
@@ -110,42 +156,33 @@ async fn by_code(c: &Ctx, run: &Run, x: &Criterion) -> Result<Option<Finding>> {
         }
         Check::File { path } => {
             let a = c.read(|db| agent::get(db, &run.agent_id))?;
-            let root = agent::files_root(c.k.home(), &run.workspace_id)?;
-            let here = [root.join(&a.profile.dir).join(path), root.join(path)].into_iter().find_map(|p| {
-                let real = p.canonicalize().ok()?;
-                let m = real.metadata().ok()?;
-                (plain_path(path)
-                    && real.starts_with(root.canonicalize().ok()?)
-                    && m.is_file()
-                    && m.len() > 0)
-                    .then_some(m.len())
-            });
-            match here {
-                Some(n) => found(true, format!("{path} is there ({n} bytes).")),
+            match file::Revision::read(c, &a.profile.dir, path).await? {
+                Some(file) => {
+                    let evidence = file.evidence(path);
+                    pins.files.push((index, path.clone(), file));
+                    found(true, evidence)
+                }
                 None => found(false, format!("{path} is missing or empty.")),
             }
         }
-        Check::Op { op, input, path, equals, at_least } => {
-            let input = if input.is_null() { json!({}) } else { input.clone() };
-            match c.call(op, input).await {
-                Err(e) => found(false, format!("{op} said: {}", e.message)),
-                Ok(v) => {
-                    let got =
-                        path.as_deref().map_or(Some(&v), |p| v.pointer(p)).cloned().unwrap_or(Value::Null);
-                    let size = got.as_f64().or_else(|| got.as_array().map(|a| a.len() as f64));
-                    let met = match (equals, at_least) {
-                        (Some(e), _) => got == *e || (got.is_number() && got.as_f64() == e.as_f64()),
-                        (None, Some(n)) => size.is_some_and(|s| s >= *n),
-                        (None, None) => !got.is_null() && got != json!(false) && size != Some(0.0),
-                    };
-                    let seen = match got.as_array() {
-                        Some(a) => format!("{} items", a.len()),
-                        None => brief(&got.to_string(), 200),
-                    };
-                    found(met, format!("{op} returned {seen}."))
-                }
+        Check::Op { op, input, path, equals, at_least } => match read(c, op, input).await {
+            Err(e) => found(false, format!("{op} said: {}", e.message)),
+            Ok(v) => {
+                pins.reads.push((index, revision(&v)?));
+                let got = path.as_deref().map_or(Some(&v), |p| v.pointer(p)).unwrap_or(&Value::Null);
+                let size = got.as_f64().or_else(|| got.as_array().map(|a| a.len() as f64));
+                let met = match (equals, at_least) {
+                    (Some(e), _) => got == e || (got.is_number() && got.as_f64() == e.as_f64()),
+                    (None, Some(n)) => size.is_some_and(|s| s >= *n),
+                    (None, None) => !got.is_null() && got.as_bool() != Some(false) && size != Some(0.0),
+                };
+                let seen = match got.as_array() {
+                    Some(a) => format!("{} items", a.len()),
+                    None => brief(&got.to_string(), 200),
+                };
+                found(met, format!("{op} returned {seen}."))
             }
-        }
+        },
     })
 }
 
@@ -266,7 +303,7 @@ async fn by_reviewer(
     Ok((findings, t.by))
 }
 
-async fn review(c: &Ctx, run: &Run) -> Result<Report> {
+async fn review(c: &Ctx, run: &Run) -> Result<(Report, Pins)> {
     let goal = run.goal.clone().unwrap_or_default();
     let list = if goal.criteria.is_empty() {
         vec![Criterion { text: goal.outcome.clone(), check: None }]
@@ -274,8 +311,9 @@ async fn review(c: &Ctx, run: &Run) -> Result<Report> {
         goal.criteria.clone()
     };
     let mut findings: Vec<Option<Finding>> = vec![];
-    for x in &list {
-        findings.push(by_code(c, run, x).await?);
+    let mut pins = Pins::default();
+    for (index, x) in list.iter().enumerate() {
+        findings.push(by_code(c, run, x, index, &mut pins).await?);
     }
     let open: Vec<&Criterion> =
         list.iter().zip(&findings).filter(|(_, f)| f.is_none()).map(|(c, _)| c).collect();
@@ -310,7 +348,29 @@ async fn review(c: &Ctx, run: &Run) -> Result<Report> {
             })
         })
         .collect();
-    Ok(Report { met: findings.iter().all(|f| f.met), findings, reviewer })
+    let mut report = Report { met: findings.iter().all(|f| f.met), findings, reviewer };
+    if !pins.files.is_empty() && !c.cancel.is_cancelled() {
+        let dir = c.read(|db| Ok(agent::get(db, &run.agent_id)?.profile.dir))?;
+        for (index, path, file) in &pins.files {
+            let now = file::Revision::read(c, &dir, path).await?;
+            if now.as_ref() != Some(file) {
+                invalidate(&mut report, *index);
+            }
+        }
+    }
+    if (report.met || report.reviewer.is_some()) && !c.cancel.is_cancelled() {
+        // A check on a single field (such as size) can still refer to a
+        // different file version. Compare the full result, never its excerpt.
+        for &(index, expected) in &pins.reads {
+            if let Some(Check::Op { op, input, .. }) = &list[index].check {
+                let now = read(c, op, input).await.and_then(|v| revision(&v));
+                if now.ok() != Some(expected) {
+                    invalidate(&mut report, index);
+                }
+            }
+        }
+    }
+    Ok((report, pins))
 }
 
 /// Check a run that says it is finished, and finish it, send it back, or report what is unmet.
@@ -318,16 +378,31 @@ pub async fn judge(k: &Kernel, run: &Run, cancel: &CancellationToken) -> Result<
     let actor = Actor::Agent { agent_id: run.agent_id.clone(), run_id: run.id.clone() };
     let c = k.ctx(actor, Some(&run.workspace_id)).with_cancel(cancel.clone());
     let (mark, run) = &k.db().read(|c| Ok((forget::mark(c)?, get(c, &run.id)?)))?;
+    if run.state != RunState::Checking || cancel.is_cancelled() {
+        return Ok(run.clone());
+    }
     let report = review(&c, run).await;
     if cancel.is_cancelled() {
         return k.db().read(|c| get(c, &run.id));
     }
     k.db().write(|tx| {
-        // Judged on words of someone forgotten since: judge again on what is left.
-        if get(tx, &run.id)?.state != RunState::Checking || forget::since(tx, &run.workspace_id, *mark)? {
-            return get(tx, &run.id);
+        // The driver judges again if the owner changed the goal or the
+        // answer was revised or forgotten while the reviewer was thinking.
+        let current = get(tx, &run.id)?;
+        if current.state != RunState::Checking
+            || cancel.is_cancelled()
+            || current.agent_id != run.agent_id
+            || current.task_id != run.task_id
+            || current.turn != run.turn
+            || current.checks != run.checks
+            || current.goal != run.goal
+            || current.goal_by != run.goal_by
+            || current.result != run.result
+            || forget::since(tx, &run.workspace_id, *mark)?
+        {
+            return Ok(current);
         }
-        let report = match report {
+        let (mut report, pins) = match report {
             Ok(r) => r,
             Err(e) => {
                 // Honest about not knowing: it is neither called done nor called wrong.
@@ -337,6 +412,14 @@ pub async fn judge(k: &Kernel, run: &Run, cancel: &CancellationToken) -> Result<
                 return flow::end(tx, &run.id, RunEvent::Block, Some(&why));
             }
         };
+        if !pins.files.is_empty() {
+            let dir = agent::get(tx, &run.agent_id)?.profile.dir;
+            for (index, path, file) in pins.files {
+                if !file.current(k.home(), &run.workspace_id, &dir, &path) {
+                    invalidate(&mut report, index);
+                }
+            }
+        }
         flow::set_json(tx, &run.id, "report", &report)?;
         tx.execute("UPDATE runs SET checks=checks+1 WHERE id=?", [&run.id])?;
         if report.met {

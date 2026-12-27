@@ -78,6 +78,14 @@ const OWN: &[&str] =
     &["runs.plan", "runs.report", "runs.wait", "view.show", "messages.ask", "market.suggest"];
 pub(crate) const FOLLOW_UPS: &str = "briefings.private_follow_ups";
 pub(crate) const CHANGE_FOLLOW_UP: &str = "briefings.change_follow_up";
+/// A goal can check the same read twice. Exclude dispatchers and operations
+/// that act on the run itself even though their declared effect is Read.
+pub(crate) fn reviewable(t: &ToolSpec) -> bool {
+    t.agent
+        && t.effect == Effect::Read
+        && !OWN.contains(&t.name.as_str())
+        && !matches!(t.name.as_str(), "tools.call" | crate::permit::OP)
+}
 /// Listed up front when the agent may use them; everything else is found with tools.search.
 const HANDY: &[&str] = &[
     crate::own::question::ANSWER,
@@ -231,7 +239,7 @@ impl Toolbox {
             return false;
         }
         if self.read_only {
-            return t.agent && t.effect == Effect::Read && !OWN.contains(&t.name.as_str());
+            return reviewable(t);
         }
         t.agent
             && (CORE.contains(&t.name.as_str())
