@@ -29,7 +29,8 @@ function ComposeTo() {
   const { team, lead, query, picked, setPicked, area } = useNewChat();
   const [text, setText] = useQueryValue("text");
   const key = useDraftKey(area);
-  const filled = useStore(draftStore(key), hasContents);
+  // A file alone can still start a review. The draft offer asks before adding words or opening a picker.
+  const showStarters = useStore(draftStore(key), (draft) => !hasContents({ ...draft, files: [] }));
   const setDraft = useOfferDraft(area);
   const mayCreate = useMay("conversations.create");
   const maySend = useMay("messages.send");
@@ -123,7 +124,7 @@ function ComposeTo() {
           />
         )}
         {writes &&
-          !filled &&
+          showStarters &&
           (only && !only.lead ? (
             <FirstTask
               agent={only}
