@@ -1,4 +1,5 @@
 import { FoldVertical } from "lucide-react";
+import type { ReactNode } from "react";
 import type { ContextUse } from "@/contracts";
 import { type Conversation, useAction, useOp } from "@/engine";
 import { agentName } from "@/features/agents/names";
@@ -31,7 +32,15 @@ function Reading({ row }: { row: ContextUse }) {
   );
 }
 
-export function ChatUsage({ chat, close }: { chat: Conversation; close: () => void }) {
+export function ChatUsage({
+  chat,
+  close,
+  actions,
+}: {
+  chat: Conversation;
+  close: () => void;
+  actions?: ReactNode;
+}) {
   const id = chat.id;
   const { byId } = useAgents();
   const owner = useOwner();
@@ -46,6 +55,7 @@ export function ChatUsage({ chat, close }: { chat: Conversation; close: () => vo
       open
       title={t("Chat history and AI usage")}
       about={chat.title || undefined}
+      actions={actions}
       onOpenChange={(open) => {
         if (!open) close();
       }}

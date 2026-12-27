@@ -463,6 +463,11 @@ impl Door {
         }
         agents::check_current(ctx, db, self.chosen.as_ref())
     }
+    pub(crate) fn list_item_visible(&self, k: &Kernel, item: &impl serde::Serialize) -> Result<bool> {
+        let item = serde_json::to_value(item)?;
+        Ok(!k.foreign_in(&self.theirs, &item, &mut HashMap::new())
+            && self.chosen.as_ref().is_none_or(|chosen| !agents::hides_list_item(k, chosen, &item)))
+    }
     /// Put a made-up id in place of `id` everywhere in `text`.
     fn stand_in(&mut self, id: &str, text: String) -> String {
         let made_up = crate::db::new_id(id.split('_').next().unwrap_or("id"));

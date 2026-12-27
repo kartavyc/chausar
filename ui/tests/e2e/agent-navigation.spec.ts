@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import type { Page } from "@playwright/test";
-import type { Agent, Conversation } from "../../src/contracts";
+import type { Agent, Conversation, ConversationContext } from "../../src/contracts";
 import { expect, test, type Stage } from "./fixtures";
 
 async function setup(app: Stage) {
@@ -101,6 +101,48 @@ test("agent keyboard menu narrows history to its own chats, opens usage and retu
   await history.click();
   await dialog.getByRole("link", { name: /Campaign checklist/ }).click();
   await expect(page).toHaveURL(new RegExp("/chat/" + single.id));
+});
+
+test("agent history shows a saved summary, queues compaction, and opens the learning review", async ({
+  app,
+  page,
+}) => {
+  const { ws, agent, single, first } = await setup(app);
+  const db = new DatabaseSync(app.home + "/chausar.sqlite");
+  try {
+    db.exec("PRAGMA busy_timeout=5000");
+    db.prepare(
+      "UPDATE conversations SET summary=?, summary_upto=(SELECT seq FROM messages WHERE id=?) WHERE id=?",
+    ).run("The sample campaign needs a checklist.", first, single.id);
+    db.prepare(
+      "INSERT INTO agent_sessions(conversation_id,agent_id,provider_id,session,seen_upto,usage,updated_at) VALUES(?,?,?,'sample-session',0,'{}',?)",
+    ).run(single.id, agent.id, "openai", Date.now());
+  } finally {
+    db.close();
+  }
+  await app.open(page, "/agents", ws);
+  await page.getByRole("link", { name: "Rhea", exact: true }).press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Chat history" }).click();
+  const history = page.getByRole("dialog", { name: "Chat history", exact: true });
+  const search = history.getByRole("searchbox", { name: "Search chat titles" });
+  await search.fill("Checklist");
+  await history.getByRole("button", { name: "History and AI usage for Campaign checklist" }).click();
+  const usage = page.getByRole("dialog", { name: "Chat history and AI usage" });
+  await usage.getByText("AI summary of earlier messages", { exact: true }).click();
+  await expect(usage.getByText("The sample campaign needs a checklist.")).toBeVisible();
+  await usage.getByRole("button", { name: "Shorten history before the next reply" }).click();
+  await expect(usage.getByText("Request queued. Your messages stay here.")).toBeVisible();
+  const context = (await app.call("conversations.context", { id: single.id }, ws)) as ConversationContext;
+  expect(context.agents[0]?.compact_next).toBe(true);
+  await usage.getByRole("button", { name: "Review for learning" }).click();
+  const review = page.getByRole("dialog", { name: "Review for learning" });
+  await expect(review.getByText("No new replies to review.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(usage).toBeVisible();
+  await usage.getByRole("button", { name: "Back to chat history" }).click();
+  await expect(search).toHaveValue("Checklist");
+  await expect(history.getByText("Team budget")).toHaveCount(0);
+  expect(await app.call("messages.get", { id: first }, ws)).toMatchObject({ id: first });
 });
 
 test("right click changes a group, copies only the ID, duplicates and archives without deleting the original", async ({
@@ -217,6 +259,19 @@ test("Hindi history fits a narrow screen and new chats keep drafts with their re
   await expect(dialog.getByText("Campaign checklist")).toBeVisible();
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("narrow.png") });
+  await dialog.getByRole("button", { name: "Campaign checklist का इतिहास और एआई इस्तेमाल" }).click();
+  const usage = page.getByRole("dialog", { name: "बातचीत का इतिहास और एआई का इस्तेमाल" });
+  await usage.getByRole("button", { name: "चैट हटाएँ", exact: true }).click();
+  const confirm = page.getByRole("dialog", { name: "यह बातचीत हटाएँ?" });
+  await expect(confirm).toContainText("Campaign checklist");
+  await expect(confirm.getByRole("button", { name: "रद्द करें", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(usage).toBeVisible();
+  await usage.getByRole("button", { name: "चैट हटाएँ", exact: true }).click();
+  await confirm.getByRole("button", { name: "चैट हटाएँ", exact: true }).click();
+  await expect(dialog.getByText("Campaign checklist")).toHaveCount(0);
+  await expect(dialog.getByText("Team budget")).toBeVisible();
+  await expect.poll(() => app.call("conversations.list", { agent_id: agent.id }, ws)).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Rhea के विकल्प" })).toBeFocused();
   await open();

@@ -871,6 +871,13 @@ impl Ctx {
     pub fn read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         self.k.db().read(f)
     }
+    /// Apply the usual list visibility rules before a row takes up a place in a page.
+    pub fn list_item_visible(&self, item: &impl serde::Serialize) -> Result<bool> {
+        match &self.person_door {
+            Some(door) => door.list_item_visible(&self.k, item),
+            None => Ok(true),
+        }
+    }
     /// A change in one transaction. Under the owner's yes, the first one first checks that every
     /// record the yes was tied to is as it was (`Ctx::hold_to_yes`), so nothing slips in between the
     /// last look and the act.

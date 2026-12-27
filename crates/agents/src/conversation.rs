@@ -17,8 +17,11 @@ use serde_json::json;
 pub(crate) mod channel;
 mod import;
 pub(crate) mod limits;
+mod list;
 mod reads;
 mod routine;
+
+pub use list::ConversationsList;
 
 /// Resolve the current workspace grant in the same transaction as the
 /// read. Editing, reactions, queue ownership and steering stay per device.
@@ -262,18 +265,6 @@ pub struct ConversationCreate {
     /// For a side conversation: the one it sits beside. It starts knowing what was said there.
     pub parent_id: Option<String>,
     pub origin: Option<String>,
-}
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(default)]
-pub struct ConversationsList {
-    /// Only the discussions in this team chat.
-    pub channel_id: Option<String>,
-    pub agent_id: Option<String>,
-    /// Include archived ones.
-    pub include_archived: bool,
-    /// Include the working threads behind tasks and background questions.
-    pub include_work: bool,
-    pub limit: Option<u32>,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
@@ -578,38 +569,9 @@ pub(crate) fn register(s: &mut Setup) {
         },
     );
     o.add(
-        Op::read("conversations.list", "List conversations").describe("Recent conversations, newest first, pinned on top."),
-        |c: Ctx, i: ConversationsList| async move {
-            let ws = c.workspace()?.to_string();
-            c.read(|db| {
-                let mut q = db.prepare_cached(&format!(
-                    "{SELECT}, CASE WHEN ?8 AND ?6 IS NOT NULL AND EXISTS (
-                        SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.agent_id=?6
-                        AND m.seq>CASE WHEN ?1 IS NULL THEN c.read_upto ELSE coalesce(person.read_upto,0) END
-                     ) THEN ?6 END AS unread_from_agent
-                     {FROM} WHERE c.workspace_id=?3 AND (?4 OR c.state<>'archived') AND (?5 OR c.kind<>'work'
-                     OR (?8 AND c.routine_run_id IS NOT NULL AND
-                         CASE WHEN ?1 IS NULL THEN c.owner_visited_at ELSE person.visited_at END IS NOT NULL))
-                     AND (?6 IS NULL OR EXISTS(SELECT 1 FROM conversation_agents x WHERE x.conversation_id=coalesce(c.channel_id,c.id) AND x.agent_id=?6))
-                     AND (?9 IS NULL OR c.channel_id=?9)
-                     ORDER BY c.pinned DESC, c.last_at DESC, c.id DESC LIMIT ?7"
-                ))?;
-                let current = reader(&c, db)?;
-                let (cursor, devices) = read_params(current.as_ref())?;
-                // Only people have their own read position. Never expose the owner's
-                // unread authors to an agent or workflow listing its conversations.
-                let human = matches!(c.actor, chausar_kernel::Actor::Owner | chausar_kernel::Actor::Person { .. });
-                let mut rows = q.query(params![
-                    cursor, devices, ws, i.include_archived, i.include_work, i.agent_id,
-                    i.limit.unwrap_or(200).min(1000), human, i.channel_id,
-                ])?;
-                let mut out: Vec<Conversation> = vec![];
-                while let Some(r) = rows.next()? {
-                    out.push(load(db, r)?);
-                }
-                Ok(out)
-            })
-        },
+        Op::read("conversations.list", "List conversations")
+            .describe("Recent conversations, newest first, pinned on top."),
+        |c: Ctx, i: ConversationsList| async move { list::read(&c, i) },
     );
     o.add(Op::read("conversations.get", "Look at one conversation"), |c: Ctx, i: ById| async move {
         let ws = c.workspace()?.to_string();

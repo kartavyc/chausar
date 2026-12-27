@@ -21,7 +21,11 @@ export const actionHi = {
   "This agent changed. Reopen its menu to review the group.":
     "यह एजेंट बदल गया है। समूह जाँचने के लिए इसका मेन्यू फिर से खोलें।",
   "Search chat titles": "चैट के शीर्षक खोजें",
-  "Searching the first 1,000 chats, pinned first.": "पहली 1,000 चैट में खोज रहे हैं। पिन की गई चैट पहले हैं।",
+  "Update this engine to search older chats.": "पुरानी चैट खोजने के लिए इंजन अपडेट करें।",
+  "Back to chat history": "पिछली चैट पर लौटें",
+  "Delete chat": "चैट हटाएँ",
+  "Current replies will stop and queued messages will be removed.":
+    "चल रहे जवाब रुक जाएँगे और कतार में लगे संदेश हटा दिए जाएँगे।",
   "No matching chats": "कोई चैट नहीं मिली",
   "No chats with this agent yet": "इस एजेंट के साथ अभी कोई चैट नहीं है",
   "New conversation": "नई बातचीत",

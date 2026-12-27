@@ -392,6 +392,11 @@ pub(super) fn answer(k: &Kernel, chosen: &Chosen, v: Value) -> Result<Value> {
     if k.hidden_in(scope, &v, &mut seen) { Err(nothing_here()) } else { Ok(v) }
 }
 
+/// Whether this list row would be dropped. Workspace records keep their place with ids taken off.
+pub(super) fn hides_list_item(k: &Kernel, chosen: &Chosen, item: &Value) -> bool {
+    !chosen.records && k.hidden_in(&chosen.scope, item, &mut Seen::new())
+}
+
 /// Whether an error speaks of something hidden.
 pub(super) fn tells(k: &Kernel, chosen: &Chosen, words: &Value) -> bool {
     k.hidden_in(&chosen.scope, words, &mut Seen::new())
