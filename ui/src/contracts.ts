@@ -762,6 +762,13 @@ export type Approval = {
 
 export type Approval2 = {
   id: string;
+  origin: string;
+  message_ids: string[];
+  reviewed: string;
+};
+
+export type Approval3 = {
+  id: string;
   /** `each` or `sequence`. */
   level: ApprovalLevel;
 };
@@ -1748,6 +1755,10 @@ export type ById2 = {
 };
 
 export type ById3 = {
+  id: string;
+};
+
+export type ById4 = {
   installation: string;
 };
 
@@ -2340,9 +2351,15 @@ export type Choice = {
   effort?: Effort | null;
 };
 
-export type Choice2 = "inherit" | "attend" | "skip";
+export type Choice2 = {
+  id: string;
+  role: Role2;
+  text: string;
+};
 
-export type Choice3 = {
+export type Choice3 = "inherit" | "attend" | "skip";
+
+export type Choice4 = {
   /** What tapping it does, such as `accept`. */
   action: string;
   title: string;
@@ -2358,10 +2375,10 @@ export type Choices = {
 };
 
 export type Choices2 = {
-  event: Choice2;
-  series: Choice2;
-  calendar: Choice2;
-  effective: Choice2;
+  event: Choice3;
+  series: Choice3;
+  calendar: Choice3;
+  effective: Choice3;
   from?: Scope2 | null;
   seen: string;
 };
@@ -3478,7 +3495,7 @@ export type DailyUpdateKind = "commitment" | "reply" | "opportunity" | "late_arr
 export type Dashboard = {
   id: string;
   title: string;
-  pages: Page[];
+  pages: Page2[];
   version: number;
   /** `owner` when the owner has taken it over: agents can no longer change it. */
   held_by?: string | null;
@@ -3911,7 +3928,7 @@ export type DismissHomeUpdate = {
 
 export type Doc = {
   title: string;
-  pages: Page[];
+  pages: Page2[];
 };
 
 export type DocApprove = {
@@ -5802,6 +5819,10 @@ export type HelperScope = {
 } | {
   scope: "active";
   offset: number;
+};
+
+export type History = {
+  conversation_id?: string | null;
 };
 
 export type HistoryItem = {
@@ -9604,6 +9625,11 @@ export type Pack2 = {
 };
 
 export type Page = {
+  turns: Choice2[];
+  before?: number | null;
+};
+
+export type Page2 = {
   id?: string;
   title: string;
   widgets?: Widget[];
@@ -9617,7 +9643,7 @@ export type PageItem = {
   title: string;
   detail: string[];
   link?: string | null;
-  choices: Choice3[];
+  choices: Choice4[];
 };
 
 export type PageMeasure = {
@@ -9651,6 +9677,11 @@ export type PageMeasure = {
   /** Files on other sites the page loads, which were not counted. */
   not_counted: number;
   registration_shown: boolean;
+};
+
+export type PageRequest = {
+  id: string;
+  before?: number | null;
 };
 
 export type PageStatus = {
@@ -12986,6 +13017,12 @@ export type Resume = {
 };
 
 export type Review = {
+  destination: string;
+  reviewed: string;
+  turns: Choice2[];
+};
+
+export type Review2 = {
   file_name: string;
   agent: string;
   conversation: string;
@@ -12995,7 +13032,7 @@ export type Review = {
   max_bytes: number;
 };
 
-export type Review2 = {
+export type Review3 = {
   kind: "addressed";
 } | {
   kind: "no_match";
@@ -13006,7 +13043,7 @@ export type Review2 = {
   picks: Pick2[];
 };
 
-export type Review3 = {
+export type Review4 = {
   id: string;
   action: ReviewAction;
   /** Bind this decision to the exact document and review state on screen. */
@@ -13117,7 +13154,9 @@ export type RightsCheck = {
 /** What a person at a paired device may do. Checked in `Ctx::call`, so every door enforces it. */
 export type Role = "viewer" | "member" | "owner";
 
-export type Role2 = {
+export type Role2 = "owner" | "agent";
+
+export type Role3 = {
   id: string;
   company_id: string;
   company: string;
@@ -13159,7 +13198,7 @@ export type RoleAdd = {
 
 export type RoleAdded = {
   added: boolean;
-  role?: Role2 | null;
+  role?: Role3 | null;
   why?: string | null;
 };
 
@@ -13689,7 +13728,7 @@ export type Said2 = {
 };
 
 export type Save = {
-  share: Share;
+  share: Share2;
   binding: string;
   change: Change2;
 };
@@ -13697,7 +13736,7 @@ export type Save = {
 export type Save2 = {
   id?: string | null;
   title: string;
-  pages: Page[];
+  pages: Page2[];
   version?: number | null;
   note?: string | null;
 };
@@ -13921,6 +13960,12 @@ export type Selected2 = {
 };
 
 export type Selection = {
+  id: string;
+  origin: string;
+  message_ids: string[];
+};
+
+export type Selection2 = {
   calendar_id: string;
   event_id?: string | null;
 };
@@ -14299,7 +14344,7 @@ export type SetRule = {
   calendar_id: string;
   event_id?: string | null;
   scope: Scope2;
-  choice: Choice2;
+  choice: Choice3;
   seen: string;
 };
 
@@ -14401,10 +14446,19 @@ export type ShadowState = "running" | "stopped";
 export type Shape = "rect" | "ellipse" | "line";
 
 export type Share = {
+  id: string;
+  destination: string;
+  state: ShareState;
+  job_state?: string | null;
+};
+
+export type Share2 = {
   token: string;
   proof?: string | null;
   page: string;
 };
+
+export type ShareState = "queued" | "sent" | "stopped" | "uncertain" | "purging" | "purged" | "purge_uncertain";
 
 /** One spreadsheet tab. */
 export type Sheet = {
@@ -18945,7 +18999,7 @@ export interface Ops {
   /** Choose which calendar meetings to attend (write) */
   "calendar.attendance_rule": { input: SetRule; output: Choices2 };
   /** See meeting attendance choices (read) */
-  "calendar.attendance_settings": { input: Selection; output: AttendanceSettings };
+  "calendar.attendance_settings": { input: Selection2; output: AttendanceSettings };
   /** Book time (write) */
   "calendar.book": { input: Book; output: CalendarEvent };
   /** See saved booking checks (read) */
@@ -19005,7 +19059,7 @@ export interface Ops {
   /** Open a candidate (read) */
   "careers.candidate": { input: ById; output: Detail };
   /** Choose how a candidate approves emails (write) */
-  "careers.candidate_approvals": { input: Approval2; output: Candidate };
+  "careers.candidate_approvals": { input: Approval3; output: Candidate };
   /** End the service for a candidate (write) */
   "careers.candidate_close": { input: Reason2; output: Candidate };
   /** Correct how to reach a candidate (write) */
@@ -19201,7 +19255,7 @@ export interface Ops {
   /** Record that a candidate likes a role from the pool (write) */
   "careers.role_interested": { input: Interest; output: Opportunity };
   /** Search open roles (read) */
-  "careers.roles": { input: RoleQuery; output: Role2[] };
+  "careers.roles": { input: RoleQuery; output: Role3[] };
   /** Check that roles are still advertised (fetch) */
   "careers.roles_recheck": { input: Empty; output: unknown };
   /** Tie an agent run to one candidate (write) */
@@ -19309,11 +19363,11 @@ export interface Ops {
   /** Allow computer control again (write) */
   "computer.reset": { input: ComputerReview; output: Done3 };
   /** Close a development sandbox (delete) */
-  "computer.sandbox_close": { input: ById2; output: RecordType };
+  "computer.sandbox_close": { input: ById3; output: RecordType };
   /** Start a development sandbox (act) */
   "computer.sandbox_create": { input: Create2; output: RecordType };
   /** Inspect a development sandbox (read) */
-  "computer.sandbox_inspect": { input: ById2; output: Inspection };
+  "computer.sandbox_inspect": { input: ById3; output: Inspection };
   /** List development sandboxes (read) */
   "computer.sandbox_list": { input: Empty3; output: RecordType[] };
   /** Picture of the screen (read) */
@@ -19523,7 +19577,7 @@ export interface Ops {
   /** List a project's renders (read) */
   "content.renders": { input: ById; output: Render[] };
   /** Review a project (write) */
-  "content.review": { input: Review3; output: ContentProject };
+  "content.review": { input: Review4; output: ContentProject };
   /** Check rights for a use (read) */
   "content.rights_check": { input: RightsCheck; output: Problem[] };
   /** Review generation costs (read) */
@@ -19566,6 +19620,8 @@ export interface Ops {
   "conversations.channel": { input: ById; output: ChannelSettings };
   /** Choose the AI for this chat (write) */
   "conversations.choose_ai": { input: ChooseAi; output: Conversation };
+  /** Clear a conversation (delete) */
+  "conversations.clear": { input: ById; output: Done };
   /** Make room in a long conversation (write) */
   "conversations.compact": { input: ById; output: Compacted };
   /** How full a conversation is (read) */
@@ -19669,7 +19725,7 @@ export interface Ops {
   /** Save your private shared page notes (write) */
   "dashboards.reader_save": { input: Save; output: ReaderView };
   /** Read your private shared page notes (read) */
-  "dashboards.reader_state": { input: Share; output: ReaderView };
+  "dashboards.reader_state": { input: Share2; output: ReaderView };
   /** Preview a report page (read) */
   "dashboards.report_preview": { input: ReportPreviewIn; output: ReportPreview };
   /** Remove a report page (delete) */
@@ -20118,6 +20174,20 @@ export interface Ops {
   "memory.save": { input: MemorySave; output: Memory };
   /** Search memory (read) */
   "memory.search": { input: MemorySearch; output: Memory[] };
+  /** Clear memory service copies for a chat (send) */
+  "memory.service_clear": { input: ById2; output: Done };
+  /** See memory service copies (read) */
+  "memory.service_copies": { input: History; output: Share[] };
+  /** Retry a memory service request (send) */
+  "memory.service_retry": { input: ById2; output: Share };
+  /** Review text and destination for memory sharing (read) */
+  "memory.service_review": { input: Selection; output: Review };
+  /** Remove a memory service copy (send) */
+  "memory.service_revoke": { input: ById2; output: Share };
+  /** Send reviewed chat text to a memory service (send) */
+  "memory.service_share": { input: Approval2; output: Share };
+  /** Find chat turns eligible for memory sharing (read) */
+  "memory.service_turns": { input: PageRequest; output: Page };
   /** Set an agent’s memory limit (admin) */
   "memory.set_budget": { input: MemoryLimitChange; output: MemoryBudget };
   /** Correct a memory (write) */
@@ -20151,7 +20221,7 @@ export interface Ops {
   /** Read a conversation (read) */
   "messages.list": { input: MessagesList; output: Message[] };
   /** Review a local file request (read) */
-  "messages.local_file_request": { input: Request2; output: Review };
+  "messages.local_file_request": { input: Request2; output: Review2 };
   /** Pin a message (write) */
   "messages.pin": { input: MessagePin; output: Message };
   /** Post an automated update to a room (write) */
@@ -20193,7 +20263,7 @@ export interface Ops {
   /** Start background side work (spend) */
   "messages.request_side_work": { input: Request; output: Started };
   /** Ask the lead's AI to choose recipients (spend) */
-  "messages.review_channel_route": { input: Draft; output: Review2 };
+  "messages.review_channel_route": { input: Draft; output: Review3 };
   /** Search conversations (read) */
   "messages.search": { input: MessagesSearch; output: MessageHit[] };
   /** Send a message (write) */
@@ -20489,7 +20559,7 @@ export interface Ops {
   /** This week in the plan (read) */
   "plans.week": { input: PlanWeekAsk; output: PlanWeek | null };
   /** Switch a playbook on (admin) */
-  "playbooks.activate": { input: ById3; output: View3 };
+  "playbooks.activate": { input: ById4; output: View3 };
   /** Draft the month's invoices to clients (write) */
   "playbooks.bill": { input: BillInput; output: BillOutput };
   /** Compare billed months with payments since (write) */
@@ -20509,7 +20579,7 @@ export interface Ops {
   /** Install a playbook (admin) */
   "playbooks.install": { input: InstallInput; output: View3 };
   /** One installed playbook (read) */
-  "playbooks.installation": { input: ById3; output: View3 };
+  "playbooks.installation": { input: ById4; output: View3 };
   /** Installed playbooks (read) */
   "playbooks.installed": { input: unknown; output: unknown };
   /** Work out a playbook metric (read) */
@@ -20517,19 +20587,19 @@ export interface Ops {
   /** Move a record after checking the playbook's rules (write) */
   "playbooks.move": { input: MoveInput; output: unknown };
   /** Pause a playbook (admin) */
-  "playbooks.pause": { input: ById3; output: View3 };
+  "playbooks.pause": { input: ById4; output: View3 };
   /** Preview a playbook (read) */
   "playbooks.preview": { input: PreviewInput; output: Preview3 };
   /** Score a prospect (read) */
   "playbooks.qualify": { input: QualifyInput; output: Qualified };
   /** Remove a playbook (admin) */
-  "playbooks.remove": { input: ById3; output: View3 };
+  "playbooks.remove": { input: ById4; output: View3 };
   /** Write a message from its template (read) */
   "playbooks.render": { input: RenderInput2; output: Rendered2 };
   /** Carry on installing (admin) */
-  "playbooks.resume": { input: ById3; output: View3 };
+  "playbooks.resume": { input: ById4; output: View3 };
   /** Go back to the version before the last update (admin) */
-  "playbooks.rollback": { input: ById3; output: UpdateView };
+  "playbooks.rollback": { input: ById4; output: UpdateView };
   /** Run a quality check (read) */
   "playbooks.run_check": { input: CheckInput2; output: CheckResult };
   /** Run the playbooks' daily clock (write) */

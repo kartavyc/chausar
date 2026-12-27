@@ -1057,6 +1057,36 @@ stateDiagram-v2
 | paused |  | Paused. Messages wait in the queue until you resume. |
 | archived |  | Put away. Writing in it brings it back. |
 
+## conversation_memory_share
+
+Stored in `conversation_memory_shares`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued
+    queued --> sent: deliver
+    queued --> stopped: stop
+    queued --> uncertain: lose_track
+    queued --> purging: revoke
+    sent --> purging: revoke
+    uncertain --> purging: revoke
+    purging --> purged: purge
+    purging --> purge_uncertain: lose_purge
+    stopped --> [*]
+    purged --> [*]
+    purge_uncertain --> [*]
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| queued |  | The reviewed text is waiting to be sent. |
+| sent |  | The service confirmed the copy. |
+| stopped | yes | The copy was stopped before it was sent. |
+| uncertain |  | The service did not confirm whether it stored a copy. |
+| purging |  | The service is being asked to remove the copy. |
+| purged | yes | The service confirmed removal. |
+| purge_uncertain | yes | The service did not confirm removal. |
+
 ## directory_member
 
 Stored in `scim_users`.

@@ -3306,6 +3306,97 @@
     ]
   },
   {
+    "name": "conversation_memory_share",
+    "table": "conversation_memory_shares",
+    "states": [
+      {
+        "name": "queued",
+        "terminal": false,
+        "explain": "The reviewed text is waiting to be sent."
+      },
+      {
+        "name": "sent",
+        "terminal": false,
+        "explain": "The service confirmed the copy."
+      },
+      {
+        "name": "stopped",
+        "terminal": true,
+        "explain": "The copy was stopped before it was sent."
+      },
+      {
+        "name": "uncertain",
+        "terminal": false,
+        "explain": "The service did not confirm whether it stored a copy."
+      },
+      {
+        "name": "purging",
+        "terminal": false,
+        "explain": "The service is being asked to remove the copy."
+      },
+      {
+        "name": "purged",
+        "terminal": true,
+        "explain": "The service confirmed removal."
+      },
+      {
+        "name": "purge_uncertain",
+        "terminal": true,
+        "explain": "The service did not confirm removal."
+      }
+    ],
+    "events": [
+      "deliver",
+      "stop",
+      "lose_track",
+      "revoke",
+      "purge",
+      "lose_purge"
+    ],
+    "transitions": [
+      [
+        "queued",
+        "deliver",
+        "sent"
+      ],
+      [
+        "queued",
+        "stop",
+        "stopped"
+      ],
+      [
+        "queued",
+        "lose_track",
+        "uncertain"
+      ],
+      [
+        "queued",
+        "revoke",
+        "purging"
+      ],
+      [
+        "sent",
+        "revoke",
+        "purging"
+      ],
+      [
+        "uncertain",
+        "revoke",
+        "purging"
+      ],
+      [
+        "purging",
+        "purge",
+        "purged"
+      ],
+      [
+        "purging",
+        "lose_purge",
+        "purge_uncertain"
+      ]
+    ]
+  },
+  {
     "name": "directory_member",
     "table": "scim_users",
     "states": [
