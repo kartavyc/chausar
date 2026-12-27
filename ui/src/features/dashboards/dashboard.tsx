@@ -72,6 +72,7 @@ function tracksFigures(d: Dashboard) {
 }
 
 function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
+  const workspace = useWorkspace().id;
   const narrow = useNarrow();
   const boards = useOp("dashboards.list", {}).data ?? [];
   const switchable = boards.some((board) => board.id !== d.id);
@@ -140,6 +141,7 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
           {page && <LiveButton dashboard={d} page={page.id} />}
           {page?.id && (
             <DesktopPages
+              workspace={workspace}
               selection={{ target: { id: d.id, page: page.id, version: d.version }, title: page.title }}
             />
           )}

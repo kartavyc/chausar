@@ -19,6 +19,7 @@ export default function DashboardsScreen() {
 }
 
 function WorkspaceDashboards() {
+  const workspace = useWorkspace().id;
   const can = useCan();
   const records = useRecordPage();
   const [building, build] = useState(false);
@@ -76,7 +77,7 @@ function WorkspaceDashboards() {
       width="wide"
       actions={
         <>
-          <DesktopPages />
+          <DesktopPages workspace={workspace} />
           <YearReview />
           {start}
         </>

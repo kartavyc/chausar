@@ -123,6 +123,34 @@ async fn launcher_management_keeps_ownership_when_the_page_or_dashboard_disappea
 }
 
 #[tokio::test]
+async fn an_archived_workspace_still_reports_the_installing_account_for_revocation() {
+    let (k, c, mut target) = start().await;
+    host_login(&k, "first-owner", "first-login");
+    grant(&c, &mut target).await;
+    let account = launcher_access(&c, &[&target]).await.unwrap()["account"].clone();
+    let workspace = c.workspace().unwrap();
+    c.call("workspaces.archive", json!({"id": workspace})).await.unwrap();
+
+    let archived = k.ctx(chausar_kernel::Actor::Owner, Some(workspace));
+    assert_eq!(
+        launcher_access(&archived, &[&target]).await.unwrap(),
+        json!({"account": account, "current": [false]})
+    );
+    assert_eq!(view(&archived, &target, true).await.unwrap_err().code, Code::NotFound);
+
+    host_login(&k, "first-owner", "later-login");
+    assert_eq!(
+        launcher_access(&archived, &[&target]).await.unwrap(),
+        json!({"account": account, "current": [false]})
+    );
+    host_login(&k, "different-owner", "third-login");
+    assert_ne!(launcher_access(&archived, &[&target]).await.unwrap()["account"], account);
+    archived.call("workspaces.restore", json!({"id": workspace})).await.unwrap();
+    let board = archived.call("dashboards.get", json!({"id": target["id"]})).await.unwrap();
+    assert_eq!(board["pages"][0]["id"], target["page"]);
+}
+
+#[tokio::test]
 async fn shows_only_one_exact_page_and_refuses_ambient_or_stale_access() {
     let (k, c, mut target) = start().await;
     assert_eq!(view(&c, &target, true).await.unwrap_err().code, Code::NotFound);

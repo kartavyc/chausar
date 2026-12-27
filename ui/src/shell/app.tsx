@@ -1,6 +1,7 @@
 import { ManageOffers } from "@/features/connections/offer-management";
 import { DirectDrafts } from "@/features/chat/direct-drafts";
 import { ComputerFrame } from "@/features/agents/computer-rail";
+import { DesktopPages } from "@/features/dashboards/desktop-pages";
 import { Menu as MenuIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
@@ -108,7 +109,10 @@ function Gate({ server }: { server: Server }) {
         <Logo size={36} />
         <h1 className="font-medium">{t("No workspaces available")}</h1>
         {owner === true ? (
-          <ManageOffers />
+          <>
+            <ManageOffers />
+            <DesktopPages labeled />
+          </>
         ) : owner === false ? (
           <p className="text-fg2">
             {t("Ask the owner to share a workspace with this device, then try again.")}

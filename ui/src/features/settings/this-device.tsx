@@ -11,6 +11,7 @@ import { DeviceConnection } from "./device-connection";
 import { DesktopUpdates } from "./desktop-updates";
 import { Notices } from "./notices";
 import { BriefingSettings } from "./briefing";
+import { DesktopPages } from "@/features/dashboards/desktop-pages";
 
 /** Kept on this device only: how it looks, how writing works, whether it may interrupt. */
 export function ThisDevice() {
@@ -82,6 +83,7 @@ export function ThisDevice() {
         <DeviceMedia />
       </SettingTarget>
       <DesktopUpdates />
+      <DesktopPages labeled />
       <Awake />
       <DeviceConnection />
       <SettingTarget className="mb-10" name="access">

@@ -429,8 +429,11 @@ export const hi = {
   "Desktop page launchers": "पेज के डेस्कटॉप शॉर्टकट",
   "Desktop launchers could not be listed.": "डेस्कटॉप शॉर्टकट की सूची नहीं खुल सकी।",
   "No desktop launchers to manage.": "प्रबंधित करने के लिए कोई डेस्कटॉप शॉर्टकट नहीं है।",
-  "Access was revoked. Remove the leftover shortcut from this computer.":
-    "पहुँच हटा दी गई है। इस कंप्यूटर से बचा हुआ शॉर्टकट हटा दें।",
+  "Access was revoked. Check the remaining shortcut on this computer.":
+    "पहुँच हटा दी गई है। इस कंप्यूटर पर बचे हुए शॉर्टकट को देखें।",
+  "Manage launchers installed by this account across workspaces on this computer.":
+    "इस कंप्यूटर पर अलग-अलग कार्यस्थलों में इस खाते से इंस्टॉल किए गए शॉर्टकट प्रबंधित करें।",
+  "{workspace} (archived)": "{workspace} (संग्रहित)",
   "The launcher could not be changed. Check that this page is still available and try again.":
     "शॉर्टकट में बदलाव नहीं हो सका। देखें कि पेज उपलब्ध है और फिर कोशिश करें।",
   "The launcher could not be revoked. Try again.": "शॉर्टकट की पहुँच नहीं हट सकी। फिर कोशिश करें।",

@@ -15,7 +15,7 @@ use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBui
 
 pub use launcher::launched;
 use launcher::{Platform, valid_id};
-use registry::{Grant, Registry};
+use registry::{Grant, LauncherAccess, Registry};
 
 const UNAVAILABLE: &str = "unavailable";
 const FAILED: &str = "failed";
@@ -221,16 +221,18 @@ fn call(engine: &Engine, ws: &str, op: &str, input: Value) -> Result<Value, &'st
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Management {
     Supported,
-    List { workspace: String, target: Option<Target> },
+    List { workspace: Option<String>, target: Option<Target> },
     Install { workspace: String, target: Target, hindi: bool },
     Open { workspace: String, target: Target, id: String },
-    Revoke { workspace: String, target: Option<Target>, id: String },
+    Revoke { workspace: Option<String>, target: Option<Target>, id: String },
 }
 
-#[derive(Deserialize)]
-struct LauncherAccess {
-    account: String,
-    current: Vec<bool>,
+fn executable(platform: Platform) -> std::io::Result<PathBuf> {
+    match platform {
+        Platform::Linux => std::env::var_os("APPIMAGE").map(PathBuf::from),
+        _ => None,
+    }
+    .map_or_else(std::env::current_exe, Ok)
 }
 
 fn launcher_access(
@@ -266,17 +268,14 @@ pub async fn desktop_page_manage(window: WebviewWindow, request: Management) -> 
         match &request {
             Management::Supported => unreachable!(),
             Management::List { workspace, target } => {
-                let grants = registry.entries(workspace, target.as_ref())?;
-                let check = launcher_access(&engine, workspace, &grants)?;
-                let copies = grants
+                let copies = registry
+                    .list(workspace.as_deref(), target.as_ref(), |ws, grants| {
+                        launcher_access(&engine, ws, grants)
+                    })?
                     .into_iter()
-                    .zip(check.current)
-                    .filter(|(grant, current)| grant.manageable(&check.account, *current))
                     .map(|(grant, current)| {
-                        let current =
-                            current && target.as_ref().is_none_or(|t| t.version == grant.target.version);
-                        let title = launcher::name(if current { &grant.title } else { "" }, &grant.id);
-                        json!({"id": grant.id, "title": title, "current": current})
+                        let title = launcher::name(&grant.title, &grant.id);
+                        json!({"id": grant.id, "title": title, "workspace": grant.workspace, "current": current})
                     })
                     .collect::<Vec<_>>();
                 Ok(json!(copies))
@@ -289,7 +288,7 @@ pub async fn desktop_page_manage(window: WebviewWindow, request: Management) -> 
                     json!({ "target": target, "render": false }),
                 )?;
                 let field = |key| view[key].as_str().ok_or(FAILED).map(str::to_owned);
-                let grant = Grant {
+                let mut grant = Grant {
                     id: field("launcher")?,
                     scope: field("scope")?,
                     title: field("title")?,
@@ -297,25 +296,23 @@ pub async fn desktop_page_manage(window: WebviewWindow, request: Management) -> 
                     workspace: workspace.clone(),
                     hindi: *hindi,
                     approved: Default::default(),
+                    owner: None,
+                    shortcut: None,
                 };
-                let exe = match platform {
-                    Platform::Linux => std::env::var_os("APPIMAGE").map(PathBuf::from),
-                    _ => None,
-                }
-                .map_or_else(std::env::current_exe, Ok)
-                .map_err(|_| FAILED)?;
+                let exe = executable(platform).map_err(|_| FAILED)?;
                 if !exe.is_file() {
                     return Err(FAILED);
                 }
-                platform.write(&folder, &exe, &grant.id, &grant.title).map_err(|_| FAILED)?;
+                grant.shortcut =
+                    Some(platform.write(&folder, &exe, &grant.id, &grant.title).map_err(|_| FAILED)?);
                 if let Err(err) = registry.save(&grant) {
-                    let _ = platform.remove(&folder, &grant.id, &grant.title);
+                    let _ = platform.remove(&folder, &grant.id, &grant.title, grant.shortcut.as_ref(), None);
                     return Err(err);
                 }
                 Ok(json!({"id": grant.id}))
             }
             Management::Open { workspace, target, id } => {
-                let grant = registry.read_in(id, workspace, Some(target))?;
+                let grant = registry.read_in(id, Some(workspace), Some(target))?;
                 if grant.target.version != target.version {
                     return Err(UNAVAILABLE);
                 }
@@ -332,9 +329,17 @@ pub async fn desktop_page_manage(window: WebviewWindow, request: Management) -> 
                 Ok(Value::Null)
             }
             Management::Revoke { workspace, target, id } => {
-                let grant = registry.read_in(id, workspace, target.as_ref())?;
-                let check = launcher_access(&engine, workspace, std::slice::from_ref(&grant))?;
-                let removed = registry.revoke(&grant, &check.account, check.current[0], platform, &folder)?;
+                let grant = registry.read_in(id, workspace.as_deref(), target.as_ref())?;
+                let check = launcher_access(&engine, &grant.workspace, std::slice::from_ref(&grant))?;
+                let fallback_exe = executable(platform).ok();
+                let removed = registry.revoke(
+                    &grant,
+                    &check.account,
+                    check.current[0],
+                    platform,
+                    &folder,
+                    fallback_exe.as_deref(),
+                )?;
                 if let Ok(mut sessions) = app.state::<Windows>().0.lock() {
                     sessions.remove(id);
                 }
@@ -378,6 +383,12 @@ pub async fn desktop_page_window(
         let session = windows.0.lock().map_err(|_| FAILED)?.get(id).cloned().ok_or(UNAVAILABLE)?;
         let mut session = session.lock().map_err(|_| FAILED)?;
         let mut grant = registry.read(id)?;
+        if matches!(request, WindowRequest::View)
+            && grant.needs_owner()
+            && let Ok(access) = launcher_access(&engine, &grant.workspace, std::slice::from_ref(&grant))
+        {
+            registry.remember_owner(&mut grant, &access.account, access.current[0]);
+        }
         let check = |grant: &Grant, render| {
             call(
                 &engine,
@@ -478,6 +489,18 @@ pub fn closed(window: &tauri::Window) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn management_can_address_a_saved_copy_without_a_current_workspace() {
+        let list = serde_json::from_value::<Management>(json!({"kind": "list"})).unwrap();
+        assert!(matches!(list, Management::List { workspace: None, target: None }));
+        let id = "pageapp_0123456789abcdef0123456789abcdef";
+        let revoke = serde_json::from_value::<Management>(json!({"kind": "revoke", "id": id})).unwrap();
+        assert!(matches!(
+            revoke,
+            Management::Revoke { workspace: None, target: None, id: saved } if saved == id
+        ));
+    }
 
     #[test]
     fn permissions_start_empty_and_deferral_is_for_one_open_window() {
