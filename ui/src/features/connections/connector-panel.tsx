@@ -65,6 +65,10 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
   const [signing, setSigning] = useState<ConnectStep | "start" | null>(null);
   const owner = useOwner();
   const direct = useAction("connections.start");
+  const [label, setLabel] = useState("");
+  const recall = c.id === "recall";
+  const duplicate =
+    recall && c.connections.some((x) => x.label.trim().toLowerCase() === label.trim().toLowerCase());
   const route = forConnector(c.id);
   const page = accountPages[c.id];
   const pending = c.connections.some((x) => x.state === "signing_in");
@@ -134,12 +138,42 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
         (c.id !== "gmail" || required || ready) &&
         (!required || !ready) && (
           <div>
+            {recall && (
+              <div className="mb-3">
+                <Field
+                  label={t("Recall.ai workspace name")}
+                  hint={
+                    duplicate
+                      ? t("Choose a different account name.")
+                      : t("This name appears when you approve meeting costs. Leave out keys and passwords.")
+                  }
+                >
+                  <Input
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                    disabled={direct.isPending}
+                    autoComplete="off"
+                    maxLength={80}
+                    required
+                  />
+                </Field>
+              </div>
+            )}
             <Button
+              disabled={recall && (!label.trim() || duplicate)}
               kind={required ? "primary" : route ? "ghost" : "plain"}
               onClick={() =>
                 (route && !(required && keyOnly)) || c.id === "mail"
                   ? setSigning("start")
-                  : direct.mutate({ connector: c.id }, { onSuccess: (next) => setSigning(next) })
+                  : direct.mutate(
+                      { connector: c.id, ...(recall ? { label: label.trim() } : {}) },
+                      {
+                        onSuccess: (next) => {
+                          if (recall) setLabel("");
+                          setSigning(next);
+                        },
+                      },
+                    )
               }
               busy={direct.isPending}
             >
@@ -226,7 +260,11 @@ function Account({
       <Load query={conn} rows={1}>
         {(x) => (
           <Row
-            title={x.account?.email ?? x.account?.handle ?? x.account?.name ?? x.label}
+            title={
+              x.connector === "recall"
+                ? x.label
+                : (x.account?.email ?? x.account?.handle ?? x.account?.name ?? x.label)
+            }
             sub={
               <>
                 {(x.problem && said(x.problem)) ||

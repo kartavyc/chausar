@@ -17,6 +17,9 @@ export const meetingHi = {
   "Connect Recall.ai": "Recall.ai जोड़ें",
   "Recent online meetings": "हाल की ऑनलाइन बैठकें",
   Unconfirmed: "पुष्टि बाकी है",
+  "Paying account": "भुगतान करने वाला खाता",
+  "This reply was already recorded for this visit. Nothing was sent again.":
+    "इस बार की बैठक में यह जवाब पहले ही दर्ज हो चुका है। कुछ भी दोबारा नहीं भेजा गया।",
   "Recall.ai account": "Recall.ai खाता",
   "Choose an account": "खाता चुनें",
   "Meeting link": "बैठक का लिंक",

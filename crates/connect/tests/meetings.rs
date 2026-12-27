@@ -177,8 +177,9 @@ async fn real_wire_format_only_the_reviewed_join_reply_leave_and_private_caption
     assert_eq!(s.count(), 1);
     s.state("in_call_recording", json!([]));
     s.answer(StatusCode::OK, json!({"id":BOT,"meeting_url":INVITE}));
-    for _ in 0..2 {
-        c.call("meetings.reply", reply.clone()).await.unwrap();
+    for submitted in [true, false] {
+        let result = c.call("meetings.reply", reply.clone()).await.unwrap();
+        assert_eq!(result["submitted"], submitted);
     }
     assert_eq!(
         s.post(1),

@@ -7110,6 +7110,10 @@ export type MeetingReply = {
   confirm_everyone: boolean;
 };
 
+export type MeetingReplyResult = {
+  submitted: boolean;
+};
+
 export type MeetingRequest = {
   connection_id: string;
   link: string;
@@ -17644,7 +17648,7 @@ export interface Ops {
   /** List recent online meetings (read) */
   "meetings.list": { input: Empty; output: MeetingVisit[] };
   /** Reply to everyone in the meeting (send) */
-  "meetings.reply": { input: MeetingReply; output: Done };
+  "meetings.reply": { input: MeetingReply; output: MeetingReplyResult };
   /** Review a meeting link and account (read) */
   "meetings.review": { input: MeetingRequest; output: MeetingReview };
   /** Review one reply to the meeting (read) */

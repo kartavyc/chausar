@@ -168,9 +168,14 @@ function Join({ accounts, joined }: { accounts: Connection[]; joined: (v: Meetin
       ) : (
         <>
           <div className="space-y-2 rounded-lg bg-wash p-3 text-sm">
-            <p className="font-medium">
+            <p className="font-medium wrap-anywhere">
               {review.platform} · Recall.ai · {review.region}
             </p>
+            {account && (
+              <p className="wrap-anywhere">
+                {t("Paying account")} · {account.label} · {account.id.slice(-6)}
+              </p>
+            )}
             <p className="wrap-anywhere">{link.trim()}</p>
             <p>
               {t(
@@ -247,7 +252,7 @@ function Participant({ visit, back }: { visit: MeetingVisit; back: () => void })
   const [transcript, read] = useState<MeetingTranscript>();
   const [draft, write] = useState("");
   const [approved, approve] = useState<string>();
-  const [accepted, sent] = useState(false);
+  const [outcome, setOutcome] = useState<"accepted" | "duplicate">();
   const id = visit.id;
   const token = status?.reply_review;
   function check() {
@@ -259,9 +264,15 @@ function Participant({ visit, back }: { visit: MeetingVisit; back: () => void })
     if (!token || !approved || !draft.trim()) return;
     void run(async () => {
       approve(undefined);
-      await call("meetings.reply", { id, review: approved, message: draft.trim(), confirm_everyone: true });
-      write("");
-      sent(true);
+      setOutcome(undefined);
+      const result = await call("meetings.reply", {
+        id,
+        review: approved,
+        message: draft.trim(),
+        confirm_everyone: true,
+      });
+      if (result.submitted) write("");
+      setOutcome(result.submitted ? "accepted" : "duplicate");
     });
   }
   function leave() {
@@ -321,7 +332,7 @@ function Participant({ visit, back }: { visit: MeetingVisit; back: () => void })
                   onChange={(e) => {
                     write(e.target.value);
                     approve(undefined);
-                    sent(false);
+                    setOutcome(undefined);
                   }}
                 />
               </Field>
@@ -349,9 +360,11 @@ function Participant({ visit, back }: { visit: MeetingVisit; back: () => void })
               >
                 {t("Send to everyone")}
               </Button>
-              {accepted && (
+              {outcome && (
                 <p role="status">
-                  {t("Recall.ai accepted the request. Check delivery in the meeting chat.")}
+                  {outcome === "duplicate"
+                    ? t("This reply was already recorded for this visit. Nothing was sent again.")
+                    : t("Recall.ai accepted the request. Check delivery in the meeting chat.")}
                 </p>
               )}
             </section>
@@ -388,7 +401,10 @@ function Speakers({ transcript }: { transcript: MeetingTranscript }) {
     return { label, text: line.text };
   });
   function download() {
-    const body = lines.map((line) => line.label + "\n" + line.text).join("\n\n");
+    const warning = transcript.incomplete
+      ? t("Only part of this transcript is available here.") + "\n\n"
+      : "";
+    const body = warning + lines.map((line) => line.label + "\n" + line.text).join("\n\n");
     const url = URL.createObjectURL(new Blob([body], { type: "text/plain;charset=utf-8" }));
     Object.assign(document.createElement("a"), { href: url, download: "meeting.txt" }).click();
     setTimeout(() => URL.revokeObjectURL(url), 30_000);

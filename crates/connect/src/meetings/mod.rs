@@ -336,7 +336,12 @@ fn review_reply(c: &Ctx, i: MeetingDraft) -> Result<String> {
     Ok(approval(&session.review, &reply_body(&i.message)?))
 }
 
-async fn reply(c: &Ctx, i: MeetingReply) -> Result<Done> {
+#[derive(Serialize, JsonSchema)]
+struct MeetingReplyResult {
+    submitted: bool,
+}
+
+async fn reply(c: &Ctx, i: MeetingReply) -> Result<MeetingReplyResult> {
     owner(c)?;
     if !i.confirm_everyone {
         return Err(Error::new(Code::Denied, "Approve this exact reply to everyone in the meeting."));
@@ -347,22 +352,30 @@ async fn reply(c: &Ctx, i: MeetingReply) -> Result<Done> {
         return Err(Error::conflict("Check the participant again before replying."));
     }
     let key = format!("meeting:reply:{}:{}", i.id, content_hash(&body));
+    // The kernel returns a confirmed receipt without calling the dispatch closure on a replay.
+    let mut submitted = false;
     c.external(
         "meetings.reply",
         &key,
         "Send one reply to everyone in the meeting",
         json!({"meeting":i.id,"to":"everyone"}),
-        || async {
-            match session(c, &i.id) {
-                Ok(s) if approval(&s.review, &body) == i.review && matches!(leaving(c, &i.id), Ok(false)) => {
-                    s.api.post(&format!("{}/send_chat_message/", s.bot), Some(body)).await
+        || {
+            submitted = true;
+            async {
+                match session(c, &i.id) {
+                    Ok(s)
+                        if approval(&s.review, &body) == i.review
+                            && matches!(leaving(c, &i.id), Ok(false)) =>
+                    {
+                        s.api.post(&format!("{}/send_chat_message/", s.bot), Some(body)).await
+                    }
+                    _ => Dispatch::Rejected(Error::conflict("Check the participant again before replying.")),
                 }
-                _ => Dispatch::Rejected(Error::conflict("Check the participant again before replying.")),
             }
         },
     )
     .await?;
-    Ok(DONE)
+    Ok(MeetingReplyResult { submitted })
 }
 
 async fn leave(c: &Ctx, id: &str) -> Result<Done> {

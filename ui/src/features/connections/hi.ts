@@ -4,6 +4,10 @@ import { accessHi } from "./access-hi";
 import { resourcesHi } from "./resources-hi";
 
 export const hi = {
+  "Recall.ai workspace name": "Recall.ai कार्यस्थान का नाम",
+  "Choose a different account name.": "खाते के लिए कोई दूसरा नाम चुनें।",
+  "This name appears when you approve meeting costs. Leave out keys and passwords.":
+    "बैठक का खर्च मंज़ूर करते समय यह नाम दिखेगा। कुंजी और पासवर्ड न लिखें।",
   "Reconnect to Chausar to check Gmail.": "Gmail जाँचने के लिए Chausar से फिर जुड़ें।",
   "Gmail paused checks until {time}.": "Gmail ने {time} तक जाँच रोक दी है।",
   "Check now for {account}": "{account} में अभी जाँचें",

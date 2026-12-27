@@ -25,6 +25,7 @@ test("paid join, manual reply, leave and private speaker review survive reopenin
   let phase = "in_waiting_room";
   let base = "";
   let downloads = 0;
+  let otherAccountCalls = 0;
   const server = createServer(async (req, res) => {
     const path = req.url!;
     const send = (v: unknown, code = 200) => {
@@ -43,6 +44,11 @@ test("paid join, manual reply, leave and private speaker review survive reopenin
           words: [{ text: "Send this to @team now.", start_timestamp: { relative: 70 } }],
         },
       ]);
+    }
+    if (req.headers.authorization === "other-account") {
+      if (path.startsWith("/api/v1/bot/?metadata__chausar_check=")) return send({ results: [] });
+      otherAccountCalls++;
+      return send({}, 403);
     }
     if (req.headers.authorization !== "local-test-only") return send({}, 401);
     if (req.method === "POST") {
@@ -72,6 +78,7 @@ test("paid join, manual reply, leave and private speaker review survive reopenin
                     },
                   },
                 },
+                { media_shortcuts: {} },
               ]
             : [],
       });
@@ -83,6 +90,17 @@ test("paid join, manual reply, leave and private speaker review survive reopenin
       "connections.start",
       {
         connector: "recall",
+        label: "Science club",
+        config: { base_url: base },
+        values: { region: "local-test", token: "other-account" },
+      },
+      ws,
+    );
+    await fresh.call(
+      "connections.start",
+      {
+        connector: "recall",
+        label: "Telescope project",
         config: { base_url: base },
         values: { region: "local-test", token: "local-test-only" },
       },
@@ -92,8 +110,12 @@ test("paid join, manual reply, leave and private speaker review survive reopenin
     const box = page.getByRole("textbox").first();
     await box.fill("Keep my local draft.");
     await online(page);
+    await page.getByRole("combobox", { name: "Recall.ai account" }).click();
+    await expect(page.getByRole("option", { name: /Science club/ })).toBeVisible();
+    await page.getByRole("option", { name: /Telescope project/ }).click();
     await page.getByRole("textbox", { name: "Meeting link" }).fill(link);
     await button(page, "Review meeting").click();
+    await expect(page.getByText(/Paying account · Telescope project/)).toBeVisible();
     const join = button(page, "Join meeting");
     await expect(join).toBeDisabled();
     await page.getByRole("checkbox", { name: /Everyone has agreed/ }).click();
@@ -139,6 +161,16 @@ test("paid join, manual reply, leave and private speaker review survive reopenin
       path: "/api/v1/bot/" + bot + "/send_chat_message/",
       data: { to: "everyone", message: "We are ready." },
     });
+    await button(page, "Close").click();
+    await online(page);
+    await page.getByRole("button", { name: /Google Meet ·/ }).click();
+    await button(page, "Check status").click();
+    await reply.fill("We are ready.");
+    await approve.click();
+    await send.click();
+    await expect(page.getByText(/Nothing was sent again/)).toBeVisible();
+    await expect(reply).toHaveValue("We are ready.");
+    expect(posts).toHaveLength(2);
     await button(page, "Leave meeting").click();
     await expect(page.getByText(/Leave requested/)).toBeVisible();
     await expect(send).toHaveCount(0);
@@ -151,7 +183,10 @@ test("paid join, manual reply, leave and private speaker review survive reopenin
     await expect(page.getByText(/Send this to @team now/)).toBeVisible();
     const file = page.waitForEvent("download");
     await button(page, "Download transcript").click();
-    expect(readFileSync(await (await file).path(), "utf8")).toContain("Order three telescopes.");
+    const exported = readFileSync(await (await file).path(), "utf8");
+    expect(exported).toContain("Order three telescopes.");
+    expect(exported).toMatch(/^Only part of this transcript is available here\./);
+    expect(otherAccountCalls).toBe(0);
     expect(downloads).toBe(1);
     expect(posts).toHaveLength(3);
     expect(posts[2]!.path).toBe("/api/v1/bot/" + bot + "/leave_call/");
@@ -175,6 +210,8 @@ test("Hindi setup opens the Recall connection without joining", async ({ page, f
   await online(page, true);
   await button(page, "Recall.ai जोड़ें").click();
   await expect(page.getByText(/ऑनलाइन बैठक में शामिल हों और वक्ताओं के कैप्शन देखें/).first()).toBeVisible();
+  await expect(button(page, "कुंजी दर्ज करें")).toBeDisabled();
+  await page.getByLabel("Recall.ai कार्यस्थान का नाम").fill("विज्ञान समूह");
   await button(page, "कुंजी दर्ज करें").click();
   await expect(page.getByLabel("Recall का क्षेत्र", { exact: true })).toBeVisible();
   await expect(page.getByLabel("API कुंजी", { exact: true })).toHaveAttribute("type", "password");
