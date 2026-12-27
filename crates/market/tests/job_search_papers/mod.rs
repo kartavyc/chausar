@@ -174,6 +174,27 @@ async fn check_recovery(replace: bool) {
     assert_eq!(file(&c, "Nisha Rao").await["fields"]["asked_sequence"], initial["asked_sequence"]);
     call(&c, "outreach.stop", json!({"id": blocker["id"]})).await;
 
+    // A recent papers question can bypass the quiet period only for its own waiting letter.
+    let today = chrono::DateTime::from_timestamp_millis(k.now()).unwrap().format("%Y-%m-%d").to_string();
+    call(
+        &c,
+        "objects.update",
+        json!({"id": client["id"], "fields": {
+            "asked": "papers", "asked_on": today, "asked_sequence": blocker["id"]
+        }}),
+    )
+    .await;
+    round(&c, &desk).await;
+    assert!(papers_due(&c, &client).await);
+    assert_eq!(file(&c, "Nisha Rao").await["fields"]["asked_sequence"], blocker["id"]);
+    assert_eq!(pending(&c, &client).await["steps"][0]["fingerprint"], unbound["steps"][0]["fingerprint"]);
+
+    let question = if replace {
+        json!({"asked": "papers", "asked_on": today, "asked_sequence": unbound["id"]})
+    } else {
+        json!({"asked": initial["asked"], "asked_on": initial["asked_on"], "asked_sequence": initial["asked_sequence"]})
+    };
+    call(&c, "objects.update", json!({"id": client["id"], "fields": question})).await;
     round(&c, &desk).await;
 
     let bound = pending(&c, &client).await;

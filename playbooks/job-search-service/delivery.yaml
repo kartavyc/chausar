@@ -56,7 +56,7 @@ steps:
     title: Write the papers for a chosen job
     owner: writer
     consumes: [shortlist, profile]
-    produces: [a CV and a letter for this job]
+    produces: [a CV and a letter for this job, js_client.asked_sequence, js_client.asked_message_version]
     workflow: desk-round#pack
     checks: [may_ask]
     approval: true
@@ -156,9 +156,17 @@ checks:
     title: We may finish preparing the papers email
     applies_to: js_client
     kind: rule
-    rule: "not in(state, ['leaving', 'left', 'declined']) and not empty(fields.candidate) and not empty(fields.email) and fields.service_email_confirmed and outreach.waiting == 1 and (coalesce(fields.asked, 'nothing') == 'nothing' or empty(fields.asked_on) or days_since(fields.asked_on) >= params.quiet_days or (fields.asked == 'papers' and fields.asked_sequence == resuming_sequence))"
+    rule: "not in(state, ['leaving', 'left', 'declined']) and not empty(fields.candidate) and not empty(fields.email) and fields.service_email_confirmed and outreach.waiting == 1 and (coalesce(fields.asked, 'nothing') == 'nothing' or empty(fields.asked_on) or days_since(fields.asked_on) >= params.quiet_days)"
     severity: block
     fail: Check the confirmed service email in their Candidate file and whether another letter or answer still waits.
+  - id: may_resume_bound_papers
+    title: We may finish preparing the papers email already linked to this question
+    applies_to: js_client
+    kind: rule
+    # The desk round compares asked_sequence to the exact waiting draft before using this check.
+    rule: "not in(state, ['leaving', 'left', 'declined']) and not empty(fields.candidate) and not empty(fields.email) and fields.service_email_confirmed and outreach.waiting == 1 and fields.asked == 'papers' and not empty(fields.asked_sequence)"
+    severity: block
+    fail: Check the confirmed service email in their Candidate file and the letter linked to their papers question.
   - id: was_told
     title: They were told what is erased
     applies_to: js_client

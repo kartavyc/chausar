@@ -1067,12 +1067,6 @@
        "to": "shortlist_ready"
       },
       {
-       "id": "application_ready",
-       "label": "Papers to check",
-       "op": "eq",
-       "to": "application_ready"
-      },
-      {
        "id": "interview_confirm",
        "label": "A time to confirm",
        "op": "eq",
@@ -1447,6 +1441,11 @@
        "value": "{{ nodes.papers_open.output.steps.0.only_while | selectattr('id', 'eq', nodes.file.output.rows.0.id) | selectattr('after_draft', 'eq', true) | selectattr('field', 'eq', 'asked_about') | selectattr('is', 'eq', nodes.ready_app.output.id) | list | length }}",
        "op": "eq",
        "to": 1
+      },
+      {
+       "value": "{{ nodes.papers_open.output.steps.0.only_while | selectattr('id', 'eq', nodes.file.output.rows.0.id) | selectattr('after_draft', 'eq', true) | selectattr('field', 'eq', 'asked_version') | selectattr('is', 'string') | rejectattr('is', 'eq', '') | list | length }}",
+       "op": "eq",
+       "to": 1
       }
      ]
     },
@@ -1454,6 +1453,47 @@
      "x": 1200,
      "y": 1600
     }
+   },
+   {
+    "id": "papers_bound",
+    "kind": "condition",
+    "title": "Is this the letter linked to their papers question?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.file.output.rows.0.fields.asked | default('nothing') }}",
+       "op": "eq",
+       "to": "papers"
+      },
+      {
+       "value": "{{ nodes.file.output.rows.0.fields.asked_sequence | default('') }}",
+       "op": "eq",
+       "to": "{{ nodes.papers_open.output.id }}"
+      }
+     ]
+    },
+    "position": {
+     "x": 1440,
+     "y": 1600
+    }
+   },
+   {
+    "id": "papers_ask",
+    "kind": "tool",
+    "title": "May we ask them to check their papers?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "may_ask",
+      "record": "{{ nodes.file.output.rows.0.id }}"
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": 1760
+    },
+    "on_error": "branch"
    },
    {
     "id": "papers_resume_check",
@@ -1464,32 +1504,56 @@
      "input": {
       "installation": "{{ settings.playbook }}",
       "check": "may_resume_papers",
-      "record": "{{ nodes.file.output.rows.0.id }}",
-      "with": {
-       "resuming_sequence": "{{ nodes.papers_open.output.id }}"
-      }
+      "record": "{{ nodes.file.output.rows.0.id }}"
      }
     },
     "position": {
-     "x": 1440,
+     "x": 1680,
      "y": 1600
     },
     "on_error": "branch"
    },
    {
-    "id": "papers_can_resume",
+    "id": "papers_bound_check",
+    "kind": "tool",
+    "title": "May we finish the linked letter?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "may_resume_bound_papers",
+      "record": "{{ nodes.file.output.rows.0.id }}"
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 1760
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "papers_can_prepare",
     "kind": "condition",
     "title": "Can the draft be prepared now?",
     "config": {
+     "match": "any",
      "rules": [
       {
-       "value": "{{ nodes.papers_resume_check.output.pass }}",
+       "value": "{{ nodes.papers_ask.output.pass | default(false) }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.papers_resume_check.output.pass | default(false) }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.papers_bound_check.output.pass | default(false) }}",
        "op": "is_true"
       }
      ]
     },
     "position": {
-     "x": 1680,
+     "x": 1920,
      "y": 1600
     }
    },
@@ -2015,7 +2079,7 @@
    },
    {
     "from": "papers_pending",
-    "to": "free",
+    "to": "papers_ask",
     "port": "no"
    },
    {
@@ -2024,7 +2088,7 @@
    },
    {
     "from": "papers_same_review",
-    "to": "papers_resume_check",
+    "to": "papers_bound",
     "port": "yes"
    },
    {
@@ -2033,23 +2097,36 @@
     "port": "no"
    },
    {
-    "from": "papers_resume_check",
-    "to": "papers_can_resume"
+    "from": "papers_bound",
+    "to": "papers_bound_check",
+    "port": "yes"
    },
    {
-    "from": "papers_can_resume",
+    "from": "papers_bound",
+    "to": "papers_resume_check",
+    "port": "no"
+   },
+   {
+    "from": "papers_ask",
+    "to": "papers_can_prepare"
+   },
+   {
+    "from": "papers_resume_check",
+    "to": "papers_can_prepare"
+   },
+   {
+    "from": "papers_bound_check",
+    "to": "papers_can_prepare"
+   },
+   {
+    "from": "papers_can_prepare",
     "to": "papers_text",
     "port": "yes"
    },
    {
-    "from": "papers_can_resume",
+    "from": "papers_can_prepare",
     "to": "one_at_a_time",
     "port": "no"
-   },
-   {
-    "from": "question",
-    "to": "papers_text",
-    "port": "application_ready"
    },
    {
     "from": "papers_send",
@@ -2136,7 +2213,17 @@
     "port": "error"
    },
    {
+    "from": "papers_ask",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
     "from": "papers_resume_check",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
+    "from": "papers_bound_check",
     "to": "not_now",
     "port": "error"
    },
