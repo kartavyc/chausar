@@ -2598,7 +2598,9 @@
       "ready",
       "stop",
       "stopped",
-      "retry"
+      "retry",
+      "repair",
+      "restore"
     ],
     "transitions": [
       [
@@ -2612,6 +2614,16 @@
         "stopping"
       ],
       [
+        "queued",
+        "repair",
+        "starting"
+      ],
+      [
+        "queued",
+        "restore",
+        "stopping"
+      ],
+      [
         "starting",
         "ready",
         "running"
@@ -2622,8 +2634,28 @@
         "stopping"
       ],
       [
+        "starting",
+        "repair",
+        "starting"
+      ],
+      [
+        "starting",
+        "restore",
+        "stopping"
+      ],
+      [
         "running",
         "stop",
+        "stopping"
+      ],
+      [
+        "running",
+        "repair",
+        "starting"
+      ],
+      [
+        "running",
+        "restore",
         "stopping"
       ],
       [
@@ -2632,9 +2664,34 @@
         "stopped"
       ],
       [
+        "stopping",
+        "stop",
+        "stopping"
+      ],
+      [
+        "stopping",
+        "repair",
+        "starting"
+      ],
+      [
+        "stopping",
+        "restore",
+        "stopping"
+      ],
+      [
         "stopped",
         "retry",
         "queued"
+      ],
+      [
+        "stopped",
+        "repair",
+        "starting"
+      ],
+      [
+        "stopped",
+        "restore",
+        "stopping"
       ]
     ]
   },

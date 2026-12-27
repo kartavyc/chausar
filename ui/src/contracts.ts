@@ -3244,6 +3244,7 @@ export type ConversationContext = {
   agents: ContextUse[];
   policy: ContextPolicy;
   can_compact: boolean;
+  can_compact_now: boolean;
   /** Earlier messages, folded into a summary. */
   summary?: string | null;
   messages_summarised: number;
@@ -8169,6 +8170,8 @@ export type McpTool = {
 };
 
 export type Me = {
+  /** This is the host owner's own connection, never a paired or relayed login. */
+  host_owner?: boolean;
   /** The paired participant, absent on the administrator's own devices. */
   device_id?: string | null;
   role: Role;
@@ -9933,6 +9936,8 @@ export type Part = {
   type: "note";
   text: string;
 } | {
+  type: "context_reset";
+} | {
   type: "paid_media";
   media: PaidMedia;
 } | {
@@ -11551,13 +11556,21 @@ export type Preview = {
 };
 
 export type Preview2 = {
+  review_id: string;
+  can_repair: boolean;
+  disk_present: boolean;
+  restore_supported: boolean;
+  snapshot_saved_at?: number | null;
+};
+
+export type Preview3 = {
   /** Open on this Chausar, such as `/sites/preview/<token>/`. Works for two hours. */
   path: string;
   expires_at: number;
   n: number;
 };
 
-export type Preview3 = {
+export type Preview4 = {
   title: string;
   summary: string;
   plan: Plan2;
@@ -12563,6 +12576,7 @@ export type Record2 = {
   disk_used_bytes?: number | null;
   disk_free_bytes?: number | null;
   error?: string | null;
+  recovery_pending: boolean;
 };
 
 export type RecordBelongs = {
@@ -12616,6 +12630,14 @@ export type Recording = {
 export type RecordingIn = {
   tab: string;
 };
+
+export type Recover = {
+  id: string;
+  review_id: string;
+  action: RecoveryAction;
+};
+
+export type RecoveryAction = "repair" | "restore";
 
 /** A rectangle as fractions of the canvas: `{x: 0.1, y: 0.8, w: 0.8, h: 0.1}`. */
 export type Rect = {
@@ -19521,6 +19543,10 @@ export interface Ops {
   "computer.machine_list_files": { input: FileInput2; output: string[] };
   /** Read a file from the assigned computer (fetch) */
   "computer.machine_read_file": { input: FileInput2; output: TextFile };
+  /** Recover one remote computer (spend) */
+  "computer.machine_recover": { input: Recover; output: Record2 };
+  /** Check recovery for a remote computer (fetch) */
+  "computer.machine_recovery_preview": { input: ById3; output: Preview2 };
   /** Start a remote computer (spend) */
   "computer.machine_start": { input: ById3; output: Record2 };
   /** Stop a remote computer (send) */
@@ -19805,6 +19831,8 @@ export interface Ops {
   "conversations.clear": { input: ById; output: Done };
   /** Make room in a long conversation (write) */
   "conversations.compact": { input: ById; output: Compacted };
+  /** Shorten a conversation now (write) */
+  "conversations.compact_now": { input: ById; output: Done };
   /** How full a conversation is (read) */
   "conversations.context": { input: ById; output: ConversationContext };
   /** See when long chats are shortened (read) */
@@ -19827,6 +19855,8 @@ export interface Ops {
   "conversations.read": { input: ConversationRead; output: Conversation };
   /** Delete a conversation (delete) */
   "conversations.remove": { input: ById; output: Done };
+  /** Start fresh in a conversation (write) */
+  "conversations.reset_context": { input: ById; output: Done };
   /** Bring back a conversation (write) */
   "conversations.restore": { input: ById; output: Conversation };
   /** Resume a conversation (write) */
@@ -20770,7 +20800,7 @@ export interface Ops {
   /** Pause a playbook (admin) */
   "playbooks.pause": { input: ById4; output: View3 };
   /** Preview a playbook (read) */
-  "playbooks.preview": { input: PreviewInput; output: Preview3 };
+  "playbooks.preview": { input: PreviewInput; output: Preview4 };
   /** Score a prospect (read) */
   "playbooks.qualify": { input: QualifyInput; output: Qualified };
   /** Remove a playbook (admin) */
@@ -20972,7 +21002,7 @@ export interface Ops {
   /** Measure the client's old website (write) */
   "sites.measure_old": { input: OldIn; output: unknown };
   /** Look at a website version (write) */
-  "sites.preview": { input: VersionIn; output: Preview2 };
+  "sites.preview": { input: VersionIn; output: Preview3 };
   /** Website link status (read) */
   "sites.publication": { input: SiteId; output: SitePublication };
   /** Copy a website link (read) */

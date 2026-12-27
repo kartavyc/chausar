@@ -501,6 +501,10 @@
       "crate": "careers"
     },
     {
+      "text": "A disk still exists for this computer. Restoring it would overwrite files.",
+      "crate": "computer"
+    },
+    {
       "text": "A document has between 1 and 200 lines.",
       "crate": "business"
     },
@@ -1961,6 +1965,10 @@
       "crate": "connect"
     },
     {
+      "text": "Assign an agent before repairing this remote computer.",
+      "crate": "computer"
+    },
+    {
       "text": "Assign an agent before starting this remote computer.",
       "crate": "computer"
     },
@@ -3029,6 +3037,14 @@
       "crate": "connect"
     },
     {
+      "text": "Check recovery again before continuing.",
+      "crate": "computer"
+    },
+    {
+      "text": "Check recovery for a remote computer",
+      "crate": "computer"
+    },
+    {
       "text": "Check replies before marking work finished",
       "crate": "agents"
     },
@@ -3638,6 +3654,14 @@
     },
     {
       "text": "Choose a one-to-one conversation to clear.",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose a one-to-one conversation to shorten.",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose a one-to-one conversation to start fresh.",
       "crate": "agents"
     },
     {
@@ -12105,6 +12129,18 @@
       "crate": "careers"
     },
     {
+      "text": "Recover a remote computer",
+      "crate": "computer"
+    },
+    {
+      "text": "Recover one remote computer",
+      "crate": "computer"
+    },
+    {
+      "text": "Recovery is already in progress for this computer.",
+      "crate": "computer"
+    },
+    {
       "text": "Recurring revenue",
       "crate": "business"
     },
@@ -14129,6 +14165,10 @@
       "crate": "files"
     },
     {
+      "text": "Shorten a conversation now",
+      "crate": "agents"
+    },
+    {
       "text": "Shorten it, or start a new conversation.",
       "crate": "providers"
     },
@@ -14606,6 +14646,10 @@
     },
     {
       "text": "Start background side work",
+      "crate": "agents"
+    },
+    {
+      "text": "Start fresh in a conversation",
       "crate": "agents"
     },
     {
@@ -16917,6 +16961,10 @@
       "crate": "content"
     },
     {
+      "text": "The chat changed while it was being shortened. Try again.",
+      "crate": "agents"
+    },
+    {
       "text": "The chat, task or AI changed. Ask the agent to make a new side work request.",
       "crate": "agents"
     },
@@ -16967,6 +17015,10 @@
     {
       "text": "The computed field \"{title}\" needs a formula.",
       "crate": "business"
+    },
+    {
+      "text": "The computer or its saved disk changed since the review.",
+      "crate": "computer"
     },
     {
       "text": "The connection to the {what} server dropped.",
@@ -17447,6 +17499,10 @@
     {
       "text": "The mailbox the messages went through keeps its own copies; it is the client's.",
       "crate": "market"
+    },
+    {
+      "text": "The marker keeps earlier messages outside the active chat.",
+      "crate": "agents"
     },
     {
       "text": "The meeting changed. The draft was discarded.",
@@ -18067,6 +18123,10 @@
     {
       "text": "The provider had a problem ({status}).",
       "crate": "content"
+    },
+    {
+      "text": "The provider has not confirmed recovery yet.",
+      "crate": "computer"
     },
     {
       "text": "The provider is busy or the account hit its limit.",
@@ -18773,6 +18833,10 @@
       "crate": "agents"
     },
     {
+      "text": "There is no more history to shorten.",
+      "crate": "agents"
+    },
+    {
       "text": "There is no morning message here: the old service's daily round-up was not rebuilt, so there is no list on this side to hold against its list. Read the old list yourself before moving.",
       "crate": "careers"
     },
@@ -18815,6 +18879,10 @@
     {
       "text": "There is no put back copy to answer for.",
       "crate": "careers"
+    },
+    {
+      "text": "There is no saved disk for this computer.",
+      "crate": "computer"
     },
     {
       "text": "There is no setting called \"{k}\".",
@@ -19415,6 +19483,10 @@
     {
       "text": "This computer, with its own speech program. Nothing leaves it.",
       "crate": "content"
+    },
+    {
+      "text": "This computer’s original disk cannot be repaired.",
+      "crate": "computer"
     },
     {
       "text": "This computer’s original provider is unavailable.",
@@ -20055,6 +20127,10 @@
     {
       "text": "This recording contains text that a workflow could run as an instruction. Teach the steps in your own words instead.",
       "crate": "browser"
+    },
+    {
+      "text": "This remote computer provider does not support recovery.",
+      "crate": "computer"
     },
     {
       "text": "This reply already started background side work.",
@@ -21447,6 +21523,18 @@
     {
       "text": "Wait for its approval, or choose another one.",
       "crate": "careers"
+    },
+    {
+      "text": "Wait for recovery to finish or stop this computer.",
+      "crate": "computer"
+    },
+    {
+      "text": "Wait for replies and queued messages before shortening this chat.",
+      "crate": "agents"
+    },
+    {
+      "text": "Wait for replies and queued messages before starting fresh.",
+      "crate": "agents"
     },
     {
       "text": "Wait for some to finish first.",

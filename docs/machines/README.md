@@ -840,11 +840,22 @@ stateDiagram-v2
     [*] --> queued
     queued --> starting: start
     queued --> stopping: stop
+    queued --> starting: repair
+    queued --> stopping: restore
     starting --> running: ready
     starting --> stopping: stop
+    starting --> starting: repair
+    starting --> stopping: restore
     running --> stopping: stop
+    running --> starting: repair
+    running --> stopping: restore
     stopping --> stopped: stopped
+    stopping --> stopping: stop
+    stopping --> starting: repair
+    stopping --> stopping: restore
     stopped --> queued: retry
+    stopped --> starting: repair
+    stopped --> stopping: restore
 ```
 
 | State | Final | Meaning |
