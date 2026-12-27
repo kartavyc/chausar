@@ -57,6 +57,7 @@ import { WaitForRoutine } from "./wait-routine";
 import { NewTask } from "@/features/work/new-task";
 import { useBackdropPreference } from "./backdrop";
 import { MemoryService } from "./memory-service";
+import { canClearChannel, channelClearPreview, ClearChannel, type ChannelClearReview } from "./clear-channel";
 
 /** Everything that can be done to a conversation. */
 export function ConversationMenu({
@@ -75,6 +76,8 @@ export function ConversationMenu({
   const resetContext = "conversations.reset_context";
   const hasReset = useHas(resetContext);
   const reset = useAction(resetContext);
+  const channelReview = useHas(channelClearPreview);
+  const [clearFor, setClearFor] = useState<{ id: string; workspace: string; review: ChannelClearReview }>();
   const [memoryFor, setMemoryFor] = useState<string>();
   const [newTaskFor, setNewTaskFor] = useState<string>();
   const jobs = useHas("tasks.chat_jobs");
@@ -111,6 +114,13 @@ export function ConversationMenu({
   const remove = useAction("conversations.remove", { onSuccess: () => go("/chat", { replace: true }) });
   // Only what this device may do is offered: a viewer looks, and deleting for good is the owner's.
   const can = useCan();
+  const mayClearChannel =
+    clearHistory &&
+    channelReview &&
+    can("conversations.clear") &&
+    can(channelClearPreview) &&
+    canClearChannel(c);
+  const previewClear = useAction(channelClearPreview);
   const access = useConversationAccess(c);
   const chats = access("chat");
   const manages = access("manage");
@@ -320,6 +330,19 @@ export function ConversationMenu({
             if (yes) void call("conversations.clear", { id }).catch((e) => toastError(asError(e)));
           }),
       },
+    mayClearChannel && {
+      label: t("Clear channel history"),
+      icon: Eraser,
+      danger: true,
+      disabled: previewClear.isPending,
+      onSelect: () =>
+        previewClear.mutate(
+          { id },
+          {
+            onSuccess: (review) => setClearFor({ id, workspace: ws, review: review as ChannelClearReview }),
+          },
+        ),
+    },
   ];
   const choices = items.filter((i) => i && i !== "separator");
   if (!choices.length) return null;
@@ -345,6 +368,9 @@ export function ConversationMenu({
       )}
       {mayShareMemory && memoryFor === id && (
         <MemoryService key={id} id={id} close={() => setMemoryFor(undefined)} />
+      )}
+      {mayClearChannel && clearFor?.id === id && clearFor.workspace === ws && (
+        <ClearChannel key={id} id={id} initial={clearFor.review} close={() => setClearFor(undefined)} />
       )}
       {mayStart && newTaskFor === id && (
         <NewTask key={id} conversation={c} onClose={() => setNewTaskFor(undefined)} />

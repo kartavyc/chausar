@@ -910,4 +910,8 @@ export const hi: Words = {
   "Only the owner can clear a conversation.": "केवल मालिक बातचीत मिटा सकता है।",
   "Choose a one-to-one conversation to clear.": "मिटाने के लिए किसी एक एजेंट वाली बातचीत को चुनें।",
   "Clear a conversation": "एक बातचीत मिटाएँ",
+  "Review clearing a team channel": "टीम चैनल का इतिहास मिटाने से पहले समीक्षा करें",
+  "Choose a main team chat to clear.": "मिटाने के लिए टीम की मुख्य चैट चुनें।",
+  "The channel, its history or its audience changed. Review it before clearing.":
+    "चैनल, उसका इतिहास या उसके पाठक बदल गए हैं। मिटाने से पहले फिर से समीक्षा करें।",
 };

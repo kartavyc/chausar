@@ -418,6 +418,109 @@ async fn clearing_history_stops_the_turn_before_touching_its_files_and_catches_a
     assert_eq!(kept(&d), 0);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn clearing_a_channel_stops_its_turn_and_reports_only_its_provider_cleanup() {
+    let (brain, hub) = (Scripted::echo(), ProviderHub::empty());
+    let runtime = Arc::new(Stopping {
+        brain: brain.clone(),
+        stopped: tokio::sync::Notify::new(),
+        finish: tokio::sync::Notify::new(),
+    });
+    hub.add("stops", "Stops", runtime.clone());
+    let d = Desk::on(hub.clone(), brain).await;
+    let lead = id(&d.lead().await);
+    let partner = d.agent("Mira").await;
+    let channel = in_chat(&d, &[&lead, &partner]).await;
+    let child = id(&d.ok("conversations.discuss", json!({"channel_id":channel,"title":"Samples"})).await);
+    let other = d.chat().await;
+    let run = text(&d.say(&channel, "Channel transcript canary").await, "run_id");
+    eventually("the active channel session to bind", || kept(&d) == 1).await;
+    let room = json!({"conversation_id":channel});
+    d.ok("messages.send", json!({"conversation_id":channel,"text":"Queued canary","mode":"queue"})).await;
+
+    let files = d.home.root().join("fixture-history");
+    std::fs::create_dir(&files).unwrap();
+    std::fs::write(files.join("older"), "Local transcript").unwrap();
+    std::fs::write(files.join("unrelated"), "Keep this transcript").unwrap();
+    hub.add(
+        "files",
+        "Fixture files",
+        Arc::new(LocalHistory { brain: d.brain.clone(), files: files.clone() }),
+    );
+    hub.add("keeps", "Fixture failure", Arc::new(Keeps(d.brain.clone(), false)));
+    bind(&d, &channel, &lead, "files", "older");
+    bind(&d, &channel, &lead, "files", "archive-only");
+    bind(&d, &channel, &partner, "keeps", "fails");
+    bind(&d, &channel, &partner, "files", "shared-id#old");
+    bind(&d, &child, &partner, "files", "shared-id#new");
+    bind(&d, &other, &lead, "files", "unrelated");
+
+    let target = json!({"id":channel});
+    let review = d.ok("conversations.clear_preview", target.clone()).await;
+    assert_eq!(review["active"], 1);
+    assert_eq!(review["queued"], 1);
+    assert_eq!(review["provider_copies"], 5);
+    assert_eq!(review["cleanup"], json!([]));
+    bind(&d, &channel, &lead, "files", "another-archive");
+    assert_eq!(
+        d.call("conversations.clear", json!({"id":channel,"revision":review["revision"]}))
+            .await
+            .unwrap_err()
+            .code,
+        Code::Conflict,
+    );
+    assert_eq!(cleaning(&d, "another-archive"), (String::new(), 0));
+    let review = d.ok("conversations.clear_preview", target.clone()).await;
+    d.ok("conversations.clear", json!({"id":channel,"revision":review["revision"]})).await;
+    tokio::time::timeout(Duration::from_secs(10), runtime.stopped.notified()).await.unwrap();
+    eventually("provider cleanup waits until the old turn settles", || {
+        d.k.db().read(|c| {
+            Ok(c.query_row(
+                "SELECT run_at>created_at FROM jobs WHERE kind='agents.leave_session' AND payload->>'$.session'='in-use'",
+                [], |r| r.get::<_, bool>(0),
+            )?)
+        }).unwrap()
+    }).await;
+    assert!(d.brain.forgotten().is_empty());
+    assert!(files.join("older").exists());
+    assert_eq!(d.call("runs.get", json!({"id":run})).await.unwrap_err().code, Code::NotFound);
+    assert_eq!(d.ok("messages.queue", room.clone()).await, json!([]));
+    assert_eq!(d.ok("messages.list", room.clone()).await, json!([]));
+    assert_eq!(d.ok("messages.search", json!({"query":"canary","conversation_id":channel})).await, json!([]));
+
+    runtime.finish.notify_one();
+    forgotten(&d, &["in-use", "arrived-after-delete"]).await;
+    eventually("all scoped cleanup outcomes settle", || {
+        cleaning(&d, "older").0 == "done"
+            && cleaning(&d, "shared-id#old").0 == "done"
+            && cleaning(&d, "archive-only").0 == "done"
+            && cleaning(&d, "fails") == ("failed".into(), 1)
+    })
+    .await;
+    let after = d.ok("conversations.clear_preview", target).await;
+    for (provider, outcome) in
+        [("files", "deleted"), ("files", "archived"), ("files", "shared"), ("keeps", "failed")]
+    {
+        assert!(
+            after["cleanup"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|j| j["provider_id"] == provider && j["outcome"] == outcome),
+            "{after}"
+        );
+    }
+    assert!(!after.to_string().contains("shared-id"));
+    assert!(!files.join("older").exists());
+    assert_eq!(std::fs::read_to_string(files.join("unrelated")).unwrap(), "Keep this transcript");
+    assert_eq!(cleaning(&d, "shared-id#new"), (String::new(), 0));
+    assert_eq!(cleaning(&d, "unrelated"), (String::new(), 0));
+    assert_eq!(kept(&d), 2);
+    assert_eq!(d.ok("messages.list", room).await, json!([]));
+    assert!(d.said(&other).await.is_empty());
+    assert_eq!(d.ok("conversations.get", json!({"id":child})).await["channel_id"], channel);
+}
+
 /// A question asked on its own leaves nothing with the program; a chat keeps its session.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_question_on_its_own_leaves_nothing_with_the_program() {
