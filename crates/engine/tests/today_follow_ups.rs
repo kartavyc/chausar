@@ -157,7 +157,12 @@ async fn live_grants_legacy_history_and_held_workspaces_are_enforced_on_the_sour
     assert!(owner.call(CHANGE, request(&item, &legacy, "close", Value::Null)).await.is_err());
 
     for autonomy in ["suggest", "prepare", "within_limits", "autonomous"] {
-        let agent = ok(&owner, "agents.create", json!({"name":"Sample helper","autonomy":autonomy})).await;
+        let agent = ok(
+            &owner,
+            "agents.create",
+            json!({"name":format!("Sample helper {autonomy}"),"autonomy":autonomy}),
+        )
+        .await;
         let agent = testkit::agent(&k, agent["id"].as_str().unwrap());
         assert!(agent.call(STATE, json!({"refs":refs})).await.is_err());
         assert_ne!(agent.call(CHANGE, review.clone()).await.unwrap_err().code, Code::ApprovalRequired);

@@ -228,7 +228,16 @@ async fn decide(c: &Ctx, i: Decide) -> Result<Decision> {
     // Review with the usual source operations and their existing access rules. A
     // concurrent commit invalidates that read before any private decision is written.
     let observer = c.k.db().observe_commits()?;
-    for _ in 0..4 {
+    // Startup and background jobs can commit unrelated rows in quick succession.
+    // Give those writers a chance to finish before rereading all source evidence.
+    // A changed review, grant or previous decision still fails immediately.
+    for delay_ms in [0, 2, 4, 8, 16, 32, 64, 128, 256] {
+        if delay_ms > 0 {
+            tokio::select! {
+                _ = c.cancel.cancelled() => return Err(conflict()),
+                _ = tokio::time::sleep(std::time::Duration::from_millis(delay_ms)) => {}
+            }
+        }
         let version = observer.version()?;
         let (w, _, scope) = c.read(|db| live(c, db))?;
         if i.scope != scope {
