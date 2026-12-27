@@ -47,9 +47,9 @@
       },
       {
         "id": "OB-agents-008",
-        "status": "partial",
-        "file": "ui/tests/e2e/agent-history-pages.spec.ts",
-        "note": "Search reaches imported conversations behind more than a thousand newer chats and excludes hidden ones. The row menu opens history, with summary and clear controls. Retried file removal after agent deletion remains unverified."
+        "status": "tested",
+        "file": "crates/agents/tests/sessions.rs",
+        "note": "Desktop checks exercise history, new chats and agent removal. Local engine checks stop active work, catch late sessions and retry only owned file removal after restart. Shared and unrelated chats survive."
       },
       {
         "id": "OB-agents-009",
@@ -191,9 +191,9 @@
       },
       {
         "id": "OB-agents-032",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/agents/tests/sessions.rs",
-        "note": "Chausar requests runtime cleanup and warns about retained copies. Verify real provider outcomes for a shared conversation with several sessions, including archive only, failure and an unrelated chat that must survive."
+        "note": "Local provider doubles cover removal, archive-only replies, retained copies, failure and late sessions. Local Codex and Claude fixtures verify the archive report and scoped file handling. Real accounts were not touched."
       },
       {
         "id": "OB-agents-033",
@@ -427,7 +427,7 @@
         "id": "OB-workspace-004",
         "status": "partial",
         "file": "ui/tests/e2e/agent-computers.spec.ts",
-        "note": "All computers shows unread counts per agent on expansion. Use Control and Command with a number on Mac, Control and Shift elsewhere, or click Switch. Tested on two local servers. A permanent draggable server strip and real remote key delivery are still unverified."
+        "note": "Seven local checks exercise the persistent rail, unread badges, changing linked computers and reordering in Hindi. Clearing one badge preserves the other. Actual remote delivery remains unverified."
       },
       {
         "id": "OB-workspace-005",
@@ -521,9 +521,9 @@
       },
       {
         "id": "OB-workspace-020",
-        "status": "partial",
-        "file": "ui/tests/e2e/home-follow-ups.spec.ts",
-        "note": "Four desktop checks cover cross-server ranking, stale work and revocation. Member decisions now use the source server. The simultaneous decision test intermittently rejected both writers. The retry fix needs a new engine run."
+        "status": "tested",
+        "file": "crates/engine/tests/today_follow_ups.rs",
+        "note": "Four desktop checks on local servers cover ranking, history, stale work and revocation. After correcting retries, two engine runs passed simultaneous decisions, durable per-reader access and held workspaces."
       },
       {
         "id": "OB-workspace-021",
@@ -683,9 +683,9 @@
       },
       {
         "id": "OB-providers-022",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-model-program.spec.ts",
-        "note": "The owner can check for a newly available or updated AI program in chat without connecting or starting a turn. An agent cannot start this check itself."
+        "status": "tested",
+        "file": "crates/agents/tests/new_program.rs",
+        "note": "A chat agent rechecked the requested program without starting it. Isolated discovery tests found a newly installed program and an updated version of a program previously too old."
       },
       {
         "id": "OB-providers-023",
@@ -720,8 +720,8 @@
       {
         "id": "OB-browser-002",
         "status": "partial",
-        "file": "ui/tests/e2e/browser-reader.spec.ts",
-        "note": "Read a page by heading, search and copy the text, or return to live control. Agents can also click, type, wait, scroll and capture pages. Incremental snapshots, a page script tool and repairs for malformed commands remain gaps."
+        "file": "crates/browser/src/hub/snapshot_tests.rs",
+        "note": "Repeated local snapshots reconstruct the outline, retire removed targets and isolate tab, grant, agent and document changes. Four desktop element-sharing checks failed after these changes. Fixes await a combined run. Script execution and malformed tool recovery remain open."
       },
       {
         "id": "OB-browser-003",
@@ -1020,8 +1020,8 @@
       {
         "id": "OB-communications-004",
         "status": "partial",
-        "file": "ui/tests/e2e/whatsapp-device.spec.ts",
-        "note": "A separate WAHA bridge handles linking, direct chat and reviewed replies. Local tests cover expiry, unlinking, opt-out before dispatch and replays. Group posts, media and real phone pairing remain open."
+        "file": "crates/connect/tests/whatsapp_device.rs",
+        "note": "The local WAHA bridge fixture checks linking, expiry, disconnect, media, consent and replay. The new opt-out check during attachment loading awaits rerun. Real phone pairing and live delivery remain unverified."
       },
       {
         "id": "OB-communications-005",
@@ -3101,9 +3101,9 @@
         "id": "RZ-091",
         "area": "Apps",
         "name": "Moderate plugin submissions for a shared directory",
-        "status": "missing",
-        "file": "ui/src/features/market/sharing.tsx",
-        "note": "Local package sharing is the nearest workflow. No public repository submission inbox with operator review and confirmation notices was found.",
+        "status": "partial",
+        "file": "crates/market/tests/catalogue/community.rs",
+        "note": "Review and resubmission of shared directory releases are implemented. Local and cross-workspace tests are pending. Hosted publication remains unverified.",
         "upstream": [
           "apps/api/src/integrations/plugin-submissions.ts",
           "apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx"
@@ -3113,9 +3113,9 @@
         "id": "RZ-092",
         "area": "Administration",
         "name": "Authorize external MCP clients to run and follow bot tasks",
-        "status": "missing",
-        "file": "crates/agents/src/mcp.rs",
-        "note": "The runtime endpoint uses a turn-scoped token and toolbox. It does not provide persistent client grants for listing bots, creating tasks, waiting for replies and sending follow-ups.",
+        "status": "partial",
+        "file": "crates/engine/tests/openai_compat/mcp_client.rs",
+        "note": "Loopback MCP client endpoint accepts separately scoped revocable keys to start and follow work. Integrated tests for audience separation and key ownership are pending.",
         "upstream": [
           "apps/api/src/bot-access/mcp-route.ts",
           "packages/auth/src/mcp-oauth.ts"
@@ -3482,7 +3482,7 @@
         "name": "Install a page as a standalone desktop launcher",
         "status": "partial",
         "file": "crates/dashboards/tests/desktop_page.rs",
-        "note": "A launcher grants access to one exact saved page and excludes live record tables. Local Rust tests cover page visibility. Installed launch on each desktop operating system remains unverified.",
+        "note": "Page launchers are scoped to the approved version and login. Tests cover read access. Removing stale launchers after archival awaits a new run. Installed launch on each OS remains unverified.",
         "upstream": [
           "apps/desktop/src/main/page-apps/page-app-installer.ts",
           "apps/desktop/src/main/page-apps/launchers.ts",
@@ -3494,8 +3494,8 @@
         "area": "Apps",
         "name": "Revoke one installed page without deleting the page",
         "status": "partial",
-        "file": "crates/dashboards/tests/desktop_page.rs",
-        "note": "The desktop grant is separate from the saved page and binds its version and account. Revocation in an installed OS launcher remains unverified.",
+        "file": "crates/engine/tests/desktop_questions.rs",
+        "note": "Restart and grant changes are checked before a question runs. Removing network and folder permissions from model turns and revoking archived copies need a combined test. No installed copy was changed.",
         "upstream": [
           "apps/api/src/content/page-apps.ts",
           "apps/desktop/src/main/page-apps/registry.ts"
@@ -3935,9 +3935,9 @@
         "id": "RZ-161",
         "area": "Messaging",
         "name": "Link direct messages from Microsoft Teams or Feishu/Lark",
-        "status": "missing",
-        "file": "crates/connect/src/adapters/mod.rs",
-        "note": "The built-in connector registry has no matching personal chat adapters for these services. Calendar access and a generic tool connection do not establish inbound bot messaging.",
+        "status": "partial",
+        "file": "ui/tests/e2e/teams-lark.spec.ts",
+        "note": "Teams and Feishu/Lark support direct conversations and reviewed replies. Four English and Hindi fixture checks covered owner restrictions and stale reviews. Policy and grant changes need a fresh combined run. No live sign-in or delivery.",
         "upstream": [
           "packages/adapters/src/providers/messaging/teams/teams-messaging.ts",
           "packages/adapters/src/providers/messaging/lark/lark-messaging.ts"
@@ -4028,9 +4028,9 @@
         "id": "RZ-169",
         "area": "Computer",
         "name": "Create and clean up disposable development sandboxes",
-        "status": "missing",
-        "file": "crates/confine/src/lib.rs",
-        "note": "Confinement limits an individual process on supported hosts. It does not provision disposable Linux machines with a space quota and remote cleanup.",
+        "status": "partial",
+        "file": "crates/computer/src/sandbox/tests.rs",
+        "note": "An optional Podman backend provisions and retires disposable development sandboxes. Isolated lifecycle fixtures await the central run. No real container was provisioned.",
         "upstream": [
           "packages/adapters/src/computers/dev-sandboxes/dev-sandbox-service.ts",
           "packages/adapters/src/computers/dev-sandboxes/dev-sandbox-cleanup.ts"
@@ -4200,7 +4200,7 @@
         "name": "Expose bots as models to an OpenAI-compatible client",
         "status": "partial",
         "file": "crates/engine/tests/openai_compat.rs",
-        "note": "Opt-in model listing, isolated conversations, streaming, disconnect, revocation and export filtering passed with a simulated provider. Review found overly broad client credentials and access through ordinary conversation operations. The API is not ready for use with other readers.",
+        "note": "Local fixtures cover bot listing, streaming, disconnect and access filtering. Changes to bind the listener, credentials, conversation reader and year totals need fresh integrated tests. No real provider responses were used.",
         "upstream": [
           "apps/api/src/bot-access/openai-compat.ts",
           "apps/api/src/bot-access/public-api-routes.ts"
