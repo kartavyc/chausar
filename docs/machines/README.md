@@ -840,14 +840,28 @@ Stored in `content_generations`.
 ```mermaid
 stateDiagram-v2
     [*] --> queued
+    queued --> dispatching: dispatch
     queued --> submitted: submit
     queued --> done: finish
     queued --> failed: fail
     queued --> uncertain: lose_track
     queued --> cancelled: cancel
+    dispatching --> stopping: stop
+    dispatching --> submitted: submit
+    dispatching --> done: finish
+    dispatching --> failed: fail
+    dispatching --> uncertain: lose_track
+    dispatching --> cancelled: cancel
+    stopping --> paused: submit
+    stopping --> done: finish
+    stopping --> failed: fail
+    stopping --> uncertain: lose_track
     submitted --> done: finish
     submitted --> failed: fail
-    submitted --> cancelled: cancel
+    submitted --> paused: pause
+    paused --> done: finish
+    paused --> failed: fail
+    paused --> submitted: resume
     uncertain --> queued: retry
     uncertain --> failed: fail
     failed --> queued: retry
@@ -858,10 +872,13 @@ stateDiagram-v2
 | State | Final | Meaning |
 |---|---|---|
 | queued |  | About to be sent. |
-| submitted |  | The provider is working on it. |
+| dispatching |  | Waiting for an answer from the provider. |
+| stopping |  | Waiting for the original request to settle. The provider may still finish and charge. |
+| submitted |  | The provider accepted this job. Checking for results. |
+| paused |  | Checks stopped. The provider may still finish and charge. |
 | done | yes | Finished; results are in the library. |
-| failed |  | Did not work. Nothing more will be charged for it. |
-| uncertain |  | We cannot tell whether the provider received it. It will not be sent again until you check. |
+| failed |  | Did not work. Check the provider for any charges. |
+| uncertain |  | We cannot tell whether the provider received it. It will not be sent again automatically. |
 | cancelled | yes | Stopped on request. |
 
 ## content_project

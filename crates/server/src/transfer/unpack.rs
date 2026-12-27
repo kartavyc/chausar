@@ -467,6 +467,9 @@ pub fn bring_in(
             {
                 return Err(not_one_workspace(format!("a row of {table} belongs elsewhere")));
             }
+            if table == "content_generations" {
+                super::portable_generation(&cols, &mut row);
+            }
             // Upload retries belong only to the device and engine which admitted the request.
             if table == "files"
                 && let Some(i) = cols.iter().position(|c| c == "upload_key")

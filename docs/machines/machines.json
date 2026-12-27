@@ -2611,9 +2611,24 @@
         "explain": "About to be sent."
       },
       {
+        "name": "dispatching",
+        "terminal": false,
+        "explain": "Waiting for an answer from the provider."
+      },
+      {
+        "name": "stopping",
+        "terminal": false,
+        "explain": "Waiting for the original request to settle. The provider may still finish and charge."
+      },
+      {
         "name": "submitted",
         "terminal": false,
-        "explain": "The provider is working on it."
+        "explain": "The provider accepted this job. Checking for results."
+      },
+      {
+        "name": "paused",
+        "terminal": false,
+        "explain": "Checks stopped. The provider may still finish and charge."
       },
       {
         "name": "done",
@@ -2623,12 +2638,12 @@
       {
         "name": "failed",
         "terminal": false,
-        "explain": "Did not work. Nothing more will be charged for it."
+        "explain": "Did not work. Check the provider for any charges."
       },
       {
         "name": "uncertain",
         "terminal": false,
-        "explain": "We cannot tell whether the provider received it. It will not be sent again until you check."
+        "explain": "We cannot tell whether the provider received it. It will not be sent again automatically."
       },
       {
         "name": "cancelled",
@@ -2637,6 +2652,10 @@
       }
     ],
     "events": [
+      "dispatch",
+      "stop",
+      "pause",
+      "resume",
       "submit",
       "finish",
       "fail",
@@ -2645,6 +2664,11 @@
       "cancel"
     ],
     "transitions": [
+      [
+        "queued",
+        "dispatch",
+        "dispatching"
+      ],
       [
         "queued",
         "submit",
@@ -2671,6 +2695,56 @@
         "cancelled"
       ],
       [
+        "dispatching",
+        "stop",
+        "stopping"
+      ],
+      [
+        "dispatching",
+        "submit",
+        "submitted"
+      ],
+      [
+        "dispatching",
+        "finish",
+        "done"
+      ],
+      [
+        "dispatching",
+        "fail",
+        "failed"
+      ],
+      [
+        "dispatching",
+        "lose_track",
+        "uncertain"
+      ],
+      [
+        "dispatching",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "stopping",
+        "submit",
+        "paused"
+      ],
+      [
+        "stopping",
+        "finish",
+        "done"
+      ],
+      [
+        "stopping",
+        "fail",
+        "failed"
+      ],
+      [
+        "stopping",
+        "lose_track",
+        "uncertain"
+      ],
+      [
         "submitted",
         "finish",
         "done"
@@ -2682,8 +2756,23 @@
       ],
       [
         "submitted",
-        "cancel",
-        "cancelled"
+        "pause",
+        "paused"
+      ],
+      [
+        "paused",
+        "finish",
+        "done"
+      ],
+      [
+        "paused",
+        "fail",
+        "failed"
+      ],
+      [
+        "paused",
+        "resume",
+        "submitted"
       ],
       [
         "uncertain",

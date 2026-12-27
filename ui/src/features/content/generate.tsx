@@ -300,7 +300,14 @@ export function Form({
             )}
             {shapes.length > 0 && (
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={t("Shape")}>
+                <Field
+                  label={t("Shape")}
+                  hint={
+                    aspect && shape && aspect !== shape
+                      ? t("This provider uses {shape} instead of {requested}.", { shape, requested: aspect })
+                      : undefined
+                  }
+                >
                   <Select
                     value={"shape/" + shape}
                     onChange={change((v: string) => setAspect(v.slice("shape/".length)))}

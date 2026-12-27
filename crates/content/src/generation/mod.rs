@@ -5,6 +5,7 @@
 pub mod adapters;
 mod draft;
 mod options;
+mod recovery;
 mod spend;
 pub use options::GenerationOptions;
 mod yes;
@@ -16,7 +17,7 @@ use adapters::Queue;
 use chausar_kernel::rusqlite::{self, OptionalExtension, params};
 use chausar_kernel::{
     ById, Code, Ctx, Dispatch, Effect, Error, Facts, JobCtx, JobHandler, Kernel, Money, Ms, NewEvent, NewJob,
-    Op, Outcome, Result, SECOND, Secret, Setup, json_col, new_id,
+    Op, Outcome, Result, Secret, Setup, json_col, new_id,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -27,15 +28,21 @@ chausar_kernel::machine! {
     GenerationMachine: "content_generation" on "content_generations";
     states GenerationState {
         Queued = "queued" ("About to be sent."),
-        Submitted = "submitted" ("The provider is working on it."),
+        Dispatching = "dispatching" ("Waiting for an answer from the provider."),
+        Stopping = "stopping" ("Waiting for the original request to settle. The provider may still finish and charge."),
+        Submitted = "submitted" ("The provider accepted this job. Checking for results."),
+        Paused = "paused" ("Checks stopped. The provider may still finish and charge."),
         Done = "done" final ("Finished; results are in the library."),
-        Failed = "failed" ("Did not work. Nothing more will be charged for it."),
-        Uncertain = "uncertain" ("We cannot tell whether the provider received it. It will not be sent again until you check."),
+        Failed = "failed" ("Did not work. Check the provider for any charges."),
+        Uncertain = "uncertain" ("We cannot tell whether the provider received it. It will not be sent again automatically."),
         Cancelled = "cancelled" final ("Stopped on request."),
     }
-    events GenerationEvent { Submit = "submit", Finish = "finish", Fail = "fail", LoseTrack = "lose_track", Retry = "retry", Cancel = "cancel" }
-    Queued: Submit => Submitted, Finish => Done, Fail => Failed, LoseTrack => Uncertain, Cancel => Cancelled;
-    Submitted: Finish => Done, Fail => Failed, Cancel => Cancelled;
+    events GenerationEvent { Dispatch = "dispatch", Stop = "stop", Pause = "pause", Resume = "resume", Submit = "submit", Finish = "finish", Fail = "fail", LoseTrack = "lose_track", Retry = "retry", Cancel = "cancel" }
+    Queued: Dispatch => Dispatching, Submit => Submitted, Finish => Done, Fail => Failed, LoseTrack => Uncertain, Cancel => Cancelled;
+    Dispatching: Stop => Stopping, Submit => Submitted, Finish => Done, Fail => Failed, LoseTrack => Uncertain, Cancel => Cancelled;
+    Stopping: Submit => Paused, Finish => Done, Fail => Failed, LoseTrack => Uncertain;
+    Submitted: Finish => Done, Fail => Failed, Pause => Paused;
+    Paused: Finish => Done, Fail => Failed, Resume => Submitted;
     Uncertain: Retry => Queued, Fail => Failed;
     Failed: Retry => Queued;
 }
@@ -316,6 +323,12 @@ pub struct Generation {
     pub state: GenerationState,
     /// The provider's own id for the work, kept so a restart checks on it instead of paying again.
     pub provider_job_id: Option<String>,
+    /// An accepted job on this engine. Rechecks never submit a new request.
+    #[serde(default)]
+    pub can_resume: bool,
+    /// Stopping checks cannot promise a refund or stop a remote provider.
+    #[serde(default)]
+    pub notice: Option<String>,
     pub receipt_id: Option<String>,
     pub asset_ids: Vec<String>,
     pub error: Option<String>,
@@ -323,15 +336,24 @@ pub struct Generation {
     pub updated_at: Ms,
 }
 fn load(r: &rusqlite::Row) -> rusqlite::Result<Generation> {
+    let state = chausar_kernel::enum_col(r, "state")?;
+    let quote: Quote = json_col(r, "quote")?;
+    let can_resume = state == GenerationState::Paused
+        && r.get::<_, Option<String>>("provider_job_id")?.is_some()
+        && r.get::<_, Option<String>>("receipt_id")?.is_some()
+        && json_col::<Value>(r, "input")?.get("_account").is_some_and(Value::is_string);
+    let notice = recovery::notice(state, quote.paid, can_resume);
     Ok(Generation {
+        state,
+        quote,
+        can_resume,
+        notice,
         id: r.get("id")?,
         kind: chausar_kernel::enum_col(r, "kind")?,
         provider: r.get("provider")?,
         model: r.get("model")?,
         prompt: r.get("prompt")?,
-        quote: json_col(r, "quote")?,
         charge: spend::load(r)?,
-        state: chausar_kernel::enum_col(r, "state")?,
         provider_job_id: r.get("provider_job_id")?,
         receipt_id: r.get("receipt_id")?,
         asset_ids: json_col(r, "asset_ids")?,
@@ -357,9 +379,11 @@ pub struct GenerateOutcome {
 /// Where a provider lives: its public address, or one the owner set (a proxy or test server).
 pub(crate) fn base_url(k: &Kernel, p: &Provider) -> Result<String> {
     let key = format!("content.provider.{}.base_url", p.id);
-    let set: Option<String> = k.db().read(|c| {
-        Ok(c.query_row("SELECT value FROM settings WHERE key=?", [&key], |r| r.get(0)).optional()?)
-    })?;
+    k.db().read(|c| base_in(c, p, &key))
+}
+fn base_in(c: &rusqlite::Connection, p: &Provider, key: &str) -> Result<String> {
+    let set: Option<String> =
+        c.query_row("SELECT value FROM settings WHERE key=?", [key], |r| r.get(0)).optional()?;
     let base = set
         .and_then(|v| serde_json::from_str::<String>(&v).ok())
         .unwrap_or_else(|| p.default_base.to_string())
@@ -375,23 +399,7 @@ pub(crate) fn base_url(k: &Kernel, p: &Provider) -> Result<String> {
 /// and its secrets in the vault as `connection:{connection_id}:{field}`; API-key connectors use
 /// the field `token`.
 pub(crate) fn credential(k: &Kernel, ws: &str, p: &Provider) -> Result<Option<Secret>> {
-    let Some(connector) = p.connector else { return Ok(Some(Secret::new(""))) };
-    let id: Option<String> = k.db().read(|c| {
-        let has: bool = c.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='connections'", [], |r| r.get::<_, i64>(0))? > 0;
-        if !has {
-            return Ok(None);
-        }
-        Ok(c.query_row(
-            "SELECT id FROM connections WHERE workspace_id=? AND connector=? AND state IN ('ready','needs_attention') ORDER BY state='ready' DESC, coalesce(last_ok_at,0) DESC LIMIT 1",
-            params![ws, connector],
-            |r| r.get(0),
-        )
-        .optional()?)
-    })?;
-    match id {
-        Some(id) => k.vault().get(&format!("connection:{id}:token")),
-        None => Ok(None),
-    }
+    k.db().read(|db| Ok(recovery::account(db, k, ws, p)?.map(|a| a.key)))
 }
 pub fn connected(k: &Kernel, ws: &str, p: &Provider) -> bool {
     match p.id {
@@ -452,6 +460,12 @@ async fn facts(c: Ctx, v: Value) -> Facts {
         format!("count={}", i.count.unwrap_or(1).max(1)),
         format!("name={}", i.name.clone().unwrap_or_default()),
     ];
+    if let Ok(p) = provider(&q.provider)
+        && p.paid
+        && let Ok(Some(a)) = c.read(|db| recovery::account(db, &c.k, c.workspace()?, &p))
+    {
+        parts.push(a.binding);
+    }
     for r in &i.refs {
         parts.push(format!("ref={r}:{}", pin::asset_file(&c, r).await));
     }
@@ -536,10 +550,14 @@ pub async fn generate(c: &Ctx, mut i: GenerateInput) -> Result<GenerateOutcome> 
     if (q.paid && !i.confirm_cost) || i.expected_quote.take().is_some_and(|prior| prior != q) {
         return Ok(GenerateOutcome { needs_confirmation: true, quote: q, generation: None });
     }
-    let input = serde_json::to_value(&i)?;
+    let mut input = serde_json::to_value(&i)?;
     let g = c.write(|tx| {
         let id = new_id("gen");
         let run = c.actor.run_id();
+        if p.paid {
+            let a = recovery::account(tx, &c.k,&ws,&p)?.ok_or_else(||not_connected(i.kind,Some(&p)))?;
+            input["_account"] = json!(a.binding);
+        }
         let units = spend::reserve(tx, &ws, run, &i, &q)?;
         tx.execute(
             "INSERT INTO content_generations(id,workspace_id,kind,provider,model,prompt,input,quote,state,asset_ids,by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'queued','[]',?,?,?)",
@@ -568,49 +586,25 @@ impl JobHandler for Generate {
             })?)
         })?;
         let p = provider(&g.provider)?;
-        let key = credential(&job.k, &ws, &p)?.ok_or_else(|| not_connected(g.kind, Some(&p)))?;
-        let base = base_url(&job.k, &p)?;
         let queue = match p.id {
             "higgsfield" => Some(Queue::Higgsfield),
             "fal" => Some(Queue::Fal),
             "replicate" => Some(Queue::Replicate),
             _ => None,
         };
+        if !job.read(|db| recovery::current(db, &job, &g))? {
+            return Outcome::done();
+        }
         match g.state {
             GenerationState::Done
             | GenerationState::Cancelled
             | GenerationState::Failed
+            | GenerationState::Paused
             | GenerationState::Uncertain => return Outcome::done(),
-            GenerationState::Submitted => {
-                let q = queue.ok_or_else(|| Error::internal("submitted generation without a queue"))?;
-                let (status, result) = job.read(|c| {
-                    Ok(c.query_row("SELECT json_extract(input,'$._status_url'), json_extract(input,'$._result_url') FROM content_generations WHERE id=?", [&id], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)))?)
-                })?;
-                let pj = g.provider_job_id.clone().unwrap_or_default();
-                return match adapters::queue_poll(q, &base, &key, &pj, status.as_deref(), result.as_deref())
-                    .await?
-                {
-                    Poll::Pending => Ok(Outcome::Again { at: job.k.now() + 3 * SECOND }),
-                    Poll::Failed(why, amount) => {
-                        spend::provider_charge(&job, &id, &amount)?;
-                        job.write(|tx| {
-                            tx.execute(
-                                "UPDATE content_generations SET error=? WHERE id=?",
-                                params![why, id],
-                            )?;
-                            tx.advance::<GenerationMachine>(&id, GenerationEvent::Fail, Some(&why))
-                                .map(|_| ())
-                        })?;
-                        Outcome::done()
-                    }
-                    Poll::Done(outs, amount) => {
-                        spend::provider_charge(&job, &id, &amount)?;
-                        let hashes =
-                            store_outputs(&job.k, outs, (q == Queue::Replicate).then_some(&key)).await?;
-                        finish(&job, &ws, &g, &input, &hashes)?;
-                        Outcome::done()
-                    }
-                };
+            GenerationState::Submitted => return recovery::poll(&job, &g, &p, queue, &input).await,
+            GenerationState::Dispatching | GenerationState::Stopping => {
+                // A restarted worker may reconcile a receipt, never dispatch a second request.
+                return recovery::reconcile(&job, &g, &input);
             }
             GenerationState::Queued => {}
         }
@@ -642,6 +636,7 @@ impl JobHandler for Generate {
         let work = store::work_dir(&job.k, &id)?;
         let gid = id.clone();
         let current = &job;
+        let generation = &g;
         // Recheck old queued requests on the first dispatch only. An existing receipt
         // must still resume from its result even if the supported options changed.
         let valid = p.check(&input);
@@ -650,6 +645,16 @@ impl JobHandler for Generate {
                 if let Err(e) = valid {
                     return Dispatch::Rejected(e);
                 }
+                // Validate the account and commit to dispatch in one transaction, after reading
+                // any reference pictures. If a stop won the race the transition is refused.
+                let (base, key) = match current.write(|tx| {
+                    let a = recovery::bound(tx, &k, current.workspace()?, generation, &p)?;
+                    tx.advance::<GenerationMachine>(&gid, GenerationEvent::Dispatch, None)?;
+                    Ok((a.base, a.key))
+                }) {
+                    Ok(account) => account,
+                    Err(e) => return Dispatch::Rejected(e),
+                };
                 let sent = match p.id {
                     "openai_images" => adapters::openai_images(&base, &key, &req).await,
                     "gemini_images" => adapters::gemini_images(&base, &key, &req).await,
@@ -673,7 +678,9 @@ impl JobHandler for Generate {
                             Err(e) => Dispatch::Unknown(format!("results could not be saved: {}", e.message)),
                         }
                     }
-                    Err(e) if matches!(e.code, Code::Timeout) => Dispatch::Unknown(e.message),
+                    Err(e) if matches!(e.code, Code::Timeout | Code::Uncertain | Code::Internal) => {
+                        Dispatch::Unknown(e.message)
+                    }
                     Err(e)
                         if e.code == Code::Unavailable
                             && e.detail.as_deref().is_some_and(|d| !d.contains("connect")) =>
@@ -685,44 +692,10 @@ impl JobHandler for Generate {
             })
             .await;
         let _ = std::fs::remove_dir_all(store::work_dir(&job.k, &id)?);
-        let receipt = match receipt {
-            Ok(r) => r,
-            Err(e) if e.code == Code::Uncertain => {
-                job.write(|tx| {
-                    tx.execute("UPDATE content_generations SET error=? WHERE id=?", params![e.message, id])?;
-                    tx.advance::<GenerationMachine>(&id, GenerationEvent::LoseTrack, Some(&e.message))
-                        .map(|_| ())
-                })?;
-                return Outcome::done();
-            }
-            Err(e) if e.code.is_transient() => return Err(e),
-            Err(e) => {
-                job.write(|tx| {
-                    tx.execute("UPDATE content_generations SET error=? WHERE id=?", params![e.message, id])?;
-                    tx.advance::<GenerationMachine>(&id, GenerationEvent::Fail, Some(&e.message)).map(|_| ())
-                })?;
-                return Outcome::done();
-            }
-        };
-        let resp = receipt.response.clone().unwrap_or(Value::Null);
-        if let Some(pj) = resp.get("job_id").and_then(Value::as_str) {
-            job.write(|tx| {
-                tx.execute(
-                    "UPDATE content_generations SET provider_job_id=?, receipt_id=?, input=json_set(input,'$._status_url',?,'$._result_url',?) WHERE id=?",
-                    params![pj, receipt.id, resp.get("status_url").and_then(Value::as_str), resp.get("result_url").and_then(Value::as_str), id],
-                )?;
-                tx.advance::<GenerationMachine>(&id, GenerationEvent::Submit, None).map(|_| ())
-            })?;
-            return Ok(Outcome::Again { at: job.k.now() + 2 * SECOND });
+        match receipt {
+            Ok(receipt) => recovery::accept(&job, &g, &input, &receipt),
+            Err(e) => recovery::failed(&job, &g, &e),
         }
-        let hashes: Vec<(String, String, i64)> =
-            serde_json::from_value(resp.get("hashes").cloned().unwrap_or(json!([])))?;
-        job.write(|tx| {
-            Ok(tx
-                .execute("UPDATE content_generations SET receipt_id=? WHERE id=?", params![receipt.id, id])?)
-        })?;
-        finish(&job, &ws, &g, &input, &hashes)?;
-        Outcome::done()
     }
 }
 
@@ -758,6 +731,9 @@ fn finish(
     let by: String = job
         .read(|c| Ok(c.query_row("SELECT by FROM content_generations WHERE id=?", [&g.id], |r| r.get(0))?))?;
     job.k.db().write_as(&by, |tx| {
+        if !recovery::current(tx, job, g)? {
+            return Ok(());
+        }
         let mut ids = Vec::new();
         for (n, (hash, mime, size)) in hashes.iter().enumerate() {
             let ext = mime.split('/').nth(1).unwrap_or("bin").replace("mpeg", "mp3");
@@ -863,14 +839,12 @@ pub fn register(s: &mut Setup) {
     });
     o.add(
         Op::write("content.generation_cancel", "Stop a generation")
-            .describe("Stops Chausar waiting for it. A provider that already started may still charge."),
-        |c: Ctx, i: ById| async move {
-            let ws = c.workspace()?.to_string();
-            c.write(|tx| {
-                get(tx, &ws, &i.id)?;
-                tx.advance::<GenerationMachine>(&i.id, GenerationEvent::Cancel, Some("stopped on request"))?;
-                get(tx, &ws, &i.id)
-            })
-        },
+            .describe("Stops local work or pauses checks for a remote result. A provider may still finish and charge. Never submit again to check a job."),
+        |c: Ctx, i: ById| async move { recovery::stop(&c,&i.id) },
+    );
+    o.add(
+        Op::write("content.generation_resume", "Resume checks for a generation")
+            .describe("Checks the same accepted job on the original provider account. No new request or purchase. Use this instead of generating again."),
+        |c: Ctx, i: ById| async move { recovery::resume(&c,&i.id) },
     );
 }

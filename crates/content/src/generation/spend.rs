@@ -115,7 +115,13 @@ fn manual(c: &Ctx, i: RecordGenerationCharge) -> Result<Generation> {
     c.write(|tx| {
         let generation = get(tx, ws, &i.id)?;
         if !generation.quote.paid
-            || matches!(generation.state, GenerationState::Queued | GenerationState::Submitted)
+            || matches!(
+                generation.state,
+                GenerationState::Queued
+                    | GenerationState::Submitted
+                    | GenerationState::Dispatching
+                    | GenerationState::Stopping
+            )
             || generation.charge.as_ref().is_some_and(|v| v.source == ChargeSource::Provider)
         {
             return Err(Error::invalid(

@@ -188,6 +188,7 @@ pub fn export(k: &Kernel, ws: &str, ticket: Option<&str>, out: &Path) -> Result<
                 for i in 0..cols.len() {
                     line.push(if Some(i) == local_receipt { Value::Null } else { to_json(r.get_ref(i)?) });
                 }
+                if t.table=="content_generations" { super::portable_generation(&cols,&mut line); }
                 for (i, s) in &hashes {
                     if let Some(h) = line[*i].as_str().filter(|h| bytes::is_sha(h)) {
                         wanted.entry(*s).or_default().insert(h.to_string());

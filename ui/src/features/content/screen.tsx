@@ -8,10 +8,12 @@ import { useRef, useState } from "react";
 import type { AssetKind, Asset, Generation, ProjectSummary } from "@/contracts";
 import { useAction, useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
+import { said } from "@/i18n/said";
 import {
   Button,
   Dialog,
   Empty,
+  ErrorNote,
   Input,
   Select,
   List,
@@ -320,7 +322,7 @@ function ProjectRow({ p }: { p: ProjectSummary }) {
   );
 }
 function Generations() {
-  const list = useOp("content.generations", {}, { topics: TOPICS });
+  const list = useOp("content.generations", {}, { topics: [...TOPICS, "content_generations"] });
   return (
     <>
       <Spend />
@@ -338,30 +340,69 @@ function Generations() {
 }
 
 function GenerationRow({ g }: { g: Generation }) {
-  const cancel = useAction("content.generation_cancel");
-  const open = g.state === "queued" || g.state === "submitted";
+  const cancel = useAction("content.generation_cancel", { quiet: true });
+  const resume = useAction("content.generation_resume", { quiet: true });
+  const can = useCan();
+  const supported = useHas("content.generation_resume");
+  const open = g.state === "queued" || g.state === "submitted" || g.state === "dispatching";
+  const remote = g.quote.paid;
+  const restart = g.state === "paused" && g.can_resume && supported && can("content.generation_resume");
+  const message = remote
+    ? open
+      ? t("Stopping checks does not cancel the provider’s work or guarantee a refund.")
+      : g.state === "stopping"
+        ? t("Waiting for the original response. You may still be charged. Don’t order again.")
+        : g.state === "paused"
+          ? g.can_resume
+            ? t(
+                "The provider may still finish and charge. Checking this job again won’t place another order.",
+              )
+            : t("Check the original provider account. This workspace cannot reconnect to that job.")
+          : g.state === "uncertain" || g.state === "cancelled"
+            ? t("Check the provider for a result and any charges before ordering again.")
+            : undefined
+    : undefined;
   return (
-    <li className="flex flex-wrap items-center gap-3 py-3">
-      <div className="min-w-32 flex-1">
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-4">
+      <div className="min-w-40 flex-1">
         <p className="line-clamp-2 font-medium wrap-anywhere">{g.prompt}</p>
-        <p className="text-sm text-mute wrap-anywhere">
+        <p className="text-sm text-fg2 wrap-anywhere">
           {g.provider} · {g.model}
-          {g.error && " · " + g.error}
         </p>
+        {g.provider_job_id && (
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-xs text-fg2">
+            <span>{t("Provider job")}</span>
+            <code dir="ltr" className="select-all wrap-anywhere">
+              {g.provider_job_id}
+            </code>
+          </div>
+        )}
       </div>
       <GenerationPrice g={g} />
       <StateLabel state={g.state} words={generationWords} />
       <div className="flex flex-wrap gap-1.5 narrow:w-full">
         <PriceActions g={g} />
         {g.state === "done" && g.asset_ids.length > 0 && <CopyGeneration id={g.id} />}
-        {open ? (
+        {open && can("content.generation_cancel") && (
           <Button size="sm" kind="ghost" busy={cancel.isPending} onClick={() => cancel.mutate({ id: g.id })}>
-            {t("Cancel")}
+            {remote ? t("Stop waiting") : t("Cancel")}
           </Button>
-        ) : g.asset_ids.length ? (
-          <Outputs key={g.id} ids={g.asset_ids} />
-        ) : undefined}
+        )}
+        {restart && (
+          <Button size="sm" busy={resume.isPending} onClick={() => resume.mutate({ id: g.id })}>
+            {t("Resume checks")}
+          </Button>
+        )}
+        {g.asset_ids.length > 0 && <Outputs key={g.id} ids={g.asset_ids} />}
       </div>
+      {(message || g.error) && (
+        <div className="w-full space-y-1 rounded-lg bg-inner px-3 py-2 text-sm text-fg2 wrap-anywhere">
+          {g.error && <p>{said(g.error)}</p>}
+          {message && <p>{message}</p>}
+        </div>
+      )}
+      {open && cancel.error && <ErrorNote error={cancel.error} />}
+      {restart && resume.error && <ErrorNote error={resume.error} />}
     </li>
   );
 }

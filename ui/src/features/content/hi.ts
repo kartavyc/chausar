@@ -12,6 +12,24 @@ import { designHi } from "./design-hi";
 import { videoHi } from "./video-hi";
 
 export const hi = {
+  "Sending request": "अनुरोध भेज रहे हैं",
+  "Stopping checks": "जाँच रोक रहे हैं",
+  "Checks paused": "जाँच रुकी है",
+  "Checking result": "नतीजा जाँच रहे हैं",
+  "Stopping checks does not cancel the provider’s work or guarantee a refund.":
+    "जाँच रोकने से प्रदाता का काम रद्द नहीं होता और पैसे वापस मिलने की गारंटी नहीं है।",
+  "Waiting for the original response. You may still be charged. Don’t order again.":
+    "पहले अनुरोध के जवाब का इंतज़ार है। शुल्क लग सकता है। दोबारा अनुरोध न भेजें।",
+  "The provider may still finish and charge. Checking this job again won’t place another order.":
+    "प्रदाता काम पूरा करके शुल्क ले सकता है। दोबारा जाँचने से नया ऑर्डर नहीं दिया जाएगा।",
+  "Check the original provider account. This workspace cannot reconnect to that job.":
+    "प्रदाता का मूल खाता जाँचें। इस कार्यस्थान से उस काम की जाँच दोबारा नहीं हो सकती।",
+  "Check the provider for a result and any charges before ordering again.":
+    "दोबारा अनुरोध भेजने से पहले प्रदाता के यहाँ नतीजा और शुल्क जाँचें।",
+  "Provider job": "प्रदाता का काम",
+  "Stop waiting": "इंतज़ार रोकें",
+  "Resume checks": "जाँच फिर शुरू करें",
+  "This provider uses {shape} instead of {requested}.": "यह प्रदाता {requested} की जगह {shape} इस्तेमाल करता है।",
   ...photoHi,
   ...studioContextHi,
   ...captionHi,

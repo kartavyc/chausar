@@ -33,7 +33,7 @@ async fn answer(r: reqwest::Result<reqwest::Response>, connector: &str) -> Resul
     let text = r.text().await.unwrap_or_default();
     match status.as_u16() {
         200..=299 => serde_json::from_str(&text)
-            .map_err(|e| Error::internal(format!("{connector}: {e}: {}", &text[..text.len().min(300)]))),
+            .map_err(|e| Error::new(Code::Uncertain,"The provider returned an unreadable answer. Check the original account before ordering again.").detail(e)),
         401 | 403 => Err(Error::new(Code::AuthRequired, "The provider refused the saved key.")
             .recovery("Connect the account again with a working key.")
             .data(json!({"connector": connector}))),
@@ -41,8 +41,8 @@ async fn answer(r: reqwest::Result<reqwest::Response>, connector: &str) -> Resul
             .recovery("Add credit with the provider, then try again.")),
         429 => Err(Error::new(Code::RateLimited, "The provider is busy or the account hit its limit.")),
         400 | 404 | 422 => Err(Error::invalid("The provider would not accept this request.")
-            .detail(format!("{status}: {}", &text[..text.len().min(500)]))),
-        _ => Err(Error::unavailable(format!("The provider had a problem ({status}).")).detail(text)),
+            .detail(status)),
+        _ => Err(Error::unavailable(format!("The provider had a problem ({status}).")).detail(status)),
     }
 }
 
@@ -201,10 +201,25 @@ pub async fn queue_submit(
         .get("request_id")
         .or_else(|| v.get("id"))
         .and_then(Value::as_str)
-        .ok_or_else(|| Error::internal(format!("{}: no job id in {v}", q.name())))?;
+        .filter(|id| !id.is_empty() && id.len()<=512 && id.chars().all(|c|c.is_ascii_alphanumeric() || "_-.".contains(c)) && *id!="." && *id!="..")
+        .ok_or_else(|| Error::new(Code::Uncertain,"The provider did not return a job reference. Check the original account before ordering again."))?;
+    // Receipts may be reviewed later. Never retain a signed query, fragment or user info.
+    // Keep an unusable address distinct from an absent one so polling does not guess a fallback.
+    let plain = |v: &Value| {
+        v.as_str()
+            .and_then(|s| reqwest::Url::parse(s).ok())
+            .filter(|url| {
+                url.username().is_empty()
+                    && url.password().is_none()
+                    && url.query().is_none()
+                    && url.fragment().is_none()
+            })
+            .map(|url| url.to_string())
+            .unwrap_or_default()
+    };
     let status_url =
-        v.get("status_url").or_else(|| v.pointer("/urls/get")).and_then(Value::as_str).map(str::to_string);
-    let result_url = v.get("response_url").and_then(Value::as_str).map(str::to_string);
+        v.get("status_url").or_else(|| v.pointer("/urls/get")).filter(|v| !v.is_null()).map(plain);
+    let result_url = v.get("response_url").filter(|v| !v.is_null()).map(plain);
     Ok(Submitted::Queued { job_id: id.into(), status_url, result_url })
 }
 
@@ -221,16 +236,37 @@ pub async fn queue_poll(
         Queue::Higgsfield => format!("{base}/requests/{job_id}/status"),
         Queue::Fal => format!("{base}/requests/{job_id}/status"),
     });
-    // The provider names these addresses itself; the key goes there only if it may.
+    // Never send a key to another account or site named by a response. Both the
+    // status and any separate result endpoint must refer to the accepted job.
+    let original = reqwest::Url::parse(base).ok();
+    for endpoint in std::iter::once(status_url.as_str()).chain(result_url) {
+        if !reqwest::Url::parse(endpoint).is_ok_and(|url| {
+            original.as_ref().is_some_and(|base| base.origin() == url.origin())
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.path_segments().is_some_and(|mut segments| segments.any(|s| s == job_id))
+        }) {
+            return Err(Error::conflict(
+                "The provider returned a different job address. Check the original account.",
+            ));
+        }
+    }
     chausar_net::secret::may_carry_text(&status_url)?;
     let v = answer(q.auth(http().get(&status_url), key).send().await, q.name()).await?;
+    if v.get("request_id").or_else(|| v.get("id")).and_then(Value::as_str).is_some_and(|id| id != job_id) {
+        return Err(Error::conflict(
+            "The provider returned a different job reference. Check the original account.",
+        ));
+    }
     let status = v.get("status").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
     let amount = super::spend::reported(&v);
     match status.as_str() {
         "completed" | "succeeded" => {}
         "failed" | "canceled" | "cancelled" | "nsfw" | "error" => {
-            let why = v.get("error").map(|e| e.to_string()).unwrap_or_else(|| status.clone());
-            return Ok(Poll::Failed(format!("The provider stopped this generation: {why}"), amount));
+            return Ok(Poll::Failed(
+                "The provider stopped this generation. Check the original account for details.".into(),
+                amount,
+            ));
         }
         _ => return Ok(Poll::Pending),
     }
@@ -251,6 +287,19 @@ pub async fn queue_poll(
     collect_urls(result.get("output").unwrap_or(&result), &mut urls);
     if urls.is_empty() {
         return Ok(Poll::Failed("The provider finished but sent nothing back.".into(), amount));
+    }
+    if q == Queue::Replicate
+        && urls.iter().any(|s| {
+            !reqwest::Url::parse(s).is_ok_and(|url| {
+                original.as_ref().is_some_and(|base| base.origin() == url.origin())
+                    || (url.scheme() == "https"
+                        && url
+                            .host_str()
+                            .is_some_and(|h| h == "replicate.delivery" || h.ends_with(".replicate.delivery")))
+            })
+        })
+    {
+        return Err(Error::conflict("The result address does not belong to the original provider."));
     }
     Ok(Poll::Done(
         urls.into_iter().map(|u| Output::Url { url: u, auth: q == Queue::Replicate }).collect(),

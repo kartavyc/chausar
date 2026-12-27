@@ -2,6 +2,28 @@ import type { Words } from "../../said-match";
 
 /** What the content crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check the original provider account. The request will not be repeated.":
+    "सेवा का वही खाता जाँचें। अनुरोध दोबारा नहीं भेजा जाएगा।",
+  "Only a paused provider job with its original receipt can be checked again.":
+    "जाँच तभी दोबारा हो सकती है जब वह रुकी हो और सेवा की मूल रसीद मौजूद हो।",
+  "Resume checks for a generation": "सामग्री बनने की स्थिति फिर से जाँचें",
+  "The original generation account or server is unavailable or has changed. Check the order with the original provider.":
+    "मूल खाता या सर्वर बदल गया है या उपलब्ध नहीं है। जिस सेवा को ऑर्डर दिया था, वहाँ उसकी स्थिति जाँचें।",
+  "The original provider receipt is missing or does not match. Check with the provider.":
+    "सेवा की मूल रसीद मिली नहीं या मेल नहीं खाती। सेवा देने वाली कंपनी से जाँच करें।",
+  "The provider did not accept the request.": "सेवा ने अनुरोध स्वीकार नहीं किया।",
+  "The provider did not return a job reference. Check the original account before ordering again.":
+    "सेवा ने काम की पहचान नहीं भेजी। फिर से ऑर्डर देने से पहले मूल खाता जाँचें।",
+  "The provider returned a different job address. Check the original account.":
+    "सेवा ने किसी दूसरे काम का पता भेजा। मूल खाता जाँचें।",
+  "The provider returned a different job reference. Check the original account.":
+    "सेवा ने किसी दूसरे काम की पहचान भेजी। मूल खाता जाँचें।",
+  "The provider returned an unreadable answer. Check the original account before ordering again.":
+    "सेवा का जवाब पढ़ा नहीं जा सका। फिर से ऑर्डर देने से पहले मूल खाता जाँचें।",
+  "The result address does not belong to the original provider.":
+    "नतीजे का पता उस सेवा का नहीं है जिसे ऑर्डर दिया था।",
+  "This provider does not support job checks.": "इस सेवा पर काम की स्थिति नहीं जाँची जा सकती।",
+  "This request is no longer running. Check its latest result.": "यह अनुरोध अब नहीं चल रहा है। ताज़ा नतीजा जाँचें।",
   "Open the finished slide in its carousel to approve it.": "मंज़ूरी देने के लिए तैयार स्लाइड को उसके कैरसेल में खोलें।",
   "Approve every slide before exporting this carousel.": "कैरसेल डाउनलोड करने से पहले हर स्लाइड मंज़ूर करें।",
   "Choose a slide style and add a picture for each photo slide.":

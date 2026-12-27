@@ -5,12 +5,12 @@ export const spendHi = {
   "Generation costs": "बनाने का ख़र्च",
   "Confirmed costs": "पक्का ख़र्च",
   "None recorded": "कुछ दर्ज नहीं है",
-  "Still estimated": "अभी अनुमानित",
+  "Estimates for finished work": "पूरे हो चुके काम का अनुमानित ख़र्च",
   "Per automated run": "हर स्वचालित रन में",
   "Images and videos · {limit}": "तस्वीरें और वीडियो · {limit}",
   "Edit limit": "सीमा बदलें",
-  "All generations here. Estimates stay separate until a charge is recorded.":
-    "यहाँ बनाई गई सभी चीज़ों का ख़र्च। शुल्क दर्ज होने तक अनुमान अलग दिखते हैं।",
+  "Estimates cover finished work without a recorded charge. Pending jobs may still cost money.":
+    "सिर्फ़ पूरे हुए काम का अनुमान दिखता है जिसका शुल्क दर्ज नहीं हुआ है। लंबित काम पर भी शुल्क लग सकता है।",
   "No price yet · {count}": "दाम अज्ञात · {count}",
   "Pending or interrupted · {count}": "जारी या रुके हुए · {count}",
   "Limit paid generations": "पैसे वाले काम की सीमा",

@@ -11,7 +11,10 @@ export const projectWords: StateWords = {
 
 export const generationWords: StateWords = {
   queued: ["quiet", "In line", Clock],
-  submitted: ["working", "Being made"],
+  dispatching: ["working", "Sending request"],
+  stopping: ["working", "Stopping checks"],
+  paused: ["quiet", "Checks paused"],
+  submitted: ["working", "Checking result"],
   done: ["done", "Done", CircleCheck],
   failed: ["trouble", "Did not work"],
   uncertain: ["trouble", "Not sure it was made"],

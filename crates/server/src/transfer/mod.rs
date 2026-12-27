@@ -520,3 +520,63 @@ pub fn register(s: &mut Setup) {
         },
     );
 }
+
+// A portable copy is a record, not permission to resume paid work on another machine.
+// Jobs, receipts, account revisions and polling URLs belong only to the originating engine.
+// Project the live state into a historical one on the copy, leaving the original untouched.
+fn portable_generation(cols: &[String], row: &mut [Value]) {
+    let index = |name: &str| cols.iter().position(|column| column == name);
+    if let Some(i) = index("input") {
+        let mut input = row[i]
+            .as_str()
+            .and_then(|s| serde_json::from_str::<serde_json::Map<String, Value>>(s).ok())
+            .unwrap_or_default();
+        input.retain(|k, _| !k.starts_with('_'));
+        row[i] = Value::String(Value::Object(input).to_string());
+    }
+    for name in ["receipt_id", "job_id"] {
+        if let Some(i) = index(name) {
+            row[i] = Value::Null;
+        }
+    }
+    let accepted = index("provider_job_id").and_then(|i| row[i].as_str()).is_some_and(|id| !id.is_empty());
+    let local = index("provider").is_some_and(|i| row[i] == "system_speech");
+    if let Some(i) = index("state")
+        && matches!(row[i].as_str(), Some("queued" | "submitted" | "dispatching" | "stopping"))
+    {
+        row[i] = Value::from(if local {
+            "cancelled"
+        } else if accepted {
+            "paused"
+        } else {
+            "uncertain"
+        });
+    }
+}
+
+#[test]
+fn a_moved_generation_cannot_poll_or_dispatch_again() {
+    let columns =
+        ["input", "job_id", "receipt_id", "provider_job_id", "state", "provider"].map(str::to_owned);
+    let mut row = [
+        Value::from(
+            r#"{"prompt":"lighthouse","_account":"local","_status_url":"private","_result_url":"private"}"#,
+        ),
+        "job".into(),
+        "receipt".into(),
+        "order".into(),
+        "submitted".into(),
+        "fal".into(),
+    ];
+    for _ in 0..2 {
+        portable_generation(&columns, &mut row);
+        assert_eq!(row[0], r#"{"prompt":"lighthouse"}"#);
+        assert!(row[1].is_null() && row[2].is_null());
+        assert_eq!(row[3], "order");
+        assert_eq!(row[4], "paused");
+    }
+    row[3] = Value::Null;
+    row[4] = "stopping".into();
+    portable_generation(&columns, &mut row);
+    assert_eq!(row[4], "uncertain");
+}

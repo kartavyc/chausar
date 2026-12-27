@@ -2665,6 +2665,10 @@
       "crate": "market"
     },
     {
+      "text": "Check the original provider account. The request will not be repeated.",
+      "crate": "content"
+    },
+    {
       "text": "Check the other service yourself, then settle the receipt in Activity.",
       "crate": "connect"
     },
@@ -7945,6 +7949,10 @@
       "crate": "server"
     },
     {
+      "text": "Only a paused provider job with its original receipt can be checked again.",
+      "crate": "content"
+    },
+    {
       "text": "Only a person can accept what a client's file becomes.",
       "crate": "business"
     },
@@ -10111,6 +10119,10 @@
     {
       "text": "Resume a sequence",
       "crate": "outreach"
+    },
+    {
+      "text": "Resume checks for a generation",
+      "crate": "content"
     },
     {
       "text": "Retire it",
@@ -14237,6 +14249,14 @@
       "crate": "dashboards"
     },
     {
+      "text": "The original generation account or server is unavailable or has changed. Check the order with the original provider.",
+      "crate": "content"
+    },
+    {
+      "text": "The original provider receipt is missing or does not match. Check with the provider.",
+      "crate": "content"
+    },
+    {
       "text": "The original settings could not be verified. Start a new request.",
       "crate": "content"
     },
@@ -14593,7 +14613,15 @@
       "crate": "content"
     },
     {
+      "text": "The provider did not accept the request.",
+      "crate": "content"
+    },
+    {
       "text": "The provider did not answer.",
+      "crate": "content"
+    },
+    {
+      "text": "The provider did not return a job reference. Check the original account before ordering again.",
       "crate": "content"
     },
     {
@@ -14614,6 +14642,18 @@
     },
     {
       "text": "The provider refused the saved key.",
+      "crate": "content"
+    },
+    {
+      "text": "The provider returned a different job address. Check the original account.",
+      "crate": "content"
+    },
+    {
+      "text": "The provider returned a different job reference. Check the original account.",
+      "crate": "content"
+    },
+    {
+      "text": "The provider returned an unreadable answer. Check the original account before ordering again.",
       "crate": "content"
     },
     {
@@ -14666,6 +14706,10 @@
     },
     {
       "text": "The request is sent once, and the provider charges your account for it.",
+      "crate": "content"
+    },
+    {
+      "text": "The result address does not belong to the original provider.",
       "crate": "content"
     },
     {
@@ -16157,6 +16201,10 @@
       "crate": "content"
     },
     {
+      "text": "This provider does not support job checks.",
+      "crate": "content"
+    },
+    {
       "text": "This provider takes one request at a time. Set the quantity to one.",
       "crate": "content"
     },
@@ -16215,6 +16263,10 @@
     {
       "text": "This request is limited to a chosen tool. Start the workflow separately.",
       "crate": "workflows"
+    },
+    {
+      "text": "This request is no longer running. Check its latest result.",
+      "crate": "content"
     },
     {
       "text": "This request is too old to answer.",

@@ -29,12 +29,12 @@ export function GenerationPrice({ g }: { g: Generation }) {
 }
 
 export function ReceiptPrice({ receipt, id }: { receipt: string; id: string }) {
-  const item = useOp("content.generation_get", { id }, { topics: ["content"] });
+  const item = useOp("content.generation_get", { id }, { topics: ["content", "content_generations"] });
   return item.data?.receipt_id === receipt ? <GenerationPrice g={item.data} /> : null;
 }
 
 export function Spend() {
-  const data = useOp("content.spend", {}, { topics: ["content"] });
+  const data = useOp("content.spend", {}, { topics: ["content", "content_generations"] });
   const owner = useOwner();
   const [edit, setEdit] = useState(false);
   return (
@@ -55,7 +55,7 @@ export function Spend() {
               </p>
             </div>
             <div className="min-w-36 flex-1">
-              <h3 className="text-sm font-medium text-fg2">{t("Still estimated")}</h3>
+              <h3 className="text-sm font-medium text-fg2">{t("Estimates for finished work")}</h3>
               <p className="nums mt-1 text-lg font-semibold wrap-anywhere">
                 {report.estimates.length
                   ? report.estimates.map((m) => (
@@ -81,7 +81,7 @@ export function Spend() {
             </div>
           </div>
           <p className="mt-3 border-t border-line pt-2 text-sm text-mute">
-            {t("All generations here. Estimates stay separate until a charge is recorded.")}{" "}
+            {t("Estimates cover finished work without a recorded charge. Pending jobs may still cost money.")}{" "}
             {report.unpriced > 0 && t("No price yet · {count}", { count: report.unpriced })}{" "}
             {report.outstanding > 0 && t("Pending or interrupted · {count}", { count: report.outstanding })}
           </p>
@@ -131,7 +131,7 @@ export function PriceActions({ g }: { g: Generation }) {
   const can = useCan();
   const owner = useOwner();
   const [editing, set] = useState(false);
-  const finished = g.state !== "queued" && g.state !== "submitted";
+  const finished = !["queued", "submitted", "dispatching", "stopping"].includes(g.state);
   return (
     <>
       {g.receipt_id && can("receipts.get") && (

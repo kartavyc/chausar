@@ -4586,6 +4586,10 @@ export type Generation = {
   state: GenerationState;
   /** The provider's own id for the work, kept so a restart checks on it instead of paying again. */
   provider_job_id?: string | null;
+  /** An accepted job on this engine. Rechecks never submit a new request. */
+  can_resume?: boolean;
+  /** Stopping checks cannot promise a refund or stop a remote provider. */
+  notice?: string | null;
   receipt_id?: string | null;
   asset_ids: string[];
   error?: string | null;
@@ -4635,7 +4639,7 @@ export type GenerationSpend = {
   limit: number;
 };
 
-export type GenerationState = "queued" | "submitted" | "done" | "failed" | "uncertain" | "cancelled";
+export type GenerationState = "queued" | "dispatching" | "stopping" | "submitted" | "paused" | "done" | "failed" | "uncertain" | "cancelled";
 
 export type Get = {
   id: string;
@@ -16692,6 +16696,8 @@ export interface Ops {
   "content.generation_draft": { input: CopyGeneration; output: GenerateInput };
   /** Check a generation (read) */
   "content.generation_get": { input: ById; output: Generation };
+  /** Resume checks for a generation (write) */
+  "content.generation_resume": { input: ById; output: Generation };
   /** List generations (read) */
   "content.generations": { input: Empty; output: Generation[] };
   /** Edit a picture (write) */

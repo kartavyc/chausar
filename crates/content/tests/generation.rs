@@ -25,6 +25,7 @@ struct Fixture {
     hits: Mutex<HashMap<String, u32>>,
     polls: Mutex<u32>,
     base: Mutex<String>,
+    allow_fal: tokio::sync::Notify,
 }
 type S = State<Arc<Fixture>>;
 impl Fixture {
@@ -78,15 +79,34 @@ async fn fal_submit(State(f): S, h: HeaderMap, body: Bytes) -> Response {
     }
     f.requests.lock().unwrap().push(serde_json::from_slice(&body).unwrap());
     f.hit("fal");
+    if f.hits("delay") > 0 {
+        f.allow_fal.notified().await;
+    }
+    if f.hits("signed-url") > 0 {
+        return axum::Json(json!({"request_id":"req_1","status_url":format!("{}/fal-ai/flux/requests/req_1/status?signature=private-fixture",f.base())})).into_response();
+    }
+    if f.hits("missing-id") > 0 {
+        return axum::Json(json!({"status":"accepted"})).into_response();
+    }
     let b = f.base();
     axum::Json(json!({"request_id": "req_1", "status_url": format!("{b}/fal-ai/flux/requests/req_1/status"), "response_url": format!("{b}/fal-ai/flux/requests/req_1"), "cancel_url": format!("{b}/fal-ai/flux/requests/req_1/cancel")})).into_response()
 }
 async fn fal_status(State(f): S) -> Response {
     let mut p = f.polls.lock().unwrap();
     *p += 1;
+    if f.hits("offline") > 0 && *p == 1 {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    if f.hits("failed") > 0 {
+        return axum::Json(json!({"status":"failed","actual_cost_usd":"0.13"})).into_response();
+    }
+    if f.hits("wrong-id") > 0 {
+        return axum::Json(json!({"status":"completed","request_id":"other"})).into_response();
+    }
     axum::Json(json!({"status": if *p < 2 { "IN_PROGRESS" } else { "COMPLETED" }})).into_response()
 }
 async fn fal_result(State(f): S) -> Response {
+    f.hit("result");
     axum::Json(json!({"actual_cost":{"currency":"USD","minor":2},"images": [{"url": format!("{}/files/out.png", f.base()), "width": 64, "height": 64}]}))
         .into_response()
 }
@@ -788,4 +808,211 @@ async fn copy_preserves_exact_references_but_never_an_agreement_to_pay() {
     submit["confirm_cost"] = json!(true);
     assert!(c.call("content.generate", submit).await.is_err());
     assert_eq!(f.hits("gemini"), 1);
+}
+
+async fn fal_order(c: &Ctx) -> String {
+    call(
+        c,
+        "content.generate",
+        json!({"kind":"image","provider":"fal","prompt":"Daybreak coffee","confirm_cost":true}),
+    )
+    .await["generation"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+async fn wait_state(c: &Ctx, id: &str, state: &str) -> Value {
+    for _ in 0..100 {
+        let g = call(c, "content.generation_get", json!({"id":id})).await;
+        if g["state"] == state {
+            return g;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+    }
+    panic!("expected {state}, saw {:?}", call(c, "content.generation_get", json!({"id":id})).await)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_during_dispatch_recovers_the_same_paid_job_after_restart() {
+    let f = serve().await;
+    f.hit("delay");
+    let (home, clock) = (testkit::temp_home(), Clock::manual(testkit::START));
+    let k = testkit::open(home.clone(), clock.clone(), vec![Box::new(ContentModule)]);
+    k.start().await.unwrap();
+    connect(&k, "fal", &f.base(), "fal");
+    let c = owner(&k);
+    let id = fal_order(&c).await;
+    testkit::eventually("provider accepted", || f.hits("fal") == 1).await;
+    let stopping = call(&c, "content.generation_cancel", json!({"id":id})).await;
+    assert_eq!(stopping["state"], "stopping");
+    assert!(stopping["notice"].as_str().unwrap().contains("charge"));
+    f.allow_fal.notify_one();
+    let paused = wait_state(&c, &id, "paused").await;
+    assert_eq!(paused["provider_job_id"], "req_1");
+    assert_eq!(paused["can_resume"], true);
+    assert!(paused["receipt_id"].is_string());
+    assert!(!paused.to_string().contains("_account"));
+    assert_eq!(call(&c, "content.spend", json!({})).await["outstanding"], 1);
+    assert_eq!(*f.polls.lock().unwrap(), 0);
+    k.shutdown().await;
+    drop(c);
+    drop(k);
+    let k = testkit::open(home, clock, vec![Box::new(ContentModule)]);
+    k.start().await.unwrap();
+    let c = owner(&k);
+    k.clock().advance(10 * SECOND);
+    let prior = wait_state(&c, &id, "paused").await;
+    assert_eq!(prior["receipt_id"], paused["receipt_id"]);
+    let input = json!({"id":id});
+    let (left, right) = tokio::join!(
+        c.call("content.generation_resume", input.clone()),
+        c.call("content.generation_resume", input)
+    );
+    assert_ne!(left.is_ok(), right.is_ok());
+    let done = settle(&k, &c, &id).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(done["receipt_id"], prior["receipt_id"]);
+    assert_eq!(done["charge"]["amount"]["minor"], 2);
+    assert_eq!(call(&c, "content.spend", json!({})).await["actual"], json!([{"currency":"USD","minor":2}]));
+    assert_eq!(f.hits("fal"), 1);
+    assert_eq!(f.hits("result"), 1);
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn paused_job_does_not_follow_another_account_server_or_credential() {
+    let f = serve().await;
+    let k = kernel().await;
+    let c = owner(&k);
+    connect(&k, "fal", &f.base(), "fal");
+    let id = fal_order(&c).await;
+    let submitted = wait_state(&c, &id, "submitted").await;
+    let stopped = call(&c, "content.generation_cancel", json!({"id":id})).await;
+    assert_eq!(stopped["state"], "paused");
+    assert_eq!(stopped["provider_job_id"], submitted["provider_job_id"]);
+    let input = json!({"id":id});
+    let ws = testkit::first_workspace(&k);
+    k.db()
+        .write(|tx| {
+            tx.execute("INSERT INTO connections VALUES('second',?,'fal','ready',900)", [&ws])?;
+            k.vault().put(tx, "connection:second:token", &Secret::new(KEY))
+        })
+        .unwrap();
+    assert_eq!(c.call("content.generation_resume", input.clone()).await.unwrap_err().code, Code::Conflict);
+    k.db()
+        .write(|tx| {
+            tx.execute("DELETE FROM connections WHERE id='second'", [])?;
+            chausar_kernel::base::set_setting(
+                tx,
+                "content.provider.fal.base_url",
+                &json!(format!("{}/different", f.base())),
+            )
+        })
+        .unwrap();
+    assert_eq!(c.call("content.generation_resume", input.clone()).await.unwrap_err().code, Code::Conflict);
+    k.db()
+        .write(|tx| {
+            chausar_kernel::base::set_setting(tx, "content.provider.fal.base_url", &json!(f.base()))?;
+            k.vault().put(tx, "connection:con_fal:token", &Secret::new("replacement fixture"))
+        })
+        .unwrap();
+    assert_eq!(c.call("content.generation_resume", input).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(*f.polls.lock().unwrap(), 0);
+    assert_eq!(f.hits("fal"), 1);
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn poll_failure_allows_recheck_with_no_new_order_and_no_replay_on_uncertainty() {
+    for mode in ["offline", "missing-id", "failed", "wrong-id", "signed-url"] {
+        let f = serve().await;
+        f.hit(mode);
+        let k = kernel().await;
+        let c = owner(&k);
+        connect(&k, "fal", &f.base(), "fal");
+        let id = fal_order(&c).await;
+        if mode != "missing-id" {
+            wait_state(&c, &id, "submitted").await;
+            k.clock().advance(6 * SECOND);
+        }
+        match mode {
+            "offline" => {
+                wait_state(&c, &id, "paused").await;
+                call(&c, "content.generation_resume", json!({"id":id})).await;
+                assert_eq!(settle(&k, &c, &id).await["state"], "done");
+            }
+            "failed" => {
+                let failed = wait_state(&c, &id, "failed").await;
+                assert_eq!(failed["charge"]["amount"]["minor"], 13);
+                assert!(c.call("content.generation_resume", json!({"id":id})).await.is_err());
+            }
+            "signed-url" => {
+                let paused = wait_state(&c, &id, "paused").await;
+                let receipt = call(&c, "receipts.get", json!({"id":paused["receipt_id"]})).await;
+                assert_eq!(paused["provider_job_id"], "req_1");
+                assert!(!receipt.to_string().contains("private-fixture"));
+                assert_eq!(*f.polls.lock().unwrap(), 0);
+            }
+            "wrong-id" => {
+                wait_state(&c, &id, "paused").await;
+                assert_eq!(f.hits("result"), 0);
+            }
+            _ => {
+                let uncertain = wait_state(&c, &id, "uncertain").await;
+                assert!(uncertain["receipt_id"].is_string());
+                assert!(c.call("content.generation_resume", json!({"id":id})).await.is_err());
+            }
+        }
+        assert_eq!(f.hits("fal"), 1);
+        k.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn account_change_invalidates_an_agents_pending_purchase() {
+    let f = serve().await;
+    let k = kernel().await;
+    connect(&k, "fal", &f.base(), "fal");
+    let a = agent(&k, "agt_artist");
+    let id = asked(
+        &a,
+        json!({"kind":"image","provider":"fal","prompt":"Daybreak","confirm_cost":true}),
+        "content.generate",
+    )
+    .await;
+    k.db()
+        .write(|tx| k.vault().put(tx, "connection:con_fal:token", &Secret::new("replacement fixture")))
+        .unwrap();
+    yes_is_refused(&k, &id).await;
+    assert_eq!(f.hits("fal"), 0);
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn stop_before_dispatch_cancels_queued_speech_and_sends_no_remote_order() {
+    let f = serve().await;
+    let k = testkit::open(testkit::temp_home(), Clock::manual(testkit::START), vec![Box::new(ContentModule)]);
+    connect(&k, "fal", &f.base(), "fal");
+    let c = owner(&k);
+    let mut ids = vec![fal_order(&c).await];
+    if chausar_content::tools::system_speech().is_some() {
+        let queued = call(
+            &c,
+            "content.generate",
+            json!({"kind":"voice","provider":"system_speech","prompt":"Do not speak."}),
+        )
+        .await;
+        ids.push(queued["generation"]["id"].as_str().unwrap().to_owned());
+    }
+    for id in ids {
+        let stopped = call(&c, "content.generation_cancel", json!({"id":id})).await;
+        assert_eq!(stopped["state"], "cancelled");
+        assert_eq!(stopped["can_resume"], false);
+        assert!(c.call("content.generation_resume", json!({"id":id})).await.is_err());
+    }
+    k.start().await.unwrap();
+    let another = fal_order(&c).await;
+    wait_state(&c, &another, "submitted").await;
+    assert_eq!(f.hits("fal"), 1);
+    k.shutdown().await;
 }
