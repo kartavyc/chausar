@@ -10,6 +10,7 @@ import { panelLook } from "@/kit/overlay";
 import { looseSteps, type Def, type Config, type NewStep } from "./model";
 import type { Names } from "./names";
 import { brief } from "./brief";
+import { mailSteps } from "./mail-output";
 import { icons, kindNames, nameOf } from "./words";
 
 const groups: { title: string; kinds: NodeKind[] }[] = [
@@ -109,6 +110,7 @@ export function StepList({
   );
   const typed = text.trim().toLowerCase();
   const tools = useMemo(() => findTools(names.palette?.tools ?? [], typed), [names.palette, typed]);
+  const mail = mailSteps(names, typed);
   const loose = useMemo(
     () =>
       between
@@ -203,6 +205,14 @@ export function StepList({
             </Command.Group>
           ) : null;
         })}
+        {mail.length > 0 && (
+          <Command.Group
+            heading={t("Email")}
+            className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-0.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-sm [&_[cmdk-group-heading]]:text-mute"
+          >
+            {mail.map(({ id, step, about }) => row("email/" + id, step, about))}
+          </Command.Group>
+        )}
         {tools.length > 0 && (
           <Command.Group
             heading={t("Tools")}

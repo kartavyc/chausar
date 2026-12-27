@@ -1,6 +1,25 @@
 import { preflightHi } from "./preflight-hi";
 export const hi = {
   ...preflightHi,
+  "Reply to the incoming email": "आए हुए ईमेल का जवाब भेजें",
+  "Draft a reply to the incoming email": "आए हुए ईमेल के जवाब का ड्राफ़्ट बनाएँ",
+  "Send a new email": "नया ईमेल भेजें",
+  "Draft a new email": "नए ईमेल का ड्राफ़्ट बनाएँ",
+  "Save in Inbox": "इनबॉक्स में सहेजें",
+  "Uses your sending permissions": "ईमेल भेजने की आपकी अनुमतियाँ लागू होती हैं",
+  "Replies to the email that started this run, from the account that received it.":
+    "जिस ईमेल से यह रन शुरू हुआ, उसी का जवाब उस खाते से जाता है जिस पर ईमेल आया था।",
+  "Choose an email account": "ईमेल खाता चुनें",
+  "Sending account": "भेजने वाला खाता",
+  "Reconnect the selected email account or choose another one.":
+    "चुना हुआ ईमेल खाता फिर से जोड़ें या कोई और खाता चुनें।",
+  "Choose the conversation with the original email.": "वह बातचीत चुनें जिसमें पहला ईमेल है।",
+  "Choose the original received email.": "वह ईमेल चुनें जो पहले आया था।",
+  "Use the original email's conversation route.": "पहले ईमेल की बातचीत का रास्ता इस्तेमाल करें।",
+  "Write something to send.": "भेजने के लिए कुछ लिखें।",
+  "Choose an email account.": "ईमेल खाता चुनें।",
+  "Give the new email a recipient.": "नए ईमेल का पाने वाला लिखें।",
+  "Give the new email a subject.": "नए ईमेल का विषय लिखें।",
   "Choose Inbox or a folder the owner has selected for sync.":
     "इनबॉक्स या मालिक ने सिंक के लिए जो फ़ोल्डर चुना है, उसे चुनें।",
   "Manage folder sync": "फ़ोल्डर सिंक सँभालें",

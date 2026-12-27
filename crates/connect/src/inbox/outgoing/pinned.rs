@@ -205,6 +205,7 @@ mod tests {
             channel: "gmail".into(),
             connection: None,
             subject: None,
+            reply: None,
             template: None,
             attachments: vec![],
             files: vec![f["id"].as_str().unwrap().into()],

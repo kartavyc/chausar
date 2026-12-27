@@ -16,6 +16,7 @@ mod imported;
 pub mod ingest;
 mod lark;
 mod library;
+mod mail_output;
 pub mod ops;
 pub(crate) mod outgoing;
 mod reminders;

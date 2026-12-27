@@ -6,6 +6,7 @@ import { t } from "@/i18n";
 import { Button, ErrorNote, Field, Popover, Select, Waiting } from "@/kit";
 import { findTools } from "./add-step";
 import { brief } from "./brief";
+import { MailOutputSetup, mailOutput } from "./mail-output";
 import type { Config } from "./model";
 import { Part } from "./rows";
 import { type SetupProps, wrong } from "./setup";
@@ -21,7 +22,8 @@ const effects: Partial<Record<Effect, string>> = {
   admin: "This changes how Chausar is set up. You are always asked first.",
 };
 
-export function ToolSetup({ step, names, set, problems }: SetupProps) {
+export function ToolSetup(props: SetupProps) {
+  const { step, names, set, problems } = props;
   const c = step.config as Config;
   const name = (c.tool as string) || "";
   const tool = useOp(
@@ -30,6 +32,7 @@ export function ToolSetup({ step, names, set, problems }: SetupProps) {
     { enabled: Boolean(name), topics: ["connections", "mcp_servers"] },
   );
   const input = (c.input as Record<string, unknown>) ?? {};
+  const email = mailOutput(name, input);
   const put = (field: string, v: unknown) => {
     const next = { ...input, [field]: v };
     if (v === undefined || v === "") delete next[field];
@@ -62,16 +65,18 @@ export function ToolSetup({ step, names, set, problems }: SetupProps) {
       </Part>
       {tool.error && <ErrorNote error={tool.error} />}
       {name && tool.isLoading && <Waiting rows={2} />}
-      {shown.map((f) => (
-        <ToolInput
-          key={`${name}.${f.name}`}
-          field={f}
-          value={input[f.name]}
-          error={wrong(problems, `input.${f.name}`)}
-          onChange={(v) => put(f.name, v)}
-        />
-      ))}
-      {shown.length < fields.length && (
+      {email && <MailOutputSetup {...props} mode={email} input={input} />}
+      {!email &&
+        shown.map((f) => (
+          <ToolInput
+            key={`${name}.${f.name}`}
+            field={f}
+            value={input[f.name]}
+            error={wrong(problems, `input.${f.name}`)}
+            onChange={(v) => put(f.name, v)}
+          />
+        ))}
+      {!email && shown.length < fields.length && (
         <Button kind="ghost" size="sm" className="-ml-2 self-start" onClick={() => setAll(true)}>
           {t("Show {n} more settings", { n: fields.length - shown.length })}
         </Button>

@@ -54,6 +54,22 @@ pub struct OutFile {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct From {
     pub connection_id: String,
+    /// Require this exact provider account on the selected connection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+}
+
+impl From {
+    fn check(&self, conn: &crate::connection::Connection) -> Result<()> {
+        if self
+            .account_id
+            .as_ref()
+            .is_some_and(|id| id.trim().is_empty() || conn.account.as_ref().is_none_or(|a| a.id != *id))
+        {
+            return Err(Error::conflict("Check the original email account."));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -71,6 +87,9 @@ pub struct SendInput {
     /// Reply in this conversation.
     #[serde(default)]
     pub thread_id: Option<String>,
+    /// Reply to this exact received email in thread_id. Requires the original conversation route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to_message_id: Option<String>,
     /// Or start one: an email address, phone number, chat id or channel id.
     #[serde(default)]
     pub to: Option<String>,
@@ -234,7 +253,10 @@ pub async fn ready(ctx: &Ctx, i: &SendInput) -> Result<()> {
             return Err(crate::adapters::lark::review_only());
         }
         let (_, m) = hub.connector(&t.channel)?;
-        crate::tools::pick(ctx, &m, t.connection_id.as_deref())?;
+        let conn = crate::tools::pick(ctx, &m, t.connection_id.as_deref())?;
+        if let Some(f) = &i.from {
+            f.check(&conn)?;
+        }
         return Ok(());
     }
     let Some(channel) = i.channel.as_deref() else { return Ok(()) };
@@ -280,7 +302,9 @@ fn account(
         return Err(crate::adapters::lark::review_only());
     }
     if let Some(f) = from {
-        return crate::tools::pick(ctx, m, Some(&f.connection_id));
+        let conn = crate::tools::pick(ctx, m, Some(&f.connection_id))?;
+        f.check(&conn)?;
+        return Ok(conn);
     }
     if !m.needs_account() {
         return crate::tools::pick(ctx, m, None);
@@ -377,6 +401,14 @@ pub(crate) fn keyed(ctx: &Ctx, i: &SendInput) -> Result<Option<Message>> {
     if i.from.as_ref().is_some_and(|f| t.connection_id.as_deref() != Some(f.connection_id.as_str())) {
         return Err(differs("account"));
     }
+    if let Some(f) = i.from.as_ref().filter(|f| f.account_id.is_some()) {
+        f.check(&ctx.read(|db| crate::connection::get(db, &ws, &f.connection_id))?)?;
+    }
+    if (replay || i.reply_to_message_id.is_some())
+        && i.reply_to_message_id.as_deref() != m.meta["mail_reply"]["message_id"].as_str()
+    {
+        return Err(differs("original email"));
+    }
     let given_text = i.text.as_deref().map(str::trim).filter(|x| !x.is_empty());
     // The words of a message with a template are the template's, however they were spaced.
     let with_template = m.meta.get("template").is_some_and(|t| !t.is_null());
@@ -450,6 +482,9 @@ pub fn draft(ctx: &Ctx, i: &SendInput) -> Result<Message> {
     if let Some(m) = keyed(ctx, i)? {
         return Ok(m);
     }
+    if i.reply_to_message_id.is_some() && i.thread_id.is_none() {
+        return Err(Error::invalid("Choose the conversation with the original email."));
+    }
     let text = i.text.clone().unwrap_or_default();
     if text.trim().is_empty() && i.template.is_none() {
         return Err(Error::invalid("Write something to send."));
@@ -471,7 +506,6 @@ pub fn draft(ctx: &Ctx, i: &SendInput) -> Result<Message> {
         .recovery("Send it by email, or leave the file out. Nothing was sent."));
     }
     let id = new_id("msg");
-    let subject = super::outgoing::effective_subject(Some(&t), i.subject.as_ref());
     let mut meta = json!({ "template": i.template, "attachments": i.attachments.iter().map(|a| json!({"name": a.name, "mime": a.mime})).collect::<Vec<_>>(), "files": i.files, "expect": i.expect, "purpose": i.purpose, "about": i.about });
     if !i.attachments.is_empty() {
         // Content is kept with the engine's files, not in the database row.
@@ -483,6 +517,15 @@ pub fn draft(ctx: &Ctx, i: &SendInput) -> Result<Message> {
     ctx.write(|tx| {
         let current=super::thread(tx,&ws,&t.id)?;
         let route=super::routing::check(tx,&current,i.route.as_deref())?;
+        if let Some(f) = i.from.as_ref().filter(|f| f.account_id.is_some()) {
+            f.check(&crate::connection::get(tx, &ws, &f.connection_id)?)?;
+            meta["sending_account_id"] = json!(f.account_id);
+        }
+        let reply = super::mail_output::Reply::input(tx, Some(&current), i)?;
+        let subject = super::outgoing::subject(Some(&current), i.subject.as_ref(), reply.as_ref());
+        if let Some(reply) = reply {
+            meta["mail_reply"] = serde_json::to_value(reply)?;
+        }
         if let Some(expected) = i.reply_revision.as_deref() {
             super::assist::check(tx,&current,expected)?;
             meta["reply_revision"]=json!(expected);
@@ -527,7 +570,7 @@ pub async fn settled(ctx: &Ctx, mut i: SendInput) -> Result<SendInput> {
     }
     if pinned || i.template.is_some() {
         pinned::new_reply(ctx, &i, thread.as_ref())?;
-        let loaded = super::outgoing::Parts::from_input(ctx, &i, thread.as_ref()).load(ctx).await?;
+        let loaded = super::outgoing::Parts::from_input(ctx, &i, thread.as_ref())?.load(ctx).await?;
         if i.template.is_some() {
             i.text = Some(loaded.text);
         }
@@ -753,7 +796,18 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
         meta["message_id"] = json!(mid);
         input["message_id"] = json!(mid);
         input["subject"] = json!(m.subject.clone().or(t.subject.clone()).unwrap_or_default());
-        let (irt, refs) = ctx.read(|c| threading(c, &t.id))?;
+        let (irt, refs) = match &parts.reply {
+            Some(reply) => (Some(reply.parent.clone()), reply.references.clone()),
+            None if t.external_thread.starts_with("new:") => (None, vec![]),
+            None => ctx.read(|c| threading(c, &t.id))?,
+        };
+        if m.author.starts_with("workflow:") {
+            input["auto_submitted"] = json!(if irt.is_some() || !t.external_thread.starts_with("new:") {
+                "auto-replied"
+            } else {
+                "auto-generated"
+            });
+        }
         if let Some(r) = irt {
             input["in_reply_to"] = json!(r);
         }
@@ -799,6 +853,11 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
     // Reading a template's words and keeping the receipt take time: look once more as it leaves.
     let still = || {
         ctx.read(|db| {
+            if parts.reply.is_some() || m.meta["sending_account_id"].is_string() {
+                let current = super::thread(db, &ws, &t.id)?;
+                super::routing::verify(db, &current, &m)?;
+                super::mail_output::Reply::saved(db, &current, &m)?;
+            }
             super::guard::last_look(ctx, db, &t.channel, &to, m.meta["purpose"].as_str(), email.as_ref())
         })
     };

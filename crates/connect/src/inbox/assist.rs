@@ -52,7 +52,7 @@ pub(super) async fn agent(c: &Ctx, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn automatic(meta: &Value, address: &str) -> bool {
+pub(super) fn automatic(meta: &Value, address: &str) -> bool {
     let header = |k: &str| meta[k].as_str().unwrap_or_default().trim().to_ascii_lowercase();
     let sender = address.to_ascii_lowercase();
     !matches!(header("auto_submitted").as_str(), "" | "no")

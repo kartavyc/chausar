@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The original email, recipient or account is unavailable. Review the conversation again.":
+    "पहले वाला ईमेल, पाने वाला या खाता उपलब्ध नहीं है। बातचीत दोबारा जाँचें।",
+  "Choose the conversation with the original email.": "वह बातचीत चुनें जिसमें पहला ईमेल है।",
   "That mail folder no longer exists.": "वह मेल फ़ोल्डर अब मौजूद नहीं है।",
   "Only the owner can settle an imported reply.": "सिर्फ़ मालिक आयात किए गए जवाब का नतीजा दर्ज कर सकते हैं।",
   "Record the outcome of an imported reply": "आयात किए गए जवाब का नतीजा दर्ज करें",

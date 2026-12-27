@@ -57,6 +57,18 @@ pub(super) fn accepted(
             params![t.workspace_id, t.id, id],
             |r| r.get::<_, bool>(0),
         )?
+    } else if super::send::EMAIL.contains(&t.channel.as_str()) {
+        // A reply to a reviewed arrival can leave after a newer email has reached this thread.
+        tx.query_row(
+            "SELECT CASE WHEN json_type(meta,'$.mail_reply') IS NULL THEN 1 ELSE
+             coalesce(json_extract(meta,'$.mail_reply.message_id')=(
+                SELECT id FROM inbox_messages
+                WHERE workspace_id=? AND thread_id=? AND direction='in'
+                ORDER BY received_at DESC, rowid DESC LIMIT 1
+             ),0) END FROM inbox_messages WHERE id=?",
+            params![t.workspace_id, t.id, id],
+            |r| r.get(0),
+        )?
     } else {
         true
     };

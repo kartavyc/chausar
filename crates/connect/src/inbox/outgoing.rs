@@ -7,6 +7,7 @@
 //! that cannot be read stops the call: it never hashes to something that matches.
 
 pub(super) mod pinned;
+use super::mail_output::Reply;
 use super::send::{ExpectFile, OutFile, SendInput, Template};
 use super::{Message, Thread};
 use base64::Engine;
@@ -26,6 +27,7 @@ pub(crate) struct Parts {
     pub channel: String,
     pub connection: Option<String>,
     pub subject: Option<String>,
+    pub(super) reply: Option<Reply>,
     pub template: Option<Template>,
     pub attachments: Vec<OutFile>,
     /// Workspace file ids.
@@ -69,9 +71,20 @@ pub(crate) fn effective_subject(t: Option<&Thread>, given: Option<&String>) -> O
     })
 }
 
+pub(super) fn subject(
+    thread: Option<&Thread>,
+    given: Option<&String>,
+    reply: Option<&Reply>,
+) -> Option<String> {
+    match reply {
+        Some(reply) => Some(given.cloned().unwrap_or_else(|| reply.subject.clone())),
+        None => effective_subject(thread, given),
+    }
+}
+
 impl Parts {
     /// From a call that has not made its draft yet.
-    pub fn from_input(ctx: &Ctx, i: &SendInput, thread: Option<&Thread>) -> Parts {
+    pub fn from_input(ctx: &Ctx, i: &SendInput, thread: Option<&Thread>) -> Result<Parts> {
         let channel = thread.map(|t| t.channel.clone()).or_else(|| i.channel.clone()).unwrap_or_default();
         let connection = match thread {
             Some(t) => t.connection_id.clone(),
@@ -81,16 +94,18 @@ impl Parts {
                 .map(|f| f.connection_id.clone())
                 .or_else(|| crate::who::only_account(ctx, &channel).map(|c| c.id)),
         };
-        Parts {
+        let reply = ctx.read(|db| Reply::input(db, thread, i))?;
+        Ok(Parts {
             channel,
             connection,
             text: i.text.clone().unwrap_or_default(),
-            subject: effective_subject(thread, i.subject.as_ref()),
+            subject: subject(thread, i.subject.as_ref(), reply.as_ref()),
+            reply,
             template: i.template.clone(),
             attachments: i.attachments.clone(),
             files: i.files.clone(),
             expect: i.expect.clone(),
-        }
+        })
     }
 
     /// From a draft: the attachments are read back from where they were kept.
@@ -109,12 +124,17 @@ impl Parts {
             });
         }
         let ws = ctx.workspace()?.to_string();
-        let thread = ctx.read(|c| super::thread(c, &ws, &m.thread_id))?;
+        let (thread, reply) = ctx.read(|c| {
+            let thread = super::thread(c, &ws, &m.thread_id)?;
+            let reply = Reply::saved(c, &thread, m)?;
+            Ok((thread, reply))
+        })?;
         Ok(Parts {
             channel: thread.channel.clone(),
             connection: thread.connection_id.clone(),
             text: m.text.clone(),
             subject: m.subject.clone(),
+            reply,
             template: m.meta.get("template").cloned().and_then(|v| serde_json::from_value(v).ok()),
             attachments,
             files,
@@ -283,13 +303,17 @@ impl Parts {
             }
             None => self.text.clone(),
         };
-        let hash = crate::content_hash(&json!({
+        let mut content = json!({
             "text": text.trim(),
             "subject": self.subject,
             "template": self.template,
             "attachments": attached,
             "files": from_workspace,
-        }));
+        });
+        if let Some(reply) = &self.reply {
+            content["mail_reply"] = serde_json::to_value(reply)?;
+        }
+        let hash = crate::content_hash(&content);
         Ok(Loaded { text, files, attachment_proofs, listed, hash })
     }
 }
@@ -303,7 +327,7 @@ pub(crate) fn parts_for(
 ) -> Result<Parts> {
     match existing {
         Some(m) => Parts::from_draft(ctx, m),
-        None => Ok(Parts::from_input(ctx, i, thread)),
+        None => Parts::from_input(ctx, i, thread),
     }
 }
 

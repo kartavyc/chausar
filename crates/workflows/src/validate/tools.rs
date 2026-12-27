@@ -68,6 +68,9 @@ pub(super) fn tool(c: &mut Check, i: usize, n: &Node, t: ToolConfig) {
             "Choose another tool.",
         );
     }
+    if matches!(name, "inbox.send" | "inbox.draft") {
+        mail_output(c, i, &t);
+    }
     let s = Shape::new(tool.spec.input_schema.clone(), tool.exact);
     let props: BTreeMap<String, Shape> = s.properties().into_iter().collect();
     for r in s.required() {
@@ -97,6 +100,34 @@ pub(super) fn tool(c: &mut Check, i: usize, n: &Node, t: ToolConfig) {
             continue;
         };
         typed(c, i, &format!("input.{k}"), &shape::title_case(k), want, v);
+    }
+}
+
+fn mail_output(c: &mut Check, i: usize, t: &ToolConfig) {
+    let reply = t.input.contains_key("reply_to_message_id");
+    let exact_account = t.input.get("from").is_some_and(|f| f.get("account_id").is_some());
+    let fields: &[(&str, &str)] = if reply {
+        &[
+            ("thread_id", "Choose the conversation with the original email."),
+            ("reply_to_message_id", "Choose the original received email."),
+            ("route", "Use the original email's conversation route."),
+            ("text", "Write something to send."),
+        ]
+    } else if exact_account && !t.input.contains_key("thread_id") && !t.input.contains_key("draft_id") {
+        &[
+            ("channel", "Choose an email account."),
+            ("to", "Give the new email a recipient."),
+            ("subject", "Give the new email a subject."),
+            ("text", "Write something to send."),
+        ]
+    } else {
+        return;
+    };
+    for (key, message) in fields {
+        if t.input.get(*key).and_then(Value::as_str).is_none_or(|value| value.trim().is_empty()) {
+            let field = if exact_account && *key == "channel" { "from" } else { key };
+            c.error(ProblemCode::MissingInput, i, &format!("input.{field}"), *message, "Fill this in.");
+        }
     }
 }
 fn near(cat: &Catalog, name: &str) -> Option<String> {

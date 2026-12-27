@@ -703,6 +703,7 @@ pub fn register(s: &mut Setup) {
                     route: None,
                     from: None,
                     thread_id,
+                    reply_to_message_id: None,
                     to: None,
                     channel: None,
                     text: v.get("text").and_then(Value::as_str).map(str::to_string),

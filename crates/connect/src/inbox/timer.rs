@@ -167,6 +167,7 @@ impl JobHandler for FollowUpTimer {
             from: None,
             route: f.route.clone(),
             thread_id: Some(f.thread_id.clone()),
+            reply_to_message_id: None,
             to: None,
             channel: None,
             text: Some(f.text.clone()),

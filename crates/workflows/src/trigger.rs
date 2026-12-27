@@ -324,7 +324,23 @@ fn skip_automatic_work(e: &Event) -> bool {
         // These messages are for readers only, even for rules that match every message.
         || (e.topic == "messages"
             && (e.data["team_post"] == true || e.data["side_result"] == true || e.data["reader_update"] == true))
+        || (e.topic == "inbox"
+            && e.kind == "received"
+            && matches!(e.data["channel"].as_str(), Some("gmail" | "mail" | "outlook"))
+            && automatic_mail(&e.data))
         || imported_row(e)
+}
+
+fn automatic_mail(data: &Value) -> bool {
+    let header = |k: &str| data[k].as_str().unwrap_or_default().trim().to_ascii_lowercase();
+    data["automatic"] == true
+        || !matches!(header("auto_submitted").as_str(), "" | "no")
+        || matches!(
+            header("precedence").as_str(),
+            "bulk" | "junk" | "auto_reply" | "auto-reply" | "autoreply" | "list"
+        )
+        || !header("x_autoreply").is_empty()
+        || data["delivery_failure"] == true
 }
 
 fn imported_row(e: &Event) -> bool {
@@ -354,20 +370,11 @@ fn fits(t: &TriggerConfig, e: &Event, now: Ms) -> bool {
             kinds.contains(&e.kind) && mine
         }
         TriggerConfig::Message { channel, from, sender, mailbox, folder_id, subject, has_files, .. } => {
-            // Out-of-office replies, bounces and mailing lists would answer each other for ever.
-            let robot = e.data["automatic"] == true
-                || !matches!(text("auto_submitted").trim(), "" | "no")
-                || matches!(
-                    text("precedence").trim(),
-                    "bulk" | "junk" | "auto_reply" | "auto-reply" | "autoreply" | "list"
-                )
-                || !text("x_autoreply").is_empty()
-                || e.data["delivery_failure"] == true;
             let via = text("channel");
             let email = matches!(via.as_str(), "gmail" | "mail" | "outlook");
             e.topic == "inbox"
                 && e.kind == "received"
-                && !robot
+                && !automatic_mail(&e.data)
                 && e.data["opted_out"] != true
                 && channel
                     .as_ref()
@@ -422,6 +429,9 @@ impl JobHandler for FireJob {
         let Some(t) = job.read(|c| get(c, &f.id))? else { return Outcome::done() };
         let house = job.k.ctx(Actor::system("workflows"), Some(&t.workspace_id));
         let e = &f.event;
+        if skip_automatic_work(e) {
+            return Outcome::done();
+        }
         let (source, input) = match &t.config {
             TriggerConfig::Object { filter, change, .. } if e.kind == "imported" => {
                 match batch(&house, e, change, filter, job.k.now()).await? {
