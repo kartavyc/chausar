@@ -151,8 +151,13 @@ pub const CONTENT_OPS: &[&str] =
 /// `input` is the call as written, when there is one: its real effect is asked of the engine
 /// (`Ctx::facts`), since what a call does can be more than its operation's least effect.
 /// Deletions that only touch records in the engine's own store.
-const STORE_DELETES: &[&str] =
-    &["objects.erase_fields", "outreach.forget_about", "inbox.forget_threads", "careers.candidate_erase"];
+const STORE_DELETES: &[&str] = &[
+    "objects.erase_fields",
+    "outreach.forget_about",
+    "inbox.forget_threads",
+    "careers.candidate_erase",
+    "playbooks.erase_departing_client",
+];
 
 /// What a scenario's `owner:` step may do: what only a person does on the screen, after reading
 /// what it shows. Nothing else, and only in a scenario of the check.
