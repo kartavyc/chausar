@@ -1,0 +1,70 @@
+customer:
+  who: Owner-operated service businesses that already collect enquiries in one form and copy them into a shared tracker.
+  size: One office with an owner or coordinator who checks each new enquiry.
+  where: India
+  buyer: The owner who can approve app access and the monthly tool budget. The office coordinator operates the tracker.
+  signals:
+    - An enquiry was missed because the owner and coordinator each thought the other had copied it.
+    - Staff turnover or a busy season makes a process carried in someone's head hard to keep up.
+  not_for:
+    - Businesses whose first job requires several input channels, sensitive records, credential sharing or bulk contact with scraped addresses.
+    - Teams whose provider offers neither a supported integration nor a way for the client to pause it.
+problem:
+  statement: Someone copies fields by hand, checks for a matching row and lets a colleague know. When two people do the work, a request can be handled twice or disappear between inboxes.
+  cost: Log minutes spent copying and looking for rows, the number of repair actions and the enquiries that missed the agreed internal response window.
+  alternatives:
+    - Keep the form and use a manual intake checklist with one shift owner. This is often enough for a low-volume desk.
+    - Buy a fixed-price Make build from a freelancer or ask the existing web contractor to maintain it. Compare the written test and handover scope.
+outcome:
+  statement: One agreed trigger lands one row per submission ID in the owner's tracker and flags exceptions for a named person. A matched manual and pilot sample shows how much handling time actually changed.
+  measured_by: [handed_jobs, held_jobs, pilot_submissions, pilot_exceptions, handling_minutes_saved]
+offer:
+  name: One enquiry flow
+  summary: Map one form, one tracker and one internal notification route. Walk through permissions, test a revision on fictional data and give the owner a pause and recovery drill.
+  deliverables:
+    - {what: A scope sheet with the existing process, field map, operating owner, estimated platform cost, budget and target measures., by: [map]}
+    - {what: Observed pass or hold on a versioned sandbox suite, with recovery instructions for failed and ambiguous runs., by: [build-test, review-release, rollback]}
+    - {what: An owner handover with the evidence references and a follow-up comparing matched handling time., by: [hand-over, follow-up]}
+  includes:
+    - {what: One correction and a fresh sandbox run inside the signed field map and tool budget., by: [build-test, review-release]}
+  excludes:
+    - Live switching by Chausar, customer messaging, bulk backfill, process migration, and ongoing monitoring of third-party run history.
+    - Extra trigger routes, regulated documents, or subscriptions resold by the setup service.
+  cycle: Scope and cost agreement, owner-controlled sandbox, recorded acceptance and handover, then a review after one complete pilot observation window.
+  pilot: Run alongside the manual tracker first. Move up to a limited owner-controlled pilot only when the owner has seen the evidence and rehearsed the pause.
+pricing:
+  model: Fixed setup fee invoiced once after accepted handover. The client pays providers directly.
+  components:
+    - {id: setup, label: One enquiry-flow setup and handover, kind: fixed, price: setup_fee}
+  guidance:
+    - Quote separately for additional routes or support that extends beyond the agreed review.
+    - Confirm the client plan and any paid task tiers before accepting scope. Compare the planned allowance with the owner's cap.
+economics:
+  assumptions:
+    - {id: build_hours, label: Mapping and build hours, value: 6, unit: hours, source: estimate, note: "Log time against scope, sandbox configuration and the first correction separately for the first five builds."}
+    - {id: review_hours, label: Test and handover hours, value: 4, unit: hours, source: estimate, note: "Time the test matrix, read-back drill and follow-up separately, including the failed attempts."}
+    - {id: hourly_cost, label: Loaded operator cost, value: 650, unit: INR, source: estimate, note: Replace with actual labour cost per hour including overhead.}
+    - {id: test_cost, label: Service-paid sandbox expense, value: 300, unit: INR, source: estimate, note: Log tool receipts for the job and exclude any plan the client buys directly.}
+  formulas:
+    - {id: labour, label: Loaded labour per setup, expr: "(a.build_hours + a.review_hours) * a.hourly_cost", unit: INR}
+    - {id: total_cost, label: Total direct setup cost, expr: "f.labour + a.test_cost", unit: INR}
+    - {id: contribution, label: Contribution before acquisition and tax, expr: "params.setup_fee - f.total_cost", unit: INR}
+  sensitivity:
+    - Failed access setup and a second source route can consume the labour allowance. Log them separately and re-quote before expanding the signed scope.
+limits:
+  - id: client-access
+    kind: privacy
+    rule: Use client-owned accounts, documented authorisation, the minimum supported connector rights and an internal recipient. Store only fictional data and redacted references in the sandbox case.
+    handling: The scope check requires a client-owned supported connection and approved field and access maps. Ask the owner to compare the provider's actual grant to the map before proceeding.
+    sources: [client-accounts]
+    enforced_by: [scope-boundary]
+  - id: no-customer-messaging
+    kind: platform
+    rule: Customer messaging is outside this offer. A separate engagement would need the right customer permissions and channel rules.
+    handling: Only the agreed internal email route is in scope. Decline scraping, bulk messaging and runs using sensitive data, even if a prospect offers access.
+    sources: [whatsapp-opt-in, fixed-test]
+    enforced_by: [scope-boundary]
+check_before_relying:
+  - Confirm the current plan, included operations, overage handling and connection scopes from the client's provider before quoting. The research note gives no verified plan costs.
+  - Check applicable data-handling duties with the client and its adviser before a real pilot. The research note cites a secondary summary of Indian privacy rules, and this playbook makes no legal determination.
+  - The research is based on offers and guidance from builders. It did not establish customer complaint frequency or typical time saved.

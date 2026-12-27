@@ -1,0 +1,143 @@
+types:
+  - name: ba_request
+    title: Invited automation enquiry
+    plural: Invited automation enquiries
+    description: A project enquiry that the owner logged from a direct request or a referral with permission to write.
+    title_field: request_ref
+    fields:
+      - {name: request_ref, title: Source conversation reference, kind: text, required: true}
+      - {name: firm, title: Business, kind: text, required: true}
+      - {name: email, title: Address supplied for a reply, kind: email, required: true, sensitive: true}
+      - {name: origin_route, title: How they asked, kind: select, options: [direct_request, invited_referral], required: true}
+      - {name: invitation_ref, title: Reference for permission to write, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: queued, explain: Waiting for its invitation reference to be checked.}
+        - {name: claimed, explain: The desk is opening a project for this request.}
+        - {name: opened, explain: There is a project for this request.}
+        - {name: declined, explain: This request is outside the service or permission was withdrawn., final: true}
+      transitions:
+        - {from: queued, event: claim_request, to: claimed, guard: "not empty(fields.invitation_ref)", by: [owner, system]}
+        - {from: claimed, event: open_project, to: opened, by: [owner, system]}
+        - {from: claimed, event: reset_claim, to: queued, by: [owner]}
+        - {from: queued, event: decline_request, to: declined, by: [owner]}
+        - {from: opened, event: withdraw_request, to: declined, by: [owner]}
+
+  - name: ba_job
+    title: Enquiry-flow project
+    plural: Enquiry-flow projects
+    description: One flow the client owns, with the agreed mapping, cost, tested build, acceptance and follow-up evidence.
+    title_field: firm
+    fields:
+      - {name: request, title: Invited enquiry, kind: relation, to: ba_request, required: true}
+      - {name: source_thread, title: Source conversation reference at intake, kind: text, sensitive: true}
+      - {name: customer, title: Organisation on the invoice, kind: relation, to: organisation}
+      - {name: firm, title: Business, kind: text, required: true}
+      - {name: trigger_name, title: Source form and event, kind: text}
+      - {name: sheet_name, title: Destination workbook and tab, kind: text}
+      - {name: field_map, title: Required and optional field map, kind: long_text}
+      - {name: dedupe_key, title: Stable source key, kind: text}
+      - {name: alert_role, title: Internal notification and failure owner, kind: text}
+      - {name: manual_process, title: Current process and exception handling, kind: long_text}
+      - {name: estimated_volume, title: Estimated submissions per month, kind: integer}
+      - {name: plan_capacity, title: Monthly operations available for this flow, kind: integer}
+      - {name: ops_per_submission, title: Normal provider operations per submission, kind: integer}
+      - {name: reserve_operations, title: Monthly operations reserved for failures and retries, kind: integer}
+      - {name: operations_budget, title: Estimated monthly operations including retries, kind: integer}
+      - {name: plan_monthly, title: Estimated monthly platform cost, kind: money}
+      - {name: spend_cap, title: Client's approved monthly platform cap, kind: money}
+      - {name: access_map, title: Account and rights review reference, kind: text, sensitive: true}
+      - {name: connection_model, title: Connection ownership, kind: select, options: [client_supported, shared_credentials, unsupported_proxy]}
+      - {name: data_class, title: Data allowed in the flow, kind: select, options: [ordinary_enquiries, sensitive_records, scraped_contacts]}
+      - {name: alert_route, title: Notification destination, kind: select, options: [internal_email, customer_messaging]}
+      - {name: scope_revision, title: Signed scope revision, kind: text}
+      - {name: scope_ref, title: Client's written scope and price agreement, kind: text, sensitive: true}
+      - {name: scope_snapshot, title: Scope and permission snapshot, kind: long_text, sensitive: true}
+      - {name: build_revision, title: Candidate build revision, kind: text}
+      - {name: baseline_minutes, title: Manual handling minutes per matched sample, kind: integer}
+      - {name: baseline_count, title: Number in the timed manual sample, kind: integer}
+      - {name: target_minutes, title: Target handling minutes for the same sample size, kind: integer}
+      - {name: suite, title: Selected sandbox suite record ID, kind: text}
+      - {name: review_note, title: Last recorded sandbox hold reason, kind: long_text}
+      - {name: accepted_build, title: Build seen and accepted, kind: text}
+      - {name: accepted_suite, title: Accepted sandbox suite record ID, kind: text}
+      - {name: accepted_suite_version, title: Record version of the accepted sandbox suite, kind: integer}
+      - {name: release_revision, title: Build named in the client acceptance, kind: text}
+      - {name: release_ref, title: Client owner acceptance reference, kind: text, sensitive: true}
+      - {name: handed_on, title: Handoff recorded on, kind: date}
+      - {name: handoff_ref, title: Signed pause drill and access closeout reference, kind: text, sensitive: true}
+      - {name: rollback_ref, title: Pause and reconciliation record, kind: text, sensitive: true}
+      - {name: rollback_summary, title: Redacted rollback outcome, kind: long_text}
+      - {name: pilot, title: Follow-up evidence record ID, kind: text}
+      - {name: reviewed_submissions, title: Eligible submissions in the reviewed window, kind: integer}
+      - {name: reviewed_exceptions, title: Exceptions in the reviewed window, kind: integer}
+      - {name: minutes_saved, title: Measured handling minutes saved, kind: integer}
+    states:
+      states:
+        - {name: enquiry, explain: On file from one invited request.}
+        - {name: discovery, explain: The introduction has been prepared and scope details are being gathered.}
+        - {name: scoped, explain: The owner checked the signed scope. Sandbox work can be reviewed.}
+        - {name: blocked, explain: The build is held because evidence or the owner's review did not pass.}
+        - {name: accepted, explain: The owner accepted a specific sandbox revision. The changeover and handover remain owner's actions.}
+        - {name: handed, explain: "The owner verified the pause drill, permissions and handoff evidence. Awaiting a comparable follow-up sample."}
+        - {name: finished, explain: The owner reviewed the follow-up and recorded the result.}
+        - {name: rolled_back, explain: The owner recorded a pause and reconciled the affected intake before resuming the manual route., final: true}
+        - {name: declined, explain: The engagement is closed without a setup handoff., final: true}
+      transitions:
+        - {from: enquiry, event: introduce, to: discovery, by: [owner, system]}
+        - {from: enquiry, event: decline, to: declined, by: [owner]}
+        - {from: discovery, event: decline, to: declined, by: [owner]}
+        - {from: discovery, event: scope, to: scoped, guard: "not empty(fields.scope_ref) and not empty(fields.scope_revision) and not empty(fields.scope_snapshot)", by: [owner, system]}
+        - {from: scoped, event: hold_test, to: blocked, by: [owner, system]}
+        - {from: blocked, event: rescope, to: discovery, by: [owner]}
+        - {from: accepted, event: reopen_review, to: scoped, by: [owner]}
+        - {from: accepted, event: rescope, to: discovery, by: [owner]}
+        - {from: blocked, event: retry_test, to: scoped, by: [owner]}
+        - {from: scoped, event: accept_test, to: accepted, guard: "not empty(fields.release_ref) and fields.release_revision == fields.build_revision and fields.accepted_build == fields.build_revision and fields.accepted_suite == fields.suite and fields.accepted_suite_version > 0", by: [owner, system]}
+        - {from: accepted, event: deliver, to: handed, guard: "not empty(fields.handoff_ref) and not empty(fields.handed_on) and fields.accepted_build == fields.build_revision and fields.accepted_suite == fields.suite", by: [owner, system]}
+        - {from: handed, event: close_review, to: finished, guard: "not empty(fields.pilot)", by: [owner, system]}
+        - {from: blocked, event: record_rollback, to: rolled_back, guard: "not empty(fields.rollback_ref) and not empty(fields.rollback_summary)", by: [owner, system]}
+        - {from: accepted, event: record_rollback, to: rolled_back, guard: "not empty(fields.rollback_ref) and not empty(fields.rollback_summary)", by: [owner, system]}
+        - {from: finished, event: record_rollback, to: rolled_back, guard: "not empty(fields.rollback_ref) and not empty(fields.rollback_summary)", by: [owner, system]}
+        - {from: handed, event: record_rollback, to: rolled_back, guard: "not empty(fields.rollback_ref) and not empty(fields.rollback_summary)", by: [owner, system]}
+
+  - name: ba_suite
+    title: Sandbox suite
+    plural: Sandbox suites
+    description: Observed effects of a fixed suite on a specific workflow revision. Keep one fresh record per run.
+    title_field: evidence_ref
+    fields:
+      - {name: job, title: Project tested, kind: relation, to: ba_job, required: true}
+      - {name: evidence_ref, title: Redacted run log reference, kind: text, required: true}
+      - {name: scope_revision, title: Scope tested, kind: text, required: true}
+      - {name: build_revision, title: Build tested, kind: text, required: true}
+      - {name: clean_rows, title: Rows from one valid submission, kind: integer, required: true}
+      - {name: clean_notices, title: Internal notifications from one valid submission, kind: integer, required: true}
+      - {name: invalid_writes, title: Combined rows and internal notifications from missing and wrong fields, kind: integer, required: true}
+      - {name: invalid_held, title: Invalid submissions visible in the exception queue, kind: integer, required: true}
+      - {name: replay_effects, title: Extra rows or notifications from sequential and simultaneous replay, kind: integer, required: true}
+      - {name: timeout_effects, title: Extra rows or notifications after ambiguous-write recovery, kind: integer, required: true}
+      - {name: timeout_alerts, title: Internal alerts from one ambiguous write, kind: integer, required: true}
+      - {name: revoked_alerts, title: Internal alerts from one revoked connection, kind: integer, required: true}
+      - {name: revoked_effects, title: Writes or success notices after the connection was revoked, kind: integer, required: true}
+      - {name: manual_drill, title: Owner paused the sandbox and reconciled the manual queue, kind: boolean, required: true}
+      - {name: sandbox_only, title: Fictional records and internal test recipients only, kind: boolean, required: true}
+      - {name: failure_notes, title: Redacted observations to correct or re-test, kind: long_text}
+
+  - name: ba_pilot
+    title: Pilot observation
+    plural: Pilot observations
+    description: One complete client-observed window with counts reconciled to the source and a timed sample comparable to the baseline.
+    title_field: log_ref
+    fields:
+      - {name: job, title: Project observed, kind: relation, to: ba_job, required: true}
+      - {name: build_revision, title: Build observed, kind: text, required: true}
+      - {name: log_ref, title: Redacted observation log reference, kind: text, required: true}
+      - {name: from_on, title: First date, kind: date, required: true}
+      - {name: to_on, title: Last date, kind: date, required: true}
+      - {name: submissions, title: Distinct eligible source IDs in the window, kind: integer, required: true}
+      - {name: tracked, title: Eligible IDs with exactly one matching row, kind: integer, required: true}
+      - {name: exceptions, title: Eligible IDs held or needing manual reconciliation, kind: integer, required: true}
+      - {name: duplicate_ids, title: Eligible IDs that produced extra rows or notices, kind: integer, required: true}
+      - {name: timed_count, title: Number of matched submissions timed, kind: integer, required: true}
+      - {name: pilot_minutes, title: Total handling minutes for matched submissions, kind: integer, required: true}

@@ -1,0 +1,522 @@
+{
+  "id": "find-requests",
+  "title": "Open invited automation enquiries",
+  "summary": "Find up to ten owner-entered requests with permission to write, open one project per source thread and prepare an introduction.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Open invited automation enquiries",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "new_requests",
+        "kind": "tool",
+        "title": "Read the verified enquiry queue",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "ba_request",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "queued"
+              },
+              {
+                "field": "invitation_ref",
+                "op": "not_empty"
+              }
+            ],
+            "limit": 10
+          }
+        },
+        "position": {
+          "x": 270,
+          "y": 0
+        }
+      },
+      {
+        "id": "each_request",
+        "kind": "each",
+        "title": "For each invited request",
+        "config": {
+          "items": "{{ nodes.new_requests.output.rows }}"
+        },
+        "position": {
+          "x": 540,
+          "y": 0
+        }
+      },
+      {
+        "id": "claim",
+        "kind": "tool",
+        "title": "Claim this request before opening a project",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "claim_request"
+          }
+        },
+        "position": {
+          "x": 810,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "prior",
+        "kind": "tool",
+        "title": "Look for a project opened from this request",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "ba_job",
+            "where": [
+              {
+                "field": "source_thread",
+                "op": "eq",
+                "value": "{{ item.fields.request_ref }}"
+              }
+            ],
+            "limit": 1,
+            "include_archived": true
+          }
+        },
+        "position": {
+          "x": 1080,
+          "y": 0
+        }
+      },
+      {
+        "id": "known",
+        "kind": "condition",
+        "title": "Already has a project?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.prior.output.total }}",
+              "op": "gt",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 1350,
+          "y": 0
+        }
+      },
+      {
+        "id": "open",
+        "kind": "tool",
+        "title": "Open the enquiry-flow project",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "ba_job",
+            "fields": {
+              "request": "{{ item.id }}",
+              "firm": "{{ item.fields.firm }}",
+              "source_thread": "{{ item.fields.request_ref }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1620,
+          "y": 0
+        }
+      },
+      {
+        "id": "opened",
+        "kind": "tool",
+        "title": "Mark the request opened",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "open_project"
+          }
+        },
+        "position": {
+          "x": 1890,
+          "y": 0
+        }
+      },
+      {
+        "id": "already_claimed",
+        "kind": "end",
+        "title": "This request is being handled elsewhere",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 145
+        }
+      },
+      {
+        "id": "enquiries",
+        "kind": "tool",
+        "title": "Find projects waiting for their first reply",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "ba_job",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "enquiry"
+              }
+            ],
+            "limit": 10
+          }
+        },
+        "position": {
+          "x": 270,
+          "y": 145
+        }
+      },
+      {
+        "id": "each_enquiry",
+        "kind": "each",
+        "title": "For each new enquiry",
+        "config": {
+          "items": "{{ nodes.enquiries.output.rows }}"
+        },
+        "position": {
+          "x": 540,
+          "y": 145
+        }
+      },
+      {
+        "id": "request",
+        "kind": "tool",
+        "title": "Read the invitation and address",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ item.fields.request }}"
+          }
+        },
+        "position": {
+          "x": 810,
+          "y": 145
+        }
+      },
+      {
+        "id": "invited",
+        "kind": "condition",
+        "title": "Is the invitation still in place?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.request.output.state }}",
+              "op": "eq",
+              "to": "opened"
+            },
+            {
+              "value": "{{ nodes.request.output.fields.invitation_ref }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 1080,
+          "y": 145
+        }
+      },
+      {
+        "id": "intro",
+        "kind": "tool",
+        "title": "Write the invited introduction",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "message": "invited-intro"
+          }
+        },
+        "position": {
+          "x": 1350,
+          "y": 145
+        }
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Prepare text for the service owner",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.request.output.fields.email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "ba_job",
+              "id": "{{ item.id }}"
+            },
+            "purpose": "outreach",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.intro.output.subject }}",
+                "text": "{{ nodes.intro.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ nodes.request.output.id }}",
+                    "field": "state",
+                    "is": "opened",
+                    "words": "The original invitation is still open"
+                  },
+                  {
+                    "id": "{{ nodes.request.output.id }}",
+                    "field": "invitation_ref",
+                    "is": "{{ nodes.request.output.fields.invitation_ref }}",
+                    "words": "The invitation proof remains the one the owner reviewed"
+                  },
+                  {
+                    "id": "{{ nodes.request.output.id }}",
+                    "field": "email",
+                    "is": "{{ nodes.request.output.fields.email }}",
+                    "words": "The reply address remains the one provided"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 1620,
+          "y": 145
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "introduced",
+        "kind": "tool",
+        "title": "Move the project to discovery",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "introduce"
+          }
+        },
+        "position": {
+          "x": 1890,
+          "y": 145
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "no_invite",
+        "kind": "end",
+        "title": "Leave enquiries without a current invitation alone",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 290
+        }
+      },
+      {
+        "id": "draft_problem",
+        "kind": "end",
+        "title": "Check the outreach block or another run before preparing the reply again",
+        "config": {},
+        "position": {
+          "x": 270,
+          "y": 290
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The enquiry queue has been checked",
+        "config": {},
+        "position": {
+          "x": 540,
+          "y": 290
+        }
+      },
+      {
+        "id": "same_reference",
+        "kind": "tool",
+        "title": "Look for another active copy of this source thread",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "ba_request",
+            "where": [
+              {
+                "field": "request_ref",
+                "op": "eq",
+                "value": "{{ item.fields.request_ref }}"
+              },
+              {
+                "field": "state",
+                "op": "ne",
+                "value": "declined"
+              }
+            ],
+            "limit": 2,
+            "include_archived": true
+          }
+        },
+        "position": {
+          "x": 810,
+          "y": 290
+        }
+      },
+      {
+        "id": "one_request",
+        "kind": "condition",
+        "title": "Is there exactly one active copy?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.same_reference.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 1080,
+          "y": 290
+        }
+      },
+      {
+        "id": "review_duplicate",
+        "kind": "end",
+        "title": "Resolve duplicate request records before preparing another reply",
+        "config": {},
+        "position": {
+          "x": 1350,
+          "y": 290
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "claim",
+        "to": "already_claimed",
+        "port": "error"
+      },
+      {
+        "from": "known",
+        "to": "opened",
+        "port": "yes"
+      },
+      {
+        "from": "known",
+        "to": "open",
+        "port": "no"
+      },
+      {
+        "from": "invited",
+        "to": "intro",
+        "port": "yes"
+      },
+      {
+        "from": "invited",
+        "to": "no_invite",
+        "port": "no"
+      },
+      {
+        "from": "queue",
+        "to": "draft_problem",
+        "port": "error"
+      },
+      {
+        "from": "introduced",
+        "to": "draft_problem",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "new_requests"
+      },
+      {
+        "from": "new_requests",
+        "to": "each_request"
+      },
+      {
+        "from": "each_request",
+        "to": "same_reference",
+        "port": "item"
+      },
+      {
+        "from": "each_request",
+        "to": "enquiries",
+        "port": "done"
+      },
+      {
+        "from": "claim",
+        "to": "prior"
+      },
+      {
+        "from": "prior",
+        "to": "known"
+      },
+      {
+        "from": "open",
+        "to": "opened"
+      },
+      {
+        "from": "enquiries",
+        "to": "each_enquiry"
+      },
+      {
+        "from": "each_enquiry",
+        "to": "request",
+        "port": "item"
+      },
+      {
+        "from": "each_enquiry",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "request",
+        "to": "invited"
+      },
+      {
+        "from": "intro",
+        "to": "queue"
+      },
+      {
+        "from": "queue",
+        "to": "introduced"
+      },
+      {
+        "from": "same_reference",
+        "to": "one_request"
+      },
+      {
+        "from": "one_request",
+        "port": "yes",
+        "to": "claim"
+      },
+      {
+        "from": "one_request",
+        "port": "no",
+        "to": "review_duplicate"
+      }
+    ]
+  }
+}

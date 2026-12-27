@@ -1,0 +1,19 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: accepted-setup
+    title: Completed enquiry-flow setup
+    every: once
+    for: {type: ba_job, bill_to: customer, if: "in(state, ['handed', 'finished'])"}
+    components: [setup]
+    message: invoice-note
+    approval: true
+terms: One fixed setup charge after accepted handoff. Drafting comes after that calendar month ends. The owner compares every draft to the fee and tax agreed for that job, and issues and sends it from Money. Plans and usage charges are paid by the client to the provider.
+late:
+  - The owner reviews the issued invoice and the customer's payment record before writing one reminder.
+  - Keep the client in control of its flow and accounts while an invoice is being discussed.
+disputes: Check the amount against the specific signed scope and pause issuance while the fee is disputed. If prices or tax settings changed after quote acceptance, the owner corrects the draft against the signed terms before issuing it.
+tax: Use the treatment the service owner entered and confirmed with its accountant for the particular invoice.

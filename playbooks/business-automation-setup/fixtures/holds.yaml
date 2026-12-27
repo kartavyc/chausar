@@ -1,0 +1,58 @@
+note: Fictional examples of missing invitation, restricted scope and bad sandbox observations.
+records:
+  - ref: no-consent
+    type: ba_request
+    fields: {request_ref: vague-01, firm: Marble Kite, email: office@marble-kite.example, origin_route: invited_referral}
+  - ref: booked-request
+    type: ba_request
+    state: opened
+    fields: {request_ref: loom-01, firm: Loom Rooms, email: office@loom-rooms.example, origin_route: direct_request, invitation_ref: invited-loom-01}
+  - ref: loom-job
+    type: ba_job
+    state: discovery
+    fields:
+      request: booked-request
+      firm: Loom Rooms
+      trigger_name: Estimate form on submission
+      sheet_name: Loom Desk / Incoming
+      field_map: "received_at → Received; request kind → Category"
+      dedupe_key: Form and submission ID
+      alert_role: Intake lead
+      manual_process: The lead copies each request and checks that an existing row has the same source ID.
+      estimated_volume: 50
+      plan_capacity: 200
+      ops_per_submission: 3
+      reserve_operations: 25
+      operations_budget: 175
+      plan_monthly: {minor: 70000, currency: INR}
+      spend_cap: {minor: 50000, currency: INR}
+      access_map: loom-rights-01
+      connection_model: client_supported
+      data_class: ordinary_enquiries
+      alert_route: internal_email
+      scope_revision: loom-s1
+      scope_ref: agreed-loom-s1
+      baseline_minutes: 30
+      baseline_count: 6
+      target_minutes: 18
+      build_revision: loom-b8
+      release_ref: pending-private-loom-ref
+  - ref: replay-suite
+    type: ba_suite
+    fields:
+      job: loom-job
+      evidence_ref: loom-sandbox-replay
+      scope_revision: loom-s1
+      build_revision: loom-b8
+      clean_rows: 1
+      clean_notices: 1
+      invalid_writes: 0
+      invalid_held: 2
+      replay_effects: 1
+      timeout_effects: 1
+      timeout_alerts: 0
+      revoked_alerts: 1
+      revoked_effects: 0
+      manual_drill: true
+      sandbox_only: true
+      failure_notes: One extra row from simultaneous replay; a timeout repeated a notice before reconciliation.

@@ -1,0 +1,58 @@
+id: missing-scope
+title: An unverified request and a cost or account mismatch cannot start a build
+kind: missing_information
+fixtures: [fixtures/holds.yaml]
+steps:
+  - workflow: {id: find-requests, expect: {}}
+  - call:
+      op: objects.query
+      input: {type: ba_job, where: [{field: request, op: eq, value: "$fixture:no-consent"}]}
+      expect: {output: {total: 0}}
+  - call: {op: objects.create, input: {type: organisation, fields: {name: Loom Rooms, address: "5 Example Lane, Pune 411001"}}, expect: {output: {title: Loom Rooms}}}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:loom-job", fields: {customer: "$record:organisation:Loom Rooms"}}
+      expect: {output: {state: discovery}}
+  - call:
+      op: playbooks.run_check
+      input: {installation: "$installation", check: scope-ready, record: "$fixture:loom-job"}
+      expect: {output: {pass: false}}
+  - workflow: {id: scope-review, input: {job_id: "$fixture:loom-job"}, expect: {}}
+  - call:
+      op: objects.get
+      input: {id: "$fixture:loom-job"}
+      expect: {output: {state: discovery}}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:loom-job", fields: {spend_cap: {minor: 90000, currency: USD}}}
+      expect: {output: {fields: {spend_cap: {currency: USD}}}}
+  - workflow:
+      id: scope-review
+      input: {job_id: "$fixture:loom-job"}
+      expect: {output: {steps: [{node_id: plan_currency, output: {result: false}}, {node_id: not_ready, state: done}]}}
+  - call:
+      op: objects.get
+      input: {id: "$fixture:loom-job"}
+      expect: {output: {state: discovery}}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:loom-job", fields: {spend_cap: {minor: 90000, currency: INR}, connection_model: shared_credentials}}
+      expect: {output: {fields: {connection_model: shared_credentials}}}
+  - call:
+      op: playbooks.run_check
+      input: {installation: "$installation", check: scope-boundary, record: "$fixture:loom-job"}
+      expect: {output: {pass: false}}
+  - call:
+      op: playbooks.qualify
+      input: {installation: "$installation", record: "$fixture:loom-job"}
+      expect: {output: {disqualified: [unsafe-access, "The job requires shared credentials or an unsupported way to reach the account."]}}
+  - workflow: {id: scope-review, input: {job_id: "$fixture:loom-job"}, expect: {}}
+  - call:
+      op: objects.get
+      input: {id: "$fixture:loom-job"}
+      expect: {output: {state: discovery}}
+  - form:
+      answers: {estimated_volume: 0}
+      expect: {invalid: [estimated_volume], missing: [trigger_name, sheet_name, dedupe_key, field_map, baseline_count, baseline_minutes, target_minutes]}
+  - approve: {expect: 0}
+  - sent: {expect: 0}

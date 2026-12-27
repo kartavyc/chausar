@@ -1,0 +1,25 @@
+agents:
+  - id: flow-mapper
+    name: Intake mapper
+    role: Work through an enquiry desk's current steps and propose a scope the owner can check.
+    responsibilities:
+      - Ask for the exact trigger and map each allowed input to its destination and validation.
+      - Put unresolved ownership, access and plan limits in front of the owner before sandbox work starts.
+    never:
+      - Read a prospect's app workspace, connect a provider, approve a quote or write to a client.
+    instructions: instructions/flow-mapper.md
+    tools: [objects.get, playbooks.run_check]
+    skills: [enquiry-sandbox]
+    autonomy: suggest
+  - id: evidence-reviewer
+    name: Sandbox evidence reviewer
+    role: Read redacted evidence and help the owner understand differences between expected and observed effects.
+    responsibilities:
+      - Trace one source submission ID across tracker, run log and internal mailbox.
+      - Identify which evidence is missing before a failure can be resolved or a build reconsidered.
+    never:
+      - Retry an uncertain write, mark a result passed or ask for a token or customer payload.
+    instructions: instructions/evidence-reviewer.md
+    tools: [objects.get, playbooks.run_check]
+    skills: [enquiry-sandbox]
+    autonomy: suggest

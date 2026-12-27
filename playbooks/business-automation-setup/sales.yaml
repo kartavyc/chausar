@@ -1,0 +1,108 @@
+channels:
+  - id: direct
+    title: Direct requests for form or tracker help
+    why: The business can point to one manual route it already knows is costing time.
+    steps:
+      - Reply privately only after the owner logs the request and supplied return address as an invited enquiry.
+      - Ask for one fictional example and log the source thread you can use to verify the invitation.
+    limits:
+      - Review up to ten requests per scheduled pass and one introduction per project. Stop immediately on withdrawal.
+    messages: [invited-intro]
+  - id: partner
+    title: Introductions from web and bookkeeping partners
+    why: These partners see the same small office copying forms into its ledger or tracker.
+    steps:
+      - Give the partner the fictional handoff sample. Have it obtain permission before sharing the business's return address.
+      - Record the permission reference and the invited referral route. Let the owner read the introduction before approval.
+    limits:
+      - Leave out directory lists, forwarded customer records and anyone who has not agreed to hear from you.
+    messages: [invited-intro]
+research:
+  - id: invitation
+    step: Verify who asked for help and which address to reply to.
+    source: A thread addressed to the service or the partner's written permission record.
+    fills: [ba_request.request_ref, ba_request.origin_route, ba_request.invitation_ref, ba_request.email, ba_request.firm]
+    rule: The referenced thread must name the business and the approved address. Leave out private messages shared without authorisation.
+  - id: workflow
+    step: Follow one fictional enquiry from the source to the coordinator's normal next step.
+    source: An owner walkthrough of the form, tracker and manual exceptions.
+    fills: [ba_job.firm, ba_job.manual_process, ba_job.alert_role, ba_job.estimated_volume]
+    rule: Use process labels and an invented event. Never record the content of a real customer submission.
+  - id: fit
+    step: Locate the actual owner's allowed integration and separate the data class from the notification route.
+    source: The account owner's plan and a redacted screen share of the workspace and grants.
+    fills: [ba_job.connection_model, ba_job.data_class, ba_job.alert_route, ba_job.access_map]
+    rule: The client checks every grant. Do not infer an available integration from a landing page.
+qualification:
+  type: ba_job
+  rules:
+    - {id: stable-source, when: "not empty(fields.trigger_name) and not empty(fields.dedupe_key)", points: 2, reason: One named trigger has a submission key for retries and duplicate review.}
+    - {id: client-controlled, when: "fields.connection_model == 'client_supported' and not empty(fields.access_map)", points: 2, reason: The client can grant and revoke the supported connection.}
+    - {id: budget-fit, when: "coalesce(fields.estimated_volume, 0) > 0 and coalesce(fields.operations_budget, -1) >= coalesce(fields.estimated_volume, 0) and coalesce(fields.plan_capacity, -1) >= coalesce(fields.operations_budget, -1) and coalesce(fields.plan_monthly, -1) >= 0 and coalesce(fields.spend_cap, -1) >= coalesce(fields.plan_monthly, -1)", points: 2, reason: The planned operating load and price fit the client's allowance.}
+  disqualify:
+    - {id: unsafe-access, when: "in(fields.connection_model, ['shared_credentials', 'unsupported_proxy'])", reason: The job requires shared credentials or an unsupported way to reach the account.}
+    - {id: unsafe-data, when: "in(fields.data_class, ['sensitive_records', 'scraped_contacts']) or fields.alert_route == 'customer_messaging'", reason: This service accepts ordinary enquiry fields and only an internal email route.}
+  tiers:
+    - {id: ready, min: 6, action: Prepare the scope sheet and verify the client's written agreement.}
+    - {id: clarify, min: 2, action: Resolve the missing fit checks before offering a build.}
+    - {id: wait, min: 0, action: Leave the manual intake in place until there is one supported route with an owner.}
+process:
+  - id: enquiry
+    state: ba_job.enquiry
+    goal: Match the introduction to one invited request.
+    owner: owner
+    actions: [Check the actual request and the reply address before approving the exact introduction.]
+    messages: [invited-intro]
+    wait_days: 3
+    exit: The draft is prepared for your review or the job is declined.
+  - id: discovery
+    state: ba_job.discovery
+    goal: Agree on one mapping, plan cost and acceptance evidence.
+    owner: owner
+    actions: [Map one source and destination, then compare the quote and access sheet with the client's written acceptance.]
+    messages: [scope-sheet]
+    wait_days: 7
+    exit: Scope Review records a scoped project or the owner declines it.
+  - id: scoped
+    state: ba_job.scoped
+    goal: Prove the signed route on a named candidate in the sandbox.
+    owner: owner
+    actions: [Select one suite with the complete observations and ask the client owner to review the same revision.]
+    messages: [test-hold]
+    wait_days: 7
+    exit: The owner accepts the sandbox candidate or holds it for repair.
+onboarding:
+  type: ba_job
+  message: invited-intro
+  form:
+    - {field: trigger_name, label: Which single form and new-entry event should start the flow?, sample: Pavilion quote form, valid: "not empty(value)", missing: Name the form and the event.}
+    - {field: sheet_name, label: Which workbook and tab should receive the row?, sample: Pavilion Intake / Enquiries, valid: "not empty(value)", missing: Name the workbook and tab.}
+    - {field: dedupe_key, label: Which source submission ID stays the same on retry?, sample: form ID and submission ID, valid: "not empty(value)", missing: Show the stable source ID on a fictional submission.}
+    - {field: field_map, label: Which fields are required and where does each value go?, sample: "Enquiry type to Request type, entry time to Received at", valid: "not empty(value)", missing: Record one row of the mapping for each required field.}
+    - {field: estimated_volume, label: About how many distinct submissions arrive each month?, sample: 80, valid: "value > 0", missing: Count a recent month in the source log.}
+    - {field: baseline_count, label: How many comparable enquiries did you time by hand?, sample: 10, valid: "value > 0", missing: Count the timed sample.}
+    - {field: baseline_minutes, label: How many handling minutes did the manual sample take?, sample: 50, valid: "value > 0", missing: "Total the entry, checking and resolution minutes."}
+    - {field: target_minutes, label: What handling time is worth aiming for on the same sample?, sample: 25, valid: "value >= 0", missing: Give a target in minutes for the same sample size.}
+  required:
+    - id: signed-map
+      what: Signed mapping, client owner, supported scopes and budget on the actual plan.
+      why: Grants, quota and pricing need to match the exact route.
+      how: Confirm the scope sheet and keep the dated acceptance and access references on the job.
+      until: Sandbox build waits.
+    - id: shadow
+      what: A fictional entry and a coordinator who can pause and recover the route.
+      why: The owner needs to verify the manual fallback before any independent pilot.
+      how: Agree on a redacted test workspace and who will read back the pause boundary.
+      until: Acceptance waits.
+retention:
+  - id: inspect-after-observation
+    type: ba_job
+    when: "state == 'handed'"
+    every: month
+    action: Ask for the observation log and matched timing sample. Discuss a separate care agreement if the client regularly needs help diagnosing provider changes.
+upsell:
+  - id: second-route
+    type: ba_job
+    when: "state == 'finished'"
+    every: month
+    action: If the client asks to expand, verify the first flow's exception evidence and cost cap, then quote one new route with its own sandbox suite.

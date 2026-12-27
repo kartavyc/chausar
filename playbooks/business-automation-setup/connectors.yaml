@@ -1,0 +1,13 @@
+connectors:
+  - id: mail
+    title: Setup service mailbox
+    why: Holds invited replies and client handoff or follow-up drafts for the service owner's exact approval. The flow's own internal test notifications are configured by the client separately.
+    tools: []
+    optional: true
+    manual: Render the documents and use the authorised service mailbox after the owner has reviewed the exact text and checked for existing Outreach drafts or sends.
+  - id: sheets
+    title: Client's tracker
+    why: The client chooses the destination and reviews a redacted count of matched, missing and duplicate source IDs. Chausar does not connect to the client's workbook.
+    tools: []
+    optional: true
+    manual: The client uses its own tracker and gives the setup desk redacted test counts and references. During a hold the coordinator records enquiries in the manual tracker.

@@ -1,0 +1,188 @@
+{
+  "id": "record-rollback",
+  "title": "Record an owner-confirmed pause and rollback",
+  "summary": "After the account owner pauses the provider and reconciles the source IDs, record their evidence and render a pause memo.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Record an owner-confirmed pause and rollback",
+        "config": {
+          "on": "manual"
+        },
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "project",
+        "kind": "tool",
+        "title": "Read the project",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.job_id }}"
+          }
+        },
+        "position": {"x": 270, "y": 0}
+      },
+      {
+        "id": "stage",
+        "kind": "condition",
+        "title": "Project in the right stage?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.project.output.type }}",
+              "op": "eq",
+              "to": "ba_job"
+            },
+            {
+              "value": "{{ nodes.project.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.project.output.state }}",
+              "op": "in",
+              "to": [
+                "blocked",
+                "accepted",
+                "handed",
+                "finished"
+              ]
+            }
+          ]
+        },
+        "position": {"x": 540, "y": 0}
+      },
+      {
+        "id": "has_evidence",
+        "kind": "condition",
+        "title": "Are the pause and reconciliation recorded?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.project.output.fields.rollback_ref }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.project.output.fields.rollback_summary }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {"x": 810, "y": 0}
+      },
+      {
+        "id": "confirm",
+        "kind": "human",
+        "title": "Has the account owner reconciled the paused route?",
+        "config": {
+          "question": "Has the account owner reconciled the paused route?",
+          "details": "{{ nodes.project.output.fields.rollback_summary }}\n\nEvidence reference: {{ nodes.project.output.fields.rollback_ref }}",
+          "choices": [
+            {
+              "id": "complete",
+              "label": "I verified the pause boundary and manual queue"
+            },
+            {
+              "id": "wait",
+              "label": "Reconciliation is still open"
+            }
+          ]
+        },
+        "position": {"x": 1080, "y": 0}
+      },
+      {
+        "id": "save_evidence",
+        "kind": "tool",
+        "title": "Confirm the reviewed project version",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ trigger.job_id }}",
+            "version": "{{ nodes.project.output.version }}",
+            "fields": {
+              "rollback_ref": "{{ nodes.project.output.fields.rollback_ref }}"
+            }
+          }
+        },
+        "position": {"x": 1350, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "rolled",
+        "kind": "tool",
+        "title": "Record the verified rollback",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.job_id }}",
+            "event": "record_rollback"
+          }
+        },
+        "position": {"x": 1620, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "memo",
+        "kind": "tool",
+        "title": "Render the confirmed pause and reconciliation",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.job_id }}",
+            "message": "rollback-memo"
+          }
+        },
+        "position": {"x": 1890, "y": 0}
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The pause and reconciliation are recorded",
+        "config": {},
+        "position": {"x": 0, "y": 145}
+      },
+      {
+        "id": "pending",
+        "kind": "end",
+        "title": "Keep the manual route open and confirm the pause and reconciliation",
+        "config": {},
+        "position": {"x": 270, "y": 145}
+      },
+      {
+        "id": "changed",
+        "kind": "end",
+        "title": "The evidence or state changed. Open the current record again",
+        "config": {},
+        "position": {"x": 540, "y": 145}
+      }
+    ],
+    "edges": [
+      {"from": "start", "to": "project"},
+      {"from": "stage", "to": "has_evidence", "port": "yes"},
+      {"from": "stage", "to": "pending", "port": "no"},
+      {"from": "has_evidence", "to": "confirm", "port": "yes"},
+      {"from": "has_evidence", "to": "pending", "port": "no"},
+      {"from": "confirm", "to": "save_evidence", "port": "complete"},
+      {"from": "confirm", "to": "pending", "port": "wait"},
+      {"from": "save_evidence", "to": "changed", "port": "error"},
+      {"from": "rolled", "to": "changed", "port": "error"},
+      {"from": "project", "to": "stage"},
+      {"from": "save_evidence", "to": "rolled"},
+      {"from": "rolled", "to": "memo"},
+      {"from": "memo", "to": "done"}
+    ],
+    "inputs": [
+      {
+        "id": "job_id",
+        "label": "Enquiry-flow project record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

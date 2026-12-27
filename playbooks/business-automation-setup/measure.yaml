@@ -1,0 +1,54 @@
+metrics:
+  - id: handed_jobs
+    title: Jobs handed to the client
+    definition: Projects with an accepted client handoff or completed review.
+    query: {type: ba_job, where: [{field: state, op: in, value: [handed, finished]}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: held_jobs
+    title: Projects waiting on a sandbox correction
+    definition: Current projects held by a failed suite, missing evidence or a decision to hold.
+    query: {type: ba_job, where: [{field: state, op: eq, value: blocked}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: pilot_submissions
+    title: Eligible enquiries observed
+    definition: Distinct eligible source IDs, counted once from each completed project review.
+    query: {type: ba_job, where: [{field: state, op: in, value: [finished, rolled_back]}], measures: [{fn: sum, field: reviewed_submissions, as: total}]}
+    unit: count
+    good: up
+  - id: pilot_exceptions
+    title: Pilot enquiries needing attention
+    definition: Source IDs held or requiring manual work, including any duplicate effects. Review against the denominator in the same observation.
+    query: {type: ba_job, where: [{field: state, op: in, value: [finished, rolled_back]}], measures: [{fn: sum, field: reviewed_exceptions, as: total}]}
+    unit: count
+    good: down
+  - id: handling_minutes_saved
+    title: Timed handling minutes saved
+    definition: Manual minutes minus pilot minutes on one reconciled sample of the same size per completed review. Negative results show added handling time.
+    query: {type: ba_job, where: [{field: state, op: in, value: [finished, rolled_back]}], measures: [{fn: sum, field: minutes_saved, as: total}]}
+    unit: count
+    good: up
+dashboards:
+  - id: setup-desk
+    title: Automation setup desk
+    pages:
+      - id: releases
+        title: Setup status
+        widgets:
+          - {id: handoffs, kind: stat, title: Handed over, metric: handed_jobs, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: holds, kind: stat, title: On hold, metric: held_jobs, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: time, kind: stat, title: Matched handling minutes saved, metric: handling_minutes_saved, layout: {x: 8, y: 0, w: 4, h: 2}}
+improvement:
+  - id: review-exception-work
+    cadence: weekly
+    reads: [held_jobs, pilot_exceptions, pilot_submissions]
+    question: Which source or permission change created repeat manual work, and which sandbox case would have exposed it earlier?
+    who: owner
+    may_change: [Strengthen the scope or test matrix and rerun the full suite on the revised build.]
+  - id: review-labour
+    cadence: monthly
+    reads: [handed_jobs, handling_minutes_saved]
+    question: Did mapping, corrections and access checks consume the time we allowed, and did the client actually see less handling work on a comparable sample?
+    who: owner
+    may_change: [Replace the labour assumptions using recorded job time and update future quotes.]

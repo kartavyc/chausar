@@ -1,0 +1,176 @@
+id: journey
+title: An invited request becomes an accepted handoff, measured pilot and one setup invoice draft
+kind: normal
+fixtures: [fixtures/studio.yaml]
+steps:
+  - economics: {expect: {labour: 6500, total_cost: 6800, contribution: 5200}}
+  - workflow: {id: find-requests, expect: {}}
+  - call:
+      op: objects.query
+      input: {type: ba_job, where: [{field: request, op: eq, value: "$fixture:hari-request"}]}
+      expect: {output: {total: 1}}
+  - approve: {expect: 1}
+  - sent: {expect: 1}
+  - call:
+      op: objects.create
+      input:
+        type: ba_request
+        fields: {request_ref: ask-hari-01, firm: Studio Hari, email: office@studio-hari.example, origin_route: direct_request, invitation_ref: duplicate-hari-copy}
+      expect: {output: {state: queued}}
+  - workflow: {id: find-requests, expect: {}}
+  - call:
+      op: objects.query
+      input: {type: ba_job, where: [{field: firm, op: eq, value: Studio Hari}]}
+      expect: {output: {total: 1}}
+  - approve: {expect: 0}
+  - call: {op: objects.create, input: {type: organisation, fields: {name: Studio Hari, address: "3 Example Lane, Pune 411001"}}, expect: {output: {title: Studio Hari}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$record:ba_job:Studio Hari"
+        fields:
+          customer: "$record:organisation:Studio Hari"
+          trigger_name: Quote enquiry form on submission
+          sheet_name: Studio Hari Intake / Enquiries
+          field_map: "form + submission ID → Source ID; entered time → Received at; project type → Category"
+          dedupe_key: Form ID and submission ID
+          alert_role: Intake coordinator
+          manual_process: The coordinator opens the quote form log each afternoon, copies enquiries to the Enquiries tab and checks the source ID before handing them to the estimator.
+          estimated_volume: 80
+          plan_capacity: 300
+          ops_per_submission: 3
+          reserve_operations: 35
+          operations_budget: 275
+          plan_monthly: {minor: 60000, currency: INR}
+          spend_cap: {minor: 75000, currency: INR}
+          access_map: hari-rights-01
+          connection_model: client_supported
+          data_class: ordinary_enquiries
+          alert_route: internal_email
+          scope_revision: hari-s1
+          scope_ref: signed-hari-s1
+          baseline_minutes: 50
+          baseline_count: 10
+          target_minutes: 25
+      expect: {output: {state: discovery, fields: {scope_revision: hari-s1}}}
+  - call:
+      op: playbooks.qualify
+      input: {installation: "$installation", record: "$record:ba_job:Studio Hari"}
+      expect: {output: {tier: ready, points: 6}}
+  - call:
+      op: playbooks.render
+      input: {installation: "$installation", message: scope-sheet, record: "$record:ba_job:Studio Hari"}
+      expect: {output: {subject: "Scope hari-s1 for Studio Hari", problems: []}}
+  - workflow:
+      id: scope-review
+      input: {job_id: "$record:ba_job:Studio Hari"}
+      choices: {review: agree}
+      expect: {output: {steps: [{node_id: scope, state: done}]}}
+  - call:
+      op: objects.get
+      input: {id: "$record:ba_job:Studio Hari"}
+      expect: {output: {state: scoped}}
+  - call:
+      op: objects.create
+      input:
+        type: ba_suite
+        fields: {job: "$record:ba_job:Studio Hari", evidence_ref: hari-sandbox-r3, scope_revision: hari-s1, build_revision: hari-r3, clean_rows: 1, clean_notices: 1, invalid_writes: 0, invalid_held: 2, replay_effects: 0, timeout_effects: 0, timeout_alerts: 1, revoked_alerts: 1, revoked_effects: 0, manual_drill: true, sandbox_only: true}
+      expect: {output: {title: hari-sandbox-r3}}
+  - call:
+      op: objects.update
+      input:
+        id: "$record:ba_job:Studio Hari"
+        fields: {build_revision: hari-r3, suite: "$record:ba_suite:hari-sandbox-r3", release_ref: accepted-hari-r3, release_revision: hari-r3}
+      expect: {output: {state: scoped, fields: {build_revision: hari-r3}}}
+  - workflow:
+      id: review-release
+      input: {job_id: "$record:ba_job:Studio Hari"}
+      choices: {owner: accept}
+      expect: {output: {steps: [{node_id: accept, state: done}]}}
+  - workflow: {id: review-release, input: {job_id: "$record:ba_job:Studio Hari"}, expect: {}}
+  - call:
+      op: objects.get
+      input: {id: "$record:ba_job:Studio Hari"}
+      expect: {output: {state: accepted, fields: {accepted_build: hari-r3, accepted_suite_version: 1}}}
+  - call:
+      op: objects.update
+      input: {id: "$record:ba_job:Studio Hari", fields: {handoff_ref: signed-hari-drill}}
+      expect: {output: {fields: {handoff_ref: signed-hari-drill}}}
+  - call:
+      op: objects.create
+      input:
+        type: ba_suite
+        fields: {job: "$record:ba_job:Studio Hari", evidence_ref: hari-other-suite, scope_revision: hari-s1, build_revision: hari-r3, clean_rows: 1, clean_notices: 1, invalid_writes: 0, invalid_held: 2, replay_effects: 1, timeout_effects: 0, timeout_alerts: 1, revoked_alerts: 1, revoked_effects: 0, manual_drill: true, sandbox_only: true}
+      expect: {output: {title: hari-other-suite}}
+  - call:
+      op: objects.update
+      input: {id: "$record:ba_job:Studio Hari", fields: {suite: "$record:ba_suite:hari-other-suite"}}
+      expect: {output: {state: accepted}}
+  - workflow: {id: handoff, input: {job_id: "$record:ba_job:Studio Hari"}, expect: {}}
+  - call:
+      op: objects.get
+      input: {id: "$record:ba_job:Studio Hari"}
+      expect: {output: {state: accepted}}
+  - approve: {expect: 0}
+  - call:
+      op: objects.update
+      input: {id: "$record:ba_job:Studio Hari", fields: {suite: "$record:ba_suite:hari-sandbox-r3"}}
+      expect: {output: {state: accepted}}
+  - workflow:
+      id: handoff
+      input: {job_id: "$record:ba_job:Studio Hari"}
+      choices: {owner: confirm}
+      expect: {output: {steps: [{node_id: queue, state: done}]}}
+  - approve: {expect: 1}
+  - sent: {expect: 2}
+  - next_day: {days: 7}
+  - workflow: {id: review-release, input: {job_id: "$record:ba_job:Studio Hari"}, expect: {}}
+  - workflow: {id: handoff, input: {job_id: "$record:ba_job:Studio Hari"}, expect: {}}
+  - approve: {expect: 0}
+  - sent: {expect: 2}
+  - call:
+      op: objects.create
+      input:
+        type: ba_pilot
+        fields: {job: "$record:ba_job:Studio Hari", build_revision: hari-r3, log_ref: hari-observation-01, from_on: "2026-12-17", to_on: "2026-12-23", submissions: 18, tracked: 17, exceptions: 1, duplicate_ids: 0, timed_count: 10, pilot_minutes: 22}
+      expect: {output: {title: hari-observation-01}}
+  - call:
+      op: objects.update
+      input: {id: "$record:ba_job:Studio Hari", fields: {pilot: "$record:ba_pilot:hari-observation-01"}}
+      expect: {output: {state: handed}}
+  - call:
+      op: objects.update
+      input: {id: "$record:ba_pilot:hari-observation-01", fields: {timed_count: 9}}
+      expect: {output: {fields: {timed_count: 9}}}
+  - workflow: {id: follow-up, input: {job_id: "$record:ba_job:Studio Hari"}, expect: {}}
+  - call:
+      op: objects.get
+      input: {id: "$record:ba_job:Studio Hari"}
+      expect: {output: {state: handed}}
+  - call:
+      op: objects.update
+      input: {id: "$record:ba_pilot:hari-observation-01", fields: {timed_count: 10}}
+      expect: {output: {fields: {timed_count: 10}}}
+  - workflow:
+      id: follow-up
+      input: {job_id: "$record:ba_job:Studio Hari"}
+      choices: {owner: confirm}
+      expect: {output: {steps: [{node_id: queue, state: done}]}}
+  - call:
+      op: objects.get
+      input: {id: "$record:ba_job:Studio Hari"}
+      expect: {output: {state: finished, fields: {minutes_saved: 28, reviewed_submissions: 18, reviewed_exceptions: 1}}}
+  - approve: {expect: 1}
+  - sent: {expect: 3}
+  - next_day: {days: 9}
+  - workflow: {id: draft-fees, expect: {}}
+  - call:
+      op: objects.query
+      input: {type: invoice}
+      expect: {output: {total: 1, rows: [{state: draft, fields: {total: {minor: 1200000, currency: INR}}}]}}
+  - workflow: {id: draft-fees, expect: {}}
+  - call: {op: objects.query, input: {type: invoice}, expect: {output: {total: 1}}}
+  - render:
+      message: invoice-note
+      with: {fields: {firm: Studio Hari}, invoice: {fields: {number: "INV/2026-27/0001", issue_date: "2027-01-01", due_date: "2027-01-11", total: 12000}}}
+      expect: {contains: ["INV/2026-27/0001", "1 January 2027", "11 January 2027", "₹12,000"]}

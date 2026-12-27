@@ -1,0 +1,62 @@
+id: replayed-candidate
+title: A repeated request stays one project and replay defects hold the candidate for rollback
+kind: duplicate
+fixtures: [fixtures/holds.yaml]
+steps:
+  - workflow: {id: find-requests, expect: {}}
+  - workflow: {id: find-requests, expect: {}}
+  - call:
+      op: objects.query
+      input: {type: ba_job, where: [{field: request, op: eq, value: "$fixture:booked-request"}]}
+      expect: {output: {total: 1}}
+  - call: {op: objects.create, input: {type: organisation, fields: {name: Loom Rooms setup client, address: "7 Example Lane, Pune 411001"}}, expect: {output: {title: Loom Rooms setup client}}}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:loom-job", fields: {customer: "$record:organisation:Loom Rooms setup client", spend_cap: {minor: 90000, currency: INR}, suite: "$fixture:replay-suite"}}
+      expect: {output: {state: discovery}}
+  - workflow: {id: scope-review, input: {job_id: "$fixture:loom-job"}, choices: {review: agree}, expect: {}}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:loom-job", fields: {sheet_name: loom Desk / Incoming}}
+      expect: {output: {state: scoped}}
+  - workflow: {id: review-release, input: {job_id: "$fixture:loom-job"}, expect: {}}
+  - call:
+      op: objects.get
+      input: {id: "$fixture:loom-job"}
+      expect: {output: {state: blocked, fields: {review_note: "The current mapping, budget or permissions need a fresh scope review before this build can be accepted."}}}
+  - call:
+      op: objects.move
+      input: {id: "$fixture:loom-job", event: rescope}
+      expect: {output: {state: discovery}}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:loom-job", fields: {sheet_name: Loom Desk / Incoming}}
+      expect: {output: {state: discovery}}
+  - workflow: {id: scope-review, input: {job_id: "$fixture:loom-job"}, choices: {review: agree}, expect: {}}
+  - check: {id: suite-effects, record: replay-suite, expect: fail}
+  - workflow: {id: review-release, input: {job_id: "$fixture:loom-job"}, expect: {}}
+  - call:
+      op: objects.get
+      input: {id: "$fixture:loom-job"}
+      expect: {output: {state: blocked, fields: {review_note: "The sandbox effects do not match the agreed test matrix. Review the recorded counts and resolve the failed case before retesting."}}}
+  - transition: {record: loom-job, event: accept_test, expect: refused}
+  - workflow: {id: record-rollback, input: {job_id: "$fixture:loom-job"}, expect: {}}
+  - call:
+      op: objects.get
+      input: {id: "$fixture:loom-job"}
+      expect: {output: {state: blocked}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:loom-job"
+        fields:
+          rollback_ref: loom-pause-drill
+          rollback_summary: "The account owner paused the sandbox trigger, checked the queue and reconciled fictional IDs L-01 and L-02. The coordinator kept manual intake open."
+      expect: {output: {fields: {rollback_ref: loom-pause-drill}}}
+  - workflow: {id: record-rollback, input: {job_id: "$fixture:loom-job"}, choices: {confirm: complete}, expect: {output: {steps: [{node_id: memo, state: done}]}}}
+  - call:
+      op: objects.get
+      input: {id: "$fixture:loom-job"}
+      expect: {output: {state: rolled_back}}
+  - approve: {expect: 0}
+  - sent: {expect: 0}

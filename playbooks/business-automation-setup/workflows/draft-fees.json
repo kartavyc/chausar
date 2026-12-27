@@ -1,0 +1,42 @@
+{
+  "id": "draft-fees",
+  "title": "Draft the setup fees from last month",
+  "summary": "Draft the one setup fee for each accepted handoff. The service owner reviews and issues the invoice in Money.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Draft the setup fees from last month",
+        "config": {
+          "on": "manual"
+        },
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "draft",
+        "kind": "tool",
+        "title": "Draft eligible fixed setup fees",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "rule": "accepted-setup"
+          }
+        },
+        "position": {"x": 270, "y": 0}
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Review the resulting drafts and any problems before issuing an invoice",
+        "config": {},
+        "position": {"x": 540, "y": 0}
+      }
+    ],
+    "edges": [
+      {"from": "start", "to": "draft"},
+      {"from": "draft", "to": "done"}
+    ]
+  }
+}

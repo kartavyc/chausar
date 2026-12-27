@@ -1,0 +1,155 @@
+steps:
+  - id: map
+    title: Agree on one route, its price and the access boundary
+    owner: owner
+    workflow: scope-review#scope
+    approval: true
+    consumes: [ba_job.manual_process, ba_job.field_map, ba_job.plan_monthly]
+    produces: [ba_job.customer, ba_job.scope_ref, ba_job.scope_revision, ba_job.scope_snapshot, ba_job.access_map, ba_job.connection_model, ba_job.data_class, ba_job.alert_route, ba_job.plan_capacity, ba_job.ops_per_submission, ba_job.reserve_operations, ba_job.operations_budget, ba_job.plan_monthly, ba_job.spend_cap]
+    checks: [scope-boundary, scope-ready]
+    how: Walk one fictional enquiry from start to follow-up. Do the same for a replay and a missing field. Count operations for each branch on the actual plan, including monitoring and retries. Compare that count and the projected platform bill with what the client agrees to allocate. Check the invoice address on the organisation record. Show the scope sheet and record written agreement to its revision and fee.
+    if_fails: Leave the job in Discovery. Name the missing grant, unsupported trigger, overage or unmapped field, then offer a smaller flow or decline.
+  - id: build-test
+    title: Build and exercise the flow in the client's sandbox
+    owner: client
+    consumes: [map, ba_job.scope_revision]
+    produces: [ba_job.build_revision, ba_job.suite, ba_suite.evidence_ref, ba_suite.scope_revision, ba_suite.build_revision, ba_suite.clean_rows, ba_suite.clean_notices, ba_suite.invalid_writes, ba_suite.invalid_held, ba_suite.replay_effects, ba_suite.timeout_effects, ba_suite.timeout_alerts, ba_suite.revoked_alerts, ba_suite.revoked_effects, ba_suite.manual_drill, ba_suite.sandbox_only, ba_suite.failure_notes]
+    checks: [suite-effects, owner-control]
+    how: The account owner creates an isolated scenario and grants only the rights in the access map. Use the enquiry-sandbox skill's cases and record observed writes, notices and exceptions in one new suite for that revision. Save the redacted run log and pause drill in the client's workspace.
+    if_fails: Pause sandbox retries, restrict recipients to the internal test mailbox and keep the intake manual. Reconcile by ID and record what failed before making one scoped correction and running the entire suite again.
+  - id: review
+    title: Record the owner's decision on this exact candidate
+    owner: owner
+    workflow: review-release#accept
+    approval: true
+    consumes: [build-test, ba_job.scope_snapshot, ba_job.suite]
+    produces: [ba_job.accepted_build, ba_job.accepted_suite, ba_job.accepted_suite_version, ba_job.release_revision, ba_job.release_ref]
+    checks: [scope-boundary, scope-ready, suite-effects]
+    how: Compare the selected suite, scope revision and build revision. Inspect the provider log and ask the client owner to read back the pause and manual intake steps. Record their dated acceptance reference and the build revision it names only after they agree to that tested revision.
+    if_fails: Hold the project and send the account owner the available redacted evidence. Run a fresh suite before another decision. A version edited while the decision waits needs a new review.
+  - id: rollback
+    title: Pause and reconcile an affected route
+    owner: client
+    workflow: record-rollback#rolled
+    approval: true
+    consumes: [ba_job.build_revision]
+    produces: [ba_job.rollback_ref, ba_job.rollback_summary]
+    how: Disable the trigger and inspect running jobs, backlog and queued retries. Note the last source ID safely processed, reconcile source IDs against the tracker and internal mailbox, hand the remaining IDs to the manual intake owner, and log the boundary and action taken. Confirm the evidence in the rollback workflow.
+    if_fails: Keep the trigger paused and the manual route open. Escalate ambiguous writes and unsettled queued notices to the account owner. Record rollback only after reconciliation is evidenced.
+  - id: hand-over
+    title: Give the client the runbook and account controls
+    owner: owner
+    workflow: handoff#deliver
+    approval: true
+    consumes: [review, ba_job.accepted_suite_version]
+    produces: [ba_job.handoff_ref, ba_job.handed_on]
+    checks: [owner-control]
+    how: Have the client find the build, confirm the grant list and practise pausing it. Record the dated handoff reference and have the client revoke temporary builder rights in the provider when the walkthrough is complete. Prepare the note in Outreach and approve the exact text when ready.
+    if_fails: Leave the account owner in control of manual intake. If the note failed to queue, inspect Outreach and its receipts before rendering the handoff document for approved manual delivery.
+  - id: follow-up
+    title: Compare pilot results with the timed manual sample
+    owner: owner
+    workflow: follow-up#close
+    approval: true
+    consumes: [hand-over, ba_job.baseline_count, ba_job.target_minutes]
+    produces: [ba_job.pilot, ba_pilot.build_revision, ba_pilot.log_ref, ba_pilot.from_on, ba_pilot.to_on, ba_pilot.submissions, ba_pilot.tracked, ba_pilot.exceptions, ba_pilot.duplicate_ids, ba_pilot.timed_count, ba_pilot.pilot_minutes]
+    checks: [pilot-reconciled]
+    how: After a complete observation window, compare source IDs and tracker outcomes. Log manual handling and repair time for a comparable pilot sample. Review its denominators and the calculated difference with the client.
+    if_fails: Leave the job awaiting review. If duplicates occurred, coordinate pause and reconciliation before considering expansion. If no comparable sample is available, leave the savings figure open.
+checks:
+  - id: scope-boundary
+    title: Suitable data and owner-controlled connection
+    applies_to: ba_job
+    kind: rule
+    rule: "fields.connection_model == 'client_supported' and fields.data_class == 'ordinary_enquiries' and fields.alert_route == 'internal_email' and not empty(fields.access_map)"
+    severity: block
+    fail: Confirm a supported client-owned account, an approved access map, ordinary enquiry fields and an internal recipient.
+  - id: scope-ready
+    title: Complete and affordable single-route scope
+    applies_to: ba_job
+    kind: rule
+    rule: "not empty(fields.customer) and not empty(fields.trigger_name) and not empty(fields.sheet_name) and not empty(fields.field_map) and not empty(fields.dedupe_key) and not empty(fields.alert_role) and not empty(fields.manual_process) and not empty(fields.scope_revision) and not empty(fields.scope_ref) and coalesce(fields.estimated_volume, -1) > 0 and coalesce(fields.plan_capacity, -1) > 0 and coalesce(fields.ops_per_submission, 0) > 0 and coalesce(fields.reserve_operations, -1) >= 0 and coalesce(fields.operations_budget, -1) == coalesce(fields.estimated_volume, 0) * coalesce(fields.ops_per_submission, 0) + coalesce(fields.reserve_operations, 0) and coalesce(fields.operations_budget, -1) <= coalesce(fields.plan_capacity, -1) and coalesce(fields.plan_monthly, -1) >= 0 and coalesce(fields.spend_cap, -1) >= coalesce(fields.plan_monthly, -1) and coalesce(fields.baseline_count, -1) > 0 and coalesce(fields.baseline_minutes, -1) > 0 and coalesce(fields.target_minutes, -1) >= 0 and coalesce(fields.target_minutes, -1) <= coalesce(fields.baseline_minutes, -1) and params.setup_fee > 0 and (params.tax_treatment == 'none' or (coalesce(params.tax_rate, 0) > 0 and not empty(params.service_code)))"
+    severity: block
+    fail: Complete the field map, signed scope, baseline, plan allowance, cost cap and billing address before confirming the scope.
+  - id: suite-effects
+    title: Sandbox effects match all required test cases
+    applies_to: ba_suite
+    kind: rule
+    rule: "fields.sandbox_only and fields.manual_drill and fields.clean_rows == 1 and fields.clean_notices == 1 and fields.invalid_writes == 0 and fields.invalid_held == 2 and fields.replay_effects == 0 and fields.timeout_effects == 0 and fields.timeout_alerts == 1 and fields.revoked_alerts == 1 and fields.revoked_effects == 0"
+    severity: block
+    fail: Compare observed writes and notices with the sandbox matrix. Resolve any duplicate, unreported failure or missing pause proof, then run a fresh suite.
+  - id: owner-control
+    title: The office can operate the flow without the builder
+    applies_to: ba_job
+    kind: judge
+    severity: block
+    rubric:
+      - The client's account owner can find the exact tested revision and show where to pause it and see queued runs.
+      - The coordinator knows how to match a source ID and continue manual intake without reissuing an uncertain notice.
+      - Every requested grant matches a field or operation in scope, and the client knows how to revoke builder access.
+    fail: Repeat the read-back using the owner's own screen and a fictional submission before accepting it.
+  - id: pilot-reconciled
+    title: The pilot counts and timed sample can be compared
+    applies_to: ba_pilot
+    kind: rule
+    rule: "fields.from_on <= fields.to_on and fields.to_on <= today and fields.submissions > 0 and fields.tracked >= 0 and fields.exceptions >= 0 and fields.tracked + fields.exceptions == fields.submissions and fields.duplicate_ids >= 0 and fields.duplicate_ids <= fields.exceptions and fields.timed_count > 0 and fields.timed_count <= fields.submissions and fields.pilot_minutes >= 0"
+    severity: block
+    fail: Supply a closed observation window and account for each eligible source ID once, counting duplicates among exceptions.
+evidence:
+  - id: scope-agreement
+    kind: reply
+    what: The client's written agreement naming scope revision, setup fee, tool cap and internal recipient.
+    proves: There is a versioned scope and the payer knows which costs are theirs.
+    required_for: [map, review]
+  - id: case-log
+    kind: file
+    what: Redacted provider run IDs, observed counts and fictional source keys in the client's log.
+    proves: One exact revision exercised both expected and exceptional paths.
+    required_for: [build-test, review, hand-over]
+  - id: pause-record
+    kind: record
+    what: A dated client read-back, pause boundary and reconciliation reference.
+    proves: The account owner can recover without repeated writes or uncontrolled notices.
+    required_for: [review, rollback, hand-over]
+  - id: pilot-log
+    kind: record
+    what: A complete observation window, reconciled eligible IDs and matched timing sample.
+    proves: The review can show observed handling time and exceptions.
+    required_for: [follow-up]
+exceptions:
+  - id: awaiting-invite
+    when: A request is on file without permission for a reply.
+    handled_by: owner
+    action: Hold the introduction. Ask the referrer to have the business write first, or close the request.
+    detect: {type: ba_request, state: queued, if: "empty(fields.invitation_ref)"}
+    raise_after_hours: 24
+  - id: stuck-claim
+    when: The workflow claimed a request and failed to finish opening a project.
+    handled_by: owner
+    action: Look up the project by its linked request. Move the request to Opened if the project exists. Reset the claim only once you have confirmed no run or project remains.
+    detect: {type: ba_request, state: claimed}
+    raise_after_hours: 4
+  - id: ambiguous-write
+    when: A request timed out after a write or notification might have happened.
+    handled_by: owner
+    action: Pause the route and check the tracker and internal mailbox by source ID. Re-enter or notify by hand only when the relevant effect is known to be absent.
+  - id: failed-suite
+    when: One or more sandbox effects disagree with the expected outcomes, or the owner declined acceptance.
+    handled_by: owner
+    action: Keep the scope manual, narrow the fault from the selected log and repeat the suite on a new record after fixing it. Use Rescope first if the mapping, budget or permissions changed. If an affected route is active, run the pause and reconciliation procedure.
+    detect: {type: ba_job, state: blocked}
+    raise_after_hours: 24
+  - id: connector-revoked
+    when: The owner disabled a grant, a field label changed or the plan exceeded its allowance.
+    handled_by: owner
+    action: Keep the flow paused and the manual queue current; resolve scope or billing with the account owner before granting access or running another suite.
+  - id: duplicate-effect
+    when: A sandbox or pilot source ID produces an extra row or notice.
+    handled_by: owner
+    action: Stop writers and reconcile the known IDs and notification receipts. Record the pause and consult the owner before any correction reaches the live tracker.
+first_delivery:
+  - Preview the installation and agree the fee, tax settings and mailbox. Leave the routines paused while you inspect their steps.
+  - Record one invited request and one invented submission. Check the draft reply and scope sheet against the contact, form, tracker and your agreed budget.
+  - Exercise the full matrix in an owner-controlled sandbox and compare the provider run history, row count and internal notices. Ask the client owner to perform the pause drill.
+  - Record acceptance for the tested build, then run Handoff and check the exact draft. If it cannot be prepared, use the rendered document after checking Outreach.
+  - Have the owner collect a complete pilot window and comparable timing sample. Bring that evidence to Follow-up, and issue the one setup invoice from Money after checking its amount against the agreed scope.

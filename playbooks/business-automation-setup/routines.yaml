@@ -1,0 +1,11 @@
+routines:
+  - id: review-invited-requests
+    title: Open verified automation enquiries
+    schedule: {weekly: thursday, at: "10:00"}
+    do: {workflow: find-requests}
+    why: Check the owner-entered invited enquiry queue once a week and prepare introductions for review.
+  - id: setup-billing
+    title: Draft completed setup fees
+    schedule: {monthly: 2, at: "09:15"}
+    do: {workflow: draft-fees}
+    why: Draft only after the month containing the accepted handoff ends. The service owner checks and issues each invoice separately.

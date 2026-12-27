@@ -1,0 +1,61 @@
+format: 1
+id: business-automation-setup
+version: 1.0.0
+title: Small-business automation setup
+summary: Scope one enquiry form, validate its flow to a tracker and internal alert, and hand over a tested build with an owner-run pause drill and follow-up.
+category: software
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+parameters:
+  - {id: service_name, question: What name should appear on your enquiry-flow documents?, kind: text, sample: Formline Setup}
+  - {id: desk_mailbox, question: Which service mailbox should reply to invited enquiries and send client documents?, kind: connection, sample: con_formline}
+  - {id: setup_fee, question: What fixed fee do you charge for one setup and handover before tax?, kind: money, sample: "12000"}
+  - {id: due_days, question: How many days after issue is your invoice due?, kind: integer, default: 10}
+  - {id: tax_treatment, question: Which tax treatment will your accountant apply?, kind: select, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, question: What GST rate applies if GST is added?, kind: percent, sample: "18", required: false}
+  - {id: service_code, question: What service code should a taxable invoice show?, kind: text, sample: "998313", required: false}
+  - {id: reverse_charge, question: Has your accountant said the client pays the GST by reverse charge?, kind: boolean, default: false}
+
+permissions:
+  - id: no-invoice-issue
+    title: Agents cannot issue your invoice
+    why: You compare the signed scope and invoice draft, then issue it yourself from Money.
+    rule: deny
+    tools: [money.invoice_issue]
+    agents: [flow-mapper, evidence-reviewer]
+sources:
+  - id: fixed-test
+    title: Tested fixed-price Make builds for small businesses
+    publisher: Make Community
+    url: https://community.make.com/t/make-com-builds-fixes-for-small-businesses-fixed-price-async-tested/111833
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: A provider post advertises fixed-scope, tested work for small businesses. It describes an offer, with no independent failure or savings data.
+  - id: client-accounts
+    title: Automation consulting pricing and account ownership
+    publisher: Beancount
+    url: https://beancount.io/blog/2026/11/10/zapier-make-automation-consultant-flat-fee-vs-retainer-pricing-guide
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: Consultant guidance recommends having the client pay for Make or Zapier directly through a client-owned account.
+  - id: warranty-options
+    title: Fixed-price Make builds and care plans
+    publisher: Make Community
+    url: https://community.make.com/t/fixed-price-make-builds-monthly-maintenance-care-plan-ai-bots-pipelines-integrations/112899
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: A provider advertises fixed-price setup and optional paid maintenance as separate services.
+  - id: whatsapp-opt-in
+    title: Getting opt-in for WhatsApp business messaging
+    publisher: Meta
+    url: https://developers.facebook.com/documentation/business-messaging/whatsapp/getting-opt-in
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: Meta has a separate opt-in process for business messaging, which is outside this internal-notification offer.
+changes:
+  - "1.0.0: First release."

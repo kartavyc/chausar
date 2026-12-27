@@ -1,0 +1,10 @@
+note: Fictional Studio Hari pilot and invented request; the address uses a reserved example domain.
+records:
+  - ref: hari-request
+    type: ba_request
+    fields:
+      request_ref: ask-hari-01
+      firm: Studio Hari
+      email: office@studio-hari.example
+      origin_route: direct_request
+      invitation_ref: invited-hari-01
