@@ -1,0 +1,49 @@
+metrics:
+  - id: held_shipments
+    title: Open shipments with differences
+    definition: Open shipment records whose last reconciliation recorded at least one difference.
+    query: {type: ep_shipment, where: [{field: state, op: eq, value: open}, {field: findings_count, op: gt, value: 0}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: signed_packs
+    title: Shipments with a signed revision on file
+    definition: Counts each shipment record once when an owner has signed any source revision.
+    query: {type: ep_shipment, where: [{field: signed_version, op: gt, value: 0}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: handed_packs
+    title: Handoff receipts recorded
+    definition: Counts shipments with an owner-recorded handoff, including those subsequently filed.
+    query: {type: ep_shipment, where: [{field: state, op: in, value: [handed_over, filed]}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: filing_receipts
+    title: Forwarder filing acknowledgements
+    definition: Counts shipments for which the forwarder supplied an acknowledgement and the owner recorded it.
+    query: {type: ep_shipment, where: [{field: state, op: eq, value: filed}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+dashboards:
+  - id: shipment-desk
+    title: Export paperwork desk
+    pages:
+      - id: work
+        title: Shipments
+        widgets:
+          - {id: held, kind: stat, title: Open discrepancies, metric: held_shipments, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: signed, kind: stat, title: Signed revisions, metric: signed_packs, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: handed, kind: stat, title: Handoffs, metric: handed_packs, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: filed, kind: stat, title: Filing acknowledgements, metric: filing_receipts, layout: {x: 9, y: 0, w: 3, h: 2}}
+improvement:
+  - id: issuer-quality
+    cadence: monthly
+    reads: [held_shipments, signed_packs]
+    question: Which issuer and field cause repeat holds, and would a clearer intake question help before the next booking?
+    who: owner
+    may_change: [Change the intake examples and how early the client requests warehouse figures.]
+  - id: handoff-review
+    cadence: quarterly
+    reads: [handed_packs, filing_receipts]
+    question: What was rejected after handoff and how much of the variability came from new source revisions versus preparation errors?
+    who: owner
+    may_change: [Replace review-time and amendment-cost estimates with measured pilot figures.]

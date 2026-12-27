@@ -1,0 +1,103 @@
+channels:
+  - id: clinic
+    title: Association export paperwork clinics
+    why: Exporters bring a booking or order to the clinic when they need help with concrete papers.
+    steps:
+      - Ask the association to collect requests for a follow-up.
+      - Record only the exporter, reply address, clinic and consent reference. The weekly workflow prepares a single reply for each eligible address.
+    limits:
+      - Up to five introductions per review. A missing permission reference or repeated address waits for owner review.
+    messages: [first-reply]
+  - id: forwarder-referrals
+    title: Referrals from the exporter's forwarder
+    why: A forwarder can identify a shipment that needs preparation before they receive the final papers.
+    steps:
+      - Ask the forwarder to introduce you after the exporter agrees.
+      - Record the instruction to reply and offer to review one original shipment.
+    limits:
+      - Use the address the exporter supplied and keep other shipments off the thread.
+    messages: [first-reply]
+research:
+  - id: permission
+    step: Record where the request came from and whether the recipient asked for a reply.
+    source: Clinic opt-in list or the exporter's introduction.
+    fills: [ep_referral.exporter_name, ep_referral.contact_name, ep_referral.email, ep_referral.introduction_from, ep_referral.consent_reference]
+    rule: Record the permission reference yourself; silence or an address on a public site is insufficient.
+  - id: shipment
+    step: Check the scope against one booking or confirmed order.
+    source: Exporter's own order reference and description.
+    fills: [ep_client.shipment_in_view, ep_client.goods]
+    rule: A quote or product catalogue alone does not establish a confirmed shipment.
+  - id: authority
+    step: Identify who owns the filing and resolve any request to change the commercial facts.
+    source: Exporter and forwarder during intake.
+    fills: [ep_client.forwarder, ep_client.intake_risk]
+    rule: Refer disputed classification or eligibility and decline requested falsification.
+qualification:
+  type: ep_client
+  rules:
+    - {id: order, when: "not empty(fields.shipment_in_view)", points: 3, reason: There is a shipment to check.}
+    - {id: goods, when: "not empty(fields.goods)", points: 2, reason: Product and route were supplied.}
+    - {id: representative, when: "not empty(fields.forwarder)", points: 2, reason: There is someone to review the pack for handoff.}
+  disqualify:
+    - {id: falsification, when: "fields.intake_risk == 'decline'", reason: The owner has declined the requested scope or a request to misstate the shipment.}
+    - {id: specialist, when: "fields.intake_risk == 'refer'", reason: The exporter needs a specialist decision before accepting ordinary preparation.}
+  tiers:
+    - {id: ready, min: 7, action: 'Confirm the pack scope, source list and fee.'}
+    - {id: clarify, min: 0, action: 'Ask for the named order, goods and forwarder before offering terms.'}
+process:
+  - id: assess
+    state: ep_client.enquiry
+    goal: Establish the shipment and the people who will review it.
+    actions: [Read the intake answers and record the owner scope decision.]
+    owner: owner
+    messages: [starting-questions]
+    wait_days: 5
+    exit: Offer terms after qualification or close the enquiry.
+  - id: agree
+    state: ep_client.proposed
+    goal: Record the price, scope and named review parties.
+    actions: [Review any buyer amendments and save the accepted scope with the client record.]
+    owner: owner
+    messages: [proposal]
+    wait_days: 7
+    exit: Engage after written acceptance and billing setup, or close the enquiry.
+  - id: serve
+    state: ep_client.active
+    goal: Deliver one reviewed pack for each approved shipment.
+    actions: [Record handoff evidence and follow up on any rejection or replacement revision.]
+    owner: owner
+    messages: [review-boundary]
+    wait_days: 30
+    exit: Close when the agreed work is finished.
+onboarding:
+  type: ep_client
+  message: starting-questions
+  form:
+    - {field: contact_name, label: Who signs off for the exporter?, sample: Tara Vale, missing: Name the person responsible for the shipment papers., sensitive: true}
+    - {field: shipment_in_view, label: Which confirmed purchase order are you shipping?, sample: PO-LARK-43, missing: Supply the current order and amendment reference.}
+    - {field: goods, label: What are the goods and destination?, sample: Paper stationery to the UAE, missing: State the goods and destination in your own words.}
+    - {field: forwarder, label: Who reviews the shipping instructions and files?, sample: North Pier Freight, missing: Name the forwarder or broker., sensitive: true}
+  required:
+    - id: documents
+      what: Current buyer order, commercial draft, carton tally, shipping instruction data, and bank or credit evidence where applicable.
+      why: Each figure needs an independent source and a record of any amendment.
+      how: Save originals privately and transcribe the needed rows with document and revision references.
+      until: The shipment stays open without a signed pack.
+    - id: authorities
+      what: The exporter and forwarder's assigned reviewers and the authorised dealer bank reviewer if a letter of credit is used.
+      why: These people decide whether the draft is usable for their own role.
+      how: Record their written review references with the shipment.
+      until: The owner keeps the pack on hold.
+retention:
+  - id: amendments
+    type: ep_client
+    when: "state == 'active'"
+    every: month
+    action: Review any forwarder discrepancy against its original source rows and reuse clean intake mappings on the next shipment.
+upsell:
+  - id: repeat-routes
+    type: ep_client
+    when: "state == 'active' and not empty(fields.forwarder)"
+    every: month
+    action: Offer a product evidence index and a recurring preparation arrangement if several shipments now share the same warehouse and forwarder.

@@ -1,0 +1,529 @@
+{
+  "id": "record-handoff",
+  "title": "Record the checked handoff",
+  "summary": "Compare the shared revision to the approved workspace copy and record the recipient's receipt with the owner's confirmation.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start after the recipient replies",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "shipment",
+        "kind": "tool",
+        "title": "Read the shipment",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.shipment_id }}"
+          }
+        },
+        "position": {
+          "x": 245,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "shipment_ready",
+        "kind": "code",
+        "title": "Does the shipment have an approval and a receipt to record?",
+        "config": {
+          "code": "const fields = input.shipment.fields;\nreturn input.shipment.type === \"ep_shipment\" && input.shipment.state === \"open\"\n  && !input.shipment.archived && fields.scope === \"standard\" && fields.signed_version > 0\n  && fields.approved_ref === fields.shipment_ref\n  && fields.approved_client === fields.client && fields.approved_customer === fields.customer\n  && typeof input.receipt === \"string\" && input.receipt.trim().length > 5 && input.receipt.trim().length <= 240;",
+          "input": {
+            "shipment": "{{ nodes.shipment.output }}",
+            "receipt": "{{ trigger.receipt }}"
+          }
+        },
+        "position": {
+          "x": 490,
+          "y": 0
+        }
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Shipment and receipt ready to verify?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.shipment_ready.output.result }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 735,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope",
+        "kind": "tool",
+        "title": "Check the owner's scope decision",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "standard_scope",
+            "record": "{{ nodes.shipment.output.id }}"
+          }
+        },
+        "position": {
+          "x": 980,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope_pass",
+        "kind": "condition",
+        "title": "In scope?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 1225,
+          "y": 0
+        }
+      },
+      {
+        "id": "findings",
+        "kind": "tool",
+        "title": "Check the current source against the signoff",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "no_conflicts",
+            "record": "{{ nodes.shipment.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1470,
+          "y": 0
+        }
+      },
+      {
+        "id": "findings_pass",
+        "kind": "condition",
+        "title": "Reviewed source is current and has no findings?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.findings.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 1715,
+          "y": 0
+        }
+      },
+      {
+        "id": "client",
+        "kind": "tool",
+        "title": "Read the linked exporter engagement",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.shipment.output.fields.client }}"
+          }
+        },
+        "position": {
+          "x": 1960,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "client_current",
+        "kind": "condition",
+        "title": "Engagement unchanged since signoff?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.client.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.shipment.output.fields.signed_pack.client_version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 2205,
+          "y": 0
+        }
+      },
+      {
+        "id": "file",
+        "kind": "tool",
+        "title": "Read the workspace copy for this review",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "path": "{{ nodes.shipment.output.fields.signed_pack.path }}"
+          }
+        },
+        "position": {
+          "x": 2450,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "handoff_check",
+        "kind": "code",
+        "title": "Check the exact workspace copy",
+        "config": {
+          "code": "return input.text === input.signed;",
+          "input": {
+            "text": "{{ nodes.file.output.text }}",
+            "signed": "{{ nodes.shipment.output.fields.signed_pack.body }}"
+          }
+        },
+        "position": {
+          "x": 2695,
+          "y": 0
+        }
+      },
+      {
+        "id": "file_pass",
+        "kind": "condition",
+        "title": "Does the copy match the reviewed pack?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.handoff_check.output.result }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 2940,
+          "y": 0
+        }
+      },
+      {
+        "id": "confirm",
+        "kind": "human",
+        "title": "Confirm the handoff receipt",
+        "config": {
+          "question": "Did the authorised recipient confirm receipt of {{ nodes.shipment.output.fields.signed_pack.path }}?",
+          "details": "Receipt: {{ trigger.receipt }}\n\nRecord this only if the recipient received that exact version.",
+          "choices": [
+            {
+              "id": "record",
+              "label": "Record this handoff"
+            },
+            {
+              "id": "hold",
+              "label": "Keep the shipment open"
+            }
+          ]
+        },
+        "position": {
+          "x": 3185,
+          "y": 0
+        }
+      },
+      {
+        "id": "file_now",
+        "kind": "tool",
+        "title": "Read the same workspace file again after the answer",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "path": "{{ nodes.shipment.output.fields.signed_pack.path }}"
+          }
+        },
+        "position": {
+          "x": 3430,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "final_compare",
+        "kind": "code",
+        "title": "Check whether the file changed during confirmation",
+        "config": {
+          "code": "return input.text === input.signed;",
+          "input": {
+            "text": "{{ nodes.file_now.output.text }}",
+            "signed": "{{ nodes.shipment.output.fields.signed_pack.body }}"
+          }
+        },
+        "position": {
+          "x": 3675,
+          "y": 0
+        }
+      },
+      {
+        "id": "file_current",
+        "kind": "condition",
+        "title": "Does the current file still match?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.final_compare.output.result }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 3920,
+          "y": 0
+        }
+      },
+      {
+        "id": "evidence",
+        "kind": "tool",
+        "title": "Record the receipt against the version checked",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.shipment.output.id }}",
+            "version": "{{ nodes.shipment.output.version }}",
+            "fields": {
+              "handoff_ref": "{{ trigger.receipt }}"
+            }
+          }
+        },
+        "position": {
+          "x": 4165,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "handoff",
+        "kind": "tool",
+        "title": "Record the checked handoff",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.shipment.output.id }}",
+            "event": "handoff"
+          }
+        },
+        "position": {
+          "x": 4410,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Handoff recorded",
+        "config": {
+          "result": {
+            "status": "handed_over"
+          }
+        },
+        "position": {
+          "x": 4655,
+          "y": 0
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Handoff held for new review or a confirmed receipt",
+        "config": {
+          "result": {
+            "status": "held",
+            "message": "Run Prepare an export paperwork revision and confirm the receiver's receipt for that workspace file before recording the handoff."
+          }
+        },
+        "position": {
+          "x": 3430,
+          "y": 310
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "shipment"
+      },
+      {
+        "from": "shipment",
+        "to": "shipment_ready"
+      },
+      {
+        "from": "shipment_ready",
+        "to": "eligible"
+      },
+      {
+        "from": "shipment",
+        "to": "held",
+        "port": "error"
+      },
+      {
+        "from": "eligible",
+        "to": "scope",
+        "port": "yes"
+      },
+      {
+        "from": "eligible",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "scope",
+        "to": "scope_pass"
+      },
+      {
+        "from": "scope_pass",
+        "to": "findings",
+        "port": "yes"
+      },
+      {
+        "from": "scope_pass",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "findings",
+        "to": "findings_pass"
+      },
+      {
+        "from": "findings_pass",
+        "to": "client",
+        "port": "yes"
+      },
+      {
+        "from": "findings_pass",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "client",
+        "to": "client_current"
+      },
+      {
+        "from": "client",
+        "to": "held",
+        "port": "error"
+      },
+      {
+        "from": "client_current",
+        "to": "file",
+        "port": "yes"
+      },
+      {
+        "from": "client_current",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "file",
+        "to": "handoff_check"
+      },
+      {
+        "from": "file",
+        "to": "held",
+        "port": "error"
+      },
+      {
+        "from": "handoff_check",
+        "to": "file_pass"
+      },
+      {
+        "from": "file_pass",
+        "to": "confirm",
+        "port": "yes"
+      },
+      {
+        "from": "file_pass",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "confirm",
+        "to": "file_now",
+        "port": "record"
+      },
+      {
+        "from": "confirm",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "file_now",
+        "to": "final_compare"
+      },
+      {
+        "from": "file_now",
+        "to": "held",
+        "port": "error"
+      },
+      {
+        "from": "final_compare",
+        "to": "file_current"
+      },
+      {
+        "from": "file_current",
+        "to": "evidence",
+        "port": "yes"
+      },
+      {
+        "from": "file_current",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "evidence",
+        "to": "handoff"
+      },
+      {
+        "from": "evidence",
+        "to": "held",
+        "port": "error"
+      },
+      {
+        "from": "handoff",
+        "to": "done"
+      },
+      {
+        "from": "handoff",
+        "to": "held",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "shipment_id",
+        "label": "Export shipment record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "receipt",
+        "label": "Recipient, date and reference for this revision",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

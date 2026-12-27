@@ -1,0 +1,71 @@
+customer:
+  who: Small Indian manufacturers and trading firms with a confirmed export order, a named forwarder and no dedicated documentation desk.
+  size: One logistics contact and an exporter authorised to approve the papers.
+  where: Export association clinics and introductions from forwarders working with small exporters.
+  buyer: The exporter commissions the work and names a forwarder or broker to check it.
+  signals:
+    - An order is booked and the forwarder wants draft documents before the goods are picked up.
+    - A buyer amended an order, or a warehouse count differs from the invoice draft, and the shipping instructions are due.
+  not_for:
+    - Clients seeking changed values or origin without corrected issuer evidence, or a filing under somebody else's credentials.
+    - Shipments needing a controlled-goods, licensing, sanctions, product-certification or classification decision the client cannot get from its adviser.
+problem:
+  statement: The buyer's order, the draft invoice, the warehouse tally and the forwarding instructions describe the same shipment in different ways. Correcting the visible total can hide the row or package that caused the difference.
+  cost: The exporter spends time asking several parties to confirm their own figures and risks paying for document amendments or a booking that has to be moved.
+  alternatives:
+    - Reconcile a forwarder's spreadsheet by hand with the warehouse and buyer.
+    - Buy a forwarder's documentation service together with freight and clearance. Ask for an itemised quote before comparing it with preparation only.
+outcome:
+  statement: The exporter can trace each invoice line and each package to its source, review independent totals by currency and see whether the pack is held, signed, or handed over.
+  measured_by: [held_shipments, signed_packs, handed_packs, filing_receipts]
+offer:
+  name: One checked export draft pack
+  summary: We compare the buyer's order, draft invoice, packing tally and forwarder data before preparing the draft pack. Your named reviewers check the source evidence and confirm the finished revision.
+  deliverables:
+    - {what: "An exception report locating conflicting entries in their documents, including quantity, weight or currency differences.", by: [reconcile]}
+    - {what: "Editable commercial invoice draft sections by group and currency, a package-level packing list, and a shipping instruction summary.", by: [review, save]}
+    - {what: "An evidence register, the named review references and a list of the post-shipment documents for your team to collect.", by: [review, close]}
+  includes:
+    - {what: "One service-fee invoice per original pack whose handoff has been recorded.", by: [service-fee]}
+  excludes:
+    - Customs or courier submission, classification rulings, valuation and tax advice, export certificates, sanctions or licence determinations, bank submissions and clearance promises.
+    - Live forwarding, storage of credentials, bank account data or document signatures.
+  cycle: Per shipment. The owner stops for missing data and agrees a revised review time with the client.
+  pilot: Try one ordinary non-regulated shipment with a named reviewer and compare the first package list to the warehouse's original tally.
+pricing:
+  model: A fixed service fee for one handed-over original pack, independent of the shipment's commercial value and currencies.
+  components:
+    - {id: preparation, label: Export document preparation per shipment, kind: fixed, price: pack_fee, when: After the approved original pack has been handed over.}
+  guidance:
+    - Quote the scope after seeing the number of invoice groups, cartons and purchase order amendments.
+    - Record corrections against the original shipment. Agree any separately scoped work in writing before starting it.
+economics:
+  assumptions:
+    - {id: owner_minutes, label: Owner review time per shipment, value: 75, unit: minutes, source: estimate, note: Time the first five reconciliations and signoffs separately.}
+    - {id: hour_cost, label: Value of an owner hour, value: 800, unit: rupees, source: estimate, note: Replace with the value the owner uses when quoting other work.}
+    - {id: prep_cost, label: Allocated intake and file handling cost, value: 300, unit: rupees, source: estimate, note: Track actual operator and local processing costs on the first five cases.}
+    - {id: rework_cost, label: Allowance for amendments per original pack, value: 500, unit: rupees, source: estimate, note: Log amendment minutes and expense across the first ten handoffs and divide by originals.}
+  formulas:
+    - {id: labour, label: Owner labour per pack, expr: a.owner_minutes * a.hour_cost / 60, unit: rupees}
+    - {id: direct_cost, label: Preparation and expected rework per pack, expr: f.labour + a.prep_cost + a.rework_cost, unit: rupees}
+    - {id: contribution, label: Contribution before overhead per original pack, expr: params.pack_fee - f.direct_cost, unit: rupees}
+  sensitivity:
+    - Measure how long revisions from multiple issuers keep the desk occupied before setting the standard scope.
+    - Compare blocked and signed cases in the dashboard. Neither the buyer's invoice amounts nor customs charges belong in service revenue.
+limits:
+  - id: genuine-source
+    kind: ethics
+    rule: Commercial value, product and country of origin must trace to the current issuer evidence.
+    handling: Stop on a discrepancy or a request to falsify. Ask the issuer for corrected documents and retain the earlier revision.
+    sources: [tradologie-errors, dhl-audit]
+    enforced_by: [standard_scope, no_conflicts]
+  - id: specialist-review
+    kind: professional
+    rule: The exporter, forwarder, broker and bank make their own decisions and file their own paperwork.
+    handling: Require review references and human signoff. Hold shipments needing a specialist and keep the pack in the workspace.
+    sources: [shiprocket-checklist, dhl-audit]
+    enforced_by: [standard_scope, human_boundary]
+check_before_relying:
+  - Confirm the current route-specific document list, declarations and courier conditions with the forwarder or broker before accepting work. The research note did not verify the official DGFT or CBIC text.
+  - Have the exporter and its authorised dealer bank confirm payment timing, realisation reporting and any credit terms. The engine does not compute a regulatory deadline.
+  - Have the exporter and its advisers confirm classification, origin evidence, tax route, restrictions and certificate requirements for the specific shipment.

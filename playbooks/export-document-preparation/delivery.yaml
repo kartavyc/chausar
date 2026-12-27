@@ -1,0 +1,118 @@
+steps:
+  - id: intake
+    title: Copy the current sources and record the scope decision
+    owner: owner
+    consumes: [current issuer documents, requested preparation scope]
+    produces: [ep_shipment.shipment_ref, ep_shipment.scope, ep_shipment.source_bundle, ep_referral.consent_reference]
+    how: Save originals in a private workspace folder. Open the shipment against the active client and its billing customer. Use the JSON layout in the README to copy the order, draft invoice, carton tally, forwarder data and any applicable credit terms. Retain the issuer's references and revisions.
+    if_fails: Hold the shipment while any source or review authority is unclear. Refer an eligibility or classification question to the broker and decline requests to alter the facts.
+    checks: [standard_scope]
+  - id: reconcile
+    title: Compare independent documents and carton lines
+    owner: owner
+    workflow: prepare-pack#reconcile
+    consumes: [ep_shipment.source_bundle]
+    produces: [ep_shipment.findings, ep_shipment.findings_count]
+    how: Run Prepare an export paperwork revision using the shipment record ID. For each finding open both recorded references, ask the party that issued the source to correct it and update the source bundle only after obtaining the corrected revision.
+    if_fails: Read the saved differences. No carton or source line is silently dropped, and a total that ties across inconsistent rows still holds the pack.
+    checks: [standard_scope, no_conflicts]
+  - id: review
+    title: Sign off on the exact preparation pack
+    owner: owner
+    workflow: prepare-pack#review
+    approval: true
+    checks: [human_boundary]
+    consumes: [exporter and forwarder written reviews, bank review for credit terms]
+    produces: [ep_shipment.signed_pack, ep_shipment.signed_version, ep_shipment.approved_source, ep_shipment.approved_ref]
+    how: Open the actual source files and check the named reviewers and their written decisions. Read the full draft in the review step, including every invoice group, package line and evidence reference. Approve only that revision.
+    if_fails: Hold the review, or let it expire if the owner is unavailable. A changed shipment or client version requires a fresh review and will not inherit the earlier answer.
+  - id: save
+    title: Save and verify the local handoff file
+    owner: owner
+    workflow: prepare-pack#save
+    consumes: [ep_shipment.signed_pack]
+    produces: [versioned Markdown pack in Files]
+    how: Open the versioned Markdown pack in Files. The same signoff can recover a missing local copy, and an existing version must match the saved signed text exactly. Apply any third-party template formatting with the exporter before it signs.
+    if_fails: Stop handoff on a file conflict. Keep the conflicting copy separately for investigation and rerun the workflow to recover the file from the approved record.
+  - id: close
+    title: Record the human handoff and filing acknowledgement
+    owner: owner
+    workflow: record-handoff#confirm
+    approval: true
+    consumes: [the exact approved pack and the forwarder's receipt]
+    produces: [ep_shipment.handoff_ref, ep_shipment.filing_ref]
+    how: Confirm the local file again, share it privately outside the workflow with the authorised recipient, and run Record the checked handoff with the recipient's receipt for that revision. Record the filing acknowledgement from the forwarder before moving it to Filed.
+    if_fails: If the forwarder asks for a new version or refuses a filed field, open a linked correction and tell the exporter which copy is superseded. Pending filing or realisation work stays with the forwarder, exporter and bank.
+
+checks:
+  - id: standard_scope
+    title: Owner has accepted ordinary preparation
+    applies_to: ep_shipment
+    kind: rule
+    rule: "fields.scope == 'standard'"
+    severity: block
+    fail: Confirm with the exporter and the broker whether the desk can accept the shipment for ordinary paperwork preparation.
+  - id: no_conflicts
+    title: No differences remain in the copy signed for handoff
+    applies_to: ep_shipment
+    kind: rule
+    rule: "fields.findings_count == 0 and fields.source_bundle == fields.approved_source"
+    severity: block
+    fail: Correct the latest source differences and ask for a new signoff.
+  - id: human_boundary
+    title: The pack names who signs and files
+    applies_to: message
+    kind: rule
+    rule: "contains(lower(text), 'exporter signs') and contains(lower(text), 'forwarder files')"
+    severity: block
+    fail: The draft needs to tell the exporter and the forwarder who is responsible for signing and filing.
+
+evidence:
+  - id: source-rows
+    what: Document reference, revision, original file locator and row marker for each difference and transferred line.
+    proves: The location and edition of the values the owner compared before approving.
+    kind: record
+    required_for: [intake, reconcile]
+  - id: approval-trail
+    what: Workflow question and answer, exact approved source and text, and named exporter, forwarder and bank review references when applicable.
+    proves: The shipment version the owner reviewed and the independent evidence available at that time.
+    kind: receipt
+    required_for: [review, save]
+  - id: receipt
+    what: The authorised recipient's dated handoff receipt and subsequent filing acknowledgement.
+    proves: Which revision left the desk and what the forwarder later acknowledged.
+    kind: receipt
+    required_for: [close]
+
+exceptions:
+  - id: missing-source
+    when: An order, invoice draft, packing tally or forwarder record is absent or has no version reference.
+    handled_by: owner
+    action: Identify the missing item from the workflow and ask its issuer for the current copy before signing.
+  - id: disagreement
+    when: Quantity, consignee, origin, value or credit terms differ.
+    handled_by: owner
+    action: Quote both row references, ask the party that controls the field to issue a correction, and rerun on the updated snapshot.
+  - id: packing-difference
+    when: Cartons are repeated, gross is below net or quantities use different units.
+    handled_by: owner
+    action: Recount or reweigh with the warehouse. Record the source-approved conversion and revised tally before retrying.
+  - id: false-declaration
+    when: A client asks to reduce declared value or change origin without supporting evidence.
+    handled_by: owner
+    action: Mark the shipment scope declined, stop the review and record the decision with the client enquiry.
+  - id: changed-after-approval
+    when: A source, a client version or the prepared file changes after signoff.
+    handled_by: owner
+    action: Compare against the signed revision. If the pack already left the desk, open a linked correction and tell the original recipient which version has been superseded.
+  - id: paperwork-returned
+    when: The forwarder or bank rejects a field or a document after handoff.
+    handled_by: owner
+    action: Get the exact reason in writing and request an issuer correction. The forwarder or bank handles any amendment filing.
+
+first_delivery:
+  - Start with one ordinary shipment and confirm who acts for the exporter, forwarder and bank before copying any values.
+  - Read the originals side by side and check every edition and line marker as entered.
+  - Independently add the first shipment's cartons and currency totals before approving the workflow's result.
+  - Record the authorised handoff reference and obtain the separate filing acknowledgement from the forwarder.
+  - Log intake and review minutes and how often each issuer needs to send a correction before setting the fee.

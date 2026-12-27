@@ -1,0 +1,14 @@
+id: missing-sources
+title: "Missing sources hold the shipment without a signoff"
+kind: missing_information
+steps:
+  - {"call":{"op":"objects.create","input":{"type":"customer","fields":{"name":"Larkspur Paper Goods LARK-MISSING","address":"8 Example Mill Lane, Pune","region":"Maharashtra"}},"expect":{}}}
+  - {"call":{"op":"objects.create","input":{"type":"ep_client","fields":{"exporter_name":"Larkspur Paper Goods LARK-MISSING","contact_name":"Tara Vale"}},"expect":{}}}
+  - {"call":{"op":"objects.update","input":{"id":"$record:ep_client:Larkspur Paper Goods LARK-MISSING","fields":{"customer":"$record:customer:Larkspur Paper Goods LARK-MISSING","shipment_in_view":"PO-LARK-43","goods":"Paper stationery for Dubai","forwarder":"North Pier Freight","intake_risk":"standard"}},"expect":{}}}
+  - {"call":{"op":"objects.move","input":{"id":"$record:ep_client:Larkspur Paper Goods LARK-MISSING","event":"offer"},"expect":{"output":{"state":"proposed"}}}}
+  - {"call":{"op":"objects.move","input":{"id":"$record:ep_client:Larkspur Paper Goods LARK-MISSING","event":"engage"},"expect":{"output":{"state":"active"}}}}
+  - {"call":{"op":"objects.create","input":{"type":"ep_shipment","fields":{"shipment_ref":"LARK-MISSING","client":"$record:ep_client:Larkspur Paper Goods LARK-MISSING","customer":"$record:customer:Larkspur Paper Goods LARK-MISSING","scope":"standard"}},"expect":{}}}
+  - {"workflow":{"id":"prepare-pack","input":{"shipment_id":"$record:ep_shipment:LARK-MISSING"},"expect":{"output":{"output":{"status":"blocked","count":1,"findings":[{"code":"missing_bundle"}]}}}}}
+  - {"call":{"op":"objects.get","input":{"id":"$record:ep_shipment:LARK-MISSING"},"expect":{"output":{"fields":{"findings_count":1}}}}}
+  - {"approve":{"expect":0}}
+  - {"sent":{"expect":0}}

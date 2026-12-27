@@ -1,0 +1,347 @@
+{
+  "id": "review-introductions",
+  "title": "Prepare replies to requested introductions",
+  "summary": "Read local referrals with recorded consent, hold repeated addresses and prepare one reply for the owner's approval.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Review the referral queue",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Look for five introductions with permission",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "ep_referral",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "queued"
+              },
+              {
+                "field": "consent_reference",
+                "op": "not_empty"
+              }
+            ],
+            "limit": 5
+          }
+        },
+        "position": {
+          "x": 245,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Each requested introduction",
+        "config": {
+          "items": "{{ nodes.queue.output.rows }}"
+        },
+        "position": {
+          "x": 490,
+          "y": 0
+        }
+      },
+      {
+        "id": "same",
+        "kind": "tool",
+        "title": "Check for duplicate addresses",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "ep_referral",
+            "where": [
+              {
+                "field": "email",
+                "op": "eq",
+                "value": "{{ item.fields.email }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 735,
+          "y": 0
+        }
+      },
+      {
+        "id": "one",
+        "kind": "condition",
+        "title": "Only one introduction at this address?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.same.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 980,
+          "y": 0
+        }
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Draft a first reply",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "first-reply",
+            "record": "{{ item.id }}"
+          }
+        },
+        "position": {
+          "x": 1225,
+          "y": 0
+        }
+      },
+      {
+        "id": "prepare",
+        "kind": "tool",
+        "title": "Prepare the reply for Outreach approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ item.fields.email }}",
+              "name": "{{ item.fields.contact_name }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "ep_referral",
+              "id": "{{ item.id }}"
+            },
+            "purpose": "outreach",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.render.output.subject }}",
+                "text": "{{ nodes.render.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "consent_reference",
+                    "is": "{{ item.fields.consent_reference }}",
+                    "words": "The exporter still permits this reply."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 1470,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "known",
+        "kind": "tool",
+        "title": "Find the case for this introduction",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "ep_client",
+            "where": [
+              {
+                "field": "introduction",
+                "op": "eq",
+                "value": "{{ item.id }}"
+              }
+            ],
+            "limit": 1
+          }
+        },
+        "position": {
+          "x": 1715,
+          "y": 0
+        }
+      },
+      {
+        "id": "new",
+        "kind": "condition",
+        "title": "No enquiry filed for this introduction?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.known.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 1960,
+          "y": 0
+        }
+      },
+      {
+        "id": "enquiry",
+        "kind": "tool",
+        "title": "Open the enquiry",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "ep_client",
+            "fields": {
+              "exporter_name": "{{ item.fields.exporter_name }}",
+              "contact_name": "{{ item.fields.contact_name }}",
+              "introduction": "{{ item.id }}",
+              "intake_risk": "pending"
+            }
+          }
+        },
+        "position": {
+          "x": 2205,
+          "y": 0
+        }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Mark the introduction prepared",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "note"
+          }
+        },
+        "position": {
+          "x": 2450,
+          "y": 0
+        }
+      },
+      {
+        "id": "duplicate",
+        "kind": "end",
+        "title": "Merge the duplicate introduction privately before replying",
+        "config": {
+          "result": {
+            "status": "duplicate_address"
+          }
+        },
+        "position": {
+          "x": 1470,
+          "y": 155
+        }
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "Review Outreach settings or the contact restriction",
+        "config": {
+          "result": {
+            "status": "reply_held"
+          }
+        },
+        "position": {
+          "x": 1715,
+          "y": 155
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Referral review finished",
+        "config": {
+          "result": {
+            "status": "reviewed"
+          }
+        },
+        "position": {
+          "x": 735,
+          "y": 310
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "queue"
+      },
+      {
+        "from": "queue",
+        "to": "each"
+      },
+      {
+        "from": "each",
+        "to": "same",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "same",
+        "to": "one"
+      },
+      {
+        "from": "one",
+        "to": "render",
+        "port": "yes"
+      },
+      {
+        "from": "one",
+        "to": "duplicate",
+        "port": "no"
+      },
+      {
+        "from": "prepare",
+        "to": "blocked",
+        "port": "error"
+      },
+      {
+        "from": "render",
+        "to": "prepare"
+      },
+      {
+        "from": "prepare",
+        "to": "known"
+      },
+      {
+        "from": "known",
+        "to": "new"
+      },
+      {
+        "from": "new",
+        "to": "enquiry",
+        "port": "yes"
+      },
+      {
+        "from": "new",
+        "to": "note",
+        "port": "no"
+      },
+      {
+        "from": "enquiry",
+        "to": "note"
+      }
+    ]
+  }
+}

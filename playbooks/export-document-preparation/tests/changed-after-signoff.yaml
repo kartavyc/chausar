@@ -1,0 +1,172 @@
+id: changed-after-signoff
+title: "An altered source must receive its own review before handoff"
+kind: unauthorised_change
+steps:
+  - {"call":{"op":"objects.create","input":{"type":"customer","fields":{"name":"Larkspur Paper Goods LARK-EDIT","address":"8 Example Mill Lane, Pune","region":"Maharashtra"}},"expect":{}}}
+  - {"call":{"op":"objects.create","input":{"type":"ep_client","fields":{"exporter_name":"Larkspur Paper Goods LARK-EDIT","contact_name":"Tara Vale"}},"expect":{}}}
+  - {"call":{"op":"objects.update","input":{"id":"$record:ep_client:Larkspur Paper Goods LARK-EDIT","fields":{"customer":"$record:customer:Larkspur Paper Goods LARK-EDIT","shipment_in_view":"PO-LARK-43","goods":"Paper stationery for Dubai","forwarder":"North Pier Freight","intake_risk":"standard"}},"expect":{}}}
+  - {"call":{"op":"objects.move","input":{"id":"$record:ep_client:Larkspur Paper Goods LARK-EDIT","event":"offer"},"expect":{"output":{"state":"proposed"}}}}
+  - {"call":{"op":"objects.move","input":{"id":"$record:ep_client:Larkspur Paper Goods LARK-EDIT","event":"engage"},"expect":{"output":{"state":"active"}}}}
+  - call:
+      op: objects.create
+      input:
+        type: "ep_shipment"
+        fields:
+          shipment_ref: "LARK-EDIT"
+          client: "$record:ep_client:Larkspur Paper Goods LARK-EDIT"
+          customer: "$record:customer:Larkspur Paper Goods LARK-EDIT"
+          scope: "standard"
+          source_bundle: |-
+            {
+              "exporter": {
+                "name": "Larkspur Paper Goods LARK-EDIT",
+                "address": "8 Example Mill Lane, Pune",
+                "iec": "NOTREAL001",
+                "gst_registration_ref": "GST-FIXTURE-7",
+                "bank_ad_ref": "AD-FIXTURE-3",
+                "tax_route_ref": "TAX-FIXTURE-2"
+              },
+              "reviews": {
+                "exporter": "Tara Vale / RV-41, 16 December 2026",
+                "forwarder": "North Pier Freight / FR-22, 16 December 2026",
+                "classification_origin_ref": "Fictional broker memo CLS-8 and supplier origin record ORG-3",
+                "certificates_ref": "Fictional route checklist NP-5, reviewed by North Pier Freight"
+              },
+              "documents": {
+                "order": {
+                  "ref": "PO-LARK-43",
+                  "revision": "r2",
+                  "date": "2026-12-14",
+                  "evidence": "Originals/PO-LARK-43-r2.pdf",
+                  "header": {"buyer":"Sandbar Paper House","buyer_address":"14 Model Quay, Dubai","consignee":"Sandbar Receiving","consignee_address":"Door 3, Model Quay, Dubai","destination":"AE","incoterm":"FCA","named_place":"Pune dispatch bay","payment_mode":"direct","payment_terms":"Bank transfer against the exporter's invoice"},
+                  "totals": {"USD":50185,"EUR":6750},
+                  "rows": [
+                    {"row":"10","line":"10","description":"Paper notebooks","hs":"48201000","origin":"IN","unit":"pcs","qty":40,"group":"INV-L43-A","currency":"USD","unit_minor":1234,"line_minor":49360},
+                    {"row":"20","line":"20","description":"Paper cards","hs":"48172000","origin":"IN","unit":"pcs","qty":18,"group":"INV-L43-B","currency":"EUR","unit_minor":375,"line_minor":6750},
+                    {"row":"30","line":"30","description":"Paper folders","hs":"48203000","origin":"IN","unit":"pcs","qty":5,"group":"INV-L43-A","currency":"USD","unit_minor":165,"line_minor":825}
+                  ]
+                },
+                "invoice": {
+                  "ref": "CI-LARK-43",
+                  "revision": "r2",
+                  "date": "2026-12-15",
+                  "evidence": "Originals/CI-LARK-43-r2.pdf",
+                  "header": {"buyer":"Sandbar Paper House","buyer_address":"14 Model Quay, Dubai","consignee":"Sandbar Receiving","consignee_address":"Door 3, Model Quay, Dubai","destination":"AE","incoterm":"FCA","named_place":"Pune dispatch bay","payment_mode":"direct","payment_terms":"Bank transfer against the exporter's invoice"},
+                  "totals": {"USD":50185,"EUR":6750},
+                  "rows": [
+                    {"row":"5","line":"10","description":"Paper notebooks","hs":"48201000","origin":"IN","unit":"pcs","qty":40,"group":"INV-L43-A","currency":"USD","unit_minor":1234,"line_minor":49360},
+                    {"row":"6","line":"20","description":"Paper cards","hs":"48172000","origin":"IN","unit":"pcs","qty":18,"group":"INV-L43-B","currency":"EUR","unit_minor":375,"line_minor":6750},
+                    {"row":"7","line":"30","description":"Paper folders","hs":"48203000","origin":"IN","unit":"pcs","qty":5,"group":"INV-L43-A","currency":"USD","unit_minor":165,"line_minor":825}
+                  ]
+                },
+                "packing": {
+                  "ref": "PK-LARK-43",
+                  "revision": "r2",
+                  "date": "2026-12-16",
+                  "evidence": "Originals/PK-LARK-43-r2.pdf",
+                  "header": {"consignee":"Sandbar Receiving","consignee_address":"Door 3, Model Quay, Dubai","destination":"AE","packages":4,"net_g":23600,"gross_g":26300},
+                  "rows": [
+                    {"row":"12","package":"C01","line":"10","qty":25,"unit":"pcs","net_g":12000,"gross_g":13000,"length_cm":48,"width_cm":30,"height_cm":29},
+                    {"row":"13","package":"C02","line":"10","qty":15,"unit":"pcs","net_g":7200,"gross_g":8000,"length_cm":40,"width_cm":25,"height_cm":24},
+                    {"row":"14","package":"C03","line":"20","qty":18,"unit":"pcs","net_g":3600,"gross_g":4200,"length_cm":35,"width_cm":30,"height_cm":20},
+                    {"row":"15","package":"C04","line":"30","qty":5,"unit":"pcs","net_g":800,"gross_g":1100,"length_cm":25,"width_cm":20,"height_cm":12}
+                  ]
+                },
+                "forwarder": {
+                  "ref": "FW-LARK-43",
+                  "revision": "r2",
+                  "date": "2026-12-16",
+                  "evidence": "Originals/FW-LARK-43-r2.pdf",
+                  "header": {"buyer":"Sandbar Paper House","buyer_address":"14 Model Quay, Dubai","consignee":"Sandbar Receiving","consignee_address":"Door 3, Model Quay, Dubai","destination":"AE","incoterm":"FCA","named_place":"Pune dispatch bay","packages":4,"net_g":23600,"gross_g":26300},
+                  "rows": [
+                    {"row":"A","line":"10","description":"Paper notebooks","hs":"48201000","origin":"IN","unit":"pcs","qty":40},
+                    {"row":"B","line":"20","description":"Paper cards","hs":"48172000","origin":"IN","unit":"pcs","qty":18},
+                    {"row":"C","line":"30","description":"Paper folders","hs":"48203000","origin":"IN","unit":"pcs","qty":5}
+                  ]
+                }
+              }
+            }
+      expect: {}
+  - {"workflow":{"id":"prepare-pack","input":{"shipment_id":"$record:ep_shipment:LARK-EDIT"},"expect":{"output":{"output":{"status":"prepared","source_version":1}}},"choices":{"review":"sign"}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$record:ep_shipment:LARK-EDIT"
+        fields:
+          handoff_ref: "Receipt proposed for old revision"
+          source_bundle: |-
+            {
+              "exporter": {
+                "name": "Larkspur Paper Goods LARK-EDIT",
+                "address": "8 Example Mill Lane, Pune",
+                "iec": "NOTREAL001",
+                "gst_registration_ref": "GST-FIXTURE-7",
+                "bank_ad_ref": "AD-FIXTURE-3",
+                "tax_route_ref": "TAX-FIXTURE-2"
+              },
+              "reviews": {
+                "exporter": "Tara Vale / RV-41, 16 December 2026",
+                "forwarder": "North Pier Freight / FR-22, 16 December 2026",
+                "classification_origin_ref": "Fictional broker memo CLS-8 and supplier origin record ORG-3",
+                "certificates_ref": "Fictional route checklist NP-5, reviewed by North Pier Freight"
+              },
+              "documents": {
+                "order": {
+                  "ref": "PO-LARK-43",
+                  "revision": "r2",
+                  "date": "2026-12-14",
+                  "evidence": "Originals/PO-LARK-43-r2.pdf",
+                  "header": {"buyer":"Sandbar Paper House","buyer_address":"14 Model Quay, Dubai","consignee":"Sandbar Receiving","consignee_address":"Door 3, Model Quay, Dubai","destination":"AE","incoterm":"FCA","named_place":"Pune dispatch bay","payment_mode":"direct","payment_terms":"Bank transfer against the exporter's invoice"},
+                  "totals": {"USD":50185,"EUR":6750},
+                  "rows": [
+                    {"row":"10","line":"10","description":"Paper notebooks","hs":"48201000","origin":"IN","unit":"pcs","qty":40,"group":"INV-L43-A","currency":"USD","unit_minor":1234,"line_minor":49360},
+                    {"row":"20","line":"20","description":"Paper cards","hs":"48172000","origin":"IN","unit":"pcs","qty":18,"group":"INV-L43-B","currency":"EUR","unit_minor":375,"line_minor":6750},
+                    {"row":"30","line":"30","description":"Paper folders","hs":"48203000","origin":"IN","unit":"pcs","qty":5,"group":"INV-L43-A","currency":"USD","unit_minor":165,"line_minor":825}
+                  ]
+                },
+                "invoice": {
+                  "ref": "CI-LARK-43",
+                  "revision": "r2",
+                  "date": "2026-12-15",
+                  "evidence": "Originals/CI-LARK-43-r2.pdf",
+                  "header": {"buyer":"Sandbar Paper House","buyer_address":"14 Model Quay, Dubai","consignee":"Sandbar Receiving","consignee_address":"Door 3, Model Quay, Dubai","destination":"AE","incoterm":"FCA","named_place":"Pune dispatch bay","payment_mode":"direct","payment_terms":"Bank transfer against the exporter's invoice"},
+                  "totals": {"USD":50185,"EUR":6750},
+                  "rows": [
+                    {"row":"5","line":"10","description":"Paper notebooks","hs":"48201000","origin":"IN","unit":"pcs","qty":40,"group":"INV-L43-A","currency":"USD","unit_minor":1234,"line_minor":49360},
+                    {"row":"6","line":"20","description":"Paper cards","hs":"48172000","origin":"IN","unit":"pcs","qty":18,"group":"INV-L43-B","currency":"EUR","unit_minor":375,"line_minor":6750},
+                    {"row":"7","line":"30","description":"Paper folders","hs":"48203000","origin":"IN","unit":"pcs","qty":5,"group":"INV-L43-A","currency":"USD","unit_minor":165,"line_minor":825}
+                  ]
+                },
+                "packing": {
+                  "ref": "PK-LARK-43",
+                  "revision": "r2",
+                  "date": "2026-12-16",
+                  "evidence": "Originals/PK-LARK-43-r2.pdf",
+                  "header": {"consignee":"Sandbar Receiving","consignee_address":"Door 3, Model Quay, Dubai","destination":"AE","packages":4,"net_g":23600,"gross_g":26300},
+                  "rows": [
+                    {"row":"12","package":"C01","line":"10","qty":25,"unit":"pcs","net_g":12000,"gross_g":13000,"length_cm":48,"width_cm":30,"height_cm":29},
+                    {"row":"13","package":"C02","line":"10","qty":15,"unit":"pcs","net_g":7200,"gross_g":8000,"length_cm":40,"width_cm":25,"height_cm":24},
+                    {"row":"14","package":"C03","line":"20","qty":18,"unit":"pcs","net_g":3600,"gross_g":4200,"length_cm":35,"width_cm":30,"height_cm":20},
+                    {"row":"15","package":"C04","line":"30","qty":5,"unit":"pcs","net_g":800,"gross_g":1100,"length_cm":25,"width_cm":20,"height_cm":12}
+                  ]
+                },
+                "forwarder": {
+                  "ref": "FW-LARK-43",
+                  "revision": "r3",
+                  "date": "2026-12-16",
+                  "evidence": "Originals/FW-LARK-43-r2.pdf",
+                  "header": {"buyer":"Sandbar Paper House","buyer_address":"14 Model Quay, Dubai","consignee":"Sandbar Receiving","consignee_address":"Door 3, Model Quay, Dubai","destination":"AE","incoterm":"FCA","named_place":"Pune dispatch bay","packages":4,"net_g":23600,"gross_g":26300},
+                  "rows": [
+                    {"row":"A","line":"10","description":"Paper notebooks","hs":"48201000","origin":"IN","unit":"pcs","qty":40},
+                    {"row":"B","line":"20","description":"Paper cards","hs":"48172000","origin":"IN","unit":"pcs","qty":18},
+                    {"row":"C","line":"30","description":"Paper folders","hs":"48203000","origin":"IN","unit":"pcs","qty":5}
+                  ]
+                }
+              }
+            }
+      expect: {}
+  - {"call":{"op":"playbooks.move","input":{"installation":"$installation","record":"$record:ep_shipment:LARK-EDIT","event":"handoff"},"expect":{"code":"invalid_input"}}}
+  - {"workflow":{"id":"prepare-pack","input":{"shipment_id":"$record:ep_shipment:LARK-EDIT"},"expect":{"output":{"output":{"status":"held"}}},"choices":{"review":"hold"}}}
+  - {"workflow":{"id":"prepare-pack","input":{"shipment_id":"$record:ep_shipment:LARK-EDIT"},"expect":{"output":{"output":{"status":"prepared","source_version":3,"evidence":[{"role":"forwarder","revision":"r3"}]}}},"choices":{"review":"sign"}}}
+  - {"workflow":{"id":"record-handoff","input":{"shipment_id":"$record:ep_shipment:LARK-EDIT","receipt":"Receipt for reviewed source version 3"},"expect":{"output":{"output":{"status":"handed_over"}}},"choices":{"confirm":"record"}}}
+  - {"sent":{"expect":0}}

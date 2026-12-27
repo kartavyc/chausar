@@ -1,0 +1,615 @@
+{
+  "id": "prepare-pack",
+  "title": "Prepare an export paperwork revision",
+  "summary": "Compare the source documents, stop on discrepancies and save the exact text an owner approved. Repeating the same revision checks the existing copy.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from a shipment",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "shipment",
+        "kind": "tool",
+        "title": "Read the shipment",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.shipment_id }}"
+          }
+        },
+        "position": {
+          "x": 245,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Is this an open export shipment?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.shipment.output.type }}",
+              "op": "eq",
+              "to": "ep_shipment"
+            },
+            {
+              "value": "{{ nodes.shipment.output.state }}",
+              "op": "eq",
+              "to": "open"
+            },
+            {
+              "value": "{{ nodes.shipment.output.archived }}",
+              "op": "eq",
+              "to": false
+            }
+          ]
+        },
+        "position": {
+          "x": 490,
+          "y": 0
+        }
+      },
+      {
+        "id": "client",
+        "kind": "tool",
+        "title": "Read the linked exporter engagement",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.shipment.output.fields.client }}"
+          }
+        },
+        "position": {
+          "x": 735,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "reconcile",
+        "kind": "code",
+        "title": "Compare current document rows and prepare review text",
+        "config": {
+          "code": "const shipment = input.shipment;\nconst client = input.client;\nconst fields = shipment.fields;\nconst findings = [];\nlet findingCount = 0;\nconst maxRows = 80;\nconst decimals = {AED: 2, EUR: 2, GBP: 2, INR: 2, JPY: 0, KWD: 3, USD: 2};\nconst has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);\nconst object = value => value && typeof value === \"object\" && !Array.isArray(value);\nconst plain = (value, max = 180) => typeof value === \"string\" && value.length > 0\n  && value.length <= max && value === value.trim() && !/[\\u0000-\\u001f\\u007f]/.test(value);\nconst token = value => typeof value === \"string\" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/.test(value);\nconst whole = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;\nconst show = value => value === undefined ? \"(missing)\" : JSON.stringify(value).slice(0, 180);\nconst md = value => String(value).replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\")\n  .replace(/[\\\\|`*_\\[\\]]/g, \"\\\\$&\");\nconst row = cells => \"| \" + cells.map(md).join(\" | \") + \" |\";\nconst add = (code, detail) => {\n  findingCount++;\n  if (findings.length < 500) findings.push({code, detail});\n};\nconst diff = (name, left, right, a, b, code = \"field_conflict\") => {\n  if (a !== b) add(code, name + \": \" + left + \" gives \" + show(a) + \"; \" + right + \" gives \" + show(b) + \".\");\n};\nconst blocked = () => ({status: \"blocked\", findings, count: findingCount, limited: findingCount > findings.length});\nconst approved = fields.signed_pack;\nif (shipment.type !== \"ep_shipment\" || shipment.archived || shipment.state !== \"open\") {\n  return {status: \"closed\"};\n}\nif (fields.scope !== \"standard\" || client.type !== \"ep_client\" || client.archived\n    || client.state !== \"active\" || client.fields.intake_risk !== \"standard\"\n    || fields.customer !== client.fields.customer) {\n  add(\"scope\", \"Use an active engagement with standard scope and the same billing customer. Refer specialist questions and decline false declarations.\");\n  return blocked();\n}\nif (approved && fields.approved_source === fields.source_bundle && fields.approved_ref === fields.shipment_ref\n    && fields.approved_client === fields.client && fields.approved_customer === fields.customer\n    && approved.client_version === client.version) {\n  return {status: \"saved\", pack: approved};\n}\nif (!fields.source_bundle) {\n  add(\"missing_bundle\", \"Add the private source snapshot with the latest order, invoice, packing and forwarder records.\");\n  return blocked();\n}\nif (fields.source_bundle.length > 64000) {\n  add(\"bundle_limit\", \"The snapshot exceeds 64,000 characters. Agree a separate service scope before processing it.\");\n  return blocked();\n}\nlet bundle;\ntry { bundle = JSON.parse(fields.source_bundle); } catch (_) {\n  add(\"invalid_json\", \"The source snapshot is not valid JSON. Restore the last readable snapshot and correct the changed rows.\");\n  return blocked();\n}\nif (!object(bundle) || !object(bundle.documents) || !object(bundle.exporter) || !object(bundle.reviews)) {\n  add(\"missing_sections\", \"Supply documents, exporter and reviews as separate sections of the source snapshot.\");\n  return blocked();\n}\n\nconst exporter = bundle.exporter;\nconst reviews = bundle.reviews;\nfor (const key of [\"name\", \"address\", \"iec\", \"gst_registration_ref\", \"bank_ad_ref\", \"tax_route_ref\"]) {\n  if (!plain(exporter[key])) add(\"exporter_detail\", \"Exporter: supply \" + key + \" as confirmed by the exporter or its adviser.\");\n}\ndiff(\"Exporter\", \"client record\", \"snapshot\", client.fields.exporter_name, exporter.name, \"exporter_conflict\");\nif (!/^[A-Z0-9]{10}$/.test(exporter.iec || \"\")) {\n  add(\"iec_shape\", \"Exporter IEC should contain ten uppercase letters or digits as supplied. Ask the exporter to confirm it.\");\n}\nfor (const key of [\"exporter\", \"forwarder\", \"classification_origin_ref\", \"certificates_ref\"]) {\n  if (!plain(reviews[key])) add(\"missing_review\", \"Supply the named review and evidence reference for \" + key + \".\");\n}\n\nconst docs = bundle.documents;\nconst required = [\"order\", \"invoice\", \"packing\", \"forwarder\"];\nconst head = [\"buyer\", \"buyer_address\", \"consignee\", \"consignee_address\", \"destination\", \"incoterm\", \"named_place\"];\nconst termKeys = [\"payment_mode\", \"payment_terms\"];\nfunction reference(doc) { return doc.ref + \" \" + doc.revision; }\nfunction locator(doc, sourceRow) { return reference(doc) + \" row \" + sourceRow; }\nfunction validDay(value) {\n  if (typeof value !== \"string\" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;\n  const day = new Date(value + \"T00:00:00Z\");\n  return !Number.isNaN(day.valueOf()) && day.toISOString().slice(0, 10) === value;\n}\nfunction validateDocument(kind) {\n  const doc = docs[kind];\n  if (!object(doc)) {\n    add(\"missing_document\", \"Supply the current \" + kind + \" source and its issuer row references.\");\n    return false;\n  }\n  if (![\"ref\", \"revision\", \"evidence\"].every(key => plain(doc[key]))) {\n    add(\"missing_reference\", \"Record the reference, revision and private original file locator for \" + kind + \".\");\n    return false;\n  }\n  if (!validDay(doc.date)) add(\"invalid_date\", reference(doc) + \": use the issue date in YYYY-MM-DD.\");\n  if (!object(doc.header)) {\n    add(\"missing_header\", reference(doc) + \": supply the document header.\");\n    return false;\n  }\n  const compared = kind === \"packing\" ? [\"consignee\", \"consignee_address\", \"destination\"]\n    : kind === \"forwarder\" ? head : head.concat(termKeys);\n  for (const key of compared) {\n    if (!plain(doc.header[key])) add(\"missing_header\", reference(doc) + \": supply \" + key + \" from the source.\");\n  }\n  if (!Array.isArray(doc.rows) || doc.rows.length < 1 || doc.rows.length > maxRows) {\n    add(\"row_limit\", reference(doc) + \": each document needs 1 to \" + maxRows + \" rows. No partial pack is prepared.\");\n    return false;\n  }\n  return true;\n}\nconst available = {};\nfor (const kind of required) available[kind] = validateDocument(kind);\nconst order = docs.order;\nconst lc = available.order && order.header.payment_mode === \"LC\";\nif (available.order && ![\"LC\", \"direct\"].includes(order.header.payment_mode)) {\n  add(\"payment_mode\", reference(order) + \": record payment mode as LC or direct and keep the actual terms text.\");\n}\nif (lc || has(docs, \"credit\")) {\n  available.credit = validateDocument(\"credit\");\n  if (!lc) add(\"credit_unexpected\", \"Credit terms were supplied but the order is not marked LC. Ask the exporter and bank to confirm the payment mode.\");\n}\nif (lc && !plain(reviews.bank)) add(\"bank_review\", \"For letter of credit terms, record the bank reviewer's name and written review reference.\");\nfor (const key of Object.keys(docs)) {\n  if (!required.concat(\"credit\").includes(key)) add(\"unknown_document\", \"Unsupported document role: \" + show(key) + \".\");\n}\nconst currencies = value => typeof value === \"string\" && has(decimals, value);\nconst integerPart = (minor, currency) => {\n  const places = decimals[currency];\n  const digits = String(minor).padStart(places + 1, \"0\");\n  return places ? digits.slice(0, -places) + \".\" + digits.slice(-places) : digits;\n};\nconst money = (minor, currency) => currency + \" \" + integerPart(minor, currency);\nfunction sumInto(totals, key, amount) {\n  totals.set(key, (totals.get(key) || 0) + amount);\n}\nfunction compareTotals(doc, computed) {\n  if (!object(doc.totals)) {\n    add(\"missing_totals\", reference(doc) + \": supply the declared totals by currency in minor units.\");\n    return;\n  }\n  const all = new Set([...Object.keys(doc.totals), ...computed.keys()]);\n  for (const currency of all) {\n    const declared = doc.totals[currency];\n    if (!currencies(currency) || !whole(declared, 1, 8000000000000)) {\n      add(\"currency_total\", reference(doc) + \": supply a positive total in minor units for \" + show(currency) + \".\");\n    } else {\n      diff(\"Total for \" + currency + \" in minor units\", reference(doc) + \" header\", \"sum of its listed rows\", declared,\n        computed.get(currency), \"currency_total\");\n    }\n  }\n}\nfunction indexLines(kind) {\n  const doc = docs[kind];\n  const lines = new Map();\n  const rowIds = new Set();\n  const totals = new Map();\n  for (const [i, line] of doc.rows.entries()) {\n    if (!object(line) || !token(line.line) || !plain(line.row, 50)) {\n      add(\"line_key\", reference(doc) + \" item \" + (i + 1) + \": supply the order line ID and original row marker.\");\n      continue;\n    }\n    const at = locator(doc, line.row);\n    if (rowIds.has(line.row) || lines.has(line.line)) {\n      add(\"duplicate_line\", at + \": repeated row marker or order line \" + line.line + \" in this document.\");\n      continue;\n    }\n    rowIds.add(line.row);\n    lines.set(line.line, line);\n    if (!plain(line.description) || !/^[0-9]{8}$/.test(line.hs || \"\") || typeof line.hs !== \"string\"\n        || typeof line.origin !== \"string\" || !/^[A-Z]{2}$/.test(line.origin) || line.unit !== \"pcs\"\n        || !whole(line.qty, 1, 100000)) {\n      add(\"line_shape\", at + \": supply description, eight-digit HS text, origin code and a positive whole piece count.\");\n    }\n    if (kind === \"forwarder\") continue;\n    if (!token(line.group) || !currencies(line.currency) || !whole(line.unit_minor, 1, 1000000)\n        || !whole(line.line_minor, 1, 100000000000) || !whole(line.qty, 1, 100000)) {\n      add(\"line_money\", at + \": supply invoice group, supported currency, quantity and exact positive minor-unit prices.\");\n      continue;\n    }\n    diff(\"Line total in \" + line.currency + \" minor units\", at, \"quantity × unit price\", line.line_minor,\n      line.qty * line.unit_minor, \"line_extension\");\n    sumInto(totals, line.currency, line.line_minor);\n  }\n  if (kind !== \"forwarder\") compareTotals(doc, totals);\n  return {lines, totals};\n}\nconst indexed = {};\nfor (const kind of [\"order\", \"invoice\", \"forwarder\", \"credit\"]) {\n  if (available[kind]) indexed[kind] = indexLines(kind);\n}\nif (available.order) {\n  for (const kind of [\"invoice\", \"packing\", \"forwarder\", \"credit\"]) {\n    if (!available[kind]) continue;\n    const doc = docs[kind];\n    const keys = kind === \"packing\" ? [\"consignee\", \"consignee_address\", \"destination\"]\n      : kind === \"forwarder\" ? head : head.concat(termKeys);\n    for (const key of keys) diff(key, reference(order), reference(doc), order.header[key], doc.header[key]);\n    if (validDay(order.date) && validDay(doc.date) && kind !== \"credit\" && doc.date < order.date) {\n      add(\"date_order\", reference(doc) + \" is dated before the current order \" + reference(order) + \".\");\n    }\n    if (!indexed[kind]) continue;\n    const commercial = [\"group\", \"currency\", \"unit_minor\", \"line_minor\"];\n    const shared = [\"description\", \"hs\", \"origin\", \"unit\", \"qty\"];\n    const baseLines = indexed.order.lines;\n    const other = indexed[kind].lines;\n    for (const [id, line] of baseLines) {\n      const candidate = other.get(id);\n      if (!candidate) {\n        add(\"missing_line\", locator(order, line.row) + \": order line \" + id + \" is absent from \" + reference(doc) + \".\");\n        continue;\n      }\n      for (const key of kind === \"forwarder\" ? shared : shared.concat(commercial)) {\n        diff(\"Line \" + id + \" \" + key, locator(order, line.row), locator(doc, candidate.row), line[key], candidate[key], \"line_conflict\");\n      }\n    }\n    for (const [id, line] of other) {\n      if (!baseLines.has(id)) add(\"extra_line\", locator(doc, line.row) + \": line \" + id + \" is absent from \" + reference(order) + \".\");\n    }\n  }\n}\n\nconst packageIds = new Set();\nconst packingRows = new Map();\nlet net = 0;\nlet gross = 0;\nif (available.packing) {\n  const packing = docs.packing;\n  const markers = new Set();\n  for (const [i, cart] of packing.rows.entries()) {\n    if (!object(cart) || !token(cart.package) || !token(cart.line) || !plain(cart.row, 50)) {\n      add(\"package_key\", reference(packing) + \" item \" + (i + 1) + \": supply package ID, order line and source row.\");\n      continue;\n    }\n    const at = locator(packing, cart.row);\n    if (packageIds.has(cart.package) || markers.has(cart.row)) {\n      add(\"duplicate_package\", at + \": repeated package \" + cart.package + \" or source row. A carton cannot be counted twice.\");\n      continue;\n    }\n    packageIds.add(cart.package);\n    markers.add(cart.row);\n    if (!whole(cart.qty, 1, 100000) || cart.unit !== \"pcs\") {\n      add(\"pack_unit\", at + \": enter a positive piece count. Confirm any unit conversion with the warehouse first.\");\n    } else {\n      const list = packingRows.get(cart.line) || [];\n      list.push(cart);\n      packingRows.set(cart.line, list);\n    }\n    if (!whole(cart.net_g, 1, 100000000) || !whole(cart.gross_g, 1, 100000000) || cart.gross_g < cart.net_g\n        || ![cart.length_cm, cart.width_cm, cart.height_cm].every(dimension => whole(dimension, 1, 1000))) {\n      add(\"pack_measure\", at + \": require positive whole grams and centimetres and gross weight at least as large as net weight.\");\n      continue;\n    }\n    net += cart.net_g;\n    gross += cart.gross_g;\n  }\n  if (indexed.order) {\n    for (const [id, line] of indexed.order.lines) {\n      const carts = packingRows.get(id) || [];\n      const packed = carts.reduce((sum, cart) => sum + cart.qty, 0);\n      const source = carts.length ? carts.map(cart => locator(packing, cart.row)).join(\", \") : reference(packing) + \" (no matching package)\";\n      diff(\"Line \" + id + \" packed pieces\", locator(order, line.row), source, line.qty, packed, \"packing_quantity\");\n    }\n    for (const [id, carts] of packingRows) {\n      if (!indexed.order.lines.has(id)) add(\"extra_package_line\", carts.map(cart => locator(packing, cart.row)).join(\", \") + \": line \" + id + \" is absent from \" + reference(order) + \".\");\n    }\n  }\n  const totals = {packages: packageIds.size, net_g: net, gross_g: gross};\n  for (const [key, value] of Object.entries(totals)) {\n    diff(key, reference(packing) + \" header\", \"sum of the package rows\", packing.header[key], value, \"packing_total\");\n    if (available.forwarder) diff(key, reference(docs.forwarder) + \" header\", reference(packing) + \" rows\", docs.forwarder.header[key], value, \"forwarder_total\");\n  }\n}\nconst groups = new Map();\nif (indexed.invoice) {\n  for (const line of indexed.invoice.lines.values()) {\n    if (!groups.has(line.group)) groups.set(line.group, []);\n    const lines = groups.get(line.group);\n    if (lines.length && lines[0].currency !== line.currency) {\n      add(\"mixed_invoice\", \"Invoice group \" + show(line.group) + \" spans currencies. Ask the exporter to issue separate draft groups with supporting order amendments.\");\n    }\n    lines.push(line);\n  }\n}\nif (findings.length) return blocked();\n\nconst evidence = Object.keys(available).map(kind => ({\n  role: kind, ref: docs[kind].ref, revision: docs[kind].revision, date: docs[kind].date, original: docs[kind].evidence\n}));\nconst totals = [...indexed.invoice.totals].sort((a, b) => a[0].localeCompare(b[0]))\n  .map(([currency, minor]) => ({currency, minor}));\nconst out = [\n  \"# Export preparation pack\", \"\",\n  \"Shipment \" + md(fields.shipment_ref) + \" • source record version \" + shipment.version, \"\",\n  \"Editable preparation drafts. The exporter signs and the forwarder files. Exporter and forwarder should verify their final forms against this revision.\", \"\",\n  \"## Parties and terms\", \"\",\n  \"- Exporter: \" + md(exporter.name) + \", \" + md(exporter.address),\n  \"- Exporter IEC: \" + md(exporter.iec) + \"; GST registration evidence: \" + md(exporter.gst_registration_ref),\n  \"- Bank and AD code evidence: \" + md(exporter.bank_ad_ref) + \"; tax route evidence: \" + md(exporter.tax_route_ref),\n  \"- Buyer: \" + md(order.header.buyer) + \", \" + md(order.header.buyer_address),\n  \"- Consignee: \" + md(order.header.consignee) + \", \" + md(order.header.consignee_address),\n  \"- Destination: \" + md(order.header.destination),\n  \"- Delivery term and named place: \" + md(order.header.incoterm) + \" \" + md(order.header.named_place),\n  \"- Payment terms: \" + md(order.header.payment_terms), \"\"\n];\nfor (const [group, lines] of groups) {\n  const currency = lines[0].currency;\n  out.push(\"## Commercial invoice draft \" + md(group), \"\",\n    \"Date on invoice source: \" + docs.invoice.date + \". Currency: \" + currency + \".\", \"\",\n    \"| Order line | Description | HS | Origin | Pieces | Unit price | Line value | Source rows |\",\n    \"| --- | --- | --- | --- | ---: | ---: | ---: | --- |\");\n  for (const line of lines) {\n    const base = indexed.order.lines.get(line.line);\n    out.push(row([line.line, line.description, line.hs, line.origin, line.qty, money(line.unit_minor, currency),\n      money(line.line_minor, currency), locator(order, base.row) + \"; \" + locator(docs.invoice, line.row)]));\n  }\n  out.push(\"\", \"Goods total \" + money(lines.reduce((sum, line) => sum + line.line_minor, 0), currency) + \".\", \"\");\n}\nout.push(\"## Shipment goods totals\", \"\", ...totals.map(t => \"- \" + money(t.minor, t.currency)),\n  \"\", \"Totals exclude separately assessed freight, insurance, taxes and duties. A combined currency total is not calculated.\", \"\",\n  \"## Packing list\", \"\", \"| Package | Order line | Pieces | Net g | Gross g | L × W × H in cm | Source |\",\n  \"| --- | --- | ---: | ---: | ---: | --- | --- |\");\nfor (const cart of docs.packing.rows) {\n  out.push(row([cart.package, cart.line, cart.qty, cart.net_g, cart.gross_g,\n    [cart.length_cm, cart.width_cm, cart.height_cm].join(\" × \"), locator(docs.packing, cart.row)]));\n}\nout.push(\"\", packageIds.size + \" packages. Net \" + net + \" g. Gross \" + gross + \" g.\", \"\",\n  \"## Forwarder instruction summary\", \"\",\n  \"Use the consignee, destination and delivery term above. Confirm the booking and the route-specific form with the forwarder.\", \"\",\n  ...[...indexed.forwarder.lines].map(([id, line]) => \"- Line \" + md(id) + \": \" + line.qty + \" pieces, HS \" + line.hs + \", origin \" + line.origin + \". \" + md(locator(docs.forwarder, line.row)) + \".\"),\n  \"\", \"## Evidence and reviews\", \"\",\n  ...evidence.map(doc => \"- \" + doc.role + \": \" + md(doc.ref + \" \" + doc.revision) + \", dated \" + doc.date + \". Private original \" + md(doc.original) + \".\"),\n  \"- Exporter review: \" + md(reviews.exporter),\n  \"- Forwarder review: \" + md(reviews.forwarder),\n  \"- Classification and origin evidence: \" + md(reviews.classification_origin_ref),\n  \"- Certificate and route decision: \" + md(reviews.certificates_ref));\nif (lc) out.push(\"- Letter of credit review: \" + md(reviews.bank));\nout.push(\"\", \"## After handoff\", \"\",\n  \"- Record the forwarder's receipt with the revision handed over.\",\n  \"- Ask the forwarder for the route's filing acknowledgement and transport document.\",\n  \"- Ask the exporter and its bank to record the applicable realisation date and bank evidence. The exporter and its advisers handle any tax follow-up.\", \"\");\nreturn {\n  status: \"ready\",\n  pack: {\n    client_version: client.version, source_version: shipment.version,\n    path: \"Export-\" + shipment.id + \"-v\" + shipment.version + \".md\",\n    body: out.join(\"\\n\"), totals, packages: packageIds.size, net_g: net, gross_g: gross, evidence\n  }\n};\n",
+          "input": {
+            "shipment": "{{ nodes.shipment.output }}",
+            "client": "{{ nodes.client.output }}"
+          }
+        },
+        "position": {
+          "x": 980,
+          "y": 0
+        }
+      },
+      {
+        "id": "route",
+        "kind": "switch",
+        "title": "Does this version need a review?",
+        "config": {
+          "value": "{{ nodes.reconcile.output.result.status }}",
+          "cases": [
+            {
+              "id": "blocked",
+              "label": "Differences to resolve",
+              "op": "eq",
+              "to": "blocked"
+            },
+            {
+              "id": "ready",
+              "label": "Review exact drafts",
+              "op": "eq",
+              "to": "ready"
+            },
+            {
+              "id": "saved",
+              "label": "Already signed",
+              "op": "eq",
+              "to": "saved"
+            }
+          ]
+        },
+        "position": {
+          "x": 1225,
+          "y": 0
+        }
+      },
+      {
+        "id": "hold_findings",
+        "kind": "tool",
+        "title": "Save the differences on this version",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.shipment.output.id }}",
+            "version": "{{ nodes.shipment.output.version }}",
+            "fields": {
+              "findings_count": "{{ nodes.reconcile.output.result.count }}",
+              "findings": "{{ nodes.reconcile.output.result.findings }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1470,
+          "y": 310
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "Waiting for corrections from the issuers",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "count": "{{ nodes.reconcile.output.result.count }}",
+            "findings": "{{ nodes.reconcile.output.result.findings }}",
+            "limited": "{{ nodes.reconcile.output.result.limited }}"
+          }
+        },
+        "position": {
+          "x": 1715,
+          "y": 310
+        }
+      },
+      {
+        "id": "boundary",
+        "kind": "tool",
+        "title": "Check the draft describes who signs and files",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "human_boundary",
+            "record": "{{ nodes.shipment.output.id }}",
+            "text": "{{ nodes.reconcile.output.result.pack.body }}"
+          }
+        },
+        "position": {
+          "x": 1470,
+          "y": -310
+        }
+      },
+      {
+        "id": "boundary_pass",
+        "kind": "condition",
+        "title": "Draft names the signing and filing roles?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.boundary.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 1715,
+          "y": -310
+        }
+      },
+      {
+        "id": "boundary_failed",
+        "kind": "end",
+        "title": "Restore the signing and filing text in the draft",
+        "config": {
+          "result": {
+            "status": "draft_boundary_missing"
+          }
+        },
+        "position": {
+          "x": 1960,
+          "y": -310
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Sign off on the exact preparation draft",
+        "config": {
+          "question": "Approve {{ nodes.shipment.output.fields.shipment_ref }} source version {{ nodes.shipment.output.version }} for local handoff preparation? Compare the draft below with the originals and verify the exporter, forwarder, and where applicable bank review references. The exporter signs and the forwarder files.",
+          "details": "{{ nodes.reconcile.output.result.pack.body }}",
+          "choices": [
+            {
+              "id": "sign",
+              "label": "Record my signoff and save the pack"
+            },
+            {
+              "id": "hold",
+              "label": "Hold for corrections"
+            }
+          ],
+          "deadline": "2d"
+        },
+        "position": {
+          "x": 1470,
+          "y": 0
+        }
+      },
+      {
+        "id": "client_now",
+        "kind": "tool",
+        "title": "Recheck the exporter engagement",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.shipment.output.fields.client }}"
+          }
+        },
+        "position": {
+          "x": 1715,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "client_current",
+        "kind": "condition",
+        "title": "Engagement unchanged since review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.client_now.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.client.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 1960,
+          "y": 0
+        }
+      },
+      {
+        "id": "sign",
+        "kind": "tool",
+        "title": "Record the approved revision using the version the owner saw",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.shipment.output.id }}",
+            "version": "{{ nodes.shipment.output.version }}",
+            "fields": {
+              "signed_version": "{{ nodes.shipment.output.version }}",
+              "signed_pack": "{{ nodes.reconcile.output.result.pack }}",
+              "approved_source": "{{ nodes.shipment.output.fields.source_bundle }}",
+              "approved_ref": "{{ nodes.shipment.output.fields.shipment_ref }}",
+              "approved_client": "{{ nodes.shipment.output.fields.client }}",
+              "approved_customer": "{{ nodes.shipment.output.fields.customer }}",
+              "findings_count": 0,
+              "findings": []
+            }
+          }
+        },
+        "position": {
+          "x": 2205,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Create the versioned local Markdown pack",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "{{ nodes.reconcile.output.result.pack.path }}",
+            "expect_version": 0,
+            "text": "{{ nodes.reconcile.output.result.pack.body }}",
+            "note": "Prepared from the recorded source version after owner signoff."
+          }
+        },
+        "position": {
+          "x": 2450,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "read_existing",
+        "kind": "tool",
+        "title": "Read the existing local copy",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "path": "{{ nodes.reconcile.output.result.pack.path }}"
+          }
+        },
+        "position": {
+          "x": 2695,
+          "y": 155
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "exact",
+        "kind": "code",
+        "title": "Compare the saved copy with the signed text",
+        "config": {
+          "code": "return input.saved === input.signed;",
+          "input": {
+            "saved": "{{ nodes.read_existing.output.text }}",
+            "signed": "{{ nodes.reconcile.output.result.pack.body }}"
+          }
+        },
+        "position": {
+          "x": 2940,
+          "y": 155
+        }
+      },
+      {
+        "id": "file_equal",
+        "kind": "condition",
+        "title": "Does the local copy match?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.exact.output.result }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 3185,
+          "y": 155
+        }
+      },
+      {
+        "id": "prepared",
+        "kind": "end",
+        "title": "Approved pack is in Files",
+        "config": {
+          "result": {
+            "status": "prepared",
+            "path": "{{ nodes.reconcile.output.result.pack.path }}",
+            "source_version": "{{ nodes.reconcile.output.result.pack.source_version }}",
+            "totals": "{{ nodes.reconcile.output.result.pack.totals }}",
+            "packages": "{{ nodes.reconcile.output.result.pack.packages }}",
+            "net_g": "{{ nodes.reconcile.output.result.pack.net_g }}",
+            "gross_g": "{{ nodes.reconcile.output.result.pack.gross_g }}",
+            "evidence": "{{ nodes.reconcile.output.result.pack.evidence }}"
+          }
+        },
+        "position": {
+          "x": 3430,
+          "y": 0
+        }
+      },
+      {
+        "id": "file_problem",
+        "kind": "end",
+        "title": "Handle the file conflict before using the pack",
+        "config": {
+          "result": {
+            "status": "file_problem",
+            "message": "The approved text is on the shipment record. Restore or move the conflicting copy, then rerun to verify the workspace file. Do not hand over the conflicting copy."
+          }
+        },
+        "position": {
+          "x": 3430,
+          "y": 310
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Owner held or let the draft review expire",
+        "config": {
+          "result": {
+            "status": "held"
+          }
+        },
+        "position": {
+          "x": 1960,
+          "y": 155
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Records changed during the run",
+        "config": {
+          "result": {
+            "status": "stale",
+            "message": "Read the new record versions and run a fresh review before handoff."
+          }
+        },
+        "position": {
+          "x": 2450,
+          "y": 465
+        }
+      },
+      {
+        "id": "closed",
+        "kind": "end",
+        "title": "Select an open export shipment",
+        "config": {
+          "result": {
+            "status": "closed"
+          }
+        },
+        "position": {
+          "x": 1225,
+          "y": 465
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "shipment"
+      },
+      {
+        "from": "shipment",
+        "to": "eligible"
+      },
+      {
+        "from": "eligible",
+        "to": "client",
+        "port": "yes"
+      },
+      {
+        "from": "eligible",
+        "to": "closed",
+        "port": "no"
+      },
+      {
+        "from": "shipment",
+        "to": "closed",
+        "port": "error"
+      },
+      {
+        "from": "client",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "client",
+        "to": "reconcile"
+      },
+      {
+        "from": "reconcile",
+        "to": "route"
+      },
+      {
+        "from": "route",
+        "to": "closed",
+        "port": "other"
+      },
+      {
+        "from": "route",
+        "to": "hold_findings",
+        "port": "blocked"
+      },
+      {
+        "from": "route",
+        "to": "boundary",
+        "port": "ready"
+      },
+      {
+        "from": "boundary",
+        "to": "boundary_pass"
+      },
+      {
+        "from": "boundary_pass",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "boundary_pass",
+        "to": "boundary_failed",
+        "port": "no"
+      },
+      {
+        "from": "route",
+        "to": "save",
+        "port": "saved"
+      },
+      {
+        "from": "hold_findings",
+        "to": "blocked"
+      },
+      {
+        "from": "hold_findings",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "review",
+        "to": "client_now",
+        "port": "sign"
+      },
+      {
+        "from": "review",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "review",
+        "to": "held",
+        "port": "timeout"
+      },
+      {
+        "from": "client_now",
+        "to": "client_current"
+      },
+      {
+        "from": "client_now",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "client_current",
+        "to": "sign",
+        "port": "yes"
+      },
+      {
+        "from": "client_current",
+        "to": "stale",
+        "port": "no"
+      },
+      {
+        "from": "sign",
+        "to": "save"
+      },
+      {
+        "from": "sign",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "save",
+        "to": "prepared"
+      },
+      {
+        "from": "save",
+        "to": "read_existing",
+        "port": "error"
+      },
+      {
+        "from": "read_existing",
+        "to": "file_problem",
+        "port": "error"
+      },
+      {
+        "from": "read_existing",
+        "to": "exact"
+      },
+      {
+        "from": "exact",
+        "to": "file_equal"
+      },
+      {
+        "from": "file_equal",
+        "to": "prepared",
+        "port": "yes"
+      },
+      {
+        "from": "file_equal",
+        "to": "file_problem",
+        "port": "no"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "shipment_id",
+        "label": "Export shipment record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  },
+  "main": true
+}

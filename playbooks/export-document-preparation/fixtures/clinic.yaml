@@ -1,0 +1,19 @@
+note: Fictional clinic follow-up entered by the desk owner. Both addresses are reserved examples.
+accounts:
+  - {id: con_export, channel: mail}
+records:
+  - ref: lark-referral
+    type: ep_referral
+    fields:
+      exporter_name: Larkspur Paper Goods
+      contact_name: Tara Vale
+      email: tara@larkspur.example
+      introduction_from: the Paper Makers Export Clinic
+      consent_reference: CLINIC-DEMO-17
+  - ref: no-permission
+    type: ep_referral
+    fields:
+      exporter_name: Willow Sheet Co
+      contact_name: Ren Finch
+      email: ren@willow.example
+      introduction_from: the Paper Makers Export Clinic

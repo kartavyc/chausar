@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: The desk's mailbox for requested introductions
+    why: The local referral routine can prepare one reply for each opted-in exporter. The owner approves it in Outreach.
+    optional: true
+    tools: []
+    manual: Without a mailbox, keep the request in the private referral queue and reply from the channel where the exporter asked. Keep all shipment files in the workspace.

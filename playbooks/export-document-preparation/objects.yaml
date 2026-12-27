@@ -1,0 +1,78 @@
+types:
+  - name: ep_referral
+    title: Export desk introduction
+    plural: Export desk introductions
+    description: A private note from an association clinic or forwarding partner, with the exporter's permission to reply.
+    title_field: exporter_name
+    fields:
+      - {name: exporter_name, title: Exporter, kind: text, required: true}
+      - {name: contact_name, title: Contact, kind: text, required: true, sensitive: true}
+      - {name: email, title: Reply address, kind: email, required: true, sensitive: true}
+      - {name: introduction_from, title: Where they asked, kind: text, required: true}
+      - {name: consent_reference, title: Reference for permission to reply, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: queued, explain: Check that the exporter asked us to write to this address.}
+        - {name: noted, explain: One reply has been prepared for owner approval., final: true}
+        - {name: withdrawn, explain: Do not prepare any first note for this record., final: true}
+      transitions:
+        - {from: queued, event: note, to: noted, guard: "not empty(fields.consent_reference)", by: [owner, system]}
+        - {from: queued, event: withdraw, to: withdrawn, by: [owner]}
+  - name: ep_client
+    title: Export desk client
+    plural: Export desk clients
+    description: The exporter's engagement and the named people responsible for the paperwork.
+    title_field: exporter_name
+    fields:
+      - {name: exporter_name, title: Exporter, kind: text, required: true}
+      - {name: introduction, title: Introduction, kind: relation, to: ep_referral}
+      - {name: customer, title: Service billing customer, kind: relation, to: customer}
+      - {name: contact_name, title: Exporter contact, kind: text, sensitive: true}
+      - {name: shipment_in_view, title: Confirmed order reference, kind: text}
+      - {name: goods, title: Product and destination, kind: text}
+      - {name: forwarder, title: Forwarder or broker contact, kind: text, sensitive: true}
+      - {name: intake_risk, title: Owner scope decision, kind: select, options: [pending, standard, refer, decline]}
+    states:
+      states:
+        - {name: enquiry, explain: Check the shipment and who is responsible for signing the pack.}
+        - {name: proposed, explain: The exporter is considering the scope and price.}
+        - {name: active, explain: An owner has accepted the engagement and named the exporter and forwarder reviewers.}
+        - {name: closed, explain: The desk has declined or finished this engagement., final: true}
+      transitions:
+        - {from: enquiry, event: offer, to: proposed, guard: "fields.intake_risk == 'standard' and not empty(fields.shipment_in_view)", by: [owner]}
+        - {from: proposed, event: engage, to: active, guard: "fields.intake_risk == 'standard' and not empty(fields.contact_name) and not empty(fields.forwarder) and not empty(fields.customer)", by: [owner]}
+        - {from: enquiry, event: close, to: closed, by: [owner]}
+        - {from: proposed, event: close, to: closed, by: [owner]}
+        - {from: active, event: close, to: closed, by: [owner]}
+  - name: ep_shipment
+    title: Export shipment
+    plural: Export shipments
+    description: One shipment with its source snapshot, reconciliation results and approval pack. Use a linked correction if a handed-over pack changes.
+    title_field: shipment_ref
+    fields:
+      - {name: shipment_ref, title: Shipment reference, kind: text, required: true}
+      - {name: client, title: Export desk client, kind: relation, to: ep_client, required: true}
+      - {name: customer, title: Service billing customer, kind: relation, to: customer, required: true}
+      - {name: replaces, title: Superseded shipment record, kind: relation, to: ep_shipment}
+      - {name: scope, title: Owner scope decision, kind: select, options: [pending, standard, refer, decline], required: true}
+      - {name: source_bundle, title: Source snapshot JSON, kind: long_text, sensitive: true}
+      - {name: findings_count, title: Open reconciliation differences, kind: integer}
+      - {name: findings, title: Reconciliation differences and references, kind: json, sensitive: true}
+      - {name: signed_version, title: Source record version signed, kind: integer}
+      - {name: approved_source, title: Exact source snapshot approved, kind: long_text, sensitive: true}
+      - {name: approved_ref, title: Shipment reference approved, kind: text}
+      - {name: approved_client, title: Export desk client approved, kind: relation, to: ep_client}
+      - {name: approved_customer, title: Service billing customer approved, kind: relation, to: customer}
+      - {name: signed_pack, title: Signed preparation snapshot, kind: json, sensitive: true}
+      - {name: handoff_ref, title: Owner's handoff receipt, kind: text, sensitive: true}
+      - {name: filing_ref, title: Filing acknowledgement supplied by forwarder, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: open, explain: Reconcile the source bundle and sign the exact revision before handoff.}
+        - {name: handed_over, explain: The owner recorded that the named recipient got the approved revision.}
+        - {name: filed, explain: The forwarder supplied a filing acknowledgement., final: true}
+        - {name: declined, explain: The owner stopped the shipment before handoff., final: true}
+      transitions:
+        - {from: open, event: handoff, to: handed_over, guard: "fields.signed_version > 0 and fields.findings_count == 0 and fields.scope == 'standard' and fields.source_bundle == fields.approved_source and fields.shipment_ref == fields.approved_ref and fields.client == fields.approved_client and fields.customer == fields.approved_customer and not empty(fields.handoff_ref)", by: [owner]}
+        - {from: handed_over, event: filing, to: filed, guard: "not empty(fields.filing_ref)", by: [owner]}
+        - {from: open, event: decline, to: declined, by: [owner]}
