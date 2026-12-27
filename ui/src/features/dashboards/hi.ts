@@ -6,6 +6,22 @@ import { arrangeHi } from "./arrange-hi";
 import { yearHi } from "./year-hi";
 export const hi = {
   ...reportHi,
+  "Dashboard from records": "रिकॉर्ड से डैशबोर्ड बनाएँ",
+  "Add live page": "लाइव पेज जोड़ें",
+  "Month added": "जोड़ने का महीना",
+  "{field} by month": "{field} का महीना",
+  "Total {records}": "कुल {records}",
+  "{records} by {field}": "{field} के अनुसार {records}",
+  "Choose records for a live total, chart and table. Open the chart’s numbers to see the records behind each group.":
+    "कुल संख्या, चार्ट और तालिका के लिए रिकॉर्ड चुनें। हर समूह के रिकॉर्ड देखने के लिए चार्ट के आँकड़े खोलें।",
+  "Save page": "पेज सहेजें",
+  "Use a shorter name.": "छोटा नाम रखें।",
+  Count: "संख्या",
+  "People with dashboard access can see the filters. Downloads and shared snapshots include the total and chart labels. The live table stays in this workspace.":
+    "डैशबोर्ड देखने वाले लोग फ़िल्टर देख सकते हैं। डाउनलोड और साझा की गई प्रतियों में कुल संख्या और चार्ट के नाम शामिल हैं। लाइव तालिका इसी कार्यस्थान में रहती है।",
+  "The dashboard or record fields changed. Close this window and start again.":
+    "डैशबोर्ड या रिकॉर्ड के फ़ील्ड बदल गए हैं। यह विंडो बंद करके फिर से शुरू करें।",
+  "Reconnect to see the source records.": "मूल रिकॉर्ड देखने के लिए फिर से जुड़ें।",
   "Use board layout": "बोर्ड का लेआउट दिखाएँ",
   "Enlarge figures": "आँकड़े बड़े करें",
   "Pending decisions": "बाकी फ़ैसले",
@@ -199,6 +215,7 @@ export const hi = {
   Dashboards: "डैशबोर्ड",
   "New dashboard": "नया डैशबोर्ड",
   "Full screen": "पूरी स्क्रीन",
+  "See source records": "मूल रिकॉर्ड देखें",
   "See the numbers and records": "आंकड़े और रिकॉर्ड देखें",
   "Back to all": "सब पर वापस",
   "Agents can still comment": "एजेंट अब भी टिप्पणी कर सकते हैं",

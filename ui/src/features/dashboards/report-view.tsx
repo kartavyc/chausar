@@ -4,6 +4,7 @@ import type { Dashboard, Page } from "@/contracts";
 import { useStatus } from "@/engine";
 import { t } from "@/i18n";
 import { Waiting } from "@/kit";
+import { ReportTables } from "./report-tables";
 import { reportOf } from "./report-data";
 
 /** Only the server's rendered document, never source text. Keep scroll and selection
@@ -80,6 +81,7 @@ export function ReportView({
             </p>
           )}
         </div>
+        {online && !presenting && rendered && <ReportTables key={rendered} html={rendered} />}
         {children}
       </div>
       {status.state !== "online" ? (

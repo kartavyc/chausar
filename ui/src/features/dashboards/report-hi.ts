@@ -1,4 +1,10 @@
 export const reportHi = {
+  "Explore tables": "तालिकाएँ देखें",
+  "Search and sort the report as written. This does not change it or look up workspace records.":
+    "रिपोर्ट की पंक्तियाँ खोजें और क्रम बदलें। इससे रिपोर्ट नहीं बदलेगी और कार्यस्थान के रिकॉर्ड नहीं खुलेंगे।",
+  "Report table": "रिपोर्ट की तालिका",
+  "Table {n}": "तालिका {n}",
+  "Search this table": "इस तालिका में खोजें",
   "Report page": "रिपोर्ट पेज",
   "Agent report": "एजेंट की रिपोर्ट",
   "Workspace report": "कार्यस्थान की रिपोर्ट",

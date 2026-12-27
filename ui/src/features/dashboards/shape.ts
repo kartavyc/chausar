@@ -4,6 +4,8 @@
  */
 import type {
   MoneyGoal,
+  Query,
+  Filter,
   Insight,
   Money,
   Object as Record_,
@@ -212,11 +214,11 @@ export const words = (key: string) => {
 };
 
 /** The query behind one bar: the widget's own filters plus the group's values. */
-export function drill(query: unknown, key: Record<string, unknown>): Record<string, unknown> | null {
+export function drill(query: unknown, key: Record<string, unknown>): Query | null {
   const q = obj(query);
   if (!q || typeof q.type !== "string") return null;
   const by = Array.isArray(q.group_by) ? (q.group_by as { field: string; bucket?: string | null }[]) : [];
-  const where = Array.isArray(q.where) ? [...(q.where as unknown[])] : [];
+  const where = Array.isArray(q.where) ? [...(q.where as Filter[])] : [];
   for (const [field, value] of Object.entries(key)) {
     const bucket = by.find((g) => g.field === field)?.bucket;
     if (value === null || value === undefined) where.push({ field, op: "empty" });
@@ -227,7 +229,12 @@ export function drill(query: unknown, key: Record<string, unknown>): Record<stri
       where.push({ field, op: "gte", value: range[0] }, { field, op: "lt", value: range[1] });
     }
   }
-  return { type: q.type, where, limit: 200, ...(q.search ? { search: q.search } : {}) };
+  return {
+    type: q.type,
+    where,
+    ...(typeof q.search === "string" ? { search: q.search } : {}),
+    ...(q.include_archived === true && { include_archived: true }),
+  };
 }
 
 /** `2026-01` by month is 1 January up to 1 February. Weeks start on Monday in the workspace calendar. */

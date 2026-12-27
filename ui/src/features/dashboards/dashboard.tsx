@@ -1,3 +1,4 @@
+import { RecordPage, useRecordPage } from "./record-page";
 import { Decisions } from "./decisions";
 import { useSendItem } from "../chat/send-item";
 import { reportOf } from "./report-data";
@@ -8,7 +9,7 @@ import { SavedNumbers } from "./history";
 import { Arrange } from "./arrange";
 import { useBoardData } from "./board-data";
 import { liveTables, privateTableNote } from "./records";
-import { RefreshCw, MoreHorizontal, FilePlus2 } from "lucide-react";
+import { RefreshCw, MoreHorizontal, FilePlus2, ChartColumn } from "lucide-react";
 import { useState } from "react";
 import type { Dashboard } from "@/contracts";
 import { useAction, useOp, useStatus, useWorkspace } from "@/engine";
@@ -85,6 +86,9 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
     refresh();
     setPage(id);
   };
+  const [building, build] = useState(false);
+  const canBuild = useRecordPage();
+  const records = canBuild && d.pages.length < 20;
   const add = rights.edit && online && d.pages.length < 20;
   const fixed = page?.widgets?.length && page.widgets.every(isPin);
   const [presenting, present] = useState(false);
@@ -137,7 +141,7 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
         </>
       }
       tools={
-        (switchable || d.pages.length > 1 || add) && (
+        (switchable || d.pages.length > 1 || add || records) && (
           <>
             {switchable && <SwitchDashboard current={d.id} boards={boards} />}
             {d.pages.length > 1 ? (
@@ -158,6 +162,11 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
                 />
               )
             ) : undefined}
+            {records && (
+              <Button kind="ghost" size="sm" icon={ChartColumn} onClick={() => build(true)}>
+                {t("Add live page")}
+              </Button>
+            )}
             {add && (
               <Button kind="ghost" size="sm" icon={FilePlus2} onClick={() => edit({ base: d })}>
                 {t("Add report")}
@@ -168,6 +177,16 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
         )
       }
     >
+      {canBuild && building && (
+        <RecordPage
+          dashboard={d}
+          close={() => build(false)}
+          done={(_, id) => {
+            build(false);
+            saved(id);
+          }}
+        />
+      )}
       {draft && rights.edit && (
         <ReportEditor draft={draft} current={d} close={() => edit(undefined)} done={saved} />
       )}

@@ -1,5 +1,5 @@
 import { Decisions } from "./decisions";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { ArrowUpRight, Plus, PenLine } from "lucide-react";
 import { DashboardMark } from "./mark";
 import { useAction, useOp, useWorkspace } from "@/engine";
@@ -10,6 +10,7 @@ import { useCan } from "@/shell/role";
 import { YearReview } from "./year";
 import { Recent } from "./recent";
 import { AskBox } from "./ask";
+import { RecordPage, useRecordPage } from "./record-page";
 import { Library } from "./library";
 
 export default function DashboardsScreen() {
@@ -18,6 +19,8 @@ export default function DashboardsScreen() {
 
 function WorkspaceDashboards() {
   const can = useCan();
+  const records = useRecordPage();
+  const [building, build] = useState(false);
   const list = useOp("dashboards.list", {});
   const templates = useOp("dashboards.templates", {});
   const make = useAction("dashboards.from_template");
@@ -42,7 +45,8 @@ function WorkspaceDashboards() {
     hint: t(tp.description),
     onSelect: () => create(tp.id),
   }));
-  const start = can("dashboards.from_template") && !!choices.length && (
+  const templatesReady = can("dashboards.from_template") && !!choices.length;
+  const start = (records || templatesReady) && (
     <Menu
       items={[
         can("dashboards.draft") && {
@@ -53,8 +57,9 @@ function WorkspaceDashboards() {
             requestAnimationFrame(() => request.current?.focus());
           },
         },
-        { heading: t("Start from") },
-        ...choices,
+        records && { label: t("Dashboard from records"), onSelect: () => build(true) },
+        templatesReady && { heading: t("Start from") },
+        ...(templatesReady ? choices : []),
       ]}
       label={t("Start from")}
       trigger={
@@ -75,6 +80,9 @@ function WorkspaceDashboards() {
         </>
       }
     >
+      {records && building && (
+        <RecordPage close={() => build(false)} done={(d) => go("/dashboards/" + encodeURIComponent(d.id))} />
+      )}
       <Decisions />
       <Load query={list}>
         {(all) =>
