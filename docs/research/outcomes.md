@@ -14,6 +14,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Routines → Relative dates | Choose a relative date for a particular input, preview its calendar date and revert to a fixed value. Preserve nearby text and numbers in nested arguments. | routine-dates | 3 | |
 | Agents → Scheduled AI | Run a check-in on a separately selected account, return to agent defaults and repair a retired choice. Confirm other chats keep their settings. | check-in-ai | 3 | |
 | Agents → First task and check-ins | Confirm the draft stays with the chosen agent. Preview a check-in, trigger it manually and pause it. | check-ins | 3 | check-in.png first-task.png |
+| Home → Late arrival | Follow both source messages and edit a draft without sending. Correct one time in chat and check that even a missed update cannot leave an obsolete draft ready to copy. | home-arrival | 3 | times.png review.png |
 | Home → Review work | Filter by money and open the finding. Switch workspace and try as a paired reader. Refresh must read saved findings without launching AI. | home-work-review | 2 | desktop.png phone.png |
 | Inbox → Review files | Change the last file before approval, then reject one midway through another attempt. Never continue past a changed version. | approval-batch | 3 | review.png |
 | Inbox → More → Allow for one hour | Choose the hour on two pending requests with a fast desktop clock. Both use one deadline and at most ten further writes. Test the eleventh. | approval-window | 2 | hour.png |

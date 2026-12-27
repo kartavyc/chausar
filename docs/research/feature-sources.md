@@ -37,7 +37,7 @@ Run `node scripts/check-outcomes.mjs --references --files` from the repository r
 | Reference | Task in Chausar | Local check | What to check next |
 | --- | --- | --- | --- |
 | [OpenBot source](https://github.com/openbot-hub/openbot) | Take over a browser tab, preview a project and select a linked phone chat for import. | chat-browser, browser-elements, browser-site-reset, app-studio, whatsapp-device, chat-gmail | Check a real linked device and review access after changing projects. |
-| [OpenBot product](https://open.bot) | Preview the first request and choose whether to create a specialist. | first-choice, first-start, provider-discovery, specialists | Check time to first useful result for a new user. |
+| [OpenBot product](https://open.bot) | Preview the first request, choose a specialist and review a scheduling conflict from chat. | first-choice, first-start, provider-discovery, specialists, home-arrival | Check time to first useful result for a new user. |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | Schedule work and identify which run produced a result. | workflow-history, routine-history, check-in-ai | Recheck a missed run after physical sleep and a time zone change. |
 | [Codex](https://github.com/openai/codex) | Steer the current turn without releasing other queued work. | chat-queue-steer | Recover the same task after provider interruption. |
 | [T3 Code](https://github.com/pingdotgg/t3code) | Recover drafts and attachments after switching conversations. | chat-drafts, chat-controls, home-recipient | Recheck competing windows, uploads and account boundaries. |

@@ -1487,9 +1487,9 @@
       },
       {
         "id": "OB-automation-014",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/engine/tests/check_in_ai.rs",
-        "note": "An owner can pin a provider account, model and effort for an agent check-in or inherit the agent’s choice at execution. Queued changes and revoked models are checked before starting. The choice does not apply to arbitrary workflows."
+        "note": "Ten engine checks and three desktop cases cover an agent check-in using its own account, model and effort or following the agent. A queued occurrence picks up a revised choice at start while the main conversation stays unchanged. This applies to agent check-ins."
       },
       {
         "id": "OB-automation-015",
@@ -1553,9 +1553,9 @@
       },
       {
         "id": "OB-automation-025",
-        "status": "missing",
-        "file": "crates/business/src/initiative/evidence.rs",
-        "note": "Home reads stored evidence. No comparison of a meeting and arrival across chat messages was found. Check the day, place and latest correction before suggesting a draft, and withdraw it when the conflict clears."
+        "status": "tested",
+        "file": "ui/tests/e2e/home-arrival.spec.ts",
+        "note": "Home shows a later arrival and an earlier meeting at the same place, with links to both statements. An edit withdraws stale suggestions before copying. Local checks cover explicit English and Hindi times in a single direct chat over seven days. Ambiguous plans are skipped."
       },
       {
         "id": "OB-memory-001",
