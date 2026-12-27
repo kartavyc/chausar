@@ -1612,6 +1612,13 @@ export type BrowserElements = {
   truncated: boolean;
 };
 
+export type BrowserExcerptRecipient = {
+  conversation_id: string;
+  conversation_title: string;
+  agent_id: string;
+  agent_name: string;
+};
+
 export type BrowserReceipt = {
   step: number;
   id: string;
@@ -3355,6 +3362,9 @@ export type ConversationHistoryCursor = {
   pinned: boolean;
   last_at: number;
   id: string;
+  created_at?: number | null;
+  /** True if this row was open or paused and had unread messages in the page it came from. */
+  unread?: boolean | null;
 };
 
 export type ConversationHistoryQuery = {
@@ -3362,9 +3372,13 @@ export type ConversationHistoryQuery = {
   title?: string | null;
   /** Continue after this row's position in the pinned-first list. */
   before?: ConversationHistoryCursor | null;
+  /** How to order rows within the pinned and unpinned parts of the list. */
+  order?: ConversationOrder | null;
 };
 
 export type ConversationKind = "direct" | "group" | "side" | "work";
+
+export type ConversationOrder = "recent" | "created" | "unread_group" | "unread_first";
 
 export type ConversationRead = {
   id: string;
@@ -5469,6 +5483,8 @@ export type FreeQuery = {
 /** The account a message leaves from. */
 export type From = {
   connection_id: string;
+  /** Require this exact provider account on the selected connection. */
+  account_id?: string | null;
 };
 
 export type FromTemplate = {
@@ -5727,6 +5743,11 @@ export type Grant = {
   what: string[];
   /** Limits in words, or "no limit". */
   limits: string;
+};
+
+export type GrantId = {
+  profile: string;
+  assignment: string;
 };
 
 export type Group = {
@@ -14329,6 +14350,8 @@ export type SendInput = {
   reply_revision?: string | null;
   /** Reply in this conversation. */
   thread_id?: string | null;
+  /** Reply to this exact received email in thread_id. Requires the original conversation route. */
+  reply_to_message_id?: string | null;
   /** Or start one: an email address, phone number, chat id or channel id. */
   to?: string | null;
   /** Connector to send through when starting a conversation: `gmail`, `whatsapp`, `telegram`. */
@@ -15905,6 +15928,61 @@ export type Summary = {
   profit: Record<string, Figure>;
   /** Still to be paid on issued invoices today, tax included. */
   outstanding: Record<string, Figure>;
+};
+
+export type SupervisedBrowserProfile = {
+  id: string;
+  name: string;
+  open: boolean;
+};
+
+export type SupervisedProfileId = {
+  profile: string;
+};
+
+export type SupervisedProfileName = {
+  name: string;
+};
+
+export type SupervisedSiteAssign = {
+  profile: string;
+  origin: string;
+  agent: string;
+};
+
+export type SupervisedSiteAssignment = {
+  id: string;
+  origin: string;
+  agent_id: string;
+};
+
+export type SupervisedSiteExcerpt = {
+  stamp: string;
+  text: string;
+};
+
+export type SupervisedSiteReply = {
+  run_id: string;
+};
+
+export type SupervisedSiteReview = {
+  review: string;
+  origin: string;
+  profile_name: string;
+  recipient: BrowserExcerptRecipient;
+  excerpts: SupervisedSiteExcerpt[];
+};
+
+export type SupervisedSiteReviewIn = {
+  profile: string;
+  assignment: string;
+  conversation: string;
+};
+
+export type SupervisedSiteShare = {
+  review: string;
+  stamp: string;
+  question: string;
 };
 
 export type Suppression = {
@@ -19373,6 +19451,26 @@ export interface Ops {
   "browser.steps": { input: TabIn; output: Step2[] };
   /** Stop the browser (write) */
   "browser.stop": { input: StopIn; output: unknown };
+  /** Assign an exact site to an agent (admin) */
+  "browser.supervised_assign": { input: SupervisedSiteAssign; output: SupervisedSiteAssignment };
+  /** List supervised site assignments (read) */
+  "browser.supervised_assignments": { input: SupervisedProfileId; output: SupervisedSiteAssignment[] };
+  /** Close a supervised browser window (write) */
+  "browser.supervised_close": { input: SupervisedProfileId; output: Done };
+  /** Make a supervised browser profile (write) */
+  "browser.supervised_create": { input: SupervisedProfileName; output: SupervisedBrowserProfile };
+  /** Forget a supervised browser profile and its sign-ins (delete) */
+  "browser.supervised_forget": { input: SupervisedProfileId; output: Done };
+  /** Open a managed browser window for the owner (act) */
+  "browser.supervised_open": { input: GrantId; output: Done };
+  /** List supervised browser profiles (read) */
+  "browser.supervised_profiles": { input: Empty; output: SupervisedBrowserProfile[] };
+  /** Review visible text for one agent (read) */
+  "browser.supervised_review": { input: SupervisedSiteReviewIn; output: SupervisedSiteReview };
+  /** Revoke a supervised site assignment (admin) */
+  "browser.supervised_revoke": { input: GrantId; output: Done };
+  /** Share a reviewed excerpt with one agent (write) */
+  "browser.supervised_share": { input: SupervisedSiteShare; output: SupervisedSiteReply };
   /** One browser tab (read) */
   "browser.tab": { input: TabIn; output: Tab };
   /** Browser tabs (read) */

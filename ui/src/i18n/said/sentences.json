@@ -1985,6 +1985,10 @@
       "crate": "computer"
     },
     {
+      "text": "Assign an exact site to an agent",
+      "crate": "browser"
+    },
+    {
       "text": "At most 20,000 lines at a time.",
       "crate": "business"
     },
@@ -3925,6 +3929,10 @@
       "crate": "connect"
     },
     {
+      "text": "Choose an idle direct chat with this agent and review the excerpt again.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose an image file.",
       "crate": "agents"
     },
@@ -4135,6 +4143,10 @@
     {
       "text": "Choose the campaign and its approved image again.",
       "crate": "social"
+    },
+    {
+      "text": "Choose the conversation with the original email.",
+      "crate": "connect"
     },
     {
       "text": "Choose the default AI provider",
@@ -4397,6 +4409,10 @@
       "crate": "computer"
     },
     {
+      "text": "Close a supervised browser window",
+      "crate": "browser"
+    },
+    {
       "text": "Close a tab",
       "crate": "browser"
     },
@@ -4407,6 +4423,10 @@
     {
       "text": "Close or revise an offer",
       "crate": "business"
+    },
+    {
+      "text": "Close this profile’s open browser window before opening another site.",
+      "crate": "browser"
     },
     {
       "text": "Close this window and check the live version before running it.",
@@ -5613,6 +5633,10 @@
       "crate": "server"
     },
     {
+      "text": "Enter an exact HTTPS origin, including the port if needed.",
+      "crate": "browser"
+    },
+    {
       "text": "Enter both the Turnstile secret and the Resend key.",
       "crate": "server"
     },
@@ -6173,6 +6197,10 @@
       "crate": "business"
     },
     {
+      "text": "Forget a supervised browser profile and its sign-ins",
+      "crate": "browser"
+    },
+    {
       "text": "Forget another engine",
       "crate": "server"
     },
@@ -6695,6 +6723,10 @@
     {
       "text": "Give the skill a short name and say when to use it. Leave out private details.",
       "crate": "agents"
+    },
+    {
+      "text": "Give the supervised profile a short name.",
+      "crate": "browser"
     },
     {
       "text": "Give the task a short title and keep the brief and team descriptions concise.",
@@ -8273,6 +8305,14 @@
       "crate": "kernel"
     },
     {
+      "text": "List supervised browser profiles",
+      "crate": "browser"
+    },
+    {
+      "text": "List supervised site assignments",
+      "crate": "browser"
+    },
+    {
       "text": "List tasks",
       "crate": "agents"
     },
@@ -8707,6 +8747,10 @@
     {
       "text": "Make a short-lived link",
       "crate": "files"
+    },
+    {
+      "text": "Make a supervised browser profile",
+      "crate": "browser"
     },
     {
       "text": "Make a walkthrough web page",
@@ -10477,6 +10521,10 @@
       "crate": "server"
     },
     {
+      "text": "Only the owner on this computer can manage supervised sites.",
+      "crate": "browser"
+    },
+    {
       "text": "Only the owner on this computer can set up email sign-in.",
       "crate": "server"
     },
@@ -10603,6 +10651,10 @@
     {
       "text": "Open a local billing page on the server itself.",
       "crate": "billing"
+    },
+    {
+      "text": "Open a managed browser window for the owner",
+      "crate": "browser"
     },
     {
       "text": "Open a new one.",
@@ -12853,6 +12905,10 @@
       "crate": "connect"
     },
     {
+      "text": "Review visible text for one agent",
+      "crate": "browser"
+    },
+    {
       "text": "Review which AI would draft from this meeting",
       "crate": "connect"
     },
@@ -12867,6 +12923,10 @@
     {
       "text": "Revoke a model client key",
       "crate": "server"
+    },
+    {
+      "text": "Revoke a supervised site assignment",
+      "crate": "browser"
     },
     {
       "text": "Revoke an MCP client key",
@@ -14265,6 +14325,10 @@
       "crate": "content"
     },
     {
+      "text": "Share a reviewed excerpt with one agent",
+      "crate": "browser"
+    },
+    {
       "text": "Share as a file",
       "crate": "market"
     },
@@ -14471,6 +14535,10 @@
     {
       "text": "Site",
       "crate": "browser"
+    },
+    {
+      "text": "Site excerpts can only be shared in a workspace without other devices or invitations.",
+      "crate": "server"
     },
     {
       "text": "Size",
@@ -15099,6 +15167,10 @@
     {
       "text": "Summary",
       "crate": "workflows"
+    },
+    {
+      "text": "Supervised site sharing needs a browser with a private connection on this computer.",
+      "crate": "browser"
     },
     {
       "text": "Supply the organization settings or turn off organization sign-in.",
@@ -17817,6 +17889,10 @@
       "crate": "connect"
     },
     {
+      "text": "The original email, recipient or account is unavailable. Review the conversation again.",
+      "crate": "connect"
+    },
+    {
       "text": "The original generation account or server is unavailable or has changed. Check the order with the original provider.",
       "crate": "content"
     },
@@ -18551,6 +18627,10 @@
     {
       "text": "The site is not in {lang}.",
       "crate": "content"
+    },
+    {
+      "text": "The site share expired or changed. Review it again on this computer.",
+      "crate": "agents"
     },
     {
       "text": "The skill \"{name}\" is not in use.",
@@ -22459,6 +22539,10 @@
     {
       "text": "Write a post",
       "crate": "social"
+    },
+    {
+      "text": "Write a question for the agent, up to 1,000 characters.",
+      "crate": "browser"
     },
     {
       "text": "Write a short correction without passwords, keys or templates.",

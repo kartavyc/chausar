@@ -14,7 +14,11 @@ import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Dialog, Field, Input, Load, Section, Select, confirm, toast } from "@/kit";
 import { go } from "@/shell/router";
-import type { SiteAssignment, SitePreview, SupervisedProfile } from "./supervised-contract";
+import type {
+  SupervisedSiteAssignment as SiteAssignment,
+  SupervisedSiteReview as SitePreview,
+  SupervisedBrowserProfile as SupervisedProfile,
+} from "@/contracts";
 
 const topics = ["browser_profiles"];
 
