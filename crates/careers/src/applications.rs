@@ -16,7 +16,8 @@ use crate::documents::{self, DocKind, LineKind, said_yes};
 use crate::machines::*;
 use crate::opportunities::{self, Opportunity};
 use crate::sources::adapters::{self, Platform};
-use crate::{Config, access, due, guard, lint, messages, out, stages, text};
+use crate::{Config, access, client_consent, due, guard, lint, messages, out, stages, text};
+use chausar_connect::inbox::direct_email::SenderAuthentication;
 use chausar_kernel::rusqlite::{self, Connection, Row, params};
 use chausar_kernel::shown::Shown;
 use chausar_kernel::{
@@ -699,6 +700,7 @@ pub fn register(s: &mut Setup) {
         let a = c.read(|db| get(db, &i.id))?;
         access::check(&c, &a.candidate_id, "careers.application_approve")?;
         let (ws, cfg) = (c.workspace()?.to_string(), Config::of(&c));
+        let authentication = c.k.ext::<SenderAuthentication>();
         c.write(|tx| {
             // A yes counts from the moment this version was ready to be shown.
             let ready: Ms = tx.query_row("SELECT updated_at FROM careers_applications WHERE id=?", [&i.id], |r| r.get(0))?;
@@ -707,6 +709,14 @@ pub fn register(s: &mut Setup) {
             vacancy::require(tx, &a)?;
             if a.route == "bridge" {
                 bridge::candidate_yes(&c, tx, &a, &i, ready, &about)?;
+            }
+            if client_consent::manages(tx, &ws, &a.candidate_id)? {
+                if a.approved.as_deref() == Some(&i.fingerprint) {
+                    return approve(tx, &ws, &i.id, &i.fingerprint, ("owner", "", &c.actor), &cfg);
+                }
+                let by = client_consent::application(tx, &ws, &c.actor, &a, &i, ready, authentication.as_deref())?;
+                let how = documents::said_yes(&c, tx, &a.candidate_id, i.statement_id.as_deref(), i.quote.as_deref(), ready)?;
+                return approve(tx, &ws, &i.id, &i.fingerprint, (by, &how, &c.actor), &cfg);
             }
             let how = documents::approval(&c, tx, &a.candidate_id, i.statement_id.as_deref(), i.quote.as_deref(), ready, &about)?;
             let by = if crate::heard::is_person(&c.actor) { "owner" } else { "message" };

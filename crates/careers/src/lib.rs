@@ -10,6 +10,7 @@ mod approach_mailbox;
 mod booking;
 mod booking_review;
 pub mod candidates;
+mod client_consent;
 pub mod conflicts;
 pub mod contacts;
 pub mod cutover;
