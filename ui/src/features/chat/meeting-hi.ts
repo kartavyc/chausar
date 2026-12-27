@@ -84,7 +84,7 @@ export const meetingHi = {
   "Send to everyone": "सभी को भेजें",
   "Recall.ai accepted the request. Check delivery in the meeting chat.":
     "Recall.ai ने अनुरोध स्वीकार किया। बैठक की चैट में देखें कि संदेश पहुँचा या नहीं।",
-  "Review transcript": "लिखी हुई बातचीत देखें",
+  "Review meeting transcript": "लिखी हुई बातचीत देखें",
   "Captions are not ready. Check again after the meeting.": "कैप्शन अभी तैयार नहीं हैं। बैठक के बाद फिर जाँचें।",
   "No captions are available. They may be disabled or expired.":
     "कैप्शन उपलब्ध नहीं हैं। वे बंद हो सकते हैं या उनकी समय सीमा खत्म हो गई होगी।",

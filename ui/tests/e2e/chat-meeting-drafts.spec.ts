@@ -13,7 +13,7 @@ async function visit(page: Page, hindi = false) {
   await button(page, hindi ? "ऑनलाइन बैठकें" : "Online meetings").click();
   await page.getByRole("button", { name: /Google Meet ·/ }).click();
   await button(page, hindi ? "स्थिति जाँचें" : "Check status").click();
-  await button(page, hindi ? "लिखी हुई बातचीत देखें" : "Review transcript").click();
+  await button(page, hindi ? "लिखी हुई बातचीत देखें" : "Review meeting transcript").click();
 }
 
 test("an addressed question and a summary stay drafts until the owner uses them", async ({ page, fresh }) => {

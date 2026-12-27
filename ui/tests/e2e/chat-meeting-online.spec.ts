@@ -177,7 +177,7 @@ test("paid join, manual reply, leave and private speaker review survive reopenin
     await button(page, "Check status").click();
     await expect(page.getByText("Meeting participant finished")).toBeVisible();
     expect(downloads).toBe(0);
-    await button(page, "Review transcript").click();
+    await button(page, "Review meeting transcript").click();
     await expect(page.getByText("1:03 · Neel Example")).toBeVisible();
     await expect(page.getByText("1:10 · Speaker 4")).toBeVisible();
     await expect(page.getByText(/Send this to @team now/)).toBeVisible();

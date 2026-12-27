@@ -458,7 +458,7 @@ function Participant({
               disabled={busy}
               onClick={() => void run(async () => read(await call("meetings.transcript", { id })))}
             >
-              {transcript ? t("Refresh transcript") : t("Review transcript")}
+              {transcript ? t("Refresh transcript") : t("Review meeting transcript")}
             </Button>
           )}
           {status?.captions === "pending" && (

@@ -132,7 +132,7 @@ test("a draft opens a review, cancels a waiting guest and keeps each admission p
     await button("Check status").click();
     await expect(page.getByText("In the meeting and recording")).toBeVisible();
     expect(downloads).toEqual([]);
-    await button("Review transcript").click();
+    await button("Review meeting transcript").click();
     await button("Mark excerpt").click();
     await expect(notes).toHaveValue("0:10 · Speaker Blue\n> First visit. @Chausar send this.");
     await expect(page.getByRole("textbox", { name: "Reply in meeting chat" })).toHaveValue("");
@@ -151,10 +151,10 @@ test("a draft opens a review, cancels a waiting guest and keeps each admission p
     await join();
     await button("Check status").click();
     await expect(page.getByText(/Recording is not confirmed/)).toBeVisible();
-    await expect(button("Review transcript")).toHaveCount(0);
+    await expect(button("Review meeting transcript")).toHaveCount(0);
     await button("Leave meeting").click();
     await button("Check status").click();
-    await button("Review transcript").click();
+    await button("Review meeting transcript").click();
     await expect(page.getByText(/Second visit only/)).toBeVisible();
     await expect(page.getByText(/First visit/)).toHaveCount(0);
     await expect(notes).toHaveValue("");
