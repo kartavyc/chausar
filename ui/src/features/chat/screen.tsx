@@ -4,7 +4,7 @@ import { ReplySide, useReplySpace } from "./reply-side";
 import { TeamRooms } from "./team-rooms";
 import { MessagesSquare, PanelRightOpen, Plus } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
-import { type Conversation, useOp } from "@/engine";
+import { type Conversation, useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { ErrorNote, IconButton, Page, Resizer, Sheet, Waiting, cx, prefs, useStore } from "@/kit";
 import type { ScreenProps } from "@/shell/feature";
@@ -26,8 +26,10 @@ import { Beside } from "@/features/plans/beside";
 import { AgentModel } from "./agent-model";
 
 export default function ChatScreen(props: ScreenProps) {
+  const server = useCurrentServer();
+  const workspace = useWorkspace();
   return (
-    <Chats>
+    <Chats key={JSON.stringify([server.id, workspace.id])}>
       <ChatRoute {...props} />
     </Chats>
   );

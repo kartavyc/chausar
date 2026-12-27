@@ -55,6 +55,12 @@ export const destinations = [
     words: "send key enter newline keyboard shortcut composer chat भेजें",
   },
   {
+    id: "chat-order",
+    title: "Sort chats",
+    section: "this-device",
+    words: "chat conversation order recent unread pinned चैट क्रम अपठित",
+  },
+  {
     id: "notices",
     title: "Notices",
     section: "this-device",

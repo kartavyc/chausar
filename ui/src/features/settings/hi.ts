@@ -694,6 +694,14 @@ export const hi = {
   Largest: "सबसे बड़ा",
   Writing: "लिखना",
   "Enter sends the message": "Enter दबाने पर संदेश भेजें",
+  "Sort chats": "चैट का क्रम",
+  "Oldest created first": "पहले बनी चैट सबसे ऊपर",
+  "Separate unread group": "अपठित चैट का अलग समूह",
+  "Unread first": "अपठित चैट पहले",
+  "Pinned chats stay first. This choice applies across workspaces in this app or browser profile.":
+    "पिन की गई चैट सबसे पहले रहती हैं। यह विकल्प इस ऐप या ब्राउज़र प्रोफ़ाइल के सभी कार्यस्थलों पर लागू होता है।",
+  "This computer uses Recent activity until its engine supports the selected order.":
+    "जब तक इस कंप्यूटर का इंजन चुना हुआ क्रम नहीं अपना सकता, चैट हाल की गतिविधि के क्रम में दिखेंगी।",
   "Shift and Enter makes a new line.": "Shift और Enter से नई पंक्ति बनती है।",
   "Enter makes a new line.": "Enter से नई पंक्ति बनती है।",
   Notices: "सूचनाएँ",

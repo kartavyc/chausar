@@ -1,5 +1,5 @@
-import { FolderOpen, MessagesSquare, Settings2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { FolderOpen, MessagesSquare, Pin, Settings2 } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
 import type { ChannelSettings, Conversation } from "@/contracts";
 import { useAction, useHasAll, useOp } from "@/engine";
 import { centre, localPicture, pictureUrl, saveCrop } from "@/features/agents/portrait-pixels";
@@ -8,6 +8,10 @@ import { t } from "@/i18n";
 import { useCan } from "@/shell/role";
 import { go } from "@/shell/router";
 import { RoomDigestButton } from "./room-digest";
+import { useChatPages } from "./chat-pages";
+import { ChatPageMore } from "./chat-page-more";
+import { unreadGroupHeadings } from "./chat-order";
+import { useOpenUnread } from "./open-unread";
 
 type TeamChatSettings = ChannelSettings & {
   active_limit?: number | null;
@@ -34,13 +38,25 @@ function Channel({ chat }: { chat: Conversation }) {
   const can = useCan();
   const details = useOp("conversations.channel", { id }, { topics: ["devices", "workspaces"] });
   const parent = useOp("conversations.get", { id }, { enabled: !!chat.channel_id });
-  const rooms = useOp(
-    "conversations.list",
-    { channel_id: id, include_archived: true, limit: 1000 },
-    { enabled: open },
-  );
+  const {
+    query: rooms,
+    rows,
+    pages,
+    order,
+  } = useChatPages({ channel_id: id, include_archived: true }, open && !editing);
   const create = useAction("conversations.discuss", { quiet: true });
   const main = chat.channel_id ? (parent.error ? undefined : parent.data) : chat;
+  const { rows: ordered, retainedId } = useOpenUnread(rows, {
+    id: open && chat.channel_id ? chat.id : undefined,
+    scope: JSON.stringify([chat.workspace_id, chat.id, id, order]),
+    order,
+    workspace: chat.workspace_id,
+  });
+  const discussions = ordered?.filter((r) => r.channel_id === id);
+  const { firstUnread, afterUnread } = unreadGroupHeadings(
+    order === "unread_group" ? (discussions ?? []) : [],
+    retainedId,
+  );
   const settings: TeamChatSettings | undefined = details.error ? undefined : details.data;
   const available = main && main.state !== "archived";
   const visit = (target: string) => {
@@ -74,11 +90,13 @@ function Channel({ chat }: { chat: Conversation }) {
             onClick={() => go("/files?" + new URLSearchParams({ path: folder }))}
           />
         )}
-        <Button kind="ghost" size="sm" icon={MessagesSquare} onClick={() => setOpen(true)}>
-          {t("Discussions")}
-        </Button>
+        {can("conversations.list") && (
+          <Button kind="ghost" size="sm" icon={MessagesSquare} onClick={() => setOpen(true)}>
+            {t("Discussions")}
+          </Button>
+        )}
       </div>
-      {open && !editing && (
+      {open && !editing && can("conversations.list") && (
         <Dialog
           open
           onOpenChange={setOpen}
@@ -124,25 +142,41 @@ function Channel({ chat }: { chat: Conversation }) {
             {create.error && <ErrorNote error={create.error} />}
             {rooms.error ? (
               <ErrorNote error={rooms.error} onRetry={() => void rooms.refetch()} />
-            ) : rooms.data && main ? (
-              <List>
-                {[main, ...rooms.data.filter((r) => r.channel_id === id)].map((room) => (
-                  <Row
-                    key={room.id}
-                    title={room.title || t("Team chat")}
-                    sub={[
-                      room.id === id && t("Main chat"),
-                      room.id === chat.id && t("Here"),
-                      room.state === "archived" && t("Archived"),
-                      room.state === "paused" && t("Paused"),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    meta={room.unread ? t("{n} unread", { n: room.unread }) : undefined}
-                    onOpen={room.id === chat.id ? undefined : () => visit(room.id)}
-                  />
-                ))}
-              </List>
+            ) : discussions && main ? (
+              <>
+                <List>
+                  {[main, ...discussions].map((room, index) => (
+                    <Fragment key={room.id}>
+                      {index > 0 && (index - 1 === firstUnread || index - 1 === afterUnread) && (
+                        <li role="presentation" className="py-2 text-sm font-medium text-fg2">
+                          <h3>{index - 1 === firstUnread ? t("Unread") : t("Other chats")}</h3>
+                        </li>
+                      )}
+                      <Row
+                        title={room.title || t("Team chat")}
+                        sub={[
+                          room.id === id && t("Main chat"),
+                          room.id === chat.id && t("Here"),
+                          room.state === "archived" && t("Archived"),
+                          room.state === "paused" && t("Paused"),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                        meta={
+                          room.pinned || room.unread ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              {room.pinned && <Pin size={12} aria-label={t("Pinned")} />}
+                              {!!room.unread && t("{n} unread", { n: room.unread })}
+                            </span>
+                          ) : undefined
+                        }
+                        onOpen={room.id === chat.id ? undefined : () => visit(room.id)}
+                      />
+                    </Fragment>
+                  ))}
+                </List>
+                <ChatPageMore pages={pages} />
+              </>
             ) : (
               <Waiting />
             )}

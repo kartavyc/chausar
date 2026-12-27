@@ -30,6 +30,7 @@ import { elementPickerHi } from "./element-picker-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  "Other chats": "अन्य चैट",
   ...memoryServiceHi,
   ...elementPickerHi,
   "Browser handoff": "ब्राउज़र का नियंत्रण",

@@ -12,6 +12,7 @@ import { DesktopUpdates } from "./desktop-updates";
 import { Notices } from "./notices";
 import { BriefingSettings } from "./briefing";
 import { DesktopPages } from "@/features/dashboards/desktop-pages";
+import { ChatOrderSetting } from "./chat-order";
 
 /** Kept on this device only: how it looks, how writing works, whether it may interrupt. */
 export function ThisDevice() {
@@ -98,6 +99,9 @@ export function ThisDevice() {
             onChange={(enterSends) => set({ enterSends })}
           />
         </SettingTarget>
+      </Section>
+      <Section title={t("Chat")}>
+        <ChatOrderSetting />
       </Section>
       <SettingTarget className="mb-10" name="notices">
         <Section title={t("Notices")}>

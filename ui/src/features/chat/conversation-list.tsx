@@ -8,6 +8,7 @@ import { AgentFilterBar, buildAgentFilterItems } from "./agent-filter";
 import { useCommands } from "@/shell/commands";
 import {
   createContext,
+  Fragment,
   useCallback,
   useContext,
   useDeferredValue,
@@ -23,6 +24,7 @@ import {
   Button,
   ContextMenu,
   Empty,
+  ErrorNote,
   IconButton,
   Load,
   Menu,
@@ -48,6 +50,10 @@ import { agentName } from "@/features/agents/names";
 import { Face, useAgents, useWho } from "@/features/agents/use-agents";
 import { useNeedsYou } from "@/features/home/use-needs-you";
 import { useCan } from "@/shell/role";
+import { useChatPages } from "./chat-pages";
+import { ChatPageMore } from "./chat-page-more";
+import { unreadGroupHeadings } from "./chat-order";
+import { useOpenUnread } from "./open-unread";
 
 type Filter = "all" | "team" | "active" | "unread" | "archived";
 function useListState() {
@@ -145,11 +151,17 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
   const visibleAgents = [...ungrouped, ...folders.flatMap((g) => g.agents)];
   const newKey = useCommands().find((c) => c.id === "chat.new")?.shortcut;
   const listInput = {
-    ...(activeAgent ? { agent_id: activeAgent.id, limit: 1000 } : {}),
-    ...(filter === "archived" ? { include_archived: true, limit: 1000 } : {}),
+    ...(activeAgent ? { agent_id: activeAgent.id } : {}),
+    ...(filter === "archived" ? { include_archived: true } : {}),
   };
-  const all = useOp("conversations.list", listInput, { topics: ["messages", "runs"] });
-  const activity = useJobActivity(filter === "archived" ? [] : (all.data ?? []), draftKey);
+  const { rows, query, pages, order } = useChatPages(listInput);
+  const { rows: ordered, retainedId } = useOpenUnread(rows, {
+    id: filter === "archived" || filter === "unread" ? undefined : current,
+    scope: JSON.stringify([workspace.id, current, activeAgent?.id, filter, order]),
+    order,
+    workspace: workspace.id,
+  });
+  const activity = useJobActivity(filter === "archived" ? [] : (ordered ?? []), draftKey);
   const typed = useDeferredValue(text.trim());
   const search = typed.toLowerCase();
   const matches = (c: Conversation) => {
@@ -163,15 +175,17 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
     if (filter === "unread") return c.unread > 0 || !!work?.fresh;
     return true;
   };
-  const selected = (all.data ?? []).filter(matches);
-  const sorted = selected
-    .filter(
-      (c) =>
-        !typed ||
-        c.title.toLowerCase().includes(search) ||
-        c.agent_ids.some((id) => byId.get(id)?.name.toLowerCase().includes(search)),
-    )
-    .toSorted((a, b) => Number(b.pinned) - Number(a.pinned) || b.last_at - a.last_at);
+  const selected = (ordered ?? []).filter(matches);
+  const visible = selected.filter(
+    (c) =>
+      !typed ||
+      c.title.toLowerCase().includes(search) ||
+      c.agent_ids.some((id) => byId.get(id)?.name.toLowerCase().includes(search)),
+  );
+  const { firstUnread, afterUnread } = unreadGroupHeadings(
+    order === "unread_group" ? visible : [],
+    retainedId,
+  );
 
   const agentItems = buildAgentFilterItems({
     ungrouped,
@@ -252,69 +266,82 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
         </button>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        <Load
-          query={all}
-          rows={6}
-          empty={
-            activeAgent ? (
-              <Empty
-                className="px-3 py-10"
-                title={t("No conversations with {name}", { name: agentName(activeAgent) })}
-                action={
-                  canStartChat && activeAgent.state !== "archived" ? (
-                    <Button size="sm" onClick={startWithAgent}>
-                      {t("New chat with {name}", { name: agentName(activeAgent) })}
-                    </Button>
-                  ) : undefined
-                }
-              />
-            ) : (
-              <Empty className="px-3 py-10" title={t("Conversations appear here")} />
-            )
-          }
-        >
-          {() => (
-            <>
-              <ul className="flex flex-col gap-px">
-                {sorted.map((c) => (
-                  <Item
-                    key={c.id}
-                    c={c}
-                    work={activity.get(c.id)}
-                    actor={actor}
-                    mark={c.id === current ? undefined : mark(c)}
-                    draftKey={draftKey(c.id)}
-                    asleep={asleep}
-                    needs={needs.has(c.id)}
-                    on={c.id === current}
+        {query.error ? (
+          <ErrorNote error={query.error} onRetry={() => void query.refetch()} />
+        ) : (
+          <Load
+            query={query}
+            rows={6}
+            empty={
+              activeAgent ? (
+                <Empty
+                  className="px-3 py-10"
+                  title={t("No conversations with {name}", { name: agentName(activeAgent) })}
+                  action={
+                    canStartChat && activeAgent.state !== "archived" ? (
+                      <Button size="sm" onClick={startWithAgent}>
+                        {t("New chat with {name}", { name: agentName(activeAgent) })}
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              ) : (
+                <Empty className="px-3 py-10" title={t("Conversations appear here")} />
+              )
+            }
+          >
+            {() => (
+              <>
+                <ul className="flex flex-col gap-px">
+                  {visible.map((c, index) => (
+                    <Fragment key={c.id}>
+                      {(index === firstUnread || index === afterUnread) && (
+                        <li role="presentation" className="px-2 pb-1 pt-2 text-sm font-medium text-fg2">
+                          <h3>{index === firstUnread ? t("Unread") : t("Other chats")}</h3>
+                        </li>
+                      )}
+                      <Item
+                        c={c}
+                        work={activity.get(c.id)}
+                        actor={actor}
+                        mark={c.id === current ? undefined : mark(c)}
+                        draftKey={draftKey(c.id)}
+                        asleep={asleep}
+                        needs={needs.has(c.id)}
+                        on={c.id === current}
+                        onOpen={onOpen}
+                      />
+                    </Fragment>
+                  ))}
+                </ul>
+                {!visible.length && !pages.hasNextPage && (
+                  <div className="px-2 py-3 text-sm text-mute">
+                    <p>
+                      {activeAgent
+                        ? t("No conversations with {name}", { name: agentName(activeAgent) })
+                        : t("No matching conversations")}
+                    </p>
+                    {activeAgent && canStartChat && activeAgent.state !== "archived" && (
+                      <Button size="sm" className="mt-2" onClick={startWithAgent}>
+                        {t("New chat with {name}", { name: agentName(activeAgent) })}
+                      </Button>
+                    )}
+                  </div>
+                )}
+                <ChatPageMore pages={pages} />
+                {typed.length > 1 && (
+                  <Said
+                    text={typed}
+                    matches={
+                      filter === "all" && !activeAgent ? undefined : new Set(selected.map((c) => c.id))
+                    }
                     onOpen={onOpen}
                   />
-                ))}
-              </ul>
-              {!sorted.length && (
-                <div className="px-2 py-3 text-sm text-mute">
-                  <p>
-                    {activeAgent
-                      ? t("No conversations with {name}", { name: agentName(activeAgent) })
-                      : t("No matching conversations")}
-                  </p>
-                  {activeAgent && canStartChat && activeAgent.state !== "archived" && (
-                    <Button size="sm" className="mt-2" onClick={startWithAgent}>
-                      {t("New chat with {name}", { name: agentName(activeAgent) })}
-                    </Button>
-                  )}
-                </div>
-              )}
-              {typed.length > 1 && (
-                <Said
-                  text={typed}
-                  matches={filter === "all" && !activeAgent ? undefined : new Set(selected.map((c) => c.id))}
-                  onOpen={onOpen}
-                />
-              )}
-            </>
-          )}
-        </Load>
+                )}
+              </>
+            )}
+          </Load>
+        )}
       </div>
     </div>
   );
@@ -453,9 +480,15 @@ function Item({ c, work, mark, actor, asleep, needs, on, onOpen, draftKey }: Ite
             ) : null}
             {work && <JobLink activity={work} chat={c} compact={compact} current={on} onOpen={onOpen} />}
             {c.unread > 0 && !on ? (
-              <span className="ml-auto rounded-full bg-accent-soft px-1.5 text-xs font-semibold text-accent-text">
-                {c.unread}
-              </span>
+              <>
+                <span className="sr-only">{t("{n} unread", { n: c.unread })}</span>
+                <span
+                  aria-hidden
+                  className="ml-auto rounded-full bg-accent-soft px-1.5 text-xs font-semibold text-accent-text"
+                >
+                  {c.unread}
+                </span>
+              </>
             ) : (
               <Time at={c.last_at} className="ml-auto shrink-0 pl-1 text-xs" />
             )}
