@@ -27,6 +27,9 @@ import { voiceHi } from "./voice-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  "Some of this result was left out.": "इस नतीजे का कुछ हिस्सा छोड़ दिया गया।",
+  "Some images could not be shown.": "कुछ तस्वीरें नहीं दिखाई जा सकीं।",
+  "Image from the tool": "टूल से मिली तस्वीर",
   ...discussionsHi,
   ...meetingHi,
   ...catchUpHi,

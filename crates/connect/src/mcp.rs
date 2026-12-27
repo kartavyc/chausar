@@ -13,7 +13,9 @@ mod forms;
 mod memory;
 mod offer_ops;
 pub(crate) mod offers;
+mod output_schema;
 mod plugin;
+mod result;
 pub(crate) mod selection;
 
 use chausar_kernel::db::{enum_col, json_col};
@@ -77,6 +79,9 @@ pub struct McpTool {
     pub tool: String,
     pub description: String,
     pub input_schema: Value,
+    /// The shape of the server's structured answer, if it advertised one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_schema: Option<Value>,
     /// What the server hints (`read_only`, `destructive`); a hint, not a decision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
@@ -138,6 +143,8 @@ pub struct McpServer {
 
 impl McpTool {
     fn same_definition(&self, other: &Self) -> bool {
+        // Permissions describe the action that leaves. Its answer is checked
+        // against the output schema in the live catalogue at dispatch.
         self.name == other.name
             && self.tool == other.tool
             && self.input_schema == other.input_schema
@@ -628,6 +635,7 @@ async fn start(
                 }
             }
             let (proc, err) = rmcp::transport::TokioChildProcess::builder(cmd)
+                .max_line_length(result::WIRE_LIMIT)
                 .stderr(std::process::Stdio::piped())
                 .spawn()
                 .map_err(|e| {
@@ -658,7 +666,9 @@ async fn start(
         }
         Transport::Http { url, headers } => {
             use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
-            let mut cfg = StreamableHttpClientTransportConfig::with_uri(url.clone());
+            let mut cfg = StreamableHttpClientTransportConfig::with_uri(url.clone())
+                .max_json_response_size(result::WIRE_LIMIT)
+                .max_sse_event_size(result::WIRE_LIMIT);
             // Asked each time, so an address changed after the key was saved is caught too.
             if !headers.is_empty() {
                 chausar_net::secret::may_carry_text(url)?;
@@ -782,6 +792,7 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
                 tool: format!("mcp.{}.{short}", s.name),
                 description: t.description.as_deref().unwrap_or_default().chars().take(1000).collect(),
                 input_schema: v.get("inputSchema").cloned().unwrap_or(json!({ "type": "object" })),
+                output_schema: v.get("outputSchema").cloned(),
                 hint,
                 effect: Effect::Send,
                 classified: false,
@@ -929,14 +940,14 @@ async fn call_bound(
         let current = current_catalog(ctx, hub, s, &client).await?;
         // The list may have changed while this waited for the server.
         current.ensure_chosen(name)?;
-        if !current.available()
-            || !current
-                .tools
-                .iter()
-                .any(|now| t.same_definition(now) && t.effect == now.effect && t.access_id == now.access_id)
-        {
+        if !current.available() {
             return Err(Error::not_found("tool", name));
         }
+        let current_tool = current
+            .tools
+            .iter()
+            .find(|now| t.same_definition(now) && t.effect == now.effect && t.access_id == now.access_id)
+            .ok_or_else(|| Error::not_found("tool", name))?;
         if let Some(search) = search {
             search.check(&current, t)?;
         }
@@ -945,23 +956,22 @@ async fn call_bound(
         {
             return Err(chausar_kernel::tool_choice::changed());
         }
+        let schema = result::schema(current_tool)?;
         let _request = client.service().lookup(ctx, s, t);
         let call =
             client.peer().call_tool(CallToolRequestParams::new(t.name.clone()).with_arguments(args.clone()));
         let r = match tokio::time::timeout(CALL_TIMEOUT, call).await {
             Ok(Ok(r)) => r,
-            Ok(Err(e)) => return Err(service_error(&s.title, e)),
-            Err(_) => return Err(Error::new(Code::Timeout, format!("{} did not answer in time.", s.title))),
+            Ok(Err(rmcp::ServiceError::ResponseTooLarge { .. })) => {
+                return Err(Error::unavailable("The tool sent a result too large to open."));
+            }
+            Ok(Err(rmcp::ServiceError::Timeout { .. })) | Err(_) => {
+                return Err(Error::new(Code::Timeout, format!("{} did not answer in time.", s.title)));
+            }
+            // The peer's protocol error and decoder diagnostics can contain its raw payload.
+            Ok(Err(_)) => return Err(Error::unavailable(format!("{} had a problem.", s.title))),
         };
-        let v = serde_json::to_value(&r)?;
-        if v.get("isError").and_then(Value::as_bool) == Some(true) {
-            let text = text_of(&v);
-            return Err(Error::new(Code::Unavailable, format!("{} reported an error.", s.title))
-                .data(json!({ "output": text, "sent": false })));
-        }
-        Ok(
-            json!({ "untrusted": true, "server": s.title, "content": v.get("content"), "structured": v.get("structuredContent"), "text": text_of(&v) }),
-        )
+        result::accept(ctx, &s.title, r, schema.as_ref(), search.is_none()).await
     };
     if t.effect.leaves_chausar() {
         let key = crate::tools::action_key(name, &Value::Object(args.clone()));
@@ -980,18 +990,9 @@ async fn call_bound(
                 },
             )
             .await?;
-        return Ok(receipt.response.unwrap_or(Value::Null));
+        return result::receipt(ctx, &s.title, receipt.response.unwrap_or(Value::Null)).await;
     }
     run().await
-}
-
-fn text_of(v: &Value) -> String {
-    v.get("content")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter().filter_map(|c| c.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n")
-        })
-        .unwrap_or_default()
 }
 
 fn hub(ctx: &Ctx) -> Result<Arc<Hub>> {

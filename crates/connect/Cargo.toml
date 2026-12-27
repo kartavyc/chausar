@@ -33,9 +33,11 @@ uuid.workspace = true
 # Permissive licences only (checked 2026-12-16): MIT or Apache-2.0 unless noted.
 feed-rs = "3.1"
 hmac = "0.13"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 mail-builder = "2"
 mail-parser = "1"
 rand = "0.9"
+regex = "1"
 rmcp = { version = "=3.15.0", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest"] }
 rustls = { version = "0.23", default-features = false }
 rustls-platform-verifier = "0.7"

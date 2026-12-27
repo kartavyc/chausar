@@ -1,6 +1,7 @@
 /** How something was made: who, with what, how long it took, what it cost, and every step. */
 import { CircleAlert, Square } from "lucide-react";
 import { type Run, type RunCall, useAction, useOp } from "@/engine";
+import { useFileUrl } from "@/engine/files";
 import { t, tn } from "@/i18n";
 import {
   Button,
@@ -345,9 +346,60 @@ function Call({ c, named }: { c: RunCall; named: boolean }) {
       {details && open && (
         <div className="flex flex-col gap-2 pb-3 pl-10">
           {c.input !== undefined && <Code value={c.input} />}
-          {c.output !== undefined && <Code value={c.output} />}
+          {c.output !== undefined && <ToolResult call={c} />}
         </div>
       )}
     </Row>
   );
+}
+
+function ToolResult({ call }: { call: RunCall }) {
+  const mayPreview = useMay("files.preview");
+  const result = call.output as {
+    attachments?: unknown;
+    truncated?: unknown;
+    omitted_images?: unknown;
+  } | null;
+  const mcp = call.name.startsWith("mcp.") && call.state === "done";
+  const files = mcp && Array.isArray(result?.attachments) ? result.attachments.slice(0, 4) : [];
+  return (
+    <>
+      {mcp && result?.truncated === true && (
+        <p className="text-xs text-mute">{t("Some of this result was left out.")}</p>
+      )}
+      {mcp && typeof result?.omitted_images === "number" && result.omitted_images > 0 && (
+        <p className="text-xs text-mute">{t("Some images could not be shown.")}</p>
+      )}
+      {mayPreview &&
+        files.map((file: unknown, index) => {
+          if (file == null || typeof file !== "object") return null;
+          const { file_id, version, mime } = file as Record<string, unknown>;
+          if (
+            typeof file_id !== "string" ||
+            !/^file_[a-f\d]{32}$/.test(file_id) ||
+            typeof version !== "number" ||
+            !Number.isSafeInteger(version) ||
+            version < 1 ||
+            mime !== "image/png"
+          )
+            return null;
+          return <ToolImage key={`${file_id}:${version}:${index}`} id={file_id} version={version} />;
+        })}
+      <Code value={call.output} />
+    </>
+  );
+}
+
+function ToolImage({ id, version }: { id: string; version: number }) {
+  const { url, error } = useFileUrl(id, version);
+  const [broken, fail] = useState(false);
+  if (error || broken) return <p className="text-xs text-mute">{t("This version is unavailable.")}</p>;
+  return url ? (
+    <img
+      src={url}
+      alt={t("Image from the tool")}
+      className="max-h-64 max-w-full self-start rounded-md object-contain"
+      onError={() => fail(true)}
+    />
+  ) : null;
 }

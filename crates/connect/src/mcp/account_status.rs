@@ -1,7 +1,7 @@
 //! A signed-in catalog is not proof that any particular app is linked. This owner-only
 //! check requests only the account list for one app. Starting sign-in is a separate owner click.
 //! Only the requesting UI gets a sign-in link. Neither receipts nor models receive it.
-use super::{Ctx, Effect, Error, McpServer, Op, Result, Setup, Transport, Value, get, hub, json, text_of};
+use super::{Ctx, Effect, Error, McpServer, Op, Result, Setup, Transport, Value, get, hub, json, result};
 use rmcp::model::CallToolRequestParams;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -85,9 +85,12 @@ async fn request(c: &Ctx, input: &AppCheck, action: &str) -> Result<Value> {
     }
     let h = hub(c)?;
     let client = h.mcp.client(c, &server).await?;
-    if !eligible(&super::current_catalog(c, &h, &server, &client).await?, action) {
+    let active = super::current_catalog(c, &h, &server, &client).await?;
+    if !eligible(&active, action) {
         return Err(unavailable());
     }
+    let tool = active.tools.iter().find(|tool| tool.name == LIST).ok_or_else(unavailable)?;
+    let schema = result::schema(tool).map_err(|_| unavailable())?;
     let _request = client.service().other();
     let args = serde_json::Map::from_iter([("toolkits".to_owned(), json!([{"name":app,"action":action}]))]);
     let request = CallToolRequestParams::new(LIST).with_arguments(args);
@@ -107,14 +110,20 @@ async fn request(c: &Ctx, input: &AppCheck, action: &str) -> Result<Value> {
     {
         return Err(unavailable());
     }
-    let response = serde_json::to_value(reply)?;
-    if response["isError"] == true {
+    if reply.is_error == Some(true) {
         return Err(unavailable());
     }
-    if response["structuredContent"].is_object() {
-        return Ok(response["structuredContent"].clone());
+    result::check(&reply, schema.as_ref()).map_err(|_| unavailable())?;
+    if let Some(value) = reply.structured_content.as_ref() {
+        return (value.is_object() && result::safe_structured(value))
+            .then(|| value.clone())
+            .ok_or_else(unavailable);
     }
-    serde_json::from_str(&text_of(&response)).map_err(|_| unavailable())
+    let (text, truncated) = result::text(&reply);
+    if truncated {
+        return Err(unavailable());
+    }
+    serde_json::from_str(&text).map_err(|_| unavailable())
 }
 
 async fn check(c: Ctx, input: AppCheck) -> Result<bool> {

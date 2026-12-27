@@ -32,6 +32,14 @@ export const hi: Words = {
     "मालिक ने {title} से जो टूल प्रस्तावित किए, उनमें {name} शामिल नहीं है।",
   "{title} is no longer offered to this workspace.": "{title} अब इस कार्यस्थान को प्रस्तावित नहीं है।",
 
+  "{server} reported an error.": "{server} ने एक गड़बड़ी की सूचना दी।",
+  "This tool describes a result Chausar cannot check.":
+    "इस टूल ने नतीजे का ऐसा फ़ॉर्मैट बताया है जिसे चौसर जाँच नहीं सकता।",
+  "The tool did not return the structured result it promised.": "टूल ने बताया हुआ संरचित नतीजा नहीं लौटाया।",
+  "The structured result is too large to check.": "संरचित नतीजा इतना बड़ा है कि उसकी जाँच नहीं हो सकती।",
+  "The tool returned a result that does not match its advertised format.":
+    "टूल ने ऐसा नतीजा लौटाया जो उसके बताए फ़ॉर्मैट से मेल नहीं खाता।",
+  "The tool sent a result too large to open.": "टूल ने इतना बड़ा नतीजा भेजा कि उसे खोला नहीं जा सकता।",
   "Request a GitHub device code": "GitHub का डिवाइस कोड माँगें",
   "Check GitHub device sign-in": "GitHub पर डिवाइस से साइन इन की स्थिति जाँचें",
   "Cancel GitHub device sign-in": "GitHub पर डिवाइस से साइन इन रद्द करें",
