@@ -2,25 +2,21 @@
 //! teammates. Each call belongs to the run it comes from. Those that only touch that run are reads:
 //! an agent needs no permission to plan, ask or show, just as it needs none to answer.
 
-use crate::agent::{self, AgentState};
-use crate::conversation::{self, ConversationKind};
-use crate::mark;
-use crate::message;
 use crate::plan;
-use crate::run::flow::{self, NewRun};
 use crate::run::live::Live;
-use crate::run::waits::{self, WaitEvent, WaitKind, WaitMachine, kind};
-use crate::run::{self, Run, RunKind};
+use crate::run::waits::{self, WaitKind};
+use crate::run::{self, Run};
 use crate::toolbox;
 use crate::types::*;
 use crate::view::Show;
-use chausar_kernel::{Actor, Code, Ctx, Error, MINUTE, Ms, Op, Result, Setup, Tx, new_id};
-use rusqlite::{OptionalExtension, params};
+use chausar_kernel::{Code, Ctx, Error, MINUTE, Ms, Op, Result, Setup, new_id};
+use rusqlite::params;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub(crate) mod local_file;
 pub(crate) mod question;
+pub(crate) mod teammate;
 
 /// What to do next, in words a model can act on.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -91,119 +87,12 @@ pub struct MessageAnswer {
     pub id: String,
     pub answer: String,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct AgentMessage {
-    /// Teammate's name or id.
-    pub to: String,
-    pub text: String,
-    /// You need their reply to go on.
-    #[serde(default)]
-    pub wait: bool,
-}
-
 pub(crate) fn show(c: &Ctx, run: &Run, item: Option<&str>, part: Part) -> Result<()> {
     let writer =
         c.k.ext::<Live>()
             .and_then(|l| l.writer(&run.id))
             .ok_or_else(|| Error::new(Code::Cancelled, "This work was stopped."))?;
     writer.add(item, part)
-}
-
-/// Only an unbroken chain of waiting messages carries an answer. A task update or a
-/// fire-and-forget note can still reach an ancestor, but cannot finish its request.
-fn tell_ancestor(tx: &Tx, run: &Run, to: &str, heard: &str) -> Result<bool> {
-    let mut child = run;
-    let mut ancestor;
-    let mut relay = true;
-    while let Some(id) = &child.parent_run_id {
-        let parent = run::in_workspace(tx, &run.workspace_id, id)?;
-        let key = format!("run:{}", child.id);
-        let wait = parent.waiting.iter().find(|w| w.kind == WaitKind::Task && w.key == key);
-        // A settled request is still part of the chain. Otherwise a second reply
-        // could pass for an unrelated note after the first one closed a wait.
-        relay = relay && child.kind == RunKind::Chat && (wait.is_some() || tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM run_waits WHERE workspace_id=? AND run_id=? AND kind='task' AND key=?)",
-            params![run.workspace_id, parent.id, key], |r| r.get::<_, bool>(0),
-        )?);
-        if parent.agent_id == to {
-            // Compete for the same wait as the automatic report in flow::tell_parent.
-            let reference = if relay {
-                let w = wait.ok_or_else(|| Error::conflict("That message is no longer waiting."))?;
-                tx.advance::<WaitMachine>(&w.id, WaitEvent::Meet, None)?;
-                Some(key.as_str())
-            } else {
-                None
-            };
-            if !waits::tell(tx, &parent.id, kind::NEWS, reference, heard)? {
-                return Err(Error::new(Code::NotAllowedNow, "That work has already ended."));
-            }
-            return Ok(true);
-        }
-        ancestor = parent;
-        child = &ancestor;
-    }
-    Ok(false)
-}
-
-/// Pass words to a teammate. If they are the one who asked for this work, they simply hear it.
-fn pass_on(c: &Ctx, i: AgentMessage) -> Result<Told> {
-    let Actor::Agent { agent_id, run_id } = &c.actor else {
-        return Err(Error::invalid("This is how agents talk to each other.")
-            .recovery("Use messages.send in a conversation with the agent."));
-    };
-    let ws = c.workspace()?.to_string();
-    let text = needed(&i.text, "Write something.")?;
-    c.write(|tx| {
-        let run = run::in_workspace(tx, &ws, run_id)?;
-        if &run.agent_id != agent_id {
-            return Err(Error::not_found("run", run_id));
-        }
-        if !run.state.is_open() {
-            return Err(Error::new(Code::NotAllowedNow, "That work has already ended."));
-        }
-        let to = agent::find(tx, &ws, &i.to)?;
-        let me = agent::in_workspace(tx, &ws, &run.agent_id)?;
-        if to.id == me.id {
-            return Err(Error::invalid("That is you."));
-        }
-        if to.state != AgentState::Active {
-            return Err(Error::new(Code::NotAllowedNow, format!("{} is not taking messages now.", to.name)));
-        }
-        let heard = mark::said(tx, &Sender::Agent { agent_id: me.id.clone() }, &text);
-        if tell_ancestor(tx, &run, &to.id, &heard)? {
-            return Ok(told(format!("{} asked for this work and will see it. Carry on.", to.name)));
-        }
-        // One thread for each pair, so they remember what they told each other.
-        let about = About { kind: "teammate".into(), id: me.id.clone() };
-        let thread: Option<String> = tx
-            .query_row(
-                "SELECT c.id FROM conversations c JOIN conversation_agents x ON x.conversation_id=c.id WHERE c.workspace_id=?1 AND c.kind='work' AND c.state='open' AND x.agent_id=?2
-                 AND json_extract(c.about,'$.type')='teammate' AND json_extract(c.about,'$.id')=?3",
-                params![ws, to.id, me.id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let thread = match thread {
-            Some(t) => t,
-            None => conversation::insert(
-                tx,
-                &ws,
-                conversation::New { title: format!("{} and {}", me.name, to.name), kind: ConversationKind::Work, agent_ids: std::slice::from_ref(&to.id), about: Some(about), parent: None, origin: "agents".into() },
-            )?,
-        };
-        let m = message::insert(tx, message::NewMessage::new(&ws, &thread, &Sender::Agent { agent_id: me.id.clone() }, vec![Part::text(text.clone())]))?;
-        let n = NewRun::new(&thread, &to.id, RunKind::Chat, &text, &c.actor).input(kind::MESSAGE, Some(m), text.clone());
-        let id = flow::start(tx, &ws, n)?;
-        if i.wait {
-            waits::on(tx, &run, WaitKind::Task, &format!("run:{id}"), &format!("{} to reply", to.name), None)?;
-        }
-        flow::next(tx, &thread)?;
-        Ok(told(if i.wait {
-            format!("Sent. You will be told what {} says. Carry on with anything else, then end your turn.", to.name)
-        } else {
-            format!("Sent to {}.", to.name)
-        }))
-    })
 }
 
 pub(crate) fn register(s: &mut Setup) {
@@ -281,8 +170,5 @@ pub(crate) fn register(s: &mut Setup) {
     );
     question::register(o);
     local_file::register(o);
-    o.add(
-        Op::write("agents.message", "Message a teammate").describe("Tell or ask another agent something. Set wait when you need the reply. For a piece of work with a result, use tasks.delegate."),
-        |c: Ctx, i: AgentMessage| async move { pass_on(&c, i) },
-    );
+    teammate::register(o);
 }

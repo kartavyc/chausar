@@ -200,7 +200,7 @@ impl Store {
     }
     /// A model may open a file long after we hand it a path. A live path can be
     /// overwritten in that gap. Use only the immutable copy of a still-available file.
-    pub(crate) fn attachment_path(&self, ws: &str, f: &File) -> Result<PathBuf> {
+    pub fn attachment_path(&self, ws: &str, f: &File) -> Result<PathBuf> {
         let changed = || Error::conflict("An attachment changed. Check the file and attach it again.");
         if f.workspace_id != ws || f.state != FileState::Live || f.draft || f.withheld.is_some() {
             return Err(changed());
@@ -788,6 +788,28 @@ pub fn sendable_revision(
         && f.sha256 == sha256
         && f.path == path
         && f.name == name)
+}
+
+/// A currently shareable revision in the workspace's own file store. A
+/// linked directory or a hidden path is not a workspace transfer source.
+pub fn workspace_revision(
+    c: &rusqlite::Connection,
+    ws: &str,
+    id: &str,
+    version: u32,
+    sha256: &str,
+) -> Result<Option<File>> {
+    let f = get_row(c, ws, id)?;
+    let path = RelPath::parse(&f.path)?;
+    Ok((f.state == FileState::Live
+        && !f.draft
+        && f.missing.is_empty()
+        && f.withheld.is_none()
+        && f.version == version
+        && f.sha256 == sha256
+        && !path.components().any(|p| p.starts_with('.'))
+        && !path.components().next().is_some_and(|p| p.eq_ignore_ascii_case(LINKED)))
+    .then_some(f))
 }
 
 pub(crate) fn get_row(c: &rusqlite::Connection, ws: &str, id: &str) -> Result<File> {

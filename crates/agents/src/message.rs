@@ -72,6 +72,12 @@ pub(crate) fn sender(kind: &str, agent: Option<String>, device: Option<String>) 
         _ => Sender::Chausar,
     }
 }
+pub(crate) fn check_emoji(emoji: &str) -> Result<()> {
+    if emoji.is_empty() || emoji.chars().count() > 8 || emoji.is_ascii() {
+        return Err(Error::invalid("Choose one emoji."));
+    }
+    Ok(())
+}
 pub fn parts(c: &Connection, id: &str) -> Result<Vec<Part>> {
     let mut q = c.prepare_cached("SELECT body FROM message_parts WHERE message_id=? ORDER BY idx")?;
     Ok(q.query_map([id], |r| json_col(r, "body"))?.collect::<rusqlite::Result<_>>()?)

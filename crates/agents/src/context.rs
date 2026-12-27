@@ -7,6 +7,7 @@ use crate::conversation::{self, ConversationKind};
 use crate::mark::{name, name_of, note, said, untrusted, word};
 use crate::message::{self, Message};
 use crate::only::within;
+use crate::own::teammate;
 use crate::plan::PlanGate;
 use crate::run::waits::kind;
 use crate::run::{Run, RunKind, flow};
@@ -244,6 +245,7 @@ pub struct Assembled {
     /// Keep a slot for older, unversioned attachments so they cannot be silently substituted.
     pub files: Vec<Option<AttachmentRevision>>,
     pub local_file: Option<String>,
+    pub teammate_files: Vec<(String, String)>,
 }
 const HISTORY_TOKENS: usize = 40_000;
 
@@ -295,9 +297,20 @@ fn left(c: &Connection, run: &Run) -> Result<Option<String>> {
 
 // Mark only the owner's text. Other parts, such as a browser excerpt, carry their
 // own boundaries and cannot open nested ones through Markdown.
-fn for_model(c: &Connection, m: &Message) -> String {
+fn for_model(c: &Connection, m: &Message, teammate_thread: bool) -> String {
     if m.sender != Sender::Owner {
-        let text = plain(&m.parts);
+        // A teammate's file receipt belongs to the person reading the chat.
+        // Only its original, checked delivery adds file inputs to the model.
+        let text = if teammate_thread && m.sender.agent_id().is_some() {
+            m.parts
+                .iter()
+                .filter(|p| !matches!(p, Part::File { .. }))
+                .filter_map(Part::plain)
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        } else {
+            plain(&m.parts)
+        };
         return if text.is_empty() { text } else { said(c, &m.sender, &text) };
     }
     m.parts
@@ -332,6 +345,7 @@ fn own_history(c: &Connection, parts: &[Part]) -> String {
 pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Told]) -> Result<Assembled> {
     let w = base::workspace(c, &run.workspace_id)?;
     let conv = conversation::get(c, &run.conversation_id)?;
+    let teammate_thread = conv.kind == ConversationKind::Work && conv.origin == "agents";
     let last = conversation::last_seq(c, &conv.id)?;
     let asked: Vec<Message> = inputs
         .iter()
@@ -358,7 +372,7 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
     let mut oldest = cut.saturating_add(1);
     for m in recent.iter().rev().take(400) {
         let mine = m.sender.agent_id() == Some(&a.id);
-        let text = if mine { own_history(c, &m.parts) } else { for_model(c, m) };
+        let text = if mine { own_history(c, &m.parts) } else { for_model(c, m, teammate_thread) };
         if text.is_empty() {
             continue;
         }
@@ -485,7 +499,7 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
         // Its own words are here only when another model said them, before a switch.
         meanwhile.push(match &m.sender {
             Sender::Agent { agent_id } if *agent_id == a.id => format!("You said:\n{}", note("you", &t)),
-            Sender::Owner => format!("The owner: {}", for_model(c, &m)),
+            Sender::Owner => format!("The owner: {}", for_model(c, &m, teammate_thread)),
             who => said(c, who, &t),
         });
     }
@@ -497,7 +511,14 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
     }
 
     let mut files = vec![];
+    let mut teammate_files = vec![];
     for i in inputs {
+        if i.kind == teammate::INPUT {
+            if let Some(id) = &i.reference {
+                teammate_files.push((i.text.clone(), id.clone()));
+            }
+            continue;
+        }
         let m = i
             .reference
             .as_deref()
@@ -532,7 +553,10 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
                 }))
             }));
         }
-        let body = for_model(c, m);
+        if let Some(guidance) = teammate::reply_guidance(c, run, m)? {
+            blocks.push(format!("[From Chausar] {guidance}"));
+        }
+        let body = for_model(c, m, teammate_thread);
         blocks.push(match (&m.sender, conv.kind) {
             (Sender::Owner, ConversationKind::Group) => format!("The owner: {body}"),
             _ => body,
@@ -554,6 +578,7 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
         memories,
         files,
         local_file: inputs.iter().find(|i| i.kind == kind::LOCAL_FILE).and_then(|i| i.reference.clone()),
+        teammate_files,
     })
 }
 /// What the work must achieve, in the voice of whoever wrote that down.

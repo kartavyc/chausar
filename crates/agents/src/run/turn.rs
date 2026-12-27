@@ -34,6 +34,7 @@ const SILENCE: Duration = Duration::from_secs(45 * 60);
 /// What a runtime gets to end in good order after it was told to stop.
 const GRACE: Duration = Duration::from_secs(30);
 const MAX_FAILURES: u32 = 5;
+const TEAMMATE_FILES_RECEIPT: &str = "A teammate shared files for this reply.";
 /// Tools that leave their own mark in the conversation, so a line saying they ran is noise.
 const UNSEEN: &[&str] = &[
     "runs.plan",
@@ -154,8 +155,13 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     let Some((run, a, s, told)) = opened else { return Ok(()) };
     live::signal(k, &run, None);
     let mut input = told.input.clone();
+    let mut teammate_receipt = false;
     if !scoped {
         input.extend(context::attachments(&ctx, &told.files).await);
+        let shared = crate::own::teammate::deliver(&ctx, &run, &told.teammate_files).await;
+        teammate_receipt = run.parent_run_id.is_none()
+            && shared.iter().any(|i| matches!(i, Input::Image { .. } | Input::File { .. }));
+        input.extend(shared);
     }
     if let Some(key) = &told.local_file {
         input.push(crate::own::local_file::take(&ctx, &run, key, &r.provider_id).unwrap_or_else(|| {
@@ -173,6 +179,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     let none = run.tools.as_ref().is_some_and(Vec::is_empty);
     let lease = if none { None } else { Some(crate::mcp::lend(k, tools.clone()).await?) };
     let (steer, steered) = mpsc::channel(32);
+    if teammate_receipt {
+        writer.add(None, Part::note(TEAMMATE_FILES_RECEIPT))?;
+    }
     live.open(&run, turn_cancel.clone(), r.runtime.capabilities().steer.then_some(steer), writer.clone());
     let cwd = agent::agent_dir(k.home(), &a)?;
     let (reopen, binding) = attempt.unzip();

@@ -76,6 +76,7 @@ export const SCOPED = [
   { file: "careers/src/payments.rs", calls: {}, lets: [], constants: ["PAYMENT_PENDING", "PAYMENT_CONFIRMED"] },
   { file: "careers/src/booking_review.rs", calls: {}, lets: [], constants: ["CHECK"] },
   { file: "agents/src/run/deliverables.rs", calls: {}, lets: [], constants: ["DELIVERY_WARNING"] },
+  { file: "agents/src/run/turn.rs", calls: {}, lets: [], constants: ["TEAMMATE_FILES_RECEIPT"] },
   // Left on a question card that nobody can answer any more.
   { file: "agents/src/own/question.rs", calls: {}, lets: [], constants: ["CLOSED"] },
   { file: "agents/src/own/local_file.rs", calls: {}, lets: [], constants: ["EXPIRED", "SUBMITTED", "DECLINED"] },

@@ -195,11 +195,14 @@ pub(crate) fn register(s: &mut Setup) {
         |c: Ctx, i: MessageReact| async move {
             let ws = c.workspace()?.to_string();
             let emoji = i.emoji.trim().to_string();
-            if emoji.is_empty() || emoji.chars().count() > 8 || emoji.is_ascii() {
-                return Err(Error::invalid("Choose one emoji."));
-            }
+            super::check_emoji(&emoji)?;
             c.write(|tx| {
                 let m = in_workspace(tx, &ws, &i.id)?;
+                if c.actor.agent_id().is_some()
+                    && conversation::in_workspace(tx, &ws, &m.conversation_id)?.origin == "agents"
+                {
+                    return Err(Error::not_found("message", &i.id));
+                }
                 let who = match &c.actor {
                     chausar_kernel::Actor::Person { device_id, .. } => device_id.clone(),
                     _ => c.actor.agent_id().map(str::to_owned).unwrap_or_else(|| c.actor.to_string()),
