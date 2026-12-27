@@ -523,7 +523,7 @@
         "id": "OB-workspace-020",
         "status": "partial",
         "file": "ui/tests/e2e/home-follow-ups.spec.ts",
-        "note": "Today ranks three items across selected servers and checks the source again before snoozing or closing. Owner choices return to the source. Other readers keep decisions locally, and simultaneous changes are not atomic."
+        "note": "Four desktop checks cover cross-server ranking, stale work and revocation. Member decisions now use the source server. The simultaneous decision test intermittently rejected both writers. The retry fix needs a new engine run."
       },
       {
         "id": "OB-workspace-021",
@@ -1499,9 +1499,9 @@
       },
       {
         "id": "OB-automation-016",
-        "status": "partial",
-        "file": "ui/tests/e2e/routine-wait.spec.ts",
-        "note": "Answer a routine question in its report chat after a restart. A newer message closes an obsolete question and a stopped run cannot be resumed with a stale answer. There is no dedicated secret-question type."
+        "status": "tested",
+        "file": "crates/agents/tests/late_answer.rs",
+        "note": "An ordinary late answer resumes the original conversation after restart. A newer message or a stopped run closes the question. Interrupted private prompts cannot resume and the answer is absent from saved chat and events."
       },
       {
         "id": "OB-automation-017",
@@ -2760,9 +2760,9 @@
         "id": "RZ-062",
         "area": "Computer",
         "name": "Pick a UI element with its role and surrounding text",
-        "status": "missing",
-        "file": "apps/desktop/src-tauri/src/screen.rs",
-        "note": "The selection picker takes pixels. No equivalent chat picker was found for a native element and its context that refuses protected elements and private surfaces before attachment.",
+        "status": "partial",
+        "file": "ui/tests/e2e/mac-element.spec.ts",
+        "note": "In a local desktop fixture a selected Mac element reaches chat only after preview, attachment and Send. Synthetic native checks cover protected elements and the command guard. Access to other apps on a physical desktop remains unverified.",
         "upstream": [
           "apps/desktop/src/main/point-ask/point-target.ts",
           "apps/desktop/src/main/point-ask/point-session.ts"
@@ -3824,9 +3824,9 @@
         "id": "RZ-152",
         "area": "Conversation",
         "name": "Compare product cards and collect a cart inside a thread",
-        "status": "missing",
-        "file": "ui/src/features/chat/visual-reply.tsx",
-        "note": "Charts and interactive replies do not include a dedicated product carousel, per-reader web-photo choice or a cart tied to items in messages.",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-products.spec.ts",
+        "note": "Compare product cards, change quantities, reopen a thread cart after engine restart, jump to the source message and clear the cart in Hindi. Engine tests isolate each reader and bind photo requests to an exact product reply. No external purchase was made.",
         "upstream": [
           "apps/web/src/pages/shell/chat/products-block.tsx",
           "apps/api/src/threads/thread-cart.ts"
@@ -4198,9 +4198,9 @@
         "id": "RZ-183",
         "area": "Administration",
         "name": "Expose bots as models to an OpenAI-compatible client",
-        "status": "missing",
-        "file": "crates/server/src/lib.rs",
-        "note": "The server exposes operations and a WebSocket. No inbound model list and chat completions interface that maps the last user message into a bot’s existing chat was found.",
+        "status": "partial",
+        "file": "crates/engine/tests/openai_compat.rs",
+        "note": "Opt-in model listing, isolated conversations, streaming, disconnect, revocation and export filtering passed with a simulated provider. Review found overly broad client credentials and access through ordinary conversation operations. The API is not ready for use with other readers.",
         "upstream": [
           "apps/api/src/bot-access/openai-compat.ts",
           "apps/api/src/bot-access/public-api-routes.ts"
@@ -4247,9 +4247,9 @@
         "id": "RZ-187",
         "area": "Administration",
         "name": "Forward audit events to a monitoring service",
-        "status": "missing",
-        "file": "crates/cli/src/logging.rs",
-        "note": "The CLI redacts and rotates local logs. No dedicated forwarding destination with a saved audit cursor and delayed delivery for late commits was found.",
+        "status": "partial",
+        "file": "crates/server/src/audit_forwarding.rs",
+        "note": "Four local checks cover owner control, endpoint validation, redacted forwarding after a delay, cursor recovery and an uncertain delivery held for review. No live monitoring receiver was used.",
         "upstream": [
           "packages/adapters/src/webhooks/audit-forwarding.ts",
           "docs/self-host-audit-log.md"
@@ -4308,9 +4308,9 @@
         "id": "RZ-192",
         "area": "Administration",
         "name": "Restrict personal integrations across an organization",
-        "status": "missing",
-        "file": "ui/src/features/agents/powers.tsx",
-        "note": "The owner can narrow an individual agent’s tools. No organization policy was found to disable personal servers, plugins and custom APIs for every space while retaining their saved configuration.",
+        "status": "tested",
+        "file": "ui/tests/e2e/team-integration-policy.spec.ts",
+        "note": "A saved-team owner can pause and restore personal integrations in English and Hindi. Engine tests cover an active process, saved configuration, restoring access and denying changes by a former owner. External services were simulated.",
         "upstream": [
           "packages/db/src/spaces/organization-policy.ts",
           "docs/integrations.md"
