@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "EraseDepartingClient")]
 struct Input {
     installation: String,
     record: String,

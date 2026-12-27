@@ -12,6 +12,7 @@ use serde_json::json;
 
 #[derive(Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "DesktopPageTarget")]
 struct Page {
     id: String,
     page: String,
