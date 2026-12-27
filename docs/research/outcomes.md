@@ -13,13 +13,13 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | Chat → Edit queued message | Save different wording in another window. The older window must retain its edit without overwriting or releasing the new one. | chat-queue-conflict | 1 | conflict.png |
 | Agents → Computers | Switch with number keys. Preserve drafts, personal shortcuts and reader restrictions. | agent-computers | 4 | numbered.png |
 | Browser → Take over | Deny a reader, recover a lost frame and decline a request after restart. | browser-private | 3 | recovered.png |
-| People → Personal and shared rooms | Reload and restart the local engine. Check access codes, two personal spaces and a shared task. One member reading the result must leave it unread for the other. | two-people | 12 | two-members.png shared-task.png |
+| People → Personal and shared rooms | Reload and restart the local engine. Check access codes, two personal spaces and a shared task. One member reading the result must leave it unread for the other. | two-people | 12 | two-members.png shared-task.png one-left.png |
 | Work → Overview | Open a finished task and its evidence. Change the task and check the overview again. | work-overview | 2 | proof.png |
 | Content → Compare cuts | Annotate the longer ending and export the feedback without changing the clips. | content-compare | 1 | together.png |
 | Content → Cut from words | Reorder passages, correct captions and inspect the exported media. | content-word-cut | 1 | cut.mp4 |
 | Content → SEO link review | Import real-format local files. Exclude existing body links, switch destinations, recover a missing label, try a broken sitemap and export only checked rows. No website requests. | content-links | 2 | link-review-1440.png link-review-390.png |
 | Home → Start a chat | Preview the request in the selected workspace. Verify the attachment decision on a small screen. | first-choice | 2 | home-first.png chat-pricing-mobile.png |
-| Chat → New task | Keep drafts independent across turns and at narrow widths. Reassign the job, verify the new attempt and check the old receipt. | chat-jobs | 4 | quick-start.png threads.png attempts.png hindi.png |
+| Chat → New task | Keep drafts independent across turns and at narrow widths. Reassign the job, verify the new attempt and check the old receipt. | chat-jobs | 5 | quick-start.png threads.png attempts.png hindi.png waiting.png |
 | Chat → Review the reply | Leave a plan step open. A completion alert must give way to a review without retrying or exposing private notes. | agent-finish | 1 | finish-check.png |
 | Inbox → Check now | Distinguish a Gmail chat link from inbox access. Resume incomplete setup, switch accounts and try to repeat a paused check. | gmail-sync | 5 | gmail-inbox.png gmail-gap.png gmail-checked.png gmail-pause-hi.png |
 | Marketplace → Skill sets | Select part of a set, check existing installs and interrupt a receipt. Do not send the example or continue on an unresolved install. | market-sets | 4 | discover.png review-small.png |
@@ -29,6 +29,8 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | Calendar → Check booking | Change the time and attendees, then cancel the provider event. Checking must never rebook. | calendar-check | 1 | booking-desktop.png booking-phone-hi.png |
 | Job search → Interview calendar | Disconnect the calendar and recover on the original account. Compare a later booking change with the confirmed interview. | careers-interview-calendar | 2 | calendar-recovery.png interview-mismatch.png |
 | Chat → Drop a file | Open two chats and a folder. Interleave slow and fast drops. A hidden pane, overlay or ambiguous location must never receive the file. | desktop-drop | 2 | split-drops.png |
+| Inbox → Check Sent | Delay a Gmail response and change workspace. Confirm that an uncertain receipt keeps the draft and cannot cause a second send. | gmail-sent | 2 | sent-check.png sent-phone-hi.png |
+| Content → Resume checks | Stop checks while a provider might still charge. Reload, change account and try to resume. No payment or new order should follow. | content-resume | 1 | paused-job.png changed-account.png |
 
 ## Repeat locally
 

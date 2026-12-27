@@ -20,14 +20,16 @@ import { useWho } from "@/features/agents/use-agents";
 import { NewTask } from "@/features/work/new-task";
 import { taskProblem, taskWords } from "@/features/work/words";
 import { t } from "@/i18n";
-import { Button, Dialog, IconButton, Load, StateLabel, Time, cx, store, useStore } from "@/kit";
+import { Button, Dialog, IconButton, Load, StateLabel, Time, cx, useStore } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useNarrow } from "@/shell/layout";
 import { useCan } from "@/shell/role";
 import { useDraftKey } from "./drafts";
+import { seen } from "./job-activity";
+import { useQueryValue } from "@/shell/router";
 
 const topics = ["agents", "conversations", "runs", "devices", "privacy"];
-const seen = store<Record<string, string>>("chausar.chat-task-reviews", {});
+
 type Props = { chat: Conversation; quote?: (text: string) => void };
 type Review = { leave?: () => void; job: ChatJob; scope: string; close: () => void; quote?: Props["quote"] };
 
@@ -225,9 +227,11 @@ function AllJobs({
   scope,
   close,
   start,
+  initial,
   quote,
-}: Props & { scope: string; close: () => void; start?: () => void }) {
-  const [focus, choose] = useState<ChatJobFocus>();
+}: Props & { scope: string; close: () => void; start?: () => void; initial?: ChatJobFocus }) {
+  const [focus, choose] = useState<ChatJobFocus | undefined>(initial);
+  const reviewed = useStore(seen);
   const [offset, move] = useState(0);
   const [current, select] = useState<string>();
   const page = useOp("tasks.chat_jobs", { id: chat.id, focus, offset }, { topics });
@@ -276,6 +280,11 @@ function AllJobs({
       <Load query={page}>
         {(p) => (
           <>
+            {focus === "completed" && p.completed > 12 && (
+              <p className="py-2 text-xs text-fg2">
+                {t("The chat list checks the 12 latest results. You can review older ones here.")}
+              </p>
+            )}
             {p.jobs.length === 0 && <p className="py-4 text-sm text-fg2">{t("No tasks with this status")}</p>}
             {p.jobs.map((job) => (
               <div key={job.id} className="border-t border-line">
@@ -306,7 +315,11 @@ function AllJobs({
                         {agentName(byId.get(job.agent_id))} · <Time at={job.ended_at ?? job.updated_at} />
                       </span>
                     </span>
-                    <Status job={job} />
+                    {job.state === "done" && reviewed[scope + job.id] !== job.revision ? (
+                      <span className="shrink-0 text-xs font-medium text-link">{t("New result")}</span>
+                    ) : (
+                      <Status job={job} />
+                    )}
                   </button>
                 )}
               </div>
@@ -343,6 +356,13 @@ function JobStrip({ chat, quote, scope }: Props & { scope: string }) {
   const page = useOp("tasks.chat_jobs", { id: chat.id }, { enabled, topics });
   const [id, select] = useState<string>();
   const [dialog, setDialog] = useState<"all" | "new">();
+  const [requested, setRequested] = useQueryValue("jobs");
+  const initial =
+    requested === "completed" || requested === "active" || requested === "attention" ? requested : undefined;
+  const end = () => {
+    if (initial) setRequested(null);
+    setDialog(undefined);
+  };
   const bar = useRef<HTMLDivElement>(null);
   const data = page.data;
   const picked = data?.jobs.find((j) => attempt(j) === id);
@@ -372,7 +392,7 @@ function JobStrip({ chat, quote, scope }: Props & { scope: string }) {
   if (!enabled) return null;
   if (dialog === "new" && can("tasks.create"))
     return <NewTask conversation={chat} onClose={() => setDialog(undefined)} />;
-  if (status.state !== "online" || page.error || !data || (!count(data) && !dialog)) return null;
+  if (status.state !== "online" || page.error || !data || (!count(data) && !dialog && !initial)) return null;
   return (
     <section
       aria-label={t("Background tasks")}
@@ -426,13 +446,21 @@ function JobStrip({ chat, quote, scope }: Props & { scope: string }) {
           <ReviewJob job={picked} scope={scope} quote={quote} close={close} />
         </div>
       )}
-      {dialog === "all" && (
+      {(dialog === "all" || initial) && (
         <AllJobs
           chat={chat}
           scope={scope}
           quote={quote}
-          close={() => setDialog(undefined)}
-          start={can("tasks.create") ? () => setDialog("new") : undefined}
+          initial={initial}
+          close={end}
+          start={
+            can("tasks.create")
+              ? () => {
+                  end();
+                  setDialog("new");
+                }
+              : undefined
+          }
         />
       )}
     </section>

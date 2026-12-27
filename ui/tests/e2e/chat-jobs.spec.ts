@@ -115,7 +115,14 @@ test("background jobs stay in their own chat, in Hindi on a narrow screen", asyn
   await page.addInitScript(() => {
     localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" }));
   });
-  await app.open(page, "/chat/" + c.id, ws);
+  await app.open(page, "/chat", ws);
+  const link = page.getByRole("link", { name: /Summer launch के काम/ });
+  await expect(link).toHaveText("नया नतीजा");
+  await page.screenshot({ path: info.outputPath("narrow-jobs.png") });
+  await link.click();
+  const all = page.getByRole("dialog", { name: "इस चैट के काम" });
+  await expect(all.getByRole("button", { name: /Identify promising leads/ })).toBeVisible();
+  await page.keyboard.press("Escape");
   const jobs = page.getByRole("region", { name: "साथ चल रहे काम" });
   await jobs.getByRole("button", { name: /Identify promising leads/ }).click();
   await expect(jobs.getByRole("button", { name: "काम की चैट खोलें" })).toBeVisible();
@@ -157,6 +164,8 @@ test("the same job on a second agent drops the first preview, preserves receipts
   )) as Task;
   expect(second.run_id).not.toEqual(first.run_id);
   await expect(chip).toHaveAttribute("aria-expanded", "false");
+  const row = page.getByRole("link", { name: /Tasks in Stock review/ });
+  await expect(row).toHaveAccessibleName(/open task/);
   await expect(jobs.getByText("Here is a short answer.")).toHaveCount(0);
   await chip.click();
   await expect(jobs.getByText("Ira", { exact: true })).toBeVisible();
@@ -170,6 +179,7 @@ test("the same job on a second agent drops the first preview, preserves receipts
   await expect(page).toHaveURL(new RegExp(first.run_id!));
   await page.getByRole("button", { name: "Close panel" }).click();
   await expect(chip).toHaveAccessibleName(/New result/, { timeout: 15000 });
+  await expect(row).toHaveAccessibleName(/New result/);
   await chip.click();
   await expect(jobs.getByText(/Line 1 of the list/)).toBeVisible();
   await expect(jobs.getByText("Here is a short answer.")).toHaveCount(0);
@@ -209,4 +219,54 @@ test("a missing prerequisite has a reason in the agent dock and cancellation rem
   await page.screenshot({ path: info.outputPath("dock.png") });
   await app.call("tasks.update", { id: job.id, event: "cancel" }, ws);
   await expect(jobs).toHaveCount(0);
+});
+
+test("chat list reads one status batch with no result bodies and opens waiting work from its row", async ({
+  page,
+  app,
+}, info) => {
+  const ws = await app.workspace("Article room");
+  const c = (await app.call("conversations.create", { title: "Press review" }, ws)) as Conversation;
+  for (let i = 0; i < 24; i++) await app.call("conversations.create", { title: "Review " + i }, ws);
+  const before = (await app.call("tasks.create", { title: "First draft" }, ws)) as Task;
+  await app.call(
+    "tasks.create",
+    {
+      agent_id: c.agent_ids[0],
+      title: "Publish checklist",
+      about: { type: "conversation", id: c.id },
+      depends_on: [before.id],
+    },
+    ws,
+  );
+  const batches: string[][] = [];
+  const jobs: string[] = [];
+  page.on("websocket", (socket) =>
+    socket.on("framesent", ({ payload }) => {
+      const frame = JSON.parse(String(payload));
+      if (frame.op === "tasks.chat_activity") batches.push(frame.input.ids);
+      if (frame.op === "tasks.chat_jobs") jobs.push(frame.input.id);
+    }),
+  );
+  await app.open(page, "/chat/new", ws);
+  const row = page.getByRole("link", { name: /Tasks in Press review/ });
+  await expect(row).toHaveAccessibleName(/open task/);
+  await page.getByRole("button", { name: "Filter conversations" }).click();
+  await page.getByText("Unfinished work", { exact: true }).click();
+  await expect(row).toBeVisible();
+  await expect(page.getByRole("link", { name: "Review 2", exact: true })).toHaveCount(0);
+  expect(batches).toHaveLength(1);
+  expect(batches[0]).toHaveLength(25);
+  expect(jobs).toEqual([]);
+  await app.call("tasks.update", { id: before.id, event: "cancel" }, ws);
+  await expect(row).toHaveAccessibleName(/Needs your help/);
+  await row.click();
+  const all = page.getByRole("dialog", { name: "Tasks in this chat" });
+  await expect(all.getByRole("button", { name: /Needs your help 1/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await all.getByRole("button", { name: /Publish checklist/ }).click();
+  await expect(all.getByText(/First draft/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath("waiting.png") });
 });

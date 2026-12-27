@@ -443,6 +443,15 @@ pub async fn check_sent(ctx: &Ctx, id: &str) -> Result<Message> {
         return Ok(m);
     }
     let t = ctx.read(|c| super::thread(c, &ws, &m.thread_id))?;
+    // Older callers use this operation. They must not bypass the Gmail
+    // proof check through a renamed or reassigned thread.
+    if t.channel == "gmail"
+        || m.receipt_id.as_deref().is_some_and(|r| {
+            ctx.read(|db| Ok(chausar_kernel::external::get(db, r)?.tool == "gmail.send")).unwrap_or(true)
+        })
+    {
+        return super::gmail::check(ctx, id).await;
+    }
     let (_, man) = hub.connector(&t.channel)?;
     if !man.verbs.iter().any(|v| v.name == "find_sent") {
         return Err(Error::new(Code::Missing, format!("{} cannot look up sent messages.", man.name))
@@ -733,8 +742,12 @@ pub fn register(s: &mut Setup) {
         Ok::<Done, Error>(DONE)
     });
     o.add(
+        Op::new(Effect::Fetch, "inbox.check_gmail", "Check the original Gmail Sent folder").ui_only(),
+        |c: Ctx, i: CheckSent| async move { super::gmail::check(&c, &i.message_id).await },
+    );
+    o.add(
         Op::new(Effect::Fetch, "inbox.check_sent", "Check whether an unclear message was sent")
-            .describe("Look for the message in the account's sent folder by its Message-ID and settle its receipt either way."),
+            .describe("Look in the original account’s sent folder by Message-ID. Gmail requires the owner and an exact match."),
         |c: Ctx, i: CheckSent| async move { check_sent(&c, &i.message_id).await },
     );
     o.add(

@@ -282,8 +282,8 @@
       {
         "id": "OB-messaging-019",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-picture.spec.ts",
-        "note": "Move the exact version of an attached picture to Content after reviewing visibility. A variation has its own quote. Paid generation and time-limited recovery copies remain unverified."
+        "file": "ui/tests/e2e/content-resume.spec.ts",
+        "note": "Send the selected picture to Content or request a priced variation. Stopping a remote generation warns that the provider may still charge. Accepted jobs can resume checks on their original account. Chat playback, live provider recovery and expiring links remain unverified."
       },
       {
         "id": "OB-messaging-020",
@@ -312,8 +312,8 @@
       {
         "id": "OB-messaging-024",
         "status": "partial",
-        "file": "ui/src/features/chat/team.tsx",
-        "note": "Active work lists who is awaited. I found no restart test restoring the visible list."
+        "file": "ui/tests/e2e/chat-jobs.spec.ts",
+        "note": "The chat list links directly to waiting or completed work without reading result text. Its new-result marker covers the twelve most recent completions per chat. Tasks retain previous attempts. Full provider-side waiting and restart behaviour remains unverified."
       },
       {
         "id": "OB-messaging-025",
@@ -846,8 +846,8 @@
       {
         "id": "OB-communications-009",
         "status": "partial",
-        "file": "ui/tests/e2e/inbox-assist.spec.ts",
-        "note": "Agents read conversations, draft replies and request sends. The owner manages shared replies and signatures per account. Mailbox organisation and agent editing of signatures are incomplete."
+        "file": "crates/connect/tests/gmail_sent.rs",
+        "note": "Agents read conversations, draft replies and request sends. For a lost Gmail reply, owners can check Sent for the exact message on its original account without resending. Live mail, mailbox organisation and agent editing of signatures remain open."
       },
       {
         "id": "OB-communications-010",
@@ -1814,8 +1814,8 @@
         "area": "Conversation",
         "name": "Activity list sorted by recent changes",
         "status": "partial",
-        "file": "ui/tests/e2e/sidebar-activity.spec.ts",
-        "note": "Quick switch lists working and waiting agents, links to current work and keeps recent and pinned chats separate. It is not a single feed of every kind of change.",
+        "file": "ui/tests/e2e/chat-jobs.spec.ts",
+        "note": "Quick switch lists working and waiting agents. The chat list also shows blocked tasks and new results. It keeps drafts when reviewing another chat. A single feed sorted by every type of change remains missing.",
         "upstream": [
           "packages/adapters/src/events/space-events.ts"
         ]
@@ -2132,9 +2132,9 @@
         "id": "RZ-036",
         "area": "Pages & media",
         "name": "Generate media using selected providers",
-        "status": "unverified",
-        "file": "ui/tests/e2e/chat-picture.spec.ts",
-        "note": "Image variation can use the exact selected attachment. Local examples cover approval, prices, receipts and usage limits. No paid provider was contacted.",
+        "status": "partial",
+        "file": "crates/content/tests/generation.rs",
+        "note": "An accepted generation can resume checks by its original receipt. Local tests cover a stop during submission, a restart, two simultaneous resumes, a changed account and a moved workspace. No paid provider was contacted.",
         "upstream": [
           "packages/adapters/src/media/media-generation-factory.ts"
         ]

@@ -33,6 +33,7 @@ import { MovedList } from "@/features/connections/moved";
 import { useQueryValue } from "@/shell/router";
 import { Assign, CustomerName, PersonTools } from "./people";
 import { Follow } from "./follow";
+import { CheckGmail } from "./check-gmail";
 import { SavedDraft } from "./saved-draft";
 import { Attach, FileList, useSelection, selections, type Picked } from "./files";
 import { SavedReplies } from "./library";
@@ -400,7 +401,21 @@ function Conversation({
             {v.messages
               .filter((m) => m.delivery !== "draft")
               .map((m) => (
-                <Bubble key={m.id} m={m} />
+                <Bubble
+                  key={m.id}
+                  m={m}
+                  gmail={
+                    v.thread.channel === "gmail" && m.direction === "out" && m.delivery === "uncertain" ? (
+                      <CheckGmail
+                        key={v.thread.connection_id}
+                        message={m}
+                        route={v.route}
+                        account={account(v.thread.connection_id)}
+                        refresh={() => void view.refetch()}
+                      />
+                    ) : undefined
+                  }
+                />
               ))}
           </ol>
           <Follow key={JSON.stringify([id, v.thread.waiting_on, v.thread.connection_id, v.route])} view={v} />
@@ -436,7 +451,7 @@ function Conversation({
   );
 }
 
-function Bubble({ m }: { m: InboxMessage }) {
+function Bubble({ m, gmail }: { m: InboxMessage; gmail?: React.ReactNode }) {
   const out = m.direction === "out";
   return (
     <li className={out ? "self-end max-w-[80%]" : "self-start max-w-[80%]"}>
@@ -451,15 +466,18 @@ function Bubble({ m }: { m: InboxMessage }) {
       <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-mute wrap-anywhere">
         <Time at={m.sent_at} />
         {out && m.delivery && <StateLabel state={m.delivery} />}
-        {m.error && <span className="text-fail">{said(m.error)}</span>}
+        {!gmail && m.error && <span className="text-fail">{said(m.error)}</span>}
         {m.delivery === "queued" && m.scheduled_for != null && <Time at={m.scheduled_for} />}
-        {m.delivery === "uncertain" && <span>{t("Check the sent folder before writing again.")}</span>}
+        {!gmail && m.delivery === "uncertain" && (
+          <span>{t("Check the sent folder before writing again.")}</span>
+        )}
         {m.receipt_id && canOpen("receipt") && (
           <Button size="sm" kind="ghost" onClick={() => openPanel("receipt", m.receipt_id!)}>
             {t("View receipt")}
           </Button>
         )}
       </p>
+      {gmail}
     </li>
   );
 }

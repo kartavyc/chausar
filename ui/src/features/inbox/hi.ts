@@ -1,4 +1,17 @@
 export const hi = {
+  "Check Sent": "भेजे गए ईमेल जाँचें",
+  "Gmail Sent · {account}": "Gmail के भेजे गए ईमेल · {account}",
+  "Checking for this exact email…": "इसी ईमेल को खोज रहे हैं…",
+  "No exact match yet. Gmail can take time. Wait and check again before writing another email.":
+    "अभी तक यह ईमेल नहीं मिला। Gmail में थोड़ी देर लग सकती है। नया ईमेल लिखने से पहले कुछ देर बाद फिर जाँचें।",
+  "Check Sent in the original Gmail account. This email wasn’t resent.":
+    "जिस Gmail खाते से भेजा था, उसमें भेजे गए ईमेल जाँचें। यह ईमेल दोबारा नहीं भेजा गया।",
+  "Gmail asked us to pause. Try again later.": "Gmail ने रुकने को कहा है। थोड़ी देर बाद फिर कोशिश करें।",
+  "Couldn’t confirm the send. Check your connection and try again.":
+    "ईमेल भेजे जाने की पुष्टि नहीं हुई। इंटरनेट जाँचें और फिर कोशिश करें।",
+  "Found in Gmail Sent.": "Gmail में भेजे गए ईमेल में मिला।",
+  "Check whether Gmail sent this email. This won’t send it again.":
+    "जाँचें कि Gmail ने यह ईमेल भेजा था या नहीं। इसे दोबारा नहीं भेजा जाएगा।",
   "This file changed. Copy the text and attach the correct version in a new reply.":
     "फ़ाइल बदल गई है। शब्द कॉपी करके नए जवाब में सही संस्करण जोड़ें।",
   "Only finished files that are cleared for sharing can be attached.":

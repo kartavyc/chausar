@@ -69,8 +69,13 @@ async fn direct_delegation_only_never_nested_jobs_even_with_a_forged_subject() {
     assert_eq!(page["active"], 1);
     assert_eq!(page["jobs"][0]["title"], "Build a brief");
     let other = d.chat().await;
+    let inputs = json!({"ids":[chat, other, chat]});
+    let summary = d.ok("tasks.chat_activity", inputs.clone()).await;
+    assert_eq!(summary, json!([{"id":chat,"active":1,"attention":0,"completed":0,"recent":[]}]));
+    assert!(d.call("tasks.chat_activity", json!({"ids":vec![chat.clone();201]})).await.is_err());
     assert_eq!(list(&d, &other).await["jobs"], json!([]));
     let agent = d.owner().with_actor(Actor::Agent { run_id: root.clone(), agent_id: id(&d.lead().await) });
+    assert!(agent.call("tasks.chat_activity", inputs.clone()).await.is_err());
     assert!(agent.call("tasks.chat_jobs", json!({"id":chat})).await.is_err());
     assert!(d.call("tasks.chat_jobs", json!({"id":page["jobs"][0]["conversation_id"]})).await.is_err());
     d.k.db()
@@ -88,6 +93,7 @@ async fn direct_delegation_only_never_nested_jobs_even_with_a_forged_subject() {
         .unwrap();
     assert_eq!(list(&d, &chat).await["jobs"], json!([]));
     assert_eq!(list(&d, &other).await["jobs"], json!([]));
+    assert_eq!(d.ok("tasks.chat_activity", inputs).await, json!([]));
     d.ok("runs.stop", json!({"id":root})).await;
 }
 
@@ -124,6 +130,12 @@ async fn counts_and_filtered_paging_include_only_available_assigned_work() {
     d.ok("tasks.update", json!({"id":before,"event":"cancel"})).await;
     let page = d.ok("tasks.chat_jobs", json!({"id":chat,"focus":"attention"})).await;
     assert_eq!(page["attention"], 14);
+    assert_eq!(
+        d.ok("tasks.chat_activity", json!({"ids":[chat]})).await,
+        json!([{"id":chat,"active":0,"attention":14,"completed":0,"recent":[]}])
+    );
+    d.ok("conversations.archive", json!({"id":chat})).await;
+    assert_eq!(d.ok("tasks.chat_activity", json!({"ids":[chat]})).await, json!([]));
     assert_eq!(page["active"], 0);
     assert!(page["jobs"][0]["problem"].as_str().unwrap().contains("First"));
     assert!(d.brain.seen().is_empty());
@@ -146,8 +158,50 @@ async fn never_cross_a_workspace_or_revoked_grant_or_any_other_chat() {
     let target = id(&owner.call("conversations.create", json!({})).await.unwrap());
     for role in [Role::Viewer, Role::Member] {
         let revoked = owner.clone().with_actor(Actor::Person { device_id: "revoked".into(), role });
+        assert!(revoked.call("tasks.chat_activity", json!({"ids":[target]})).await.is_err());
         assert!(revoked.call("tasks.chat_jobs", json!({"id":target})).await.is_err());
     }
     d.ok("conversations.archive", json!({"id":chat})).await;
     assert!(d.call("tasks.chat_jobs", json!({"id":chat})).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn list_stamps_only_cover_the_latest_completed_page_and_never_load_a_result() {
+    let d = Desk::new(Scripted::replying(|_| vec![answer("Confidential result")])).await;
+    let chat = d.chat().await;
+    let agent = id(&d.lead().await);
+    let outside = d.chat().await;
+    for i in 0..15 {
+        let job = d
+            .ok(
+                "tasks.create",
+                json!({"title":format!("Sensitive task {i}"),"agent_id":agent,
+            "about":{"type":"conversation","id":if i==0{&outside}else{&chat}}}),
+            )
+            .await;
+        d.until(&text(&job, "run_id"), "done").await;
+    }
+    let inputs = json!({"ids":[chat]});
+    let summary = d.ok("tasks.chat_activity", inputs.clone()).await;
+    let page = list(&d, &chat).await;
+    let stamps: Vec<_> = page["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|j| json!({"id":j["id"],"revision":j["revision"]}))
+        .collect();
+    assert_eq!(stamps.len(), 12);
+    assert_eq!(summary, json!([{"id":chat,"active":0,"attention":0,"completed":14,"recent":stamps}]));
+    assert!(!summary.to_string().contains("Sensitive task"));
+    assert!(!summary.to_string().contains("Confidential result"));
+    let other = id(&d.ok("workspaces.create", json!({"name":"Other","kind":"business"})).await);
+    assert_eq!(
+        d.k.ctx(Actor::Owner, Some(&other)).call("tasks.chat_activity", inputs.clone()).await.unwrap(),
+        json!([])
+    );
+    let job = &page["jobs"][0];
+    d.ok("tasks.update", json!({"id":job["id"],"event":"reopen"})).await;
+    let after = d.ok("tasks.chat_activity", inputs).await;
+    assert_eq!(after[0]["completed"], 13);
+    assert!(!after.to_string().contains(job["revision"].as_str().unwrap()));
 }

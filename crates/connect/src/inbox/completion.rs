@@ -20,7 +20,12 @@ pub(super) fn accepted(
         "UPDATE inbox_messages SET external_id=?, sent_at=? WHERE id=?",
         params![answer["id"].as_str(), at, id],
     )?;
-    tx.execute("UPDATE inbox_outbox SET receipt_id=?, error=NULL WHERE id=?", params![receipt, id])?;
+    let state: String = tx.query_row(
+        "UPDATE inbox_outbox SET receipt_id=?, error=NULL WHERE id=? RETURNING state",
+        params![receipt, id],
+        |r| r.get(0),
+    )?;
+    let recovered = state == "uncertain";
     if let Some(th) = answer["thread"].as_str()
         && t.external_thread.starts_with("new:")
     {
@@ -31,6 +36,7 @@ pub(super) fn accepted(
     if current.last_inbound_at.is_none_or(|last| last <= at)
         && current.last_inbound_at == t.last_inbound_at
         && current.state != super::ThreadState::Closed
+        && (!recovered || current.last_message_at <= at)
     {
         tx.execute(
             "UPDATE inbox_threads SET last_message_at=max(last_message_at,?), unread=0, waiting_on=?, remind_at=NULL WHERE id=?",
@@ -39,7 +45,11 @@ pub(super) fn accepted(
         super::reminders::cancel_replaced(tx, &t.id, id)?;
         tx.advance::<ThreadMachine>(&t.id, ThreadEvent::Replied, None)?;
     }
-    tx.advance::<OutboxMachine>(id, OutboxEvent::Accept, None)?;
+    tx.advance::<OutboxMachine>(
+        id,
+        if recovered { OutboxEvent::FoundSent } else { OutboxEvent::Accept },
+        None,
+    )?;
     super::timer::accepted(tx, id)?;
     tx.emit(NewEvent::new(
         &t.workspace_id,

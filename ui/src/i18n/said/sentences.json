@@ -1761,6 +1761,10 @@
       "crate": "agents"
     },
     {
+      "text": "Background work in the chat list",
+      "crate": "agents"
+    },
+    {
       "text": "Backups",
       "crate": "cli"
     },
@@ -2661,6 +2665,10 @@
       "crate": "browser"
     },
     {
+      "text": "Check the original Gmail Sent folder",
+      "crate": "connect"
+    },
+    {
       "text": "Check the original for private records, account details or secrets before sharing.",
       "crate": "market"
     },
@@ -3209,6 +3217,10 @@
       "crate": "connect"
     },
     {
+      "text": "Choose up to 200 conversations.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose up to six current fields and a live record list with at most 100 rows.",
       "crate": "dashboards"
     },
@@ -3674,6 +3686,10 @@
     },
     {
       "text": "Costs money: fal charges per image, per second of video or per run, depending on the model. Chausar quotes each one and asks before spending.",
+      "crate": "connect"
+    },
+    {
+      "text": "Could not check Gmail. Nothing was resent.",
       "crate": "connect"
     },
     {
@@ -5290,6 +5306,18 @@
     },
     {
       "text": "Gmail asked us to wait before checking again.",
+      "crate": "connect"
+    },
+    {
+      "text": "Gmail did not return a message reference. Check Sent before writing again.",
+      "crate": "connect"
+    },
+    {
+      "text": "Gmail has not confirmed this exact message. Wait and check Sent again. Nothing was resent.",
+      "crate": "connect"
+    },
+    {
+      "text": "Gmail needs a pause. Check Sent again later.",
       "crate": "connect"
     },
     {
@@ -8183,6 +8211,10 @@
     {
       "text": "Only the owner can change when long chats are shortened.",
       "crate": "agents"
+    },
+    {
+      "text": "Only the owner can check Gmail Sent.",
+      "crate": "connect"
     },
     {
       "text": "Only the owner can check Gmail sync.",
@@ -14245,6 +14277,10 @@
       "crate": "content"
     },
     {
+      "text": "The original Gmail account or receipt is unavailable. Check Sent in that account before writing again.",
+      "crate": "connect"
+    },
+    {
       "text": "The original chart or table is no longer available.",
       "crate": "dashboards"
     },
@@ -15839,6 +15875,10 @@
     {
       "text": "This edit is too large for quick playback. Check individual frames or export the video.",
       "crate": "content"
+    },
+    {
+      "text": "This email is already being checked.",
+      "crate": "connect"
     },
     {
       "text": "This ending was drawn in the workflow itself.",

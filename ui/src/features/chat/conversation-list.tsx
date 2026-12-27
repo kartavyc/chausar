@@ -1,3 +1,4 @@
+import { JobLink, useJobActivity, type Activity } from "./job-activity";
 import { useChatMark } from "./mark-chat";
 import { previews } from "@/kit/privacy";
 import { conversationPreview } from "@/features/chat/summary";
@@ -58,13 +59,16 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
     filter === "archived" ? { include_archived: true, limit: 1000 } : {},
     { topics: ["messages", "runs"] },
   );
+  const activity = useJobActivity(filter === "archived" ? [] : (all.data ?? []), draftKey);
   const typed = useDeferredValue(text.trim());
   const search = typed.toLowerCase();
   const matches = (c: Conversation) => {
     if (filter === "archived") return c.state === "archived";
     if (filter === "team") return c.kind === "group";
-    if (filter === "active") return c.active.length > 0 || c.queued > 0;
-    if (filter === "unread") return c.unread > 0;
+    const work = activity.get(c.id);
+    if (filter === "active")
+      return c.active.length > 0 || c.queued > 0 || !!work?.active || !!work?.attention;
+    if (filter === "unread") return c.unread > 0 || !!work?.fresh;
     return true;
   };
   const selected = (all.data ?? []).filter(matches);
@@ -139,6 +143,7 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
                   <Item
                     key={c.id}
                     c={c}
+                    work={activity.get(c.id)}
                     actor={actor}
                     mark={c.id === current ? undefined : mark(c)}
                     draftKey={draftKey(c.id)}
@@ -168,6 +173,7 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
 }
 
 type ItemProps = {
+  work?: Activity;
   mark: ReturnType<ReturnType<typeof useChatMark>>;
   actor: ReturnType<typeof useWho>["actor"];
   draftKey: string;
@@ -177,7 +183,7 @@ type ItemProps = {
   on: boolean;
   onOpen?: () => void;
 };
-function Item({ c, mark, actor, asleep, needs, on, onOpen, draftKey }: ItemProps) {
+function Item({ c, work, mark, actor, asleep, needs, on, onOpen, draftKey }: ItemProps) {
   const { jumpingRef } = useListNavigation();
   const draft = useHasDraft(draftKey);
   const excerpts = useStore(previews, (p) => p.excerpts);
@@ -188,6 +194,12 @@ function Item({ c, mark, actor, asleep, needs, on, onOpen, draftKey }: ItemProps
   const can = useCan();
   const { state } = progress(c, asleep, byId);
   const label = progressLabel(state);
+  const preview = excerpts ? conversationPreview(c.preview) : "";
+  const compact = !!(
+    (needs && !asleep) ||
+    label ||
+    (preview && (c.unread || (!work?.fresh && !work?.attention)))
+  );
   // The first agent is the default responder, not necessarily the writer.
   // A system line (including imports) or an older server has no human attribution.
   const first = byId.get(c.agent_ids[0] ?? "");
@@ -275,7 +287,7 @@ function Item({ c, mark, actor, asleep, needs, on, onOpen, draftKey }: ItemProps
               >
                 {label}
               </span>
-            ) : excerpts ? (
+            ) : excerpts && (!work || compact) ? (
               <span className={cx("truncate", c.unread > 0 && "text-fg2")}>
                 {who && (
                   <>
@@ -283,9 +295,10 @@ function Item({ c, mark, actor, asleep, needs, on, onOpen, draftKey }: ItemProps
                     {": "}
                   </>
                 )}
-                {conversationPreview(c.preview) || t("Empty")}
+                {preview || t("Empty")}
               </span>
             ) : null}
+            {work && <JobLink activity={work} chat={c} compact={compact} current={on} onOpen={onOpen} />}
             {c.unread > 0 && !on ? (
               <span className="ml-auto rounded-full bg-accent-soft px-1.5 text-xs font-semibold text-accent-text">
                 {c.unread}

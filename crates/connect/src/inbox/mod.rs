@@ -9,6 +9,7 @@
 mod assist;
 pub(crate) mod completion;
 mod facts;
+mod gmail;
 pub mod ingest;
 mod library;
 pub mod ops;

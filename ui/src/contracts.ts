@@ -1795,6 +1795,20 @@ export type ChargeSource = "provider" | "owner";
 
 export type ChartKind = "line" | "bar" | "area" | "pie";
 
+export type ChatActivity = {
+  id: string;
+  active: number;
+  completed: number;
+  attention: number;
+  /** Only the first page of finished work. The device tracks its own reviews. */
+  recent: ChatJobStamp[];
+};
+
+export type ChatActivityQuery = {
+  /** Open conversations on one page of the chat list. */
+  ids: string[];
+};
+
 export type ChatAudience = {
   workspace_id: string;
   /** Owner devices can read every workspace, and are not counted here. Neither is this caller. */
@@ -1829,6 +1843,11 @@ export type ChatJob = {
 };
 
 export type ChatJobFocus = "active" | "completed" | "attention";
+
+export type ChatJobStamp = {
+  id: string;
+  revision: string;
+};
 
 export type ChatJobs = {
   active: number;
@@ -17000,6 +17019,8 @@ export interface Ops {
   "files.write": { input: WriteIn; output: File };
   /** Assign a conversation (write) */
   "inbox.assign": { input: Assign; output: Thread };
+  /** Check the original Gmail Sent folder (fetch) */
+  "inbox.check_gmail": { input: CheckSent; output: InboxMessage };
   /** Check whether an unclear message was sent (fetch) */
   "inbox.check_sent": { input: CheckSent; output: InboxMessage };
   /** Close a conversation (write) */
@@ -17834,6 +17855,8 @@ export interface Ops {
   "tasks.assigned": { input: Empty; output: AssignmentAlert[] };
   /** Search all tasks (read) */
   "tasks.board": { input: TaskBoard; output: TaskPage };
+  /** Background work in the chat list (read) */
+  "tasks.chat_activity": { input: ChatActivityQuery; output: ChatActivity[] };
   /** Background tasks in this chat (read) */
   "tasks.chat_jobs": { input: ChatJobsQuery; output: ChatJobs };
   /** Create a task (write) */

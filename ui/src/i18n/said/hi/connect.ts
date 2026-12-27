@@ -2,6 +2,17 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check the original Gmail Sent folder": "जिस Gmail खाते से भेजा था, उसके भेजे गए ईमेल जाँचें",
+  "Could not check Gmail. Nothing was resent.": "Gmail जाँचा नहीं जा सका। कुछ भी दोबारा नहीं भेजा गया।",
+  "Gmail did not return a message reference. Check Sent before writing again.":
+    "Gmail से संदेश की पहचान नहीं मिली। दोबारा लिखने से पहले भेजे गए ईमेल जाँचें।",
+  "Gmail has not confirmed this exact message. Wait and check Sent again. Nothing was resent.":
+    "Gmail ने इस संदेश की पुष्टि नहीं की है। थोड़ी देर बाद भेजे गए ईमेल फिर जाँचें। कुछ भी दोबारा नहीं भेजा गया।",
+  "Gmail needs a pause. Check Sent again later.": "Gmail ने रुकने को कहा है। भेजे गए ईमेल थोड़ी देर बाद फिर जाँचें।",
+  "Only the owner can check Gmail Sent.": "सिर्फ़ मालिक ही Gmail में भेजे गए ईमेल जाँच सकते हैं।",
+  "The original Gmail account or receipt is unavailable. Check Sent in that account before writing again.":
+    "मूल Gmail खाता या रसीद उपलब्ध नहीं है। दोबारा लिखने से पहले उसी खाते में भेजे गए ईमेल जाँचें।",
+  "This email is already being checked.": "इस ईमेल की जाँच पहले से चल रही है।",
   "Check one booking on its original calendar": "जिस कैलेंडर पर बुकिंग की थी, वहाँ उसे जाँचें",
   "Choose up to 100 calendar entries.": "कैलेंडर की ज़्यादा से ज़्यादा 100 प्रविष्टियाँ चुनें।",
   "Only the owner can check a calendar booking.": "सिर्फ़ मालिक ही कैलेंडर की बुकिंग जाँच सकते हैं।",

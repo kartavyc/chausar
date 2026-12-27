@@ -173,7 +173,7 @@ impl Gmail {
     }
 }
 
-async fn gmail_get(c: &Conn, path: &str, q: &[(&str, String)]) -> Result<Value> {
+pub(crate) async fn gmail_get(c: &Conn, path: &str, q: &[(&str, String)]) -> Result<Value> {
     let url = format!("{}/gmail/v1/users/me/{path}", c.base());
     c.bearer_json(|t| c.http().get(&url).query(q).bearer_auth(t.expose())).await
 }
@@ -243,6 +243,12 @@ impl Connector for Gmail {
                 }
                 let url = format!("{}/gmail/v1/users/me/messages/send", c.base());
                 let v = c.bearer_json(|t| c.http().post(&url).bearer_auth(t.expose()).json(&body)).await?;
+                if v["id"].as_str().is_none_or(|s| s.trim().is_empty()) {
+                    return Err(Error::new(
+                        chausar_kernel::Code::Uncertain,
+                        "Gmail did not return a message reference. Check Sent before writing again.",
+                    ));
+                }
                 Ok(json!({ "id": v["id"], "thread": v["threadId"] }))
             }
             "search" => {

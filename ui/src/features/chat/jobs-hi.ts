@@ -1,4 +1,11 @@
 export const jobsHi = {
+  "Tasks in {chat}": "{chat} के काम",
+  "1 open task": "1 काम बाकी है",
+  "{n} open tasks": "{n} काम बाकी हैं",
+  "1 finished task": "1 काम पूरा हुआ",
+  "{n} finished tasks": "{n} काम पूरे हुए",
+  "The chat list checks the 12 latest results. You can review older ones here.":
+    "चैट की सूची में सबसे हाल के 12 नतीजे जाँचे जाते हैं। पुराने नतीजे यहाँ देख सकते हैं।",
   "Choose an agent to work in a separate chat": "अलग चैट में काम करने के लिए एजेंट चुनें",
   "Background tasks": "साथ चल रहे काम",
   "Tasks in this chat": "इस चैट के काम",

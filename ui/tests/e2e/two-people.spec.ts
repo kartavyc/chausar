@@ -361,7 +361,53 @@ test("two members see shared work with independent read marks and cannot open pe
     }
     await expect(chip(one!.tab)).not.toHaveAccessibleName(/New result/);
     await expect(chip(two!.tab)).toHaveAccessibleName(/New result/);
+    const link = (tab: Page) => tab.getByRole("link", { name: /Tasks in Team chat · / });
+    await expect(link(one!.tab)).toHaveText("1 finished task");
+    await expect(link(two!.tab)).toHaveText("New result");
     await two!.tab.screenshot({ path: info.outputPath("shared-task.png") });
+
+    // A job created from the second member's chat reaches both lists, without
+    // revealing either personal chat or clearing a previously unread result.
+    const box = two!.tab.getByRole("textbox", { name: /Message/ }).last();
+    await box.fill("Draft stays here");
+    await jobs(two!.tab).getByRole("button", { name: "New task" }).click();
+    const create = two!.tab.getByRole("dialog", { name: "New task" });
+    await create.getByLabel("What needs doing").fill("Check the headings");
+    await create.getByRole("button", { name: /Add and start/ }).click();
+    await two!.tab.getByRole("button", { name: "Close panel" }).click();
+    await expect(link(one!.tab)).toHaveText("New result");
+    await expect(jobs(two!.tab).getByRole("button", { name: /Check the headings/ })).toHaveAccessibleName(
+      /New result/,
+    );
+    const activity = await two!.call(
+      "tasks.chat_activity",
+      { ids: [one!.team.id, one!.mine.id] },
+      two!.shared,
+    );
+    expect(activity).toMatchObject([{ id: two!.team.id, completed: 2 }]);
+    expect(JSON.stringify(activity)).not.toMatch(/Private supplier|shared outline|short answer|headings/);
+    await expect(two!.call("tasks.chat_activity", { ids: [one!.mine.id] }, one!.personal)).rejects.toThrow();
+    await link(two!.tab).focus();
+    await two!.tab.keyboard.press("Enter");
+    const all = two!.tab.getByRole("dialog", { name: "Tasks in this chat" });
+    await expect(all.getByRole("button", { name: /Finished 2/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(all.getByText("New result")).toHaveCount(2);
+    await all.getByRole("button", { name: /Check the headings/ }).click();
+    await expect(all.getByText("Here is a short answer.")).toBeVisible();
+    await all.getByRole("button", { name: "Close task preview" }).click();
+    await expect(all.getByText("New result")).toHaveCount(1);
+    await two!.tab.screenshot({ path: info.outputPath("one-left.png") });
+    await two!.tab.keyboard.press("Escape");
+    await expect(link(two!.tab)).toHaveText("New result");
+    await expect(box).toHaveValue("Draft stays here");
+    await two!.tab.getByRole("button", { name: "Filter conversations" }).click();
+    await two!.tab.getByText("Unread", { exact: true }).last().click();
+    await expect(link(two!.tab)).toHaveText("New result");
+    await chip(two!.tab).click();
+    await expect(link(two!.tab)).toHaveCount(0);
+    await two!.tab.getByRole("button", { name: "Clear conversation filter" }).click();
+    await expect(link(two!.tab)).toHaveText("2 finished tasks");
+    await expect(link(one!.tab)).toHaveText("New result");
   } finally {
     await Promise.all([one!.tab.close(), two!.tab.close()]);
   }
