@@ -35,6 +35,7 @@ function History({ close }: { close: () => void }) {
     ["joined", t("Device joined")],
     ["role", t("Role changed")],
     ["workspaces", t("Workspace access changed")],
+    ["agents", t("Agent access changed")],
     ["confirmed", t("Team member confirmed")],
     ["left", t("Signed out")],
     ["removed", t("Access removed")],

@@ -351,6 +351,7 @@ pub fn create(tx: &Tx, ws: &str, i: ConversationCreate) -> Result<Conversation> 
     }
     let mut seen = std::collections::HashSet::new();
     agents.retain(|a| seen.insert(a.clone()));
+    crate::access::check_caller(tx, ws, &agents)?;
     if agents.len() > 12 {
         return Err(Error::invalid("A group can have up to 12 agents."));
     }

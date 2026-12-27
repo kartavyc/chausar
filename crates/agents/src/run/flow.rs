@@ -3,6 +3,7 @@
 
 use super::waits::{self, WaitKind, kind};
 use super::{OPEN, Run, RunEvent, RunKind, RunMachine, RunResume, RunState, get, in_workspace, many};
+use crate::access;
 use crate::agent::{self, AgentState};
 use crate::conversation::{self, ConversationState};
 use crate::hand::{self, GoalBy, Hand};
@@ -113,6 +114,13 @@ pub fn start(tx: &Tx, ws: &str, n: NewRun) -> Result<String> {
     // theirs has ended, or that went through something else on the way.
     let starter = Hand::of(tx, &n.actor)?;
     let hand = n.hand.map_or_else(|| starter.clone(), |h| h.set_going_by(&starter));
+    let mut people = hand.people();
+    if let Some(p) = &parent {
+        people = hand::both(people, &access::of_run(tx, &p.id)?);
+    }
+    access::check(tx, ws, &people, &n.agent_id)?;
+    access::check_chat(tx, ws, &people, &n.conversation_id)?;
+    let hand = if access::limited(tx, ws, &people)? { hand.for_chosen() } else { hand };
     let (mut level, mut tools) =
         (a.profile.autonomy.min(hand.autonomy), only::narrow(n.tools, hand.tools.as_deref()));
     if let Some(p) = &parent {
@@ -143,12 +151,12 @@ pub fn start(tx: &Tx, ws: &str, n: NewRun) -> Result<String> {
         effort: n.choice.effort.or(a.profile.effort),
     });
     tx.execute(
-        "INSERT INTO runs(id,workspace_id,conversation_id,agent_id,parent_run_id,root_run_id,task_id,depth,kind,title,key,state,goal,budget,choice,autonomy,output_schema,tools,goal_by,actor,hands,created_at,updated_at,computer_blocked)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'queued',?12,?13,?14,?15,?16,?17,?18,?19,?21,?20,?20,?22)",
+        "INSERT INTO runs(id,workspace_id,conversation_id,agent_id,parent_run_id,root_run_id,task_id,depth,kind,title,key,state,goal,budget,choice,autonomy,output_schema,tools,goal_by,actor,hands,created_at,updated_at,computer_blocked,people)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'queued',?12,?13,?14,?15,?16,?17,?18,?19,?21,?20,?20,?22,?23)",
         params![
             id, ws, n.conversation_id, n.agent_id, parent.map(|p| p.id), root, n.task_id, depth, enum_str(&n.kind)?, n.title, n.key,
             n.goal.map(|g| serde_json::to_string(&g)).transpose()?, serde_json::to_string(&n.budget.or(&a.profile.budget))?, serde_json::to_string(&choice)?,
-            enum_str(&level)?, n.output_schema.map(|s| s.to_string()), tools.map(|t| json!(t).to_string()), goal_by.map(|g| serde_json::to_string(&g)).transpose()?, serde_json::to_string(&n.actor)?, tx.now, json!(hands).to_string(), computer_blocked
+            enum_str(&level)?, n.output_schema.map(|s| s.to_string()), tools.map(|t| json!(t).to_string()), goal_by.map(|g| serde_json::to_string(&g)).transpose()?, serde_json::to_string(&n.actor)?, tx.now, json!(hands).to_string(), computer_blocked, json!(people).to_string()
         ],
     )?;
     if mcp_blocked {
@@ -319,6 +327,9 @@ pub(super) fn stop_all(tx: &Tx, runs: Vec<Run>, reason: &str, hold_queue: bool) 
 }
 fn halt(tx: &Tx, id: &str, reason: &str, hold_queue: bool) -> Result<Vec<Run>> {
     let run = get(tx, id)?;
+    let people = access::caller(tx);
+    access::check(tx, &run.workspace_id, &people, &run.agent_id)?;
+    access::check_chat(tx, &run.workspace_id, &people, &run.conversation_id)?;
     let mut out = vec![];
     for child in many(tx, &format!("parent_run_id=?1 AND state IN {OPEN}"), [id])? {
         out.extend(halt(tx, &child.id, reason, false)?);

@@ -135,9 +135,17 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     // Open the turn: from here a restart knows something was in progress.
     let mut codex = None;
     let mut attempt = None;
+    let mut scoped = false;
     let opened = k.db().write(|tx| {
+        let current = get(tx, &run.id)?;
+        if current.state.is_open() && !crate::access::run_is_allowed(tx, &current)? {
+            flow::stop(tx, &run.id, crate::access::ACCESS_CHANGED, false)?;
+            return Ok(None);
+        }
         let opened = open(&ctx, tx, &run, &r, s)?;
         if let Some((run, _, session, _)) = &opened {
+            let people = crate::access::of_run(tx, &run.id)?;
+            scoped = crate::access::limited(tx, &run.workspace_id, &people)?;
             attempt = super::reopen::open(k, tx, run, &r, session)?;
             codex = super::codex::open(k, tx, run, &r.provider_id)?;
         }
@@ -146,7 +154,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     let Some((run, a, s, told)) = opened else { return Ok(()) };
     live::signal(k, &run, None);
     let mut input = told.input.clone();
-    input.extend(context::attachments(&ctx, &told.files).await);
+    if !scoped {
+        input.extend(context::attachments(&ctx, &told.files).await);
+    }
     let system = k.db().read(|c| context::system(c, &run, &a))?;
 
     let provenance = Provenance { provider: Some(r.provider_id.clone()), model: r.model.clone() };
@@ -178,7 +188,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         tools,
         output_schema: run.output_schema.clone().filter(|_| r.runtime.capabilities().structured),
         // Commands it runs by itself are not seen by policy, so one that may only look stays offline.
-        network: a.profile.network && run.autonomy > chausar_kernel::Autonomy::Suggest,
+        network: !scoped && a.profile.network && run.autonomy > chausar_kernel::Autonomy::Suggest,
         own_tools: run.tools.is_none() && free.is_some() && !reviewed,
         cancel: turn_cancel.clone(),
         steer: steered,

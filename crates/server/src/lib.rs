@@ -96,6 +96,7 @@ impl Module for ServerModule {
             Migration { module: "server", version: 9, sql: include_str!("server_9.sql") },
             Migration { module: "server", version: 10, sql: include_str!("server_10.sql") },
             Migration { module: "server", version: 11, sql: include_str!("server_11.sql") },
+            Migration { module: "server", version: 12, sql: devices::AGENT_ACCESS },
         ]
     }
     fn register(&self, s: &mut Setup) {

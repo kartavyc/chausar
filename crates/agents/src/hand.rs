@@ -34,6 +34,9 @@ pub struct Hand {
     /// Every agent among them: permission for one is not permission for what another asked of it.
     #[serde(default)]
     pub agents: Vec<String>,
+    /// Every paired device among them. What the owner lets them use here limits the work.
+    #[serde(default)]
+    pub people: Vec<String>,
     /// A teammate's participation stays with a task even after access ends.
     #[serde(default = "unknown_origin")]
     pub computer_blocked: bool,
@@ -51,6 +54,7 @@ impl Hand {
             tools: None,
             by: Sender::Owner,
             agents: vec![],
+            people: vec![],
             computer_blocked: false,
             mcp_blocked: false,
         }
@@ -61,15 +65,20 @@ impl Hand {
             Actor::Owner => Hand::owner(),
             Actor::System { .. } => Hand { by, ..Hand::owner() },
             // Nobody but the owner makes an agent act outside without the owner being asked.
-            Actor::Person { .. } => {
-                Hand { autonomy: Autonomy::Prepare, by, computer_blocked: true, ..Hand::owner() }
-            }
+            Actor::Person { device_id, .. } => Hand {
+                autonomy: Autonomy::Prepare,
+                by,
+                people: vec![device_id.clone()],
+                computer_blocked: true,
+                ..Hand::owner()
+            },
             Actor::Agent { agent_id, run_id } => Hand {
                 autonomy: agent::autonomy(c, agent_id, run_id)?,
                 mcp_blocked: crate::queue::request::restricted(c, run_id)?,
                 tools: run::get(c, run_id).ok().and_then(|r| r.tools),
                 by,
                 agents: of_run(c, agent_id, run_id)?,
+                people: crate::access::of_run(c, run_id)?,
                 // A helper, task or join must never shed a one-run app restriction.
                 computer_blocked: crate::queue::computer::restricted(c, run_id)?
                     || c.query_row(
@@ -86,6 +95,7 @@ impl Hand {
                 tools: r.tools.clone(),
                 by,
                 agents: r.agents.clone(),
+                people: vec![],
                 computer_blocked: !workflow_access(r),
                 mcp_blocked: false,
             },
@@ -94,11 +104,13 @@ impl Hand {
     }
     /// Someone else set it going: it can do no more than they can, and the words stay whose they were.
     pub fn set_going_by(self, other: &Hand) -> Hand {
+        let people = both(self.people(), &other.people());
         Hand {
             autonomy: self.autonomy.min(other.autonomy),
             tools: only::narrow(self.tools, other.tools.as_deref()),
             by: self.by,
             agents: both(self.agents, &other.agents),
+            people,
             computer_blocked: self.computer_blocked || other.computer_blocked,
             mcp_blocked: self.mcp_blocked || other.mcp_blocked,
         }
@@ -107,6 +119,13 @@ impl Hand {
     pub fn rewritten_by(self, other: &Hand) -> Hand {
         let by = if other.by == Sender::Owner { self.by.clone() } else { other.by.clone() };
         Hand { by, ..self.set_going_by(other) }
+    }
+    /// Everyone at a paired device with a hand in it, also in work kept from before they were listed.
+    pub fn people(&self) -> Vec<String> {
+        match &self.by {
+            Sender::Person { device_id } => both(self.people.clone(), std::slice::from_ref(device_id)),
+            _ => self.people.clone(),
+        }
     }
     /// Whether this run may do something they may not, so that they cannot just join in.
     pub fn is_below(&self, run: &Run) -> bool {
@@ -144,10 +163,14 @@ pub fn join(tx: &Tx, run: &Run, actor: &Actor) -> Result<()> {
         tools: run.tools.clone(),
         by: Sender::Owner,
         agents: of_run(tx, &run.agent_id, &run.id)?,
+        people: crate::access::of_run(tx, &run.id)?,
         computer_blocked: run.computer_blocked,
         mcp_blocked: crate::queue::request::blocked(tx, &run.id)?,
     };
     let next = now.clone().set_going_by(&hand);
+    crate::access::check(tx, &run.workspace_id, &next.people, &run.agent_id)?;
+    crate::access::check_chat(tx, &run.workspace_id, &next.people, &run.conversation_id)?;
+    let next = next.here(tx, &run.workspace_id)?;
     if (!now.computer_blocked && next.computer_blocked)
         || (only::within(now.tools.as_deref(), "memory.search")
             && !only::within(next.tools.as_deref(), "memory.search"))
@@ -160,8 +183,8 @@ pub fn join(tx: &Tx, run: &Run, actor: &Actor) -> Result<()> {
     if next != now {
         let tools = next.tools.map(|t| json!(t).to_string());
         tx.execute(
-            "UPDATE runs SET autonomy=?, tools=?, hands=?, computer_blocked=max(computer_blocked,?) WHERE id=?",
-            params![enum_str(&next.autonomy)?, tools, json!(next.agents).to_string(), next.computer_blocked, run.id],
+            "UPDATE runs SET autonomy=?, tools=?, hands=?, people=?, computer_blocked=max(computer_blocked,?) WHERE id=?",
+            params![enum_str(&next.autonomy)?, tools, json!(next.agents).to_string(), json!(next.people).to_string(), next.computer_blocked, run.id],
         )?;
     }
     if !matches!(actor, Actor::Owner) && actor.run_id() != Some(run.id.as_str()) {

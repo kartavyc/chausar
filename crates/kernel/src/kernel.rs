@@ -409,6 +409,8 @@ pub struct Setup {
     gate: Option<Gate>,
     people: Option<crate::people::PeopleFn>,
     member_write: Option<crate::db::MemberWrite>,
+    agent_scope: Option<crate::people::agents::AgentScopeFn>,
+    ties: Vec<crate::people::agents::TieFn>,
 }
 impl Setup {
     pub fn job(&mut self, kind: &str, h: impl JobHandler + 'static) {
@@ -452,6 +454,14 @@ impl Setup {
     /// Check a paired sender again at the point of delivery.
     pub fn member_write(&mut self, f: fn(&Connection, &str, &str) -> Result<bool>) {
         self.member_write = Some(f);
+    }
+    /// Which agents the owner chose for a device in a workspace (the server owns devices).
+    pub fn agent_scope(&mut self, f: crate::people::agents::AgentScopeFn) {
+        self.agent_scope = Some(f);
+    }
+    /// Whose this module's records are, among the agents. Each module answers for the ids it makes.
+    pub fn ties(&mut self, f: crate::people::agents::TieFn) {
+        self.ties.push(f);
     }
     pub fn hands(&mut self, f: impl Fn(&Connection, &Actor) -> Result<Vec<String>> + Send + Sync + 'static) {
         self.hands = Some(Arc::new(f));
@@ -524,6 +534,7 @@ impl Kernel {
             m.register(&mut setup);
         }
         db.member_write = setup.member_write;
+        db.agent_scope = setup.agent_scope;
         // A queue advances inside a transaction, including on restart. Pass
         // only the pure catalogue reader through, never a live client.
         db.choices = setup
@@ -690,6 +701,9 @@ impl Kernel {
     pub(crate) fn people_fn(&self) -> Option<&crate::people::PeopleFn> {
         self.0.setup.people.as_ref()
     }
+    pub(crate) fn ties(&self) -> &[crate::people::agents::TieFn] {
+        &self.0.setup.ties
+    }
     pub(crate) fn job_handler(&self, kind: &str) -> Option<Arc<dyn JobHandler>> {
         self.0.setup.jobs.get(kind).cloned()
     }
@@ -707,6 +721,7 @@ impl Kernel {
             cancel: self.0.stop.child_token(),
             yes: None,
             call: None,
+            person_door: None,
             asked: Default::default(),
             held: Default::default(),
         }
@@ -741,6 +756,8 @@ pub struct Ctx {
     yes: Option<String>,
     /// The agent's tool call this is done for, kept with every receipt it leads to.
     call: Option<String>,
+    /// Recheck the paired device’s grant and the records it named inside writes.
+    person_door: Option<Arc<crate::people::Door>>,
     /// Set when the operation running asks for the caller's workspace (see `people`).
     asked: Arc<std::sync::atomic::AtomicBool>,
     /// Set once the records an approved call was tied to were found unchanged inside its first
@@ -859,18 +876,22 @@ impl Ctx {
     /// last look and the act.
     pub fn write<T>(&self, f: impl FnOnce(&crate::db::Tx) -> Result<T>) -> Result<T> {
         use std::sync::atomic::Ordering;
-        if self.yes.is_none() || self.held.load(Ordering::Relaxed) {
-            return self.k.db().write_as(&self.actor.to_string(), f);
-        }
+        let needs_yes = self.yes.is_some() && !self.held.load(Ordering::Relaxed);
         let out = self.k.db().write_as(&self.actor.to_string(), |tx| {
-            self.hold_to_yes(tx)?;
+            if let Some(door) = &self.person_door {
+                door.check_current(self, tx)?;
+            }
+            if needs_yes {
+                self.hold_to_yes(tx)?;
+            }
             f(tx)
         });
-        if out.is_ok() {
+        if needs_yes && out.is_ok() {
             self.held.store(true, Ordering::Relaxed);
         }
         out
     }
+
     /// Right before an act outside Chausar's own data that is not [`Ctx::external`] (a click on a
     /// page, a key in a window, a command): every record the owner's yes was tied to is as it was,
     /// or nothing is done. After it, what the act changes no longer counts against the yes.
@@ -1068,7 +1089,9 @@ impl Ctx {
             }
         }
         if let Some(door) = door {
-            let run = self.fresh();
+            let door = Arc::new(door);
+            let mut run = self.fresh();
+            run.person_door = Some(door.clone());
             let out = run.dispatch(&spec, source, input).await;
             return crate::people::answer(&run, name, &door, out);
         }

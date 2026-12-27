@@ -2,6 +2,14 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Change which agents a device can use": "इस डिवाइस के लिए उपलब्ध एजेंट बदलें",
+  "A device with the owner role can use every agent.": "मालिक की भूमिका वाला डिवाइस सभी एजेंट इस्तेमाल कर सकता है।",
+  "Make it a member or a viewer first.": "पहले इस डिवाइस को सदस्य या दर्शक बनाएँ।",
+  "This device does not see that workspace.": "यह डिवाइस उस कार्यक्षेत्र को नहीं देख सकता।",
+  "Give it the workspace first, then choose its agents.": "पहले इस डिवाइस को कार्यक्षेत्र का ऐक्सेस दें, फिर एजेंट चुनें।",
+  "A viewer can only read an agent's chats.": "दर्शक किसी एजेंट की चैट केवल पढ़ सकता है।",
+  "Make this device a member first, or choose reading only.":
+    "पहले इस डिवाइस को सदस्य बनाएँ, या केवल पढ़ने की अनुमति दें।",
   "Check the directory request.": "डायरेक्टरी का अनुरोध जाँचें।",
   "Choose a name of up to 80 characters.": "अधिकतम 80 अक्षरों का नाम चुनें।",
   "Choose an active business workspace for the directory.":

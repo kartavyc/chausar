@@ -8,6 +8,7 @@
 //! - `task`, `ask`: handing work over, inside a team or from another module.
 //! - `memory`, `skill`, `learn`: what is kept afterwards.
 
+mod access;
 pub mod agent;
 pub mod ask;
 pub mod brain;
@@ -112,6 +113,7 @@ impl Module for Agents {
             Migration { module: "agents", version: 16, sql: include_str!("conversation/channel.sql") },
             Migration { module: "agents", version: 17, sql: include_str!("run/routine_wake.sql") },
             Migration { module: "agents", version: 18, sql: include_str!("run/routine_follow.sql") },
+            Migration { module: "agents", version: 19, sql: access::MIGRATION },
         ]
     }
     fn forget(&self, tx: &Tx, f: &Forget) -> Result<Option<Vec<Kept>>> {
@@ -143,6 +145,7 @@ impl Module for Agents {
             _ => Ok(vec![]),
         });
         s.subscribe("agents.workspaces", &["workspaces"], NewWorkspace);
+        access::register(s);
         agent::register(s);
         agent::portrait::register(s);
         ask::register(s);

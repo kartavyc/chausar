@@ -43,6 +43,18 @@ async fn a_workspace_link_is_specific_to_a_pair_and_revision_and_never_copies_th
     assert_eq!(a.call("direct.share", first.clone()).await.unwrap()["seq"], 1);
     assert_eq!(a.call("direct.share", first.clone()).await.unwrap()["seq"], 1);
     assert_eq!(b.call("direct.resolve", open(1)).await.unwrap(), message);
+    let lead = owner.call("agents.lead", json!({})).await.unwrap();
+    owner.call("devices.set_agents", json!({"id":"hari","workspace_id":ws,"agents":{}})).await.unwrap();
+    assert_eq!(b.call("direct.resolve", open(1)).await.unwrap_err().code, chausar_kernel::Code::NotFound);
+    owner
+        .call(
+            "devices.set_agents",
+            json!({"id":"hari","workspace_id":ws,"agents":{(lead["id"].as_str().unwrap()):"view"}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(b.call("direct.resolve", open(1)).await.unwrap(), message);
+    owner.call("devices.set_agents", json!({"id":"hari","workspace_id":ws,"agents":null})).await.unwrap();
     assert!(owner.call("direct.resolve", open(1)).await.is_err());
     assert!(personal.call("direct.share", first.clone()).await.is_err());
     let other = owner.call("conversations.create", json!({})).await.unwrap();

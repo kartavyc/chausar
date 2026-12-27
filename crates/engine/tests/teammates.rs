@@ -1004,3 +1004,141 @@ async fn team_read_positions_follow_a_verified_link_only_while_the_grant_lasts()
         }
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chosen_agents_bound_lookup_control_and_existing_direct_file_links() {
+    let k = testkit::kernel(modules()).await;
+    let ws = testkit::first_workspace(&k);
+    let host = k.ctx(Actor::Owner, Some(&ws));
+    let visible = host.call("agents.create", json!({"name":"Studio assistant"})).await.unwrap();
+    let hidden = host.call("agents.create", json!({"name":"Private assistant"})).await.unwrap();
+    let (shown, withheld) = (visible["id"].as_str().unwrap(), hidden["id"].as_str().unwrap());
+    let chat =
+        host.call("conversations.create", json!({"agent_ids":[shown],"title":"Studio chat"})).await.unwrap();
+    let mixed = host
+        .call("conversations.create", json!({"agent_ids":[shown, withheld],"title":"Private chat"}))
+        .await
+        .unwrap();
+    // Even changing the roster before a reply must not reveal earlier context.
+    host.call("conversations.update", json!({"id":mixed["id"],"agent_ids":[shown]})).await.unwrap();
+    let file =
+        host.call("files.write", json!({"path":"private.txt","text":"Studio test file"})).await.unwrap();
+    let (url, owner_token) = served(&k).await;
+    let (token, id) = pair_for_real(&url, &owner_token, json!({"role":"member","workspaces":[ws]})).await;
+    let member = person(&k, &id, Role::Member, Some(&ws));
+    let grant = |agents: Value| json!({"id": id,"workspace_id": ws,"agents":agents});
+    let grant_to = |level| grant(json!({(shown):level}));
+    let file_url = format!("{url}/files/{}?ws={ws}", file["id"].as_str().unwrap());
+    let get = |url: String, auth: bool| {
+        let r = reqwest::Client::new().get(url);
+        if auth { r.bearer_auth(&token).send() } else { r.send() }
+    };
+    let (status, link) = http(&url, &token, "files.link", Some(&ws), json!({"id":file["id"]})).await;
+    assert_eq!(status, 200, "{link}");
+    let link = format!("{url}{}", link["ok"]["url"].as_str().unwrap());
+    assert_eq!(get(file_url.clone(), true).await.unwrap().status(), 200);
+    assert_eq!(get(link.clone(), false).await.unwrap().status(), 200);
+
+    let mut original_socket = socket(&url, &token).await;
+    assert_eq!(member.call("devices.set_agents", grant_to("manage")).await.unwrap_err().code, Code::Denied);
+    host.call("devices.set_agents", grant_to("view")).await.unwrap();
+    let ended = heard(&mut original_socket).await;
+    assert!(ended.iter().any(|m| m.to_string().contains("disconnected")), "{ended:?}");
+    assert_eq!(get(file_url.clone(), true).await.unwrap().status(), 404);
+    assert_eq!(get(link, false).await.unwrap().status(), 404);
+    assert_eq!(
+        reqwest::Client::new()
+            .post(format!("{url}/files?ws={ws}&path=blocked.txt"))
+            .bearer_auth(&token)
+            .body("synthetic")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+
+    let list = member.call("agents.list", json!({})).await.unwrap();
+    assert_eq!(
+        list.as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap()).collect::<Vec<_>>(),
+        [shown]
+    );
+    let missing = chausar_kernel::new_id("agt");
+    let known_hidden = member.call("agents.get", json!({"id":withheld})).await.unwrap_err();
+    let absent = member.call("agents.get", json!({"id":missing})).await.unwrap_err();
+    assert_eq!((known_hidden.code, known_hidden.message), (absent.code, absent.message));
+    assert_eq!(absent.code, Code::NotFound);
+    assert_eq!(
+        member.call("conversations.get", json!({"id":mixed["id"]})).await.unwrap_err().code,
+        Code::NotFound
+    );
+    assert_eq!(member.call("conversations.get", json!({"id":chat["id"]})).await.unwrap()["id"], chat["id"]);
+    for (op, input) in [
+        ("messages.send", json!({"conversation_id":chat["id"],"text":"Please plan the studio layout"})),
+        ("conversations.create", json!({"agent_ids":[shown]})),
+        ("agents.update", json!({"id":shown,"name":"Renamed assistant"})),
+        ("runs.stop", json!({"all":true})),
+    ] {
+        assert_eq!(member.call(op, input).await.unwrap_err().code, Code::Denied, "{op}");
+    }
+    assert!(
+        !k.db()
+            .events_after(0, 2000)
+            .unwrap()
+            .iter()
+            .filter(|e| Some(e.entity_id.as_str()) == mixed["id"].as_str())
+            .any(|e| { k.may_hear(&member.actor, &k.theirs(&member.actor, Some(&ws)).unwrap(), e) })
+    );
+
+    host.call("devices.set_agents", grant_to("chat")).await.unwrap();
+    member.call("conversations.create", json!({"agent_ids":[shown]})).await.unwrap();
+    assert_eq!(
+        member
+            .call("agents.ask", json!({"agent_id":"Private assistant","prompt":"Local check"}))
+            .await
+            .unwrap_err()
+            .code,
+        Code::NotFound
+    );
+    assert_eq!(
+        member.call("agents.update", json!({"id":shown,"name":"Renamed assistant"})).await.unwrap_err().code,
+        Code::Denied
+    );
+    host.call("devices.set_agents", grant_to("manage")).await.unwrap();
+    assert_eq!(
+        member.call("agents.update", json!({"id":shown,"name":"Renamed assistant"})).await.unwrap()["name"],
+        "Renamed assistant"
+    );
+    assert_eq!(
+        member
+            .call("agents.update", json!({"id":shown,"personality":"Change the instructions"}))
+            .await
+            .unwrap_err()
+            .code,
+        Code::Denied
+    );
+
+    // Paused work must not inherit the owner's access when the owner releases it later.
+    host.call("conversations.pause", json!({"id":chat["id"]})).await.unwrap();
+    let queued = member
+        .call("messages.send", json!({"conversation_id":chat["id"],"text":"Wait for the studio review"}))
+        .await
+        .unwrap();
+    assert_eq!(queued["delivery"], "queued");
+    let mut changed_socket = socket(&url, &token).await;
+    host.call("devices.set_agents", grant(json!({}))).await.unwrap();
+    host.call("conversations.resume", json!({"id":chat["id"]})).await.unwrap();
+    let waiting = host.call("messages.queue", json!({"conversation_id":chat["id"]})).await.unwrap();
+    assert_eq!(waiting, json!([]));
+    assert!(host.call("messages.get", json!({"id":queued["message_id"]})).await.is_err());
+    assert!(heard(&mut changed_socket).await.iter().any(|m| m.to_string().contains("disconnected")));
+    assert_eq!(member.call("agents.list", json!({})).await.unwrap(), json!([]));
+    assert_eq!(
+        member.call("conversations.get", json!({"id":chat["id"]})).await.unwrap_err().code,
+        Code::NotFound
+    );
+    host.call("devices.revoke", json!({"id":id})).await.unwrap();
+    assert_eq!(get(file_url, true).await.unwrap().status(), 401);
+    assert_eq!(http(&url, &token, "agents.get", Some(&ws), json!({"id":shown})).await.0, 401);
+    k.shutdown().await;
+}

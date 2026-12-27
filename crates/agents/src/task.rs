@@ -213,7 +213,7 @@ pub fn create(tx: &Tx, ws: &str, actor: &Actor, i: TaskCreate, parent_run: Optio
         routing::check(tx, ws, i.about.as_ref(), i.agent_id.as_deref(), i.expected_agent_update)?;
     }
     let agent_id = match i.agent_id.filter(|a| !a.trim().is_empty()) {
-        Some(a) => Some(agent::find(tx, ws, &a)?.id),
+        Some(a) => Some(crate::access::find(tx, ws, &a)?.id),
         None => None,
     };
     routing::check(tx, ws, i.about.as_ref(), agent_id.as_deref(), None)?;
@@ -544,6 +544,18 @@ fn finish(tx: &Tx, t: &Task, result: Option<String>, proof: Vec<Evidence>) -> Re
                 tx.execute(
                     "UPDATE tasks SET problem=? WHERE id=?",
                     params!["Choose an active agent in the original chat.", d.id],
+                )?;
+                continue;
+            }
+            if let Some(a) = &d.agent_id
+                && !crate::access::may_give(tx, &d.workspace_id, &d.hand().people(), a)?
+            {
+                if d.state == TaskState::Waiting {
+                    tx.advance::<TaskMachine>(&d.id, TaskEvent::Stick, None)?;
+                }
+                tx.execute(
+                    "UPDATE tasks SET problem=? WHERE id=?",
+                    params![crate::access::ACCESS_CHANGED, d.id],
                 )?;
                 continue;
             }

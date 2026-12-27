@@ -4,12 +4,14 @@
 //! sockets. People other than the owner get a role (`member` or `viewer`), which `Ctx::call`
 //! enforces for every operation, and the workspaces they may see (`teammates`).
 
+mod agent_access;
 mod audience;
 pub(crate) mod chrome;
 pub(crate) mod connections;
 mod direct;
 pub(crate) mod history;
 pub(crate) mod invites;
+pub(crate) use agent_access::MIGRATION as AGENT_ACCESS;
 pub use audience::{check_upload, team_access};
 pub(crate) mod scim;
 mod sign_out;
@@ -21,6 +23,7 @@ use crate::guard::RateLimit;
 use crate::{Admitted, ApiError, App, Gate};
 use axum::Json;
 use axum::extract::{ConnectInfo, State};
+use chausar_kernel::people::agents::AgentLevel;
 use chausar_kernel::rusqlite::{OptionalExtension, params};
 use chausar_kernel::{
     Actor, Code, Ctx, DONE, Done, Effect, Empty, Error, Kernel, Op, Result, Role, Setup, new_id,
@@ -29,7 +32,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, RwLock};
 use tokio_util::sync::CancellationToken;
@@ -190,6 +193,10 @@ pub struct Device {
     pub workspaces: Option<Vec<String>>,
     /// Paired before workspaces could be chosen: it sees every one until the owner chooses.
     pub before_choosing: bool,
+    /// The agents the owner chose for it, by workspace. In a workspace that is not here it can use
+    /// every agent its role allows. Always empty for the owner role.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub agents: BTreeMap<String, BTreeMap<String, AgentLevel>>,
 }
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct PairStart {
@@ -294,6 +301,10 @@ fn load(r: &chausar_kernel::rusqlite::Row) -> chausar_kernel::rusqlite::Result<D
         live: 0,
         workspaces: if owner { None } else { seen.workspaces },
         before_choosing: !owner && seen.before_choosing,
+        agents: match r.get::<_, Option<String>>("agent_access")? {
+            Some(raw) if !owner => agent_access::shown(&raw),
+            _ => BTreeMap::new(),
+        },
     })
 }
 fn role_str(r: Role) -> String {
@@ -358,6 +369,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
             .optional()?)
     })));
     s.member_write(crate::teammates::member_can_write);
+    agent_access::register(s, sessions.clone());
     history::register(s);
     scim::register(s, sessions.clone());
     chrome::register(s, sessions.clone());

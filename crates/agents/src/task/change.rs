@@ -156,7 +156,7 @@ fn stop_run(tx: &Tx, t: &Task, reason: &str) -> Result<()> {
     Ok(())
 }
 fn assign(tx: &Tx, ws: &str, t: &Task, who: &str) -> Result<()> {
-    let new = if who.trim().is_empty() { None } else { Some(agent::find(tx, ws, who)?.id) };
+    let new = if who.trim().is_empty() { None } else { Some(crate::access::find(tx, ws, who)?.id) };
     if new.is_some() {
         super::routing::check(tx, ws, t.about.as_ref(), new.as_deref(), None)?;
     }
@@ -173,7 +173,7 @@ fn assign(tx: &Tx, ws: &str, t: &Task, who: &str) -> Result<()> {
 
 /// Give work to a teammate: a new task, or one that exists.
 pub fn delegate(tx: &Tx, ws: &str, actor: &Actor, i: TaskDelegate) -> Result<Task> {
-    let who = agent::find(tx, ws, &needed(&i.agent, "Say who should do it.")?)?;
+    let who = crate::access::find(tx, ws, &needed(&i.agent, "Say who should do it.")?)?;
     if who.state != AgentState::Active {
         return Err(Error::new(Code::NotAllowedNow, format!("{} is not taking work now.", who.name))
             .recovery("Ask someone else, or do it yourself."));

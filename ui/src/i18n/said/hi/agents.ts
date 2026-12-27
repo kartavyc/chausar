@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The owner changed which agents this person can use.": "मालिक ने इस व्यक्ति के लिए उपलब्ध एजेंट बदल दिए हैं।",
   "Only the owner can manage experimental features.": "सिर्फ़ मालिक ही प्रयोग के लिए उपलब्ध सुविधाएँ बदल सकते हैं।",
   "See experimental features on this server": "इस सर्वर पर प्रयोग के लिए उपलब्ध सुविधाएँ देखें",
   "Change experimental features on this server": "इस सर्वर पर प्रयोग के लिए उपलब्ध सुविधाएँ बदलें",

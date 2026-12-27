@@ -344,7 +344,8 @@ fn deliver(tx: &Tx, c: &Conversation, m: &QueuedMessage) -> Result<Option<String
     }
     conversation::title_from(tx, &c.id, &m.text)?;
     let mut first = None;
-    let hand = Hand::of(tx, &actor)?;
+    let hand = Hand::of(tx, &actor)?.here(tx, &c.workspace_id)?;
+    crate::access::check_chat(tx, &c.workspace_id, &hand.people(), &c.id)?;
     for a in speakers(tx, c, &m.text, &m.to, m.reply_to.as_deref(), sender.agent_id())? {
         let id = match open_run(tx, &c.id, &a)? {
             // It is waiting for something else; what was just said may be what it needs. Someone who
@@ -404,9 +405,17 @@ pub fn deliver_next(tx: &Tx, c: &Conversation) -> Result<bool> {
     for m in list(tx, &c.id)? {
         // A paused conversation or editor can outlive the device, its workspace grant or
         // its ability to write. Retire the stale item instead of blocking everyone behind it.
-        if let Sender::Person { device_id } = &m.sender
-            && !tx.member_can_write(device_id, &c.workspace_id)?
-        {
+        // The same goes for a chat the owner no longer lets them write in.
+        let gone = match &m.sender {
+            Sender::Person { device_id } => !tx.member_can_write(device_id, &c.workspace_id)?,
+            _ => false,
+        };
+        let people = match (&m.sender, &m.actor) {
+            (Sender::Person { device_id }, _) => vec![device_id.clone()],
+            (_, Some(actor)) => Hand::of(tx, actor)?.people(),
+            _ => vec![],
+        };
+        if gone || !crate::access::may_write(tx, &c.workspace_id, &people, &c.id)? {
             tx.advance::<QueueMachine>(&m.id, QueueEvent::Cancel, None)?;
             changed(tx, &c.workspace_id, &c.id)?;
             continue;
@@ -506,6 +515,16 @@ pub(crate) async fn send_to(c: &Ctx, i: MessageSend, named_run: Option<&str>) ->
         }
         let sender = Sender::of(&c.actor);
         let who = speakers(tx, &conv, &m.text, &m.to, m.reply_to.as_deref(), sender.agent_id())?;
+        let people = Hand::of(tx, &c.actor)?.people();
+        crate::access::check_chat(tx, &ws, &people, &conv.id)?;
+        for id in &who {
+            crate::access::check(tx, &ws, &people, id)?;
+        }
+        if (!m.files.is_empty() || !m.skills.is_empty() || m.requested_tool.is_some())
+            && crate::access::limited(tx, &ws, &people)?
+        {
+            return Err(chausar_kernel::people::agents::unavailable());
+        }
         skills::bind(tx,&conv,&mut m,&who)?;
         if m.requested_tool.is_some() {
             m.to = who.clone();
@@ -562,7 +581,7 @@ pub(crate) async fn send_to(c: &Ctx, i: MessageSend, named_run: Option<&str>) ->
         if named_run != Some(r.id.as_str()) && let Some(why) = steering::separate(&r) {
             return queue(why);
         }
-        if Hand::of(tx, &c.actor)?.is_below(&r) {
+        if Hand::of(tx, &c.actor)?.here(tx, &r.workspace_id)?.is_below(&r) {
             return queue(steering::ACCESS);
         }
         if !m.files.is_empty() || !m.skills.is_empty() || m.requested_tool.is_some() {
@@ -665,6 +684,10 @@ pub fn pass_floor(tx: &Tx, r: &Run) -> Result<()> {
         }
         // Already in line: it will see this when its turn comes.
         if open_run(tx, &c.id, &a)?.is_some() {
+            continue;
+        }
+        // Whoever asked for this reply may not give work to the one it names.
+        if !crate::access::may_give(tx, &c.workspace_id, &crate::access::of_run(tx, &r.id)?, &a)? {
             continue;
         }
         let from = Actor::Agent { agent_id: r.agent_id.clone(), run_id: r.id.clone() };

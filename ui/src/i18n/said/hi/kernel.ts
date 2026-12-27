@@ -2,6 +2,11 @@ import type { Words } from "../../said-match";
 
 /** What the kernel crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Ask the owner if you need it.": "अगर इसकी ज़रूरत है तो मालिक से कहें।",
+  "Agent assignments do not include this action.": "एजेंट के लिए दी गई अनुमति में यह काम शामिल नहीं है।",
+  "You need permission to manage this agent.": "इस एजेंट को संभालने के लिए आपको अनुमति चाहिए।",
+  "You need permission to chat with this agent.": "इस एजेंट से चैट करने के लिए आपको अनुमति चाहिए।",
+  "Ask the owner to change your access to this agent.": "इस एजेंट का अपना ऐक्सेस बदलने के लिए मालिक से कहें।",
   "Use experimental features in server settings.": "सर्वर की सेटिंग्स में प्रयोग के लिए उपलब्ध सुविधाएँ खोलें।",
   "Check the status through the connected service. Do not send it again.":
     "जुड़ी हुई सेवा से स्थिति जाँचें। इसे दोबारा न भेजें।",

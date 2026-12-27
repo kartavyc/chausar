@@ -15,6 +15,8 @@
 //!    for an id that never existed; in an answer it drops the list item, or the whole answer, that
 //!    carries it. Every `not_found` they get reads the same, and so does any error about an id
 //!    nobody knows.
+//!
+//! Inside a workspace the owner can also choose which agents a person may use ([`agents`]).
 
 use crate::error::{Code, Error, Result};
 use crate::kernel::{Actor, Ctx, Kernel};
@@ -24,6 +26,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
 pub(crate) mod actions;
+pub mod agents;
 
 /// The workspaces someone may see.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,10 +170,15 @@ impl Kernel {
             return false;
         }
         let ok = match &e.workspace_id {
-            Some(ws) => theirs.contains(ws),
+            Some(ws) => theirs.contains(ws) && self.theirs(actor, Some(ws)).is_ok_and(|now| now.contains(ws)),
             None => HARMLESS_EVENTS.contains(&(e.topic.as_str(), e.kind.as_str())),
         };
         ok && !self.foreign_in(theirs, &serde_json::to_value(e).unwrap_or(Value::Null), &mut HashMap::new())
+            && match self.agent_scope(actor, e.workspace_id.as_deref()) {
+                Ok(None) => true,
+                Ok(Some(scope)) => self.event_for_scope(&scope, e),
+                Err(_) => false,
+            }
     }
     /// Whether a signal may go to `actor`.
     pub fn may_hear_signal(&self, actor: &Actor, theirs: &Theirs, s: &crate::Signal) -> bool {
@@ -183,11 +191,16 @@ impl Kernel {
             return false;
         }
         let ok = match &s.workspace_id {
-            Some(ws) => theirs.contains(ws),
+            Some(ws) => theirs.contains(ws) && self.theirs(actor, Some(ws)).is_ok_and(|now| now.contains(ws)),
             None => HARMLESS_SIGNALS.contains(&(s.channel.as_str(), s.kind.as_str())),
         };
         ok && !self.foreign_in(theirs, &Value::String(s.channel.clone()), &mut HashMap::new())
             && !self.foreign_in(theirs, &s.data, &mut HashMap::new())
+            && match self.agent_scope(actor, s.workspace_id.as_deref()) {
+                Ok(None) => true,
+                Ok(Some(scope)) => self.signal_for_scope(&scope, s),
+                Err(_) => false,
+            }
     }
 
     /// The workspaces a record id belongs to: from the event log, else from the tables that have
@@ -403,10 +416,12 @@ pub(crate) fn door(c: &Ctx, name: &str, input: Value) -> Result<(Door, Value)> {
         return Err(Error::new(Code::Denied, "Only the owner can use this.")
             .recovery("Ask the owner if you need it."));
     }
-    let mut door = Door { theirs, unknown: false, stand_ins: vec![] };
-    if door.theirs == Theirs::Every {
-        return Ok((door, input));
-    }
+    let mut door = Door { theirs, unknown: false, stand_ins: vec![], chosen: None };
+    let input = if door.theirs == Theirs::Every { input } else { own_workspaces(c, &mut door, input)? };
+    let input = agents::door(c, name, &mut door, input)?;
+    Ok((door, input))
+}
+fn own_workspaces(c: &Ctx, door: &mut Door, input: Value) -> Result<Value> {
     // Another workspace's id goes in as one that never existed, so the call answers exactly as it
     // would for a made-up one: nothing to learn from the difference.
     let mut text = input.to_string();
@@ -415,14 +430,10 @@ pub(crate) fn door(c: &Ctx, name: &str, input: Value) -> Result<(Door, Value)> {
         if owners.is_empty() {
             door.unknown |= !c.k.is_global(id);
         } else if !owners.iter().any(|w| door.theirs.contains(w)) {
-            let stand_in = crate::db::new_id(id.split('_').next().unwrap_or("id"));
-            text = text.replace(id, &stand_in);
-            door.stand_ins.push((stand_in, id.to_string()));
-            door.unknown = true;
+            text = door.stand_in(id, text);
         }
     }
-    let input = if door.stand_ins.is_empty() { input } else { serde_json::from_str(&text)? };
-    Ok((door, input))
+    if door.stand_ins.is_empty() { Ok(input) } else { Ok(serde_json::from_str(&text)?) }
 }
 /// What the door found out about a call.
 pub(crate) struct Door {
@@ -431,8 +442,27 @@ pub(crate) struct Door {
     unknown: bool,
     /// Made-up ids put in place of another workspace's, and what they stood for.
     stand_ins: Vec<(String, String)>,
+    /// The owner's choice of agents for this person here, when there is one.
+    chosen: Option<agents::Chosen>,
 }
 impl Door {
+    pub(crate) fn check_current(&self, ctx: &Ctx, db: &Connection) -> Result<()> {
+        if let (Actor::Person { device_id, .. }, Some(ws), Some(theirs)) =
+            (&ctx.actor, ctx.workspace_opt(), ctx.k.people_fn())
+            && !theirs(db, device_id)?.is_some_and(|t| t.contains(&ws))
+        {
+            return Err(nothing_here());
+        }
+        agents::check_current(ctx, db, self.chosen.as_ref())
+    }
+    /// Put a made-up id in place of `id` everywhere in `text`.
+    fn stand_in(&mut self, id: &str, text: String) -> String {
+        let made_up = crate::db::new_id(id.split('_').next().unwrap_or("id"));
+        let text = text.replace(id, &made_up);
+        self.stand_ins.push((made_up, id.to_string()));
+        self.unknown = true;
+        text
+    }
     /// Put back what the caller sent, after the answer was checked.
     fn restore(&self, v: Value) -> Value {
         if self.stand_ins.is_empty() {
@@ -451,6 +481,9 @@ impl Door {
 /// decided in `WITHOUT_A_WORKSPACE` answers nothing to someone limited to some workspaces: it could
 /// be about any of them.
 pub(crate) fn answer(run: &Ctx, name: &str, door: &Door, out: Result<Value>) -> Result<Value> {
+    if name != "devices.sign_out" {
+        run.read(|db| agents::check_grant(run, db, door.chosen.as_ref()))?;
+    }
     let theirs = &door.theirs;
     match out {
         Ok(_) if *theirs != Theirs::Every && !run.asked_for_workspace() && decided(name).is_none() => {
@@ -461,7 +494,14 @@ pub(crate) fn answer(run: &Ctx, name: &str, door: &Door, out: Result<Value>) -> 
             Err(Error::new(Code::Denied, "Only the owner can use this.")
                 .recovery("Ask the owner if you need it."))
         }
-        Ok(v) => run.k.keep_theirs(theirs, v).map(|v| door.restore(v)),
+        Ok(v) => {
+            let v = run.k.keep_theirs(theirs, v)?;
+            let v = match &door.chosen {
+                Some(chosen) => agents::answer(&run.k, chosen, v)?,
+                None => v,
+            };
+            Ok(door.restore(v))
+        }
         Err(e) if e.code == Code::NotFound || door.unknown => Err(nothing_here()),
         Err(e) => {
             let words = Value::Array(vec![
@@ -469,7 +509,9 @@ pub(crate) fn answer(run: &Ctx, name: &str, door: &Door, out: Result<Value>) -> 
                 Value::String(e.recovery.clone().unwrap_or_default()),
                 e.data.clone().unwrap_or(Value::Null),
             ]);
-            if run.k.foreign_in(theirs, &words, &mut HashMap::new()) { Err(nothing_here()) } else { Err(e) }
+            let hidden = run.k.foreign_in(theirs, &words, &mut HashMap::new())
+                || door.chosen.as_ref().is_some_and(|chosen| agents::tells(&run.k, chosen, &words));
+            if hidden { Err(nothing_here()) } else { Err(e) }
         }
     }
 }

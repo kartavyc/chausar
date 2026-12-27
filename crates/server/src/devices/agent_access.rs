@@ -1,0 +1,166 @@
+//! Which agents a paired device may use in a workspace it already has. The owner gives each agent a
+//! level; an agent without one, also one added later, does not exist for that device. This only
+//! narrows: the role and the workspaces stay the ceiling, and a device with no choice is as before.
+//! The kernel enforces it (`chausar_kernel::people::agents`).
+//!
+//! Stored in `devices.agent_access` as JSON, workspace to agent to level. A workspace that is not
+//! there has no choice. Anything that cannot be read is a choice of nobody.
+
+use super::{Sessions, history, owner_only};
+use chausar_kernel::people::agents::{AgentLevel, AgentScope, AgentsNarrowed};
+use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
+use chausar_kernel::{Ctx, DONE, Effect, Error, NewEvent, Op, Result, Role, Setup};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+pub const MIGRATION: &str = "ALTER TABLE devices ADD COLUMN agent_access TEXT;";
+
+/// Workspace to agent to level.
+pub(super) type Access = BTreeMap<String, BTreeMap<String, AgentLevel>>;
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct SetAgents {
+    pub id: String,
+    /// One of the workspaces the device sees.
+    pub workspace_id: String,
+    /// The agents it may use there and how far. One left out is hidden from it. Without a list the
+    /// choice is taken back, and its role alone decides again.
+    #[serde(default)]
+    pub agents: Option<BTreeMap<String, AgentLevel>>,
+}
+
+/// For the kernel: the choice for `device` in `ws`, `None` when there is none.
+fn scope(c: &Connection, device: &str, ws: &str) -> Result<Option<AgentScope>> {
+    let row: Option<(String, Option<String>)> = c
+        .prepare_cached("SELECT role, agent_access FROM devices WHERE id=?")?
+        .query_row([device], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    // Saved work and links can outlive a device or its workspace access.
+    if !crate::teammates::theirs(c, device)?.is_some_and(|t| t.contains(ws)) {
+        return Ok(Some(AgentScope::default()));
+    }
+    let Some((role, Some(raw))) = row.filter(|(role, _)| role != "owner") else { return Ok(None) };
+    let Ok(mut all) = serde_json::from_str::<Access>(&raw) else { return Ok(Some(AgentScope::default())) };
+    let Some(mut chosen) = all.remove(ws) else { return Ok(None) };
+    if role != "member" {
+        for level in chosen.values_mut() {
+            *level = (*level).min(AgentLevel::View);
+        }
+    }
+    Ok(Some(AgentScope(chosen)))
+}
+
+/// How the choice is shown to the owner.
+pub(super) fn shown(raw: &str) -> Access {
+    serde_json::from_str(raw).unwrap_or_default()
+}
+
+fn less(before: Option<&AgentScope>, after: Option<&AgentScope>) -> bool {
+    match (before, after) {
+        (_, None) => false,
+        (None, Some(_)) => true,
+        (Some(b), Some(a)) => b.0.iter().any(|(id, level)| a.level(id) < *level),
+    }
+}
+
+fn set(c: &Ctx, i: &SetAgents) -> Result<bool> {
+    // Kept as chosen: no entry is the same as `none`, so it is not written down.
+    let chosen = i.agents.as_ref().map(|a| {
+        a.iter()
+            .filter(|(_, l)| **l > AgentLevel::None)
+            .map(|(k, l)| (k.clone(), *l))
+            .collect::<BTreeMap<_, _>>()
+    });
+    let narrowed = c.k.ext::<AgentsNarrowed>();
+    c.write(|tx| {
+        let row: Option<(Role, Option<String>)> = tx
+            .query_row(
+                "SELECT role, agent_access FROM devices WHERE id=? AND revoked_at IS NULL",
+                [&i.id],
+                |r| Ok((chausar_kernel::enum_col(r, "role")?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((role, raw)) = row else { return Err(Error::not_found("device", &i.id)) };
+        if role == Role::Owner {
+            return Err(Error::invalid("A device with the owner role can use every agent.")
+                .recovery("Make it a member or a viewer first."));
+        }
+        chausar_kernel::base::workspace(tx, &i.workspace_id)?;
+        if !crate::teammates::theirs(tx, &i.id)?.is_some_and(|t| t.contains(&i.workspace_id)) {
+            return Err(Error::invalid("This device does not see that workspace.")
+                .recovery("Give it the workspace first, then choose its agents."));
+        }
+        if role != Role::Member && chosen.iter().flat_map(BTreeMap::values).any(|l| *l > AgentLevel::View) {
+            return Err(Error::invalid("A viewer can only read an agent's chats.")
+                .recovery("Make this device a member first, or choose reading only."));
+        }
+        let validate = c.k.ext::<chausar_kernel::people::agents::AgentInWorkspace>();
+        for id in chosen.iter().flat_map(BTreeMap::keys) {
+            if !validate
+                .as_ref()
+                .map(|check| (check.0)(tx, &i.workspace_id, id))
+                .transpose()?
+                .unwrap_or(false)
+            {
+                return Err(Error::not_found("agent", id));
+            }
+        }
+        let prior = scope(tx, &i.id, &i.workspace_id)?;
+        // An unreadable choice hid every agent everywhere. Start again from this one, and keep the
+        // other workspaces shut by leaving nobody chosen in them.
+        let mut all = match raw.as_deref().map(serde_json::from_str::<Access>) {
+            None => Access::new(),
+            Some(Ok(all)) => all,
+            Some(Err(_)) => {
+                let mut q = tx.prepare("SELECT id FROM workspaces")?;
+                q.query_map([], |r| Ok((r.get(0)?, BTreeMap::new())))?
+                    .collect::<chausar_kernel::rusqlite::Result<Access>>()?
+            }
+        };
+        match &chosen {
+            Some(a) => all.insert(i.workspace_id.clone(), a.clone()),
+            None => all.remove(&i.workspace_id),
+        };
+        let next = (!all.is_empty()).then(|| serde_json::to_string(&all)).transpose()?;
+        if next == raw {
+            return Ok(false);
+        }
+        tx.execute("UPDATE devices SET agent_access=? WHERE id=?", params![next, i.id])?;
+        if less(prior.as_ref(), scope(tx, &i.id, &i.workspace_id)?.as_ref())
+            && let Some(AgentsNarrowed(end_work)) = narrowed.as_deref()
+        {
+            end_work(tx, &i.id, &i.workspace_id)?;
+        }
+        history::record(history::agents(tx, c, &i.id));
+        tx.emit(NewEvent {
+            workspace_id: None,
+            topic: "devices".into(),
+            kind: "updated".into(),
+            entity_id: i.id.clone(),
+            data: json!({ "agents": true }),
+        })?;
+        Ok(true)
+    })
+}
+
+pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>) {
+    s.agent_scope(scope);
+    s.ops.add(
+        Op::new(Effect::Admin, "devices.set_agents", "Change which agents a device can use")
+            .describe("Choose the agents a paired person can use in a workspace they already see, and whether they read, chat with or manage each one. Agents left out are hidden from them. Their open connections end.")
+            .ui_only(),
+        move |c: Ctx, i: SetAgents| {
+            let sessions = sessions.clone();
+            async move {
+                owner_only(&c)?;
+                if set(&c, &i)? {
+                    sessions.drop_device(&i.id);
+                }
+                Ok(DONE)
+            }
+        },
+    );
+}

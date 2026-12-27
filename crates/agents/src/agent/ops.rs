@@ -348,6 +348,18 @@ pub(crate) fn register(s: &mut Setup) {
                 let mut agents = list_for(db, &ws, i.include_archived, read_key(&c, db)?.as_deref())?;
                 let mut by_agent = std::collections::HashMap::new();
                 for wait in crate::run::delays::current(&c, db)?.into_values() {
+                    if c.k
+                        .check_agent_access(
+                            db,
+                            &c.actor,
+                            &ws,
+                            &wait.run_id,
+                            chausar_kernel::people::agents::AgentLevel::View,
+                        )
+                        .is_err()
+                    {
+                        continue;
+                    }
                     by_agent.entry(wait.agent_id.clone()).or_insert_with(Vec::new).push(wait);
                 }
                 for a in &mut agents {

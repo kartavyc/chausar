@@ -74,12 +74,19 @@ fn changed() -> Error {
 impl DirectTarget {
     fn check(&self, c: &Ctx, db: &Connection) -> Result<()> {
         let ws = c.workspace()?;
+        use chausar_kernel::people::agents::AgentLevel;
+        let can_view = |id| c.k.check_agent_access(db, &c.actor, ws, id, AgentLevel::View);
         let ok = match self {
             Self::Message { conversation_id, message_id, updated_at } => {
+                can_view(conversation_id)?;
+                can_view(message_id)?;
                 let check = c.k.ext::<SharedMessage>().ok_or_else(changed)?;
                 (check.0)(db, ws, conversation_id, message_id, *updated_at)?
             }
             Self::Dashboard { dashboard_id, page_id, version } => {
+                if c.k.agent_scope(&c.actor, Some(ws))?.is_some() {
+                    return Err(chausar_kernel::people::nothing_here());
+                }
                 let check = c.k.ext::<SharedPage>().ok_or_else(changed)?;
                 (check.0)(db, ws, dashboard_id, page_id, *version)?
             }

@@ -70,6 +70,14 @@ pub(crate) fn changed(tx: &Tx, c: &Ctx, id: &str, prior: Option<Grant>) -> Resul
     add(tx, kind, &new.name, c.protected_device(), Some(&old), Some(&new))
 }
 
+/// The role and the workspaces are as they were. Which agents is not written here.
+pub(super) fn agents(tx: &Tx, c: &Ctx, id: &str) -> Result<()> {
+    if let Some(now) = current(tx, id)? {
+        add(tx, "agents", &now.name, c.protected_device(), Some(&now), Some(&now))?;
+    }
+    Ok(())
+}
+
 pub(super) fn joined(tx: &Tx, id: &str) -> Result<()> {
     if let Some(new) = current(tx, id)? {
         add(tx, "joined", &new.name, None, None, Some(&new))?;

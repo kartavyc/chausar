@@ -210,7 +210,10 @@ fn may_still_read(k: &Kernel, i: &Issued, f: &Served) -> bool {
     match &i.who {
         Actor::Owner | Actor::System { .. } => true,
         // A revoked device, a workspace taken away from them and an unknown device all see nothing.
-        Actor::Person { .. } => k.theirs(&i.who, Some(ws)).is_ok_and(|t| t.contains(ws)),
+        Actor::Person { .. } => {
+            k.theirs(&i.who, Some(ws)).is_ok_and(|t| t.contains(ws))
+                && k.agent_scope(&i.who, Some(ws)).is_ok_and(|scope| scope.is_none())
+        }
         Actor::Agent { agent_id, .. } => {
             exists("SELECT 1 FROM agents WHERE id=?1 AND workspace_id=?2 AND state<>'archived'", agent_id)
         }
@@ -283,21 +286,21 @@ async fn serve(k: Kernel, id: String, q: DownloadQ, req: Request) -> Result<Resp
     let store = Store::new(k.clone());
     let nothing = no_such_file;
     // A link says which of Chausar's links it is. Without one, only a connected device may read.
-    let issued = match (&q.link, &q.exp, &q.sig) {
+    let (issued, actor) = match (&q.link, &q.exp, &q.sig) {
         (Some(link), Some(exp), Some(sig)) => {
             let links = k.ext::<Links>().ok_or_else(|| Error::internal("links not set up"))?;
             if exp <= &k.now() {
                 return Err(Error::new(Code::AuthRequired, "This link has expired.")
                     .recovery("Open the file again from Chausar."));
             }
-            Some(links.find(&ws, &id, link, sig, k.now()).ok_or_else(nothing)?)
+            (Some(links.find(&ws, &id, link, sig, k.now()).ok_or_else(nothing)?), None)
         }
         _ => {
             let auth = bearer(&k, req.headers())
                 .ok_or_else(|| Error::new(Code::AuthRequired, "This device is not connected to Chausar."))?;
             // Someone who is not the owner reaches only their own workspaces' files.
-            k.ctx(auth.actor, Some(&ws)).admit(false)?;
-            None
+            k.ctx(auth.actor.clone(), Some(&ws)).admit(false)?;
+            (None, Some(auth.actor))
         }
     };
     let f = {
@@ -306,6 +309,12 @@ async fn serve(k: Kernel, id: String, q: DownloadQ, req: Request) -> Result<Resp
         crate::blocking(move || {
             // A link is to the version that was there when it was made (signed in the link, not
             // taken from the address), and lasts only as long as its maker could still read it.
+            let by = actor.as_ref().or_else(|| issued.as_ref().map(|link| &link.who));
+            if let Some(by) = by
+                && !k.agent_scope(by, Some(&ws)).is_ok_and(|scope| scope.is_none())
+            {
+                return Err(nothing());
+            }
             let v = issued.as_ref().map_or(v, |i| i.version);
             let source = k.ext::<Sources>().and_then(|s| s.find(&id));
             let found = match &source {
@@ -374,6 +383,11 @@ pub(crate) struct UploadAccess {
 impl UploadAccess {
     pub fn check(&self, tx: &chausar_kernel::Tx<'_>, ws: &str) -> Result<()> {
         chausar_server::devices::check_upload(tx, &self.admitted, ws, self.owner_draft)?;
+        if let Actor::Person { device_id, .. } = &self.admitted.actor
+            && tx.agent_scope(device_id, ws)?.is_some()
+        {
+            return Err(chausar_kernel::people::nothing_here());
+        }
         if self.interrupted.is_cancelled() {
             return Err(Error::invalid("The upload was cut short."));
         }
@@ -424,6 +438,9 @@ async fn receive(k: Kernel, q: UploadQ, headers: HeaderMap, body: Body) -> Resul
             .recovery("Ask the owner to change your role."));
     }
     k.ctx(actor.clone(), Some(&ws)).admit(false)?;
+    if k.agent_scope(&actor, Some(&ws))?.is_some() {
+        return Err(chausar_kernel::people::nothing_here());
+    }
     let store = Store::new(k.clone());
     let ctype = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let upload_key = if let Some(id) = q.upload_id {

@@ -1,4 +1,5 @@
 import { Directories } from "./directories";
+import { ChangeDeviceAgents } from "./device-agents";
 import { AccessHistory } from "./access-history";
 import type { ExtraDevice } from "./team-access";
 import { useTicket } from "./ticket";
@@ -6,7 +7,7 @@ import { TwoPeople } from "./two-people";
 import { Ellipsis, Plus } from "lucide-react";
 import { useState } from "react";
 import type { Device, Pairing, Role } from "@/contracts";
-import { useAction, useCurrentServer, useEvents, useOp } from "@/engine";
+import { useAction, useCurrentServer, useEvents, useHas, useOp } from "@/engine";
 import { canConnect, usePrivateOnly } from "@/engine/network";
 import { openServer, removeServer, servers } from "@/engine/servers";
 import { t } from "@/i18n";
@@ -105,6 +106,8 @@ export function Devices() {
 function DeviceRow({ d }: { d: Device }) {
   const [naming, setNaming] = useState<string | null>(null);
   const [seeing, setSeeing] = useState(false);
+  const [choosingAgents, setChoosingAgents] = useState(false);
+  const canChooseAgents = useHas("devices.set_agents");
   // Taking the owner role away, or changing a device paired before anyone could choose, asks which
   // workspaces it sees in the same step.
   const [demoting, setDemoting] = useState<Role | null>(null);
@@ -166,10 +169,16 @@ function DeviceRow({ d }: { d: Device }) {
                           : role.mutate({ id: d.id, role: r }),
                     })),
                   ]),
+              ...(canChooseAgents && d.role !== "owner"
+                ? [{ label: t("Agents it can use"), onSelect: () => setChoosingAgents(true) }]
+                : []),
               "separator",
               { label: t("Remove"), danger: true, onSelect: () => void remove() },
             ]}
           />
+          {choosingAgents && (
+            <ChangeDeviceAgents device={d} workspaces={all} close={() => setChoosingAgents(false)} />
+          )}
           {seeing && <ChangeWorkspaces d={d} onClose={() => setSeeing(false)} />}
           {demoting && <ChangeWorkspaces d={d} role={demoting} onClose={() => setDemoting(null)} />}
           <Dialog

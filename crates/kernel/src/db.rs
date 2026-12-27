@@ -8,6 +8,7 @@ use crate::clock::{Clock, Ms};
 use crate::error::{Code, Error, Result};
 use crate::event::{Event, NewEvent};
 use crate::machine::Machine;
+use crate::people::agents::{AgentScope, AgentScopeFn};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
@@ -35,6 +36,7 @@ pub struct Db {
     pub(crate) choices: Option<crate::tool_choice::ToolChoices>,
     pub(crate) media: Option<crate::paid_media::PendingMedia>,
     pub(crate) member_write: Option<MemberWrite>,
+    pub(crate) agent_scope: Option<AgentScopeFn>,
     inner: Arc<Inner>,
 }
 /// Wakes remembered; thousands pass only while many jobs end at once.
@@ -58,6 +60,7 @@ pub struct Tx<'a> {
     /// Work is stopped deep inside transactions; what it still owes is told in the same one.
     pub media: Option<crate::paid_media::PendingMedia>,
     member_write: Option<MemberWrite>,
+    agent_scope: Option<AgentScopeFn>,
     conn: &'a Connection,
     pub now: Ms,
     actor: String,
@@ -111,6 +114,7 @@ impl Db {
             choices: None,
             media: None,
             member_write: None,
+            agent_scope: None,
             inner: Arc::new(Inner {
                 path: path.to_path_buf(),
                 writer: Mutex::new(open(path)?),
@@ -235,6 +239,7 @@ impl Db {
             choices: self.choices,
             media: self.media,
             member_write: self.member_write,
+            agent_scope: self.agent_scope,
             conn: &sql,
             now: self.inner.clock.now(),
             actor: actor.to_string(),
@@ -325,6 +330,10 @@ impl Tx<'_> {
     /// Without a device registry there is no way to verify a saved login.
     pub fn member_can_write(&self, device: &str, workspace: &str) -> Result<bool> {
         self.member_write.map_or(Ok(false), |check| check(self, device, workspace))
+    }
+
+    pub fn agent_scope(&self, device: &str, workspace: &str) -> Result<Option<AgentScope>> {
+        self.agent_scope.map_or(Ok(None), |f| f(self, device, workspace))
     }
 
     pub fn actor(&self) -> &str {

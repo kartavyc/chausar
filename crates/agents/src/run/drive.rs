@@ -93,6 +93,19 @@ async fn drive(k: &Kernel, live: &Arc<Live>, id: &str, cancel: &CancellationToke
             Err(e) if e.code == Code::NotFound => return Ok(()),
             Err(e) => return Err(e),
         };
+        if run.state.is_open() && !k.db().read(|db| crate::access::of_run(db, id))?.is_empty() {
+            let stopped = k.db().write(|tx| {
+                let live = get(tx, id)?;
+                if live.state.is_open() && !crate::access::run_is_allowed(tx, &live)? {
+                    flow::stop(tx, id, crate::access::ACCESS_CHANGED, false)?;
+                    return Ok(true);
+                }
+                Ok(false)
+            })?;
+            if stopped {
+                return Ok(());
+            }
+        }
         match run.state {
             RunState::Queued => match k.db().write(|tx| begin(tx, &run))? {
                 Some(r) => live::signal(k, &r, None),

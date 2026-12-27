@@ -16,6 +16,7 @@ use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 pub(crate) const MIGRATIONS: &[Migration] = &[
     Migration { module: "kernel", version: 1, sql: include_str!("base.sql") },
@@ -255,6 +256,10 @@ pub struct Me {
     /// still be refused for what a particular call would do.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub may: Option<Vec<String>>,
+    /// The agents the owner chose for this device in the open workspace, and how far it may go with
+    /// each. Absent when the owner has not chosen, and its role alone decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agents: Option<BTreeMap<String, crate::people::agents::AgentLevel>>,
 }
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(default)]
@@ -742,10 +747,14 @@ pub(crate) fn register(s: &mut Setup) {
             workspaces.is_some()
                 && matches!(crate::people::decided(&o.spec.name), Some((crate::people::Without::Refused, _)))
         };
+        let agents = c.k.agent_scope(&c.actor, c.workspace_opt().as_deref())?.map(|s| s.0);
+        let closed = |o: &crate::op::Operation| {
+            agents.is_some() && crate::people::agents::with_chosen(&o.spec.name).is_none()
+        };
         let may = (role != Role::Owner).then(|| {
             c.k.ops()
                 .iter()
-                .filter(|o| role.may_call(o) && !refused(o))
+                .filter(|o| role.may_call(o) && !refused(o) && !closed(o))
                 .map(|o| o.spec.name.clone())
                 .collect()
         });
@@ -753,7 +762,7 @@ pub(crate) fn register(s: &mut Setup) {
             Actor::Person { device_id, .. } => Some(device_id.clone()),
             _ => None,
         };
-        Ok(Me { role, device_id, may, workspaces })
+        Ok(Me { role, device_id, may, workspaces, agents })
     });
     o.add(Op::read("activity.list", "Recent activity").describe("What happened in this workspace, newest first. Filter by topic or by one record's id."), |c: Ctx, i: ActivityQuery| async move {
         let ws = limited_to(&c)?;

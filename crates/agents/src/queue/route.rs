@@ -128,7 +128,7 @@ fn reviewed_reply(
         Some(steering::RECIPIENT)
     } else if conv.kind == ConversationKind::Work || r.kind != RunKind::Chat {
         Some(steering::separate(&r).unwrap_or(steering::WORK))
-    } else if Hand::of(tx, &c.actor)?.is_below(&r) {
+    } else if Hand::of(tx, &c.actor)?.here(tx, &r.workspace_id)?.is_below(&r) {
         Some(steering::ACCESS)
     } else if agent::in_workspace(tx, &conv.workspace_id, &r.agent_id)?.state != agent::AgentState::Active {
         return Err(Error::conflict("The agent for this message changed. Check the chat again."));
@@ -251,7 +251,7 @@ fn guide(c: Ctx, i: GuideHelper) -> Result<MessageSent> {
             || r.turn != i.expected_turn
             || !run::holds(tx, &i.id, r.turn)?
             || !run::helpers::guide_allowed(tx, ws, &i.id)?
-            || Hand::of(tx, &c.actor)?.is_below(&r)
+            || Hand::of(tx, &c.actor)?.here(tx, &r.workspace_id)?.is_below(&r)
             || !live.steerable(&i.id, r.turn)
         {
             return Err(Error::conflict(

@@ -127,9 +127,10 @@ pub async fn ask(c: &Ctx, i: Ask) -> Result<Answer> {
         only::narrow(only::checked(i.tools.clone())?, caller.as_ref().and_then(|c| c.tools.as_deref()));
     let run = c.write(|tx| {
         let a = match i.agent_id.as_deref().filter(|a| !a.is_empty()) {
-            Some(a) => agent::find(tx, &ws, a)?,
+            Some(a) => crate::access::find(tx, &ws, a)?,
             None => agent::lead(tx, &ws)?,
         };
+        crate::access::check_caller(tx, &ws, std::slice::from_ref(&a.id))?;
         let fingerprint = if let Some(k) = &i.key {
             let fingerprint = binding(c, &a.id, &i, &tools)?;
             let old: Option<(String, Option<String>)> = tx

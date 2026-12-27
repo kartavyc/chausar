@@ -53,7 +53,8 @@ pub(super) fn restrict(tx: &Tx, id: &str, raw: &str) -> Result<()> {
 }
 
 /// Called inside pairing, after the original device and both grants were
-/// checked. Only the shared task identity travels to the additional device.
+/// checked. The shared task identity travels to the additional device, and so does the owner's choice
+/// of agents: a second device is no way around it.
 pub(super) fn additional(tx: &Tx, invite: &str, id: &str) -> Result<()> {
     let source: Option<(String, String, String)> = tx
         .query_row(
@@ -70,6 +71,10 @@ pub(super) fn additional(tx: &Tx, invite: &str, id: &str) -> Result<()> {
         let mut after = Keys::default();
         after.rooms.insert(ws.clone(), before.seed(&ws, &device).into());
         after.keep(tx, id)?;
+        tx.execute(
+            "UPDATE devices SET agent_access=(SELECT agent_access FROM devices WHERE id=?) WHERE id=?",
+            [device.as_str(), id],
+        )?;
     }
     Ok(())
 }

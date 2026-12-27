@@ -207,6 +207,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("decisions", HISTORY),
     ("device_access_history", ENGINE),
     ("device_teams", ENGINE),
+    // Device agent grants stay with their devices on this engine.
     ("devices", ENGINE),
     ("direct_messages", ENGINE),
     ("email_accounts", THIS_COMPUTER),
@@ -363,6 +364,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("run_calls", Power("approval_id, state: calls an agent made, some waiting for a yes", Asleep)),
     ("run_inputs", Data),
     ("run_waits", Power("until: an agent waiting to go on by itself", Asleep)),
+    // Keep device provenance on sleeping runs. An absent device cannot start work on the new engine.
     ("runs", Power("state: runs under way, which an agent goes on with by itself", Asleep)),
     ("schema_migrations", ENGINE),
     ("scim_directories", ENGINE),
