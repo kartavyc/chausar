@@ -18409,6 +18409,10 @@
       "crate": "careers"
     },
     {
+      "text": "We haven't verified this payment yet. A team member will check with the payment provider.",
+      "crate": "careers"
+    },
+    {
       "text": "Web addresses this engine has read, which agents may then follow.",
       "crate": "server"
     },

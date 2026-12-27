@@ -195,6 +195,9 @@ pub struct PaymentAsk {
     /// The id of the payment record, if there is one.
     pub payment_id: Option<String>,
 }
+const PAYMENT_PENDING: &str =
+    "We haven't verified this payment yet. A team member will check with the payment provider.";
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct PaymentAnswer {
     pub confirmed: bool,
@@ -272,7 +275,7 @@ pub fn register(s: &mut Setup) {
             })?;
             Ok(PaymentAnswer {
                 confirmed: false,
-                text: "We haven't verified this payment yet. A team member will check with the payment provider.".into(),
+                text: PAYMENT_PENDING.into(),
             })
         },
     );
