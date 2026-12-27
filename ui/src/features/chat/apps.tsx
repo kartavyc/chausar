@@ -2,19 +2,10 @@ import { useNarrow } from "@/shell/layout";
 import { useReplySide } from "./reply-side";
 import { PinReply, type Source } from "../dashboards/pin";
 import { Maximize2, PanelRight, X } from "lucide-react";
-import {
-  createElement,
-  use,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { type FilePart, asError, useOp, useFiles } from "@/engine";
-import { useFileUrl } from "@/engine/files";
+import { type FilePart, asError, useOp, useFiles, useWorkspace } from "@/engine";
+import { FilePreview } from "./file-preview";
 import { canOpen, openPanel } from "@/shell/panel";
 import { t } from "@/i18n";
 import {
@@ -315,7 +306,7 @@ export function Explore({ file }: { file: FilePart }) {
   const may = useMay("files.preview");
   const page = /^text\/html\b/i.test(file.mime) || /\.html?$/i.test(file.name);
   const table = /\.(csv|tsv|xlsx|xls|ods)$/i.test(file.name);
-  if (!may || (!page && !table)) return null;
+  if (!may || file.version == null || (!page && !table)) return null;
   return (
     <>
       <Button size="sm" onClick={() => set(true)}>
@@ -338,10 +329,22 @@ export function AttachmentPreview({
   onOpenLatest?: () => void;
   about?: string;
 }) {
-  const q = useOp("files.preview", { id: file.file_id, version: file.version });
+  const ws = useWorkspace();
+  const may = useMay("files.preview");
+  const version = file.version;
+  const pinned = may && version != null && Number.isSafeInteger(version) && version > 0;
+  const q = useOp("files.preview", { id: file.file_id, version }, { enabled: pinned });
   const { save } = useFiles();
   const p = q.data;
-  const available = !q.error && p?.file.state === "live" && p.file.id === file.file_id;
+  // The preview body is versioned, but file metadata describes the current revision.
+  const available =
+    pinned &&
+    !q.error &&
+    p?.file.state === "live" &&
+    p.file.workspace_id === ws.id &&
+    p.file.id === file.file_id &&
+    version <= p.file.version &&
+    (version !== p.file.version || !file.sha256 || file.sha256 === p.file.sha256);
   const edit = usePictureEdit(file, available && p.kind === "image" ? p.file : undefined, () => {
     close();
     onOpenLatest?.();
@@ -357,8 +360,7 @@ export function AttachmentPreview({
       }}
       about={about ?? (file.version != null ? t("Sent version {n}", { n: file.version }) : undefined)}
       actions={
-        available &&
-        file.version != null && (
+        available && (
           <>
             {edit.button}
             {canOpen("file") && (
@@ -385,40 +387,22 @@ export function AttachmentPreview({
         )
       }
     >
-      {q.isPending ? (
+      {pinned && q.isPending ? (
         <Waiting />
       ) : !available ? (
         <p role="alert">{t("This version is unavailable.")}</p>
       ) : (
-        <QuoteSelection close={close}>
+        <QuoteSelection key={JSON.stringify([ws.id, file.file_id, version])} close={close}>
           {p.truncated && <p className="mb-2 text-sm text-mute">{t("Only the start is shown.")}</p>}
-          {p.kind === "html" && p.text ? (
-            <PageReader html={p.text} />
-          ) : p.kind === "table" && p.rows?.length ? (
+          {p.kind === "table" && p.rows?.length ? (
             <Sheet rows={p.rows} />
-          ) : ["image", "audio", "video"].includes(p.kind) ? (
-            <Media file={file} kind={p.kind} />
-          ) : p.text != null ? (
-            <pre className="whitespace-pre-wrap wrap-anywhere text-sm">{p.text}</pre>
           ) : (
-            <p>{t("Open the file to see its contents.")}</p>
+            <FilePreview file={file} preview={p} />
           )}
         </QuoteSelection>
       )}
     </Dialog>
   );
-}
-
-function Media({ file, kind }: { file: FilePart; kind: string }) {
-  const { url, error } = useFileUrl(file.file_id, file.version);
-  if (error) return <p role="alert">{t("This version is unavailable.")}</p>;
-  if (!url) return <Waiting />;
-  if (kind === "image") return <img src={url} alt={file.name} className="max-w-full" />;
-  // The user's own media attachments do not come with captions.
-  // oxlint-disable-next-line jsx-a11y/media-has-caption
-  if (kind === "video") return <video controls src={url} className="max-w-full" />;
-  // oxlint-disable-next-line jsx-a11y/media-has-caption
-  return <audio controls src={url} className="max-w-full" />;
 }
 
 function Sheet({ rows }: { rows: string[][] }) {
@@ -459,77 +443,5 @@ function Sheet({ rows }: { rows: string[][] }) {
         <p>{by ? t("No matching rows") : t("This table has no data rows.")}</p>
       )}
     </div>
-  );
-}
-
-const allowed = new Set([
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "p",
-  "ul",
-  "ol",
-  "li",
-  "strong",
-  "em",
-  "b",
-  "i",
-  "code",
-  "pre",
-  "table",
-  "thead",
-  "tbody",
-  "tr",
-  "td",
-  "th",
-  "section",
-  "article",
-  "blockquote",
-  "details",
-  "summary",
-  "div",
-  "span",
-]);
-const hidden = new Set([
-  "style",
-  "script",
-  "svg",
-  "iframe",
-  "object",
-  "head",
-  "title",
-  "template",
-  "noscript",
-  "form",
-  "video",
-  "audio",
-]);
-/** Parse in an inert template. Render only our own elements, with no source attributes or styles. */
-export function PageReader({ html }: { html: string }) {
-  const body = useMemo(() => {
-    const tpl = document.createElement("template");
-    tpl.innerHTML = html;
-    let count = 0;
-    const read = (n: Node, depth = 0): ReactNode => {
-      if (++count > 8000 || depth > 32) return null;
-      if (n.nodeType === Node.TEXT_NODE) return n.textContent;
-      if (n.nodeType !== Node.ELEMENT_NODE) return null;
-      const tag = (n as Element).localName.toLowerCase();
-      if (hidden.has(tag)) return null;
-      if (tag === "br") return <br key={count} />;
-      const key = count;
-      const children = Array.from(n.childNodes, (c) => read(c, depth + 1));
-      return allowed.has(tag) ? createElement(tag, { key }, children) : children;
-    };
-    return Array.from(tpl.content.childNodes, (n) => read(n));
-  }, [html]);
-  return (
-    <>
-      <p className="mb-3 text-sm text-fg2">{t("Reading mode hides scripts, forms and outside content.")}</p>
-      <div className="space-y-3 wrap-anywhere [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:text-lg [&_summary]:cursor-pointer [&_td]:border [&_td]:border-line [&_td]:p-2 [&_th]:p-2 [&_ul]:list-inside [&_ul]:list-disc">
-        {body}
-      </div>
-    </>
   );
 }

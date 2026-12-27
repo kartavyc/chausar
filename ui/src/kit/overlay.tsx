@@ -180,7 +180,7 @@ export function Dialog({
         >
           <header className="flex items-start gap-3 px-5 pt-4">
             <div className="min-w-0 flex-1">
-              <D.Title className="text-lg font-semibold">{title}</D.Title>
+              <D.Title className="text-lg font-semibold wrap-anywhere">{title}</D.Title>
               {about && <D.Description className="mt-1 text-fg2">{about}</D.Description>}
             </div>
             <D.Close asChild>

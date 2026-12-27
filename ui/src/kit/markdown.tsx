@@ -6,6 +6,7 @@ import { type ComponentType, createContext, memo, use, useMemo } from "react";
 import Reader, { type Components } from "react-markdown";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
+import { t } from "@/i18n";
 import { Link } from "@/shell/router";
 import { openPanel } from "@/shell/panel";
 import { Code } from "./code";
@@ -113,6 +114,30 @@ function Anchor({ href = "", children }: { href?: string; children?: React.React
     </a>
   );
 }
+
+// Even an internal link in a file is just its label. File fences never become interactive replies.
+const staticParts: Components = {
+  ...parts,
+  a: ({ children }) => <>{children}</>,
+  img: ({ alt }) => <span className="text-mute">[{alt || t("Image")}]</span>,
+};
+
+export const FileMarkdown = memo(function FileMarkdown({ text }: { text: string }) {
+  return (
+    <div className="wrap-anywhere">
+      <FenceContext value={undefined}>
+        <Reader
+          skipHtml
+          remarkPlugins={[remarkGfm]}
+          rehypePlugins={[[rehypeSanitize, schema]]}
+          components={staticParts}
+        >
+          {text}
+        </Reader>
+      </FenceContext>
+    </div>
+  );
+});
 
 const Block = memo(function Block({ text }: { text: string }) {
   return (

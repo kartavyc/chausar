@@ -212,6 +212,13 @@ export const hi = {
   "Ask which process I want to improve. Draw its steps and decision points as a flowchart here, then suggest one step Chausar could take over.":
     "पूछें कि मैं कौन सा काम सुधारना चाहता हूँ। उसके चरण और फ़ैसले चित्र में दिखाएँ। फिर एक काम सुझाएँ जो चौसर सँभाल सकता है।",
   "This version is unavailable.": "यह संस्करण उपलब्ध नहीं है।",
+  "Playback speed": "वीडियो की गति",
+  "This device can’t show this media file.": "इस डिवाइस पर यह मीडिया फ़ाइल नहीं दिखाई जा सकती।",
+  "Text from the PDF": "पीडीएफ़ का पाठ",
+  "There’s no text to preview in this PDF.": "इस पीडीएफ़ में दिखाने के लिए कोई पाठ नहीं है।",
+  "This Markdown file is shown as plain text.": "यह मार्कडाउन फ़ाइल सादे पाठ में दिखाई गई है।",
+  "Show source": "मूल पाठ देखें",
+  "Show preview": "झलक देखें",
   "Sent version {n}": "भेजा गया संस्करण {n}",
   "Open latest in Files": "फ़ाइलों में नया संस्करण खोलें",
   "Download this version": "यह संस्करण डाउनलोड करें",
