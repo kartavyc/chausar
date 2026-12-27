@@ -18,6 +18,7 @@ async-trait.workspace = true
 axum.workspace = true
 chausar-files = { path = "../files" }
 chausar-kernel.workspace = true
+chausar-net = { path = "../net" }
 chausar-providers.workspace = true
 chausar-server.workspace = true
 chrono.workspace = true
@@ -25,6 +26,7 @@ chrono-tz.workspace = true
 futures.workspace = true
 hex.workspace = true
 regex = "1"
+reqwest.workspace = true
 rusqlite.workspace = true
 schemars.workspace = true
 serde.workspace = true
@@ -37,6 +39,5 @@ uuid.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
-reqwest.workspace = true
 # Time that can stand still, for what only happens after half a minute or an hour.
 tokio = { workspace = true, features = ["test-util"] }

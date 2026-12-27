@@ -15,6 +15,7 @@ use serde_json::json;
 
 mod budget;
 mod ops;
+pub(crate) mod service;
 mod tidy;
 pub(crate) use ops::register;
 pub use ops::{Forgotten, MemoryList, MemorySave, MemorySearch, MemoryUpdate, MemoryWhy};

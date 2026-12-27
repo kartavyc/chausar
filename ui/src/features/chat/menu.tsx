@@ -9,6 +9,7 @@ import {
   Download,
   FoldVertical,
   FolderOpen,
+  Database,
   ImageOff,
   PanelsTopLeft,
   GitBranch,
@@ -17,13 +18,14 @@ import {
   MessageSquarePlus,
   MoreHorizontal,
   Pencil,
+  Eraser,
   Pin,
   PinOff,
   SquareTerminal,
   Trash2,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { asError, type Conversation, useAction, useCall, useHas, useWorkspace } from "@/engine";
+import { asError, type Conversation, type OpName, useAction, useCall, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import {
   Button,
@@ -53,6 +55,7 @@ import { FollowUps } from "./follow-ups";
 import { WaitForRoutine } from "./wait-routine";
 import { NewTask } from "@/features/work/new-task";
 import { useBackdropPreference } from "./backdrop";
+import { MemoryService } from "./memory-service";
 
 /** Everything that can be done to a conversation. */
 export function ConversationMenu({
@@ -66,13 +69,16 @@ export function ConversationMenu({
   const [resultsFor, setResultsFor] = useState<string>();
   const [reviewFor, setReviewFor] = useState<string>();
   const review = useMayReview(c);
+  const memoryService = useHas("memory.service_review" as OpName);
+  const clearHistory = useHas("conversations.clear" as OpName);
+  const [memoryFor, setMemoryFor] = useState<string>();
   const [newTaskFor, setNewTaskFor] = useState<string>();
   const jobs = useHas("tasks.chat_jobs");
   const [follows, setFollows] = useState(false);
   const [waitFor, setWaitFor] = useState<string>();
   const routineWait = useHas("conversations.wait_for_routine");
   const [downloading, setDownloading] = useState(false);
-  const { actor, byId } = useWho();
+  const { actor, byId, self } = useWho();
   const openAgent = useAgentWindow();
   const agent = c.agent_ids.length === 1 && c.agent_ids[0] ? byId.get(c.agent_ids[0]) : undefined;
   const ws = useWorkspace().id;
@@ -92,6 +98,8 @@ export function ConversationMenu({
   const [sideFor, startSide] = useState<string>();
   const create = useHas("conversations.create");
   const asleep = useAsleep();
+  const mayShareMemory =
+    memoryService && self === "owner" && c.kind === "direct" && !c.parent_id && !c.channel_id && !c.about;
   const available = team.filter(
     (a) => a.workspace_id === c.workspace_id && !a.hidden && a.state === "active",
   );
@@ -218,6 +226,11 @@ export function ConversationMenu({
         icon: BookOpenCheck,
         onSelect: () => setReviewFor(id),
       },
+    mayShareMemory && {
+      label: t("Memory service"),
+      icon: Database,
+      onSelect: () => setMemoryFor(id),
+    },
     usage,
     clearBackdrop && { label: t("Clear chat backdrop"), icon: ImageOff, onSelect: clearBackdrop },
     "separator",
@@ -263,6 +276,26 @@ export function ConversationMenu({
           danger: true,
         }).then((yes) => yes && remove.mutate({ id })),
     },
+    clearHistory &&
+      mayShareMemory && {
+        label: t("Clear conversation"),
+        icon: Eraser,
+        danger: true,
+        onSelect: () =>
+          void confirm({
+            title: t("Clear this conversation?"),
+            about: t(
+              "Chausar will remove the messages, stop replies and ask the memory service to remove its copies.",
+            ),
+            action: t("Clear conversation"),
+            danger: true,
+          }).then((yes) => {
+            if (yes)
+              void call("conversations.clear" as OpName, { id } as never).catch((e) =>
+                toastError(asError(e)),
+              );
+          }),
+      },
   ];
   const choices = items.filter((i) => i && i !== "separator");
   if (!choices.length) return null;
@@ -285,6 +318,9 @@ export function ConversationMenu({
       )}
       {review && reviewFor === id && agent && (
         <LearningReview key={id} id={id} agent={agent} close={() => setReviewFor(undefined)} />
+      )}
+      {mayShareMemory && memoryFor === id && (
+        <MemoryService key={id} id={id} close={() => setMemoryFor(undefined)} />
       )}
       {mayStart && newTaskFor === id && (
         <NewTask key={id} conversation={c} onClose={() => setNewTaskFor(undefined)} />

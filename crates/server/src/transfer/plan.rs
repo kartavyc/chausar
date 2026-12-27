@@ -220,6 +220,13 @@ pub const FATES: &[(&str, Fate)] = &[
     ("content_usage", Data),
     ("conversation_agents", Data),
     ("conversation_cart_items", THIS_COMPUTER),
+    (
+        "conversation_memory_shares",
+        Stays {
+            why: "Memory service approvals and cleanup records belong to the engine that sent the chat text.",
+            shown: true,
+        },
+    ),
     ("conversation_reads", ENGINE),
     // Includes channel settings and discussion links. The folder is a workspace-relative shortcut.
     ("conversations", Data),

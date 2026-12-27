@@ -20,6 +20,7 @@ import { workingHi } from "./working-hi";
 import { providerHelpHi } from "./provider-help-hi";
 import { resultsHi } from "./results-hi";
 import { queueHi } from "./queue-hi";
+import { memoryServiceHi } from "./memory-service-hi";
 import { seriesHi } from "./series-hi";
 import { flowHi } from "./flow-hi";
 import { interactiveHi } from "./interactive-hi";
@@ -29,6 +30,7 @@ import { elementPickerHi } from "./element-picker-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  ...memoryServiceHi,
   ...elementPickerHi,
   "Product comparison": "उत्पादों की तुलना",
   "This product comparison is unavailable.": "उत्पादों की यह तुलना उपलब्ध नहीं है।",

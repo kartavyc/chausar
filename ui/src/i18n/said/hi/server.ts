@@ -485,4 +485,6 @@ export const hi: Words = {
     "इस कंप्यूटर के ब्राउज़र ने जो रोक रखा है, वह उसी ब्राउज़र का है।",
   "Disposable development sandboxes are managed on the Linux engine that created them.":
     "अस्थायी डेवलपमेंट सैंडबॉक्स उसी Linux इंजन पर संभाले जाते हैं जिसने उन्हें बनाया है।",
+  "Memory service approvals and cleanup records belong to the engine that sent the chat text.":
+    "स्मृति सेवा की मंज़ूरियाँ और प्रतियाँ हटाने के रिकॉर्ड उसी इंजन पर रहते हैं जिसने चैट टेक्स्ट भेजा था।",
 };

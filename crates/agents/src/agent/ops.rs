@@ -441,6 +441,7 @@ pub(crate) fn register(s: &mut Setup) {
                 for id in crate::gone::agent_chats(tx, &a.id)? {
                     crate::conversation::remove(tx, &id)?;
                 }
+                crate::memory::service::clear_agent(tx, &ws, &a.id)?;
                 crate::run::stop_agent(tx, &a.id, "The agent was deleted.")?;
                 tx.execute("DELETE FROM conversation_agents WHERE agent_id=?", [&a.id])?;
                 let mut q = tx.prepare("SELECT id FROM memories WHERE agent_id=?")?;

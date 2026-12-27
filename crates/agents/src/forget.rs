@@ -211,6 +211,7 @@ fn messages(tx: &Tx, ws: &str, who: &Who, tasks: &BTreeSet<String>) -> Result<BT
         named.insert(conversation);
     }
     for id in &changed {
+        crate::memory::service::clear_message(tx, ws, id)?;
         task::chat_follow_ups::forget_message(tx, id)?;
         message::index(tx, id)?;
     }

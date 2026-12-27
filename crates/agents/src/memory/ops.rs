@@ -83,6 +83,7 @@ pub struct MemoryCopy {
 
 pub(crate) fn register(s: &mut Setup) {
     super::budget::register(s);
+    super::service::register(s);
     s.machine::<MemoryMachine>();
     s.job("agents.memory_tidy", Tidy);
     let o = &mut s.ops;

@@ -3,6 +3,7 @@
 //! stops with it, what is gone for good and what stays. The delete is held to exactly what was
 //! named, in the transaction that deletes (`shown::hold_to_all`).
 
+use crate::memory::service::cleanup_targets;
 use chausar_kernel::rusqlite::{Connection, OptionalExtension};
 use chausar_kernel::shown::{self, Item, Shown};
 use chausar_kernel::{Ctx, Error, Ms, Result};
@@ -43,7 +44,13 @@ fn conversation(c: &Connection, id: &str) -> Result<Item> {
     let sessions = q
         .query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let history = hex::encode(Sha256::digest(serde_json::to_vec(&sessions)?));
+    let copies = cleanup_targets(c, id, false)?;
+    let keys = if copies.is_empty() {
+        serde_json::to_vec(&sessions)?
+    } else {
+        serde_json::to_vec(&(sessions, copies))?
+    };
+    let history = hex::encode(Sha256::digest(keys));
     Ok(Item {
         id: id.into(),
         version: format!("{n}:{}:{}:{settings}:{history}", last.unwrap_or(0), upd.unwrap_or(0)),
@@ -79,6 +86,16 @@ pub fn agent_gone(c: &Connection, id: &str) -> Result<Vec<Item>> {
     for cid in agent_chats(c, id)? {
         out.push(conversation(c, &cid)?);
     }
+    let copies = cleanup_targets(c, id, true)?;
+    if !copies.is_empty() {
+        out.push(Item {
+            id: format!("memory-service:{id}"),
+            version: hex::encode(Sha256::digest(serde_json::to_vec(&copies)?)),
+            name: "Memory service copies".into(),
+            detail: copy_destinations(copies),
+            ..Default::default()
+        });
+    }
     if let Some(version) =
         c.query_row("SELECT revision FROM agent_portraits WHERE agent_id=?", [id], |r| r.get(0)).optional()?
     {
@@ -104,6 +121,16 @@ pub fn agent_gone(c: &Connection, id: &str) -> Result<Vec<Item>> {
         });
     }
     Ok(out)
+}
+
+fn copy_destinations(copies: Vec<(String, String)>) -> String {
+    copies
+        .into_iter()
+        .map(|(_, destination)| destination)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Work going on now that stops.
@@ -149,6 +176,10 @@ pub fn conversation_shown(c: &Ctx, id: &str) -> Result<Vec<Shown>> {
             out.push(Shown::new("Stops with it", format!("{runs} pieces of work going on in it")));
         }
         out.extend(shown::all_of(GONE, &conversation_gone(db, id)?, None)?);
+        let copies = cleanup_targets(db, id, false)?;
+        if !copies.is_empty() {
+            out.push(Shown::new("Memory service copies", copy_destinations(copies)));
+        }
         out.push(Shown::new("Provider history", PROVIDER_HISTORY));
         Ok(out)
     })

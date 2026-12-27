@@ -142,6 +142,7 @@ pub(crate) fn register(s: &mut Setup) {
                     return Err(Error::conflict("Stop the replies before changing this request."));
                 }
                 if before != text {
+                    crate::memory::service::clear_message(tx, &ws, &i.id)?;
                     tx.execute(
                         "INSERT INTO message_edits(message_id,text,actor,at) VALUES(?,?,?,?)",
                         params![i.id, before, tx.actor(), tx.now],
@@ -264,6 +265,7 @@ pub(crate) fn register(s: &mut Setup) {
                 for root in &roots {
                     crate::run::flow::stop(tx, &root.id, "This work was stopped.", false)?;
                 }
+                crate::memory::service::clear_message(tx, &ws, &i.id)?;
                 tx.execute("DELETE FROM messages_fts WHERE rowid=?", [m.seq])?;
                 tx.execute("DELETE FROM messages WHERE id=?", [&i.id])?;
                 if !roots.is_empty() {

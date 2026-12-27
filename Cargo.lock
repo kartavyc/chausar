@@ -638,6 +638,7 @@ dependencies = [
  "axum",
  "chausar-files",
  "chausar-kernel",
+ "chausar-net",
  "chausar-providers",
  "chausar-server",
  "chrono",

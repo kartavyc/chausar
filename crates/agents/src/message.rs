@@ -381,6 +381,15 @@ pub fn copy(tx: &Tx, from: &str, to: &str, upto: i64) -> Result<()> {
 /// The past changed, so runtimes must not keep working from their own copy of it.
 pub fn forget_sessions(tx: &Tx, conversation: &str, from_seq: i64) -> Result<()> {
     crate::session::drop_all(tx, conversation, None, None)?;
+    if from_seq == 0
+        && let Some(ws) = tx
+            .query_row("SELECT workspace_id FROM conversations WHERE id=?", [conversation], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()?
+    {
+        crate::memory::service::clear_conversation(tx, &ws, conversation)?;
+    }
     tx.execute(
         "UPDATE conversations SET summary=NULL, summary_upto=0 WHERE id=? AND summary_upto>=?",
         params![conversation, from_seq],

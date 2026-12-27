@@ -3185,6 +3185,10 @@
       "crate": "content"
     },
     {
+      "text": "Check the memory service and try again.",
+      "crate": "agents"
+    },
+    {
       "text": "Check the options, key, scroll distance or text to wait for.",
       "crate": "browser"
     },
@@ -3267,6 +3271,10 @@
     {
       "text": "Check the server name and port, then try again.",
       "crate": "connect"
+    },
+    {
+      "text": "Check the service address and try again.",
+      "crate": "agents"
     },
     {
       "text": "Check the service, App ID, Open ID and credentials for this bot.",
@@ -3533,6 +3541,10 @@
       "crate": "files"
     },
     {
+      "text": "Choose a loopback memory service from the engine's own desktop.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose a mailbox that is not a client's, or the one that belongs to the client this is about.",
       "crate": "outreach"
     },
@@ -3562,6 +3574,14 @@
     },
     {
       "text": "Choose a named source for this private note.",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose a one-to-one chat started by the owner.",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose a one-to-one conversation to clear.",
       "crate": "agents"
     },
     {
@@ -4177,8 +4197,16 @@
       "crate": "providers"
     },
     {
+      "text": "Clear a conversation",
+      "crate": "agents"
+    },
+    {
       "text": "Clear data for one site",
       "crate": "browser"
+    },
+    {
+      "text": "Clear memory service copies for a chat",
+      "crate": "agents"
     },
     {
       "text": "Clear, bounce or reverse a payment",
@@ -5457,6 +5485,10 @@
       "crate": "server"
     },
     {
+      "text": "Enter the HTTPS origin of your memory service, without a path, query or credentials.",
+      "crate": "agents"
+    },
+    {
       "text": "Enter the Twilio account SID, auth token and full number starting with +.",
       "crate": "connect"
     },
@@ -5807,6 +5839,10 @@
     {
       "text": "Find and run paid data sources (company data, social profiles, listings) through one account.",
       "crate": "connect"
+    },
+    {
+      "text": "Find chat turns eligible for memory sharing",
+      "crate": "agents"
     },
     {
       "text": "Find duplicate assets",
@@ -8653,6 +8689,14 @@
       "crate": "agents"
     },
     {
+      "text": "Memory service approvals and cleanup records belong to the engine that sent the chat text.",
+      "crate": "server"
+    },
+    {
+      "text": "Memory service copies",
+      "crate": "agents"
+    },
+    {
       "text": "Merge duplicate records",
       "crate": "business"
     },
@@ -9885,6 +9929,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner can clear a conversation.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner can clear site data.",
       "crate": "browser"
     },
@@ -10066,6 +10114,10 @@
     },
     {
       "text": "Only the owner can review learning.",
+      "crate": "agents"
+    },
+    {
+      "text": "Only the owner can review or change memory service copies.",
       "crate": "agents"
     },
     {
@@ -11989,6 +12041,10 @@
       "crate": "business"
     },
     {
+      "text": "Remove a memory service copy",
+      "crate": "agents"
+    },
+    {
       "text": "Remove a playbook",
       "crate": "market"
     },
@@ -12293,6 +12349,10 @@
       "crate": "business"
     },
     {
+      "text": "Retry a memory service request",
+      "crate": "agents"
+    },
+    {
       "text": "Retry an interview calendar update",
       "crate": "careers"
     },
@@ -12459,6 +12519,10 @@
     {
       "text": "Review site data to clear",
       "crate": "browser"
+    },
+    {
+      "text": "Review text and destination for memory sharing",
+      "crate": "agents"
     },
     {
       "text": "Review the caption changes before saving this edit.",
@@ -13345,6 +13409,10 @@
       "crate": "connect"
     },
     {
+      "text": "See memory service copies",
+      "crate": "agents"
+    },
+    {
       "text": "See one frame of a video",
       "crate": "content"
     },
@@ -13603,6 +13671,10 @@
     {
       "text": "Send redacted administrative audit events from this point onward to one monitoring endpoint.",
       "crate": "server"
+    },
+    {
+      "text": "Send reviewed chat text to a memory service",
+      "crate": "agents"
     },
     {
       "text": "Send something from an app",
@@ -15549,6 +15621,10 @@
       "crate": "agents"
     },
     {
+      "text": "That memory service copy no longer exists.",
+      "crate": "agents"
+    },
+    {
       "text": "That menu command could not be chosen.",
       "crate": "computer"
     },
@@ -16737,6 +16813,10 @@
       "crate": "market"
     },
     {
+      "text": "The destination or selected turns changed. Review them again.",
+      "crate": "agents"
+    },
+    {
       "text": "The development sandbox could not start before its workspace or lifetime became unavailable.",
       "crate": "computer"
     },
@@ -17166,6 +17246,18 @@
     },
     {
       "text": "The memory limit changed. Reopen it before saving.",
+      "crate": "agents"
+    },
+    {
+      "text": "The memory service could not be reached.",
+      "crate": "agents"
+    },
+    {
+      "text": "The memory service did not confirm the request.",
+      "crate": "agents"
+    },
+    {
+      "text": "The memory service refused the request.",
       "crate": "agents"
     },
     {
@@ -17867,6 +17959,10 @@
     {
       "text": "The review settings or request changed. Please decide.",
       "crate": "kernel"
+    },
+    {
+      "text": "The reviewed chat text is no longer available to send.",
+      "crate": "agents"
     },
     {
       "text": "The room digest changed. Review it and try again.",

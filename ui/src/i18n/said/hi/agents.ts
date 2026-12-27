@@ -848,4 +848,32 @@ export const hi: Words = {
   "Choose a different conversation origin.": "बातचीत का कोई दूसरा स्रोत चुनें।",
   "Send text only in this conversation.": "इस बातचीत में केवल टेक्स्ट भेजें।",
   "Wait for the current reply or resume the chat.": "मौजूदा जवाब का इंतज़ार करें या चैट फिर से शुरू करें।",
+  "Find chat turns eligible for memory sharing": "स्मृति सेवा से साझा करने योग्य चैट संदेश खोजें",
+  "Review text and destination for memory sharing": "स्मृति सेवा के लिए टेक्स्ट और पते की समीक्षा करें",
+  "Send reviewed chat text to a memory service": "समीक्षा किया गया चैट टेक्स्ट स्मृति सेवा को भेजें",
+  "See memory service copies": "स्मृति सेवा में रखी प्रतियाँ देखें",
+  "Memory service copies": "स्मृति सेवा में रखी प्रतियाँ",
+  "Retry a memory service request": "स्मृति सेवा को फिर से अनुरोध भेजें",
+  "Remove a memory service copy": "स्मृति सेवा से एक प्रति हटाएँ",
+  "Clear memory service copies for a chat": "एक चैट की सभी प्रतियाँ स्मृति सेवा से हटाएँ",
+  "Only the owner can review or change memory service copies.":
+    "केवल मालिक स्मृति सेवा की प्रतियाँ देख या बदल सकता है।",
+  "Choose a one-to-one chat started by the owner.": "मालिक की शुरू की हुई किसी एक एजेंट वाली चैट को चुनें।",
+  "That memory service copy no longer exists.": "स्मृति सेवा की वह प्रति अब मौजूद नहीं है।",
+  "The destination or selected turns changed. Review them again.":
+    "पता या चुने हुए संदेश बदल गए हैं। उनकी फिर से समीक्षा करें।",
+  "Enter the HTTPS origin of your memory service, without a path, query or credentials.":
+    "स्मृति सेवा का HTTPS मूल पता डालें। उसमें पाथ, क्वेरी या लॉगिन जानकारी शामिल न करें।",
+  "Choose a loopback memory service from the engine's own desktop.":
+    "इंजन के अपने डेस्कटॉप से ही स्थानीय स्मृति सेवा चुनें।",
+  "The memory service could not be reached.": "स्मृति सेवा से संपर्क नहीं हो सका।",
+  "The memory service did not confirm the request.": "स्मृति सेवा ने अनुरोध की पुष्टि नहीं की।",
+  "Check the service address and try again.": "सेवा का पता जाँचें और दोबारा कोशिश करें।",
+  "The memory service refused the request.": "स्मृति सेवा ने अनुरोध अस्वीकार कर दिया।",
+  "Check the memory service and try again.": "स्मृति सेवा जाँचें और दोबारा कोशिश करें।",
+  "The reviewed chat text is no longer available to send.":
+    "समीक्षा किया गया चैट टेक्स्ट अब भेजने के लिए उपलब्ध नहीं है।",
+  "Only the owner can clear a conversation.": "केवल मालिक बातचीत मिटा सकता है।",
+  "Choose a one-to-one conversation to clear.": "मिटाने के लिए किसी एक एजेंट वाली बातचीत को चुनें।",
+  "Clear a conversation": "एक बातचीत मिटाएँ",
 };

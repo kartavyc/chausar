@@ -7,7 +7,8 @@ use crate::types::*;
 use chausar_kernel::kernel::{ChatReader, ChatReaders};
 use chausar_kernel::people::agents::{AgentLevel, Tie};
 use chausar_kernel::{
-    ById, Ctx, DONE, Effect, Error, Machine, Ms, NewEvent, Op, Result, Setup, Tx, enum_col, enum_str, new_id,
+    ById, Code, Ctx, DONE, Effect, Error, Machine, Ms, NewEvent, Op, Result, Setup, Tx, enum_col, enum_str,
+    new_id,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use schemars::JsonSchema;
@@ -344,7 +345,7 @@ pub(crate) fn history_changed_since(db: &Connection, chat: &str, mark: i64) -> R
         || db
             .prepare_cached(
                 "SELECT 1 FROM events WHERE seq>? AND entity_id=? AND topic='conversations'
-            AND (kind='deleted' OR (kind='updated' AND json_extract(data,'$.audience_changed')=1))",
+            AND (kind IN ('cleared','deleted') OR (kind='updated' AND json_extract(data,'$.audience_changed')=1))",
             )?
             .exists(params![mark, chat])?)
 }
@@ -458,6 +459,19 @@ fn branch(tx: &Tx, ws: &str, i: ConversationBranch, device: Option<&ChatReader>)
     get_for(tx, &id, device)
 }
 
+fn discard_history(tx: &Tx, v: &Conversation, reason: &str) -> Result<()> {
+    let id = &v.id;
+    let running = crate::session::open_turns(tx, id, None)?;
+    crate::run::stop_conversation(tx, id, reason)?;
+    crate::session::release(tx, id, None, None, &running)?;
+    crate::memory::service::clear_conversation(tx, &v.workspace_id, id)?;
+    tx.execute(
+        "DELETE FROM messages_fts WHERE rowid IN (SELECT seq FROM messages WHERE conversation_id=?)",
+        [id],
+    )?;
+    Ok(())
+}
+
 pub fn remove(tx: &Tx, id: &str) -> Result<()> {
     let v = get(tx, id)?;
     let private = crate::queue::openai::private_chat(tx, id)?;
@@ -468,17 +482,38 @@ pub fn remove(tx: &Tx, id: &str) -> Result<()> {
             remove(tx, &child)?;
         }
     }
-    let running = crate::session::open_turns(tx, id, None)?;
-    crate::run::stop_conversation(tx, id, "The conversation was deleted.")?;
-    crate::session::release(tx, id, None, None, &running)?;
-    tx.execute(
-        "DELETE FROM messages_fts WHERE rowid IN (SELECT seq FROM messages WHERE conversation_id=?)",
-        [id],
-    )?;
+    discard_history(tx, &v, "The conversation was deleted.")?;
     tx.execute("DELETE FROM conversations WHERE id=?", [id])?;
     let data = if private { json!({"model_client":true}) } else { json!({}) };
     tx.emit(NewEvent::new(&v.workspace_id, "conversations", "deleted", id, data))?;
     Ok(())
+}
+
+fn clear_history(c: &Ctx, id: &str) -> Result<()> {
+    if c.actor != chausar_kernel::Actor::Owner || c.approval().is_some() || c.model_request().is_some() {
+        return Err(Error::new(Code::Denied, "Only the owner can clear a conversation."));
+    }
+    let ws = c.workspace()?;
+    c.write(|tx| {
+        let v = in_workspace(tx, ws, id)?;
+        if v.kind != ConversationKind::Direct || v.parent_id.is_some() || v.channel_id.is_some()
+            || v.about.is_some() || crate::queue::openai::private_chat(tx, id)?
+        {
+            return Err(Error::invalid("Choose a one-to-one conversation to clear."));
+        }
+        discard_history(tx, &v, "The conversation was cleared.")?;
+        tx.execute("DELETE FROM queued_messages WHERE conversation_id=?", [id])?;
+        tx.execute("DELETE FROM messages WHERE conversation_id=?", [id])?;
+        tx.execute("DELETE FROM runs WHERE conversation_id=?", [id])?;
+        tx.execute("DELETE FROM conversation_reads WHERE conversation_id=?", [id])?;
+        tx.execute(
+            "UPDATE conversations SET summary=NULL,summary_upto=0,learned_upto=0,read_upto=0,last_at=?2,updated_at=?2 WHERE id=?1",
+            params![id, tx.now],
+        )?;
+        tx.emit(NewEvent::new(ws, "conversations", "cleared", id, json!({})))?;
+        tx.emit(NewEvent::new(ws, "messages", "cleared", id, json!({"conversation_id": id})))?;
+        Ok(())
+    })
 }
 /// Give it a title from the first thing said, once.
 pub fn title_from(tx: &Tx, id: &str, text: &str) -> Result<()> {
@@ -690,6 +725,16 @@ pub(crate) fn register(s: &mut Setup) {
     ] {
         o.add(Op::write(name, title), move |c: Ctx, i: ById| async move { set(&c, &i.id, event) });
     }
+    o.add(
+        Op::new(Effect::Delete, "conversations.clear", "Clear a conversation")
+            .ui_only()
+            .owner_only()
+            .describe("Remove this chat's transcript and ask its memory service to remove any copies."),
+        |c: Ctx, i: ById| async move {
+            clear_history(&c, &i.id)?;
+            Ok(DONE)
+        },
+    );
     o.add(
         Op::new(Effect::Delete, "conversations.remove", "Delete a conversation")
             .describe("Delete a conversation and everything said in it.")
