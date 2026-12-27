@@ -27,7 +27,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Interactive examples | Render the form and table from the agent’s own instructions. Confirm a deliberate send and keep the examples out of unrelated tool requests. | chat-reply-protocol | 2 | |
 | Chat → Temporary question | Ask about active work. Refuse an unsupported question, keep the draft editable while open and verify there is no saved exchange or tool use. | chat-controls | 8 | btw.png |
 | Chat → Side question in a group | Keep the question with the chosen agent. Reject the shortcut outside a conversation. | side-chat | 4 | |
-| Chat → Pinned messages | Open the oldest of 101 pins, unpin it and reload. Keep other chats separate. | find-here | 2 | oldest-pin.png |
+| Chat → Find and pin messages | Step through older matches. Ignore delayed results after changing chat. Open the oldest of 101 pins, unpin it and reload. | find-here | 3 | oldest-pin.png |
 | Chat → Sidebar | Delay the chat. Focus a button or search, let it load, then type. The new message field must not take focus. | shortcut-contrast | 4 | |
 | Quick switch | Start parallel helpers and open by keyboard on a narrow sidebar. The visible words must work as the spoken button name. | sidebar-activity | 6 | activity.png |
 | Chat → Stop | Stop a slow response. Preserve the queue, allow a correction and leave a newer teammate reply alone. | chat-stop-hold | 3 | |
@@ -132,7 +132,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Settings → Appearance | Preview, import and export six colours, change chat appearance separately, then update or remove a simulated desktop theme file. | palette | 4 | |
 
 See [the product references](feature-sources.md) for the tasks behind these checks and what remains to be demonstrated.
-| Chat → Separate discussions | Change the lead and readers of a group, remove an agent, check drafts and reopen only discussions that were open when the group closed. | chat-discussions | 4 | |
+| Chat → Separate discussions | Change the lead and readers of a group, remove an agent, check drafts and reopen only discussions that were open when the group closed. Set the work limit and continue a held handoff in Hindi. | chat-discussions | 5 | |
 | Chat → Next question | Require consent and show an optional draft after leaving the chat. Verify dismissal survives refresh and accepting never sends it. | chat-next | 3 | suggestion.png |
 | Chat → Scheduled research | Handle a missing skill, schedule a report and change AI after restart. Check the exact cited revision against a conflicting later edit. | scheduled-research | 1 | scheduled.png report.png missing-skill.png answer.png provenance.png |
 | Chat → Resume a team | Interrupt one specialist, restore only the unfinished work and have a separate reviewer check the delivered bytes against their sources. | chat-team-recovery | 2 | together.png blocked.png delivery.png replies-hi.png |
@@ -147,7 +147,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Careers → Customer payment | Return to a candidate, recheck an unpaid link and reopen the confirmation after restart. Reject a short payment, a different currency and a replacement account. | careers-payments | 5 | provider-confirmed.png |
 | Settings → Customer export | Save a named customer’s data, check the contents and exercise the same path in Hindi. | privacy-export | 2 | |
 | Settings → Billing access | Delay an answer past expiry or disconnect. Remove an owner or reduce access and verify restored privileges do not revive old replies. | billing | 3 | |
-| Settings → Experiments | Turn on idle summaries only after the owner accepts possible costs. Exclude a member from both the control and search results. | server-experiments | 2 | |
+| Settings → Experiments | Check that background reviews require a supported account and owner consent. Exclude a member from both the control and search results. | server-experiments | 2 | |
 | Desktop → Mac menu | Check the active window, fixed menu entries, view-only restrictions and manual update policy using a simulated native menu. | mac-menu | 2 | |
 | Settings → Verification email | Save from two windows. Refuse a delayed setup and a confirmation based on an old revision. | account-email | 1 | |
 | Chat → Shared desktop window | Switch agents with drafts intact. Stop all work only after checking the active workspace and pending list. | agent-window | 9 | |
@@ -162,6 +162,10 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Stop a paid order | Check the estimate and outstanding charge warning. Require one delivery or failure notice in the original chat across two restarts. | chat-paid-media | 2 | pending.png delivery.png failure.png |
 | Careers → Employer submission | Send once. Recover interrupted submissions from the employer journal, including a lost local receipt. Check the number of requests and the report. | careers-application-bridge | 3 | |
 | Workflows → Recover edits | Lose the engine, edit from another window and restore an earlier version. Keep unsaved drafts private. Saving and restoring cannot publish or start a run. | workflow-autosave | 9 | |
+| Chat → Switch provider after quota | Review the new provider and corrected request after restart. Keep private notes behind. Check that the completed booking was written once. | chat-quota-recovery | 1 | |
+| Chat → Work record | Follow each assignment to its saved tool status, review and delivered file revision. Verify access, Hindi navigation and reopening after restart. | run-record | 1 | |
+| Search → Commands | Find agents, channels, files, routines, pages and actions. Drop old results immediately on an account change. | command-search | 2 | |
+| Chat → Forward and set backdrop | Review recipients before forwarding. Change access and membership before confirmation. Pin an image version locally, switch conversations and remove the file. | chat-message-menu | 4 | |
 
 ## Repeat locally
 
