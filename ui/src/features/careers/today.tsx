@@ -153,7 +153,7 @@ function useWaitingApplications(people: Candidate[]): Application[] {
   return q.flatMap((r) => (r.data ?? []).filter((a) => a.state === "ready"));
 }
 
-/** An email or an application someone said yes to, waiting for the owner to let it go. */
+/** An email or an application waiting for the owner's review. */
 function Approval({ todo, who }: { todo: Todo; who?: Candidate }) {
   const data = (todo.data ?? {}) as { sequence_id?: string; application_id?: string; interview_id?: string };
   if (todo.kind === "interview_review") {
@@ -192,7 +192,7 @@ function Approval({ todo, who }: { todo: Todo; who?: Candidate }) {
       lead={<StateIcon tone="needs" />}
       title={
         email
-          ? t("{name} said yes to an email", { name: who?.name ?? t("Someone") })
+          ? t("Review an employer email for {name}", { name: who?.name ?? t("Someone") })
           : t("{name} said yes to an application", { name: who?.name ?? t("Someone") })
       }
       sub={said(todo.detail)}

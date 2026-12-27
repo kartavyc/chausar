@@ -125,7 +125,7 @@ export const hi = {
   "{name}: application to {company}": "{name}: {company} के लिए आवेदन",
   "If they said yes to you directly, you can record it here.":
     "अगर उन्होंने आपसे सीधे हाँ कहा, तो यहाँ दर्ज कर सकते हैं।",
-  "{name} said yes to an email": "{name} ने एक ईमेल को हाँ कहा",
+  "Review an employer email for {name}": "{name} की ओर से नियोक्ता को जाने वाला ईमेल देखें",
   "{name} said yes to an application": "{name} ने एक आवेदन को हाँ कहा",
   Someone: "किसी ने",
   "Decision kept": "फ़ैसला रख लिया गया",
@@ -338,8 +338,10 @@ export const hi = {
   "Approval question": "अनुमति का सवाल",
   "Show approval question": "अनुमति का सवाल दिखाएँ",
   "Refresh approval question": "अनुमति का सवाल फिर से देखें",
-  "Show this exact question to the candidate. Record their whole reply with the code.":
-    "उम्मीदवार को यही सवाल दिखाएँ। कोड के साथ उनका पूरा जवाब दर्ज करें।",
+  "Get {name}’s approval directly": "{name} से सीधे मंज़ूरी लें",
+  "Show the candidate the full question in a private conversation. Wait for their reply with the code, then enter their exact words below.":
+    "उम्मीदवार को निजी बातचीत में पूरा सवाल दिखाएँ। कोड के साथ उनके जवाब का इंतज़ार करें, फिर नीचे उनके शब्द ज्यों के त्यों दर्ज करें।",
+  "Copy approval question": "अनुमति का सवाल कॉपी करें",
   "Reply code": "जवाब का कोड",
   "Record their full yes with the reply code.": "जवाब के कोड के साथ उनकी पूरी हाँ दर्ज करें।",
 
@@ -353,6 +355,7 @@ export const hi = {
   "It changed after they said yes. Ask them again before it can go.":
     "उनकी हाँ के बाद यह बदल गया। भेजने से पहले उनसे दोबारा पूछें।",
   "Only the owner can let an email go.": "ईमेल भेजने की अनुमति सिर्फ़ मालिक दे सकते हैं।",
+  "Get approval directly": "सीधे मंज़ूरी लें",
   "If you say yes, it goes from their own mailbox {when}. You can take it back until then.":
     "आपकी हाँ पर यह उनके अपने मेलबॉक्स से {when} जाएगा। तब तक आप इसे वापस ले सकते हैं।",
   "If you say yes, it goes from their own mailbox at its time. You can take it back until then.":
@@ -1019,8 +1022,18 @@ export const hi = {
   "Goes some working days later, unless they answer.": "जवाब न आने पर कुछ कामकाजी दिन बाद जाएगा।",
   "It must be their own mailbox.": "यह उनका अपना मेलबॉक्स होना चाहिए।",
   "Nothing here waits for their yes.": "यहाँ कुछ भी उनकी हाँ का इंतज़ार नहीं कर रहा।",
-  "Nothing is sent now. You see the exact words next, and they go only after their yes.":
-    "अभी कुछ नहीं भेजा जाता। आगे आप ठीक वही शब्द देखेंगे, और वे उनकी हाँ के बाद ही जाते हैं।",
+  "Preparing these emails sends nothing. The candidate must approve the exact draft before it can be sent.":
+    "ईमेल तैयार करने से कुछ भी नहीं भेजा जाता। ईमेल भेजने से पहले उम्मीदवार को उसी मसौदे की मंज़ूरी देनी होगी।",
+  "Candidate approval": "उम्मीदवार की मंज़ूरी",
+  "Outreach treats {email} as one of your own addresses and blocks approval emails to it.":
+    "आउटरीच {email} को आपका अपना पता मानता है और उस पर मंज़ूरी माँगने वाले ईमेल रोकता है।",
+  "The candidate has no email address on file.": "उम्मीदवार का ईमेल पता दर्ज नहीं है।",
+  "Approval by email requires a separate address on file that the candidate has confirmed they control and a reply whose sender Chausar can verify.":
+    "ईमेल से मंज़ूरी के लिए उम्मीदवार का एक अलग पता दर्ज होना चाहिए, जिस पर उन्होंने अपने नियंत्रण की पुष्टि की हो। चौसर को जवाब भेजने वाले की पहचान भी सत्यापित कर सकनी चाहिए।",
+  "Prepare the draft and choose “Show approval question” to get the candidate’s reply with the code in a private conversation.":
+    "मसौदा तैयार करें और “अनुमति का सवाल दिखाएँ” चुनकर निजी बातचीत में उम्मीदवार से कोड के साथ जवाब लें।",
+  "The workspace owner can show the exact draft to the candidate and record their reply with the code in a private conversation.":
+    "वर्कस्पेस के मालिक निजी बातचीत में उम्मीदवार को वही मसौदा दिखाकर कोड के साथ उनका जवाब भी दर्ज कर सकते हैं।",
   "Prepare emails": "ईमेल तैयार करें",
   "Record it only for the emails above that are still waiting. Read each one first. They then go at their times.":
     "ऊपर जो ईमेल अभी इंतज़ार में हैं, सिर्फ़ उन्हीं के लिए हाँ दर्ज करें। पहले हर ईमेल पढ़ें। फिर वे अपने-अपने समय पर जाएँगे।",
@@ -1028,7 +1041,7 @@ export const hi = {
     "हाँ सिर्फ़ ईमेल {n} के लिए दर्ज करें, जिसे आपने पढ़ा है। फिर वह अपने समय पर जाएगा।",
   "Remove the last one": "आख़िरी वाला हटाएँ",
   "Send from": "कहाँ से भेजें",
-  "Their email address": "उनका ईमेल पता",
+  "Employer contact’s email address": "नियोक्ता के संपर्क का ईमेल पता",
   "Their yes": "उनकी हाँ",
   "They are paused.": "उनका काम रोका हुआ है।",
   "They asked us to stop.": "उन्होंने हमें रुकने को कहा है।",
@@ -1038,7 +1051,7 @@ export const hi = {
   "We do not know where they work yet.": "हमें अभी नहीं पता कि वे कहाँ काम करते हैं।",
   "Who you are writing to": "किसे लिख रहे हैं",
   "Write each email first.": "पहले हर ईमेल लिखें।",
-  "Write their email address.": "उनका ईमेल पता लिखें।",
+  "Enter the employer contact’s email address.": "नियोक्ता के संपर्क का ईमेल पता लिखें।",
   "Write to an employer for {name}": "{name} की ओर से नियोक्ता को लिखें",
   "Write to an employer": "नियोक्ता को लिखें",
   "{address}, marked as theirs": "{address}, उनका बताया हुआ",

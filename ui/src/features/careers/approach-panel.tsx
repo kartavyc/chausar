@@ -140,7 +140,12 @@ function TheirYes({ c, s, asked }: { c: Candidate; s: Sequence; asked: Sequence[
   };
   return (
     <section className="flex flex-col gap-3 border-t border-line pt-5">
-      <h3 className="font-semibold">{t("{name} said yes to you directly?", { name: first(c.name) })}</h3>
+      <h3 className="font-semibold">{t("Get {name}’s approval directly", { name: first(c.name) })}</h3>
+      <p className="text-sm text-fg2 text-pretty">
+        {t(
+          "Show the candidate the full question in a private conversation. Wait for their reply with the code, then enter their exact words below.",
+        )}
+      </p>
       <p className="text-sm text-fg2 text-pretty">
         {all
           ? t(
@@ -148,18 +153,6 @@ function TheirYes({ c, s, asked }: { c: Candidate; s: Sequence; asked: Sequence[
             )
           : t("Record it only for email {n}, which you have read. It then goes at its time.", { n: next.n })}
       </p>
-      {question ? (
-        <section className="flex flex-col gap-2" aria-label={t("Approval question")}>
-          <p className="text-sm text-fg2">
-            {t("Show this exact question to the candidate. Record their whole reply with the code.")}
-          </p>
-          <Words subject={question.subject} text={question.text} />
-          <div className="flex items-center gap-2">
-            <code aria-label={t("Reply code")}>{question.code}</code>
-            <CopyButton text={`${question.subject}\n\n${question.text}`} />
-          </div>
-        </section>
-      ) : null}
       <div>
         <Button
           busy={ask.isPending}
@@ -174,6 +167,18 @@ function TheirYes({ c, s, asked }: { c: Candidate; s: Sequence; asked: Sequence[
           {question ? t("Refresh approval question") : t("Show approval question")}
         </Button>
       </div>
+      {question && (
+        <section className="flex flex-col gap-2" aria-label={t("Approval question")}>
+          <Words subject={question.subject} text={question.text} />
+          <div className="flex items-center gap-2">
+            <code aria-label={t("Reply code")}>{question.code}</code>
+            <CopyButton
+              label={t("Copy approval question")}
+              text={`${question.subject}\n\n${question.text}`}
+            />
+          </div>
+        </section>
+      )}
       {words.fields}
       {error && <ErrorNote error={error} />}
       <div>

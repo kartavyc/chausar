@@ -8,6 +8,7 @@ import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Select, Textarea } from "@/kit";
 import { openPanel } from "@/shell/panel";
+import { useCan, useOwner } from "@/shell/role";
 import { TOPICS } from "./words";
 
 const MAILBOXES = ["gmail", "outlook", "mail"];
@@ -56,7 +57,7 @@ export function ApproachDialog({
       : !at
         ? t("Choose the job first.")
         : !email.trim()
-          ? t("Write their email address.")
+          ? t("Enter the employer contact’s email address.")
           : !from
             ? accounts.data && !mailboxes.length
               ? t("Connect their mailbox first, in Connections.")
@@ -80,7 +81,9 @@ export function ApproachDialog({
       open
       onOpenChange={(o) => !o && onClose()}
       title={t("Write to an employer for {name}", { name: c.name })}
-      about={t("Nothing is sent now. You see the exact words next, and they go only after their yes.")}
+      about={t(
+        "Preparing these emails sends nothing. The candidate must approve the exact draft before it can be sent.",
+      )}
       actions={
         <>
           <Button onClick={onClose}>{t("Cancel")}</Button>
@@ -98,6 +101,7 @@ export function ApproachDialog({
           prepare();
         }}
       >
+        <ApprovalContact email={c.email} />
         <Field label={t("Job")}>
           <Select
             value={at}
@@ -108,7 +112,7 @@ export function ApproachDialog({
         <Field label={t("Who you are writing to")} optional>
           <Input value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Field label={t("Their email address")}>
+        <Field label={t("Employer contact’s email address")}>
           <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
         <Field label={t("Send from")} hint={t("It must be their own mailbox.")}>
@@ -156,5 +160,47 @@ export function ApproachDialog({
         {start.error && <ErrorNote error={start.error} />}
       </form>
     </Dialog>
+  );
+}
+
+function ApprovalContact({ email }: { email?: string | null }) {
+  const owner = useOwner();
+  const can = useCan();
+  // Use Outreach's address matching, which also covers aliases and addresses in its settings.
+  const check = useOp(
+    "outreach.preflight",
+    { channel: "email", to: email ?? "", text: "" },
+    { enabled: !!email && can("outreach.preflight"), topics: ["connections"] },
+  );
+  const own = check.data?.blocks.some((b) => b.code === "own_address");
+  return (
+    <section
+      aria-label={t("Candidate approval")}
+      className="space-y-2 rounded-md border border-line p-3 text-sm"
+    >
+      <h3 className="font-semibold">{t("Candidate approval")}</h3>
+      {own && email && (
+        <p className="text-fg2 wrap-anywhere">
+          {t("Outreach treats {email} as one of your own addresses and blocks approval emails to it.", {
+            email,
+          })}
+        </p>
+      )}
+      {!email && <p className="text-fg2">{t("The candidate has no email address on file.")}</p>}
+      <p className="text-fg2">
+        {owner
+          ? t(
+              "Prepare the draft and choose “Show approval question” to get the candidate’s reply with the code in a private conversation.",
+            )
+          : t(
+              "The workspace owner can show the exact draft to the candidate and record their reply with the code in a private conversation.",
+            )}
+      </p>
+      <p className="text-fg2">
+        {t(
+          "Approval by email requires a separate address on file that the candidate has confirmed they control and a reply whose sender Chausar can verify.",
+        )}
+      </p>
+    </section>
   );
 }

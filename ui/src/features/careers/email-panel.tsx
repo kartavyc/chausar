@@ -8,7 +8,7 @@ import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Empty, ErrorNote, Load, toast, when } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
-import { Panel, closePanel } from "@/shell/panel";
+import { Panel, closePanel, openPanel } from "@/shell/panel";
 import { useMay, useOwner } from "@/shell/role";
 import { EmployerAttachments, Note, Words } from "../outreach/message";
 import { APPROACH_PURPOSE } from "../outreach/reading";
@@ -85,7 +85,7 @@ function Drafts({
   chosen: SequenceStep[];
   approval: OutreachApprove | null;
 }) {
-  const known = useOwner() !== undefined;
+  const owner = useOwner();
   const may = useMay("outreach.approve");
   const finish = useAction("careers.todo_finish", { quiet: true });
   const send = useAction("outreach.approve", {
@@ -102,6 +102,7 @@ function Drafts({
   const many = chosen.length > 1;
   const due = chosen[0]?.due_at;
   const attached = chosen.some((x) => x.files?.length);
+  const missing = chosen.flatMap((x) => x.checks?.blocks ?? []).find((b) => b.code === "yes_missing");
   return (
     <>
       <p className="text-sm text-mute wrap-anywhere">
@@ -122,8 +123,17 @@ function Drafts({
       ))}
       {!approval ? (
         <Changed />
+      ) : missing && !attached ? (
+        <div className="flex flex-col items-start gap-2">
+          <Note tone="needs">{said(missing.message)}</Note>
+          {owner && todo.candidate_id && (
+            <Button onClick={() => openPanel("job-approach", `${todo.candidate_id}/${sequence.id}`)}>
+              {t("Get approval directly")}
+            </Button>
+          )}
+        </div>
       ) : attached ? null : !may ? (
-        known && <p className="text-sm text-mute">{t("Only the owner can let an email go.")}</p>
+        owner !== undefined && <p className="text-sm text-mute">{t("Only the owner can let an email go.")}</p>
       ) : (
         <div className="flex flex-col gap-2">
           <p className="text-sm text-fg2">
