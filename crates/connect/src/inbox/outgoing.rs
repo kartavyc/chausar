@@ -150,10 +150,9 @@ impl Parts {
             let what = format!("The file {id}");
             let expected = self.expect.iter().find(|e| e.id == *id);
             let version = expected.and_then(|e| e.version);
-            let mut request = json!({ "id": id, "encoding": "base64" });
-            if let Some(version) = version {
-                request["version"] = json!(version);
-            }
+            // Read the file as it is now, also when a version was selected. The checks below must see
+            // a newer one, and a read by number would describe the old one.
+            let request = json!({ "id": id, "encoding": "base64" });
             let v = ctx.call("files.read", request).await.map_err(|_| unreadable(&what))?;
             let b64 = v.get("base64").and_then(Value::as_str).ok_or_else(|| unreadable(&what))?;
             let bytes =

@@ -1,8 +1,8 @@
 import type { ReadIn, ReadOut, RunCall, Source } from "@/contracts";
 import type { FilePart } from "@/engine/types";
 
-/** files.read returns current metadata even when the requested bytes are older.
- * Only the engine's successful read behind this citation identifies the version. */
+/** Only the engine's successful read behind this citation identifies the version. Reads saved
+ * before files.read described the requested version carry the current file's details. */
 export function citedFile(
   workspace: string,
   run: string,

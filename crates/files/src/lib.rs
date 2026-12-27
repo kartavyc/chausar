@@ -16,6 +16,7 @@ pub mod model;
 pub mod ops;
 pub mod paths;
 pub mod preview;
+mod revision;
 pub mod sharing;
 pub mod snapshot;
 pub mod store;

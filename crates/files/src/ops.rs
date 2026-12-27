@@ -522,7 +522,11 @@ pub fn register(s: &mut Setup) {
                 }
                 return reference::read(&s, &ws, i.id.as_deref(), i.path.as_deref(), api);
             }
-            let f = s.find(&ws, i.id.as_deref(), i.path.as_deref())?;
+            let mut f = s.find(&ws, i.id.as_deref(), i.path.as_deref())?;
+            // Everything below, the choice of encoding too, goes by the revision asked for.
+            if let Some(version) = i.version {
+                f = s.as_of(&ws, f, version)?;
+            }
             let enc = i.encoding.unwrap_or(if crate::mime::is_text(&f.mime) { Encoding::Text } else { Encoding::Base64 });
             if enc == Encoding::Text && !crate::mime::is_text(&f.mime) && i.encoding.is_some() {
                 return Ok(ReadOut { file: f, text: None, base64: None, note: Some("This is not a text file. Use documents.text to read a document, or ask for base64.".into()) });
@@ -531,6 +535,13 @@ pub fn register(s: &mut Setup) {
                 return Ok(ReadOut { note: Some(format!("{} is a {} file. Use documents.text or files.preview, or ask for base64 explicitly.", f.name, f.mime)), file: f, text: None, base64: None });
             }
             let bytes = s.read_bytes(&ws, &f, i.version, READ_MAX)?;
+            // A numbered revision is vouched for by its hash, not only by its length.
+            if i.version.is_some() {
+                use sha2::Digest;
+                if hex::encode(sha2::Sha256::digest(&bytes)) != f.sha256 {
+                    return Err(Error::not_found("file", &f.id));
+                }
+            }
             Ok(match enc {
                 Encoding::Text => ReadOut { text: Some(String::from_utf8_lossy(&bytes).into_owned()), file: f, base64: None, note: None },
                 Encoding::Base64 => ReadOut { base64: Some(base64::engine::general_purpose::STANDARD.encode(&bytes)), file: f, text: None, note: None },

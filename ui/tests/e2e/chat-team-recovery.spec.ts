@@ -234,6 +234,17 @@ test("parallel assignments survive a restart and only the blocked specialist res
     expect(reply?.parts).toContainEqual(files[0]);
     const file_id = files[0]!.file_id;
     await app.call("files.write", { path, text: "Later changes", expect_version: 2 }, ws);
+    // What describes version 2, however the file has moved on since.
+    const kept = {
+      id: file_id,
+      version: 2,
+      sha256,
+      size: Buffer.byteLength(invitation),
+      by: "agent:" + lead.agent_id,
+      path,
+      name: path,
+      mime: "text/plain",
+    };
     // A separate, read-only specialist gets the revision and the raw sources, never the lead's answer.
     const revision = { id: file_id, version: 2 };
     app.ai.turns.push({
@@ -260,20 +271,21 @@ test("parallel assignments survive a restart and only the blocked specialist res
       ws,
     )) as Output<"agents.ask">;
     expect(checked.text).toBe("Venue and seat count match.");
-    // The file header follows the latest version. Check the immutable history and the bytes separately.
+    // Check the immutable history and the bytes separately from what the read says about them.
     expect(await app.call("files.versions", { id: file_id }, ws)).toMatchObject([
       { version: 3 },
       { version: 2, sha256, by: "agent:" + lead.agent_id },
       { version: 1 },
     ]);
     expect(await calls(checked.run_id)).toMatchObject([
-      { name: "files.read", input: revision, output: { text: invitation } },
+      { name: "files.read", input: revision, output: { file: kept, text: invitation } },
       { name: "files.read", input: { path: "venue.txt" } },
       { name: "files.read", input: { path: "bookings.txt" } },
     ]);
     expect(JSON.stringify(app.ai.asked)).not.toContain(otherBookings);
     await expect(app.call("files.read", revision, other)).rejects.toThrow();
     const original = (await app.call("files.read", { ...revision, encoding: "base64" }, ws)) as ReadOut;
+    expect(original.file).toMatchObject(kept);
     expect(Buffer.from(original.base64!, "base64").toString()).toBe(invitation);
     await page.reload();
     await expect(page.getByText("Invitation ready for review.", { exact: true }).first()).toBeVisible();

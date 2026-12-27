@@ -188,3 +188,32 @@ pub fn reading_as(ctx: &Ctx, m: &Message, parts: &Parts, scheduled: Option<&Acto
     }
     Ok(reader)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::{ExpectFile, Parts};
+    use chausar_kernel::{Code, testkit};
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn a_selected_revision_is_refused_once_the_file_has_a_newer_one() {
+        let k = testkit::kernel(vec![Box::new(chausar_files::FilesModule::default())]).await;
+        let owner = testkit::owner(&k);
+        let f = owner.call("files.write", json!({"path": "Quote.txt", "text": "price 100"})).await.unwrap();
+        let parts = Parts {
+            text: "The quote is attached.".into(),
+            channel: "gmail".into(),
+            connection: None,
+            subject: None,
+            template: None,
+            attachments: vec![],
+            files: vec![f["id"].as_str().unwrap().into()],
+            expect: vec![serde_json::from_value::<ExpectFile>(f.clone()).unwrap()],
+        };
+        assert!(parts.load(&owner).await.is_ok());
+        owner.call("files.write", json!({"path": "Quote.txt", "text": "price 120"})).await.unwrap();
+        let Err(refused) = parts.load(&owner).await else { panic!("the old revision was loaded") };
+        assert_eq!(refused.code, Code::Conflict);
+        k.shutdown().await;
+    }
+}

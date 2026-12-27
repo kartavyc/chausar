@@ -280,7 +280,7 @@ Read `workflows.guide` for the rules with every setting; it is what agents and t
 ## files
 
 - File: `{id, workspace_id, path, name, mime, size, sha256, version, created_at, updated_at, by}`. Paths are relative to the workspace's `Files` folder; agents have `Agents/<name>/`.
-- `files.list {path?}`, `files.read {id|path} -> {text?|file}`, `files.write {path, text|base64}`, `files.search`, `files.versions/restore`, `files.move/remove` (to trash), HTTP `GET /files/{id}` and `POST /files?path=`.
+- `files.list {path?}`, `files.read {id|path, version?} -> {file, text?|base64?}` (with `version`, `file` gives that revision's version, sha256, size, author, path, name and type; state and the draft, missing and withheld marks are today's), `files.write {path, text|base64}`, `files.search`, `files.versions/restore`, `files.move/remove` (to trash), HTTP `GET /files/{id}` and `POST /files?path=`.
 - `documents.text {file_id}` (PDF, DOCX, XLSX, HTML, images), `documents.make {path, format: pdf|docx|xlsx|html|md, content}`.
 - `terminals.open/input/resize/close/list`, signal channel = terminal id, with the terminal's workspace.
 
