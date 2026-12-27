@@ -1,9 +1,12 @@
 import { SpokenText } from "@/features/chat/spoken-text";
+import { PhotoEditor } from "./photo";
+import { useCreativeTools } from "./creative-tools";
 import { WordCut } from "./word-cut";
 import { Carousel } from "./carousel";
 import { ExportSet } from "./export-set";
 import {
   GalleryHorizontalEnd,
+  Image as ImageIcon,
   Link2,
   Scissors,
   Camera,
@@ -24,7 +27,7 @@ import { t } from "@/i18n";
 import { Button, confirm, ErrorNote, Field, Segmented, Select } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useCan, useOwner } from "@/shell/role";
-import { go } from "@/shell/router";
+import { go, useQueryValue } from "@/shell/router";
 import { BriefForm, channelWord, brandOptions } from "./campaign";
 import { TOPICS, Pick } from "./common";
 import { Form as Generate } from "./generate";
@@ -35,7 +38,8 @@ import { DesignForm } from "./templates";
 import { VideoForm } from "./video";
 import { WalkthroughForm } from "./walkthrough";
 
-type Start = "carousel" | "campaign" | "tour" | "cut" | "video" | { kind: GenKind; provider?: string };
+type Start =
+  "photo" | "carousel" | "campaign" | "tour" | "cut" | "video" | { kind: GenKind; provider?: string };
 
 /** Keep the library useful before there are any files, without populating it with examples. */
 type Idea = {
@@ -77,7 +81,14 @@ function WorkspaceStudio({ draftKey }: { draftKey: string }) {
 
   const can = useCan();
   const [start, set] = useState<Start | null>(null);
-  const close = () => set(null);
+  const tools = useCreativeTools();
+  const [tool, choose] = useQueryValue("tool");
+  const photo = tools.photo && (tool === "photo" || tool === "background");
+  const cut = tools.cut && tool === "cut";
+  const close = () => {
+    set(null);
+    if (photo || cut) choose(null);
+  };
   const generate = can("content.generate");
   const carousel = useHas("content.carousel_create") && can("content.carousel_create");
   const project = can("content.project_save");
@@ -89,10 +100,15 @@ function WorkspaceStudio({ draftKey }: { draftKey: string }) {
   const post = usePostContext(idea, design);
   const video = can("content.video_create");
 
-  if (!(generate || project || design || video)) return null;
+  if (!(generate || project || design || video || tools.photo)) return null;
   return (
     <section aria-label={t("Create content")} className="mb-6 flex min-w-0 flex-col gap-4">
       <div className="order-2 flex flex-wrap gap-1 lg:order-none">
+        {tools.photo && (
+          <Button kind="ghost" icon={ImageIcon} onClick={() => set("photo")}>
+            {t("Photo editor")}
+          </Button>
+        )}
         {carousel && (
           <Button kind="ghost" icon={GalleryHorizontalEnd} onClick={() => set("carousel")}>
             {t("Carousel")}
@@ -116,7 +132,7 @@ function WorkspaceStudio({ draftKey }: { draftKey: string }) {
             {t("Video editor")}
           </Button>
         )}
-        {project && video && (
+        {tools.cut && (
           <Button kind="ghost" icon={Scissors} onClick={() => set("cut")}>
             {t("Cut from words")}
           </Button>
@@ -144,7 +160,10 @@ function WorkspaceStudio({ draftKey }: { draftKey: string }) {
       </div>
       {start === "carousel" && <Carousel seed={idea} close={close} />}
       {start === "campaign" && <BriefForm initial={design ? post.seed : undefined} onClose={close} />}
-      {start === "cut" && <WordCut onClose={close} />}
+      {(photo || (tools.photo && start === "photo")) && (
+        <PhotoEditor close={close} cutout={tool === "background"} />
+      )}
+      {(cut || (tools.cut && start === "cut")) && <WordCut onClose={close} />}
       {start === "video" && <VideoForm onClose={close} />}
       {start === "tour" && <WalkthroughForm onClose={close} />}
       {start && typeof start === "object" && (

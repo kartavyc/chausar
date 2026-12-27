@@ -1,3 +1,4 @@
+import { photoHi } from "./photo-hi";
 import { studioContextHi } from "./studio-context-hi";
 import { captionHi } from "./caption-hi";
 import { linkReviewHi } from "./link-review-hi";
@@ -11,6 +12,7 @@ import { designHi } from "./design-hi";
 import { videoHi } from "./video-hi";
 
 export const hi = {
+  ...photoHi,
   ...studioContextHi,
   ...captionHi,
   "Notes stay in this review until you download them.": "डाउनलोड करने तक नोट सिर्फ़ इसी समीक्षा में रहेंगे।",

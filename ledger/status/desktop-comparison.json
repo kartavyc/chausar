@@ -726,8 +726,8 @@
       {
         "id": "OB-marketplace-001",
         "status": "partial",
-        "file": "ui/tests/e2e/market-goals.spec.ts",
-        "note": "Marketplace starts from common business goals and directs people to relevant apps, skills and agents. Equivalent coverage on other clients is unverified."
+        "file": "ui/tests/e2e/content-photo-editor.spec.ts",
+        "note": "Search or choose a business goal. From Create content open a post, edit a photo or cut video from a transcript. Installed creative tools open the matching editor and access is checked again. Other clients and the full upstream catalogue remain unverified."
       },
       {
         "id": "OB-marketplace-002",

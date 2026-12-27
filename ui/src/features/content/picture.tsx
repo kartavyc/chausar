@@ -7,7 +7,7 @@ import { useState } from "react";
 import type { Asset, ContentProject, Rect, PictureStep } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { said } from "@/i18n/said";
+import { Matte } from "./matte";
 import {
   Button,
   Checkbox,
@@ -19,7 +19,6 @@ import {
   Section,
   Segmented,
   Select,
-  bytes,
   toast,
 } from "@/kit";
 import { go } from "@/shell/router";
@@ -287,38 +286,5 @@ function AddStep({ onAdd, busy }: { onAdd: (s: PictureStep) => void; busy: boole
         </div>
       </form>
     </Section>
-  );
-}
-
-/** Taking the background away needs a small model on this computer; say what it is before fetching it. */
-function Matte() {
-  const tools = useOp("content.tools", {}, { topics: TOPICS });
-  const can = useCan();
-  const install = useAction("content.tool_install", { quiet: true });
-  const m = tools.data?.find((x) => x.name === "model:u2netp");
-  if (!m || m.installed)
-    return <p className="text-sm text-fg2">{t("The background is taken away on this computer.")}</p>;
-  return (
-    <div className="flex flex-col gap-2 rounded-lg border border-line p-3 text-sm">
-      <p>{t("This needs {title}, which is not on this computer yet.", { title: m.title })}</p>
-      <p className="text-fg2">{said(m.enables)}</p>
-      <p className="text-fg2">
-        {[m.size_bytes ? bytes(m.size_bytes) : null, t("Licence: {licence}", { licence: m.licence }), m.url]
-          .filter(Boolean)
-          .join(" · ")}
-      </p>
-      {can("content.tool_install") && m.installable && (
-        <div>
-          <Button
-            size="sm"
-            busy={install.isPending}
-            onClick={() => install.mutate({ name: m.name, agree: true })}
-          >
-            {t("Fetch it")}
-          </Button>
-        </div>
-      )}
-      {install.error && <ErrorNote error={install.error} />}
-    </div>
   );
 }

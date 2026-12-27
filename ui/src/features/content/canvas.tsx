@@ -25,7 +25,10 @@ export function Canvas({
   select,
   presentation,
   locked,
+  onShown,
 }: {
+  /** Acknowledge the exact body only after the matching server preview succeeds. */
+  onShown?: (body: string) => void;
   locked?: Set<Layer>;
   presentation?: "poster" | "sample" | "proof";
   layers?: Layer[];
@@ -70,6 +73,15 @@ export function Canvas({
       ctl.abort();
     };
   }, [call, key, retry, small]);
+  useEffect(() => {
+    if (
+      onShown &&
+      render?.call === call &&
+      render.key === key &&
+      !(failure?.call === call && failure.key === key)
+    )
+      onShown(JSON.stringify(body));
+  }, [call, render, key, body, onShown, failure]);
   if (small) {
     if (failure?.call === call && failure.key === key) return null;
     return render?.call === call ? (

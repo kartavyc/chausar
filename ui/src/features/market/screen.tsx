@@ -1,3 +1,4 @@
+import { CreativeStarts } from "./creative-starts";
 import { FileSkills, ImportSkill, useFileSkills } from "./import-skill";
 import { ArrowUpRight, BookOpen, SlidersHorizontal } from "lucide-react";
 import { useDeferredValue, useEffect } from "react";
@@ -237,6 +238,7 @@ function Browse({
           {apps.show && <AppChoices list={apps.list} query="" />}
         </GoalPicker>
       )}
+      {browse && current?.id === "content" && <CreativeStarts />}
       {picked.length > 0 && (
         <Featured
           items={picked}

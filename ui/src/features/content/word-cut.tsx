@@ -58,7 +58,9 @@ function Session({ initial, onClose }: { initial?: Asset; onClose: () => void })
       onOpenChange={(o) => !o && onClose()}
       width="lg"
       title={t("Cut from words")}
-      about={t("Pick one recording. Choose the lines to keep and put your best moment first.")}
+      about={t(
+        "Pick one recording. Adding files saves them to this workspace’s library. Choose the lines to keep and put your best moment first.",
+      )}
       actions={
         <Button kind="ghost" onClick={onClose}>
           {t("Cancel")}

@@ -1,3 +1,4 @@
+import { CreativeLaunch } from "./creative-starts";
 import {
   ArrowRight,
   CircleCheck,
@@ -388,24 +389,33 @@ export function Featured({
           const name = ours(true, x.title);
           const state = badge(x);
           return (
-            <button
+            <div
               key={packageRef(x)}
-              type="button"
-              aria-label={t("Preview {title}", { title: name })}
-              className="group flex min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface text-left transition-colors hover:border-line-strong hover:bg-hover"
-              onClick={() => openPanel("package", packageRef(x))}
+              className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-line-strong"
             >
-              <Artwork x={x} />
-              <span className="flex w-full items-center justify-between gap-2 px-4 pt-3">
-                <span className="text-base font-semibold leading-5">{name}</span>
-                <ArrowUpRight size={16} className="shrink-0 text-mute group-hover:text-fg" aria-hidden />
-              </span>
-              <span className="grow px-4 pt-1 text-sm leading-5 text-fg2">{ours(true, x.summary)}</span>
-              <span className="flex w-full flex-wrap items-center justify-between gap-2 px-4 pb-3 pt-2 text-xs font-medium text-mute">
-                <span>{kindName(x.kind)}</span>
-                {state && <span className="rounded-md bg-inner px-2 py-1 text-fg2">{state}</span>}
-              </span>
-            </button>
+              <button
+                type="button"
+                aria-label={t("Preview {title}", { title: name })}
+                className="group flex min-w-0 flex-1 flex-col rounded-xl text-left transition-colors hover:bg-hover focus-visible:-outline-offset-2"
+                onClick={() => openPanel("package", packageRef(x))}
+              >
+                <Artwork x={x} />
+                <span className="flex w-full items-center justify-between gap-2 px-4 pt-3">
+                  <span className="text-base font-semibold leading-5">{name}</span>
+                  <ArrowUpRight size={16} className="shrink-0 text-mute group-hover:text-fg" aria-hidden />
+                </span>
+                <span className="grow px-4 pt-1 text-sm leading-5 text-fg2">{ours(true, x.summary)}</span>
+                <span className="flex w-full flex-wrap items-center justify-between gap-2 px-4 pb-3 pt-2 text-xs font-medium text-mute">
+                  <span>{kindName(x.kind)}</span>
+                  {state && <span className="rounded-md bg-inner px-2 py-1 text-fg2">{state}</span>}
+                </span>
+              </button>
+              {x.kind === "creative" && x.installed && (
+                <div className="px-4 pb-3 empty:hidden">
+                  <CreativeLaunch x={x} />
+                </div>
+              )}
+            </div>
           );
         })}
       </div>

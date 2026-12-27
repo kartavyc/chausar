@@ -1,14 +1,19 @@
+import { RotateCcw } from "lucide-react";
+import { useState } from "react";
+import { Matte } from "./matte";
 import { t } from "@/i18n";
-import { Button, Checkbox, Field, Segmented, Select } from "@/kit";
+import { Button, Checkbox, Field, IconButton, Segmented, Select } from "@/kit";
 import type { Layer } from "./canvas";
 import type { TextStyle } from "@/contracts";
 
-function Range({
+export function Range({
   label,
   value,
   max = 100,
   min = 0,
   step = 1,
+  reset,
+  percent,
   change,
 }: {
   label: string;
@@ -16,22 +21,70 @@ function Range({
   max?: number;
   min?: number;
   step?: number;
+  reset?: number;
+  percent?: boolean;
   change: (n: number) => void;
 }) {
+  const [typing, type] = useState<string>();
+  const slider = (
+    <input
+      type="range"
+      aria-label={label}
+      aria-valuetext={percent ? value + "%" : undefined}
+      className="block h-6 w-full min-w-0 accent-accent"
+      min={min}
+      max={max}
+      value={value}
+      step={step}
+      onChange={(e) => change(Number(e.target.value))}
+    />
+  );
+  if (reset === undefined)
+    return (
+      <label className="block text-sm">
+        {label} · <span className="nums">{value}</span>
+        {slider}
+      </label>
+    );
   return (
-    <label className="block text-sm">
-      {label} · <span className="nums">{value}</span>
-      <input
-        type="range"
-        aria-label={label}
-        className="block w-full"
-        min={min}
-        max={max}
-        value={value}
-        step={step}
-        onChange={(e) => change(Number(e.target.value))}
-      />
-    </label>
+    <div className="min-w-0 text-sm">
+      <div className="flex items-center justify-between gap-1">
+        <span className="wrap-anywhere">{label}</span>
+        <IconButton
+          size="sm"
+          icon={RotateCcw}
+          label={t("Reset {label}", { label })}
+          disabled={value === reset}
+          onClick={() => change(reset)}
+        />
+      </div>
+      <div className="flex items-center gap-2">
+        {slider}
+        <div className="flex shrink-0 items-center gap-0.5 text-xs text-fg2 nums">
+          <input
+            type="number"
+            aria-label={t("{label} value", { label })}
+            className="w-12 rounded-md border border-line bg-inner px-1 py-1 text-center text-fg [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+            min={min}
+            max={max}
+            step={step}
+            value={typing ?? value}
+            onChange={({ currentTarget: el }) => {
+              type(el.value);
+              if (el.value && el.validity.valid) change(el.valueAsNumber);
+            }}
+            onBlur={() => type(undefined)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
+          />
+          {percent && "%"}
+        </div>
+      </div>
+    </div>
   );
 }
 function Colour({
@@ -172,17 +225,27 @@ export function LayerStyle({ layer, put }: { layer: Layer; put: (l: Layer) => vo
   return (
     <>
       {layer.op === "image" ? (
-        <Field label={t("Fit image")}>
-          <Select
-            value={layer.fit ?? "cover"}
-            onChange={(fit) => put({ ...layer, fit })}
-            options={[
-              { value: "cover", label: t("Crop to fill") },
-              { value: "contain", label: t("Show whole image") },
-              { value: "fill", label: t("Stretch") },
-            ]}
-          />
-        </Field>
+        <>
+          <Field label={t("Fit image")}>
+            <Select
+              value={layer.fit ?? "cover"}
+              onChange={(fit) => put({ ...layer, fit })}
+              options={[
+                { value: "cover", label: t("Crop to fill") },
+                { value: "contain", label: t("Show whole image") },
+                { value: "fill", label: t("Stretch") },
+              ]}
+            />
+          </Field>
+          {layer.asset_id && (
+            <details>
+              <summary className="cursor-pointer text-sm font-medium">{t("Photo adjustments")}</summary>
+              <div className="mt-3">
+                <PhotoAdjustments layer={layer} put={put} />
+              </div>
+            </details>
+          )}
+        </>
       ) : (
         <>
           <Segmented
@@ -240,5 +303,55 @@ export function LayerStyle({ layer, put }: { layer: Layer; put: (l: Layer) => vo
         )}
       </div>
     </>
+  );
+}
+
+export type PhotoLayer = Extract<Layer, { op: "image" }>;
+export function PhotoAdjustments({
+  layer,
+  put,
+  cutout = false,
+}: {
+  layer: PhotoLayer;
+  put: (layer: PhotoLayer) => void;
+  cutout?: boolean;
+}) {
+  const [showBackground, show] = useState(cutout || !!layer.remove_background);
+  const controls = [
+    ["brightness", t("Brightness")],
+    ["contrast", t("Contrast")],
+    ["saturation", t("Saturation")],
+    ["warmth", t("Warmth")],
+  ] as const;
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+        {controls.map(([key, label]) => (
+          <Range
+            key={key}
+            label={label}
+            value={layer.adjust?.[key] ?? 0}
+            min={-100}
+            reset={0}
+            change={(value) => put({ ...layer, adjust: { ...layer.adjust, [key]: value } })}
+          />
+        ))}
+      </div>
+      <details
+        className={cutout ? "order-first" : undefined}
+        open={showBackground}
+        onToggle={(e) => show(e.currentTarget.open)}
+      >
+        <summary className="cursor-pointer text-sm font-medium">{t("Background removal")}</summary>
+        {showBackground && (
+          <div className="mt-2">
+            <Matte
+              checked={!!layer.remove_background}
+              onChange={(remove_background) => put({ ...layer, remove_background })}
+            />
+          </div>
+        )}
+      </details>
+    </div>
   );
 }

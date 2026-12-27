@@ -1,3 +1,4 @@
+import { CreativeLaunch } from "./creative-starts";
 import { ours } from "./catalog-hi";
 import { useState } from "react";
 import { useAction } from "@/engine";
@@ -24,12 +25,7 @@ export function Launch({ x, known, leave }: { x: Listing; known?: Installed; lea
         {t("Manage")}
       </Button>
     ) : null;
-  if (x.kind === "creative")
-    return can("content.assets") ? (
-      <Button size="sm" onClick={() => go("/content")}>
-        {t("Open Content")}
-      </Button>
-    ) : null;
+  if (x.kind === "creative") return can("content.assets") ? <CreativeLaunch x={x} leave={leave} /> : null;
   if (x.kind === "playbook") return null;
   if (!can("market.installation") || installed.health.state === "broken") return null;
   const chat =
