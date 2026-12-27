@@ -2374,6 +2374,11 @@ export type ConfirmRecord = {
   client_id: string;
 };
 
+export type ConfirmSiteReset = {
+  review: SiteResetReview;
+  confirmed: boolean;
+};
+
 export type ConfirmTeamDevice = {
   id: string;
   name: string;
@@ -12976,6 +12981,25 @@ export type SitePublishReview = {
   replaces?: number | null;
 };
 
+export type SiteResetResult = {
+  reloaded: number;
+  /** Some tabs changed or Chrome could not refresh them. */
+  incomplete_refresh: boolean;
+};
+
+export type SiteResetReview = {
+  target: SiteResetTarget;
+  review_id: string;
+};
+
+export type SiteResetTarget = {
+  tab: string;
+  profile_id: string;
+  profile_name: string;
+  /** Canonical HTTP(S) origin only, including any non-default port. */
+  origin: string;
+};
+
 export type SiteStage = "draft" | "ready" | "delivered" | "archived";
 
 /** What a site is to agents, from the least to the most careful. */
@@ -16797,6 +16821,10 @@ export interface Ops {
   "browser.send": { input: ConsequentialIn; output: Done2 };
   /** Set a site's permission (admin) */
   "browser.site_permission": { input: PermissionIn; output: unknown };
+  /** Clear data for one site (delete) */
+  "browser.site_reset": { input: ConfirmSiteReset; output: SiteResetResult };
+  /** Review site data to clear (read) */
+  "browser.site_reset_review": { input: SiteResetTarget; output: SiteResetReview };
   /** Say what a site is for (admin) */
   "browser.site_use": { input: SiteUseIn; output: Done };
   /** What sites are for (read) */

@@ -42,6 +42,7 @@ pub struct Refs {
     pub(crate) document: Arc<()>,
     pub(crate) picker_id: std::sync::OnceLock<String>,
     pub(crate) batch: Option<crate::batch::Stamp>,
+    pub(crate) site_reset: Option<crate::site_reset::Stamp>,
 }
 impl Refs {
     // A queued message may refer to a previous page. Do not recycle its numbers.
@@ -217,6 +218,19 @@ impl Hub {
     }
     pub fn live(&self, tab: &str) -> Option<Arc<LiveTab>> {
         lock(&self.tabs).get(tab).filter(|t| !t.cdp.closed()).cloned()
+    }
+
+    /// Other profiles, including a relaunched copy of this one, have a different connection.
+    pub(crate) fn same_browser(&self, t: &LiveTab) -> Vec<Arc<LiveTab>> {
+        lock(&self.tabs)
+            .values()
+            .filter(|other| {
+                other.workspace_id == t.workspace_id
+                    && other.profile_id == t.profile_id
+                    && Arc::ptr_eq(&other.cdp, &t.cdp)
+            })
+            .cloned()
+            .collect()
     }
 
     /// The live tab, starting its browser (and restoring its siblings) if needed.

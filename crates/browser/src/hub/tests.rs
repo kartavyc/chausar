@@ -100,3 +100,85 @@ async fn cancellation_releases_all_waiters_including_close() {
     assert!(poll!(&mut waiter).is_ready());
     assert!(poll!(&mut closing).is_ready());
 }
+
+#[derive(Default)]
+struct ResetPage {
+    redirected: AtomicBool,
+    commands: Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl Cdp for ResetPage {
+    async fn call(&self, _: Option<&str>, method: &str, params: Value) -> Result<Value> {
+        lock(&self.commands).push(method.into());
+        let original = "http://127.0.0.1:8000/";
+        match method {
+            "Target.attachToTarget" => Ok(json!({"sessionId":"session"})),
+            "Storage.getStorageKeyForFrame" => Ok(json!({"storageKey":original})),
+            "Storage.getCookies" => Ok(json!({"cookies":[]})),
+            "Page.getFrameTree" => {
+                let url =
+                    if self.redirected.load(Ordering::SeqCst) { "http://127.0.0.1:9000/" } else { original };
+                Ok(json!({"frameTree":{"frame":{"id":"target","loaderId":"doc","url":url}}}))
+            }
+            "Storage.clearDataForStorageKey" => {
+                assert_eq!(params["storageKey"], original);
+                assert!(
+                    !params["storageTypes"]
+                        .as_str()
+                        .unwrap()
+                        .split(',')
+                        .any(|s| matches!(s, "cookies" | "all"))
+                );
+                Err(Error::unavailable("Unsupported in this fixture."))
+            }
+            _ => Ok(json!({})),
+        }
+    }
+    fn events(&self) -> broadcast::Receiver<CdpEvent> {
+        broadcast::channel(1).1
+    }
+    fn closed(&self) -> bool {
+        false
+    }
+}
+
+#[tokio::test]
+async fn site_reset_rechecks_the_live_frame_and_never_falls_back_to_a_wider_scope() {
+    let k = testkit::kernel(vec![Box::new(crate::BrowserModule)]).await;
+    let ws = testkit::first_workspace(&k);
+    let c = testkit::owner(&k);
+    let profile = c.call("browser.profile_create", json!({"name":"Sample"})).await.unwrap();
+    let id = profile["id"].as_str().unwrap();
+    k.db()
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO browser_tabs(id,workspace_id,profile_id,url,title,state,created_at,updated_at)
+             VALUES('one',?,?,'http://127.0.0.1:8000/','','agent',0,0)",
+                params![ws, id],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let h = Hub::of(&k).unwrap();
+    let page = Arc::new(ResetPage::default());
+    h.attach(&k, &ws, id, "one", "target", None, false, page.clone()).await.unwrap();
+    for redirect in [true, false] {
+        page.redirected.store(false, Ordering::SeqCst);
+        let target =
+            json!({"tab":"one","profile_id":id,"profile_name":"Sample","origin":"http://127.0.0.1:8000"});
+        let review = c.call("browser.site_reset_review", target).await.unwrap();
+        // The tab row and storage key still show the reviewed address when Chrome redirects.
+        page.redirected.store(redirect, Ordering::SeqCst);
+        lock(&page.commands).clear();
+        let error =
+            c.call("browser.site_reset", json!({"review":review,"confirmed":true})).await.unwrap_err();
+        let mut expected = vec!["Storage.getStorageKeyForFrame", "Storage.getCookies", "Page.getFrameTree"];
+        if redirect {
+            assert_eq!(error.code, Code::Conflict);
+        } else {
+            expected.push("Storage.clearDataForStorageKey");
+        }
+        assert_eq!(*lock(&page.commands), expected);
+    }
+}

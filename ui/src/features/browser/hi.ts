@@ -1,5 +1,14 @@
 import { lessonHi } from "./lesson-hi";
 export const hi = {
+  "Clear site data": "साइट का डेटा मिटाएँ",
+  "Clear site data?": "साइट का डेटा मिटाएँ?",
+  "Site data cleared": "साइट का डेटा मिटा दिया गया",
+  "Site data cleared. Check any tabs that did not reload.":
+    "साइट का डेटा मिटा दिया गया। जो टैब फिर से नहीं खुले, उन्हें जाँचें।",
+  "This deletes saved data for this address and reloads its tabs in this profile. Unsaved work may be lost. You cannot undo this.":
+    "इस प्रोफ़ाइल में इस पते का सेव किया हुआ डेटा मिट जाएगा और इसके टैब फिर से खुलेंगे। जो काम सेव नहीं किया है वह खो सकता है। इसे वापस नहीं किया जा सकता।",
+  "Cookies for this host are cleared across all ports, both HTTP and HTTPS. This may sign you out. Cookies shared with subdomains or kept separately for other sites stay.":
+    "इस होस्ट की कुकी सभी पोर्ट पर HTTP और HTTPS दोनों के लिए मिट जाएँगी। आप साइन आउट हो सकते हैं। सबडोमेन के साथ साझा की गई या दूसरी साइटों के लिए अलग रखी गई कुकी बनी रहेंगी।",
   "Agent for this note": "इस नोट के लिए एजेंट",
   "Pick element": "पेज पर चुनें",
   "Hand the tab back before picking an element.": "पेज पर कुछ चुनने से पहले टैब वापस सौंपें।",

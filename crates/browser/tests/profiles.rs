@@ -523,3 +523,44 @@ async fn element_picker_is_owner_only_and_never_restores_a_browser() {
         assert!(!chausar_browser::hub::Hub::of(&k).unwrap().is_running(&id));
     }
 }
+
+#[tokio::test]
+async fn site_reset_is_never_delegated_or_restored() {
+    for level in LEVELS {
+        let k = kernel(level).await;
+        let ws = testkit::first_workspace(&k);
+        let profile = owner(&k, "browser.profile_create", json!({"name":"Test"})).await.unwrap();
+        let id = profile["id"].as_str().unwrap();
+        tab_in(&k, "tab_stopped", id);
+        owner(&k, "browser.profile_agents", json!({"id":id,"agents":["agt_1"]})).await.unwrap();
+        let target = json!({"tab":"tab_stopped","profile_id":id,"profile_name":"Test","origin":"https://shop.example"});
+        let reset = json!({"review":{"target":target,"review_id":"invented"},"confirmed":true});
+        let paired = |role| k.ctx(Actor::Person { device_id: "dev_fixture".into(), role }, Some(&ws));
+        for other in [
+            testkit::agent(&k, "agt_1"),
+            testkit::agent(&k, "agt_2"),
+            k.ctx(
+                Actor::Workflow {
+                    workflow_id: "wf_1".into(),
+                    run_id: "run_1".into(),
+                    step: None,
+                    reach: None,
+                },
+                Some(&ws),
+            ),
+            k.ctx(Actor::system("fixture"), Some(&ws)),
+            paired(chausar_kernel::Role::Viewer),
+            paired(chausar_kernel::Role::Member),
+        ] {
+            for (op, input) in [("browser.site_reset_review", &target), ("browser.site_reset", &reset)] {
+                let e = other.call(op, input.clone()).await.unwrap_err();
+                assert_eq!(e.code, Code::Denied, "{level:?} {op}: {e:?}");
+            }
+        }
+        for (op, input) in [("browser.site_reset_review", target), ("browser.site_reset", reset)] {
+            assert!(k.ctx(Actor::Owner, Some("elsewhere")).call(op, input.clone()).await.is_err());
+            assert_eq!(owner(&k, op, input).await.unwrap_err().code, Code::Conflict);
+        }
+        assert!(!chausar_browser::hub::Hub::of(&k).unwrap().is_running(id));
+    }
+}

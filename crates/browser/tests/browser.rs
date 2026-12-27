@@ -8,6 +8,8 @@ mod elements;
 mod fixture;
 #[path = "browser/sequence.rs"]
 mod sequence;
+#[path = "browser/site_reset.rs"]
+mod site_reset;
 
 use chausar_browser::BrowserModule;
 use chausar_files::FilesModule;

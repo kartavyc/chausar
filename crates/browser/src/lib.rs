@@ -27,6 +27,7 @@ mod reader;
 pub mod reading;
 pub mod recordings;
 mod repeat;
+mod site_reset;
 pub mod sites;
 pub mod top;
 
@@ -78,6 +79,7 @@ impl Module for BrowserModule {
         pictures::register(s);
         private::register(s);
         reader::register(s);
+        site_reset::register(s);
         network::register(s);
         chrome_panel::register(s);
     }

@@ -2,6 +2,15 @@ import type { Words } from "../../said-match";
 
 /** What the browser crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check the site and profile again before clearing data.": "डेटा मिटाने से पहले साइट और प्रोफ़ाइल फिर से जाँचें।",
+  "Clear data for one site": "एक साइट का डेटा मिटाएँ",
+  "Only the owner can clear site data.": "सिर्फ़ मालिक साइट का डेटा मिटा सकते हैं।",
+  "Review site data to clear": "डेटा मिटाने से पहले साइट जाँचें",
+  "The browser could not isolate this site’s data.": "ब्राउज़र इस साइट का डेटा अलग नहीं कर पाया।",
+  "The reset stopped. Some site data may already be gone.":
+    "डेटा मिटाना रुक गया। साइट का कुछ डेटा शायद मिट चुका है।",
+  "The tab, profile or site data changed, or the review expired.":
+    "टैब, प्रोफ़ाइल या साइट का डेटा बदल गया है या जाँच का समय खत्म हो गया है।",
   "Only the owner can pick a page element.": "सिर्फ़ मालिक पेज का हिस्सा चुन सकते हैं।",
   "Pick a page element": "पेज का हिस्सा चुनें",
   "Ask the owner to choose another browser profile for this agent.":

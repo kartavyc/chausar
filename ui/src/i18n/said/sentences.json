@@ -2841,6 +2841,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check the site and profile again before clearing data.",
+      "crate": "browser"
+    },
+    {
       "text": "Check the source files, then try again.",
       "crate": "content"
     },
@@ -3479,6 +3483,10 @@
     {
       "text": "Claude Code is on this computer.",
       "crate": "providers"
+    },
+    {
+      "text": "Clear data for one site",
+      "crate": "browser"
     },
     {
       "text": "Clear, bounce or reverse a payment",
@@ -8581,6 +8589,10 @@
       "crate": "providers"
     },
     {
+      "text": "Only the owner can clear site data.",
+      "crate": "browser"
+    },
+    {
       "text": "Only the owner can continue it. You can start a new run of what is live now.",
       "crate": "workflows"
     },
@@ -10691,6 +10703,10 @@
     {
       "text": "Review sharing history",
       "crate": "market"
+    },
+    {
+      "text": "Review site data to clear",
+      "crate": "browser"
     },
     {
       "text": "Review the caption changes before saving this edit.",
@@ -14225,6 +14241,10 @@
       "crate": "content"
     },
     {
+      "text": "The browser could not isolate this site’s data.",
+      "crate": "browser"
+    },
+    {
       "text": "The browser has closed.",
       "crate": "browser"
     },
@@ -15341,6 +15361,10 @@
       "crate": "content"
     },
     {
+      "text": "The reset stopped. Some site data may already be gone.",
+      "crate": "browser"
+    },
+    {
       "text": "The result address does not belong to the original provider.",
       "crate": "content"
     },
@@ -15518,6 +15542,10 @@
     },
     {
       "text": "The tab has been handed to the owner. Wait for them to hand it back, then take a new snapshot.",
+      "crate": "browser"
+    },
+    {
+      "text": "The tab, profile or site data changed, or the review expired.",
       "crate": "browser"
     },
     {

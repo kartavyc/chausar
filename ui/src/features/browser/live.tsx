@@ -13,6 +13,7 @@ import type { Action } from "./lesson";
 import { PictureButton } from "./picture";
 import { ElementButton } from "./elements";
 import { AskPage } from "./ask-page";
+import { SiteReset } from "./site-reset";
 import { ReaderButton } from "./reader";
 import { AgentChanged, Held, SiteLine } from "./sites";
 
@@ -133,6 +134,7 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
           <ProfileLabel id={tab.profile_id} label={label} shared={profiles.shared === tab.profile_id} />
         </button>
         {editingProfile && profile && <EditProfile profile={profile} close={() => edit(false)} />}
+        {live && profile && !profiles.query.error && <SiteReset tab={tab} profile={profile} label={label} />}
         <StateLabel state={tab.state} words={words} />
         {tab.reason && tab.state !== "person" && (
           <span className="min-w-0 truncate text-sm text-fg2">{tab.reason}</span>
