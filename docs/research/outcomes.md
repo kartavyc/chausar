@@ -4,9 +4,14 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 
 | Entry | Try to break the promise | Test | Minimum | Saved evidence |
 | --- | --- | --- | --- | --- |
+| Start → Choose an AI | Explore without connecting. Restore an unsent draft, its file and intended agent after setup. Check a failed connection first. | first-start | 4 | start.png explore.png resumed.png |
+| Sidebar → Your agents | Open the latest chat, filter beyond 200 conversations and change workspaces. Verify the paired reader sees only allowed items. | sidebar-agents | 5 | desktop-folders.png filtered-chat-list.png narrow-hindi-drawer.png |
+| Agents → Workspace instructions | Check the model request after overriding and resetting a shared style. Protect a newer change while keeping a stale draft. | agent-guidance | 2 | |
+| Agents → First task and check-ins | Confirm the draft stays with the chosen agent. Preview a check-in, trigger it manually and pause it. | check-ins | 3 | check-in.png first-task.png |
 | Home → Review work | Filter by money and open the finding. Switch workspace and try as a paired reader. Refresh must read saved findings without launching AI. | home-work-review | 2 | desktop.png phone.png |
 | Inbox → Review files | Change the last file before approval, then reject one midway through another attempt. Never continue past a changed version. | approval-batch | 3 | review.png |
 | Inbox → More → Allow for one hour | Choose the hour on two pending requests with a fast desktop clock. Both use one deadline and at most ten further writes. Test the eleventh. | approval-window | 2 | hour.png |
+| Chat → Deliver a file | Verify the exact revision and prior versions. Cancel a reply before it can deliver its file. | chat-deliverable | 3 | handover.png history.png original.png |
 | Chat → Pinned messages | Open the oldest of 101 pins, unpin it and reload. Keep other chats separate. | find-here | 2 | oldest-pin.png |
 | Chat → Sidebar | Delay the chat. Focus a button or search, let it load, then type. The new message field must not take focus. | shortcut-contrast | 4 | |
 | Quick switch | Start parallel helpers and open by keyboard on a narrow sidebar. The visible words must work as the spoken button name. | sidebar-activity | 6 | activity.png |
@@ -19,6 +24,8 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | Content → Compare cuts | Annotate the longer ending and export the feedback without changing the clips. | content-compare | 1 | together.png |
 | Content → Trim pauses | Check caption gaps against the source, keep a selected gap, inspect exported frames and caption timing, then undo and redo. Reject an outdated edit. | content-pause-cut | 2 | trimmed.mp4 |
 | Content → Cut from words | Reorder passages, correct captions and inspect the exported media. | content-word-cut | 1 | cut.mp4 |
+| Content → Campaign | Change one caption and date, play the clip and download the approved revision. | content-campaign-review | 2 | campaign-proofs.png campaign-review.png campaign-phone.png |
+| Content → Costs | Compare saved estimates with recorded receipts and confirm the saved limit. This fixture does not place an order. | content-spend | 1 | costs.png receipt.png |
 | Content → AI answer visibility | Import saved answers, compare competitor mentions, review disputed facts and export the evidence without querying a provider. | content-visibility | 2 | ai-visibility-1440.png ai-visibility-390.png |
 | Content → SEO link review | Import real-format local files. Exclude existing body links, switch destinations, recover a missing label, try a broken sitemap and export only checked rows. No website requests. | content-links | 2 | link-review-1440.png link-review-390.png |
 | Home → Start a chat | Preview the request in the selected workspace. Verify the attachment decision on a small screen. | first-choice | 2 | home-first.png chat-pricing-mobile.png |
@@ -49,11 +56,11 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | Voice → Use an existing model | Cancel, try an invalid file and change workspaces before the picker returns. Never record during setup. The test simulates the native chooser. | voice-model | 5 | model-setup.png model-hi.png |
 | Content → Preview a tour | Follow room links before saving. Compare the exported page offline. Change room before a picture arrives and try the software fallback. | content-tour | 4 | tile.png tour.png seam.png offline.png narrow-hi.png |
 | Marketplace → Browse a folder | Find an app locally, distinguish paths, inspect skipped files and change selection without transferring credentials. | plugin-folder | 3 | folder.png hi.png |
-| Chat → Team | Set up a team, change who answers first and restore the conversation. | chat-team | 4 | team.png |
+| Chat → Team | Set up a team, change who answers first and restore the conversation. Stop only one of two streaming agents and reload. | chat-team | 5 | team.png |
 | Chat → Unread messages | Return to the first unseen post in a long room. Preserve the other window’s reading position while the agent replies. | chat-catch-up | 6 | catch-up.png catch-up-hi.png long-catch-up.png |
 | Chat → Compare | Compare selected offers, change weights and quote the result. The draft should remain unsent. | chat-compare | 6 | weighted.png beside.png expanded.png |
 | Chat → Drafts | Reload attachments, interrupt an upload and inspect a delivery without a receipt. Never resubmit a delivered turn. | chat-drafts | 5 | shelf.png quote.png |
-| Chat → Correct a task | Interrupt one turn with a correction. Hold unrelated items and prevent a team member from acquiring the owner’s access. | chat-queue-steer | 4 | queue.png member.png |
+| Chat → Correct a task | Correct the second of two simultaneous replies. Inspect each provider’s input and verify a correction reaches its recipient once. Hold unrelated items. | chat-queue-steer | 7 | queue.png member.png |
 | Browser → Read | Export a page without form values. Warn when the page is too large. | browser-reader | 2 | read.png reader-narrow.png |
 | Home → Use computer | Start from Home, preserve the main draft and check the permission settings. | computer-home | 10 | computer-start.png computer-settings.png computer-narrow.png |
 | Content → Provider options | Change the provider, check its supported inputs and request a quote without placing an order. | content-provider-options | 2 | video-quote.png |
@@ -62,8 +69,12 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | Voice → Address an agent by name | Pause or resume a reply by voice and reject a renamed recipient. Check Hindi commands, muted input, background speech and failed playback. | voice-turns | 4 | |
 | Voice → Interrupt | Simulate streaming speech, interrupt the reply and check that only the final transcript went to the agent. | voice-live | 1 | live-settings.png live-ready.png |
 | Connections → Sign in | Reopen a known site without adding a second account. Inspect an unfamiliar address before opening it. | plugin-sign-in | 6 | waiting.png confirm.png |
+| Workflows → Check before running | Review permissions, find a missing tool and verify the check leaves the workflow unchanged. | workflow-preflight | 2 | permissions.png fix.png |
 | Workflows → History | Follow a live run, filter its history and restore a workflow from the archive. | workflow-history | 1 | |
 | Workflows → Insert a step | Drop onto a line, undo before the save returns and reopen. Cancel an ambiguous branch choice and verify that neither branch changed. | workflow-insertion | 4 | drop.png choose.png |
+| Connections → Named accounts | Inspect tools under separate logins to the same local service. Remove one and confirm the other remains. | mcp-accounts | 1 | named-tools.png |
+| Playbooks → First delivery | Set up a business, review the first reminder and remove the setup without deleting customer records. | playbook | 1 | |
+| Settings → Backups | Restore a backup and undo the restore on a temporary engine with an automatically assigned port. Verify data after each restart. | backups | 2 | |
 | Marketplace → Apps | Search by task, recover from a failed check, choose an account and review the draft. Verify only the selected local tool runs on Send. | market-app-guide | 5 | review.png tools.png guide-hi.png |
 | Marketplace → Browse by task | Widen an empty search to the whole marketplace without losing the query. Return to the original task and verify account-specific recommendations. | market-goals | 2 | payment.png |
 | Marketplace → Discover | Search by outcome, preview the steps and inspect an available update without installing it. | market-discovery | 4 | gallery.png preview.png discover-dark.png |
