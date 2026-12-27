@@ -53,8 +53,14 @@ export const hi = {
   "Start with a template": "टेम्पलेट से शुरू करें",
   "Choose a layout to create a dashboard from this workspace’s data. You can edit it later.":
     "इस कार्यस्थान के डेटा से डैशबोर्ड बनाने के लिए लेआउट चुनें। बाद में आप इसे बदल सकते हैं।",
-  "Your AI receives this request and saves the dashboard here.":
-    "आपके AI को यह अनुरोध मिलेगा और वह यहाँ डैशबोर्ड सेव करेगा।",
+  "Choose “Draft it” to send your request to your AI and save the dashboard here.":
+    "“मसौदा बनाएँ” चुनने पर आपका अनुरोध आपके एआई को भेजा जाता है और डैशबोर्ड यहाँ सहेजा जाता है।",
+  "In chat, you can review the request before sending it and ask for changes later.":
+    "चैट में आप भेजने से पहले अनुरोध की जाँच कर सकते हैं और बाद में बदलाव माँग सकते हैं।",
+  "Open in new chat": "नई चैट में खोलें",
+  "Example requests": "अनुरोध के उदाहरण",
+  "Total leads and a chart by source": "संभावित ग्राहकों की कुल संख्या और स्रोत के हिसाब से चार्ट",
+  "Create a dashboard from this workspace’s records.": "इस कार्यस्थान के रिकॉर्ड से एक डैशबोर्ड बनाएँ।",
   "Edit directly in the table": "तालिका में सीधे बदलें",
   "No quick edits": "सीधे बदलाव बंद रखें",
   "Only people who can edit records can use this shortcut. Each change opens for review.":

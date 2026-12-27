@@ -1,14 +1,16 @@
 /** Ask for a dashboard in words, or change one in words. An agent drafts it; the engine runs every widget first. */
-import { type FormEvent, type Ref, useState } from "react";
-import { useAction } from "@/engine";
+import { type FormEvent, type RefObject, useState } from "react";
+import { useAction, useHasAll } from "@/engine";
+import { useOfferDraft } from "@/features/chat/draft-offer";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Textarea, toast } from "@/kit";
-import { useMay } from "@/shell/role";
+import { useCan } from "@/shell/role";
 import { go } from "@/shell/router";
 
+const CHAT_OPS = ["conversations.create", "messages.send", "dashboards.save"] as const;
 const EXAMPLES = [
   "Money owed to me by how late it is, and what I spent this month",
-  "Leads by source and how many became customers",
+  "Total leads and a chart by source",
 ];
 
 function useDraft(then?: () => void) {
@@ -29,9 +31,12 @@ function useDraft(then?: () => void) {
 }
 
 /** The box on the list page. */
-export function AskBox({ field }: { field: Ref<HTMLTextAreaElement> }) {
+export function AskBox({ field }: { field: RefObject<HTMLTextAreaElement | null> }) {
   const [prompt, setPrompt] = useState("");
-  const may = useMay("dashboards.draft");
+  const can = useCan();
+  const may = can("dashboards.draft");
+  const offer = useOfferDraft("new");
+  const chat = useHasAll(CHAT_OPS) && CHAT_OPS.every(can);
   const draft = useDraft(() => setPrompt(""));
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -47,7 +52,6 @@ export function AskBox({ field }: { field: Ref<HTMLTextAreaElement> }) {
         <Textarea
           ref={field}
           value={prompt}
-          placeholder={t(EXAMPLES[0] ?? "")}
           disabled={draft.isPending}
           onChange={(e) => setPrompt(e.target.value)}
           rows={2}
@@ -65,8 +69,42 @@ export function AskBox({ field }: { field: Ref<HTMLTextAreaElement> }) {
       >
         {t("Draft it")}
       </Button>
+      {chat && (
+        <Button
+          disabled={draft.isPending}
+          why={!prompt.trim() && t("Write what you want to see first")}
+          onClick={() => {
+            offer(t("Create a dashboard from this workspace’s records.") + "\n\n" + prompt.trim());
+            go("/chat/new");
+          }}
+        >
+          {t("Open in new chat")}
+        </Button>
+      )}
+      {!prompt && (
+        <div
+          className="flex w-full flex-wrap gap-x-4 gap-y-2 text-sm"
+          role="group"
+          aria-label={t("Example requests")}
+        >
+          {EXAMPLES.map((example) => (
+            <button
+              key={example}
+              type="button"
+              className="min-h-7 text-left text-link hover:underline"
+              onClick={() => {
+                setPrompt(t(example));
+                field.current?.focus();
+              }}
+            >
+              {t(example)}
+            </button>
+          ))}
+        </div>
+      )}
       <p className="w-full text-sm text-mute">
-        {t("Your AI receives this request and saves the dashboard here.")}
+        {t("Choose “Draft it” to send your request to your AI and save the dashboard here.")}
+        {chat && " " + t("In chat, you can review the request before sending it and ask for changes later.")}
       </p>
       {draft.error && <ErrorNote error={draft.error} />}
     </form>
