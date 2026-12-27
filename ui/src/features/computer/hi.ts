@@ -1,4 +1,21 @@
 export const hi = {
+  "Live view on": "लाइव दृश्य चालू है",
+  "Live view request": "लाइव देखने का अनुरोध",
+  "Request a 15-second live view": "15 सेकंड लाइव देखने का अनुरोध करें",
+  "Watch live": "लाइव देखें",
+  "Requested a live view": "लाइव देखने का अनुरोध किया",
+  "Allowed a 15-second live view": "15 सेकंड लाइव देखने की अनुमति दी",
+  "Shared the first live picture": "पहली लाइव तस्वीर साझा की",
+  "Live view shares one window for up to 15 seconds. The other device can only watch.":
+    "एक विंडो ज़्यादा से ज़्यादा 15 सेकंड तक लाइव साझा होगी। दूसरा डिवाइस सिर्फ़ देख सकता है।",
+  "Live view is unavailable here. Each picture needs approval.":
+    "यहाँ लाइव देखना उपलब्ध नहीं है। हर तस्वीर के लिए अनुमति चाहिए।",
+  "Leaving this screen stops live view.": "इस स्क्रीन से जाते ही लाइव दृश्य बंद हो जाएगा।",
+  "Live view cannot resume. Stop sharing and request it again.":
+    "लाइव दृश्य फिर से शुरू नहीं हो सकता। साझा करना रोककर दोबारा अनुरोध करें।",
+  "This device can keep up to one picture per second for 15 seconds without further review. Password fields are masked. Other private information may appear.":
+    "यह डिवाइस 15 सेकंड तक हर सेकंड एक तस्वीर बिना दोबारा जाँच के रख सकता है। पासवर्ड के खाने ढके रहेंगे। दूसरी निजी जानकारी दिख सकती है।",
+  "Share live for 15 seconds": "15 सेकंड के लिए लाइव साझा करें",
   "Window sharing": "विंडो साझा करना",
   "View a window": "विंडो देखें",
   "Window request": "विंडो देखने का अनुरोध",

@@ -27,6 +27,7 @@ struct ComputerSessions {
     view_role: crate::view::ViewRole,
     view: Option<crate::view::WindowView>,
     view_starts: u64,
+    live_view_available: bool,
     /// Changes even when a session ended between two menu bar updates.
     starts: u64,
 }
@@ -298,7 +299,8 @@ pub(crate) fn register(s: &mut Setup) {
             })?;
             let starts = c.k.ext::<Starts>().map_or(0, |s| s.0.load(Ordering::Relaxed));
             let (view_role, view, view_starts) = crate::view::status(&c)?;
-            Ok(ComputerSessions { active, starts, view_role, view, view_starts })
+            let live_view_available = crate::view::live_available(&c);
+            Ok(ComputerSessions { active, starts, view_role, view, view_starts, live_view_available })
         },
     );
     s.ops.add(

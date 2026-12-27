@@ -40,8 +40,10 @@ impl Monitor {
         let count = r["starts"].as_u64().unwrap_or(0);
         let notify = self.starts.replace(count).map_or(busy, |prev| count > prev);
         let view = &r["view"];
-        let waiting = view["state"] == "waiting";
-        let sharing = view["state"] == "ready" || view["state"] == "viewed";
+        let live_request = view["state"] == "live_waiting";
+        let live = view["state"] == "live";
+        let waiting = live_request || view["state"] == "waiting";
+        let sharing = live || view["state"] == "ready" || view["state"] == "viewed";
         let question = waiting.then(|| {
             (view["id"].as_str().unwrap_or_default().to_owned(), view["turn"].as_u64().unwrap_or_default())
         });
@@ -49,13 +51,19 @@ impl Monitor {
         let first_picture = self.view_starts.replace(seen).is_some_and(|prev| seen > prev);
         let view_notice = if first_picture {
             Some("A paired device received a window picture")
+        } else if live_request && question != self.question {
+            Some("A paired device requested a 15-second live view")
         } else if waiting && question != self.question {
             Some("A paired device requested a window picture")
         } else {
             None
         };
         self.question = question;
-        let label = if waiting {
+        let label = if live {
+            Some("Live view on")
+        } else if live_request {
+            Some("Live view request")
+        } else if waiting {
             Some("Window request")
         } else if sharing {
             Some("Window sharing on")
@@ -95,6 +103,16 @@ pub fn stop(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_live_request_is_distinct_from_active_sharing() {
+        let mut menu = Monitor::default();
+        let request = menu.observe(Some(json!({"view":{"state":"live_waiting"}})));
+        assert!(request.waiting && !request.sharing);
+        assert!(request.view_notice.unwrap().contains("15-second"));
+        let active = menu.observe(Some(json!({"view":{"state":"live"},"view_starts":1})));
+        assert!(!active.waiting && active.sharing && active.view_notice.is_some());
+        assert_eq!(active.label, Some("Live view on"));
+    }
     #[test]
     fn asks_once_per_picture_and_reports_a_short_view_even_after_stop() {
         let mut menu = Monitor::default();

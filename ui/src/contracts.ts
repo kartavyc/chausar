@@ -2336,6 +2336,7 @@ export type ComputerSessions = {
   view_role: ViewRole;
   view?: WindowView | null;
   view_starts: number;
+  live_view_available: boolean;
   /** Changes even when a session ended between two menu bar updates. */
   starts: number;
 };
@@ -15078,6 +15079,7 @@ export type View2 = {
 
 export type ViewApproval = {
   request: ViewTurn;
+  live?: boolean;
   preview: string;
 };
 
@@ -15087,17 +15089,19 @@ export type ViewFrame = {
 
 export type ViewPreview = {
   request: ViewTurn;
+  live?: boolean;
   pid: number;
   window: number;
 };
 
 export type ViewRequest = {
   previous?: ViewTurn | null;
+  live?: boolean;
 };
 
 export type ViewRole = "host" | "viewer" | "unavailable";
 
-export type ViewState = "waiting" | "ready" | "viewed" | "ended";
+export type ViewState = "waiting" | "ready" | "viewed" | "live_waiting" | "live" | "ended";
 
 export type ViewTurn = {
   id: string;
@@ -15500,6 +15504,7 @@ export type Window2 = {
 };
 
 export type WindowPicture = {
+  live_window?: string | null;
   preview: string;
   base64: string;
 };
@@ -17162,16 +17167,18 @@ export interface Ops {
   "computer.tree": { input: PidIn; output: unknown };
   /** Type in an app (act) */
   "computer.type": { input: ActIn; output: Done3 };
-  /** Allow one reviewed picture (admin) */
+  /** Allow the reviewed window request (admin) */
   "computer.view_allow": { input: ViewApproval; output: Done };
   /** Decline or stop window sharing (write) */
   "computer.view_end": { input: ById; output: Done };
-  /** Collect one reviewed window picture (write) */
+  /** Collect a shared window picture (write) */
   "computer.view_frame": { input: ViewTurn; output: ViewFrame };
   /** Preview a window on this computer (write) */
   "computer.view_preview": { input: ViewPreview; output: WindowPicture };
-  /** Ask to see one window picture (write) */
+  /** Ask to see a window (write) */
   "computer.view_request": { input: ViewRequest; output: ViewTurn };
+  /** Share the next live window picture (write) */
+  "computer.view_update": { input: ViewApproval; output: Done };
   /** Windows on screen (read) */
   "computer.windows": { input: Empty3; output: Window2[] };
   /** How much of an allowance is used (read) */

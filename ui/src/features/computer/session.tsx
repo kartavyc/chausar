@@ -4,6 +4,7 @@ import { t } from "@/i18n";
 import { Button, IconButton } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { go, usePlace } from "@/shell/router";
+import { viewLabel } from "./live";
 
 /** Only session state is needed to draw the bar, never a picture or a window list. */
 export function useComputerSessions() {
@@ -40,9 +41,7 @@ export function ComputerSession({ separate = false }: { separate?: boolean }) {
   if (!owner || path === "/settings/computer" || (!view && state !== "agent" && state !== "person"))
     return null;
   const label = view
-    ? view.state === "waiting"
-      ? t("Window request")
-      : t("Window sharing on")
+    ? viewLabel(view.state)
     : active && elsewhere
       ? t("Computer in use in {workspace}", { workspace: active.workspace })
       : state === "person"

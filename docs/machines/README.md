@@ -791,7 +791,11 @@ Stored in `computer_views`.
 stateDiagram-v2
     [*] --> waiting
     waiting --> ready: allow
+    waiting --> live_waiting: ask_live
     waiting --> ended: end
+    live_waiting --> live: allow_live
+    live_waiting --> ended: end
+    live --> ended: end
     ready --> viewed: collect
     ready --> ended: end
     viewed --> waiting: request
@@ -804,6 +808,8 @@ stateDiagram-v2
 | waiting |  | Waiting for the owner to review a picture on this computer. |
 | ready |  | The owner allowed one picture for the paired device. |
 | viewed |  | The device received the picture. Another needs permission. |
+| live_waiting |  | Waiting for the owner to review a live view request. |
+| live |  | The owner allowed a short live view of one window. |
 | ended | yes | Window sharing ended. |
 
 ## connection

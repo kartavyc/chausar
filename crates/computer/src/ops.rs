@@ -681,7 +681,9 @@ pub fn register(s: &mut Setup) {
             let permissions = blocking(move || Ok(n.0.permissions())).await?;
             let (state, agent_id, app, reason, revision, began_at, last_active_at) = state(&c, &ws)?;
             let stop_shortcut =
-                c.k.ext::<crate::Shortcut>().filter(|s| s.0).map(|_| "ctrl+alt+mod+.".to_string());
+                c.k.ext::<crate::Shortcut>()
+                    .filter(|s| s.0.get() == Some(&true))
+                    .map(|_| "ctrl+alt+mod+.".to_string());
             let allowed_apps = if matches!(c.actor, Actor::Owner) {
                 Some(c.read(|db| {
                     let mut q =

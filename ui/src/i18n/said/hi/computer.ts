@@ -4,9 +4,12 @@ import type { Words } from "../../said-match";
 export const hi: Words = {
   "The picture is too large. Make the window smaller and try again.":
     "तस्वीर बहुत बड़ी है। विंडो छोटी करके फिर से कोशिश करें।",
-  "Allow one reviewed picture": "जाँची गई एक तस्वीर की अनुमति दें",
-  "Ask to see one window picture": "किसी विंडो की एक तस्वीर देखने का अनुरोध करें",
-  "Collect one reviewed window picture": "विंडो की जाँची गई एक तस्वीर लें",
+  "Allow the reviewed window request": "जाँचे गए विंडो अनुरोध की अनुमति दें",
+  "Ask to see a window": "विंडो देखने का अनुरोध करें",
+  "Collect a shared window picture": "साझा की गई विंडो की तस्वीर लें",
+  "Live view is unavailable here. Request one picture instead.":
+    "यहाँ लाइव देखना उपलब्ध नहीं है। एक तस्वीर का अनुरोध करें।",
+  "Share the next live window picture": "विंडो की अगली लाइव तस्वीर साझा करें",
   "Decline or stop window sharing": "विंडो साझा करने से मना करें या रोकें",
   "Only a paired owner can request a window over a secure connection.":
     "केवल मालिक का जुड़ा हुआ डिवाइस सुरक्षित कनेक्शन पर विंडो का अनुरोध कर सकता है।",

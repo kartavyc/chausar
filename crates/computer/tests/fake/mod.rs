@@ -4,7 +4,7 @@
 
 use chausar_computer::ComputerModule;
 use chausar_computer::ops::Native;
-use chausar_computer::platform::{App, Computer, MenuCmd, Node, Permissions, Window};
+use chausar_computer::platform::{App, Computer, LiveView, MenuCmd, Node, Permissions, Window};
 use chausar_kernel::{Autonomy, Ctx, Error, Kernel, Module, Result, Setup, testkit};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
@@ -29,6 +29,9 @@ pub struct World {
     pub picture: Vec<u8>,
     /// The field in focus cannot be read.
     pub focus_unreadable: bool,
+    pub generation: Option<u64>,
+    pub indicator: bool,
+    pub during_capture: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl Default for World {
@@ -57,6 +60,9 @@ impl Default for World {
             moves_after: None,
             picture: vec![],
             focus_unreadable: false,
+            generation: None,
+            indicator: false,
+            during_capture: None,
         }
     }
 }
@@ -103,7 +109,20 @@ impl Fake {
     }
 }
 
+impl LiveView for Fake {
+    fn generation(&self, app: &App, window: &Window, sharing: bool) -> Option<u64> {
+        let w = self.0.lock().unwrap();
+        if (sharing && !w.indicator) || &w.app != app || !w.windows.contains(window) {
+            return None;
+        }
+        w.generation
+    }
+}
+
 impl Computer for Fake {
+    fn live_view(&self) -> Option<&dyn LiveView> {
+        self.0.lock().unwrap().generation.map(|_| self as &dyn LiveView)
+    }
     fn permissions(&self) -> Permissions {
         Permissions {
             platform: "test".into(),
@@ -183,6 +202,10 @@ impl Computer for Fake {
     }
     fn screenshot(&self, _: Option<u32>, _: Option<[f64; 4]>) -> Result<Vec<u8>> {
         self.log("picture".into());
+        let pause = self.0.lock().unwrap().during_capture.take();
+        if let Some(f) = pause {
+            f();
+        }
         Ok(self.0.lock().unwrap().picture.clone())
     }
     fn owner_at(&self, x: f64, y: f64) -> Result<Option<i32>> {

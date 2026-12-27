@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { WindowSharing } from "@/features/computer/view";
 
 const state = vi.hoisted(() => ({
+  available: false,
   role: "host",
   stage: "waiting",
   connection: "online",
@@ -18,6 +19,7 @@ vi.mock("@/features/computer/session", () => ({
     dataUpdatedAt: Date.now(),
     data: {
       view_role: state.role,
+      live_view_available: state.available,
       view: state.stage
         ? {
             id: "view_one",
@@ -87,4 +89,32 @@ it("never lists windows for the viewer and offers only the action appropriate to
   expect(render("viewer", "ready", 0)).not.toContain("View picture");
   expect(render("viewer", "ready", 30_000, "studio", "connecting")).not.toContain("View picture");
   expect(render("unavailable", "")).not.toContain("Request a picture");
+});
+
+it("keeps live requests separate and never approves, resumes or captures on mount", () => {
+  const unavailable = render("viewer", "");
+  expect(unavailable).toContain("Each picture needs approval");
+  expect(unavailable).not.toContain("Request a 15-second live view");
+  state.available = true;
+  try {
+    const choices = render("viewer", "");
+    expect(choices.indexOf("Request a picture")).toBeLessThan(
+      choices.indexOf("Request a 15-second live view"),
+    );
+    const pending = render("host", "live_waiting");
+    expect(pending).toContain("Live view request");
+    expect(pending).toContain("dev_noor");
+    expect(pending).toContain("Decline");
+    expect(pending).not.toContain("Share live for 15 seconds");
+    expect(pending).not.toContain("Share this picture once");
+    const active = render("host", "live", 9000);
+    expect(active).toContain("Live view on");
+    expect(active).toContain("Stop sharing");
+    expect(active).toContain("cannot resume");
+    expect(render("viewer", "live", 9000)).toContain("Watch live");
+    expect(state.windows).not.toHaveBeenCalled();
+    expect(render("viewer", "live", 0)).not.toContain("Watch live");
+  } finally {
+    state.available = false;
+  }
 });

@@ -20,17 +20,20 @@ machine! {
 }
 
 machine! {
-    /// One paired device can ask for one picture at a time. Each new
-    /// picture needs its own preview and a new decision at the host.
+    /// A picture request can never turn into a live grant after review.
     ViewMachine: "computer_view" on "computer_views";
     states ViewState {
         Waiting = "waiting" ("Waiting for the owner to review a picture on this computer."),
         Ready = "ready" ("The owner allowed one picture for the paired device."),
         Viewed = "viewed" ("The device received the picture. Another needs permission."),
+        LiveWaiting = "live_waiting" ("Waiting for the owner to review a live view request."),
+        Live = "live" ("The owner allowed a short live view of one window."),
         Ended = "ended" final ("Window sharing ended.")
     }
-    events ViewEvent { Allow = "allow", Collect = "collect", Request = "request", End = "end" }
-    Waiting: Allow => Ready, End => Ended;
+    events ViewEvent { AskLive = "ask_live", AllowLive = "allow_live", Allow = "allow", Collect = "collect", Request = "request", End = "end" }
+    Waiting: Allow => Ready, AskLive => LiveWaiting, End => Ended;
+    LiveWaiting: AllowLive => Live, End => Ended;
+    Live: End => Ended;
     Ready: Collect => Viewed, End => Ended;
     Viewed: Request => Waiting, End => Ended;
 }

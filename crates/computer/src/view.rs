@@ -1,6 +1,6 @@
-//! A host-reviewed window picture. Only an existing paired owner may ask.
-//! Nothing is captured by requesting, listing or collecting. Only the local
-//! owner's preview captures pixels, and their yes releases exactly that PNG.
+//! Only the reviewing host captures pixels. A paired owner can collect a
+//! reviewed picture once, or explicitly request a separate short live view.
+mod live;
 use crate::model::{ViewEvent, ViewMachine, ViewState};
 use crate::{ops, safety, sessions};
 use base64::Engine;
@@ -46,12 +46,16 @@ struct ViewTurn {
 #[serde(deny_unknown_fields)]
 struct ViewRequest {
     previous: Option<ViewTurn>,
+    #[serde(default)]
+    live: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ViewPreview {
     request: ViewTurn,
+    #[serde(default)]
+    live: bool,
     pid: i32,
     window: u32,
 }
@@ -60,11 +64,15 @@ struct ViewPreview {
 #[serde(deny_unknown_fields)]
 struct ViewApproval {
     request: ViewTurn,
+    #[serde(default)]
+    live: bool,
     preview: String,
 }
 
 #[derive(Clone, Serialize, JsonSchema)]
 struct WindowPicture {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    live_window: Option<String>,
     preview: String,
     base64: String,
 }
@@ -78,13 +86,16 @@ struct Picture {
     request: ViewTurn,
     app_key: String,
     png: WindowPicture,
+    target: Option<live::Target>,
 }
 
 /// One bounded picture, never in the event feed, activity log or an export.
-/// Access only inside the database writer, in the transaction checking consent.
+/// Only the writer can release pixels, in the transaction checking consent.
 #[derive(Default)]
 struct Display {
     picture: Mutex<Option<Picture>>,
+    stream: Mutex<Option<live::Stream>>,
+    capture: tokio::sync::Mutex<()>,
     starts: AtomicU64,
 }
 
@@ -97,6 +108,15 @@ pub(crate) fn host(c: &Ctx) -> Result<()> {
         return Err(Error::new(Code::Denied, "Review this on the computer being shared."));
     }
     Ok(())
+}
+
+pub(crate) fn live_available(c: &Ctx) -> bool {
+    (c.is_host_owner() || viewer(c).is_ok())
+        && c.k.ext::<ops::Native>().is_some_and(|n| n.0.live_view().is_some())
+}
+
+fn pending(live: bool) -> ViewState {
+    if live { ViewState::LiveWaiting } else { ViewState::Waiting }
 }
 
 fn viewer(c: &Ctx) -> Result<&str> {
@@ -157,12 +177,19 @@ fn available(k: &Kernel, db: &Connection, ws: &str) -> Result<bool> {
 
 impl Session {
     fn deadline(&self) -> i64 {
-        let limit = if self.state == ViewState::Waiting { 30_000 } else { MINUTE };
+        let limit = match self.state {
+            ViewState::Waiting | ViewState::LiveWaiting => 30_000,
+            ViewState::Live => live::DURATION,
+            _ => MINUTE,
+        };
         (self.created + 5 * MINUTE).min(self.updated + limit)
     }
 
     fn live(&self, k: &Kernel, db: &Connection) -> Result<Option<OwnerDevice>> {
         if k.now() < self.updated || k.now() >= self.deadline() || !available(k, db, &self.ws)? {
+            return Ok(None);
+        }
+        if self.state == ViewState::Live && !live::valid(k, db, self)? {
             return Ok(None);
         }
         Ok(device(k, db, &self.device)?.filter(|d| d.grant == self.grant))
@@ -228,6 +255,7 @@ pub(crate) fn stop(k: &Kernel, tx: &Tx, ws: Option<&str>, reason: &str) -> Resul
     }
     tx.advance::<ViewMachine>(&s.id, ViewEvent::End, Some(reason))?;
     tx.execute("DELETE FROM computer_views WHERE id=?", [&s.id])?;
+    display(k)?.stream.lock().unwrap_or_else(|p| p.into_inner()).take();
     display(k)?.picture.lock().unwrap_or_else(|p| p.into_inner()).take();
     let action = match reason {
         "denied" => "view_denied",
@@ -256,6 +284,12 @@ pub(crate) fn expire(k: &Kernel) -> Result<()> {
 
 fn request(c: &Ctx, i: ViewRequest) -> Result<ViewTurn> {
     let id = viewer(c)?;
+    if i.live && (i.previous.is_some() || !live_available(c)) {
+        return Err(Error::new(
+            Code::NotAllowedNow,
+            "Live view is unavailable here. Request one picture instead.",
+        ));
+    }
     let ws = c.workspace()?;
     c.write(|tx| {
         let d = device(&c.k, tx, id)?.ok_or_else(changed)?;
@@ -277,7 +311,12 @@ fn request(c: &Ctx, i: ViewRequest) -> Result<ViewTurn> {
             tx.emit(NewEvent::new(ws, "computer_views", "requested", &session, json!({})))?;
             ViewTurn { id: session, turn: 1 }
         };
-        audit(tx, ws, "view_requested")?;
+        if i.live {
+            tx.advance::<ViewMachine>(&next.id, ViewEvent::AskLive, None)?;
+            audit(tx, ws, "live_requested")?;
+        } else {
+            audit(tx, ws, "view_requested")?;
+        }
         Ok(next)
     })
 }
@@ -286,10 +325,11 @@ async fn preview(c: &Ctx, i: ViewPreview) -> Result<WindowPicture> {
     host(c)?;
     let n = ops::native(c)?;
     let guard = c.clone();
-    let ViewPreview { request, pid, window } = i;
+    let ViewPreview { request, pid, window, live } = i;
+    let waiting = pending(live);
     let pending = request.clone();
-    c.read(|db| check(c, db, &pending, ViewState::Waiting))?;
-    let (app_key, bytes) = ops::blocking(move || {
+    c.read(|db| check(c, db, &pending, waiting))?;
+    let (app_key, bytes, target) = ops::blocking(move || {
         let computer = &*n.0;
         let app = computer.apps()?.into_iter().find(|a| a.pid == pid).ok_or_else(changed)?;
         let app_key = safety::key(&app);
@@ -297,13 +337,17 @@ async fn preview(c: &Ctx, i: ViewPreview) -> Result<WindowPicture> {
             return Err(Error::new(Code::Denied, why));
         }
         guard.read(|db| {
-            let s = check(&guard, db, &pending, ViewState::Waiting)?;
+            let s = check(&guard, db, &pending, waiting)?;
             if !sessions::allowed(db, &s.ws, &app_key)? {
                 return Err(Error::new(Code::Denied, "The owner has not allowed that app."));
             }
             Ok(())
         })?;
-        let picture = ops::window_picture(computer, pid, Some(window), None);
+        let target = live.then(|| live::Target::pin(computer, &app, window)).transpose()?;
+        let picture = match &target {
+            Some(t) => t.picture(computer, false),
+            None => ops::window_picture(computer, pid, Some(window), None),
+        };
         computer.put_back();
         let bytes = picture?;
         if bytes.len() > 12 * 1024 * 1024 {
@@ -312,20 +356,21 @@ async fn preview(c: &Ctx, i: ViewPreview) -> Result<WindowPicture> {
         if !computer.apps()?.contains(&app) || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             return Err(changed());
         }
-        Ok((app_key, bytes))
+        Ok((app_key, bytes, target))
     })
     .await?;
     let png = WindowPicture {
+        live_window: target.as_ref().map(live::Target::label),
         preview: new_id("preview"),
         base64: base64::engine::general_purpose::STANDARD.encode(bytes),
     };
     c.write(|tx| {
-        let s = check(c, tx, &request, ViewState::Waiting)?;
+        let s = check(c, tx, &request, waiting)?;
         if !sessions::allowed(tx, &s.ws, &app_key)? {
             return Err(changed());
         }
         *display(&c.k)?.picture.lock().unwrap_or_else(|p| p.into_inner()) =
-            Some(Picture { request, app_key, png: png.clone() });
+            Some(Picture { request, app_key, target, png: png.clone() });
         Ok(png)
     })
 }
@@ -346,7 +391,7 @@ pub(crate) fn register(s: &mut Setup) {
     s.provide(Arc::new(Display::default()));
     let o = &mut s.ops;
     o.add(
-        Op::write("computer.view_request", "Ask to see one window picture").ui_only(),
+        Op::write("computer.view_request", "Ask to see a window").ui_only(),
         |c: Ctx, i: ViewRequest| async move { request(&c, i) },
     );
     o.add(
@@ -354,15 +399,20 @@ pub(crate) fn register(s: &mut Setup) {
         |c: Ctx, i: ViewPreview| async move { preview(&c, i).await },
     );
     o.add(
-        Op::new(Effect::Admin, "computer.view_allow", "Allow one reviewed picture").ui_only(),
+        Op::new(Effect::Admin, "computer.view_allow", "Allow the reviewed window request").ui_only(),
         |c: Ctx, i: ViewApproval| async move {
             host(&c)?;
             c.write(|tx| {
-                let session = check(&c, tx, &i.request, ViewState::Waiting)?;
+                let session = check(&c, tx, &i.request, pending(i.live))?;
                 let screen = display(&c.k)?;
-                let slot = screen.picture.lock().unwrap_or_else(|p| p.into_inner());
+                let mut slot = screen.picture.lock().unwrap_or_else(|p| p.into_inner());
                 if reviewed(&slot, tx, &session)?.png.preview != i.preview {
                     return Err(changed());
+                }
+                if i.live {
+                    let target = slot.take().and_then(|p| p.target).ok_or_else(changed)?;
+                    live::allow(&c, tx, &session, target, i.preview)?;
+                    return Ok(DONE);
                 }
                 tx.advance::<ViewMachine>(&session.id, ViewEvent::Allow, None)?;
                 audit(tx, &session.ws, "view_allowed")?;
@@ -371,25 +421,37 @@ pub(crate) fn register(s: &mut Setup) {
         },
     );
     o.add(
-        Op::write("computer.view_frame", "Collect one reviewed window picture").ui_only(),
+        Op::write("computer.view_update", "Share the next live window picture").ui_only(),
+        |c: Ctx, i: ViewApproval| async move {
+            host(&c)?;
+            live::update(&c, i).await?;
+            Ok(DONE)
+        },
+    );
+    o.add(
+        Op::write("computer.view_frame", "Collect a shared window picture").ui_only(),
         |c: Ctx, i: ViewTurn| async move {
             viewer(&c)?;
             // Retire a request whose audience changed, even if that change
             // is undone before the next background expiry check.
             expire(&c.k)?;
             let screen = display(&c.k)?;
-            let png = c.write(|tx| {
+            c.write(|tx| {
+                if current(tx)?.is_some_and(|s| s.state == ViewState::Live) {
+                    let session = check(&c, tx, &i, ViewState::Live)?;
+                    return live::collect(&screen, tx, &session);
+                }
                 let session = check(&c, tx, &i, ViewState::Ready)?;
                 let mut slot = screen.picture.lock().unwrap_or_else(|p| p.into_inner());
                 reviewed(&slot, tx, &session)?;
                 tx.advance::<ViewMachine>(&session.id, ViewEvent::Collect, None)?;
                 audit(tx, &session.ws, "view_collected")?;
-                Ok(slot.take().ok_or_else(changed)?.png)
-            })?;
-            if i.turn == 1 {
-                screen.starts.fetch_add(1, Ordering::Relaxed);
-            }
-            Ok(ViewFrame { base64: png.base64 })
+                let png = slot.take().ok_or_else(changed)?.png;
+                if i.turn == 1 {
+                    screen.starts.fetch_add(1, Ordering::Relaxed);
+                }
+                Ok(ViewFrame { base64: png.base64 })
+            })
         },
     );
     o.add(
@@ -400,7 +462,8 @@ pub(crate) fn register(s: &mut Setup) {
                 if s.id != i.id || s.ws != c.workspace()? || (!c.is_host_owner() && s.device != viewer(&c)?) {
                     return Err(changed());
                 }
-                let denied = c.is_host_owner() && s.state == ViewState::Waiting;
+                let denied =
+                    c.is_host_owner() && matches!(s.state, ViewState::Waiting | ViewState::LiveWaiting);
                 stop(&c.k, tx, Some(&s.ws), if denied { "denied" } else { "stopped" })?;
                 Ok(DONE)
             })

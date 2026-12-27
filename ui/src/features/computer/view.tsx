@@ -16,6 +16,7 @@ import {
 import { cleanName, cleanText } from "@/features/agents/names";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Field, IconButton, Section, Select, Status } from "@/kit";
+import { useLiveView, viewLabel } from "./live";
 import { useOpenApps } from "./access";
 import { useComputerSessions } from "./session";
 
@@ -45,6 +46,8 @@ export function WindowSharing() {
   const all = useAction("computer.stop_all");
   if (!role) return null;
   const host = role === "host";
+  const available = sessions.data?.live_view_available;
+  const live = view?.state === "live_waiting" || view?.state === "live";
   return (
     <Section title={host ? t("Window sharing") : t("View a window")}>
       <div className="space-y-3 text-sm">
@@ -58,14 +61,19 @@ export function WindowSharing() {
         ) : (
           <>
             <p className="text-fg2">
-              {host
-                ? t(
-                    "A paired owner can ask for a picture of one allowed window. You choose the window and approve each picture here.",
-                  )
-                : t(
-                    "The person at this computer chooses a window and approves each picture. You can only view it.",
-                  )}
+              {live
+                ? t("Live view shares one window for up to 15 seconds. The other device can only watch.")
+                : host
+                  ? t(
+                      "A paired owner can ask for a picture of one allowed window. You choose the window and approve each picture here.",
+                    )
+                  : t(
+                      "The person at this computer chooses a window and approves each picture. You can only view it.",
+                    )}
             </p>
+            {!available && !view && (
+              <p className="text-fg2">{t("Live view is unavailable here. Each picture needs approval.")}</p>
+            )}
             {host && !view && (
               <p className="text-fg2">
                 {t(
@@ -84,9 +92,7 @@ export function WindowSharing() {
             )}
             {view && view.workspace_id !== ws.id ? (
               <div className="flex flex-wrap items-center gap-2">
-                <Status tone="needs">
-                  {view.state === "waiting" ? t("Window request") : t("Window sharing on")}
-                </Status>
+                <Status tone="needs">{viewLabel(view.state)}</Status>
                 <Button size="sm" onClick={() => choose(view.workspace_id)}>
                   {t("Manage in {workspace}", { workspace: view.workspace })}
                 </Button>
@@ -102,17 +108,31 @@ export function WindowSharing() {
                 until={sessions.dataUpdatedAt + view.remaining_ms}
               />
             ) : !host && !view ? (
-              <Button
-                icon={Eye}
-                disabled={!online}
-                busy={request.isPending}
-                onClick={() => {
-                  setEnded(undefined);
-                  request.mutate({});
-                }}
-              >
-                {t("Request a picture")}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  icon={Eye}
+                  disabled={!online}
+                  busy={request.isPending}
+                  onClick={() => {
+                    setEnded(undefined);
+                    request.mutate({});
+                  }}
+                >
+                  {t("Request a picture")}
+                </Button>
+                {available && (
+                  <Button
+                    kind="plain"
+                    disabled={!online || request.isPending}
+                    onClick={() => {
+                      setEnded(undefined);
+                      request.mutate({ live: true });
+                    }}
+                  >
+                    {t("Request a 15-second live view")}
+                  </Button>
+                )}
+              </div>
             ) : null}
           </>
         )}
@@ -129,16 +149,24 @@ function Session({ view, host, until }: { view: View; host: boolean; until: numb
     return () => window.clearInterval(timer);
   }, []);
   const remaining = Math.ceil((until - now) / 1000);
-  const waiting = view.state === "waiting";
+  const live = useLiveView(view, host);
+  const waiting = view.state === "waiting" || view.state === "live_waiting";
+  const streaming = view.state === "live" || view.state === "live_waiting";
+  useEffect(() => {
+    if (remaining <= 0) live.stop.current?.();
+  }, [remaining, live.stop]);
   if (remaining <= 0) return <p>{t("Window sharing expired")}</p>;
   return (
     <div className="space-y-3 rounded-xl border border-line bg-inner p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Status tone={waiting ? "needs" : "working"}>
-          {waiting ? t("Window request") : t("Window sharing on")}
-        </Status>
-        <Button size="sm" kind="danger" busy={end.isPending} onClick={() => end.mutate({ id: view.id })}>
-          {waiting ? (host ? t("Decline") : t("Cancel request")) : t("Stop sharing")}
+        <Status tone={waiting ? "needs" : "working"}>{viewLabel(view.state)}</Status>
+        <Button
+          size="sm"
+          kind="danger"
+          busy={end.isPending}
+          onClick={() => (live.active ? live.stop.current?.() : end.mutate({ id: view.id }))}
+        >
+          {waiting && !live.active ? (host ? t("Decline") : t("Cancel request")) : t("Stop sharing")}
         </Button>
       </div>
       <div>
@@ -152,11 +180,20 @@ function Session({ view, host, until }: { view: View; host: boolean; until: numb
       </div>
       <p className="text-fg2">
         {t("Expires in {seconds} seconds", { seconds: String(remaining) })} ·{" "}
-        {t("Five minutes maximum. One minute without activity ends sharing.")}
+        {streaming
+          ? t("Leaving this screen stops live view.")
+          : t("Five minutes maximum. One minute without activity ends sharing.")}
       </p>
-      {host ? (
+      {live.content}
+      {live.active ? null : view.state === "live" ? (
+        host ? (
+          <p>{t("Live view cannot resume. Stop sharing and request it again.")}</p>
+        ) : (
+          <Button onClick={() => live.start()}>{t("Watch live")}</Button>
+        )
+      ) : host ? (
         waiting ? (
-          <Review view={view} />
+          <Review view={view} start={live.start} />
         ) : (
           <p role="status">
             {view.state === "ready"
@@ -173,7 +210,8 @@ function Session({ view, host, until }: { view: View; host: boolean; until: numb
 
 // Keep pixels only in the mounted component. Do not put them in a query,
 // mutation cache, persisted store, notification or a chat.
-function Review({ view }: { view: View }) {
+function Review({ view, start }: { view: View; start: ReturnType<typeof useLiveView>["start"] }) {
+  const live = view.state === "live_waiting";
   const call = useCall();
   const apps = useOpenApps();
   const windows = useOp("computer.windows", {}, { topics: ["computer_apps"] });
@@ -207,6 +245,7 @@ function Review({ view }: { view: View }) {
       show(
         await call("computer.view_preview", {
           request: requestOf(view),
+          ...(live ? { live: true } : {}),
           pid: chosen.pid,
           window: chosen.window,
         }),
@@ -265,15 +304,38 @@ function Review({ view }: { view: View }) {
             alt={t("Private window preview")}
             className="w-full rounded border border-line"
           />
-          <p>{t("Check for private information. This device can keep a copy of this picture.")}</p>
-          <Button
-            kind="primary"
-            disabled={loaded !== picture.preview}
-            busy={allow.isPending}
-            onClick={() => allow.mutate({ request: requestOf(view), preview: picture.preview })}
-          >
-            {t("Share this picture once")}
-          </Button>
+          {live ? (
+            <>
+              <p className="break-words font-medium">
+                <bdi>{cleanText(picture.live_window)}</bdi> · <bdi>{cleanName(view.device_name)}</bdi> ·{" "}
+                {view.device_id}
+              </p>
+              <p>
+                {t(
+                  "This device can keep up to one picture per second for 15 seconds without further review. Password fields are masked. Other private information may appear.",
+                )}
+              </p>
+              <Button
+                kind="primary"
+                disabled={loaded !== picture.preview || !picture.live_window}
+                onClick={() => start(picture.preview, picture.live_window)}
+              >
+                {t("Share live for 15 seconds")}
+              </Button>
+            </>
+          ) : (
+            <>
+              <p>{t("Check for private information. This device can keep a copy of this picture.")}</p>
+              <Button
+                kind="primary"
+                disabled={loaded !== picture.preview}
+                busy={allow.isPending}
+                onClick={() => allow.mutate({ request: requestOf(view), preview: picture.preview })}
+              >
+                {t("Share this picture once")}
+              </Button>
+            </>
+          )}
         </>
       )}
     </>
@@ -301,7 +363,9 @@ function Viewer({ view }: { view: View }) {
   }
   return (
     <>
-      {view.state === "waiting" && <p role="status">{t("Waiting for approval on the other computer.")}</p>}
+      {(view.state === "waiting" || view.state === "live_waiting") && (
+        <p role="status">{t("Waiting for approval on the other computer.")}</p>
+      )}
       {view.state === "ready" && !picture && (
         <Button kind="primary" icon={Eye} busy={busy} onClick={collect}>
           {t("View picture")}

@@ -1,6 +1,8 @@
 //! Only loopback peers, manual clocks and a generated two-colour fixture.
 //! The host's actual desktop is never listed, captured or driven.
 mod fake;
+#[path = "view/live.rs"]
+mod live;
 
 use base64::Engine;
 use chausar_computer::{ComputerModule, model::ViewMachine, ops::Native};
@@ -382,6 +384,8 @@ async fn no_agent_workflow_teammate_or_unprotected_connection_can_share_at_any_l
             let c = k.ctx(actor, Some(ws)).with_device(Some("dev_mira"), false).with_remote_origin(true);
             for (op, args) in [
                 ("computer.view_request", json!({})),
+                ("computer.view_request", json!({"live":true})),
+                ("computer.view_update", json!({"request":r,"preview":"unknown","live":true})),
                 ("computer.view_preview", preview(&r)),
                 ("computer.view_allow", json!({"request":r,"preview":"unknown"})),
                 ("computer.view_frame", r.clone()),

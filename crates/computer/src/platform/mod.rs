@@ -42,7 +42,7 @@ pub struct App {
     pub path: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct Window {
     pub id: u32,
     pub pid: i32,
@@ -85,7 +85,20 @@ pub struct MenuCmd {
     pub keys: Option<String>,
 }
 
+/// Opt in only with in-memory, window-only capture, complete privacy
+/// inspection and a continuously attended local review surface. A generation
+/// must never repeat after replacement, loss of foreground/visibility, lock,
+/// sleep, a privacy gap or a change of identity, even between two samples.
+/// During delivery the local sharing indicator and Stop must also be visible.
+/// Nonblocking, no prompts or capture. A PID and a window number do not suffice.
+pub trait LiveView {
+    fn generation(&self, app: &App, window: &Window, sharing: bool) -> Option<u64>;
+}
+
 pub trait Computer: Send + Sync {
+    fn live_view(&self) -> Option<&dyn LiveView> {
+        None
+    }
     fn permissions(&self) -> Permissions;
     fn apps(&self) -> Result<Vec<App>>;
     fn windows(&self) -> Result<Vec<Window>>;

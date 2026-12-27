@@ -1197,16 +1197,16 @@
       "crate": "workflows"
     },
     {
-      "text": "Allow one reviewed picture",
-      "crate": "computer"
-    },
-    {
       "text": "Allow or forbid an app",
       "crate": "computer"
     },
     {
       "text": "Allow or stop sending applications on an employer's site",
       "crate": "careers"
+    },
+    {
+      "text": "Allow the reviewed window request",
+      "crate": "computer"
     },
     {
       "text": "Allow without asking",
@@ -1697,7 +1697,7 @@
       "crate": "plans"
     },
     {
-      "text": "Ask to see one window picture",
+      "text": "Ask to see a window",
       "crate": "computer"
     },
     {
@@ -3557,7 +3557,7 @@
       "crate": "providers"
     },
     {
-      "text": "Collect one reviewed window picture",
+      "text": "Collect a shared window picture",
       "crate": "computer"
     },
     {
@@ -7039,6 +7039,10 @@
     {
       "text": "Live tables stay in the workspace. Add another widget to share a report.",
       "crate": "dashboards"
+    },
+    {
+      "text": "Live view is unavailable here. Request one picture instead.",
+      "crate": "computer"
     },
     {
       "text": "Local access ended. Check Linked devices on your phone and remove this device from WhatsApp and WAHA.",
@@ -11883,6 +11887,10 @@
     {
       "text": "Share as a file",
       "crate": "market"
+    },
+    {
+      "text": "Share the next live window picture",
+      "crate": "computer"
     },
     {
       "text": "Share this version with all workspaces on this service",

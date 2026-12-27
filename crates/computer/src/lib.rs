@@ -24,7 +24,7 @@ use chausar_kernel::{Actor, Kernel, Migration, Module, Result, Setup};
 use std::sync::Arc;
 
 /// Whether the keyboard stop is listening.
-pub struct Shortcut(pub bool);
+pub struct Shortcut(pub std::sync::OnceLock<bool>);
 
 #[derive(Default)]
 pub struct ComputerModule;
@@ -61,8 +61,10 @@ impl Module for ComputerModule {
         s.provide(Arc::new(ops::Native(platform::native())));
         s.provide(Arc::new(lists::Lists::default()));
         s.provide(Arc::new(checked::Repeats::default()));
-        let listening = start_shortcut(s);
-        s.provide(Arc::new(Shortcut(listening)));
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        s.provide(Arc::new(StopChannel(std::sync::Mutex::new(Some(rx)))));
+        s.provide(Arc::new(OwnerHands(tx)));
+        s.provide(Arc::new(Shortcut(Default::default())));
         ops::register(s);
         sessions::register(s);
         view::register(s);
@@ -71,6 +73,18 @@ impl Module for ComputerModule {
     async fn start(&self, k: &Kernel) -> Result<()> {
         sessions::restart(k)?;
         sessions::watch(k.clone());
+        // Registration also runs for schema generation. Neither that nor a
+        // manual-clock fixture should listen to a person's real keyboard.
+        #[cfg(target_os = "macos")]
+        if !matches!(k.clock(), chausar_kernel::Clock::Manual(_))
+            && let (Some(shortcut), Some(hands)) = (k.ext::<Shortcut>(), k.ext::<OwnerHands>())
+        {
+            shortcut.0.get_or_init(|| {
+                platform::mac::watch_owner(move |says| {
+                    let _ = hands.0.send(says);
+                })
+            });
+        }
         if let Some(rx) = k.ext::<StopChannel>().and_then(|c| c.0.lock().ok().and_then(|mut g| g.take())) {
             let k = k.clone();
             tokio::spawn(async move {
@@ -108,22 +122,5 @@ pub fn owner_said(k: &Kernel, says: watch::Says) {
     for ws in wss {
         let c = k.ctx(Actor::Owner, Some(&ws));
         let _ = ops::owner_took_over(&c, &ws);
-    }
-}
-
-fn start_shortcut(s: &mut Setup) -> bool {
-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    s.provide(Arc::new(StopChannel(std::sync::Mutex::new(Some(rx)))));
-    s.provide(Arc::new(OwnerHands(tx.clone())));
-    #[cfg(target_os = "macos")]
-    {
-        platform::mac::watch_owner(move |says| {
-            let _ = tx.send(says);
-        })
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        drop(tx);
-        false
     }
 }

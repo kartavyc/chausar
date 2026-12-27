@@ -2466,12 +2466,24 @@
         "explain": "The device received the picture. Another needs permission."
       },
       {
+        "name": "live_waiting",
+        "terminal": false,
+        "explain": "Waiting for the owner to review a live view request."
+      },
+      {
+        "name": "live",
+        "terminal": false,
+        "explain": "The owner allowed a short live view of one window."
+      },
+      {
         "name": "ended",
         "terminal": true,
         "explain": "Window sharing ended."
       }
     ],
     "events": [
+      "ask_live",
+      "allow_live",
       "allow",
       "collect",
       "request",
@@ -2485,6 +2497,26 @@
       ],
       [
         "waiting",
+        "ask_live",
+        "live_waiting"
+      ],
+      [
+        "waiting",
+        "end",
+        "ended"
+      ],
+      [
+        "live_waiting",
+        "allow_live",
+        "live"
+      ],
+      [
+        "live_waiting",
+        "end",
+        "ended"
+      ],
+      [
+        "live",
         "end",
         "ended"
       ],

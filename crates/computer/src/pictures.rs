@@ -28,13 +28,24 @@ fn unchecked() -> Error {
 
 /// The frames, in screen points, of every secret field of `pid`. `Err` when they cannot be known.
 pub fn secret_frames(c: &dyn Computer, pid: i32) -> Result<Vec<[f64; 4]>> {
+    fields(c, pid, false)
+}
+
+fn fields(c: &dyn Computer, pid: i32, strict: bool) -> Result<Vec<[f64; 4]>> {
     let tree = c.tree(pid, 4000).map_err(|_| unchecked())?;
+    if strict && (tree.len() >= 4000 || crate::listing::shows_nothing(&tree)) {
+        return Err(unchecked());
+    }
     let focus = c.focused(pid).map_err(|_| unchecked())?;
     let mut out: Vec<[f64; 4]> = vec![];
     for n in tree.iter().chain(focus.iter()) {
         if keys::secret(n) {
             // A secret field with no frame cannot be covered: no picture.
-            out.push(n.frame.ok_or_else(unchecked)?);
+            let frame @ [x, y, w, h] = n.frame.ok_or_else(unchecked)?;
+            if strict && (w <= 0. || h <= 0. || ![x, y, x + w, y + h].into_iter().all(f64::is_finite)) {
+                return Err(unchecked());
+            }
+            out.push(frame);
         }
     }
     Ok(out)
@@ -45,6 +56,10 @@ pub fn cover(png: &[u8], area: [f64; 4], boxes: &[[f64; 4]]) -> Result<Vec<u8>> 
     if boxes.is_empty() {
         return Ok(png.to_vec());
     }
+    paint(png, area, boxes)
+}
+
+fn paint(png: &[u8], area: [f64; 4], boxes: &[[f64; 4]]) -> Result<Vec<u8>> {
     let mut img: RgbaImage =
         image::load_from_memory_with_format(png, ImageFormat::Png).map_err(|_| unchecked())?.to_rgba8();
     let (w, h) = (img.width() as f64, img.height() as f64);
@@ -76,12 +91,32 @@ pub fn safe_picture(
     area: [f64; 4],
     take: impl FnOnce() -> Result<Vec<u8>>,
 ) -> Result<Vec<u8>> {
-    let before = secret_frames(c, pid)?;
+    screened(c, pid, area, false, take)
+}
+
+pub(crate) fn live_picture(c: &dyn Computer, pid: i32, window: &crate::platform::Window) -> Result<Vec<u8>> {
+    screened(c, pid, window.bounds, true, || c.screenshot(Some(window.id), None))
+}
+
+fn screened(
+    c: &dyn Computer,
+    pid: i32,
+    area: [f64; 4],
+    strict: bool,
+    take: impl FnOnce() -> Result<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    let before = fields(c, pid, strict)?;
     let png = take()?;
     // Read again after: a field that appeared while the picture was taken is covered too.
-    let mut boxes = secret_frames(c, pid)?;
+    let mut boxes = fields(c, pid, strict)?;
     boxes.extend(before);
-    cover(&png, area, &boxes)
+    if strict {
+        // Even without fields, decode and re-encode only pixels. Never pass
+        // through malformed bytes, animation frames or private PNG metadata.
+        paint(&png, area, &boxes)
+    } else {
+        cover(&png, area, &boxes)
+    }
 }
 
 /// Always crop the allowed window's screened pixels. A desktop rectangle
