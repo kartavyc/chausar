@@ -1,4 +1,4 @@
-import type { Application } from "@/contracts";
+import type { Application, VacancyProblem } from "@/contracts";
 import { type Output, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Load, StateLabel, Status, date } from "@/kit";
@@ -6,20 +6,8 @@ import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
 import { ROLE, TOPICS } from "./words";
 
-type Sighting = {
-  posting_url: string;
-  source_url?: string | null;
-  platform?: string | null;
-  first_seen_at?: number | null;
-  last_seen_at: number;
-  withdrawn_at?: number | null;
-};
-
-export type PostingDetail = Output<"careers.role"> & { revision?: number; sightings?: Sighting[] };
-type VacancyProblem = "changed" | "unavailable" | "choice";
-
-export const vacancyProblem = (a: Application) =>
-  (a as Application & { vacancy_problem?: VacancyProblem | null }).vacancy_problem;
+export type PostingDetail = Output<"careers.role">;
+export const vacancyProblem = (a: Application) => a.vacancy_problem;
 
 export function vacancyMessage(problem: VacancyProblem) {
   switch (problem) {

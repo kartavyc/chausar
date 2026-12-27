@@ -1297,6 +1297,10 @@
       "crate": "kernel"
     },
     {
+      "text": "An MCP event must be the routine's only check.",
+      "crate": "workflows"
+    },
+    {
       "text": "An account already uses that label. Choose another.",
       "crate": "connect"
     },
@@ -3293,6 +3297,10 @@
       "crate": "connect"
     },
     {
+      "text": "Choose a discovered MCP event and check its arguments.",
+      "crate": "workflows"
+    },
+    {
       "text": "Choose a file or folder to move, and where to.",
       "crate": "files"
     },
@@ -3391,6 +3399,10 @@
     {
       "text": "Choose a regular file on this computer.",
       "crate": "files"
+    },
+    {
+      "text": "Choose a repeating schedule to check for MCP events.",
+      "crate": "workflows"
     },
     {
       "text": "Choose a replacement tool for a waiting message",
@@ -3643,6 +3655,10 @@
     {
       "text": "Choose between one and four pictures.",
       "crate": "content"
+    },
+    {
+      "text": "Choose each AI account only once.",
+      "crate": "agents"
     },
     {
       "text": "Choose either no skills or a list of skills.",
@@ -4433,6 +4449,10 @@
       "crate": "connect"
     },
     {
+      "text": "Could not read MCP events. Try again.",
+      "crate": "connect"
+    },
+    {
       "text": "Could not scroll.",
       "crate": "computer"
     },
@@ -4723,6 +4743,10 @@
     {
       "text": "Discounts and tax rates are between 0 and 10,000 basis points (0% to 100%).",
       "crate": "business"
+    },
+    {
+      "text": "Discover pollable MCP events",
+      "crate": "connect"
     },
     {
       "text": "Dismiss a teammate follow-up",
@@ -5434,6 +5458,10 @@
     },
     {
       "text": "Fill in each email address between separators.",
+      "crate": "connect"
+    },
+    {
+      "text": "Fill in the required MCP event arguments.",
       "crate": "connect"
     },
     {
@@ -6685,6 +6713,14 @@
       "crate": "agents"
     },
     {
+      "text": "It checks MCP connection {connection} for the event {event} with {arguments}.",
+      "crate": "workflows"
+    },
+    {
+      "text": "It checks MCP connection {connection} for the event {event}.",
+      "crate": "workflows"
+    },
+    {
       "text": "It connects at once if what is filled in above is enough. Agents can then use it as far as their tools and your rules allow.",
       "crate": "connect"
     },
@@ -7457,6 +7493,10 @@
       "crate": "agents"
     },
     {
+      "text": "List connections for MCP events",
+      "crate": "connect"
+    },
+    {
       "text": "List content projects",
       "crate": "content"
     },
@@ -7967,6 +8007,14 @@
     {
       "text": "MCP address",
       "crate": "connect"
+    },
+    {
+      "text": "MCP event access changed. Choose the event again before switching on.",
+      "crate": "connect"
+    },
+    {
+      "text": "MCP event checks are unavailable.",
+      "crate": "workflows"
     },
     {
       "text": "Machine resources",
@@ -9033,6 +9081,10 @@
       "crate": "business"
     },
     {
+      "text": "Only a due routine can poll for MCP events.",
+      "crate": "workflows"
+    },
+    {
       "text": "Only a failed render can be tried again.",
       "crate": "content"
     },
@@ -9407,6 +9459,10 @@
     {
       "text": "Only the owner can disconnect a mailbox.",
       "crate": "market"
+    },
+    {
+      "text": "Only the owner can discover MCP routine events.",
+      "crate": "connect"
     },
     {
       "text": "Only the owner can do this directly.",
@@ -10705,6 +10761,10 @@
       "crate": "agents"
     },
     {
+      "text": "Read MCP events from {title}.",
+      "crate": "connect"
+    },
+    {
       "text": "Read a brand kit",
       "crate": "content"
     },
@@ -10807,6 +10867,10 @@
     {
       "text": "Read article text",
       "crate": "browser"
+    },
+    {
+      "text": "Read events for a due routine",
+      "crate": "connect"
     },
     {
       "text": "Read from the service or this computer",
@@ -11737,6 +11801,10 @@
       "crate": "careers"
     },
     {
+      "text": "Review this MCP event routine before switching it on.",
+      "crate": "workflows"
+    },
+    {
       "text": "Review this agent before copying check-ins.",
       "crate": "agents"
     },
@@ -11969,6 +12037,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Save credentials in the MCP connection before choosing an event.",
+      "crate": "workflows"
+    },
+    {
       "text": "Save designs and export PNGs",
       "crate": "content"
     },
@@ -12019,6 +12091,10 @@
     {
       "text": "Save the type with managed_by set to the module that owns these records.",
       "crate": "business"
+    },
+    {
+      "text": "Save this MCP event routine paused, then review and switch it on.",
+      "crate": "workflows"
     },
     {
       "text": "Save workspace instructions",
@@ -15325,6 +15401,30 @@
       "crate": "providers"
     },
     {
+      "text": "The MCP event payload is too large.",
+      "crate": "connect"
+    },
+    {
+      "text": "The MCP event response is too large.",
+      "crate": "connect"
+    },
+    {
+      "text": "The MCP server refused event access.",
+      "crate": "connect"
+    },
+    {
+      "text": "The MCP server rejected the event arguments.",
+      "crate": "connect"
+    },
+    {
+      "text": "The MCP server returned an invalid event response.",
+      "crate": "connect"
+    },
+    {
+      "text": "The MCP server returned too many event pages.",
+      "crate": "connect"
+    },
+    {
       "text": "The PDF cannot be opened; it may be damaged.",
       "crate": "files"
     },
@@ -15771,6 +15871,10 @@
     {
       "text": "The copies have changed since they were checked.",
       "crate": "careers"
+    },
+    {
+      "text": "The current rules do not allow this routine to read MCP events.",
+      "crate": "kernel"
     },
     {
       "text": "The current run has too little budget for this side work.",
@@ -18646,6 +18750,10 @@
     },
     {
       "text": "This routine now needs the full workflow editor.",
+      "crate": "workflows"
+    },
+    {
+      "text": "This routine runs when it receives an MCP event.",
       "crate": "workflows"
     },
     {

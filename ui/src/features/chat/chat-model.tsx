@@ -24,7 +24,6 @@ import { ModelHistory } from "./chat-model-history";
 import { WorkChatBackups, usableBackups } from "./work-chat-backups";
 
 // Older engines return reply history for work chats without the work AI settings.
-type WorkChat = Conversation & { ai_backups?: Choice[] | null };
 
 const available = (p: Provider) => p.connected && p.state === "ready" && p.works_here !== false;
 const same = (a: Choice | null, b: Choice | null) =>
@@ -63,7 +62,7 @@ function describe(want: Choice, usual: Choice | undefined, providers: Provider[]
 }
 
 type Props = {
-  conversation?: WorkChat;
+  conversation?: Conversation;
   team: Agent[];
   readOnly?: boolean;
   disabled?: boolean;
@@ -194,8 +193,8 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
       ...(workEditor && { backups, previous_backups: previousBackups }),
     };
     save.mutate(input, {
-      onSuccess: (updated: WorkChat) => {
-        patch("conversations.get", { id: c.id }, (cached: WorkChat) => {
+      onSuccess: (updated: Conversation) => {
+        patch("conversations.get", { id: c.id }, (cached: Conversation) => {
           if (
             cached.updated_at > updated.updated_at ||
             !same(cached.choice ?? null, previous) ||

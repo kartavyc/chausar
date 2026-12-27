@@ -20,7 +20,7 @@ import { deadlineValue, localDeadline } from "./deadline";
 import { CheckDates, pointer } from "./check-dates";
 import { CheckInPicker, supports, useCheckInAi } from "./check-in-ai";
 
-import { emptyWatch, eventWatch, type EventCheck, McpEventPicker, useEventDiscovery } from "./mcp-event";
+import { emptyWatch, eventWatch, McpEventPicker, useEventDiscovery } from "./mcp-event";
 
 type What = "ask" | "workflow" | "op";
 const whatOf = (a?: RoutineAction): What =>
@@ -71,7 +71,7 @@ export function EditRoutine({
   const ends_at = timed ? deadlineValue(deadline, r?.ends_at) : undefined;
   const preview: RoutinePreview = { ...schedule, routine_id: r?.id, ends_at };
   const [act, setAct] = useState<RoutineAction>(r?.do ?? followUp ?? assignment?.task ?? { prompt: "" });
-  const [check, setCheck] = useState<EventCheck | null>(r?.check ?? null);
+  const [check, setCheck] = useState<RoutineCheck | null>(r?.check ?? null);
   const event = eventWatch(check);
   const [quiet, setQuiet] = useState(r?.quiet ?? !!assignment);
   const [late, setLate] = useState<CatchUp>(
@@ -325,8 +325,8 @@ function Look({
   names,
 }: {
   schedule: RoutinePreview;
-  check: EventCheck | null;
-  onChange: (c: EventCheck | null) => void;
+  check: RoutineCheck | null;
+  onChange: (c: RoutineCheck | null) => void;
   names: ReturnType<typeof useNames>;
 }) {
   const types = useOp("objects.types", {});

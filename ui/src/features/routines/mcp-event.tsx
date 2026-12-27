@@ -1,62 +1,54 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import type { RoutineCheck } from "@/contracts";
-import { asError, type EngineError, useEngine, useHas, useWorkspace } from "@/engine";
+import type { McpEventWatch as Watch, RoutineCheck } from "@/contracts";
+import { asError, useEngine, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Field, Select, Textarea } from "@/kit";
 
-type EventType = {
-  name: string;
-  title?: string | null;
-  input_schema: { required?: string[]; properties?: Record<string, unknown> };
-  connection: string;
-  definition: string;
-};
-type EventServer = { id: string; title: string; address: string };
-type Watch = Omit<EventType, "title" | "input_schema"> & {
-  server_id: string;
-  arguments: Record<string, unknown>;
-};
-export type EventCheck = RoutineCheck & { mcp_event?: Watch | null };
-export const eventWatch = (check?: RoutineCheck | null) => (check as EventCheck | null)?.mcp_event;
+export const eventWatch = (check?: RoutineCheck | null) => check?.mcp_event;
+
+function eventFields(schema: unknown) {
+  const fields = schema && typeof schema === "object" ? schema : {};
+  const required =
+    "required" in fields && Array.isArray(fields.required)
+      ? fields.required.filter((name): name is string => typeof name === "string")
+      : [];
+  const props = "properties" in fields && fields.properties;
+  return { required, fields: props && typeof props === "object" ? Object.keys(props) : [] };
+}
 
 export function emptyWatch(server_id = ""): Watch {
   return { server_id, name: "", connection: "", definition: "", arguments: {} };
 }
 
 export function useEventDiscovery() {
-  return useHas("mcp.event_servers" as never);
+  return useHas("mcp.event_servers");
 }
 
-// The engine generates the full contracts at build time. Keep these two
-// lookups usable with a UI checkout that has the previous generated file.
-function useEventQuery<T>(op: "mcp.event_servers" | "mcp.event_types", id?: string) {
+// Event discovery can contact the chosen server. Only a click may start or retry it.
+function useEvents(id: string) {
   const engine = useEngine();
   const { id: workspace } = useWorkspace();
-  return useQuery<T, EngineError>({
-    queryKey: [op, workspace, id],
-    queryFn: async ({ signal }) => {
-      try {
-        return (await engine.call(op as never, (id ? { id } : {}) as never, { workspace, signal })) as T;
-      } catch (error) {
+  return useQuery({
+    queryKey: ["mcp.event_types", workspace, { id }],
+    queryFn: ({ signal }) =>
+      engine.call("mcp.event_types", { id }, { workspace, signal }).catch((error) => {
         throw asError(error);
-      }
-    },
-    enabled: op === "mcp.event_servers",
+      }),
+    enabled: false,
     retry: false,
     meta: { topics: ["mcp_servers"] },
   });
 }
 
 export function McpEventPicker({ watch, change }: { watch: Watch; change: (watch: Watch) => void }) {
-  const servers = useEventQuery<EventServer[]>("mcp.event_servers");
-  const events = useEventQuery<EventType[]>("mcp.event_types", watch.server_id);
+  const servers = useOp("mcp.event_servers", {}, { topics: ["mcp_servers"] });
+  const events = useEvents(watch.server_id);
   const [choice, setChoice] = useState(watch);
   const [draft, setDraft] = useState(JSON.stringify(watch.arguments, null, 2));
   const [invalid, setInvalid] = useState(false);
   const selected = events.data?.find((type) => type.name === choice.name);
-  const required = selected?.input_schema.required ?? [];
-  const fields = Object.keys(selected?.input_schema.properties ?? {});
+  const { required, fields } = eventFields(selected?.input_schema);
   function update(next: Watch, text: string, keys: string[]) {
     setChoice(next);
     setDraft(text);
@@ -113,7 +105,7 @@ export function McpEventPicker({ watch, change }: { watch: Watch; change: (watch
               update(
                 { ...choice, name, connection: event.connection, definition: event.definition },
                 same ? draft : "{}",
-                event.input_schema.required ?? [],
+                eventFields(event.input_schema).required,
               );
             }}
             options={(events.data ?? (choice.name ? [{ name: choice.name }] : [])).map((event) => ({
