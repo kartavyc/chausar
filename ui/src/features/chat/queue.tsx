@@ -22,7 +22,7 @@ import {
   useWorkspace,
 } from "@/engine";
 import { type QueueDrafts, useQueueDrafts } from "./queue-drafts";
-import { AddToReply, queueReplies, type Reply } from "./queue-reply";
+import { AddToReply, queueReplies, steeringReason, type Reply } from "./queue-reply";
 import { QueueTool } from "./queue-tool";
 import { SavedTool } from "./use-tool-choice";
 import { t, tn } from "@/i18n";
@@ -97,7 +97,7 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
     <section aria-label={t("Waiting in line")} className="mb-2">
       {error && (
         <ErrorNote
-          error={error}
+          error={{ message: steeringReason(error.message) ?? error.message, recovery: error.recovery }}
           action={
             <Button
               size="sm"
@@ -452,7 +452,7 @@ function Waiting({
           onClick={() => cancel.mutate({ id: m.id, seen }, { onSuccess: finish })}
         />
       )}
-      {mine && can("messages.queue_steer") && replies.length > 0 && (
+      {mine && can("messages.queue_steer") && m.state === "waiting" && (
         <AddToReply
           message={m}
           replies={replies}

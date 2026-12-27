@@ -21,6 +21,7 @@ mod ops;
 pub(crate) mod request;
 mod route;
 mod skills;
+mod steering;
 pub(crate) use ops::register;
 pub use ops::{QueueEdit, QueueOf, QueueReorder, QueueSnapshot};
 
@@ -452,6 +453,12 @@ async fn prepare(c: &Ctx, i: MessageSend) -> Result<QueuedMessage> {
 }
 
 pub async fn send(c: &Ctx, i: MessageSend) -> Result<MessageSent> {
+    send_to(c, i, None).await
+}
+
+// Only runs.steer explicitly names work such as an agent-to-agent relay.
+// A chat correction must not implicitly redirect such a request.
+pub(crate) async fn send_to(c: &Ctx, i: MessageSend, named_run: Option<&str>) -> Result<MessageSent> {
     let ws = c.workspace()?.to_string();
     let mode = i.mode.unwrap_or_default();
     let mut m = prepare(c, i).await?;
@@ -491,21 +498,46 @@ pub async fn send(c: &Ctx, i: MessageSend) -> Result<MessageSent> {
             flow::next(tx, &conv.id)?;
             return Ok((MessageSent { message_id: m.id.clone(), run_id, delivery: Delivery::Started, reason: None }, None));
         }
-        let wants = match mode {
-            SendMode::Queue => return queue("You asked for it to wait."),
-            SendMode::Steer => true,
-            SendMode::Auto => agent::get(tx, target)?.profile.steer,
-        };
-        // Files and skills need a fresh start; a steered turn only takes words.
-        let working = open_run(tx, &conv.id, target)?.filter(|r| r.state == RunState::Working);
-        match working {
-            Some(r) if wants && follows_request(&c.actor, &r) && who.len() == 1 && !Hand::of(tx, &c.actor)?.is_below(&r) && m.files.is_empty() && m.skills.is_empty() && m.requested_tool.is_none() && live.steerable(&r.id, r.turn) => {
-                let (sent, push) = route::prepare(tx, &m, &r, &c.actor)?;
-                Ok((sent, Some(push)))
+        if mode == SendMode::Queue {
+            // The composer also selects Queue to protect another person's work.
+            if conv.active.iter().any(|r| {
+                r.state == RunState::Working && r.agent_id == *target
+                    && r.requested_by.as_ref().is_some_and(|by| by != &sender)
+            }) {
+                return queue(steering::OTHER);
             }
-            Some(_) if wants => queue("It could not join the work in progress, so it goes next."),
-            _ => queue("Waiting for the work in progress."),
+            return queue("You asked for it to wait.");
         }
+        if mode == SendMode::Auto && !agent::get(tx, target)?.profile.steer {
+            return queue("Waiting for the work in progress.");
+        }
+        if who.len() != 1 {
+            return queue(steering::MULTIPLE);
+        }
+        let Some(r) = open_run(tx, &conv.id, target)?.filter(|r| r.state == RunState::Working) else {
+            return queue(if conv.active.iter().any(|r| r.state == RunState::Working && r.agent_id != *target) {
+                steering::RECIPIENT
+            } else {
+                "Waiting for the work in progress."
+            });
+        };
+        if !follows_request(&c.actor, &r) {
+            return queue(steering::OTHER);
+        }
+        if named_run != Some(r.id.as_str()) && let Some(why) = steering::separate(&r) {
+            return queue(why);
+        }
+        if Hand::of(tx, &c.actor)?.is_below(&r) {
+            return queue(steering::ACCESS);
+        }
+        if !m.files.is_empty() || !m.skills.is_empty() || m.requested_tool.is_some() {
+            return queue(steering::CONTENT);
+        }
+        if let Some(why) = steering::unavailable(&live, &r) {
+            return queue(why);
+        }
+        let (sent, push) = route::prepare(tx, &m, &r, &c.actor)?;
+        Ok((sent, Some(push)))
     })?;
     if let Some(push) = steer {
         push.offer(&live, &mut sent);

@@ -8,7 +8,7 @@ import { useDesktopDrop } from "./desktop-drop";
 import { acceptsFileDrop } from "@/features/files/dropped";
 import { type Conversation, type Message, useAction, useCall, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
-import { Button, ErrorNote, Tip, cost, count, cx, useShortcut } from "@/kit";
+import { Button, ErrorNote, Tip, cost, count, cx, toast, useShortcut } from "@/kit";
 import { useAgents } from "@/features/agents/use-agents";
 import { agentName } from "@/features/agents/names";
 import { LookOnly } from "@/shell/look-only";
@@ -254,11 +254,13 @@ export function ConversationView({
             autoFocus
             onSend={async (d) => {
               // For groups the engine handles @everyone, names that overlap and replies in order.
-              await call("messages.send", {
+              const sent = await call("messages.send", {
                 conversation_id: c.id,
                 ...d,
                 to: c.kind === "group" ? [] : d.to,
               });
+              if (sent.delivery === "steered" && sent.reason)
+                toast(t("This reply could not take the message. It was saved for the next turn."));
               view.current?.toEnd();
             }}
           />

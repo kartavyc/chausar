@@ -257,9 +257,19 @@ pub(super) fn previous(
 }
 
 pub(super) fn visible(mut rows: Vec<QueuedMessage>, actor: &Actor) -> Vec<QueuedMessage> {
-    if actor != &Actor::Owner {
-        for row in &mut rows {
+    for row in &mut rows {
+        if actor != &Actor::Owner {
             row.requested_tool = None;
+        }
+        // Why a correction waited can reflect its author's permissions or
+        // intended recipients. Keep the existing hold notices for everyone.
+        if row.actor.as_ref() != Some(actor)
+            && !matches!(
+                row.reason.as_str(),
+                "recipient_unavailable" | "skill_unavailable" | "tool_unavailable"
+            )
+        {
+            row.reason.clear();
         }
     }
     rows

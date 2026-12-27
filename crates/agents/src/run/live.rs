@@ -59,6 +59,12 @@ pub fn signal_part(k: &Kernel, ws: &str, conversation: &str, message_id: &str, i
     }
 }
 
+pub(crate) enum SteeringStatus {
+    Ready,
+    Unsupported,
+    Unavailable,
+}
+
 struct Turn {
     number: u32,
     cancel: CancellationToken,
@@ -151,11 +157,20 @@ impl Live {
     }
     /// Whether a turn is in progress that accepts more input.
     pub fn steerable(&self, run: &str, turn: u32) -> bool {
-        lock(&self.turns).get(run).is_some_and(|t| {
-            t.number == turn
-                && !t.cancel.is_cancelled()
-                && t.steer.as_ref().is_some_and(|s| !s.is_closed() && s.capacity() > 0)
-        })
+        matches!(self.steering(run, turn), SteeringStatus::Ready)
+    }
+
+    pub(crate) fn steering(&self, run: &str, turn: u32) -> SteeringStatus {
+        let turns = lock(&self.turns);
+        let Some(t) = turns.get(run) else { return SteeringStatus::Unavailable };
+        if t.number != turn || t.cancel.is_cancelled() {
+            return SteeringStatus::Unavailable;
+        }
+        match &t.steer {
+            None => SteeringStatus::Unsupported,
+            Some(s) if s.is_closed() || s.capacity() == 0 => SteeringStatus::Unavailable,
+            Some(_) => SteeringStatus::Ready,
+        }
     }
     /// Where the turn in progress writes, for tools that show something in the conversation.
     pub fn writer(&self, run: &str) -> Option<Arc<Writer>> {

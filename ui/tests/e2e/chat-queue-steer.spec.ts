@@ -136,7 +136,9 @@ test("a teammate's waiting message cannot borrow the owner's access, but can sta
   ).rejects.toThrow("It is still in line.");
 
   const queue = page.getByRole("region", { name: "Waiting in line" });
+  await expect(queue).toContainText("Someone else started this reply.");
   await queue.getByRole("button", { name: "Add to current reply" }).click();
+  await expect(queue.getByRole("alert")).toContainText("You do not have permission to add this message.");
   await expect(queue.getByRole("alert")).toContainText("It is still in line.");
   await expect(queue.getByText("Review blue paint")).toBeVisible();
   await page.screenshot({ path: info.outputPath("member.png"), animations: "disabled" });
@@ -237,6 +239,7 @@ parallelTest(
     ).toHaveCount(0);
     await choose.click();
     await page.getByRole("menuitem", { name: "Add to current reply from " + first.agent.name }).click();
+    await expect(queue.getByRole("alert")).toContainText("This message is for a different agent.");
     await expect(queue.getByRole("alert")).toContainText("It is still in line.");
     expect(await app.call("messages.queue", input, ws)).toMatchObject([{ id: message_id, text }]);
     await queue.getByRole("button", { name: "Dismiss" }).click();

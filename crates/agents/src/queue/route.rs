@@ -40,10 +40,10 @@ fn waiting(tx: &Tx, c: &Ctx, id: &str, text: &str) -> Result<(QueuedMessage, Con
     if m.state != QueueState::Waiting || text != m.text {
         return Err(Error::conflict("This message changed or is on hold. Check the queue again."));
     }
-    if conv.state != ConversationState::Open || conv.kind == ConversationKind::Work {
+    if conv.state != ConversationState::Open {
         return Err(Error::conflict("Open or resume the chat before moving this message."));
     }
-    if m.to.len() > 1 || m.to.iter().any(|id| !conv.agent_ids.contains(id)) {
+    if m.to.iter().any(|id| !conv.agent_ids.contains(id)) {
         return Err(Error::conflict("The agent for this message changed. Check the chat again."));
     }
     request::check(tx, &conv, &m)?;
@@ -104,7 +104,14 @@ pub(super) fn prepare(tx: &Tx, m: &QueuedMessage, r: &Run, actor: &Actor) -> Res
     ))
 }
 
-fn reviewed_reply(tx: &Tx, c: &Ctx, i: &QueueSteer, m: &QueuedMessage, conv: &Conversation) -> Result<Run> {
+fn reviewed_reply(
+    tx: &Tx,
+    c: &Ctx,
+    i: &QueueSteer,
+    m: &QueuedMessage,
+    conv: &Conversation,
+    steer: Option<&Live>,
+) -> Result<Run> {
     let who = speakers(tx, conv, &m.text, &m.to, m.reply_to.as_deref(), None)?;
     if !conv
         .active
@@ -115,12 +122,25 @@ fn reviewed_reply(tx: &Tx, c: &Ctx, i: &QueueSteer, m: &QueuedMessage, conv: &Co
         return Err(Error::conflict("The reply changed. Check the queue again."));
     }
     let r = run::in_workspace(tx, &conv.workspace_id, &i.expected_run_id)?;
-    if r.kind != RunKind::Chat
-        || who.as_slice() != std::slice::from_ref(&r.agent_id)
-        || Hand::of(tx, &c.actor)?.is_below(&r)
-        || agent::in_workspace(tx, &conv.workspace_id, &r.agent_id)?.state != agent::AgentState::Active
-    {
-        return Err(Error::conflict("This reply cannot take that message. It is still in line."));
+    let reason = if who.len() > 1 {
+        Some(steering::MULTIPLE)
+    } else if who.as_slice() != std::slice::from_ref(&r.agent_id) {
+        Some(steering::RECIPIENT)
+    } else if conv.kind == ConversationKind::Work || r.kind != RunKind::Chat {
+        Some(steering::separate(&r).unwrap_or(steering::WORK))
+    } else if Hand::of(tx, &c.actor)?.is_below(&r) {
+        Some(steering::ACCESS)
+    } else if agent::in_workspace(tx, &conv.workspace_id, &r.agent_id)?.state != agent::AgentState::Active {
+        return Err(Error::conflict("The agent for this message changed. Check the chat again."));
+    } else {
+        steer.and_then(|live| steering::separate(&r).or_else(|| steering::unavailable(live, &r)))
+    };
+    if let Some(why) = reason {
+        // Stop and send does not need a live input channel.
+        if steer.is_none() {
+            return Err(Error::conflict("This reply cannot take that message. It is still in line."));
+        }
+        return Err(Error::conflict(why));
     }
     Ok(r)
 }
@@ -136,10 +156,7 @@ fn steer(c: Ctx, i: QueueSteer) -> Result<MessageSent> {
         {
             return Err(Error::invalid("Only text can join a reply in progress."));
         }
-        let r = reviewed_reply(tx, &c, &i, &m, &conv)?;
-        if !live.steerable(&r.id, r.turn) {
-            return Err(Error::conflict("This reply cannot take that message. It is still in line."));
-        }
+        let r = reviewed_reply(tx, &c, &i, &m, &conv, Some(&live))?;
         tx.advance::<QueueMachine>(&m.id, QueueEvent::Deliver, None)?;
         let result = prepare(tx, &m, &r, &c.actor)?;
         changed(tx, &conv.workspace_id, &conv.id)?;
@@ -157,7 +174,7 @@ fn interrupt(c: Ctx, i: QueueSteer) -> Result<chausar_kernel::Done> {
         if conv.active.len() != 1 {
             return Err(Error::conflict("The reply changed. Check the queue again."));
         }
-        let r = reviewed_reply(tx, &c, &i, &m, &conv)?;
+        let r = reviewed_reply(tx, &c, &i, &m, &conv, None)?;
         if r.parent_run_id.is_some() || (c.actor != Actor::Owner && Sender::of(&r.actor) != m.sender) {
             return Err(Error::conflict("This reply cannot take that message. It is still in line."));
         }
@@ -180,7 +197,8 @@ fn new_chat(c: Ctx, i: QueueNewChat) -> Result<Conversation> {
     c.write(|tx| {
         let (m, conv) = waiting(tx, &c, &i.id, &i.expected_text)?;
         if m.reply_to.is_some()
-            || conv.kind == ConversationKind::Group
+            || m.to.len() > 1
+            || matches!(conv.kind, ConversationKind::Group | ConversationKind::Work)
             || conv.agent_ids.as_slice() != std::slice::from_ref(&i.expected_agent_id)
             || agent::in_workspace(tx, ws, &i.expected_agent_id)?.state != agent::AgentState::Active {
             return Err(Error::conflict("Only a separate message for one active agent can start a new chat."));

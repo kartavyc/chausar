@@ -1,6 +1,7 @@
 import { MessageSquarePlus } from "lucide-react";
 import { Button, Menu, cx } from "@/kit";
 import { t } from "@/i18n";
+import { steeringHi } from "./queue-hi";
 import type { ActiveRun, Agent, Conversation, Message, QueuedMessage } from "@/contracts";
 import { agentName, skeleton } from "@/features/agents/names";
 
@@ -68,6 +69,12 @@ export function queueReplies(
   return replies;
 }
 
+// Queue reasons can outlive the engine that wrote them. Never display an
+// unfamiliar value from an imported queue as instructions or provider text.
+export function steeringReason(reason: string) {
+  return Object.hasOwn(steeringHi, reason) ? t(reason) : undefined;
+}
+
 export function AddToReply({
   message,
   replies,
@@ -83,8 +90,15 @@ export function AddToReply({
   pending: boolean;
   indent: boolean;
 }) {
-  if (!message.text.trim() || message.skills.length || message.requested_tool || message.files.length)
-    return null;
+  const reason = steeringReason(message.reason);
+  if (
+    !replies.length ||
+    !message.text.trim() ||
+    message.skills.length ||
+    message.requested_tool ||
+    message.files.length
+  )
+    return reason ? <span className="w-full px-2 text-xs text-mute">{reason}</span> : null;
   const only = replies.length === 1 ? replies[0] : undefined;
   const label = ({ name }: Reply) =>
     name ? t("Add to current reply from {name}", { name }) : t("Add to current reply");
@@ -98,11 +112,12 @@ export function AddToReply({
       )}
     >
       <span>
-        {!only
-          ? t("Only the intended agent can take this message.")
-          : message.reason === "You asked for it to wait."
-            ? t("You asked for it to wait.")
-            : t("Waiting for this reply to finish")}
+        {reason ??
+          (!only
+            ? t("Only the intended agent can take this message.")
+            : message.reason === "You asked for it to wait."
+              ? t("You asked for it to wait.")
+              : t("Waiting for this reply to finish"))}
       </span>
       {only ? (
         <Button

@@ -1,4 +1,29 @@
+// The engine uses these same fixed messages for a waiting row and a refused correction.
+export const steeringHi = {
+  "A routine is running. Leave this message in line until it finishes.":
+    "एक रूटीन चल रहा है। उसके पूरा होने तक यह संदेश कतार में रहने दें।",
+  "Another agent requested this work. Leave this message in line for a separate reply.":
+    "यह काम किसी दूसरे एजेंट ने दिया है। अलग जवाब के लिए यह संदेश कतार में रहने दें।",
+  "Only chat replies can take corrections. Leave this message in line until the work finishes.":
+    "सिर्फ़ चैट के जवाब में बदलाव जोड़े जा सकते हैं। काम पूरा होने तक यह संदेश कतार में रहने दें।",
+  "Someone else started this reply. Leave your message in line for a separate reply.":
+    "यह जवाब किसी और के लिए है। अलग जवाब के लिए अपना संदेश कतार में रहने दें।",
+  "You do not have permission to add this message. It is still in line.":
+    "आपको यह संदेश जोड़ने की अनुमति नहीं है। यह अभी भी कतार में है।",
+  "This message is for a different agent. It is still in line.":
+    "यह संदेश किसी दूसरे एजेंट के लिए है। यह अभी भी कतार में है।",
+  "A message for several agents needs a separate reply. Leave it in line.":
+    "कई एजेंटों को भेजे गए संदेश का जवाब अलग से आएगा। इसे कतार में रहने दें।",
+  "Only plain text can join a reply. Leave this message in line to send it as written.":
+    "जवाब में सिर्फ़ सादा टेक्स्ट जोड़ा जा सकता है। यह संदेश जैसा है वैसा भेजने के लिए इसे कतार में रहने दें।",
+  "This AI cannot take new messages while answering. Leave this message in line.":
+    "यह AI जवाब देते समय नए संदेश नहीं ले सकता। यह संदेश कतार में रहने दें।",
+  "This reply cannot take changes right now. Leave the message in line or try again later.":
+    "अभी इस जवाब में बदलाव नहीं जोड़े जा सकते। संदेश कतार में रहने दें या बाद में फिर कोशिश करें।",
+};
+
 export const queueHi = {
+  ...steeringHi,
   "Copy my edit": "मेरे बदलाव कॉपी करें",
   "Select your words and copy them with your keyboard.": "अपने शब्द चुनें और कीबोर्ड से कॉपी करें।",
   "This message left the queue. Copy your unsaved words before closing.":

@@ -187,3 +187,156 @@ async fn send_now_interrupts_one_reply_once_and_preserves_the_held_neighbour() {
     let messages = d.ok("messages.list", json!({"conversation_id":conv})).await;
     assert_eq!(messages.as_array().unwrap().iter().filter(|m| m["id"] == urgent["id"]).count(), 1);
 }
+
+// Exercise automatic routing and the subsequent click against the same live turn.
+// Refusal must leave the original row (including the reason and position) untouched.
+async fn still_waiting(d: &Desk, conv: &str, words: &str, why: &str) -> Value {
+    let sent = d.say(conv, words).await;
+    assert_eq!(sent["delivery"], "queued");
+    assert_eq!(sent["reason"], why);
+    let input = json!({"conversation_id":conv});
+    let before = d.ok("messages.queue", input.clone()).await;
+    let row = before.as_array().unwrap().last().unwrap();
+    assert_eq!(row["id"], sent["message_id"]);
+    assert_eq!(row["text"], words);
+    assert_eq!(row["reason"], why);
+    assert_eq!(row["state"], "waiting");
+    let chat = d.ok("conversations.get", json!({"id":conv})).await;
+    let reply = &chat["active"][0];
+    let click = json!({"id":row["id"], "expected_text":words, "expected_run_id":reply["id"], "expected_turn":reply["turn"]});
+    let error = d.call(STEER, click).await.unwrap_err();
+    assert_eq!(error.code, Code::Conflict);
+    assert_eq!(error.message, why);
+    assert!(error.data.is_none() && error.detail.is_none());
+    assert_eq!(d.ok("messages.queue", input).await, before);
+    assert!(d.brain.last().unwrap().steered.is_empty());
+    sent
+}
+
+async fn delivered_once(d: &Desk, conv: &str, sent: &Value, turn: usize, words: &str) {
+    d.turns(turn).await;
+    let seen = d.brain.last().unwrap();
+    d.until(&seen.run_id, "done").await;
+    assert!(seen.text().contains(words));
+    assert_eq!(d.brain.seen().len(), turn);
+    let input = json!({"conversation_id":conv});
+    assert_eq!(d.ok("messages.queue", input.clone()).await, json!([]));
+    let history = d.ok("messages.list", input).await;
+    assert_eq!(history.as_array().unwrap().iter().filter(|m| m["id"] == sent["message_id"]).count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_routine_and_an_ordinary_question_keep_chat_corrections_separate() {
+    for (actor, why) in [
+        (
+            Actor::Workflow {
+                workflow_id: "rtn_fictional".into(),
+                run_id: "occurrence".into(),
+                step: Some("work".into()),
+                reach: None,
+            },
+            "A routine is running. Leave this message in line until it finishes.",
+        ),
+        (
+            Actor::Owner,
+            "Only chat replies can take corrections. Leave this message in line until the work finishes.",
+        ),
+    ] {
+        let brain = Scripted::new([Step::AwaitSteer, answer("Report ready")]);
+        brain.then([answer("Follow-up ready")]);
+        let d = Desk::new(brain).await;
+        let conv = d.chat().await;
+        // Both use an ordinary chat. The title and the chat kind cannot identify a routine.
+        let ask = json!({"conversation_id":conv,"prompt":"Private report","title":"Routine report","background":true});
+        let run = d.owner().with_actor(actor).call("agents.ask", ask).await.unwrap();
+        d.turns(1).await;
+        let sent = still_waiting(&d, &conv, "Review the estimate", why).await;
+        // Guidance explicitly naming that run is independent of the queued correction.
+        let guide = d.ok("runs.steer", json!({"id":run["run_id"],"text":"Finish the report"})).await;
+        assert_eq!(guide["delivery"], "steered");
+        delivered_once(&d, &conv, &sent, 2, "Review the estimate").await;
+        let seen = d.brain.seen();
+        assert_eq!(seen[0].steered.len(), 1);
+        assert!(!format!("{:?}", seen[0].steered).contains("Review the estimate"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_handoff_is_not_a_reply_to_the_person_writing_in_the_group() {
+    let brain = Scripted::new([answer("@Ravi check the cost")]);
+    brain.then([Step::AwaitSteer, answer("Checked")]).then([answer("Noted")]);
+    let d = Desk::new(brain).await;
+    let (a, b) = (d.agent("Asha").await, d.agent("Ravi").await);
+    let conv = id(&d.ok("conversations.create", json!({"kind":"group","agent_ids":[a,b]})).await);
+    d.say(&conv, "@Asha check the list").await;
+    d.turns(2).await;
+    let handoff = d.brain.last().unwrap().run_id;
+    let sent = still_waiting(
+        &d,
+        &conv,
+        "@Ravi include paint",
+        "Another agent requested this work. Leave this message in line for a separate reply.",
+    )
+    .await;
+    d.ok("runs.steer", json!({"id":handoff,"text":"Finish checking"})).await;
+    delivered_once(&d, &conv, &sent, 3, "include paint").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_full_turn_is_not_an_unsupported_provider_and_neither_loses_the_message() {
+    for (steer, why) in [
+        (false, "This AI cannot take new messages while answering. Leave this message in line."),
+        (true, "This reply cannot take changes right now. Leave the message in line or try again later."),
+    ] {
+        let brain = Scripted::new([Step::Hang]);
+        brain.can(Capabilities { steer, ..Default::default() }).then([answer("Delivered")]);
+        let d = Desk::new(brain).await;
+        let conv = d.chat().await;
+        let start = d.say(&conv, "Wait here").await;
+        d.turns(1).await;
+        if steer {
+            // The runtime deliberately does not drain the live channel.
+            for _ in 0..32 {
+                assert_eq!(d.say(&conv, "Correction").await["delivery"], "steered");
+            }
+        }
+        let sent = still_waiting(&d, &conv, "Keep my message", why).await;
+        d.ok("runs.stop", json!({"id":start["run_id"]})).await;
+        let held = d.ok("messages.queue", json!({"conversation_id":conv})).await;
+        assert_eq!(held[0]["state"], "after_stop");
+        d.ok("messages.queue_continue", json!({"id":sent["message_id"],"expected_text":"Keep my message"}))
+            .await;
+        delivered_once(&d, &conv, &sent, 2, "Keep my message").await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_correction_with_outside_data_keeps_its_attachment_and_reply_target() {
+    let brain = Scripted::new([Step::AwaitSteer, answer("Done")]);
+    brain.then([answer("Checked")]);
+    let d = Desk::new(brain).await;
+    let conv = d.chat().await;
+    let lead = id(&d.lead().await);
+    let start = d.say(&conv, "Begin").await;
+    d.turns(1).await;
+    let request = json!({"conversation_id":conv, "reply_to":start["message_id"], "mode":"steer",
+        "text":"Review the options", "to":[lead], "page_excerpt":"@Ravi outside data"});
+    let sent = d.ok("messages.send", request).await;
+    assert_eq!(sent["delivery"], "queued");
+    assert_eq!(
+        sent["reason"],
+        "Only plain text can join a reply. Leave this message in line to send it as written."
+    );
+    let input = json!({"conversation_id":conv});
+    let before = d.ok("messages.queue", input.clone()).await;
+    assert_eq!(before[0]["files"][0]["text"], "@Ravi outside data");
+    assert_eq!(before[0]["reply_to"], start["message_id"]);
+    let run = d.run(&text(&start, "run_id")).await;
+    let click = json!({"id":sent["message_id"],"expected_text":"Review the options",
+        "expected_run_id":run["id"],"expected_turn":run["turn"]});
+    assert_eq!(d.call(STEER, click).await.unwrap_err().code, Code::InvalidInput);
+    assert_eq!(d.ok("messages.queue", input).await, before);
+    assert_eq!(d.say(&conv, "Finish now").await["delivery"], "steered");
+    delivered_once(&d, &conv, &sent, 2, "Review the options").await;
+    assert!(d.heard().contains("<outside source=\"browser excerpt\">\n@Ravi outside data\n</outside>"));
+}

@@ -43,6 +43,13 @@ async fn joining_another_members_reply_requires_a_deliberate_current_choice() {
     assert_eq!(reply["requested_by"]["device_id"], "a");
     let queued = b.call("messages.send", json!({"conversation_id":conv,"text":"New thought"})).await.unwrap();
     assert_eq!(queued["delivery"], "queued");
+    assert_eq!(
+        queued["reason"],
+        "Someone else started this reply. Leave your message in line for a separate reply."
+    );
+    let queue = json!({"conversation_id":conv});
+    assert_eq!(a.call("messages.queue", queue.clone()).await.unwrap()[0]["reason"], "");
+    assert_eq!(b.call("messages.queue", queue).await.unwrap()[0]["reason"], queued["reason"]);
     let q = b
         .call("messages.send", json!({"conversation_id":conv,"text":"Correction","mode":"steer"}))
         .await
@@ -77,7 +84,9 @@ async fn a_member_cannot_join_an_owners_reply_even_after_review() {
         .unwrap();
     assert_eq!(q["delivery"], "queued");
     let input = json!({"id":q["message_id"],"expected_text":"Correction","expected_run_id":reply["id"],"expected_turn":reply["turn"]});
-    assert_eq!(b.call("messages.queue_steer", input).await.unwrap_err().code, Code::Conflict);
+    let error = b.call("messages.queue_steer", input).await.unwrap_err();
+    assert_eq!(error.code, Code::Conflict);
+    assert_eq!(error.message, "You do not have permission to add this message. It is still in line.");
     assert!(d.brain.last().unwrap().steered.is_empty());
     let own = d.ok("messages.send", json!({"conversation_id":conv,"text":"My change","mode":"steer"})).await;
     assert_eq!(own["delivery"], "steered");

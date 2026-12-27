@@ -437,7 +437,7 @@ pub(crate) fn register(s: &mut Setup) {
                 return Err(Error::new(Code::NotAllowedNow, "That work has already ended.")
                     .recovery("Send a message instead."));
             }
-            let sent = crate::queue::send(
+            let sent = crate::queue::send_to(
                 &c,
                 crate::queue::MessageSend {
                     conversation_id: run.conversation_id,
@@ -446,6 +446,7 @@ pub(crate) fn register(s: &mut Setup) {
                     to: vec![run.agent_id],
                     ..Default::default()
                 },
+                Some(&run.id),
             )
             .await?;
             Ok(sent)
