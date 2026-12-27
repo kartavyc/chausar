@@ -1,6 +1,9 @@
 (() => {
   "use strict";
 
+  // A preview or a saved copy cannot load or change private reader state.
+  if (!/^\/p\/[^/]+$/.test(location.pathname)) return;
+
   const words = {
     en: {
       title: "Your private notes and checkmarks",

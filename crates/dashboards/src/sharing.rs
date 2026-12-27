@@ -119,12 +119,18 @@ fn lookup(k: &Kernel, token: &str, password: Option<&str>) -> Page {
         .flatten()
         .unwrap_or(Page::Gone)
 }
-fn report(html: String, pages: &str, code_hash: Option<&str>) -> Response {
+/// Preview and delivery share the same reader controls. The proof is issued
+/// only on successful unlock and no reader's private data is part of the HTML.
+pub(super) fn with_reader(html: String, pages: &str, code_hash: Option<&str>) -> String {
     let Some((before, after)) = html.rsplit_once("</body>") else {
-        return respond(StatusCode::OK, html);
+        return html;
     };
     let panel = reader_state::panel(pages, code_hash);
-    let mut response = respond(StatusCode::OK, format!("{before}{panel}</body>{after}"));
+    format!("{before}{panel}</body>{after}")
+}
+
+fn report(html: String, pages: &str, code_hash: Option<&str>) -> Response {
+    let mut response = respond(StatusCode::OK, with_reader(html, pages, code_hash));
     response
         .headers_mut()
         .insert(header::CONTENT_SECURITY_POLICY, chausar_server::headers::shared_page(reader_state::SCRIPT));

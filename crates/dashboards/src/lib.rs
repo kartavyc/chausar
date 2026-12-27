@@ -605,6 +605,7 @@ impl Module for Dashboards {
                 let ws = c.workspace()?.to_string();
                 let d = c.read(|db| store::get(db, c.k.now(), &ws, &i.id))?;
                 let (html, content, _) = preview(&c, &d, i.protection, Stamp::Include).await?;
+                let html = sharing::with_reader(html, &reader_state::targets(&d.pages)?, None);
                 Ok(PublishPreview { protection: i.protection, content, title: d.title, audience: i.protection.map_or(AUDIENCE, LinkProtection::audience).into(), html })
             },
         );

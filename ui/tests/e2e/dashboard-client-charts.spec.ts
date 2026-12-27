@@ -75,6 +75,7 @@ test("all twelve chat chart types travel with an offline report and the exact pr
     requests.push(r.request().url());
     return r.abort();
   });
+  expect(html).not.toMatch(/<script|id="reader-state"/);
   await page.setContent(html);
   await expect(page.locator("figure.plot")).toHaveCount(12);
   await expect(page.getByRole("table")).toHaveCount(12);
@@ -113,7 +114,13 @@ test("all twelve chat chart types travel with an offline report and the exact pr
     await client.getByRole("button").click();
     // The publishing time can cross a minute boundary after preview.
     const untimed = (html: string) => html.replace(/ · as of [^<]*<\/small>/, "</small>");
-    expect(untimed(await (await opened).text())).toBe(untimed(preview.html));
+    // Unlocking mints the reader proof. Everything else, including the controls
+    // and their fixed script, must match what the publisher reviewed.
+    const served = await (await opened).text();
+    const proof = /id="reader-state" data-proof="[a-f0-9]{64}"/;
+    expect(served).toMatch(proof);
+    expect(preview.html).toContain('id="reader-state" data-proof=""');
+    expect(untimed(served.replace(proof, 'id="reader-state" data-proof=""'))).toBe(untimed(preview.html));
     await expect(client.locator("figure.plot")).toHaveCount(12);
     await app.call("dashboards.unpublish", { id }, ws);
     expect((await client.request.post(url, { form: { passcode: link.passcode! } })).status()).toBe(404);
