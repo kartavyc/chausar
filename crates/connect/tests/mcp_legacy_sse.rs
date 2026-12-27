@@ -144,7 +144,16 @@ async fn add(owner: &Ctx, url: &str, legacy: bool) -> Value {
     if legacy {
         transport["legacy_sse"] = json!(true);
     }
-    owner.call("mcp.add", json!({"name":"Desk","transport":transport})).await.unwrap()
+    let server = owner.call("mcp.add", json!({"name":"Desk","transport":transport})).await.unwrap();
+    // Reusing the test credential at a different endpoint or protocol requires
+    // the same explicit handover as it would in the desktop app.
+    if let Some(seen) = server["asking"]["seen"].as_str() {
+        let held = check(owner, &server).await.unwrap_err();
+        assert_eq!(held.code, Code::NotAllowedNow);
+        assert_eq!(held.data.unwrap()["asking"]["seen"], seen);
+        owner.call("mcp.hand_over", json!({"id":server["id"],"seen":seen,"give":true})).await.unwrap();
+    }
+    server
 }
 
 async fn check(owner: &Ctx, server: &Value) -> Result<Value, chausar_kernel::Error> {

@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "MCP address": "MCP पता",
   "This tool declares invalid routing headers.": "इस टूल के रूटिंग हेडर मान्य नहीं हैं।",
   "The tool's routing changed after it was agreed.": "मंज़ूरी मिलने के बाद टूल की रूटिंग बदल गई है।",
   "A tool argument has the wrong type for its routing header.": "रूटिंग हेडर के लिए टूल को गलत तरह का मान मिला है।",

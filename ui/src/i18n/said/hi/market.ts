@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the market crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Only sandbox email can start an unrelated conversation.": "नई बातचीत सिर्फ़ सैंडबॉक्स के ईमेल से शुरू की जा सकती है।",
   "Create the missing record type or fields in Records, then check again.":
     "रिकॉर्ड में ज़रूरी प्रकार या फ़ील्ड जोड़ें और दोबारा जाँचें।",
   "People who can edit records can also change one field from this table.":

@@ -64,12 +64,18 @@ async fn import_only_uses_legacy_sse_when_settings_choose_it() {
     )
     .unwrap();
     let preview = ctx.call("mcp.import", json!({"path":file,"preview":true})).await.unwrap();
-    assert_eq!(preview[0]["kind"], "http");
-    assert_eq!(preview[1]["kind"], "sse");
+    let transport = |name: &str| {
+        preview.as_array().unwrap().iter().find(|item| item["name"] == name).unwrap()["kind"].clone()
+    };
+    assert_eq!(transport("default"), "http");
+    assert_eq!(transport("legacy"), "sse");
     ctx.call("mcp.import", json!({"path":file})).await.unwrap();
     let list = ctx.call("mcp.list", json!({})).await.unwrap();
-    assert!(list[0]["transport"].get("legacy_sse").is_none());
-    assert_eq!(list[1]["transport"]["legacy_sse"], true);
+    let saved = |name: &str| {
+        list.as_array().unwrap().iter().find(|item| item["title"] == name).unwrap()["transport"].clone()
+    };
+    assert!(saved("default").get("legacy_sse").is_none());
+    assert_eq!(saved("legacy")["legacy_sse"], true);
     k.shutdown().await;
 }
 
