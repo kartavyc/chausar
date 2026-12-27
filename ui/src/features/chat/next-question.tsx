@@ -1,12 +1,14 @@
+import { useQuery } from "@tanstack/react-query";
 import { Lightbulb, X } from "lucide-react";
 import { type RefObject, useEffect, useState } from "react";
 import type { Conversation, Message } from "@/contracts";
-import { asError, useCall, useHas } from "@/engine";
+import { asError, opQuery, useAction, useCall, useEngine, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, IconButton, Spinner, store, useStore } from "@/kit";
 import type { DraftStore } from "./drafts";
 
-// Only preferences and ids cross window boundaries. Never persist a suggested question.
+// A previous local opt-in never authorises paid work with the app closed.
+// Remember dismissals on this device, never the words of an offer.
 type Preference = { enabled?: boolean; last?: string };
 const preferences = store<Record<string, Preference>>("chausar.next-question", {});
 
@@ -26,6 +28,7 @@ export function NextQuestion(props: Props) {
   if (
     !available ||
     chat.kind !== "direct" ||
+    chat.origin === "history_import" ||
     chat.state !== "open" ||
     chat.active.length ||
     chat.queued ||
@@ -69,57 +72,50 @@ function Offer({
 }: Props & { question: Message; reply: Message }) {
   const call = useCall();
   const pref = useStore(preferences, (s) => s[identity]);
-  const save = (patch: Preference) =>
-    preferences.set((s) => ({ ...s, [identity]: { ...s[identity], ...patch } }));
-  const [attempt, ask] = useState(0);
-  const [suggestion, set] = useState<string>();
+  const automatic = useHas("conversations.suggestion");
+  const request = { conversation_id: chat.id, question_id: question.id, reply_id: reply.id };
+  // A read can only collect a finished offer for this exact pair. A reconnect,
+  // remount or another window must never start a model request.
+  const offer = useQuery({
+    ...opQuery(useEngine(), useWorkspace().id, "conversations.suggestion", request, [
+      "chat_suggestions",
+      "privacy",
+      "providers",
+      "agents",
+      "messages",
+      "runs",
+    ]),
+    enabled: automatic,
+    gcTime: 0,
+    refetchOnMount: "always",
+  });
+  const change = useAction("conversations.set_suggestions");
+  const enabled = !!offer.data?.enabled;
+  const [manual, set] = useState<string>();
   const [problem, report] = useState<string>();
   const [busy, pending] = useState(false);
-  const [hide, dismiss] = useState(false);
-  const [recent] = useState(() => Math.abs(Date.now() - reply.created_at) < 60000);
-  const auto = !attempt && !!pref?.enabled && recent;
+  const hide = pref?.last === reply.id;
+  const suggestion = hide
+    ? undefined
+    : (manual ?? (!offer.error && !change.isPending && enabled ? offer.data?.text : undefined));
   const close = () => {
-    save({ last: reply.id });
-    dismiss(true);
+    preferences.set((s) => ({ ...s, [identity]: { last: reply.id } }));
+    set(undefined);
+    report(undefined);
   };
-  useEffect(() => {
-    if (hide || (!attempt && !auto)) return;
-    const controller = new AbortController();
-    // Let the last message settle, then ensure this tab is the only one offering it.
-    const timer = window.setTimeout(
-      () => {
-        if (document.hidden || controller.signal.aborted || source.get().text || source.get().files.length)
-          return;
-        if (!attempt && preferences.get()[identity]?.last === reply.id) return;
-        preferences.set((s) => ({ ...s, [identity]: { ...s[identity], last: reply.id } }));
-        pending(true);
-        report(undefined);
-        void call(
-          "conversations.suggest",
-          { conversation_id: chat.id, question_id: question.id, reply_id: reply.id },
-          controller.signal,
-        )
-          .then(
-            (text) => {
-              if (controller.signal.aborted) return;
-              if (text) set(text);
-              else if (attempt) report(t("No new question for this reply."));
-            },
-            (e) => {
-              if (!controller.signal.aborted && attempt) report(asError(e).message);
-            },
-          )
-          .finally(() => {
-            if (!controller.signal.aborted) pending(false);
-          });
-      },
-      attempt ? 0 : 500,
-    );
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [attempt, auto, hide, identity, call, source, chat.id, reply.id, question.id]);
+  const ask = async () => {
+    if (source.get().text || source.get().files.length || busy) return;
+    pending(true);
+    try {
+      const text = await call("conversations.suggest", request);
+      if (text) set(text);
+      else report(t("No new question for this reply."));
+    } catch (e) {
+      report(asError(e).message);
+    } finally {
+      pending(false);
+    }
+  };
   const acceptQuestion = () => {
     if (!suggestion || source.get().text || source.get().files.length) return;
     source.set((d) => (d.text || d.files.length ? d : { ...d, text: suggestion }));
@@ -152,12 +148,12 @@ function Offer({
     el.addEventListener("keydown", key);
     return () => el.removeEventListener("keydown", key);
   });
-  if (hide) return null;
+  if ((hide && !enabled) || (automatic && offer.isPending)) return null;
   const display = !!(suggestion || problem || busy);
   return (
     <div
       className={
-        display || pref?.enabled
+        display || enabled
           ? "flex basis-full flex-wrap items-center gap-x-3 gap-y-1 px-1 py-1 text-sm text-mute"
           : "ml-auto"
       }
@@ -178,22 +174,29 @@ function Offer({
       ) : problem ? (
         <span role="status">{problem}</span>
       ) : (
-        pref?.last !== reply.id && (
-          <Button kind="ghost" size="sm" className="px-1.5! @min-[34rem]:px-2.5!" onClick={() => ask(1)}>
+        !enabled &&
+        !hide && (
+          <Button kind="ghost" size="sm" className="px-1.5! @min-[34rem]:px-2.5!" onClick={ask}>
             <Lightbulb size={14} aria-hidden className="hidden @min-[34rem]:inline" />
             {t("Suggest a follow-up")}
           </Button>
         )
       )}
       {display && <IconButton size="sm" icon={X} label={t("Dismiss suggestion")} onClick={close} />}
-      {!busy && (display || pref?.enabled) && (
+      {!busy && automatic && (display || enabled || pref?.enabled) && (
         <div className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           <Checkbox
             label={t("Suggest after each reply here")}
-            checked={!!pref?.enabled}
-            onChange={(enabled) => save({ enabled, last: reply.id })}
+            checked={enabled}
+            disabled={change.isPending}
+            onChange={(value) => {
+              if (!value) close();
+              change.mutate({ conversation_id: chat.id, enabled: value });
+            }}
           />
-          <span>{t("Uses one extra AI request. Nothing sends automatically.")}</span>
+          <span>
+            {t("Uses one extra AI request even when this chat is closed. Nothing sends automatically.")}
+          </span>
         </div>
       )}
     </div>

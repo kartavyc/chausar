@@ -2237,6 +2237,10 @@
       "crate": "connect"
     },
     {
+      "text": "Change automatic follow-up suggestions",
+      "crate": "agents"
+    },
+    {
       "text": "Change how this workspace learns",
       "crate": "agents"
     },
@@ -3254,6 +3258,10 @@
     },
     {
       "text": "Choose an open one-to-one chat with learning enabled.",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose an open one-to-one chat.",
       "crate": "agents"
     },
     {
@@ -8861,6 +8869,10 @@
       "crate": "agents"
     },
     {
+      "text": "Only the owner can use follow-up suggestions.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner can use phone calls.",
       "crate": "connect"
     },
@@ -11603,6 +11615,10 @@
     {
       "text": "See a sequence",
       "crate": "outreach"
+    },
+    {
+      "text": "See a suggested follow-up question",
+      "crate": "agents"
     },
     {
       "text": "See an agent’s memory limit",

@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import { test, expect } from "./fixtures";
 import type { Conversation, Message } from "../../src/contracts";
 
@@ -72,6 +73,7 @@ test("suggestions wait for opt-in and a dismissed suggestion stays dismissed aft
   await ask.click();
   await expect(page.getByRole("button", { name: /What are our options/ })).toBeVisible();
   await page.getByText("Suggest after each reply here", { exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Suggest after each reply here" })).toBeChecked();
   const box = page.getByRole("textbox", { name: /Message Chausar/ });
   await box.fill("Please compare the weights.");
   await box.press("Enter");
@@ -87,4 +89,58 @@ test("suggestions wait for opt-in and a dismissed suggestion stays dismissed aft
   await box.fill("I have my own idea.");
   await expect(box).toHaveValue("I have my own idea.");
   expect(samples).toBe(2);
+});
+
+test("an opted-in chat prepares its question while the owner is away", async ({ app, page }) => {
+  const ws = await app.workspace("Away from the chat");
+  const { id } = (await app.call("conversations.create", { title: "Box sizes" }, ws)) as Conversation;
+  const other = (await app.call("conversations.create", { title: "Invoices" }, ws)) as Conversation;
+  const list = async () => (await app.call("messages.list", { conversation_id: id }, ws)) as Message[];
+  let samples = 0;
+  const suggestion = "Which size fits the shelf?";
+  app.ai.turns.push({
+    when: "last question",
+    steps: [
+      () => {
+        samples++;
+        return { text: suggestion };
+      },
+    ],
+  });
+  await app.call("messages.send", { conversation_id: id, text: "I need some boxes." }, ws);
+  await app.open(page, "/chat/" + id, ws);
+  await page.getByRole("button", { name: "Suggest a follow-up", exact: true }).click();
+  const toggle = page.getByRole("checkbox", { name: "Suggest after each reply here" });
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  expect(samples).toBe(1);
+
+  await page.goto(app.url + "/chat/" + other.id);
+  await app.call("messages.send", { conversation_id: id, text: "Compare the sizes." }, ws);
+  await expect.poll(() => samples).toBe(2);
+  const offer = page.getByRole("button", { name: /Which size fits the shelf/ });
+  await expect(offer).toHaveCount(0);
+  await page.clock.setFixedTime(new Date(Date.now() + 180_000));
+  await page.goto(app.url + "/chat/" + id);
+  await expect(offer).toBeVisible();
+  await page.reload();
+  await expect(offer).toBeVisible();
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(suggestion);
+  await toggle.click();
+  await expect(toggle).toHaveCount(0);
+  await expect(offer).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: /Message Chausar/ })).toBeVisible();
+  await expect(offer).toHaveCount(0);
+  expect(await list()).toHaveLength(4);
+  expect(samples).toBe(2);
+  const db = new DatabaseSync(app.home + "/chausar.sqlite", { readOnly: true });
+  try {
+    const rows = db
+      .prepare("SELECT count(*) AS n FROM usage_records WHERE workspace_id=? AND turn=400000 GROUP BY run_id")
+      .all(ws);
+    expect(rows.map((r) => r.n)).toEqual([1, 1]);
+  } finally {
+    db.close();
+  }
 });

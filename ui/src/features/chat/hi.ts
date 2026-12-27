@@ -164,8 +164,8 @@ export const hi = {
   "Suggest a follow-up": "अगला सवाल सुझाएँ",
   "Dismiss suggestion": "सुझाव हटाएँ",
   "Suggest after each reply here": "यहाँ हर जवाब के बाद सुझाव दें",
-  "Uses one extra AI request. Nothing sends automatically.":
-    "एआई से एक और अनुरोध होता है। कोई संदेश अपने आप नहीं जाता।",
+  "Uses one extra AI request even when this chat is closed. Nothing sends automatically.":
+    "चैट बंद होने पर भी एआई से एक और अनुरोध होता है। कोई संदेश अपने आप नहीं जाता।",
   ...providerHelpHi,
   ...workingHi,
   "New chat": "नई चैट",

@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Choose an open one-to-one chat.": "किसी एक एजेंट के साथ खुली हुई चैट चुनें।",
+  "Change automatic follow-up suggestions": "अगले सवाल के अपने आप मिलने वाले सुझाव बदलें",
+  "See a suggested follow-up question": "अगले सवाल का सुझाव देखें",
+  "Only the owner can use follow-up suggestions.": "सिर्फ़ मालिक ही अगले सवाल के सुझाव इस्तेमाल कर सकते हैं।",
   "The AI has reached its limit. Chausar will check again automatically.":
     "AI की सीमा पूरी हो गई है। चौसर अपने आप फिर से जाँच करेगा।",
   "The AI has reached its limit. This work will continue automatically when the limit resets.":
