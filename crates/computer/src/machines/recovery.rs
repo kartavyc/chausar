@@ -15,6 +15,7 @@ use serde_json::json;
 const REVIEW_FOR: Ms = 5 * MINUTE;
 
 #[derive(Serialize, JsonSchema)]
+#[schemars(rename = "ComputerRecoveryPreview")]
 struct Preview {
     review_id: String,
     can_repair: bool,

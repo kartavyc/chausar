@@ -14,7 +14,6 @@ import type {
   MarketExportLook,
   MarketExported,
   Policy,
-  Preview3,
   Skill,
   Ops,
   WorkflowView,
@@ -351,7 +350,7 @@ test("a customised playbook starts clean in a second workspace and sends only wi
         max_reminders: 3,
       },
     };
-    const preview = (await here("playbooks.preview", setup)) as Preview3;
+    const preview = (await here("playbooks.preview", setup)) as Ops["playbooks.preview"]["output"];
     const original = (await here("playbooks.install", {
       ...setup,
       fingerprint: preview.fingerprint,

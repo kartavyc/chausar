@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { BrowserContext, Page } from "@playwright/test";
 import type { Agent, Conversation, Pairing } from "../../src/contracts";
-import { expect, test, type Stage } from "./fixtures";
+import { expect, test, KEYS, type Stage } from "./fixtures";
 import { listenLocal } from "./loopback";
 
 const site = "https://notes.example";
@@ -189,6 +189,7 @@ test("the desktop can remove a trusted site after its engine restarts on a fallb
   page,
   context,
 }) => {
+  await app.call("providers.connect", { id: "openai", key: KEYS.good });
   const workspace = await app.workspace("Restart reading");
   const chat = await chatWithLinks(app, workspace, `[Brief](${brief})`);
   const desktop = "http://tauri.localhost";
