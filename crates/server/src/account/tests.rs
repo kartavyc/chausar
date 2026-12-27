@@ -253,6 +253,53 @@ async fn one_redemption_per_code_and_no_new_workspace_authority() {
 }
 
 #[tokio::test]
+async fn desktop_scope_tracks_the_host_login_and_ignores_paired_owner_logins() {
+    let (host, inbox) = start().await;
+    let other = phone(&host.k);
+    let scope = || host.read(|db| super::desktop_scope(db, host.k.now())).unwrap();
+    let before = scope();
+    host.call(VERIFY, challenge(&host, &inbox).await).await.unwrap();
+    let original = scope();
+    assert_ne!(original.0, before.0);
+    assert_ne!(original.1, before.1);
+    assert!(host.call("settings.get", json!({"key": super::DESKTOP_REVISION})).await.is_err());
+    assert!(
+        host.call("settings.set", json!({"key": super::DESKTOP_REVISION, "value": "old"})).await.is_err()
+    );
+
+    let other_email = "different@example.test";
+    let code = challenge_for(&other, &inbox, other_email).await;
+    other.call(VERIFY, code).await.unwrap();
+    assert_eq!(scope(), original);
+    other.call(OUT, json!({})).await.unwrap();
+    assert_eq!(scope(), original);
+
+    host.call(OUT, json!({})).await.unwrap();
+    let signed_out = scope();
+    assert_ne!(signed_out.1, original.1);
+    assert_ne!(signed_out.0, original.0);
+    assert_ne!(signed_out.0, before.0);
+    host.k.clock().advance(HOUR);
+    host.call(VERIFY, challenge(&host, &inbox).await).await.unwrap();
+    let again = scope();
+    assert_eq!(again.0, original.0);
+    assert_ne!(again.1, original.1);
+
+    host.call(OUT, json!({})).await.unwrap();
+    host.k.clock().advance(MINUTE);
+    let code = challenge_for(&host, &inbox, other_email).await;
+    host.call(VERIFY, code).await.unwrap();
+    let replacement = scope();
+    assert_ne!(replacement.0, original.0);
+    assert_ne!(replacement.1, again.1);
+    host.k.clock().advance(30 * DAY);
+    let expired = scope();
+    assert_ne!(expired.0, replacement.0);
+    assert_ne!(expired.1, replacement.1);
+    host.k.shutdown().await;
+}
+
+#[tokio::test]
 async fn attempts_expiry_replacement_and_sign_out_close_the_request() {
     let (c, inbox) = start().await;
     let first = challenge(&c, &inbox).await;

@@ -326,7 +326,7 @@ pub(super) fn verify(c: &Ctx, input: VerifyEmail) -> Result<EmailSession> {
              SELECT ?,id,?,?,? FROM email_accounts WHERE email=?",
             params![device, tx.now, tx.now + 30 * DAY, new_id("login"), email],
         )?;
-        super::changed(tx)?;
+        super::changed(tx, device == "host")?;
         super::session(tx, device, tx.now)
     })?;
     result.ok_or_else(invalid)

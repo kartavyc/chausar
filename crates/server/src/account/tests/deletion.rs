@@ -38,6 +38,8 @@ async fn deleting_on_a_paired_owner_ends_all_and_only_this_identity_and_its_pend
     let token = Secret::new(Uuid::new_v4().to_string());
     host.write(|tx| host.k.vault().put(tx, "billing:fictional:token", &token)).unwrap();
     let original = login(&host, &inbox).await;
+    let scope = || host.read(|db| super::super::desktop_scope(db, host.k.now())).unwrap();
+    let installed = scope();
     host.k.clock().advance(MINUTE);
     login(&phone, &inbox).await;
     let review = phone.call(REVIEW, json!({})).await.unwrap();
@@ -56,6 +58,7 @@ async fn deleting_on_a_paired_owner_ends_all_and_only_this_identity_and_its_pend
 
     let (a, b) = tokio::join!(phone.call(DELETE, delete.clone()), phone.call(DELETE, delete.clone()));
     assert_ne!(a.is_ok(), b.is_ok());
+    assert_ne!(scope(), installed);
     for c in [&host, &phone, &tablet] {
         assert!(c.call(STATUS, json!({})).await.unwrap()["session"].is_null());
         assert!(c.call(REVIEW, json!({})).await.is_err());

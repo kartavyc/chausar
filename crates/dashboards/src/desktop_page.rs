@@ -70,8 +70,9 @@ fn checked(
     }
     let index = dashboard.pages.iter().position(|page| page.id == target.page).ok_or_else(unavailable)?;
     let page = dashboard.pages.swap_remove(index);
-    let scope = hash(&serde_json::to_string(&(
-        chausar_server::desktop_account_scope(db, k.now())?,
+    let (account, session) = chausar_server::desktop_account_scope(db, k.now())?;
+    let page_scope = hash(&serde_json::to_string(&(
+        session,
         ws,
         workspace.created_at,
         workspace.updated_at,
@@ -81,15 +82,24 @@ fn checked(
         &dashboard.title,
         &page,
     ))?);
-    if target.scope.as_ref().is_some_and(|s| *s != scope) {
-        return Err(unavailable());
-    }
+    let scope = format!("{}:{page_scope}", hash(&account.to_string()));
+    let scope = match &target.scope {
+        // Older installations stored only the page and login fingerprint.
+        Some(saved) if *saved == scope || *saved == page_scope => saved.clone(),
+        Some(_) => return Err(unavailable()),
+        None => scope,
+    };
     Ok((scope, workspace.name, page))
 }
 
 async fn view(c: Ctx, i: View) -> Result<ViewResult> {
     let ws = host(&c)?;
-    let read = || c.read(|db| checked(&c.k, db, ws, &i.target));
+    let read = || {
+        c.read(|db| {
+            let snapshot = db.unchecked_transaction()?;
+            checked(&c.k, &snapshot, ws, &i.target)
+        })
+    };
     let (scope, workspace, mut page) = read()?;
     if i.render && i.target.scope.is_none() {
         return Err(unavailable());

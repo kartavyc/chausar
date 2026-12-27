@@ -134,8 +134,23 @@ pub fn open(app: &AppHandle, id: &str) {
     }
     let label = label(id);
     if let Some(window) = app.get_webview_window(&label) {
-        let _ = window.unminimize();
-        let _ = window.set_focus();
+        let engine = app.state::<Arc<Engine>>().inner().clone();
+        let id = id.to_owned();
+        drop(tauri::async_runtime::spawn_blocking(move || {
+            let Ok(_access) = ACCESS.lock() else { return };
+            let Ok(grant) = registry(&engine).read(&id) else { return };
+            if call(
+                &engine,
+                &grant.workspace,
+                "dashboards.desktop_page",
+                json!({ "target": grant.input(), "render": false }),
+            )
+            .is_ok()
+            {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }));
         return;
     }
     let state = app.state::<Windows>();
@@ -227,45 +242,42 @@ pub async fn desktop_page_manage(window: WebviewWindow, request: Management) -> 
         let engine = app.state::<Arc<Engine>>();
         let registry = registry(&engine);
         let access = ACCESS.lock().map_err(|_| FAILED)?;
-        match request {
+        let (workspace, target) = match &request {
             Management::Supported => unreachable!(),
-            Management::List { workspace, target } => {
-                let scope = call(
-                    &engine,
-                    &workspace,
-                    "dashboards.desktop_page",
-                    json!({ "target": target, "render": false }),
-                )
-                .ok();
-                let scope = scope.as_ref().and_then(|view| view["scope"].as_str());
-                Ok(json!(
-                    registry
-                        .entries()?
-                        .into_iter()
-                        .filter(|grant| grant.matches(&workspace, &target))
-                        .map(|grant| {
-                            let current = scope == Some(grant.scope.as_str());
-                            let title = launcher::name(if current { &grant.title } else { "" }, &grant.id);
-                            json!({"id": grant.id, "title": title, "current": current})
-                        })
-                        .collect::<Vec<_>>()
-                ))
-            }
-            Management::Install { workspace, target, hindi } => {
-                let view = call(
-                    &engine,
-                    &workspace,
-                    "dashboards.desktop_page",
-                    json!({ "target": target, "render": false }),
-                )?;
+            Management::List { workspace, target }
+            | Management::Install { workspace, target, .. }
+            | Management::Open { workspace, target, .. }
+            | Management::Revoke { workspace, target, .. } => (workspace, target),
+        };
+        let view = call(
+            &engine,
+            workspace,
+            "dashboards.desktop_page",
+            json!({ "target": target, "render": false }),
+        )?;
+        let scope = view["scope"].as_str().ok_or(UNAVAILABLE)?;
+        match &request {
+            Management::Supported => unreachable!(),
+            Management::List { .. } => Ok(json!(
+                registry
+                    .entries(workspace, target, scope)?
+                    .into_iter()
+                    .map(|grant| {
+                        let current = grant.current(target, scope);
+                        let title = launcher::name(if current { &grant.title } else { "" }, &grant.id);
+                        json!({"id": grant.id, "title": title, "current": current})
+                    })
+                    .collect::<Vec<_>>()
+            )),
+            Management::Install { hindi, .. } => {
                 let field = |key| view[key].as_str().ok_or(FAILED).map(str::to_owned);
                 let grant = Grant {
                     id: field("launcher")?,
-                    scope: field("scope")?,
+                    scope: scope.to_owned(),
                     title: field("title")?,
-                    target,
-                    workspace,
-                    hindi,
+                    target: target.clone(),
+                    workspace: workspace.clone(),
+                    hindi: *hindi,
                     approved: Default::default(),
                 };
                 let exe = match platform {
@@ -284,30 +296,28 @@ pub async fn desktop_page_manage(window: WebviewWindow, request: Management) -> 
                 }
                 Ok(json!({"id": grant.id}))
             }
-            Management::Open { workspace, target, id } => {
-                let grant = registry.read(&id)?;
-                if !grant.matches(&workspace, &target) || grant.target.version != target.version {
+            Management::Open { id, .. } => {
+                let grant = registry.read_matching(id, workspace, target, scope)?;
+                if !grant.current(target, scope) {
                     return Err(UNAVAILABLE);
                 }
                 drop(access);
                 let handle = app.clone();
+                let id = id.clone();
                 app.run_on_main_thread(move || open(&handle, &id)).map_err(|_| FAILED)?;
                 Ok(Value::Null)
             }
-            Management::Revoke { workspace, target, id } => {
-                let grant = registry.read(&id)?;
-                if !grant.matches(&workspace, &target) {
-                    return Err(UNAVAILABLE);
-                }
-                registry.revoke(&id)?;
+            Management::Revoke { id, .. } => {
+                let grant = registry.read_matching(id, workspace, target, scope)?;
+                registry.revoke(id)?;
                 if let Ok(mut sessions) = app.state::<Windows>().0.lock() {
-                    sessions.remove(&id);
+                    sessions.remove(id);
                 }
                 drop(access);
-                if let Some(page) = app.get_webview_window(&label(&id)) {
+                if let Some(page) = app.get_webview_window(&label(id)) {
                     let _ = page.close();
                 }
-                let removed = platform.remove(&folder, &id, &grant.title).is_ok();
+                let removed = platform.remove(&folder, id, &grant.title).is_ok();
                 Ok(json!({"removed": removed}))
             }
         }

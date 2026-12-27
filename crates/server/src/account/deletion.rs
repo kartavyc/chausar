@@ -107,11 +107,15 @@ fn delete(c: &Ctx, input: DeleteEmailAccount) -> Result<Done> {
         if let Some(erase) = c.k.ext::<crate::devices::page_reader::EraseAccountReader>() {
             (erase.0)(tx, &account.account_id)?;
         }
+        let host_changed = tx.execute(
+            "DELETE FROM account_sessions WHERE account_id=? AND device='host'",
+            [&account.account_id],
+        )? > 0;
         tx.execute("DELETE FROM account_sessions WHERE account_id=?", [&account.account_id])?;
         if tx.execute("DELETE FROM email_accounts WHERE id=?", [&account.account_id])? != 1 {
             return Err(stale());
         }
-        changed(tx)?;
+        changed(tx, host_changed)?;
         Ok(true)
     })?;
     deleted.then_some(DONE).ok_or_else(codes::invalid)

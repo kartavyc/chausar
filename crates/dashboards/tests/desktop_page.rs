@@ -71,6 +71,14 @@ async fn shows_only_one_exact_page_and_refuses_ambient_or_stale_access() {
     assert!(!html.contains("Sibling page data"));
     assert!(shown["launcher"].is_null());
 
+    let (_, page_scope) = target["scope"].as_str().unwrap().split_once(':').unwrap();
+    let mut legacy = target.clone();
+    legacy["scope"] = json!(page_scope);
+    assert_eq!(view(&c, &legacy, true).await.unwrap()["scope"], legacy["scope"]);
+    let mut different_account = target.clone();
+    different_account["scope"] = json!(format!("different-account:{page_scope}"));
+    assert_eq!(view(&c, &different_account, true).await.unwrap_err().code, Code::NotFound);
+
     let mut sibling = target.clone();
     sibling["page"] = json!("second");
     assert_eq!(view(&c, &sibling, true).await.unwrap_err().code, Code::NotFound);
