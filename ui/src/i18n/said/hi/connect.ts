@@ -268,6 +268,15 @@ export const hi: Words = {
   "This tool question has closed. No answer was sent.": "टूल का यह सवाल बंद हो गया है। कोई जवाब नहीं भेजा गया।",
   "Check the required fields and limits. Leave out any private details.":
     "ज़रूरी फ़ील्ड और सीमाएँ जाँचें। निजी जानकारी न दें।",
+  "Choose which tools an MCP server offers": "चुनें कि MCP सर्वर के कौन से टूल मिलेंगे",
+  "Offer every tool an MCP server lists": "MCP सर्वर के सभी टूल इस्तेमाल करने दें",
+  "Only the owner can choose which tools a server offers.": "सर्वर के कौन से टूल मिलेंगे, यह सिर्फ़ मालिक चुन सकते हैं।",
+  "The owner has not chosen {name} from {title} for this workspace.":
+    "मालिक ने इस कार्यस्थान के लिए {title} का {name} टूल नहीं चुना है।",
+  "The owner can choose it under this server in Connections.": "मालिक इसे कनेक्शन में इस सर्वर के अंदर चुन सकते हैं।",
+  "The list of chosen tools changed in another window.": "चुने हुए टूल की सूची दूसरी विंडो में बदल गई है।",
+  "This server's tools changed since you looked.": "आपके देखने के बाद इस सर्वर के टूल बदल गए हैं।",
+  "Look at the list again before saving.": "सहेजने से पहले सूची फिर से देखें।",
   "Add a named tool account": "टूल के लिए नाम देकर खाता जोड़ें",
   "Add the account to the original tool server.": "खाता मूल टूल सर्वर में जोड़ें।",
   "An account already uses that label. Choose another.": "एक खाते का नाम पहले से यह है। दूसरा नाम चुनें।",

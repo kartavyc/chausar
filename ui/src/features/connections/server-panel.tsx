@@ -26,6 +26,7 @@ import { Note } from "./belongs";
 import { serverState, serverWords } from "./servers";
 import { effectWords } from "./words";
 import { ToolAccess } from "./access";
+import { ToolSelection } from "./tool-selection";
 import { ServerAccounts, tokenAccount } from "./server-accounts";
 import { ServerLibrary, Output } from "./resources";
 
@@ -302,6 +303,9 @@ function Detail({
       )}
       {!needsLogin && s.enabled && !s.asking && s.state === "ready" && !waiting && !pending && (
         <ServerLibrary id={s.id} />
+      )}
+      {owner && !needsLogin && (
+        <ToolSelection s={s} disabled={pending || waiting || !!s.asking} refresh={refresh} />
       )}
       <Section title={t("Its tools")}>
         {needsLogin ? (

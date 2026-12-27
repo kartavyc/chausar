@@ -2,6 +2,7 @@ import { pluginHi } from "./plugin-hi";
 import { googleHi } from "./google-hi";
 import { accessHi } from "./access-hi";
 import { resourcesHi } from "./resources-hi";
+import { selectionHi } from "./selection-hi";
 
 export const hi = {
   "Recall.ai workspace name": "Recall.ai कार्यस्थान का नाम",
@@ -303,5 +304,6 @@ export const hi = {
   ...pluginHi,
   ...resourcesHi,
   ...accessHi,
+  ...selectionHi,
   ...googleHi,
 };

@@ -54,7 +54,8 @@ pub(crate) async fn verify_named(ctx: &Ctx, hub: &Hub, name: &str) -> Result<()>
             )
             .optional()?)
     })?;
-    if let Some(s) = server.filter(|s| s.available() && s.tools.iter().any(|t| t.tool == name)) {
+    if let Some(s) = server.filter(|s| s.available() && s.tools.iter().any(|t| t.tool == name && s.chosen(t)))
+    {
         let client = hub.mcp.client(ctx, &s).await?;
         discover(ctx, hub, &s, &client).await?;
     }
@@ -87,7 +88,8 @@ impl Watch {
     pub(super) fn invalidate(&self) {
         self.version.fetch_add(1, Ordering::SeqCst);
         let _ = self.db.write(|tx| {
-            let s = get(tx, &self.workspace, &self.id)?;
+            let mut s = get(tx, &self.workspace, &self.id)?;
+            s.tools.append(&mut s.withheld);
             if s.name == self.namespace && !s.tools.is_empty() {
                 tx.execute(
                     "UPDATE mcp_servers SET tools=? WHERE id=?",

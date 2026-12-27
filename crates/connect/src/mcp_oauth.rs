@@ -510,6 +510,8 @@ pub async fn token(ctx: &Ctx, s: &McpServer) -> Result<Option<(Secret, Option<Ms
 // Keep the owner's description of what an unchanged tool does. Forget grants
 // tied to an account. Discovery will assign new IDs once access is restored.
 fn reset_access(tx: &chausar_kernel::db::Tx, mut s: McpServer) -> Result<()> {
+    // Tools the owner did not choose are remembered too.
+    s.tools.append(&mut s.withheld);
     for tool in &mut s.tools {
         tool.access_id = None;
     }

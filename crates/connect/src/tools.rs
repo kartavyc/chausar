@@ -552,6 +552,7 @@ impl ToolSource for Tools {
     async fn find(&self, ctx: &Ctx, name: &str) -> Result<Option<ToolSpec>> {
         if name.starts_with("mcp.") {
             crate::mcp::choice::verify(ctx, name)?;
+            crate::mcp::selection::verify(ctx, name)?;
             crate::mcp::catalog::verify_named(ctx, &self.0, name).await?;
             return Ok(crate::mcp::tool_specs(ctx, &self.0)?.into_iter().find(|t| t.name == name));
         }

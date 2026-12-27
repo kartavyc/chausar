@@ -12,6 +12,7 @@ pub(crate) mod email;
 mod forms;
 mod memory;
 mod plugin;
+pub(crate) mod selection;
 
 use chausar_kernel::db::{enum_col, json_col};
 use chausar_kernel::rusqlite::{self, OptionalExtension, params};
@@ -83,6 +84,10 @@ pub struct McpTool {
     /// review can be bound to it without following reused names or accounts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access_id: Option<String>,
+    /// Hash of what the server says this tool is. The owner's list names it, so a tool that
+    /// changes under the same name has to be chosen again.
+    #[serde(default)]
+    pub definition: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -97,7 +102,14 @@ pub struct McpServer {
     pub title: String,
     pub transport: Transport,
     pub state: McpServerState,
+    /// What may be used. With a `selection`, only the tools on it.
     pub tools: Vec<McpTool>,
+    /// Listed by the server but not on the owner's `selection`: never offered and never called.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub withheld: Vec<McpTool>,
+    /// The owner's list of tools, shared by all accounts of one server. None: everything it lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<selection::McpSelection>,
     pub last_error: Option<String>,
     /// Switched off: nothing starts it and agents do not see its tools.
     pub enabled: bool,
@@ -152,7 +164,13 @@ fn load_row(r: &rusqlite::Row, compare: bool) -> rusqlite::Result<McpServer> {
             Some(e) => (t.effect, t.classified) = (*e, true),
             None => (t.effect, t.classified) = (Effect::Send, false),
         }
+        t.definition = selection::definition(t);
     }
+    let selection = selection::read(r)?;
+    // Comparing needs everything the server listed. Everyone else gets only what was chosen.
+    let (tools, withheld) = tools
+        .into_iter()
+        .partition(|t| compare || selection.as_ref().is_none_or(|chosen| chosen.has(&t.name, &t.definition)));
     let name: String = r.get("name")?;
     let origin: String = r.get("origin")?;
     Ok(McpServer {
@@ -164,6 +182,8 @@ fn load_row(r: &rusqlite::Row, compare: bool) -> rusqlite::Result<McpServer> {
         transport: json_col(r, "transport")?,
         state: enum_col(r, "state")?,
         tools,
+        withheld,
+        selection,
         last_error: r.get("last_error")?,
         enabled: r.get::<_, i64>("enabled")? != 0,
         signed_in: r.get::<_, Option<String>>("oauth")?.is_some(),
@@ -306,6 +326,9 @@ fn insert_as(ctx: &Ctx, i: McpAdd, only_new: bool, parent: Option<&str>) -> Resu
             "INSERT INTO mcp_servers(id,workspace_id,name,title,transport,state,tools,effects,origin,created_at,updated_at) VALUES(?,?,?,?,?,'added','[]','{}',?,?,?)",
             params![id, ws, name, i.name.trim(), serde_json::to_string(&stored)?, i.origin.unwrap_or_else(|| "owner".into()), tx.now, tx.now],
         )?;
+        if let Some(parent) = parent {
+            selection::inherit(tx, parent, &id)?;
+        }
         crate::mcp_place::on_add(ctx, tx, &id, &stored, &secrets)?;
         tx.emit(NewEvent::new(&ws, "mcp_servers", "created", &id, json!({ "name": name })))?;
         get(tx, &ws, &id).map(Some)
@@ -729,6 +752,7 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
                 effect: Effect::Send,
                 classified: false,
                 access_id: Some(new_id("access")),
+                definition: String::new(),
             })
         })
         .collect();
@@ -845,6 +869,7 @@ async fn call_bound(
 ) -> Result<Value> {
     let ws = ctx.workspace()?.to_string();
     choice::verify(ctx, name)?;
+    selection::verify(ctx, name)?;
     catalog::verify_named(ctx, hub, name).await?;
     let servers = ctx.read(|db| list(db, &ws))?;
     let (s, t) = servers
@@ -868,6 +893,8 @@ async fn call_bound(
     let run = || async {
         let client = hub.mcp.client(ctx, s).await?;
         let current = current_catalog(ctx, hub, s, &client).await?;
+        // The list may have changed while this waited for the server.
+        current.ensure_chosen(name)?;
         if !current.available()
             || !current
                 .tools
@@ -943,6 +970,7 @@ pub fn register(s: &mut Setup) {
     accounts::register(s);
     forms::register(s);
     memory::register(s);
+    selection::register(s);
     s.machine::<McpServerMachine>();
     let o = &mut s.ops;
     o.add(
