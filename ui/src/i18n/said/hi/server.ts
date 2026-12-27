@@ -2,6 +2,12 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Change access to signed-in Chrome": "साइन इन किए हुए Chrome की पहुँच बदलें",
+  "Check access to signed-in Chrome": "साइन इन किए हुए Chrome की पहुँच जाँचें",
+  "Chrome access changed. Check the setting on this computer and try again.":
+    "Chrome की पहुँच बदल गई है। इस कंप्यूटर पर सेटिंग जाँचें और फिर कोशिश करें।",
+  "Only the owner on this computer can manage Chrome access.":
+    "सिर्फ़ इस कंप्यूटर पर मौजूद मालिक Chrome की पहुँच बदल सकते हैं।",
   "Choose the primary agent and daily updates again on the other engine.":
     "दूसरे सिस्टम पर मुख्य एजेंट और रोज़ के अपडेट फिर से चुनें।",
   "Home keeps its daily update history on this engine.": "होम पर मिले पिछले अपडेट इसी सिस्टम पर रहते हैं।",

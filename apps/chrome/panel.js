@@ -184,6 +184,7 @@ $("join").onsubmit = async (e) => {
     const { token, role, device_id } = await request({ port }, "pair", {
       code: $("code").value.trim(),
       platform: "Chrome panel",
+      panel_protocol: 1,
     });
     if (role !== "member" || !device_id || !token) throw new Error(t("denied"));
     await connect({ port, token, device: device_id });
@@ -437,7 +438,22 @@ function selection() {
     cut: text.length > 12000,
   };
 }
+// A cached pairing or Chrome's activeTab permission alone is insufficient.
+// Check with the host before reading and again before displaying an excerpt.
+async function stillPaired(current) {
+  if (!current || current !== session) return false;
+  try {
+    const spaces = await call("workspaces.list");
+    if (spaces.length === 1 && spaces[0].id === current.ws) return true;
+    await forget();
+    notice(t("lost"));
+  } catch (e) {
+    error(e);
+  }
+  return false;
+}
 $("attach").onclick = async () => {
+  if (pending || !session) return;
   notice();
   const chat = active,
     current = session;
@@ -447,10 +463,12 @@ $("attach").onclick = async () => {
       currentWindow: true,
     });
     if (!tab?.id || tab.incognito) throw new Error();
+    if (!(await stillPaired(current)) || chat !== active || pending) return;
     const [{ result }] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       func: selection,
     });
+    if (!(await stillPaired(current))) return;
     const [now] = await chrome.tabs.query({
       active: true,
       currentWindow: true,

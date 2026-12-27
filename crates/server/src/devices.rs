@@ -5,6 +5,7 @@
 //! enforces for every operation, and the workspaces they may see (`teammates`).
 
 mod audience;
+pub(crate) mod chrome;
 mod direct;
 pub(crate) mod invites;
 pub use audience::{check_upload, team_access};
@@ -110,10 +111,20 @@ pub struct DeviceGate {
     pub owner: String,
 }
 impl Gate for DeviceGate {
+    fn admit_panel(&self, k: &Kernel, token: &str) -> Option<Admitted> {
+        self.device(k, token, true)
+    }
+
     fn admit(&self, k: &Kernel, token: &str) -> Option<Admitted> {
         if Sha256::digest(token.as_bytes()) == Sha256::digest(self.owner.as_bytes()) {
             return Some(Admitted { actor: Actor::Owner, device: None });
         }
+        self.device(k, token, false)
+    }
+}
+
+impl DeviceGate {
+    fn device(&self, k: &Kernel, token: &str, panel: bool) -> Option<Admitted> {
         if !token.starts_with("cd_") {
             return None;
         }
@@ -122,8 +133,9 @@ impl Gate for DeviceGate {
             .db()
             .read(|c| {
                 Ok(c.query_row(
-                    "SELECT id, role, last_seen_at FROM devices WHERE token_hash=? AND revoked_at IS NULL",
-                    [&h],
+                    "SELECT id, role, last_seen_at FROM devices
+                     WHERE token_hash=? AND revoked_at IS NULL AND (platform IS ?) = ?",
+                    params![h, chrome::PLATFORM, panel],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .optional()?)
@@ -131,6 +143,9 @@ impl Gate for DeviceGate {
             .ok()
             .flatten();
         let (id, role, seen) = row?;
+        if panel && role != "member" {
+            return None;
+        }
         let now = k.now();
         if seen.is_none_or(|s| now - s > MINUTE) {
             let _ = k.db().write(|tx| {
@@ -189,6 +204,9 @@ pub struct PairStart {
     /// A confirmed member device, only when adding another device for that member.
     #[serde(default)]
     pub additional_device_for: Option<String>,
+    /// Only for a Chrome panel code. The revision shown on the local host.
+    #[serde(default)]
+    pub chrome_grant: Option<String>,
     /// The address used by the owner, for links behind an approved HTTPS host.
     #[serde(default)]
     pub origin: Option<String>,
@@ -330,6 +348,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
             .optional()?)
     })));
     s.member_write(crate::teammates::member_can_write);
+    chrome::register(s, sessions.clone());
     sign_out::register(s, sessions.clone());
     teams::register(s);
     team_access::register(s);
@@ -363,6 +382,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
                     _ => crate::teammates::Choice { workspaces: i.workspaces.clone(), every: i.every },
                 };
                 let seen = c.write(|tx| {
+                    chrome::check_code(&c, tx, &i)?;
                     let room = i.team_id.as_deref().map(|id|teams::check_invite(tx, id, &i)).transpose()?;
                     if room.is_none() && i.additional_device_for.is_some() {
                         return Err(Error::invalid("Choose a member of this team."));
@@ -370,15 +390,18 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
                     let seen = crate::teammates::stored(tx, i.role, &choice)?;
                     if i.role!=Role::Owner {team_access::protect(tx,&seen,room.as_deref())?;}
                     tx.execute(
-                        "INSERT INTO pairings(id,code_hash,name,role,expires_at,created_at,workspaces,team_room,team_source) VALUES(?,?,?,?,?,?,?,?,?)",
-                        params![id, hash(&code), i.name, role_str(i.role), expires_at, tx.now, seen,room,i.additional_device_for],
+                        "INSERT INTO pairings(id,code_hash,name,role,expires_at,created_at,workspaces,team_room,team_source,chrome_grant) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        params![id, hash(&code), i.name, role_str(i.role), expires_at, tx.now, seen,room,i.additional_device_for,i.chrome_grant],
                     )?;
                     teams::changed(tx, "invited", &id)?;
                     Ok(seen)
                 })?;
                 let workspaces = crate::teammates::seen(Some(&seen)).workspaces;
-                let url = reach.pairing_origin(i.origin.as_deref())
-                    .map(|u| format!("{u}/pair#code={code}"));
+                let url = if i.chrome_grant.is_some() {
+                    None
+                } else {
+                    reach.pairing_origin(i.origin.as_deref()).map(|u| format!("{u}/pair#code={code}"))
+                };
                 let qr_svg = url.as_deref().and_then(qr_svg);
                 Ok(Pairing { id, code, role: i.role, workspaces, expires_at, url, qr_svg })
             }
@@ -540,6 +563,9 @@ pub struct PairRequest {
     pub platform: Option<String>,
     #[serde(default)]
     pub revision: Option<String>,
+    /// Panels using this protocol check host access before reading a tab.
+    #[serde(default)]
+    pub panel_protocol: Option<u8>,
 }
 
 /// `POST /api/pair`: the one unauthenticated door, so it is rate limited per address and overall.
@@ -552,7 +578,7 @@ pub async fn pair(
     limit.check(peer.ip())?;
     let k = &app.k;
     let found = k.db().write_as("pairing", |tx| {
-        let Some(invites::Offer { id: pid, name, role, workspaces, team_room, review }) =
+        let Some(invites::Offer { id: pid, name, role, workspaces, team_room, review, chrome }) =
             invites::lookup(tx, &req.code, tx.now)?
         else {
             return Ok(None);
@@ -560,20 +586,30 @@ pub async fn pair(
         if req.revision.as_deref().is_some_and(|v| Some(v) != review["revision"].as_str()) {
             return Ok(None);
         }
-        // A code intended for another client must not elevate the Chrome panel or
-        // disclose a second workspace. Reject it before consuming it.
-        if crate::guard::panel(&headers)
-            && (role != "member" || !matches!(serde_json::from_str::<Vec<String>>(&workspaces), Ok(ids) if ids.len() == 1))
-        {
+        // The origin and code must agree in both directions. Never take the
+        // device's authority from a platform name supplied by the client.
+        if chrome != crate::guard::panel(&headers) {
             return Ok(None);
         }
+        let platform = if chrome {
+            if req.panel_protocol != Some(1) || role != "member"
+                || !matches!(serde_json::from_str::<Vec<String>>(&workspaces), Ok(ids) if ids.len() == 1)
+            {
+                return Ok(None);
+            }
+            Some(chrome::PLATFORM.to_owned())
+        } else {
+            if req.platform.as_deref() == Some(chrome::PLATFORM) || req.panel_protocol.is_some() {
+                return Ok(None);
+            }
+            req.platform.as_deref().map(|p| p.chars().take(40).collect::<String>())
+        };
         let token = new_token();
         let id = new_id("dev");
         let name = name
             .or(req.name.clone())
             .map(|n| n.chars().take(80).collect::<String>())
             .unwrap_or_else(|| "New device".into());
-        let platform = req.platform.as_deref().map(|p| p.chars().take(40).collect::<String>());
         tx.execute(
             "INSERT INTO devices(id,name,role,platform,token_hash,created_at,last_seen_at,last_ip,workspaces,team_room) VALUES(?,?,?,?,?,?,?,?,?,?)",
             params![id, name, role, platform, hash(&token), tx.now, tx.now, peer.ip().to_string(), workspaces, team_room],

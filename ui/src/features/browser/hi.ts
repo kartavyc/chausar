@@ -126,11 +126,14 @@ export const hi = {
   "Chrome is connected to {name}. Open a web page and click Chausar to start.":
     "Chrome अब {name} से जुड़ा है। शुरू करने के लिए वेब पेज खोलें और Chausar पर क्लिक करें।",
   "Chrome panel": "Chrome पैनल",
-  "Chat beside a web page. Review the selected words or page text before sharing. Your browser sign-ins stay in Chrome.":
-    "वेब पेज के साथ चैट करें। चुने हुए शब्द या पेज का हिस्सा भेजने से पहले जाँचें। आपके साइन-इन Chrome में रहते हैं।",
-  "Install once in Chrome": "Chrome में एक बार इंस्टॉल करें",
-  "Unzip the download. In Chrome, open chrome://extensions, enable Developer mode and choose Load unpacked. Select the unzipped folder.":
-    "डाउनलोड की ज़िप खोलें। Chrome में chrome://extensions खोलें, Developer mode चालू करें और Load unpacked चुनें। निकाला हुआ फ़ोल्डर चुनें।",
+  "Allow access to signed-in Chrome on this computer": "इस कंप्यूटर पर साइन इन किए हुए Chrome तक पहुँच दें",
+  "Only the Chrome panel you pair can connect. You still choose the tab and review page text before sharing.":
+    "सिर्फ़ वही Chrome पैनल जुड़ सकता है जिसे आप पेयर करें। टैब आप ही चुनते हैं और साझा करने से पहले पेज का टेक्स्ट जाँचते हैं।",
+  "Turning this off disconnects all Chrome panels and cancels their unused codes across workspaces. Your sign-ins and separate browser profiles stay unchanged.":
+    "इसे बंद करने पर सभी वर्कस्पेस के Chrome पैनल डिस्कनेक्ट हो जाएँगे और उनके बचे हुए कोड रद्द हो जाएँगे। आपके साइन-इन और अलग ब्राउज़र प्रोफ़ाइल पर कोई असर नहीं पड़ेगा।",
+  "Install or update the Chrome panel": "Chrome पैनल इंस्टॉल या अपडेट करें",
+  "Unzip the download. In Chrome, open chrome://extensions, enable Developer mode and choose Load unpacked. Select the unzipped folder. Replace any older copy of the panel.":
+    "डाउनलोड की ज़िप खोलें। Chrome में chrome://extensions खोलें, Developer mode चालू करें और Load unpacked चुनें। निकाला हुआ फ़ोल्डर चुनें। अगर पैनल का पुराना संस्करण है, तो उसे बदलें।",
   "Download Chrome panel": "Chrome पैनल डाउनलोड करें",
   "Connect to {name}": "{name} से जुड़ें",
   "Chrome gets member access to this workspace, including its chats. You can revoke access in Phones and computers.":

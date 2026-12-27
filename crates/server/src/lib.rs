@@ -50,6 +50,10 @@ pub struct Admitted {
 pub trait Gate: Send + Sync {
     /// The actor behind a bearer token, or `None`.
     fn admit(&self, k: &Kernel, token: &str) -> Option<Admitted>;
+    /// A panel token must never work on the general API or WebSocket.
+    fn admit_panel(&self, _k: &Kernel, _token: &str) -> Option<Admitted> {
+        None
+    }
 }
 pub struct OwnerToken(pub String);
 impl Gate for OwnerToken {
@@ -85,6 +89,7 @@ impl Module for ServerModule {
             Migration { module: "server", version: 6, sql: include_str!("server_6.sql") },
             Migration { module: "server", version: 7, sql: include_str!("server_7.sql") },
             Migration { module: "server", version: 8, sql: include_str!("server_8.sql") },
+            Migration { module: "server", version: 9, sql: include_str!("server_9.sql") },
         ]
     }
     fn register(&self, s: &mut Setup) {
@@ -97,6 +102,7 @@ impl Module for ServerModule {
         transfer::register(s);
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
+        devices::chrome::on_start(k)?;
         let k = k.clone();
         tokio::spawn(async move { moving::settle(&k).await });
         Ok(())
@@ -146,7 +152,13 @@ impl App {
             .get(header::AUTHORIZATION)
             .and_then(|h| h.to_str().ok())
             .and_then(|h| h.strip_prefix("Bearer "))
-            .and_then(|t| self.gate.admit(&self.k, t))
+            .and_then(|t| {
+                if guard::panel(headers) {
+                    self.gate.admit_panel(&self.k, t)
+                } else {
+                    self.gate.admit(&self.k, t)
+                }
+            })
             .ok_or_else(|| {
                 ApiError(Error::new(Code::AuthRequired, "This device is not connected to Chausar."))
             })
@@ -330,19 +342,7 @@ async fn one_call(
     body: Option<Json<Value>>,
 ) -> Result<impl IntoResponse, ApiError> {
     let Admitted { actor, device } = app.admitted(&headers)?;
-    if guard::panel(&headers) {
-        let Actor::Person { device_id, role: chausar_kernel::Role::Member } = &actor else {
-            return Err(ApiError(Error::new(Code::Denied, "Pair Chrome with one workspace as a member.")));
-        };
-        let valid = app.k.db().read(|db| {
-            let access: Option<String> = db.query_row(
-                "SELECT workspaces FROM devices WHERE id=?", [device_id], |row| row.get(0))?;
-            Ok(matches!(access.and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok()), Some(ids) if ids.len() == 1))
-        })?;
-        if !valid {
-            return Err(ApiError(Error::new(Code::Denied, "Pair Chrome with one workspace as a member.")));
-        }
-    }
+    let panel = if guard::panel(&headers) { Some(devices::chrome::attach(&app.k, &actor)?) } else { None };
     let ws = headers.get("x-chausar-workspace").and_then(|h| h.to_str().ok());
     let relay = headers.get("x-chausar-relay");
     let ctx = app
@@ -353,7 +353,16 @@ async fn one_call(
             (local.is_some() || tls.is_some()) && relay.is_none_or(|r| r == "local"),
         )
         .with_remote_origin(local.is_none() || relay.is_some());
-    let out = ctx.call(&name, body.map_or(Value::Null, |b| b.0)).await?;
+    let call = ctx.call(&name, body.map_or(Value::Null, |b| b.0));
+    let out = match panel {
+        Some(connection) if name != "devices.sign_out" => tokio::select! {
+            biased;
+            _ = connection.cancelled() => return Err(ApiError(Error::new(Code::AuthRequired,
+                "This device was disconnected by the owner."))),
+            result = call => result?,
+        },
+        _ => call.await?,
+    };
     // A reply can include a one-use window picture, including inside a
     // servers.call reply. Never let an HTTP cache retain an operation result.
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(json!({ "ok": out }))))

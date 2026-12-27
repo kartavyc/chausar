@@ -2205,6 +2205,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Change access to signed-in Chrome",
+      "crate": "server"
+    },
+    {
       "text": "Change an agent",
       "crate": "agents"
     },
@@ -2591,6 +2595,10 @@
     {
       "text": "Check access to a linked app",
       "crate": "connect"
+    },
+    {
+      "text": "Check access to signed-in Chrome",
+      "crate": "server"
     },
     {
       "text": "Check an agent’s default browser profile",
@@ -3467,6 +3475,10 @@
     {
       "text": "Choosing a menu command is not available here.",
       "crate": "computer"
+    },
+    {
+      "text": "Chrome access changed. Check the setting on this computer and try again.",
+      "crate": "server"
     },
     {
       "text": "Chrome could not be started.",
@@ -8811,6 +8823,10 @@
     {
       "text": "Only the owner on this Mac can manage Codex copies.",
       "crate": "providers"
+    },
+    {
+      "text": "Only the owner on this computer can manage Chrome access.",
+      "crate": "server"
     },
     {
       "text": "Only the owner on this computer can use the Mac key field.",

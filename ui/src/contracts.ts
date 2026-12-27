@@ -2076,6 +2076,11 @@ export type Chosen = {
   invite?: Template4 | null;
 };
 
+export type ChromeAccess = {
+  enabled: boolean;
+  revision: string;
+};
+
 export type Claim = {
   id: string;
   kind: ClaimKind;
@@ -8569,6 +8574,8 @@ export type PairStart = {
   team_id?: string | null;
   /** A confirmed member device, only when adding another device for that member. */
   additional_device_for?: string | null;
+  /** Only for a Chrome panel code. The revision shown on the local host. */
+  chrome_grant?: string | null;
   /** The address used by the owner, for links behind an approved HTTPS host. */
   origin?: string | null;
 };
@@ -17562,6 +17569,8 @@ export interface Ops {
   "dashboards.versions": { input: Id3; output: Version[] };
   /** How workflows ended (read) */
   "dashboards.workflow_health": { input: Window; output: unknown };
+  /** Check access to signed-in Chrome (read) */
+  "devices.chrome_access": { input: Empty; output: ChromeAccess | null };
   /** Confirm the member using this device (admin) */
   "devices.confirm_team_device": { input: ConfirmTeamDevice; output: Done };
   /** List paired devices (read) */
@@ -17576,6 +17585,8 @@ export interface Ops {
   "devices.rename": { input: Rename; output: Done };
   /** Disconnect a device (admin) */
   "devices.revoke": { input: Revoke; output: Revoked };
+  /** Change access to signed-in Chrome (admin) */
+  "devices.set_chrome_access": { input: ChromeAccess; output: ChromeAccess };
   /** Change what a device may do (admin) */
   "devices.set_role": { input: SetRole; output: Done };
   /** Change which workspaces a device sees (admin) */

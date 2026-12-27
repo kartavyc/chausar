@@ -14,6 +14,11 @@ impl Module for Origin {
         "origin"
     }
     fn register(&self, s: &mut Setup) {
+        // A panel read that can only finish by disconnection.
+        s.ops.add(Op::read("agents.list", "Wait for a fictional agent"), |c: Ctx, _: Value| async move {
+            c.workspace()?;
+            std::future::pending::<chausar_kernel::Result<Value>>().await
+        });
         s.ops.add(Op::read("origin.get", "Check device").ui_only(), |c: Ctx, _: Value| async move {
             Ok(json!({"paired": c.clone().with_paired(false).is_paired(), "device":c.protected_device()}))
         });
@@ -591,3 +596,6 @@ async fn only_a_current_non_owner_reader_or_usable_invite_marks_a_workspace_shar
     assert!(!shared(mine));
     k.shutdown().await;
 }
+
+#[path = "devices/chrome.rs"]
+mod chrome;

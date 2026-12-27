@@ -1,20 +1,22 @@
 import { chromium } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { expect, test } from "./fixtures";
-import type { Conversation, Device, Message, Pairing } from "../../src/contracts";
+import { KEYS, expect, test } from "./fixtures";
+import type { ChromeAccess, Conversation, Device, Message, Pairing } from "../../src/contracts";
 
 const origin = "chrome-extension://dlafggcplmhdoobgmfgjbojhgldjjabj";
 test("the panel only accepts one member workspace, never an owner code or an unrelated extension", async ({
-  app,
+  fresh: app,
 }) => {
   const ws = await app.workspace("Editorial");
   const other = await app.workspace("Personal");
+  const initial = (await app.call("devices.chrome_access")) as ChromeAccess;
+  const access = (await app.call("devices.set_chrome_access", { ...initial, enabled: true })) as ChromeAccess;
   async function exchange(code: string, from = origin) {
     return fetch(app.url + "/api/pair", {
       method: "POST",
       headers: { Origin: from, "Content-Type": "application/json" },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, panel_protocol: 1 }),
     });
   }
   for (const settings of [
@@ -29,8 +31,18 @@ test("the panel only accepts one member workspace, never an owner code or an unr
     expect(((await app.call("devices.pairings", {})) as Pairing[]).some((p) => p.id === id)).toBe(true);
     await app.call("devices.pair_cancel", { id });
   }
-  const { code } = (await app.call("devices.pair_start", { role: "member", workspaces: [ws] })) as Pairing;
+  const { code } = (await app.call("devices.pair_start", {
+    role: "member",
+    workspaces: [ws],
+    chrome_grant: access.revision,
+  })) as Pairing;
   expect((await exchange(code, origin + "x")).status).toBe(403);
+  const forwarded = await fetch(app.url + "/api/pair", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json", Via: "proxy" },
+    body: JSON.stringify({ code, panel_protocol: 1 }),
+  });
+  expect(forwarded.status).toBe(403);
   expect((await exchange(code)).ok).toBe(true);
   const blocked = await fetch(app.url + "/api/op/devices.list", {
     method: "POST",
@@ -47,6 +59,9 @@ test("download, load and use the Chrome side panel with a local test tab, then r
   await app.open(page, "/browser", ws);
   await page.getByRole("button", { name: "Chrome panel", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Chrome panel" });
+  const access = dialog.getByRole("switch", { name: /Allow access to signed-in Chrome on this computer/ });
+  await expect(access).not.toBeChecked();
+  await expect(dialog.getByRole("button", { name: "Create a Chrome code" })).toHaveCount(0);
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     dialog.getByRole("button", { name: "Download Chrome panel" }).click(),
@@ -63,6 +78,8 @@ test("download, load and use the Chrome side panel with a local test tab, then r
   try {
     const panel = await context.newPage();
     await panel.goto(origin + "/panel.html");
+    await access.press("Space");
+    await expect(access).toBeChecked();
     await dialog.getByRole("button", { name: "Create a Chrome code" }).click();
     const pass = await dialog.locator("code").innerText();
     await panel.getByText("Connection details").click();
@@ -79,6 +96,13 @@ test("download, load and use the Chrome side panel with a local test tab, then r
     );
     await site.goto(app.url + "/example?secret=not-shared");
     await site.bringToFront();
+    // A cached session cannot read an excerpt while the local grant is unverifiable.
+    const check = app.url + "/api/op/workspaces.list";
+    await panel.route(check, (route) => route.abort());
+    await panel.locator("#attach").evaluate((b: HTMLButtonElement) => b.click());
+    await expect(panel.getByRole("alert")).toContainText("Cannot reach Chausar");
+    await expect(panel.locator("#excerpt")).toHaveValue("");
+    await panel.unroute(check);
     await panel.locator("#attach").evaluate((b: HTMLButtonElement) => b.click());
     await expect(panel.locator("#excerpt")).toHaveValue("Review the July outline.\nAnother line.");
     await panel.locator("#excerpt").fill("Review the July outline.");
@@ -127,11 +151,20 @@ test("download, load and use the Chrome side panel with a local test tab, then r
     const devices = (await app.call("devices.list", {})) as Device[];
     const joined = devices.find((d) => d.platform === "Chrome panel" && !d.revoked_at)!;
     expect(joined.role).toBe("member");
-    await app.call("devices.revoke", { id: joined.id });
+    await app.open(page, "/browser", ws);
+    await page.getByRole("button", { name: "Chrome panel", exact: true }).click();
+    await expect(access).toBeChecked();
+    await access.click();
+    await expect(access).not.toBeChecked();
     await expect(panel.getByLabel("One-time code")).toBeVisible({ timeout: 8000 });
     await expect(panel.locator("body")).not.toContainText("Check the dates.");
-    const next = (await app.call("devices.pair_start", { role: "member", workspaces: [ws] })) as Pairing;
-    await panel.getByLabel("One-time code").fill(next.code);
+    await expect(site.getByText("Review the July outline.")).toBeVisible();
+    expect(
+      ((await app.call("devices.list")) as Device[]).find((d) => d.id === joined.id)?.revoked_at,
+    ).toBeTruthy();
+    await access.click();
+    await dialog.getByRole("button", { name: "Create a Chrome code" }).click();
+    await panel.getByLabel("One-time code").fill(await dialog.locator("code").innerText());
     await panel.getByRole("button", { name: "Connect to Chausar" }).click();
     await expect(panel.locator("#workspace")).toHaveText("Local pilot");
     await expect(question).toHaveValue("");
@@ -150,4 +183,28 @@ test("download, load and use the Chrome side panel with a local test tab, then r
   } finally {
     await context.close();
   }
+});
+
+test("the host can disable Chrome by keyboard in Hindi without affecting isolated profiles", async ({
+  fresh: app,
+  page,
+}) => {
+  await app.call("providers.connect", { id: "openai", base_url: app.ai.url, key: KEYS.good });
+  const ws = await app.workspace("Local studio");
+  await app.call("browser.profile_create", { name: "Separate desk" }, ws);
+  const profiles = await app.call("browser.profiles", {}, ws);
+  await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
+  await app.open(page, "/browser", ws);
+  await page.getByRole("button", { name: "Chrome पैनल", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Chrome पैनल" });
+  const access = dialog.getByRole("switch", { name: /इस कंप्यूटर पर साइन इन किए हुए Chrome तक पहुँच दें/ });
+  await expect(access).not.toBeChecked();
+  await access.press("Space");
+  await dialog.getByRole("button", { name: "Chrome कोड बनाएँ" }).click();
+  await expect(dialog.locator("code")).toBeVisible();
+  await access.press("Space");
+  await expect(access).not.toBeChecked();
+  await expect(dialog.locator("code")).toHaveCount(0);
+  expect(await app.call("devices.pairings")).toEqual([]);
+  expect(await app.call("browser.profiles", {}, ws)).toEqual(profiles);
 });

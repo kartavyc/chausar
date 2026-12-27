@@ -2,8 +2,8 @@ const words = {
   leave: ["Sign out", "साइन आउट"],
   connect: ["Connect to Chausar", "Chausar से जुड़ें"],
   instructions: [
-    "Open Browser in Chausar and choose Chrome panel. Create a code for the workspace you want to use.",
-    "Chausar में ब्राउज़र खोलें और Chrome पैनल चुनें। अपने वर्कस्पेस के लिए कोड बनाएँ।",
+    "Open Browser in Chausar and choose Chrome panel. Allow access to signed-in Chrome on this computer, then create a Chrome code for your workspace.",
+    "Chausar में ब्राउज़र खोलें और Chrome पैनल चुनें। इस कंप्यूटर पर साइन इन किए हुए Chrome तक पहुँच दें, फिर अपने वर्कस्पेस के लिए Chrome कोड बनाएँ।",
   ],
   privacy: [
     "Only this computer. Access ends when you sign out or quit Chrome. No site cookies are copied.",
@@ -50,8 +50,8 @@ const words = {
     "इस कंप्यूटर पर Chausar नहीं मिल रहा। डेस्कटॉप ऐप खोलकर पोर्ट जाँचें।",
   ],
   denied: [
-    "Use a new member code for a single workspace.",
-    "एक वर्कस्पेस का नया सदस्य कोड इस्तेमाल करें।",
+    "Check Chrome access in Chausar and create a new Chrome code.",
+    "Chausar में Chrome की पहुँच जाँचें और नया Chrome कोड बनाएँ।",
   ],
   unknown: [
     "The reply was lost. Check the chat before sending again.",

@@ -77,7 +77,8 @@ pub(crate) fn panel(headers: &HeaderMap) -> bool {
 }
 
 fn panel_route(req: &Request, host: Option<&str>) -> bool {
-    panel(req.headers())
+    direct_peer(req)
+        && !req.headers().contains_key("x-chausar-relay")
         && host.is_some_and(|h| host_name(h) == "127.0.0.1")
         && req.method() == axum::http::Method::POST
         && matches!(
@@ -99,19 +100,23 @@ fn panel_route(req: &Request, host: Option<&str>) -> bool {
 #[derive(Clone, Copy)]
 pub(crate) struct DirectHost;
 
+fn direct_peer(req: &Request) -> bool {
+    req.extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .is_some_and(|peer| peer.0.ip().is_loopback())
+        && !req.headers().keys().any(|h| {
+            matches!(h.as_str(), "forwarded" | "x-real-ip" | "via") || h.as_str().starts_with("x-forwarded-")
+        })
+}
+
 fn direct(req: &Request, host: Option<&str>) -> bool {
     let loopback = |h: &str| {
         let h = host_name(h);
         h.eq_ignore_ascii_case("localhost") || h.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
     };
-    let Some(peer) = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>() else {
-        return false;
-    };
-    peer.0.ip().is_loopback()
+    direct_peer(req)
+        && !(req.uri().path() == "/rpc" && req.headers().contains_key("x-chausar-relay"))
         && host.is_some_and(loopback)
-        && !req.headers().keys().any(|h| {
-            matches!(h.as_str(), "forwarded" | "x-real-ip" | "via") || h.as_str().starts_with("x-forwarded-")
-        })
         && req.headers().get(header::ORIGIN).is_none_or(|o| {
             o.to_str().is_ok_and(|origin| {
                 DESKTOP_ORIGINS.contains(&origin)
@@ -142,12 +147,13 @@ pub async fn check(State(allowed): State<Arc<Allowed>>, mut req: Request, next: 
     // A website's enquiry form posts here from the client's own domain. That address acts as
     // nobody and takes no credentials (`sites` limits what it keeps), so the site is no reason to refuse.
     let public_form = req.method() == axum::http::Method::POST && req.uri().path().starts_with("/f/");
-    if let Some(origin) = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok())
-        && origin != "null"
-        && !public_form
-        && !panel_route(&req, host.as_deref())
-        && !allowed.origin_ok(origin, host.as_deref())
-    {
+    let origin = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok());
+    let origin_ok = match origin {
+        Some(PANEL) => panel_route(&req, host.as_deref()),
+        None | Some("null") => true,
+        Some(origin) => public_form || allowed.origin_ok(origin, host.as_deref()),
+    };
+    if !origin_ok {
         return refuse(
             StatusCode::FORBIDDEN,
             "Another website tried to reach Chausar.",
@@ -232,6 +238,24 @@ mod tests {
             r.headers_mut().remove(name);
         }
     }
+    #[test]
+    fn panel_needs_a_local_peer_even_with_the_right_address() {
+        let host = Some("127.0.0.1:4000");
+        let mut req =
+            Request::post("/api/pair").header(header::ORIGIN, PANEL).body(axum::body::Body::empty()).unwrap();
+        for (ip, accepted) in [("192.0.2.3:44100", false), ("127.0.0.1:44100", true)] {
+            req.extensions_mut()
+                .insert(axum::extract::ConnectInfo(ip.parse::<std::net::SocketAddr>().unwrap()));
+            assert_eq!(panel_route(&req, host), accepted);
+            assert!(!direct(&req, host));
+        }
+        for name in ["x-forwarded-host", "x-chausar-relay"] {
+            req.headers_mut().insert(name, "local".parse().unwrap());
+            assert!(!panel_route(&req, host));
+            req.headers_mut().remove(name);
+        }
+    }
+
     #[test]
     fn hosts_and_origins() {
         let a = Allowed {

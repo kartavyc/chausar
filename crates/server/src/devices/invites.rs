@@ -53,6 +53,7 @@ pub(super) struct Offer {
     pub workspaces: String,
     pub team_room: Option<String>,
     pub review: Value,
+    pub chrome: bool,
 }
 
 pub(super) fn lookup(db: &Connection, code: &str, now: i64) -> Result<Option<Offer>> {
@@ -65,8 +66,9 @@ pub(super) fn lookup(db: &Connection, code: &str, now: i64) -> Result<Option<Off
 pub(super) fn by_hash(db: &Connection, digest: &str, now: i64) -> Result<Option<Offer>> {
     let row = db
         .query_row(
-            "SELECT id,name,role,workspaces,expires_at,team_room,team_source FROM pairings
-         WHERE code_hash=? AND used_at IS NULL AND expires_at>?",
+            "SELECT id,name,role,workspaces,expires_at,team_room,team_source,chrome_grant IS NOT NULL FROM pairings
+         WHERE code_hash=? AND used_at IS NULL AND expires_at>?
+         AND (chrome_grant IS NULL OR chrome_grant=(SELECT revision FROM chrome_access WHERE enabled=1))",
             params![digest, now],
             |r| {
                 Ok((
@@ -77,11 +79,14 @@ pub(super) fn by_hash(db: &Connection, digest: &str, now: i64) -> Result<Option<
                     r.get::<_, i64>(4)?,
                     r.get::<_, Option<String>>(5)?,
                     r.get::<_, Option<String>>(6)?,
+                    r.get::<_, bool>(7)?,
                 ))
             },
         )
         .optional()?;
-    let Some((id, name, role, stored, expires_at, team_room, team_source)) = row else { return Ok(None) };
+    let Some((id, name, role, stored, expires_at, team_room, team_source, chrome)) = row else {
+        return Ok(None);
+    };
     if !matches!(role.as_str(), "owner" | "member" | "viewer") {
         return Ok(None);
     }
@@ -124,7 +129,7 @@ pub(super) fn by_hash(db: &Connection, digest: &str, now: i64) -> Result<Option<
     // Bind consent to the exact invitation and the presented details, including
     // workspace names. Recheck inside the same transaction that spends it.
     review["revision"] = json!(hash(&json!([id, workspaces, review]).to_string()));
-    Ok(Some(Offer { id, name, role, workspaces, team_room, review }))
+    Ok(Some(Offer { id, name, role, workspaces, team_room, review, chrome }))
 }
 
 pub(super) fn invalid() -> ApiError {
@@ -144,7 +149,7 @@ pub(crate) async fn preview(
         let tx = db.unchecked_transaction()?;
         lookup(&tx, &req.code, app.k.now())
     })?;
-    let Some(offer) = found else {
+    let Some(offer) = found.filter(|o| !o.chrome) else {
         limit.failure(peer.ip());
         return Err(invalid());
     };
