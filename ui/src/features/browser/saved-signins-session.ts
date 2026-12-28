@@ -2,7 +2,7 @@ import type { Me, ProfileKind } from "@/contracts";
 import type { Server } from "@/engine/servers";
 
 type Op = "list" | "unlock" | "lock" | "create" | "update" | "delete";
-type VaultOp = `browser.saved_signins_${Op | `contacts_${Op | "fill"}`}`;
+type VaultOp = "browser.saved_signins_import" | `browser.saved_signins_${Op | `contacts_${Op | "fill"}`}`;
 export type VaultSection = "signins" | "contacts";
 type VaultInput = Record<string, string | Record<string, string>>;
 export type ContactFillResult = "filled" | "expired" | "conflict" | "missing" | "unavailable" | "cancelled";
@@ -26,7 +26,39 @@ type State = {
   pending?: boolean;
   problem?: Problem;
   recovery?: Recovery;
+  imported?: ImportResult;
 };
+
+export type ImportResult =
+  | {
+      imported: number;
+      existing: number;
+      duplicate: number;
+      invalid: number;
+      full: number;
+    }
+  | "invalid";
+
+function importResult(value: unknown): Exclude<ImportResult, "invalid"> | undefined {
+  const data = record(value);
+  if (data.cancelled === true && Object.keys(data).length === 1) return;
+  const { imported, existing, duplicate, invalid, full } = data;
+  const counts = [imported, existing, duplicate, invalid, full];
+  if (
+    Object.keys(data).length !== 5 ||
+    !counts.every((n): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)
+  )
+    throw "unavailable";
+  const total = counts.reduce((a, b) => a + b, 0);
+  if (total < 1 || total > 2000 || Number(imported) > 200) throw "unavailable";
+  return {
+    imported: Number(imported),
+    existing: Number(existing),
+    duplicate: Number(duplicate),
+    invalid: Number(invalid),
+    full: Number(full),
+  };
+}
 
 export function localSigninOwner(
   page: Pick<Location, "protocol" | "host">,
@@ -138,13 +170,15 @@ export function savedSigninsSession(
     for (const listener of listeners) listener();
   }
 
-  function call(op: Op | "fill", input: VaultInput = {}) {
+  function call(op: Op | "fill" | "import", input: VaultInput = {}) {
     try {
       return invoke("saved_signins", {
         op:
-          op === "fill" || section === "contacts"
-            ? `browser.saved_signins_contacts_${op}`
-            : `browser.saved_signins_${op}`,
+          op === "import"
+            ? "browser.saved_signins_import"
+            : op === "fill" || section === "contacts"
+              ? `browser.saved_signins_contacts_${op}`
+              : `browser.saved_signins_${op}`,
         workspace,
         input: { ...input, profile },
       }).then(readEnvelope, () => Promise.reject("unavailable"));
@@ -358,6 +392,41 @@ export function savedSigninsSession(
         if (valid(current)) reset(reason === "expired" ? reason : "unavailable");
       } finally {
         if (checking === current) checking = undefined;
+      }
+    },
+    async importFile() {
+      if (section !== "signins" || state.phase !== "unlocked" || state.pending || !valid(generation)) return;
+      const current = ++generation;
+      const wall = Date.now();
+      const monotonic = performance.now();
+      pending = { kind: "change" };
+      publish({ phase: "unlocked", entries: state.entries, pending: true });
+      let confirmed = false;
+      try {
+        // Only the native picker receives the file. Never pass a path or CSV through this editor.
+        const result = await call("import");
+        if (!valid(current)) return;
+        const imported = importResult(result);
+        if (!imported) {
+          pending = undefined;
+          publish({ phase: "unlocked", entries: state.entries });
+          return;
+        }
+        confirmed = true;
+        const entries = await list();
+        if (!valid(current)) return;
+        pending = undefined;
+        if (imported.imported) setDeadline(wall, monotonic);
+        publish({ phase: "unlocked", entries, imported });
+      } catch (reason) {
+        if (!valid(current)) return;
+        if (!confirmed && reason === "invalid") {
+          pending = undefined;
+          publish({ phase: "unlocked", entries: state.entries, imported: "invalid" });
+        } else {
+          if (!confirmed && reason === "expired") pending = undefined;
+          reset(reason === "expired" ? reason : "unavailable");
+        }
       }
     },
     async fill(

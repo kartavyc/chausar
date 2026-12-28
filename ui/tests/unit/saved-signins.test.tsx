@@ -11,6 +11,7 @@ import {
   type InvokeSignins,
   type VaultSection,
 } from "@/features/browser/saved-signins-session";
+import { SigninImport } from "@/features/browser/signin-import";
 import { prefs } from "@/kit/prefs";
 import { dispatch, Document, type Element } from "./fake-dom";
 
@@ -918,5 +919,115 @@ it("explains a same-time replacement after reopening and keeps the internal refe
     expect(dom.body.textContent).not.toContain(credentials.password);
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+const totals = { imported: 1, existing: 2, duplicate: 3, invalid: 4, full: 5 };
+
+it("asks the shell to choose a file for this profile and reloads only masked entries", async () => {
+  const { native, profile, session } = setup();
+  native
+    .mockResolvedValueOnce(done)
+    .mockResolvedValueOnce(listed())
+    .mockResolvedValueOnce({ ok: totals })
+    .mockResolvedValueOnce(listed(sample))
+    .mockResolvedValue(done);
+  await session.unlock();
+  await session.importFile();
+  expect(native.mock.calls[2]).toEqual([
+    "saved_signins",
+    { op: method("import"), workspace: "workspace", input: { profile } },
+  ]);
+  expect(native.mock.calls.map(([, args]) => args.op)).toEqual(
+    ["unlock", "list", "import", "list"].map(method),
+  );
+  expect(session.getState()).toEqual({ phase: "unlocked", entries: [sample], imported: totals });
+  session.dispose();
+});
+
+it("keeps the current list on cancellation and distinguishes a rejected file", async () => {
+  const { native, session } = setup();
+  native
+    .mockResolvedValueOnce(done)
+    .mockResolvedValueOnce(listed(sample))
+    .mockResolvedValueOnce({ ok: { cancelled: true } })
+    .mockResolvedValueOnce({ error: { code: "invalid_input" } })
+    .mockResolvedValue(done);
+  await session.unlock();
+  await session.importFile();
+  expect(session.getState()).toEqual({ phase: "unlocked", entries: [sample] });
+  await session.importFile();
+  expect(session.getState()).toEqual({ phase: "unlocked", entries: [sample], imported: "invalid" });
+  expect(native).toHaveBeenCalledTimes(4);
+  session.dispose();
+});
+
+it("keeps an interrupted import uncertain if a response is malformed or the refresh fails", async () => {
+  for (const reply of [
+    { ...totals, filename: "fixture.csv" },
+    { ...totals, imported: 201 },
+    { ...totals, invalid: 2000 },
+    totals,
+  ]) {
+    const { native, session } = setup();
+    native
+      .mockResolvedValueOnce(done)
+      .mockResolvedValueOnce(listed())
+      .mockResolvedValueOnce({ ok: reply })
+      .mockResolvedValueOnce({ error: { code: "invalid_input" } })
+      .mockResolvedValue(done);
+    await session.unlock();
+    await session.importFile();
+    expect(session.getState()).toMatchObject({ phase: "locked", entries: [], recovery: "unlock" });
+    expect(session.getState().imported).toBeUndefined();
+    expect(JSON.stringify(session.getState())).not.toContain("fixture.csv");
+    session.dispose();
+  }
+});
+
+it("drops an old file result after locking and unlocking even when a picker is still open", async () => {
+  const { native, session } = setup();
+  const late = Promise.withResolvers<unknown>();
+  native
+    .mockResolvedValueOnce(done)
+    .mockResolvedValueOnce(listed(sample))
+    .mockReturnValueOnce(late.promise)
+    .mockResolvedValueOnce(done)
+    .mockResolvedValueOnce(done)
+    .mockResolvedValueOnce(listed())
+    .mockResolvedValue(done);
+  await session.unlock();
+  const selecting = session.importFile();
+  await session.importFile();
+  session.lock();
+  await session.unlock();
+  late.resolve({ ok: totals });
+  await selecting;
+  expect(session.getState()).toEqual({ phase: "unlocked", entries: [], recovery: "check" });
+  expect(native.mock.calls.map(([, args]) => args.op)).toEqual(
+    ["unlock", "list", "import", "lock", "unlock", "list"].map(method),
+  );
+  session.dispose();
+});
+
+it("names the destination and explains skipped sites in English and Hindi", () => {
+  for (const language of ["en", "hi"] as const) {
+    prefs.set({ ...prefs.get(), language });
+    const markup = renderToStaticMarkup(
+      <SigninImport
+        workspace="Studio"
+        profile="Research"
+        disabled={false}
+        choose={async () => {}}
+        result={totals}
+      />,
+    );
+    expect(markup).toContain("Studio");
+    expect(markup).toContain("Research");
+    expect(markup).toContain('role="status"');
+    expect(markup).toContain(language === "en" ? "Choose CSV and import" : "CSV चुनकर साइन-इन जोड़ें");
+    expect(markup).toContain(
+      language === "en" ? "Rows with repeated sites · 3" : "दोहराई गई साइटों की पंक्तियाँ · 3",
+    );
   }
 });

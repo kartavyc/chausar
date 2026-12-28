@@ -1,4 +1,20 @@
 export const savedSigninsHi = {
+  "Import sign-ins from CSV": "CSV से साइन-इन जोड़ें",
+  "Import into {profile} in {workspace}.": "{workspace} में {profile} प्रोफ़ाइल में साइन-इन जोड़ें।",
+  "Choose a UTF-8 CSV with url, username and password columns. Use HTTPS sites only. The file can contain up to 2,000 rows and 256 KB.":
+    "ऐसी UTF-8 CSV चुनें जिसमें url, username और password कॉलम हों। केवल HTTPS साइटों का उपयोग करें। फ़ाइल में ज़्यादा से ज़्यादा 2,000 पंक्तियाँ हो सकती हैं और उसका आकार 256 KB तक हो सकता है।",
+  "Existing sites stay unchanged. If the file lists a site twice, both rows are skipped. Keep the original file private because anyone who opens it can read the passwords.":
+    "सहेजी गई साइटों में कोई बदलाव नहीं होगा। अगर कोई साइट दो बार है, तो दोनों पंक्तियाँ छोड़ दी जाएँगी। मूल फ़ाइल को निजी रखें क्योंकि इसे खोलने वाला कोई भी व्यक्ति पासवर्ड पढ़ सकता है।",
+  "Choose CSV and import": "CSV चुनकर साइन-इन जोड़ें",
+  "No sign-ins were imported. Check the CSV size, column names and row format, then choose the file again.":
+    "कोई साइन-इन नहीं जोड़ा गया। CSV का आकार, कॉलम के नाम और पंक्तियों का प्रारूप जाँचकर फिर से फ़ाइल चुनें।",
+  "Sign-ins imported · {count}": "जोड़े गए साइन-इन · {count}",
+  "Already saved in this profile · {count}": "इस प्रोफ़ाइल में पहले से सहेजे गए · {count}",
+  "Rows with repeated sites · {count}": "दोहराई गई साइटों की पंक्तियाँ · {count}",
+  "Rows with an invalid site or missing or oversized details · {count}":
+    "गलत साइट या अधूरी या बहुत लंबी जानकारी वाली पंक्तियाँ · {count}",
+  "Skipped because this profile holds 200 sign-ins · {count}":
+    "इस प्रोफ़ाइल में 200 साइन-इन होने के कारण छोड़े गए · {count}",
   "Saved sign-ins": "सहेजे गए साइन-इन",
   "Save one sign-in per HTTPS origin in this profile. Saved usernames and passwords cannot be viewed here.":
     "इस प्रोफ़ाइल में हर HTTPS साइट पते के लिए एक साइन-इन सहेजें। सहेजे गए उपयोगकर्ता नाम और पासवर्ड यहाँ देखे नहीं जा सकते।",

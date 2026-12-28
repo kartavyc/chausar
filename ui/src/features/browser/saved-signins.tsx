@@ -22,6 +22,7 @@ import {
   type SigninEntry,
   type VaultSection,
 } from "./saved-signins-session";
+import { SigninImport } from "./signin-import";
 import { ContactEntries, ContactFill, type ContactPage } from "./contact-profiles";
 
 type Session = ReturnType<typeof savedSigninsSession>;
@@ -37,7 +38,7 @@ type Native = {
   window?: { getCurrentWindow(): { label: string } };
 };
 
-type VaultProfile = Pick<Profile, "id" | "kind">;
+type VaultProfile = Pick<Profile, "id" | "kind"> & Partial<Pick<Profile, "name">>;
 
 export function SavedSignins({ profile }: { profile: VaultProfile }) {
   return <BrowserVault profile={profile} section="signins" />;
@@ -84,6 +85,7 @@ function BrowserVault({
       label={label}
       workspace={workspace.id}
       profile={profile.id}
+      destination={{ workspace: workspace.name || workspace.id, profile: profile.name || profile.id }}
       section={section}
       page={page}
     />
@@ -96,6 +98,7 @@ function SigninDisclosure({
   label,
   workspace,
   profile,
+  destination,
   section,
   page,
 }: {
@@ -104,6 +107,7 @@ function SigninDisclosure({
   label: string;
   workspace: string;
   profile: string;
+  destination: { workspace: string; profile: string };
   section: VaultSection;
   page?: ContactPage;
 }) {
@@ -124,6 +128,7 @@ function SigninDisclosure({
           label={label}
           workspace={workspace}
           profile={profile}
+          destination={destination}
           section={section}
           page={page}
         />
@@ -134,6 +139,7 @@ function SigninDisclosure({
 
 function SigninManager({
   id,
+  destination,
   invoke,
   listen,
   label,
@@ -148,6 +154,7 @@ function SigninManager({
   label: string;
   workspace: string;
   profile: string;
+  destination: { workspace: string; profile: string };
   section: VaultSection;
   page?: ContactPage;
 }) {
@@ -336,6 +343,9 @@ function SigninManager({
           )
         ) : (
           <SigninEntries
+            destination={destination}
+            choose={session.importFile}
+            result={state.imported}
             entries={state.entries}
             pending={state.pending}
             change={session.change}
@@ -349,6 +359,9 @@ function SigninManager({
 type Edit = { kind: "save"; target?: SigninEntry } | { kind: "delete"; target: SigninEntry };
 
 function SigninEntries({
+  destination,
+  choose,
+  result,
   entries,
   pending,
   change,
@@ -357,6 +370,9 @@ function SigninEntries({
   entries: readonly SigninEntry[];
   pending?: boolean;
   change: Session["change"];
+  destination: { workspace: string; profile: string };
+  choose: Session["importFile"];
+  result: ReturnType<Session["getState"]>["imported"];
   lockButton: RefObject<HTMLButtonElement | null>;
 }) {
   const [edit, setEdit] = useState<Edit>();
@@ -445,6 +461,7 @@ function SigninEntries({
           {t("Add sign-in")}
         </Button>
       </div>
+      <SigninImport {...destination} choose={choose} disabled={!!pending || !!edit} result={result} />
       {edit?.kind === "save" && (
         <SigninForm
           target={edit.target}
