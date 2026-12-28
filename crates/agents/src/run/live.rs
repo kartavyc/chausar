@@ -67,6 +67,7 @@ pub(crate) enum SteeringStatus {
 
 struct Turn {
     number: u32,
+    provider: Option<String>,
     cancel: CancellationToken,
     /// Missing when the runtime takes nothing while it works.
     steer: Option<mpsc::Sender<Vec<Input>>>,
@@ -146,8 +147,14 @@ impl Live {
         writer: Arc<Writer>,
     ) {
         let (number, pushed, items) = (run.turn, vec![], HashSet::new());
-        lock(&self.turns)
-            .insert(run.id.clone(), Turn { number, cancel, steer, writer, pushed, items, split: false });
+        let provider = writer.provider();
+        lock(&self.turns).insert(
+            run.id.clone(),
+            Turn { number, provider, cancel, steer, writer, pushed, items, split: false },
+        );
+    }
+    pub(super) fn provider(&self, run: &Run) -> Option<String> {
+        lock(&self.turns).get(&run.id).filter(|t| t.number == run.turn)?.provider.clone()
     }
     /// End this one turn and not the run. One that began since is left alone.
     pub fn cut(&self, run: &str, turn: u64) {

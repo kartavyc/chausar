@@ -4,7 +4,7 @@
 use super::closed;
 use crate::run::live::Live;
 use chausar_kernel::{Code, Error, Event, Kernel, Result};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast::{self, error::RecvError};
@@ -75,7 +75,21 @@ impl Free {
         Ok((!free.closed()?).then_some(free))
     }
     fn closed(&self) -> Result<bool> {
-        self.k.db().read(|c| closed(c, &self.agent, &self.run))
+        self.k.db().read(|c| {
+            if closed(c, &self.agent, &self.run)? {
+                return Ok(true);
+            }
+            // Work already queued by a parent must also respect its current ceiling.
+            Ok(c.prepare_cached(
+                "WITH RECURSIVE parents(id, next) AS (
+                    SELECT p.id, p.parent_run_id FROM runs r JOIN runs p ON p.id=r.parent_run_id
+                      WHERE r.id=?1 AND r.autonomy<>'suggest'
+                    UNION SELECT r.id, r.parent_run_id FROM runs r JOIN parents p ON r.id=p.next
+                ) SELECT 1 FROM parents p JOIN runs r ON r.id=p.id JOIN agents a ON a.id=r.agent_id
+                  WHERE json_extract(a.profile,'$.autonomy')='suggest'",
+            )?
+            .exists([&self.run])?)
+        })
     }
     /// Comes back when the program must stop: this run may not change anything any more, or is
     /// about to be told so.
@@ -130,11 +144,32 @@ impl Bar {
     }
 
     pub async fn put(k: &Kernel, agent: &str) -> Result<Bar> {
+        let bar = Self::reserve(k, agent)?;
+        bar.stop(None).await?;
+        Ok(bar)
+    }
+
+    /// Close admission while the settings transaction fences the turns that will lose access.
+    pub(crate) fn reserve(k: &Kernel, agent: &str) -> Result<Bar> {
         let live = k.ext::<Live>().ok_or_else(|| Error::internal("agents module is not registered"))?;
         *live.free.book().barred.entry(agent.into()).or_default() += 1;
-        let bar = Bar { live, agent: agent.into() };
+        Ok(Bar { live, agent: agent.into() })
+    }
+
+    pub(crate) fn runs(&self) -> BTreeSet<String> {
+        self.live
+            .free
+            .book()
+            .used
+            .values()
+            .filter(|u| u.agents.contains(&self.agent))
+            .map(|u| u.run.clone())
+            .collect()
+    }
+
+    pub(crate) async fn stop(&self, runs: Option<&BTreeSet<String>>) -> Result<()> {
         let start = Instant::now();
-        while bar.still_at_work() {
+        while self.still_at_work(runs) {
             if start.elapsed() > PATIENCE {
                 return Err(Error::new(
                     Code::Timeout,
@@ -144,12 +179,16 @@ impl Bar {
             }
             tokio::time::sleep(LOOK).await;
         }
-        Ok(bar)
+        Ok(())
     }
-    fn still_at_work(&self) -> bool {
+    fn still_at_work(&self, runs: Option<&BTreeSet<String>>) -> bool {
         let b = self.live.free.book();
         let mut any = false;
-        for u in b.used.values().filter(|u| u.agents.contains(&self.agent)) {
+        for u in b
+            .used
+            .values()
+            .filter(|u| u.agents.contains(&self.agent) && runs.is_none_or(|runs| runs.contains(&u.run)))
+        {
             u.stop.cancel();
             any = true;
         }

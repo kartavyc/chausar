@@ -68,6 +68,7 @@ function CarryOn({ run }: { run: Run }) {
     },
   });
   const [note, setNote] = useState(prior?.note ?? "");
+  const review = run.error?.code === "uncertain";
   const over = run.state === "over_budget";
   const [turns, setTurns] = useState(prior?.turns ?? "");
   const [tokens, setTokens] = useState(prior?.tokens ?? "");
@@ -106,7 +107,7 @@ function CarryOn({ run }: { run: Run }) {
       className="mb-6 flex flex-col gap-3 rounded-md border border-line p-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (invalid) return;
+        if (invalid || (review && !note.trim())) return;
         const budget = over
           ? {
               turns: num(turns),
@@ -118,8 +119,9 @@ function CarryOn({ run }: { run: Run }) {
         resume.mutate({ id: run.id, note: note.trim() || null, budget });
       }}
     >
-      <Field label={t("Anything it should know before it goes on")}>
-        <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+      {run.error && <ErrorNote error={run.error} />}
+      <Field label={review ? t("Review note") : t("Anything it should know before it goes on")}>
+        <Textarea rows={2} required={review} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
       {over && (
         <>
@@ -163,7 +165,7 @@ function CarryOn({ run }: { run: Run }) {
         </p>
       )}
       <div>
-        <Button type="submit" disabled={Boolean(invalid)} busy={resume.isPending}>
+        <Button type="submit" disabled={Boolean(invalid) || (review && !note.trim())} busy={resume.isPending}>
           {t("Carry on")}
         </Button>
       </div>

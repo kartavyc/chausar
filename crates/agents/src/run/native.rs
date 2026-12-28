@@ -26,7 +26,7 @@ fn record(tx: &Tx, run: &Run, provider: &str, kind: &str) -> Result<()> {
     Ok(())
 }
 
-fn dispatched(tx: &Tx, run: &Run) -> Result<bool> {
+pub(super) fn dispatched(tx: &Tx, run: &Run) -> Result<bool> {
     Ok(tx
         .prepare_cached(
             "SELECT 1 FROM events WHERE entity_id=? AND workspace_id=? AND topic='runs'
@@ -35,21 +35,24 @@ fn dispatched(tx: &Tx, run: &Run) -> Result<bool> {
         .exists(params![run.id, run.workspace_id, run.turn])?)
 }
 
+pub(super) fn opened_provider(tx: &Tx, run: &Run) -> Result<Option<String>> {
+    Ok(tx
+        .query_row(
+            "SELECT data->>'$.provider_id' FROM events WHERE entity_id=? AND workspace_id=? AND topic='runs'
+         AND kind='acp_turn_opened' AND data->>'$.turn'=?",
+            params![run.id, run.workspace_id, run.turn],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 /// A stream we never finished classifying may have left a private wrapper in the provider's
 /// history. Release its binding before recovery or another turn in this chat can restore it.
 pub(super) fn discard_session(tx: &Tx, run: &Run) -> Result<()> {
-    if run.turn_open {
-        let provider: Option<String> = tx
-            .query_row(
-                "SELECT data->>'$.provider_id' FROM events WHERE entity_id=? AND workspace_id=? AND topic='runs'
-                 AND kind='acp_turn_opened' AND data->>'$.turn'=?",
-                params![run.id, run.workspace_id, run.turn],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(provider) = provider {
-            crate::session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), Some(&provider))?;
-        }
+    if run.turn_open
+        && let Some(provider) = opened_provider(tx, run)?
+    {
+        crate::session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), Some(&provider))?;
     }
     Ok(())
 }

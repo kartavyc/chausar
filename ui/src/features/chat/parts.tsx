@@ -308,13 +308,24 @@ function Card({ kind, id }: { kind: CardKind; id: string }) {
 }
 
 function Trouble({ error }: { error: Extract<Part, { type: "error" }>["error"] }) {
-  const data = (error.data ?? {}) as { connector?: string; connection_id?: string; provider?: string };
+  const data = (error.data ?? {}) as {
+    connector?: string;
+    connection_id?: string;
+    provider?: string;
+    review_run?: unknown;
+  };
+  const run = typeof data.review_run === "string" ? data.review_run : undefined;
+  const mayOpen = useMay("runs.get");
   return (
     <ErrorNote
       className="my-3"
       error={error}
       action={
-        typeof data.connector === "string" ? (
+        run && mayOpen ? (
+          <Button size="sm" onClick={() => openPanel("run", run)}>
+            {t("Open run")}
+          </Button>
+        ) : typeof data.connector === "string" ? (
           <RequiredConnection
             target={data.connection_id ? [data.connector, data.connection_id].join(":") : data.connector}
           />

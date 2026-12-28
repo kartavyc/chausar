@@ -23,6 +23,7 @@ mod paid_media;
 pub(crate) mod removed;
 mod reopen;
 mod review;
+pub(crate) mod revocation;
 mod sign_in_notices;
 pub use review::FinishReview;
 mod routine_follow;

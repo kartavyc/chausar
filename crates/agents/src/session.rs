@@ -149,16 +149,15 @@ pub(super) struct Seen<'a> {
 /// Remember the session of a turn. `had` says one was on record when the turn began: if it is gone
 /// now, or the turn was cut off, something was deleted or forgotten meanwhile and this copy knows it.
 pub(super) fn save(tx: &Tx, run: &Run, provider: &str, seen: Seen<'_>) -> Result<()> {
-    let cut: bool = tx
-        .query_row("SELECT turn<>? FROM runs WHERE id=?", params![run.turn, run.id], |r| r.get(0))
-        .optional()?
-        .unwrap_or(true);
+    if !crate::run::holds(tx, &run.id, run.turn)? {
+        return seen.id.map_or(Ok(()), |s| leave_from_turn(tx, run, provider, s));
+    }
     let there: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE conversation_id=? AND agent_id=? AND provider_id=?)",
         [&run.conversation_id, &run.agent_id, provider],
         |r| r.get(0),
     )?;
-    if cut || seen.had && !there {
+    if seen.had && !there {
         return seen.id.map_or(Ok(()), |s| leave_from_turn(tx, run, provider, s));
     }
     // Stamp the rules assembled for this turn, even if the owner applied a new

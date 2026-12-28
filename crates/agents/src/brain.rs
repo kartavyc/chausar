@@ -3,7 +3,7 @@
 
 use crate::plan::free::{Free, KILLED};
 use crate::types::Provenance;
-use chausar_kernel::{Code, Ctx, Error, Result, ToolSpec, new_id};
+use chausar_kernel::{Autonomy, Code, Ctx, Error, Result, ToolSpec, new_id};
 use chausar_providers::runtime::{Input, ToolHost, TurnEvent, TurnRequest};
 use chausar_providers::{Choice, ProviderHub, Resolved, RunUsage};
 use rusqlite::OptionalExtension;
@@ -115,7 +115,26 @@ async fn run(
         };
         // Work that may not change anything now is thought about without them too (`plan`).
         let agent = t.agent_id.as_deref().unwrap_or_default();
-        let mut free = if may { Free::take(&c.k, agent, &t.run_id).await? } else { None };
+        let mut free = if may && r.runtime.capabilities().executes {
+            Free::take(&c.k, agent, &t.run_id).await?
+        } else {
+            None
+        };
+        if may {
+            let (allowed, working) = c.read(|db| {
+                let run = crate::run::get(db, &t.run_id)?;
+                Ok((
+                    crate::agent::autonomy(db, agent, &run.id)? > Autonomy::Suggest,
+                    run.state == crate::run::RunState::Checking,
+                ))
+            })?;
+            if !working {
+                return Err(Error::new(Code::Cancelled, "This work was stopped."));
+            }
+            if !allowed {
+                free = None;
+            }
+        }
         let cancel = c.cancel.child_token();
         // An empty folder: whatever this runtime can do by itself, there is nothing here to touch.
         let cwd = c.k.home().dir("scratch")?.join(new_id("think"));
@@ -211,7 +230,11 @@ async fn run(
             let ws = c.workspace()?;
             c.k.db().write(|tx| crate::session::leave(tx, ws, &r.provider_id, &s, None))?;
         }
-        if again && out.is_err() && !c.cancel.is_cancelled() {
+        if again
+            && out.is_err()
+            && !c.cancel.is_cancelled()
+            && c.read(|db| Ok(crate::run::get(db, &t.run_id)?.state == crate::run::RunState::Checking))?
+        {
             continue; // the plan comes first now, so it thinks again without tools of its own
         }
         hub.report_turn(&c.k, &r, out.as_ref().err())?;

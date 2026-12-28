@@ -479,7 +479,7 @@ pub fn resume(tx: &Tx, ws: &str, c: &Ctx, i: RunResume) -> Result<Run> {
         tx.execute(
             "INSERT INTO run_inputs(run_id,kind,text,at) VALUES(?,?,?,?)",
             params![run.id, kind::RESUME,
-                "An approved action was interrupted and its outcome is uncertain. Follow the review note for what remains. Do not repeat the action while its outcome is uncertain.",
+                "An action was interrupted and its outcome is uncertain. Follow the review note for what remains. Do not repeat the action while its outcome is uncertain.",
                 tx.now],
         )?;
     }

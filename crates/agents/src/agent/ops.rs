@@ -360,17 +360,18 @@ pub(crate) fn register(s: &mut Setup) {
             }
             // Plan first holds from the moment it is saved, so a program that works with tools of
             // its own is stopped before that. Its work goes on without them.
-            let _bar = match i.plan_first == Some(true)
-                && !c.read(|db| in_workspace(db, &ws, &i.id))?.profile.plan_first
-            {
+            let before = c.read(|db| in_workspace(db, &ws, &i.id))?;
+            let lowering = i.autonomy.is_some_and(|level| level < before.profile.autonomy);
+            let revocation = crate::run::revocation::Revocation::reserve(&c.k, &i.id, i.autonomy)?;
+            let _bar = match i.plan_first == Some(true) && !before.profile.plan_first && !lowering {
                 true => Some(Bar::put(&c.k, &i.id).await?),
                 false => None,
             };
             let changing_dirs = i.extra_dirs.is_some();
             let agreed = c.agreed()?;
-            c.write(|tx| {
+            let (agent, stopped) = c.write(|tx| {
+                let previous = in_workspace(tx, &ws, &i.id)?;
                 if let Some(seen) = i.expected_notify.filter(|_| i.notify.is_some()) {
-                    let previous = in_workspace(tx, &ws, &i.id)?;
                     if previous.state == AgentState::Archived || previous.profile.notify != seen {
                         return Err(Error::conflict(
                             "This setting changed elsewhere. Check the latest text before saving.",
@@ -386,8 +387,13 @@ pub(crate) fn register(s: &mut Setup) {
                 if changing_dirs {
                     dirs::hold(agreed.as_ref(), &agent.profile.extra_dirs)?;
                 }
-                Ok(agent)
-            })
+                let stopped = revocation.as_ref().map(|r| r.apply(tx, &previous, &agent)).transpose()?;
+                Ok((agent, stopped))
+            })?;
+            if let Some((r, stopped)) = revocation.zip(stopped) {
+                r.finish(stopped).await?;
+            }
+            Ok(agent)
         },
     );
     o.add(Op::read("agents.get", "Look at one agent"), |c: Ctx, i: ById| async move {

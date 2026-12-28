@@ -831,6 +831,8 @@ export const hi = {
   "Before it was edited": "बदलने से पहले",
   "It carries on": "यह आगे बढ़ रहा है",
   "Anything it should know before it goes on": "आगे बढ़ने से पहले इसे कुछ बताना हो तो",
+  "Review note": "समीक्षा का नोट",
+  "Open run": "काम खोलें",
   "It stopped at a limit. Its limits now: {limits}. Give it more where it ran out.":
     "यह एक सीमा पर रुक गया। अभी की सीमाएँ: {limits}। जहाँ खत्म हुआ वहाँ और दें।",
   "{n} turns": "{n} बार",

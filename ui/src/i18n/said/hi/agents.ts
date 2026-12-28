@@ -3,6 +3,14 @@ import type { Words } from "../../said-match";
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
   "An approved tool may have run.": "हो सकता है कि मंज़ूर किया गया टूल चल चुका हो।",
+  "This turn stopped because the agent’s autonomy was lowered.":
+    "एजेंट को अपने आप काम करने की कम छूट दी गई, इसलिए यह बारी रुक गई।",
+  "A tool may have acted before the agent’s autonomy was lowered.":
+    "हो सकता है कि एजेंट को कम छूट दिए जाने से पहले कोई टूल चल चुका हो।",
+  "Continue the run when you are ready.": "जब आप तैयार हों, तब काम जारी रखें।",
+  "The agent settings were saved. A program is still stopping.":
+    "एजेंट की सेटिंग सहेज दी गई है। एक प्रोग्राम अभी रुक रहा है।",
+  "Open the interrupted run to review what happened.": "क्या हुआ, इसकी समीक्षा करने के लिए रुका हुआ काम खोलें।",
   "Check what the tool did, then add a note explaining what still needs to be done before continuing.":
     "जाँचें कि टूल ने क्या किया। आगे बढ़ने से पहले एक नोट में लिखें कि क्या करना बाकी है।",
   "This task needs a review of an action that may have happened.":
