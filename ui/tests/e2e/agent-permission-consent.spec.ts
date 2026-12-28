@@ -23,9 +23,9 @@ test("creating an autonomous agent needs consent and leaves peers' permissions i
   const review = page.getByRole("dialog", { name: "Check and add" });
   const nativeTools = /use their own tools to read or change files and run commands/;
   await expect(review.getByText(nativeTools)).toBeVisible();
-  await expect(review.getByRole("radio", { name: /Prepares, then asks/ })).toBeChecked();
+  await expect(review.getByRole("radio", { name: /^Prepares, then asks/ })).toBeChecked();
   await expect(review.getByRole("switch", { name: /Review the plan/ })).toBeChecked();
-  await review.getByRole("radio", { name: /Runs it alone/ }).click();
+  await review.getByRole("radio", { name: /^Runs it alone/ }).click();
   const add = review.getByRole("button", { name: "Add Researcher" });
   const consent = page.getByRole("dialog", { name: "Add Researcher with these permissions?" });
   await add.press("Enter");
@@ -44,7 +44,7 @@ test("creating an autonomous agent needs consent and leaves peers' permissions i
   expect(await get(peer.id)).toMatchObject(peerPermissions);
 
   await page.goto(app.url + `/agents/${peer.id}?tab=may`);
-  await page.getByRole("radio", { name: /Runs it alone/ }).click();
+  await page.getByRole("radio", { name: /^Runs it alone/ }).click();
   const expand = page.getByRole("dialog", { name: "Let Mira do more?" });
   await expect(expand.getByText("Sending messages, without asking you")).toBeVisible();
   await expect(
