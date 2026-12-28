@@ -187,14 +187,14 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Browser → Clear one site | Cancel once, then confirm the exact site and selected profile. Verify that cancellation keeps the cookie and confirmation reloads the tab without it. | browser-site-reset | 1 | |
 | Chat → Point to page elements | Select two controls, including one with a duplicate caption. Change the page or revoke access before sending. Keep the question and require a new selection. Review the selected text before adding it to a draft. | browser-elements | 5 | picker.png phone-hi.png |
 | Files → App Studio | Create two projects and check chat separation. Try an interaction and restore a prior version. Block a stale edit and check a narrow Hindi layout. | app-studio | 4 | |
-| Chat → Browser | Open a tab from a draft, watch it, take control and return it without sharing the page automatically. | chat-browser | 3 | watch.png picker-hi.png |
+| Chat → Browser | Open a tab from a draft, watch it, take control and return it without sharing the page automatically. | chat-browser | 5 | watch.png picker-hi.png |
 | Connections → Meeting credentials | Refuse a custom Recall endpoint before sending any credentials. The release check also rejects the exact development origin. | meeting-region | 1 | |
 | Chat → Recover a meeting | Lose a join confirmation. Verify the participant before leaving and review a new visit only after the first departure is confirmed. | chat-meeting-recovery | 1 | |
 | Chat → Online meetings | Select one of two simulated accounts, approve a join and edit a group reply. Reopen, avoid a duplicate and check that a partial transcript carries its warning into the download. | chat-meeting-online | 2 | meeting-consent.png meeting-edited.png |
 | Connections → Microsoft Teams and Feishu / Lark | Check owner-only setup, direct chat selection, reviewed text and rejection after a newer message in English and Hindi. Use local callbacks and fixture messages without delivering a reply. | teams-lark | 4 | |
 | Connections → WhatsApp linked device | Cancel, expire and replace a QR code. Import one direct chat, then include sent texts only with fresh consent. Review a direct reply with an exact file revision, then test a stop arriving before dispatch, duplicate handling and unlinking. Uses a local bridge stand-in. | whatsapp-device | 1 | |
 | Inbox → Phone calls | Change a reviewed call and confirm the edited message once. Stop it. Reply on the line, drop a forgotten caller and reject stale approval. Test delayed hangup status and missing references. | phone | 3 | |
-| Customers → Linked records | Follow agreements, leads and payments back to the original records. Check reversals, same-name customers, viewer access and a narrow Hindi screen. | customer-records | 4 | |
+| Customers → Linked records | Follow agreements, leads and payments back to the original records. Check reversals, same-name customers, viewer access and a narrow Hindi screen. | customer-records | 6 | |
 | Customers → Daily follow-ups | Check the source of an overdue promise. Copy an edited draft, complete the promise and check the prompt disappears without sending anything. Check the warning and two opposing drafts with 66 linked commitments. | customer-brief | 3 | customer-brief.png |
 | Chat → Meeting notes | Review the local transcript before deciding what to share with a chat. | chat-meeting | 6 | review.png local.png |
 | Start → Local counts | Try setup without consent. Enable counting, revoke it from another window, try a paired reader and inspect the diagnostics file for private data. | optional-usage | 5 | |
@@ -333,7 +333,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → First responder | Change the lead, reload, reply to the former lead and remove them. Check the recipient for each request. | channel-first-responder | 1 | |
 | Settings → Git commit credit | Turn on optional credit for the server. Override the choice on one agent and restore inheritance. Check Hindi and reload. | commit-attribution | 2 | |
 | Select API tools | Review the saved specification, then check that only the chosen OpenAPI operations and GraphQL queries are offered. | api-tools | 1 | |
-| Review an API change | Decline the first request, allow the next once and check the uncertain receipt after a service error. | api-writes | 2 | |
+| Review an API change | Decline the first request, allow the next once and check the uncertain receipt after a service error. | api-writes | 3 | |
 | Review a standing permission | Compare the current and proposed rule, then change the saved rule before answering in each autonomy setting. | chat-permission-change | 4 | |
 | Recall an old arrangement | Check the source of a disputed memory, settle it and search past notes in English and Hindi. | memory | 2 | |
 | Manage model choices | Pin and hide models, reload and check that the changes stay in one workspace without switching its AI. | model-list | 1 | |
@@ -352,6 +352,10 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Customers → Leads | Record, filter and clear a lead source. Change tags and former status while a second editor holds a stale draft. | customers-add | 3 | |
 | Routines → Track changes | Check a list in English and Hindi. Ignore untracked edits and record a nonmatching change before the item qualifies again. | routine-tracking | 3 | |
 | Agents → Skills | Remove the last assigned skill, change defaults and handle a late read without expanding access. | skill-access | 4 | |
+| Chat → Provider helpers | Inspect reported helper progress, reopen the conversation and distinguish private inputs from ordinary step labels. | chat-provider-help | 1 | |
+| Customers → Convert a lead | Review a qualified lead, recover from a concurrent change and reopen the linked customer after restart in English and Hindi. | lead-conversion | 2 | |
+| Dashboards → Update an existing link | Review all pages, publish the chosen revision at the same URL and check its existing protection. | dashboard-share-update | 1 | |
+| Connections → Answer a tool | Choose reviewed form values once and keep them out of chat. Check titled choices and empty selections in Hindi. | mcp-forms | 2 | |
 
 ## Repeat locally
 

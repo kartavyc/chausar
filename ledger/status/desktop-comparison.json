@@ -486,8 +486,8 @@
       {
         "id": "OB-workspace-014",
         "status": "partial",
-        "file": "ui/tests/e2e/bank-reversal.spec.ts",
-        "note": "Two desktop checks cover bank reversals across restart. Two engine checks cover erasure, including different fee buyers and contacts, while keeping reversal history. Connected payment sync remains open."
+        "file": "ui/tests/e2e/lead-conversion.spec.ts",
+        "note": "Reviewed lead conversion links one customer atomically and survives restart. Desktop tests cover tags, sources, payments and changes to recurring terms, including a stale edit. Connected payment sync remains unverified."
       },
       {
         "id": "OB-workspace-015",
@@ -2299,7 +2299,7 @@
         "name": "Prompt before sharing more information",
         "status": "partial",
         "file": "ui/tests/e2e/mcp-forms.spec.ts",
-        "note": "The owner can review a short form during an authorised lookup. Website redirects and questions during write operations are declined.",
+        "note": "During authorized lookups the owner can review titles, defaults and bounded multiple choices in English and Hindi. Replies use the selected wire values once. URL redirects and questions during writes remain unavailable.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-elicitation.ts"
         ]
@@ -2332,7 +2332,7 @@
         "name": "Import selected OpenAPI actions",
         "status": "partial",
         "file": "ui/tests/e2e/api-writes.spec.ts",
-        "note": "Desktop checks import selected read operations and review a PATCH. Declining sends nothing. A 503 after submission records uncertain delivery and makes no second request. Multipart uploads, DELETE and live services remain open.",
+        "note": "The local bridge imports selected reads, JSON writes and separately selected DELETE operations. Tests confirm exact owner review and one attempt after uncertain delivery. Multipart uploads and live services remain unverified.",
         "upstream": [
           "packages/adapters/src/integrations/installed-api-tools.ts"
         ]
@@ -3589,8 +3589,8 @@
         "area": "Pages & media",
         "name": "Keep a public link on the latest page revision",
         "status": "partial",
-        "file": "ui/src/features/dashboards/share-dialog.tsx",
-        "note": "Publication previews a snapshot with its own protection. Later edits leave the published copy unchanged. The live view requires separate access.",
+        "file": "ui/tests/e2e/dashboard-share-update.spec.ts",
+        "note": "An owner can update a protected snapshot at the same URL after reviewing all pages. Concurrent grant or data changes invalidate review. Publication remains explicit rather than automatic.",
         "upstream": [
           "apps/api/src/content/pages.ts"
         ]
@@ -3792,8 +3792,8 @@
         "area": "Conversation",
         "name": "React to a question or a takeover request",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-question-reaction.spec.ts",
-        "note": "English and Hindi tests verify that cancelling a reaction leaves the question unanswered and that confirmation saves one answer across reload. Returning control of a computer still requires the dedicated handoff.",
+        "file": "ui/tests/e2e/chat-browser.spec.ts",
+        "note": "English and Hindi tests cover confirming or cancelling reactions to ordinary questions and browser handoffs. A reaction alone cannot return control. Other computer handoffs remain unverified.",
         "upstream": [
           "apps/api/src/threads/thread-reactions.ts"
         ]
