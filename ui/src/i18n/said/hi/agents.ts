@@ -802,6 +802,7 @@ export const hi: Words = {
   "Try it again when Chausar is steady.": "जब Chausar स्थिर हो जाए तब इसे फिर आज़माएँ।",
   "Turn a skill on or off": "स्किल चालू या बंद करें",
   "Turn down a proposed skill": "सुझाई गई स्किल ठुकराएँ",
+  "Unpin a message before adding another.": "दूसरा संदेश पिन करने से पहले किसी संदेश का पिन हटाएँ।",
   "Use a colour like #3366ff.": "#3366ff जैसा रंग इस्तेमाल करें।",
   "Use a shorter name.": "छोटा नाम इस्तेमाल करें।",
   "Use an operation that only reads.": "ऐसा ऑपरेशन इस्तेमाल करें जो सिर्फ़ पढ़ता हो।",

@@ -115,7 +115,9 @@ export function useMessageMenu(
   const cancelDelete = useRef<HTMLButtonElement>(null);
   const selection = useRef<HTMLTextAreaElement>(null);
   const react = useAction("messages.react");
-  const pin = useAction("messages.pin");
+  const pin = useAction("messages.pin", {
+    onSuccess: (saved) => toast(saved.pinned ? t("Message pinned.") : t("Message unpinned.")),
+  });
   const remove = useAction("messages.remove", { onSuccess: () => setDeleting(false) });
   const hasRemove = useHas("messages.remove");
   const branch = useAction("conversations.branch", { onSuccess: (c) => go(`/chat/${c.id}`) });
@@ -153,6 +155,7 @@ export function useMessageMenu(
       can("messages.pin") && {
         label: m.pinned ? t("Unpin") : t("Pin"),
         icon: m.pinned ? PinOff : Pin,
+        disabled: pin.isPending,
         onSelect: () => pin.mutate({ id: m.id, pinned: !m.pinned }),
       },
     canSpeak &&

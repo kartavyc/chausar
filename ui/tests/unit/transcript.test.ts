@@ -42,6 +42,49 @@ describe("Transcript", () => {
     expect(t.list.map((m) => m.seq)).toEqual([28, 29, 30]);
     expect(t.complete).toBe(false);
   });
+  it("can reach a pin more than 5,000 messages back without leaving a gap", async () => {
+    const t = new Transcript();
+    t.newest([msg(5_102), msg(5_101)], 2);
+    const pageBefore = vi.fn(async (id: string, limit: number) => {
+      const seq = Number(id.slice(1));
+      return Array.from({ length: Math.min(seq - 1, limit) }, (_, i) => msg(seq - 1 - i));
+    });
+    expect(await t.reach(msg(1), pageBefore)).toBe(true);
+    expect(t.list.map(({ seq }) => seq)).toEqual(Array.from({ length: 5_102 }, (_, i) => i + 1));
+    expect(pageBefore).toHaveBeenCalledTimes(51);
+  });
+  it("stops paging when the target has been removed or the jump is cancelled", async () => {
+    const t = new Transcript();
+    t.newest([msg(6)], 1);
+    const signal = new AbortController();
+    expect(
+      await t.reach(
+        msg(3),
+        async () => {
+          signal.abort();
+          return [msg(5), msg(4), msg(3)];
+        },
+        signal.signal,
+      ),
+    ).toBe(false);
+    expect(t.list.map(({ seq }) => seq)).toEqual([6]);
+    expect(await t.reach(msg(3), async () => [msg(5), msg(4), msg(2), msg(1)])).toBe(false);
+    expect(t.list.map(({ seq }) => seq)).toEqual([1, 2, 4, 5, 6]);
+  });
+  it("does not join an older page to a newer window that has lost its anchor", async () => {
+    const t = new Transcript();
+    t.newest([msg(105), msg(104)], 2);
+    const pageBefore = vi.fn(async (id: string) => {
+      if (id === "m104") {
+        t.newest([msg(150), msg(149)], 2);
+        return [msg(103), msg(102), msg(101)];
+      }
+      return Array.from({ length: 48 }, (_, i) => msg(148 - i));
+    });
+    expect(await t.reach(msg(102), pageBefore)).toBe(true);
+    expect(pageBefore.mock.calls.map(([id]) => id)).toEqual(["m104", "m149"]);
+    expect(t.list.map(({ seq }) => seq)).toEqual(Array.from({ length: 50 }, (_, i) => i + 101));
+  });
 });
 
 const half = (text: string, state = "writing") =>

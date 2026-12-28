@@ -6,28 +6,46 @@ import { type Conversation, asError, opQuery, useEngine, useWorkspace } from "@/
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, IconButton, Time, Waiting } from "@/kit";
 import { useWho } from "@/features/agents/use-agents";
-import { Link } from "@/shell/router";
+import { Link, usePlace } from "@/shell/router";
+import { useMay } from "@/shell/role";
 import { textOf } from "./parts";
 
-const to = (c: Conversation, message: string) => `/chat/${c.id}?message=${message}`;
+const to = (c: Conversation, message: string) => `/chat/${c.id}?message=${encodeURIComponent(message)}`;
 
-export function PinnedHere({ conversation: c }: { conversation: Conversation }) {
+export function PinnedHere({
+  conversation: c,
+  revisit,
+}: {
+  conversation: Conversation;
+  revisit: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
+  const canRead = useMay("messages.list");
+  if (!canRead) return null;
   return (
     <>
       <IconButton ref={opener} icon={Pin} label={t("Pinned messages")} onClick={() => setOpen(true)} />
       <Dialog open={open} onOpenChange={setOpen} title={t("Pinned messages")} returnTo={opener}>
-        {open && <Pins conversation={c} close={() => setOpen(false)} />}
+        {open && <Pins conversation={c} close={() => setOpen(false)} revisit={revisit} />}
       </Dialog>
     </>
   );
 }
 
-function Pins({ conversation: c, close }: { conversation: Conversation; close: () => void }) {
+function Pins({
+  conversation: c,
+  close,
+  revisit,
+}: {
+  conversation: Conversation;
+  close: () => void;
+  revisit: () => void;
+}) {
   const who = useWho();
   const engine = useEngine();
   const ws = useWorkspace().id;
+  const { path, query } = usePlace();
   const size = 100;
   const list = (before: string | null) =>
     opQuery(engine, ws, "messages.list", { conversation_id: c.id, pinned: true, limit: size + 1, before }, [
@@ -49,6 +67,7 @@ function Pins({ conversation: c, close }: { conversation: Conversation; close: (
   const entries = pins.data?.pages.flatMap((page) => page.entries) ?? [];
   return (
     <div className="max-h-[60vh] overflow-y-auto">
+      <p className="pb-2 text-sm text-mute">{t("You can pin up to 20 messages in this conversation.")}</p>
       {pins.isPending ? (
         <Waiting />
       ) : pins.isError && !pins.isFetchNextPageError ? null : !entries.length ? (
@@ -56,16 +75,34 @@ function Pins({ conversation: c, close }: { conversation: Conversation; close: (
       ) : (
         <ul className="flex flex-col gap-px">
           {entries.map((m) => (
-            <li key={m.id} className="relative rounded-md px-2 py-1.5 hover:bg-hover">
+            <li key={m.id}>
               <Link
                 to={to(c, m.id)}
-                onClick={close}
-                className="flex gap-2 text-sm text-mute after:absolute after:inset-0"
+                onClick={(event) => {
+                  if (
+                    event.defaultPrevented ||
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.button
+                  )
+                    return;
+                  close();
+                  if (path === `/chat/${c.id}` && query.get("message") === m.id) {
+                    event.preventDefault();
+                    revisit();
+                  }
+                }}
+                className="block rounded-md px-2 py-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
               >
-                <span className="min-w-0 truncate">{who.actor(m.sender)}</span>
-                <Time at={m.created_at} className="ml-auto shrink-0" />
+                <span className="flex gap-2 text-sm text-mute">
+                  <span className="min-w-0 truncate">{who.actor(m.sender)}</span>
+                  <Time at={m.created_at} className="ml-auto shrink-0" />
+                </span>
+                <span dir="auto" className="line-clamp-3 wrap-anywhere">
+                  {textOf(m.parts) || t("A file or a picture")}
+                </span>
               </Link>
-              <p className="line-clamp-3 wrap-anywhere">{textOf(m.parts) || t("A file or a picture")}</p>
             </li>
           ))}
         </ul>

@@ -33,7 +33,8 @@ const sameSender = (a: Message, b: Message) =>
   (a.sender.kind !== "person" || b.sender.kind !== "person" || a.sender.device_id === b.sender.device_id) &&
   (a.sender.kind !== "agent" || b.sender.kind !== "agent" || a.sender.agent_id === b.sender.agent_id);
 
-export type TranscriptHandle = { goTo: (id: string) => Promise<void>; toEnd: () => void };
+type Jump = { signal?: AbortSignal; find?: boolean };
+export type TranscriptHandle = { goTo: (id: string, options?: Jump) => Promise<void>; toEnd: () => void };
 
 export function TranscriptView({
   data,
@@ -133,42 +134,52 @@ export function TranscriptView({
   );
 
   const goTo = useCallback(
-    async (id: string, findSignal?: AbortSignal) => {
+    async (id: string, { signal: cancel, find }: Jump = {}) => {
+      if (cancel?.aborted) return;
       const signal = seek();
-      findSignal?.addEventListener("abort", dismiss, { once: true, signal });
+      cancel?.addEventListener("abort", dismiss, { once: true, signal });
+      const missing = () => {
+        if (!find) toastError({ message: t("Could not reach that message.") });
+        dismiss();
+      };
       const loaded = await reach(id, signal).catch((error) => {
-        if (!signal.aborted) toastError(asError(error));
+        if (!signal.aborted) {
+          toastError(asError(error));
+          dismiss();
+        }
         return false;
       });
       if (signal.aborted) return;
-      if (!loaded) return dismiss();
+      if (!loaded) return missing();
       const scroll = (attempt = 0) => {
         if (signal.aborted) return;
         const i = store.getList().findIndex((m) => m.id === id);
-        if (i < 0) return dismiss();
-        if (findSignal) {
-          const retry = () => {
-            if (attempt < 4) requestAnimationFrame(() => scroll(attempt + 1));
-            else dismiss();
-          };
-          // The store can have the older page before the virtual list has committed it.
-          if (v.options.getItemKey(i) !== id) return retry();
-          v.scrollToIndex(i, {
-            align: "center",
-            onSettled: () => {
-              if (signal.aborted) return;
-              // Live updates can move the index while the virtualizer measures the row.
+        if (i < 0) return missing();
+        const retry = () => {
+          if (attempt < 8) requestAnimationFrame(() => scroll(attempt + 1));
+          else missing();
+        };
+        // The store can have the older page before the virtual list has committed it.
+        if (v.options.getItemKey(i) !== id) return retry();
+        v.scrollToIndex(i, {
+          align: "center",
+          onSettled: () => {
+            if (signal.aborted) return;
+            // Live updates can move the index while the virtualizer measures the row.
+            if (find) {
               if (revealFindText(box.current, id)) dismiss();
               else retry();
-            },
-          });
-          return;
-        }
-        v.scrollToIndex(i, { align: "center" });
-        dismiss();
-        setFound(id);
-        clearTimeout(flash.current);
-        flash.current = setTimeout(() => setFound(null), 1600);
+              return;
+            }
+            const row = box.current?.querySelector(`#${CSS.escape(id)}`)?.getBoundingClientRect();
+            const view = box.current?.getBoundingClientRect();
+            if (!row || !view || row.bottom <= view.top || row.top >= view.bottom) return retry();
+            dismiss();
+            setFound(id);
+            clearTimeout(flash.current);
+            flash.current = setTimeout(() => setFound(null), 1600);
+          },
+        });
       };
       requestAnimationFrame(() => scroll());
     },
@@ -178,7 +189,7 @@ export function TranscriptView({
   useEffect(() => {
     if (!activeMatch || !ready) return;
     const seek = new AbortController();
-    void goTo(activeMatch, seek.signal);
+    void goTo(activeMatch, { signal: seek.signal, find: true });
     return () => seek.abort();
   }, [activeMatch, findQuery, ready, goTo]);
 

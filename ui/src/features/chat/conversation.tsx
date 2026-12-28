@@ -39,6 +39,7 @@ import { BrowserHandoffs } from "./browser-handoff";
 export function ConversationView({
   conversation: c,
   goTo,
+  pinVisit,
   find,
   beside,
   docked,
@@ -46,6 +47,7 @@ export function ConversationView({
   conversation: Conversation;
   /** A message to show, from search or a pin. */
   goTo?: string | null;
+  pinVisit?: number;
   find?: ChatFind;
   /** In the side panel, where the main conversation keeps its keys. */
   beside?: boolean;
@@ -91,9 +93,14 @@ export function ConversationView({
   useShortcut("mod+.", stopAll, canStop && !beside);
 
   const last = data.messages.length > 0;
+  const jumpReady = last || Boolean(data.latest.data);
+  const reader = data.reader;
   useEffect(() => {
-    if (goTo && last) void view.current?.goTo(goTo);
-  }, [goTo, last]);
+    if (!goTo || !jumpReady) return;
+    const jump = new AbortController();
+    void view.current?.goTo(goTo, { signal: jump.signal });
+    return () => jump.abort();
+  }, [goTo, jumpReady, pinVisit, reader]);
   const { take } = writer;
   useEffect(() => {
     if (writes && !mode.source.get().team && pendingReply.current)
@@ -144,7 +151,7 @@ export function ConversationView({
           quote={ask && c.state === "open" ? (text) => composer.current?.quote(text) : undefined}
         />
       )}
-      {last || !data.latest.data ? (
+      {last || !data.latest.data || goTo ? (
         <MessageReader value={speech.owned}>
           <SkillTarget
             value={

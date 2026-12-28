@@ -4,10 +4,12 @@ use super::{
     Message, MessageMachine, MessageState, TEAM_POST, append, forget_sessions, fts_query, get, human_reader,
     in_workspace, index, load, sender,
 };
+mod pins;
+
 use crate::conversation;
 use crate::types::*;
 use chausar_kernel::{ById, Ctx, DONE, Effect, Error, Ms, NewEvent, Op, Result, Setup};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, named_params, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -97,20 +99,32 @@ pub(crate) fn register(s: &mut Setup) {
     super::forward::register(s);
     let o = &mut s.ops;
     o.add(
-        Op::read("messages.list", "Read a conversation").describe("Messages in a conversation, newest first. Page back with `before`."),
+        Op::read("messages.list", "Read a conversation")
+            .describe("Messages in a conversation, newest first. Page back with `before`."),
         |c: Ctx, i: MessagesList| async move {
             let ws = c.workspace()?.to_string();
             let human = human_reader(&c.actor);
             c.read(|db| {
                 conversation::in_workspace(db, &ws, &i.conversation_id)?;
-                let seq = |id: &Option<String>| id.as_deref()
-                    .map(|id| visible(db, human, get(db, id)?).map(|m| m.seq))
-                    .transpose();
+                let seq = |id: &Option<String>| {
+                    id.as_deref().map(|id| visible(db, human, get(db, id)?).map(|m| m.seq)).transpose()
+                };
                 let mut q = db.prepare_cached(&format!(
-                    "SELECT * FROM messages WHERE conversation_id=?1 AND (?2 IS NULL OR seq<?2) AND (?3 IS NULL OR seq>?3)
-                     AND (?4=0 OR pinned=1) AND (?6 OR NOT {TEAM_POST}) ORDER BY seq DESC LIMIT ?5",
+                    "SELECT * FROM messages WHERE conversation_id=:conversation
+                     AND (:before IS NULL OR seq<:before) AND (:after IS NULL OR seq>:after)
+                     AND (NOT :pinned OR (pinned=1 AND {})) AND (:human OR NOT {TEAM_POST})
+                     ORDER BY seq DESC LIMIT :limit",
+                    pins::HAS_CONTENT,
                 ))?;
-                let mut rows = q.query(params![i.conversation_id, seq(&i.before)?, seq(&i.after)?, i.pinned, i.limit.unwrap_or(60).clamp(1, 500), human])?;
+                let mut rows = q.query(named_params! {
+                    ":conversation": i.conversation_id,
+                    ":before": seq(&i.before)?,
+                    ":after": seq(&i.after)?,
+                    ":pinned": i.pinned,
+                    ":human": human,
+                    ":limit": i.limit.unwrap_or(60).clamp(1, 500),
+                    ":forgotten": chausar_kernel::forget::GONE,
+                })?;
                 let mut out: Vec<Message> = vec![];
                 while let Some(r) = rows.next()? {
                     out.push(visible(db, human, load(db, r)?)?);
@@ -249,21 +263,10 @@ pub(crate) fn register(s: &mut Setup) {
             })
         },
     );
-    o.add(Op::write("messages.pin", "Pin a message"), |c: Ctx, i: MessagePin| async move {
-        let ws = c.workspace()?.to_string();
-        c.write(|tx| {
-            let m = visible(tx, human_reader(&c.actor), in_workspace(tx, &ws, &i.id)?)?;
-            tx.execute("UPDATE messages SET pinned=? WHERE id=?", params![i.pinned, i.id])?;
-            tx.emit(NewEvent::new(
-                &ws,
-                "messages",
-                "updated",
-                &i.id,
-                json!({"conversation_id": m.conversation_id}),
-            ))?;
-            visible(tx, human_reader(&c.actor), get(tx, &i.id)?)
-        })
-    });
+    o.add(
+        Op::write("messages.pin", "Pin a message"),
+        |c: Ctx, i: MessagePin| async move { pins::set(&c, i) },
+    );
     o.add(
         Op::new(Effect::Delete, "messages.remove", "Delete a message").ui_only(),
         |c: Ctx, i: ById| async move {

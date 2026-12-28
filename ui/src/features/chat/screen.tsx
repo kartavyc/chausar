@@ -91,6 +91,7 @@ function Opened({ id }: { id: string }) {
   // Keep the same Page and list throughout loading. Remounting the
   // header drops keyboard focus just before the composer appears.
   const { query } = usePlace();
+  const [pinVisit, setPinVisit] = useState(0);
   const { jumpingRef } = useListNavigation();
   const loaded = c?.id;
   useLayoutEffect(() => {
@@ -117,11 +118,17 @@ function Opened({ id }: { id: string }) {
       tools={computers}
       up={up}
       flush
-      actions={c && <ChatActions c={c} find={find} />}
+      actions={c && <ChatActions c={c} find={find} revisitPin={() => setPinVisit((visit) => visit + 1)} />}
     >
       <Split current={id}>
         {c ? (
-          <ConversationView key={c.id} conversation={c} goTo={query.get("message")} find={find} />
+          <ConversationView
+            key={c.id}
+            conversation={c}
+            goTo={query.get("message")}
+            pinVisit={pinVisit}
+            find={find}
+          />
         ) : q.error ? (
           <ErrorNote
             className="m-6"
@@ -136,7 +143,7 @@ function Opened({ id }: { id: string }) {
   );
 }
 
-function ChatActions({ c, find }: { c: Conversation; find: ChatFind }) {
+function ChatActions({ c, find, revisitPin }: { c: Conversation; find: ChatFind; revisitPin: () => void }) {
   const [usage, show] = useState<string>();
   const canRead = useMay("conversations.context");
   const context = useOp(
@@ -175,7 +182,7 @@ function ChatActions({ c, find }: { c: Conversation; find: ChatFind }) {
       <Beside conversation={c.id} />
       <TeamButton conversation={c} />
       <FindHereButton find={find} />
-      <PinnedHere conversation={c} />
+      <PinnedHere conversation={c} revisit={revisitPin} />
       <IconButton
         className="narrow:hidden"
         icon={PanelRightOpen}

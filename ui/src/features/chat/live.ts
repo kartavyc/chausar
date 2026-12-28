@@ -21,6 +21,7 @@ import {
 } from "@/engine";
 
 const PAGE = 40;
+const SEEK_PAGE = 100;
 
 /**
  * Parts newer than the stored ones, which of them each item of arriving text belongs to, and pieces
@@ -83,6 +84,23 @@ export class Transcript {
   older(page: Message[], limit = PAGE) {
     if (page.length < limit) this.complete = true;
     this.put(page);
+  }
+  async reach(
+    target: Message,
+    pageBefore: (id: string, limit: number) => Promise<Message[]>,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    while (!signal?.aborted && !this.has(target.id) && !this.complete) {
+      const first = this.list[0];
+      if (!first || first.seq <= target.seq) break;
+      const page = await pageBefore(first.id, SEEK_PAGE);
+      if (signal?.aborted) return false;
+      // A refresh can replace the loaded history while the page is in flight.
+      if (!this.has(first.id)) continue;
+      this.older(page, SEEK_PAGE);
+      if (this.list[0]?.id === first.id) break;
+    }
+    return !signal?.aborted && this.has(target.id);
   }
   put(messages: Message[]) {
     for (const m of messages) {
@@ -286,19 +304,14 @@ export function useTranscript(conversation: string) {
   /** Load back to a message, for search results, replies and pins. */
   const reach = useCallback(
     async (id: string, signal?: AbortSignal): Promise<boolean> => {
-      for (let i = 0; i < 50 && !signal?.aborted && !store.has(id) && !store.complete; i++) {
-        const first = store.list[0];
-        if (!first) break;
-        store.older(
-          await call(
-            "messages.list",
-            { conversation_id: conversation, before: first.id, limit: 100 },
-            signal,
-          ),
-          100,
-        );
-      }
-      return store.has(id);
+      if (signal?.aborted || store.complete || store.has(id)) return !signal?.aborted && store.has(id);
+      const target = await call("messages.get", { id }, signal);
+      if (target.conversation_id !== conversation) return false;
+      return store.reach(
+        target,
+        (before, limit) => call("messages.list", { conversation_id: conversation, before, limit }, signal),
+        signal,
+      );
     },
     [call, conversation, store],
   );
