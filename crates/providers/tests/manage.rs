@@ -222,7 +222,14 @@ async fn waiting_work_goes_on_when_the_owner_signed_in() {
 
 #[tokio::test]
 async fn fallback_is_off_until_the_owner_fills_it() {
-    let all: Vec<_> = (0..3).map(|_| Account::new(Scripted::echo(), found(Found::Proven))).collect();
+    use chausar_providers::{
+        runtime::{Effort, Runtime},
+        testkit::MODEL,
+    };
+
+    let mut health = found(Found::Proven);
+    health.models = Scripted::echo().models().await.unwrap();
+    let all: Vec<_> = (0..3).map(|_| Account::new(Scripted::echo(), health.clone())).collect();
     let k = with(&[&all[0], &all[1], &all[2]]).await;
     for id in ["a", "b"] {
         op(&k, "providers.connect", json!({ "id": id })).await.unwrap();
@@ -251,6 +258,16 @@ async fn fallback_is_off_until_the_owner_fills_it() {
     assert_eq!(next(&["a"], &down).as_deref(), Some("c"));
     assert_eq!(next(&["a", "c"], &down).as_deref(), Some("b"));
     assert_eq!(next(&["a"], &Error::invalid("Too long.")), None, "another provider would say the same");
+
+    // The owner can make a listed backup the usual AI, while an agent keeps a different primary.
+    // A backup saved with no model or effort must resolve like the same account picked normally.
+    op(&k, "providers.set_default", json!({"id":"c", "model":MODEL, "effort":"high"})).await.unwrap();
+    let ws = first_workspace(&k);
+    let backup = hub(&k).fallback(&k, &ws, &["a".into()], &down).unwrap().unwrap();
+    assert_eq!(backup.provider_id, "c");
+    assert_eq!(backup.model.as_deref(), Some(MODEL));
+    assert_eq!(backup.effort, Some(Effort::High));
+
     hub(&k).report(&k, "c", Some(&Error::unavailable("Coda is down."))).unwrap();
     assert_eq!(next(&["a"], &down).as_deref(), Some("b"));
 

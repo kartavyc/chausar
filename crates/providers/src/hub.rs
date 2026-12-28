@@ -341,17 +341,9 @@ impl ProviderHub {
             .optional()?;
         Ok(last.is_some_and(|l| l != provider_id))
     }
-    /// Whether the owner still lists this account as a backup, for everyone or for the agent (`own`),
-    /// and it may take work here now. Asked again in the transaction that hands work over.
-    pub fn still_backup(&self, db: &Connection, ws: &str, own: &[Choice], r: &Resolved) -> Result<bool> {
-        if !self.managed {
-            return Ok(true);
-        }
-        let listed = store::choices(db)?.fallback;
-        Ok(own
-            .iter()
-            .chain(&listed)
-            .any(|c| c.provider_id.as_ref() == Some(&r.provider_id) && self.check_pick(db, ws, c).is_ok()))
+    fn resolve_backup(&self, db: &Connection, ws: &str, pick: &Choice) -> Option<Resolved> {
+        self.check_pick(db, ws, pick).ok()?;
+        self.resolve_in(db, ws, pick).ok()
     }
     /// Resolve a held backup using the current list and workspace permissions.
     pub fn quota_backup(
@@ -364,10 +356,7 @@ impl ProviderHub {
     ) -> Result<Option<Resolved>> {
         let global = if self.managed { store::choices(db)?.fallback } else { vec![] };
         let choices = own.iter().chain(&global);
-        let resolve = |pick: &Choice| {
-            self.check_pick(db, ws, pick).ok()?;
-            self.resolve_in(db, ws, pick).ok()
-        };
+        let resolve = |pick: &Choice| self.resolve_backup(db, ws, pick);
         Ok(choices
             .clone()
             .filter(|pick| pick.provider_id.as_deref() == Some(preferred))
@@ -467,20 +456,27 @@ impl ProviderHub {
         tried: &[String],
         error: &Error,
     ) -> Result<Option<Resolved>> {
-        if !self.managed || !Self::worth_falling_back(error) {
+        if !Self::worth_falling_back(error) {
             return Ok(None);
         }
-        let (choices, all) = k.db().read(|c| Ok((store::choices(c)?, store::list(c)?)))?;
-        let next = choices.fallback.into_iter().find_map(|c| {
-            let id = c.provider_id.clone()?;
-            let p = all.iter().find(|p| p.id == id && p.state == ProviderState::Ready && p.connected)?;
-            let may = !tried.contains(&id)
-                && k.db().read(|db| self.may_work(db, p, workspace)).unwrap_or(false)
-                && k.db().read(|db| self.check_pick(db, workspace, &c)).is_ok();
-            let e = self.entry(&id).filter(|_| may)?;
-            Some(e.resolve(id, workspace, c))
-        });
-        Ok(next)
+        k.db().read(|db| self.fallback_in(db, workspace, &[], true, tried))
+    }
+
+    /// Select the exact account, model and effort in the transaction that hands work over.
+    pub fn fallback_in(
+        &self,
+        db: &Connection,
+        workspace: &str,
+        own: &[Choice],
+        include_shared: bool,
+        tried: &[String],
+    ) -> Result<Option<Resolved>> {
+        let shared = if include_shared && self.managed { store::choices(db)?.fallback } else { vec![] };
+        Ok(own
+            .iter()
+            .chain(&shared)
+            .filter(|pick| pick.provider_id.as_ref().is_some_and(|id| !tried.contains(id)))
+            .find_map(|pick| self.resolve_backup(db, workspace, pick)))
     }
     /// Return the installed, verified client allowed to retry this work. Before
     /// expiry it must specifically supersede the client that imposed the limit.
