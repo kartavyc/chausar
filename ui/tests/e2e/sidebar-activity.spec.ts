@@ -272,7 +272,9 @@ test("a paired reader can reopen allowed work without seeing drafts or restricte
     const dialog = panel.getByRole("dialog", { name: "Agents and chats" });
     const notes = dialog.getByRole("link", { name: /Planning notes/ });
     await expect(notes).toBeVisible();
-    await expect(dialog.locator("[aria-busy=false]").filter({ has: notes })).toBeVisible();
+    await expect(
+      dialog.locator("[aria-busy=false]").getByRole("link", { name: /Planning notes/ }),
+    ).toBeVisible();
     await expect(dialog).not.toContainText("Draft");
     await expect(dialog).not.toContainText("Internal working notes");
     await expect(dialog).not.toContainText("Restricted");

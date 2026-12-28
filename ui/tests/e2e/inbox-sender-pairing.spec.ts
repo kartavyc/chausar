@@ -454,7 +454,7 @@ test("stale or wrong context invalidates codes, redacts leaked codes, and keeps 
         { thread_id: asha.id, reply_revision: latest.reply_revision, agent_id: foreignAgent.id },
         ws,
       ),
-    ).rejects.toThrow(/active agent in this workspace/i);
+    ).rejects.toThrow(/that agent no longer exists/i);
     await expect(
       app.call(
         "inbox.pair_start",
