@@ -2154,9 +2154,9 @@
         "id": "RZ-008",
         "area": "Agent work",
         "name": "Hand off and reassign tasks",
-        "status": "partial",
-        "file": "ui/tests/e2e/task-people.spec.ts",
-        "note": "An owner can assign work to a person. A team member can claim and return it. Verify reassignment between working agents, including late results and transfer of files.",
+        "status": "tested",
+        "file": "crates/agents/tests/task_handoff.rs",
+        "note": "An owner can reassign work and chosen files. Late results from the prior attempt cannot replace the new answer. Desktop cases also check personal results, concurrent follow-ups and scope.",
         "upstream": [
           "packages/adapters/src/bots/group-handoff.ts"
         ]
@@ -2331,8 +2331,8 @@
         "area": "Connections",
         "name": "Import selected OpenAPI actions",
         "status": "partial",
-        "file": "ui/tests/e2e/api-tools.spec.ts",
-        "note": "Selected read operations are available. A general write or file-upload operation cannot be installed through this importer.",
+        "file": "ui/tests/e2e/api-writes.spec.ts",
+        "note": "Desktop checks import selected read operations and review a PATCH. Declining sends nothing. A 503 after submission records uncertain delivery and makes no second request. Multipart uploads, DELETE and live services remain open.",
         "upstream": [
           "packages/adapters/src/integrations/installed-api-tools.ts"
         ]
@@ -2342,8 +2342,8 @@
         "area": "Connections",
         "name": "Discover GraphQL queries and mutations",
         "status": "partial",
-        "file": "apps/api-tools/tests/discovery.test.mjs",
-        "note": "Import a local SDL or introspection file, inspect arguments, preview read queries and choose which ones to expose. Seven offline importer and bridge tests passed. Remote introspection and mutations remain outside this path.",
+        "file": "ui/tests/e2e/api-writes.spec.ts",
+        "note": "Local SDL and introspection files supply selected queries and mutations. An approved mutation reaches the loopback service once. Declining and uncertain delivery are checked. Remote discovery and live services remain open.",
         "upstream": [
           "packages/adapters/src/integrations/graphql-connectors.ts"
         ]
@@ -2679,7 +2679,7 @@
         "name": "Ask from the tray and reopen recent bots",
         "status": "partial",
         "file": "ui/tests/e2e/dock.spec.ts",
-        "note": "The compact dock can pin an agent and return to its chat. A tray list of recently active bots with focus returned to the right composer remains a separate workflow.",
+        "note": "The compact dock can pin an agent and return to its chat. The tray now lists up to five recent agents on the focused desk. Opening their composers through the installed native menu remains unverified.",
         "upstream": [
           "apps/desktop/src/main/system/tray-quick-ask.ts"
         ]
@@ -2820,9 +2820,9 @@
         "id": "RZ-067",
         "area": "Connections",
         "name": "Connect a custom server directly from a chat",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/tool-access.spec.ts",
-        "note": "Chat can start setup with credentials kept apart from the address. Assigning access to just the requesting bot from the same card still needs comparison.",
+        "note": "An owner can connect a service from chat, review its tools and allow a single tool for just the agent that asked. The engine checks the current chat, agent, definition and existing restrictions before saving.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-server-tool.ts",
           "apps/api/src/integrations/assign-mcp-server.ts"
@@ -3042,8 +3042,8 @@
         "area": "Connections",
         "name": "Inspect nested actions before approving a tool batch",
         "status": "partial",
-        "file": "crates/connect/src/mcp/email.rs",
-        "note": "More complex batches retain generic input review. Per-action descriptions, edits and permission checks inside arbitrary provider batches remain unverified.",
+        "file": "crates/connect/tests/mcp_dispatch.rs",
+        "note": "Checks cover nested calls for selected Composio mail, Slack and X actions. Read-only settings and denied inner actions still apply. Editing individual actions and arbitrary provider batches remain open.",
         "upstream": [
           "packages/adapters/src/providers/integration/composio/composio-batch.ts",
           "packages/adapters/src/mcp/mcp-action-approval.ts"
@@ -3065,8 +3065,8 @@
         "area": "Connections",
         "name": "Follow a coding task in a connected T3 Code environment",
         "status": "partial",
-        "file": "ui/src/features/connections/servers.tsx",
-        "note": "Setup accepts a T3 Code MCP address and private token. A dedicated task card with provider-specific polling, status and follow-ups on the original environment remains unverified.",
+        "file": "ui/tests/e2e/t3-task-follow.spec.ts",
+        "note": "A local T3 fixture exercises optional status checks and a reviewed follow-up on the original connection. Changes invalidate the review. Actual remote environments remain unverified.",
         "upstream": [
           "packages/adapters/src/providers/cloud-agent/t3code/t3code-cloud-agent.ts",
           "packages/adapters/src/cloud-agents/cloud-agent-service.ts"
@@ -3174,8 +3174,8 @@
         "area": "Autonomy",
         "name": "Copy scheduled replies to the linked messaging app",
         "status": "partial",
-        "file": "crates/workflows/src/routines/tick.rs",
-        "note": "A routine can target a conversation and signal that there is nothing new. Forwarding just the final reply through a linked account needs a separate delivery step.",
+        "file": "crates/workflows/tests/routine_reply.rs",
+        "note": "An owner can review copying the final reply from history to a linked Telegram conversation. Tests use synthetic data. Automatic delivery to all linked apps and real delivery remain open.",
         "upstream": [
           "apps/web/src/pages/routines/routine-editor/model-settings.tsx",
           "docs/routines.md"
@@ -3267,9 +3267,9 @@
         "id": "RZ-105",
         "area": "Autonomy",
         "name": "Skip overlapping timers and explain missed work",
-        "status": "partial",
-        "file": "crates/workflows/tests/schedule_start.rs",
-        "note": "A workflow schedule can skip a tick while waiting and still fire later. Collapsing older pending ticks of the same routine and reporting lateness after an outage need separate checks.",
+        "status": "tested",
+        "file": "crates/workflows/tests/routine_overlap.rs",
+        "note": "Overlapping timers skip active work. After an outage, missed starts collapse and the history explains lateness of 15 minutes or more.",
         "upstream": [
           "packages/adapters/src/routines/routine-coalescing.ts",
           "packages/adapters/src/routines/routine-lateness.ts"
@@ -3279,9 +3279,9 @@
         "id": "RZ-106",
         "area": "Autonomy",
         "name": "Press Run now twice while a routine is active",
-        "status": "partial",
-        "file": "crates/workflows/src/routines/tick.rs",
-        "note": "A second start can return an already-running conflict. Rakazo can return the existing run and distinguish edits to the instructions or model.",
+        "status": "tested",
+        "file": "crates/engine/tests/check_in_ai.rs",
+        "note": "Run now returns an existing manual run for the same revision while it is active. An edit or a different start cannot silently reuse it.",
         "upstream": [
           "apps/api/src/routines/routines.ts"
         ]
@@ -3348,9 +3348,9 @@
         "id": "RZ-112",
         "area": "Approvals",
         "name": "Resolve a conflict between ask, allow and block rules",
-        "status": "partial",
-        "file": "crates/kernel/src/policy.rs",
-        "note": "Deny wins in both. Chausar considers specificity and owner priority. Rakazo checks stale connection grants, then prefers ask among the most specific matching rules. Equal-scope conflicts need a direct comparison.",
+        "status": "tested",
+        "file": "crates/kernel/tests/permissions.rs",
+        "note": "A block wins. An outdated connection grant returns to review. Equally specific rules that disagree between ask and allow require a decision.",
         "upstream": [
           "packages/core/src/runs/action-approval.ts",
           "docs/approvals.md"
@@ -3372,9 +3372,9 @@
         "id": "RZ-114",
         "area": "Approvals",
         "name": "Review a bot’s proposed change to a standing rule",
-        "status": "partial",
-        "file": "crates/kernel/src/base.rs",
-        "note": "An agent can propose a permission through an Admin operation that shows its scope. A single chat card comparing the existing and suggested tool or site rule in every mode remains unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-permission-change.spec.ts",
+        "note": "The owner compares a proposed standing rule with current access on the chat card across four autonomy settings. The change takes effect only after review.",
         "upstream": [
           "packages/adapters/src/runs/tools/run-tools-approval-rules.ts"
         ]
@@ -3444,9 +3444,9 @@
         "id": "RZ-120",
         "area": "Agent work",
         "name": "Recall a past arrangement from an archive of ended notes",
-        "status": "partial",
-        "file": "crates/agents/src/memory.rs",
-        "note": "Memory records can be disputed or superseded. A separate keyword lookup over archived entries without returning them to everyday prompts was not established.",
+        "status": "tested",
+        "file": "crates/agents/tests/memory_archive.rs",
+        "note": "The host owner can explicitly search replaced notes for a past arrangement. Workspace scope, privacy, expiry and exclusion from ordinary prompts are checked.",
         "upstream": [
           "packages/adapters/src/memory/memory-tools.ts"
         ]
@@ -3813,9 +3813,9 @@
         "id": "RZ-151",
         "area": "Conversation",
         "name": "Download a chat as Markdown",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/chat-record.spec.ts",
-        "note": "Markdown exports include visible chart and poster content as well as ordinary messages, forms and tables. Malformed offers, diagrams and HTML show omission markers. Other specialized cards still need review.",
+        "note": "A Markdown download preserves the visible transcript, including forms, chart data, task summaries, prices, labels and inert diagram source. Unsafe or malformed content carries omission notices.",
         "upstream": [
           "apps/api/src/threads/chat-export.ts"
         ]
@@ -4401,9 +4401,9 @@
         "id": "RZ-200",
         "area": "Conversation",
         "name": "Inspect repeated tool activity from a reply",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/chat-tool-names.spec.ts",
-        "note": "The owner can identify repeated tools and filter the run without opening arguments. Collapsing live activity into the last six steps and then a duration summary remains unverified.",
+        "note": "The last six live steps collapse to a duration after the reply. The owner can inspect repeated tools and filter the run without exposing arguments.",
         "upstream": [
           "apps/web/src/lib/chat/tool-activity-view.ts",
           "docs/tool-activity.md"
@@ -4413,9 +4413,9 @@
         "id": "RZ-201",
         "area": "Conversation",
         "name": "Read the remainder of a long tool result without rerunning it",
-        "status": "partial",
-        "file": "crates/agents/src/toolbox.rs",
-        "note": "The agent can request another slice by call ID and character offset when allowed. Matching byte budgets per attempt and boundaries inside escaped JSON strings is unverified.",
+        "status": "tested",
+        "file": "crates/agents/tests/tool_output.rs",
+        "note": "A task can page through recorded output without rerunning the tool. Checks cover UTF-8 and JSON escapes across pages and caps of one million bytes per receipt and four million per turn.",
         "upstream": [
           "packages/adapters/src/runtime/context/tool-result-recovery.ts"
         ]
@@ -4425,8 +4425,8 @@
         "area": "Models",
         "name": "Check that a newly connected model actually answers",
         "status": "partial",
-        "file": "ui/tests/e2e/first-start.spec.ts",
-        "note": "The first-start fixture distinguishes a wrong key, exhausted credit and a working answer. Failure classification and timeout behavior across custom endpoints need comparison.",
+        "file": "crates/providers/tests/compatible_setup.rs",
+        "note": "Local checks distinguish rejected credentials, exhausted credit, missing models and a 15-second timeout. An empty replacement key preserves the saved one. Live endpoints remain unverified.",
         "upstream": [
           "packages/adapters/src/models/model-connect-check.ts"
         ]

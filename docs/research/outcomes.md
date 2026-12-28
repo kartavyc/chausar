@@ -332,6 +332,14 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Create a team | Give a team chat a purpose and picture when creating it. Recover from an invalid picture in Hindi. | channel-create | 2 | |
 | Chat → First responder | Change the lead, reload, reply to the former lead and remove them. Check the recipient for each request. | channel-first-responder | 1 | |
 | Settings → Git commit credit | Turn on optional credit for the server. Override the choice on one agent and restore inheritance. Check Hindi and reload. | commit-attribution | 2 | |
+| Select API tools | Review the saved specification, then check that only the chosen OpenAPI operations and GraphQL queries are offered. | api-tools | 1 | |
+| Review an API change | Decline the first request, allow the next once and check the uncertain receipt after a service error. | api-writes | 2 | |
+| Review a standing permission | Compare the current and proposed rule, then change the saved rule before answering in each autonomy setting. | chat-permission-change | 4 | |
+| Recall an old arrangement | Check the source of a disputed memory, settle it and search past notes in English and Hindi. | memory | 2 | |
+| Manage model choices | Pin and hide models, reload and check that the changes stay in one workspace without switching its AI. | model-list | 1 | |
+| Manage routines across workspaces | Open another workspace’s routine without leaving the current window. Preserve a rename made on another device. | routine-server | 3 | |
+| Follow a T3 task | Review a follow-up and verify that a change invalidates the old request. | t3-task-follow | 1 | |
+| Connect a tool from chat | Keep credentials separate and grant access to one reviewed tool for the agent that requested it. | tool-access | 5 | |
 
 ## Repeat locally
 
