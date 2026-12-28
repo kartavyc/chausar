@@ -1,6 +1,7 @@
 import { AgentFiles } from "@/features/files/agent-files";
 import { agentRoot, useAgentOwner } from "@/features/files/agent-scope";
 import { ProfileField } from "./profile-field";
+import { ProfileRequest } from "./profile-request";
 import { MoreHorizontal } from "lucide-react";
 import { useRef } from "react";
 import { useAgentActions } from "./actions";
@@ -104,7 +105,7 @@ export default function AgentScreen({ params }: ScreenProps) {
     >
       {controls.panels}
       {now === "about" ? (
-        <AgentAbout key={a.id} a={a} />
+        <AgentAbout key={a.workspace_id + "/" + a.id} a={a} />
       ) : now === "preferences" ? (
         <AgentPreferences key={a.workspace_id + "/" + a.id} agent={a} />
       ) : now === "may" ? (
@@ -147,6 +148,7 @@ export function AgentAbout({ a }: { a: Agent }) {
         )}
         <ProfileField a={a} field="description" label={t("What it is for")} />
         <ProfileField a={a} field="instructions" label={t("How it should work")} />
+        <ProfileRequest agent={a} />
         {owner && <SharedGuidance agent={a} />}
       </div>
       {owner && a.state !== "archived" && <CheckIns a={a} />}

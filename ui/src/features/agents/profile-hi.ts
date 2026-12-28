@@ -23,4 +23,17 @@ export const profileHi = {
   "Use saved text": "सहेजा गया पाठ चुनें",
   "Discard edit": "बदलाव छोड़ें",
   "Save my text": "मेरा पाठ सहेजें",
+  "Ask for profile changes": "प्रोफ़ाइल में बदलाव माँगें",
+  "Open profile chat": "प्रोफ़ाइल की चैट खोलें",
+  "Profile changes for {name}": "{name} की प्रोफ़ाइल के बदलाव",
+  "Send your request in chat, then review the proposed changes before saving.":
+    "अपना अनुरोध चैट में भेजें, फिर सहेजने से पहले सुझाए गए बदलाव जाँचें।",
+  "What would you like to change?": "आप क्या बदलना चाहते हैं?",
+  "Open chat draft": "चैट का मसौदा खोलें",
+  "The agent or profile changed. Check its settings and try again.":
+    "एजेंट या उसकी प्रोफ़ाइल बदल गई है। उसकी सेटिंग जाँचकर फिर से कोशिश करें।",
+  "This chat already has a draft. Your request is still here.":
+    "इस चैट में पहले से एक मसौदा है। आपका अनुरोध अभी भी यहाँ है।",
+  "Propose these profile changes for the agent with ID {id}. Ask me if anything is unclear.":
+    "आईडी {id} वाले एजेंट की प्रोफ़ाइल में ये बदलाव सुझाएँ। कुछ स्पष्ट न हो तो मुझसे पूछें।",
 };
