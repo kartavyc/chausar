@@ -15,7 +15,17 @@ import { Button, Dialog, ErrorNote, Field, List, Row, Select, Waiting } from "@/
 
 type Device = Output<"dashboards.page_reviewers">["devices"][number];
 type Change = Input<"dashboards.set_page_reviewer">;
-type Review = { input: Change; device: Device; page: string; restrict: boolean };
+type Choice = Output<"dashboards.page_reviewers">["lists"][number];
+type Review = { input: Change; device: Device; page: string; restrict: boolean; list?: Choice | null };
+
+const listLabel = (item: Choice) =>
+  t("{table} ({widget}), {label} ({type}.{field})", {
+    table: item.table,
+    widget: item.widget,
+    label: item.label,
+    type: item.record_type,
+    field: item.field,
+  });
 
 const deviceLabel = ({ name, device_id, role }: Device) =>
   t("{name} ({role}, {id})", {
@@ -40,6 +50,7 @@ export function PageReviewers({
       "account",
       "devices",
       "holds",
+      "object_types",
       "workspaces",
     ]),
     refetchOnMount: "always",
@@ -62,14 +73,26 @@ export function PageReviewers({
       ? start.version
       : target.version;
   const changed =
-    review && (review.input.version !== target.version || review.input.revision !== info?.revision);
+    review &&
+    (review.input.id !== target.id ||
+      review.input.page !== target.page ||
+      review.input.version !== target.version ||
+      review.input.revision !== info?.revision);
   const removing = review?.input.first_version === null;
-  const checked = (device: Device, first_version: number | null) => {
+  const editing = review?.list !== undefined;
+  const checked = (device: Device, first_version: number | null, list?: Choice | null) => {
     if (!info || busy) return;
     setError(undefined);
     setNotice("");
     setReview({
-      input: { ...target, revision: info.revision, device_id: device.device_id, first_version },
+      input: {
+        ...target,
+        revision: info.revision,
+        device_id: device.device_id,
+        first_version,
+        ...(list !== undefined && { edit_widget: list?.widget ?? null }),
+      },
+      list,
       device,
       page: title,
       restrict: !info.restricted,
@@ -84,7 +107,9 @@ export function PageReviewers({
         pick("");
         setStart(undefined);
       }
-      setNotice(removing ? t("Page access removed") : t("Page access granted"));
+      setNotice(
+        editing ? t("List access updated") : removing ? t("Page access removed") : t("Page access granted"),
+      );
     } catch (e) {
       setError(asError(e));
     } finally {
@@ -100,7 +125,7 @@ export function PageReviewers({
       open
       onOpenChange={(open) => !open && !busy && close()}
       title={t("Page reviewers")}
-      about={t("Manage read-only access to “{page}” for individual paired devices.", { page: t(title) })}
+      about={t("Manage access to “{page}” for individual paired devices.", { page: t(title) })}
       actions={
         review ? (
           <>
@@ -113,7 +138,7 @@ export function PageReviewers({
               busy={busy}
               onClick={() => void apply()}
             >
-              {removing ? t("Remove page access") : t("Grant page access")}
+              {editing ? t("Save list access") : removing ? t("Remove page access") : t("Grant page access")}
             </Button>
           </>
         ) : (
@@ -128,29 +153,59 @@ export function PageReviewers({
         {error && <ErrorNote error={error} />}
         {review ? (
           <>
-            <p className="wrap-anywhere">
-              {removing
-                ? t("Remove access to “{page}” for {device}?", {
-                    page: t(review.page),
-                    device: deviceLabel(review.device),
-                  })
-                : t("Grant {device} read-only access to “{page}” from version {n} onward?", {
-                    device: deviceLabel(review.device),
-                    page: t(review.page),
-                    n: review.input.first_version ?? target.version,
-                  })}
-            </p>
-            <p className="text-sm text-fg2">
-              {removing
-                ? t("This device keeps any access to other pages. The dashboard stays restricted.")
-                : review.restrict
-                  ? t(
-                      "This restricts the entire dashboard and closes existing public links. It also turns off dashboard alerts for the workspace. Paired reviewers will see only the pages you grant to their devices.",
-                    )
-                  : t(
-                      "This device can read this page and its future versions while it has access to the workspace.",
-                    )}
-            </p>
+            {editing ? (
+              <>
+                <p className="wrap-anywhere">
+                  {review.list
+                    ? t("Allow {device} to edit only {list} on “{page}” in version {n}?", {
+                        device: deviceLabel(review.device),
+                        list: listLabel(review.list),
+                        page: t(review.page),
+                        n: review.input.version,
+                      })
+                    : t("Stop list edits on “{page}” for {device}?", {
+                        page: t(review.page),
+                        device: deviceLabel(review.device),
+                      })}
+                </p>
+                <p className="text-sm text-fg2">
+                  {review.list
+                    ? t(
+                        "This replaces any previous edit access on this page. Changes affect the original records, including new rows shown here. Editing ends when the page or record type changes.",
+                      )
+                    : t("The device keeps read access to this page.")}
+                </p>
+                <p className="text-sm text-fg2">
+                  {t("This does not change the member’s permissions in Records.")}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="wrap-anywhere">
+                  {removing
+                    ? t("Remove access to “{page}” for {device}?", {
+                        page: t(review.page),
+                        device: deviceLabel(review.device),
+                      })
+                    : t("Grant {device} read-only access to “{page}” from version {n} onward?", {
+                        device: deviceLabel(review.device),
+                        page: t(review.page),
+                        n: review.input.first_version ?? target.version,
+                      })}
+                </p>
+                <p className="text-sm text-fg2">
+                  {removing
+                    ? t("This device keeps any access to other pages. The dashboard stays restricted.")
+                    : review.restrict
+                      ? t(
+                          "This restricts the entire dashboard and closes existing public links. It also turns off dashboard alerts for the workspace. Paired reviewers will see only the pages you grant to their devices.",
+                        )
+                      : t(
+                          "This device can read this page and its future versions while it has access to the workspace.",
+                        )}
+                </p>
+              </>
+            )}
             {changed && (
               <p role="alert">
                 {t("Page access or its version changed. Go back and review the latest details.")}
@@ -242,7 +297,29 @@ export function PageReviewers({
                             {t("Remove access")}
                           </Button>
                         }
-                      />
+                      >
+                        {device.role === "member" && !!info.lists?.length && (
+                          <Field label={t("List access for {device}", { device: deviceLabel(device) })}>
+                            <Select
+                              className="mb-3 w-full"
+                              disabled={busy}
+                              value={device.edit_widget ? "edit:" + device.edit_widget : "read"}
+                              options={[
+                                { value: "read", label: t("Read only") },
+                                ...info.lists.map((item) => ({
+                                  value: "edit:" + item.widget,
+                                  label: listLabel(item),
+                                })),
+                              ]}
+                              onChange={(value) => {
+                                const item = info.lists.find((l) => "edit:" + l.widget === value);
+                                if (value === "read" || item)
+                                  checked(device, device.first_version!, item ?? null);
+                              }}
+                            />
+                          </Field>
+                        )}
+                      </Row>
                     ))}
                 </List>
               )}

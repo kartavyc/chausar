@@ -9,6 +9,8 @@ const state = vi.hoisted(() => ({
   call: vi.fn(),
   revision: "initial",
   granted: false,
+  editing: false,
+  viewer: false,
 }));
 vi.mock("@/engine", () => ({
   useEngine: () => ({}),
@@ -25,11 +27,15 @@ vi.mock("@tanstack/react-query", () => ({
       revision: state.revision,
       devices: ["tablet", "phone"].map((device_id) => ({
         name: "reader@example.test",
-        role: "member",
+        role: state.viewer ? "viewer" : "member",
+        edit_widget: state.editing ? "jobs" : undefined,
         device_id,
         first_version: state.granted && device_id === "phone" ? 2 : undefined,
       })),
       versions: [3, 2, 1],
+      lists: [
+        { widget: "jobs", table: "Orders", label: "Status", field: "step", record_type: "order", schema: 1 },
+      ],
     },
   }),
 }));
@@ -42,11 +48,22 @@ vi.mock("@/kit", () => ({
   ),
   Field: "div",
   List: "div",
-  Row: ({ title, sub, meta }: { title: string; sub: string; meta: ReactNode }) => (
+  Row: ({
+    title,
+    sub,
+    meta,
+    children,
+  }: {
+    title: string;
+    sub: string;
+    meta: ReactNode;
+    children: ReactNode;
+  }) => (
     <div>
       {title}
       {sub}
       {meta}
+      {children}
     </div>
   ),
   Button: ({ disabled, onClick, children }: ComponentProps<"button">) => (
@@ -91,6 +108,8 @@ beforeEach(() => {
   root = createRoot(host as never);
   state.revision = "initial";
   state.granted = false;
+  state.editing = false;
+  state.viewer = false;
   state.call.mockReset();
 });
 afterEach(async () => {
@@ -150,5 +169,52 @@ it("explains the first restriction in Hindi and revokes only the selected pairin
     device_id: "phone",
     revision: "granted",
     first_version: null,
+  });
+});
+
+it("reviews one existing member’s field and refuses a stale list choice", async () => {
+  const label = "Orders (jobs), Status (order.step)";
+  await render();
+  expect(host.textContent).not.toContain(label);
+  state.granted = true;
+  state.viewer = true;
+  await render();
+  expect(host.textContent).not.toContain(label);
+  state.viewer = false;
+  await render();
+  await click(label);
+  expect(host.textContent).toContain("Team member, phone");
+  expect(host.textContent).toContain(label);
+  expect(host.textContent).toContain("version 3");
+  expect(host.textContent).toContain("original records");
+  state.revision = "schema changed";
+  await render();
+  expect(button("Save list access").attributes.has("disabled")).toBe(true);
+  expect(state.call).not.toHaveBeenCalled();
+  await click("Back");
+  await click(label);
+  await click("Save list access");
+  expect(state.call).toHaveBeenCalledExactlyOnceWith("dashboards.set_page_reviewer", {
+    ...target,
+    device_id: "phone",
+    revision: state.revision,
+    first_version: 2,
+    edit_widget: "jobs",
+  });
+});
+
+it("removes the edit grant in Hindi without changing the page history grant", async () => {
+  prefs.set((p) => ({ ...p, language: "hi" }));
+  state.granted = state.editing = true;
+  await render();
+  await click("सिर्फ़ पढ़ें");
+  expect(host.textContent).toContain("अब भी पढ़ा जा सकेगा");
+  await click("सूची की पहुँच सहेजें");
+  expect(state.call).toHaveBeenCalledExactlyOnceWith("dashboards.set_page_reviewer", {
+    ...target,
+    device_id: "phone",
+    revision: state.revision,
+    first_version: 2,
+    edit_widget: null,
   });
 });

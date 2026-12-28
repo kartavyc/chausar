@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import type { Dashboard, Page as DashboardPage } from "@/contracts";
+import type { Dashboard, Page as DashboardPage, PageListGrant } from "@/contracts";
 import { asError, opQuery, useEngine, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Empty, ErrorNote, Page, Select, Waiting } from "@/kit";
@@ -45,6 +45,8 @@ function useVersion(id: string, page: string, version?: number, enabled = true) 
   return useQuery({
     ...opQuery(useEngine(), useWorkspace().id, "dashboards.page_review", { id, page, version }, [
       "devices",
+      "object_types",
+      "holds",
       "workspaces",
     ]),
     enabled: enabled && has,
@@ -103,7 +105,7 @@ function ReviewedPage({ d, page }: { d: Dashboard; page: DashboardPage & { id: s
         </p>
       )}
       {!withinGrant ? (
-        <CurrentPage d={d} page={page} />
+        <CurrentPage d={d} page={page} grant={access.edit ?? undefined} />
       ) : history.error ? (
         <ErrorNote error={asError(history.error)} onRetry={() => void history.refetch()} />
       ) : !history.isFetchedAfterMount || !history.data ? (
@@ -115,7 +117,7 @@ function ReviewedPage({ d, page }: { d: Dashboard; page: DashboardPage & { id: s
   );
 }
 
-function CurrentPage({ d, page }: { d: Dashboard; page: DashboardPage }) {
+function CurrentPage({ d, page, grant }: { d: Dashboard; page: DashboardPage; grant?: PageListGrant }) {
   const data = useBoardData(d, page, true);
   if (data.error) return <ErrorNote error={data.error} onRetry={() => void data.refetch()} />;
   if (!data.isFetchedAfterMount || data.isPending) return <Waiting />;
@@ -123,7 +125,23 @@ function CurrentPage({ d, page }: { d: Dashboard; page: DashboardPage }) {
   return (
     <div className="grid grid-cols-12 gap-4 [grid-auto-rows:5rem] narrow:grid-cols-1 narrow:[grid-auto-rows:auto]">
       {page.widgets?.map((w) => (
-        <Widget key={w.id} d={d} w={w} data={data.data?.[w.id ?? ""]} loading={false} presenting />
+        <Widget
+          key={w.id}
+          d={d}
+          w={w}
+          grant={
+            grant &&
+            grant.id === d.id &&
+            grant.page === page.id &&
+            grant.version === d.version &&
+            grant.widget === w.id
+              ? grant
+              : undefined
+          }
+          data={data.data?.[w.id ?? ""]}
+          loading={false}
+          presenting
+        />
       ))}
     </div>
   );

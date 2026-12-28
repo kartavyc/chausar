@@ -2,13 +2,13 @@
 //! shape so older clients cannot interpret this as an exportable table.
 use crate::doc::Widget;
 use chausar_kernel::{Ctx, Error, Result};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 fn bad() -> Error {
     Error::invalid("Choose up to six current fields and a live record list with at most 100 rows.")
 }
 
-pub async fn read(c: &Ctx, w: &Widget) -> Result<Value> {
+pub(super) fn source(w: &Widget) -> Result<(&str, &Map<String, Value>)> {
     let q = w.query.as_ref().and_then(Value::as_object).filter(|q| q.len() == 1).ok_or_else(bad)?;
     let input = q.get("records").and_then(Value::as_object).ok_or_else(bad)?;
     let name = input
@@ -25,7 +25,11 @@ pub async fn read(c: &Ctx, w: &Widget) -> Result<Value> {
     {
         return Err(bad());
     }
-    let kind = Box::pin(c.call("objects.type_get", json!({"name":name}))).await?;
+    Ok((name, input))
+}
+
+pub(super) fn columns<'a>(w: &'a Widget, kind: &Value) -> Result<Vec<&'a str>> {
+    let columns = w.options.get("columns").and_then(Value::as_array).ok_or_else(bad)?;
     let fields = kind["fields"].as_array().ok_or_else(bad)?;
     let mut keys = Vec::new();
     for k in columns {
@@ -58,6 +62,13 @@ pub async fn read(c: &Ctx, w: &Widget) -> Result<Value> {
             return Err(Error::invalid("Choose a visible checkbox or choice field on your own record type."));
         }
     }
+    Ok(keys)
+}
+
+pub async fn read(c: &Ctx, w: &Widget) -> Result<Value> {
+    let (name, input) = source(w)?;
+    let kind = Box::pin(c.call("objects.type_get", json!({"name":name}))).await?;
+    let keys = columns(w, &kind)?;
     let mut data = Box::pin(c.call("objects.query", Value::Object(input.clone()))).await?;
     for row in data["rows"].as_array_mut().ok_or_else(bad)? {
         if row["type"] != name || row["workspace_id"] != c.workspace()? {

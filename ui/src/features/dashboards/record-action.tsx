@@ -1,7 +1,7 @@
 /** A configured cell is just an editor for a visible field. No package supplies
  * the operation, button text, record ID or value to write. */
 import { useState, type RefObject } from "react";
-import type { FieldDef, Object as Row, TypeDef } from "@/contracts";
+import type { FieldDef, Object as Row, PageListGrant, TypeDef } from "@/contracts";
 import { useAction } from "@/engine";
 import { Button, Dialog, ErrorNote, Field, Select, toast } from "@/kit";
 import { t } from "@/i18n";
@@ -14,6 +14,7 @@ export function actions(kind: TypeDef, fields: FieldDef[]) {
 
 export type Selection = {
   row: Row;
+  grant?: PageListGrant;
   field: FieldDef;
   schema: TypeDef["version"];
   /** A destination already picked on the board. It is still only a proposal. */
@@ -46,7 +47,7 @@ export function ReviewCell({
       ]
     : (field.options ?? []).map((v) => ({ value: v, label: v }));
   const value = flag ? next === "true" : next;
-  const save = useAction("objects.update", {
+  const direct = useAction("objects.update", {
     quiet: true,
     onSuccess: (record) => {
       saved?.(record);
@@ -54,6 +55,14 @@ export function ReviewCell({
       toast(t("Record updated"));
     },
   });
+  const shared = useAction("dashboards.page_update_record", {
+    quiet: true,
+    onSuccess: () => {
+      close();
+      toast(t("Record updated"));
+    },
+  });
+  const save = selection.grant ? shared : direct;
   const stale = !current || save.error?.code === "conflict";
   const valid = !stale && value !== was && options.some((o) => o.value === next);
   return (
@@ -74,8 +83,17 @@ export function ReviewCell({
             busy={save.isPending}
             disabled={!valid}
             onClick={() => {
-              if (valid && !save.isPending)
-                save.mutate({ id: row.id, version: row.version, fields: { [field.key]: value } });
+              if (!valid || save.isPending) return;
+              if (selection.grant) {
+                shared.mutate({
+                  grant: selection.grant,
+                  record_id: row.id,
+                  record_version: row.version,
+                  value,
+                });
+              } else {
+                direct.mutate({ id: row.id, version: row.version, fields: { [field.key]: value } });
+              }
             }}
           >
             {t("Save change")}

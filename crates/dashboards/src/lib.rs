@@ -49,6 +49,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "dashboards", version: 5, sql: include_str!("page_routine.sql") },
     Migration { module: "dashboards", version: 6, sql: include_str!("revision_request.sql") },
     Migration { module: "dashboards", version: 7, sql: include_str!("reviewers.sql") },
+    Migration { module: "dashboards", version: 8, sql: include_str!("reviewers/edits.sql") },
 ];
 const SNAPSHOT_JOB: &str = "dashboards.snapshot";
 

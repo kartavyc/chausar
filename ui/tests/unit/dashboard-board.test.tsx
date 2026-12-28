@@ -7,6 +7,7 @@ import { prefs } from "@/kit/prefs";
 import { dispatch, Document, type Element } from "./fake-dom";
 
 const sent: Update[] = [];
+const pageSave = vi.fn();
 const denied = new Set<string>();
 let stored: RecordRow[];
 let kind: TypeDef;
@@ -18,12 +19,13 @@ vi.mock("@/engine", () => ({
   useWorkspace: () => ({ id: "workspace" }),
   useOp: () => ({ data: kind }),
   // The engine's two rules that matter here: the version must match, and the answer is the record.
-  useAction: (_: string, options: { onSuccess: (record: RecordRow) => void }) => {
+  useAction: (name: string, options: { onSuccess: (record: RecordRow) => void }) => {
     const [error, setError] = useState<{ code: string; message: string }>();
     return {
       isPending: false,
       error,
       mutate: (input: Update) => {
+        if (name === "dashboards.page_update_record") return pageSave(input);
         sent.push(input);
         const row = stored.find((r) => r.id === input.id);
         if (!row || row.version !== input.version)
@@ -145,6 +147,7 @@ beforeEach(() => {
   page.defaultView = window;
   root = createRoot(page.body as unknown as HTMLElement);
   sent.length = 0;
+  pageSave.mockReset();
   denied.clear();
   prefs.set((p) => ({ ...p, language: "en" }));
   kind = {
@@ -341,4 +344,51 @@ it("names the board controls in Hindi", async () => {
   await show();
   expect(page.body.textContent).toContain("Paint the gate का Stage सहेजा गया");
   expect(button("वापस लें")).toBeDefined();
+});
+
+it("uses only the reviewed page operation, freezes the grant and hides wider record controls", async () => {
+  const grant = {
+    id: "board",
+    page: "today",
+    version: 3,
+    widget: "live",
+    field: "stage",
+    schema: 1,
+    revision: "one",
+  };
+  kind = { ...kind, fields: [kind.fields[0]!, { key: "stage", title: "Packed", kind: "boolean" }] };
+  stored = [{ ...stored[0]!, fields: { stage: false } }];
+  const shared = (access = grant) =>
+    act(() =>
+      root.render(<LiveTable w={widget} data={{ rows: stored, total: 1 }} presenting grant={access} />),
+    );
+  const edit = "Change Packed for Paint the gate";
+  for (const op of ["objects.update", "dashboards.page_update_record"]) {
+    denied.add(op);
+    await shared();
+    expect(button(edit)).toBeUndefined();
+    denied.clear();
+  }
+  await shared({ ...grant, schema: 2 });
+  expect(button(edit)).toBeUndefined();
+  await shared({ ...grant, widget: "other" });
+  expect(button(edit)).toBeUndefined();
+  await shared();
+  expect(button("Open in Records")).toBeUndefined();
+  expect(button("Add record")).toBeUndefined();
+  await click(edit);
+  expect(pageSave).not.toHaveBeenCalled();
+  await shared({ ...grant, revision: "two" });
+  expect(button("Save change")?.attributes.has("disabled")).toBe(true);
+  await click("Cancel");
+  await shared();
+  await click(edit);
+  await click("Save change");
+  expect(pageSave).toHaveBeenCalledExactlyOnceWith({
+    grant,
+    record_id: "one",
+    record_version: 1,
+    value: true,
+  });
+  expect(sent).toEqual([]);
 });

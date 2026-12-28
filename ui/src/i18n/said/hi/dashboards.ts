@@ -246,6 +246,9 @@ export const hi: Words = {
   "Wait for it, or stop it first.": "इंतज़ार करें या पहले इसे रोकें।",
   "What would be shared changed since you looked at it.": "आपके देखने के बाद साझा की जाने वाली जानकारी बदल गई है।",
   "Write a request of up to 2,000 characters.": "2,000 अक्षरों तक का अनुरोध लिखें।",
+  "Change a record on a shared page": "साझा पेज पर रिकॉर्ड बदलें",
+  "This record or table changed. Close this review and choose again.":
+    "यह रिकॉर्ड या तालिका बदल गई है। समीक्षा बंद करें और फिर से चुनें।",
   "Review page access": "पेज की पहुँच देखें",
   "Change page access": "पेज की पहुँच बदलें",
   "Read a shared page version": "साझा पेज का संस्करण पढ़ें",

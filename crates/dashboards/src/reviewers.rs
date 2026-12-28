@@ -1,6 +1,8 @@
 //! A workspace pairing normally sees the entire dashboard. Once the owner selects
 //! individual reviewers, only the named pages are delivered to each device.
 //! Keep the restriction even with no grants, including on workspace transfer.
+mod edits;
+
 use crate::{
     discussion, doc, hash,
     store::{self, Dashboard},
@@ -38,6 +40,8 @@ struct SetPageReviewer {
     /// Explicit null removes this grant. An omitted choice is not a revocation.
     #[serde(deserialize_with = "Deserialize::deserialize")]
     first_version: Option<u32>,
+    /// Only for an existing member reviewer. Omission keeps page access read-only.
+    edit_widget: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -47,6 +51,8 @@ struct PageReviewer {
     role: Role,
     #[serde(skip_serializing_if = "Option::is_none")]
     first_version: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edit_widget: Option<String>,
     #[serde(skip)]
     device_revision: i64,
 }
@@ -57,6 +63,7 @@ struct PageReviewers {
     revision: String,
     devices: Vec<PageReviewer>,
     versions: Vec<u32>,
+    lists: Vec<edits::PageListChoice>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -73,6 +80,8 @@ struct PageReview {
     version: u32,
     first_version: u32,
     current: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edit: Option<edits::PageListGrant>,
 }
 
 fn changed() -> Error {
@@ -116,11 +125,12 @@ fn settings(c: &Ctx, db: &Connection, target: &PageReviewersIn) -> Result<PageRe
         return Err(nothing_here());
     }
     let versions = versions(db, &d, &target.page)?;
+    let lists = edits::choices(db, ws, &d, &target.page);
     let audience = team_access(db, ws, &c.actor, now)?;
     let mut devices = Vec::new();
     let mut generations = Vec::new();
     let mut q = db.prepare(
-        "SELECT d.handoff_revision, g.first_version FROM devices d
+        "SELECT d.handoff_revision, g.first_version, g.edit_binding FROM devices d
          LEFT JOIN dashboard_page_reviewers g ON g.device_id=d.id AND g.device_revision=d.handoff_revision
              AND g.dashboard_id=? AND g.page_id=?
          WHERE d.id=? AND d.platform IS NOT 'Chrome panel'
@@ -138,12 +148,16 @@ fn settings(c: &Ctx, db: &Connection, target: &PageReviewersIn) -> Result<PageRe
         if first_version.is_none() && c.k.scope_in(db, &person.device_id, ws)?.is_some() {
             continue;
         }
+        let binding: Option<String> = row.get(2)?;
+        let edit_widget =
+            lists.iter().find(|l| Some(&l.binding) == binding.as_ref()).map(|l| l.widget.clone());
         generations.push(device_revision);
         devices.push(PageReviewer {
             device_id: person.device_id,
             name: person.name,
             role: person.role,
             first_version,
+            edit_widget,
             device_revision,
         });
     }
@@ -185,11 +199,12 @@ fn settings(c: &Ctx, db: &Connection, target: &PageReviewersIn) -> Result<PageRe
             audience.revision,
             devices,
             generations,
+            lists.iter().map(|l| &l.binding).collect::<Vec<_>>(),
             versions
         ])
         .to_string(),
     );
-    Ok(PageReviewers { restricted: d.restricted, revision, devices, versions })
+    Ok(PageReviewers { restricted: d.restricted, revision, devices, versions, lists })
 }
 
 fn change(c: &Ctx, tx: &Tx, i: SetPageReviewer) -> Result<PageReviewers> {
@@ -203,15 +218,26 @@ fn change(c: &Ctx, tx: &Tx, i: SetPageReviewer) -> Result<PageReviewers> {
     {
         return Err(changed());
     }
+    let binding = match i.edit_widget {
+        None => None,
+        Some(widget)
+            if reviewer.role == Role::Member
+                && i.first_version.is_some()
+                && i.first_version == reviewer.first_version =>
+        {
+            Some(&before.lists.iter().find(|l| l.widget == widget).ok_or_else(changed)?.binding)
+        }
+        _ => return Err(changed()),
+    };
     tx.execute(
         "DELETE FROM dashboard_page_reviewers WHERE dashboard_id=? AND page_id=? AND device_id=?",
         params![target.id, target.page, i.device_id],
     )?;
     if let Some(first) = i.first_version {
         tx.execute(
-            "INSERT INTO dashboard_page_reviewers(dashboard_id,page_id,device_id,device_revision,first_version)
-             VALUES(?,?,?,?,?)",
-            params![target.id, target.page, i.device_id, reviewer.device_revision, first],
+            "INSERT INTO dashboard_page_reviewers(dashboard_id,page_id,device_id,device_revision,first_version,edit_binding)
+             VALUES(?,?,?,?,?,?)",
+            params![target.id, target.page, i.device_id, reviewer.device_revision, first, binding],
         )?;
     }
     tx.execute("UPDATE dashboards SET reviewer_revision=? WHERE id=?", params![new_id("access"), target.id])?;
@@ -300,7 +326,12 @@ fn review(c: &Ctx, db: &Connection, i: PageReviewIn) -> Result<PageReview> {
     let mut pages = store::version_doc(db, ws, &i.id, version)?.pages;
     doc::page_ids(&mut pages);
     let page = pages.into_iter().find(|p| p.id == i.page).ok_or_else(nothing_here)?;
-    Ok(PageReview { page, version, first_version, current: d.version })
+    let edit = if version == d.version && d.pages.contains(&page) {
+        edits::current(c, db, &d, &page.id)?
+    } else {
+        None
+    };
+    Ok(PageReview { page, version, first_version, current: d.version, edit })
 }
 
 /// Whole-dashboard operations cannot accept a filtered copy. This also
@@ -328,6 +359,7 @@ pub(super) fn publishable(d: &Dashboard) -> Result<()> {
 }
 
 pub(super) fn register(o: &mut Registry) {
+    edits::register(o);
     o.add(
         Op::read("dashboards.page_reviewers", "Review page access").ui_only().owner_only(),
         |c: Ctx, i: PageReviewersIn| async move {

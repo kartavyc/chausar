@@ -2,8 +2,20 @@ export const pageReviewersHi = {
   "Team member": "टीम का सदस्य",
   "{name} ({role}, {id})": "{name} ({role}, {id})",
   "Page reviewers": "पेज की समीक्षा करने वाले",
-  "Manage read-only access to “{page}” for individual paired devices.":
-    "तय करें कि कौन-से जुड़े डिवाइस “{page}” को सिर्फ़ पढ़ सकते हैं।",
+  "Manage access to “{page}” for individual paired devices.": "हर जुड़े डिवाइस के लिए “{page}” की पहुँच तय करें।",
+  "{table} ({widget}), {label} ({type}.{field})": "{table} ({widget}), {label} ({type}.{field})",
+  "List access for {device}": "{device} के लिए सूची की पहुँच",
+  "List access updated": "सूची की पहुँच बदल गई है",
+  "Save list access": "सूची की पहुँच सहेजें",
+  "Read only": "सिर्फ़ पढ़ें",
+  "Allow {device} to edit only {list} on “{page}” in version {n}?":
+    "{device} को “{page}” के संस्करण {n} में सिर्फ़ {list} बदलने दें?",
+  "Stop list edits on “{page}” for {device}?": "{device} को “{page}” की सूची में बदलाव करने से रोकें?",
+  "The device keeps read access to this page.": "डिवाइस पर यह पेज अब भी पढ़ा जा सकेगा।",
+  "This replaces any previous edit access on this page. Changes affect the original records, including new rows shown here. Editing ends when the page or record type changes.":
+    "यह इस पेज पर बदलाव करने की पिछली अनुमति की जगह लेगा। यहाँ दिखने वाली नई पंक्तियों समेत मूल रिकॉर्ड बदलेंगे। पेज या रिकॉर्ड का प्रकार बदलते ही यह अनुमति खत्म हो जाएगी।",
+  "This does not change the member’s permissions in Records.":
+    "इससे रिकॉर्ड अनुभाग में सदस्य की अनुमतियाँ नहीं बदलेंगी।",
   "Page access removed": "पेज की पहुँच हटा दी गई",
   "Page access granted": "पेज की पहुँच दे दी गई",
   "Remove page access": "पेज की पहुँच हटाएँ",

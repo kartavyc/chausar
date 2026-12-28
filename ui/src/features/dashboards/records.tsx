@@ -6,6 +6,7 @@ import type {
   Dashboard,
   FieldDef,
   Object as RecordRow,
+  PageListGrant,
   Query,
   QueryResult,
   TypeDef,
@@ -121,7 +122,17 @@ type Changed = { row: RecordRow; field: string; schema: TypeDef["version"]; was:
 const restorable = (field: FieldDef, was: unknown) =>
   field.kind === "boolean" ? typeof was === "boolean" : !!field.options?.includes(was as string);
 
-export function LiveTable({ w, data, presenting }: { w: Widget; data: unknown; presenting: boolean }) {
+export function LiveTable({
+  w,
+  data,
+  presenting,
+  grant,
+}: {
+  w: Widget;
+  data: unknown;
+  presenting: boolean;
+  grant?: PageListGrant;
+}) {
   const can = useCan();
   const online = useStatus().state === "online";
   const workspace = useWorkspace().id;
@@ -141,7 +152,7 @@ export function LiveTable({ w, data, presenting }: { w: Widget; data: unknown; p
   const value = data as QueryResult | undefined;
   const rows = value?.rows;
   const selected = w.options?.columns;
-  const editable = !presenting && can("objects.get") && canOpen("entry");
+  const editable = !presenting && !grant && can("objects.get") && canOpen("entry");
   const unavailable = (
     <p role="status" className="text-sm text-mute">
       {t("This live table is unavailable. Check the connection, access and selected fields.")}
@@ -157,12 +168,18 @@ export function LiveTable({ w, data, presenting }: { w: Widget; data: unknown; p
     rows.some((r) => r.workspace_id !== workspace || r.type !== q.type)
   )
     return unavailable;
+  const sharedEdit =
+    grant &&
+    grant.widget === w.id &&
+    grant.schema === kind.version &&
+    grant.field === w.options?.change &&
+    can("dashboards.page_update_record");
   const action =
-    editable && can("objects.update")
+    (editable || sharedEdit) && can("objects.update")
       ? actions(kind, fields).find((f) => f.key === w.options?.change)
       : undefined;
   const add = editable && !kind.managed && !kind.managed_by && can("objects.create");
-  const columns = action?.kind === "select";
+  const columns = editable && action?.kind === "select";
   const newer = (than: RecordRow) => rows.some((r) => r.id === than.id && r.version > than.version);
   const last =
     action &&
@@ -177,7 +194,7 @@ export function LiveTable({ w, data, presenting }: { w: Widget; data: unknown; p
     if (!action) return;
     back.current = from;
     setChanged(undefined);
-    choose({ row, field: action, schema: kind.version, to });
+    choose({ row, field: action, schema: kind.version, to, grant });
   };
   return (
     <div className="space-y-2">
@@ -288,6 +305,7 @@ export function LiveTable({ w, data, presenting }: { w: Widget; data: unknown; p
             })
           }
           current={
+            selection.grant?.revision === grant?.revision &&
             selection.field.key === action.key &&
             selection.schema === kind.version &&
             // A changed record may have left this list. The engine still checks its version.

@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+chausar-business = { path = "../business" }
 futures.workspace = true
 async-trait.workspace = true
 axum.workspace = true
@@ -31,5 +32,4 @@ uuid.workspace = true
 [dev-dependencies]
 async-trait.workspace = true
 reqwest.workspace = true
-chausar-business = { path = "../business" }
 tokio.workspace = true

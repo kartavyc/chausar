@@ -2,7 +2,7 @@ import { ModifyRecords } from "./add-records";
 import { LiveTable } from "./records";
 import { ListTree, MoreHorizontal, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import type { Dashboard, Receivables, Widget as W } from "@/contracts";
+import type { Dashboard, PageListGrant, Receivables, Widget as W } from "@/contracts";
 import { useHas, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import {
@@ -51,6 +51,7 @@ export function Widget({
   presenting = false,
   printing = false,
   editChart,
+  grant,
 }: {
   w: W;
   d: Dashboard;
@@ -59,6 +60,7 @@ export function Widget({
   presenting?: boolean;
   printing?: boolean;
   editChart?: () => void;
+  grant?: PageListGrant;
 }) {
   const l = w.layout ?? { x: 0, y: 0, w: 6, h: 3 };
   const s = useMemo(() => shapeWidget(w, data), [w, data]);
@@ -97,7 +99,13 @@ export function Widget({
         {data === undefined && loading ? (
           <Waiting rows={2} />
         ) : w.kind === "records" ? (
-          <LiveTable w={w} data={data} presenting={readOnly} />
+          <LiveTable
+            key={grant?.revision}
+            w={w}
+            data={data}
+            presenting={readOnly}
+            grant={printing ? undefined : grant}
+          />
         ) : w.kind === "chart" ? (
           <ManualChart key={d.version} w={w} data={data} printing={printing} />
         ) : isPin(w) ? (
