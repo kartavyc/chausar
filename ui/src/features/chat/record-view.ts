@@ -57,7 +57,21 @@ export function recordView(spec: unknown): string {
       case "button":
         return line(t("Button · {label}", { label: visible(v.label) }));
       case "form":
-        return line(t("Form · {label}", { label: visible(v.label) }));
+        return (
+          line(t("Form · {label}", { label: visible(v.label) })) &&
+          v.fields.every((field) => {
+            if (!line(`- ${visible(field.label)}`)) return false;
+            if (field.kind === "multi_select" || field.kind === "select") {
+              if (!field.options.every((option) => line(`  - ${visible(option)}`))) return false;
+            }
+            return (
+              field.kind === "checkbox" ||
+              field.kind === "multi_select" ||
+              !field.hint ||
+              line(`  ${visible(field.hint)}`)
+            );
+          })
+        );
       case "image":
         return !v.alt || line(t("Image · {label}", { label: visible(v.alt) }));
       case "progress":

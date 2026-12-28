@@ -1,18 +1,41 @@
 import { t } from "@/i18n";
+import { count, money, percent } from "@/kit/format";
 import { show } from "@/kit/view/cells";
+import { sensitive } from "@/kit/view/form";
 import { parseReplyForm, parseReplyTable } from "./reply-blocks";
 import { readChart } from "./chart-data";
-import { posters } from "./business-data";
+import { calculate, offer, posters } from "./business-data";
+import { recordFlow } from "./record-flow";
 
 // Only copy labels and displayed table cells. Form defaults, field keys and
 // other control state are not part of the saved conversation.
 export function safeRecordCardText(text: string) {
-  return !/(?:\b(?:bearer|token|secret|password|signature|sig|file[_-]?id)\b|(?:https?:\/\/|[\\/])|\b(?:file|fil)_[\w-]+\b)/i.test(
-    text,
+  return !(
+    sensitive(text) ||
+    /(?:\b(?:bearer|signature|sig|file[_-]?id|credentials?)\b|[\\/]|\b(?:file|fil)_[\w-]+\b)/i.test(text) ||
+    /\b(?:data|javascript|vbscript|blob|mailto):|\bwww\.|\b[\w.-]+\.[a-z]{2,}[?#]|[\p{Cs}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/iu.test(
+      text,
+    ) ||
+    /\p{Cc}/u.test(text.replace(/[\r\n\t]/g, ""))
   );
 }
 
+/** Summaries are always fenced by the record writer. Mark any display text we withhold. */
+export function summarizeRecordCard(render: (visible: (text: string) => string) => string) {
+  let omitted = false;
+  const summary = render((text) => {
+    if (safeRecordCardText(text)) return text;
+    omitted = true;
+    return "–";
+  });
+  return summary && omitted ? `${summary}\n${t("Card content omitted")}` : summary;
+}
+
 export function recordCard(kind: string, source: string): string {
+  if (kind === "mermaid" || kind === "mmd") {
+    return summarizeRecordCard((visible) => recordFlow(source, visible));
+  }
+  if (kind === "offer") return recordOffer(source);
   if (kind === "form") {
     const form = parseReplyForm(source);
     if (!form || !safeRecordCardText(form.title)) return "";
@@ -70,4 +93,45 @@ export function recordCard(kind: string, source: string): string {
       ].join("\n");
   }
   return "";
+}
+
+function recordOffer(source: string) {
+  const proposal = offer(source);
+  if (!proposal) return "";
+  const { currency, inputs, title } = proposal;
+  const { result } = calculate(inputs, currency);
+  if (!result) return "";
+  const amount = (minor: number) => money({ currency, minor });
+  return summarizeRecordCard((visible) =>
+    [
+      visible(title),
+      t("Monthly estimate · {currency}", { currency }),
+      `${t("Price per order")} · ${amount(result.price)}`,
+      `${t("Cost per order")} · ${amount(result.cost)}`,
+      `${t("Monthly fixed costs")} · ${amount(result.fixed)}`,
+      `${t("Expected orders")} · ${count(result.orders)}`,
+      `${t("Monthly capacity")} · ${count(result.capacity)}`,
+      t("Orders filled · {n}", { n: count(result.filled) }),
+      result.filled < result.orders && t("Over capacity by {n}", { n: count(result.orders - result.filled) }),
+      `${t("Revenue")} · ${amount(result.revenue)}`,
+      `${t("Total costs")} · ${amount(result.expenses)}`,
+      `${t("After costs")} · ${amount(result.net)}`,
+      result.revenue > 0 && t("{margin} margin", { margin: percent(result.net / result.revenue, 1) }),
+      result.contribution < 0
+        ? t("Every order adds a loss of {amount}.", { amount: amount(-result.contribution) })
+        : result.minimum == null
+          ? result.fixed
+            ? t("No order contributes to fixed costs.")
+            : t("Every order breaks even.")
+          : result.minimum > result.capacity
+            ? t("Break-even needs {n} orders, above capacity.", { n: count(result.minimum) })
+            : result.minimum === 0
+              ? t("No fixed costs to cover.")
+              : t("Orders to break even · {n}", { n: count(result.minimum) }),
+      result.coverPrice != null &&
+        t("Price to cover these costs · {amount}", { amount: amount(result.coverPrice) }),
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  );
 }

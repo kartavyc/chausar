@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Conversation, Me, Message, Part } from "../../src/contracts";
+import type { Conversation, Me, Message, Part, Task } from "../../src/contracts";
 import { expect, test, type Stage } from "./fixtures";
 import { pairMember } from "./pair-member";
 
@@ -14,12 +14,30 @@ async function fixture(app: Stage, title: string) {
     { title, kind: "group", agent_ids: [sana, jai] },
     workspace,
   )) as Conversation;
+  const { id: otherChat } = (await app.call(
+    "conversations.create",
+    { title: "Another workshop" },
+    workspace,
+  )) as Conversation;
+  const { id: task } = (await app.call(
+    "tasks.create",
+    { title: "Review seating", brief: "hidden-task-brief" },
+    workspace,
+  )) as Task;
+  const { id: otherTask } = (await app.call(
+    "tasks.create",
+    { title: "hidden-other-chat-task" },
+    workspace,
+  )) as Task;
   const member = await pairMember(app, workspace);
   const { device_id: person } = (await member.call("people.me", {}, workspace)) as Me;
   const db = new DatabaseSync(join(app.home, "chausar.sqlite"));
   const start = Date.UTC(2026, 5, 1, 9);
   try {
     db.exec("PRAGMA busy_timeout=4000; BEGIN IMMEDIATE");
+    const attach = db.prepare("UPDATE tasks SET conversation_id=? WHERE id=?");
+    attach.run(chat, task);
+    attach.run(otherChat, otherTask);
     const insert = db.prepare(
       `INSERT INTO messages(id,workspace_id,conversation_id,sender,agent_id,device_id,state,text,reply_to,pinned,created_at,updated_at)
        VALUES(?,?,?,?,?,?,'complete',?,?,?,?,?)`,
@@ -77,6 +95,22 @@ async function fixture(app: Stage, title: string) {
       [
         { type: "text", text: "The hall is ready." },
         {
+          type: "text",
+          text: [
+            "```mermaid",
+            "flowchart LR; hidden_start[Check doors] -->|Ready| hidden_end[Open hall]",
+            "```",
+            "```products",
+            JSON.stringify([
+              { title: "Oak sign", price: "₹100", href: "https://fixture.invalid/?signature=hidden-listing" },
+            ]),
+            "```",
+            "```mmd",
+            "flowchart TD; A --> B; click B https://fixture.invalid/hidden-diagram",
+            "```",
+          ].join("\n"),
+        },
+        {
           type: "question",
           id: "qst_fixture",
           text: "When do we open?",
@@ -95,6 +129,8 @@ async function fixture(app: Stage, title: string) {
             rows: [{ room: "Main hall", count: 36, extra: "hidden layout data" }],
           },
         },
+        { type: "card", kind: "task", id: task },
+        { type: "card", kind: "task", id: otherTask },
         { type: "thinking", text: "synthetic hidden reasoning" },
       ],
       undefined,
@@ -118,6 +154,10 @@ for (const language of [
     download: "Download conversation",
     pinned: "Pinned",
     answered: "Answered by",
+    flow: "Ready · Check doors goes to Open hall",
+    products: "Product comparison",
+    task: "Attached card · Task",
+    omitted: "Card content omitted",
   },
   {
     code: "hi",
@@ -127,6 +167,10 @@ for (const language of [
     download: "बातचीत डाउनलोड करें",
     pinned: "पिन किया हुआ",
     answered: "ने जवाब दिया",
+    flow: "Ready · Check doors से Open hall",
+    products: "उत्पादों की तुलना",
+    task: "जुड़ा कार्ड · काम",
+    omitted: "कार्ड की सामग्री छोड़ी गई",
   },
 ]) {
   test(`desktop downloads the full team transcript in ${language.code}`, async ({ app, page }) => {
@@ -154,6 +198,11 @@ for (const language of [
     expect(transcript).toContain("## Jai · 2026-06-01 13:01 UTC");
     expect(transcript).toContain(language.answered);
     expect(transcript).toContain("Hall | Seats\nMain hall | 36");
+    expect(transcript).toContain(language.flow);
+    expect(transcript).toContain(`${language.products}\n- Oak sign\n  ₹100`);
+    expect(transcript).toContain(`${language.task}\nReview seating`);
+    expect(transcript.split(language.omitted)).toHaveLength(4);
+    expect(transcript).not.toMatch(/hidden[_-]|signature=|fixture\.invalid|flowchart LR/);
     expect(transcript).not.toContain("hidden layout data");
     expect(transcript).toContain("- [x] A. Friday\n- [ ] B. Monday");
     expect(transcript).toContain("- `plan.pdf`");

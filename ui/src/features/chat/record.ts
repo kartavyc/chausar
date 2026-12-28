@@ -1,6 +1,7 @@
 import { EngineError, type Conversation, type Message, type useCall } from "@/engine";
 import { t } from "@/i18n";
 import { recordPassage, recordReply, recordSection, recordTitle, type RecordNames } from "./record-markdown";
+import { readLinkedRecordCards, type RecordCardAccess } from "./record-linked-cards";
 
 /** Only identify the provider and model recorded on this reply. A default can change later. */
 export function replySource(m: Message, labels?: ReadonlyMap<string, string>) {
@@ -47,8 +48,11 @@ export async function downloadChat(
   names: RecordNames,
   signal: AbortSignal,
   labels: ReadonlyMap<string, string> = new Map(),
+  cardAccess: RecordCardAccess = {},
 ) {
   const title = recordTitle(chat.title);
+  const readCards =
+    cardAccess.tasks || cardAccess.products ? readLinkedRecordCards(call, signal, cardAccess) : undefined;
   const encoder = new TextEncoder();
   let bytes = encoder.encode(title).length;
   const sections: NonNullable<ReturnType<typeof recordSection>>[] = [];
@@ -75,7 +79,9 @@ export async function downloadChat(
         if (bytes > maxBytes) tooLong();
       }
       pending.delete(m.id);
-      const section = recordSection(m, names, replySource(m, labels));
+      const cards = await readCards?.(m);
+      signal.throwIfAborted();
+      const section = recordSection(m, names, replySource(m, labels), cards);
       if (!section) continue;
       for (const passage of section.passages) {
         bytes += encoder.encode(passage.comment).length;

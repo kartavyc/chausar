@@ -156,7 +156,16 @@ describe("chat Markdown", () => {
           {
             type: "form",
             label: "Save details",
-            fields: [{ name: "contact", label: "Name", kind: "text", value: "hidden-value" }],
+            fields: [
+              { name: "contact", label: "Name", kind: "text", value: "hidden-value", hint: "As on badge" },
+              {
+                name: "hidden-day",
+                label: "Day",
+                kind: "select",
+                options: ["Monday", "Friday"],
+                value: "Monday",
+              },
+            ],
             submit: press,
           },
         ],
@@ -170,7 +179,9 @@ describe("chat Markdown", () => {
     expect(body).toContain("Guests · 24 · +2\nOpen\nImage · Floor plan\nPrepared · 75%");
     expect(body).toContain("Count | Area\n6 | West\n– | East");
     expect(body).toContain("Chart | Attendance\nMonday | 14\nTuesday | –");
-    expect(body).toContain("1. Seats · Booked\nButton · Show more\nForm · Save details\n~~~~");
+    expect(body).toContain(
+      "1. Seats · Booked\nButton · Show more\nForm · Save details\n- Name\n  As on badge\n- Day\n  - Monday\n  - Friday\n~~~~",
+    );
     expect(body).toContain("_Attached card · Receipt_");
     expect(body).not.toContain("hidden");
     prefs.set((p) => ({ ...p, language: "hi" }));
@@ -353,6 +364,8 @@ describe("chat Markdown", () => {
 
       _Attached card · Request_
 
+      _Card content omitted_
+
       **Waiting for an answer**
 
       ~~~
@@ -526,6 +539,222 @@ describe("chat Markdown", () => {
     expect(markdown.match(/Original passage unavailable/g)).toHaveLength(2);
     for (const comment of ["Use this time", "Keep this comment", "Do not lose this"])
       expect(markdown).toContain(comment);
+  });
+
+  it.each([
+    {
+      language: "en",
+      flow: "Flow diagram",
+      branch: "Yes · Ready? goes to Print signs",
+      estimate: "Monthly estimate",
+      net: "After costs",
+      products: "Product comparison",
+      stock: "Out of stock",
+      task: "Attached card · Task",
+      done: "Done",
+      assignment: "First assignment",
+      omitted: "Card content omitted",
+    },
+    {
+      language: "hi",
+      flow: "प्रवाह चित्र",
+      branch: "Yes · Ready? से Print signs",
+      estimate: "मासिक अनुमान",
+      net: "खर्च के बाद",
+      products: "उत्पादों की तुलना",
+      stock: "स्टॉक में नहीं है",
+      task: "जुड़ा कार्ड · काम",
+      done: "हो गया",
+      assignment: "पहला काम",
+      omitted: "कार्ड की सामग्री छोड़ी गई",
+    },
+  ] as const)("downloads readable specialized cards in $language", async (locale) => {
+    prefs.set((p) => ({ ...p, language: locale.language }));
+    const capture = captureDownload();
+    const signal = new AbortController().signal;
+    const flow = [
+      "```mermaid",
+      "%% hidden-comment",
+      "flowchart LR",
+      "hidden-start[Inspect hall] --> hidden-choice{Ready?}",
+      'hidden-choice -->|Yes| hidden-end(["Print signs"])',
+      "hidden-end -- Again --> hidden-start",
+      "standalone[Open doors]",
+      "```",
+    ].join("\n");
+    const spec = {
+      title: "Workshop tickets",
+      currency: "INR",
+      price: 100,
+      cost: 30,
+      fixed: 20,
+      orders: 4,
+      capacity: 3,
+    };
+    const proposal = {
+      name: "Kiran",
+      title: "Workshop planner",
+      color: "Blue",
+      instructions: "hidden-instructions",
+      task: "Set out the badges.",
+    };
+    const products = '[{"title":"Oak sign","href":"https://fixture.invalid/?signature=hidden-link"}]';
+    const row = message(
+      1,
+      [
+        {
+          type: "text",
+          text:
+            flow +
+            `\n~~~offer\n${JSON.stringify(spec)}\n~~~\n\`\`\`teammate\n${JSON.stringify(proposal)}\n\`\`\``,
+        },
+        { type: "text", text: `Options\n\`\`\`products\n${products}\n\`\`\`` },
+        { type: "card", kind: "task", id: "hidden-task" },
+        { type: "card", kind: "task", id: "hidden-foreign-chat" },
+        { type: "card", kind: "task", id: "hidden-foreign-workspace" },
+        { type: "card", kind: "task", id: "hidden-denied" },
+      ],
+      { sender: agent },
+    );
+    const call = vi.fn(async (op, input, activeSignal) => {
+      expect(activeSignal).toBe(signal);
+      switch (op) {
+        case "messages.record_revision":
+          return { through: 1, count: 1, revision: "same" };
+        case "messages.list":
+          return [row];
+        case "conversations.get":
+          return chat;
+        case "tasks.get": {
+          if (input.id === "hidden-denied")
+            throw new EngineError({ code: "denied", message: "hidden-error" });
+          return {
+            id: input.id,
+            conversation_id: input.id === "hidden-foreign-chat" ? "other" : chat.id,
+            workspace_id: input.id === "hidden-foreign-workspace" ? "other" : chat.workspace_id,
+            state: "done",
+            title: input.id === "hidden-task" ? "Check the doors" : "hidden-other-task",
+            result: "All doors checked.",
+            brief: "hidden-task-brief",
+            evidence: [{ label: "hidden-evidence" }],
+          };
+        }
+        case "messages.products":
+          return [
+            {
+              source: { block: input.block, item: 0, version: "hidden-version" },
+              title: "Oak sign",
+              store: "Workshop supplies",
+              price: "₹100",
+              in_stock: false,
+              href: "https://fixture.invalid/?signature=hidden-link",
+              photo_hosts: ["hidden-host.invalid"],
+            },
+          ];
+      }
+      throw new Error(`Unexpected operation ${op}`);
+    });
+    await downloadChat(chat, call as unknown as ReturnType<typeof useCall>, names, signal, new Map(), {
+      tasks: true,
+      products: true,
+    });
+    expect(capture.link.click).toHaveBeenCalledOnce();
+    expect(call.mock.calls.find(([op]) => op === "messages.products")?.[1]).toEqual({
+      block: { conversation_id: chat.id, message_id: row.id, updated_at: row.updated_at, part: 1, line: 2 },
+      text: products,
+    });
+    const markdown = await capture.text();
+    for (const words of [
+      locale.flow,
+      locale.branch,
+      "Open doors",
+      "Inspect hall",
+      "Workshop tickets",
+      `${locale.estimate} · INR`,
+      `${locale.net} · ₹190`,
+      `${locale.assignment}\nSet out the badges.`,
+      locale.products,
+      "Oak sign\n  ₹100\n  Workshop supplies",
+      locale.stock,
+      locale.task,
+      `Check the doors · ${locale.done}\nAll doors checked.`,
+    ])
+      expect(markdown).toContain(words);
+    expect(markdown.split(locale.omitted)).toHaveLength(5);
+    expect(markdown).not.toMatch(
+      /hidden-|signature=|https:|```(?:mmd|mermaid|products)|flowchart LR|"currency"/,
+    );
+  });
+
+  it.each([
+    ["en", "Card content omitted"],
+    ["hi", "कार्ड की सामग्री छोड़ी गई"],
+  ] as const)("omits unsafe and malformed cards in the %s download", async (language, omission) => {
+    prefs.set((p) => ({ ...p, language }));
+    const capture = captureDownload();
+    const text = [
+      "```mmd\nflowchart TD\nA[Keep label] --> B[www.fixture.invalid?x=hidden-diagram]\n```",
+      "```mermaid\nflowchart TD\nA --> B\nclick B https://fixture.invalid/hidden-click\n```",
+      '~~~offer\n{"title":"hidden-bad-offer","price":{}}\n~~~',
+      "```html\n<script>hidden-script</script>\n```",
+      "```products\n[]\n```",
+      "~~~mmd\nflowchart TD\nA[hidden-unclosed]",
+    ].join("\n");
+    const row = message(
+      1,
+      [
+        { type: "text", text },
+        { type: "card", kind: "task", id: "hidden-bad-task" },
+        {
+          type: "view",
+          spec: {
+            type: "form",
+            label: "hidden-bad-view",
+            fields: [],
+            submit: { op: "hidden.operation", input: {} },
+          },
+        },
+      ],
+      { sender: agent },
+    );
+    const call = vi.fn(async (op, input) => {
+      switch (op) {
+        case "messages.record_revision":
+          return { through: 1, count: 1, revision: "same" };
+        case "messages.list":
+          return [row];
+        case "conversations.get":
+          return chat;
+        case "tasks.get":
+          return {
+            id: input.id,
+            workspace_id: chat.workspace_id,
+            conversation_id: chat.id,
+            title: "hidden-title",
+            state: "constructor",
+          };
+        case "messages.products":
+          return [
+            {
+              source: { block: { ...input.block, message_id: "other" }, item: 0 },
+              title: "hidden-foreign-product",
+            },
+          ];
+      }
+      throw new Error(`Unexpected operation ${op}`);
+    });
+    await downloadChat(
+      chat,
+      call as unknown as ReturnType<typeof useCall>,
+      names,
+      new AbortController().signal,
+      new Map(),
+      { tasks: true, products: true },
+    );
+    const markdown = await capture.text();
+    expect(markdown).toContain("Keep label");
+    expect(markdown.split(omission)).toHaveLength(9);
+    expect(markdown).not.toMatch(/hidden-|fixture\.invalid|<script>|flowchart TD/);
   });
 
   it.each([

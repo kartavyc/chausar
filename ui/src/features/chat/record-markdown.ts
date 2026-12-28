@@ -4,11 +4,13 @@ import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
 import { cardWords } from "./card-words";
 import { recordView } from "./record-view";
-import { recordCard } from "./record-cards";
+import { recordCard, summarizeRecordCard } from "./record-cards";
 import { isChartLanguage } from "./chart-data";
 import { historyLabel } from "./history-label";
 import { excerpt, messageQuotes, type CheckedQuote } from "./message-quote-range";
 import { paidWords } from "./paid-media";
+import { teammate } from "./teammate";
+import type { LinkedRecordCards } from "./record-linked-cards";
 
 type Sender = Message["sender"];
 export type RecordNames = (sender: Sender) => string;
@@ -59,39 +61,78 @@ const appFences = new Set([
   "mmd",
   "html",
 ]);
+const liveCards = new Set([
+  "approval",
+  "asset",
+  "connection",
+  "dashboard",
+  "object",
+  "receipt",
+  "routine",
+  "task",
+  "workflow",
+]);
 
-/** Preview payloads can contain prompts, preview form internals or destinations hidden by the card. */
-function replyText(text: string) {
-  let open: { mark: string; omit: boolean; kind: string; lines: string[] } | undefined;
-  const lines = text
-    .split(/\r\n?|\n/)
-    .flatMap((line) => {
-      const fence = /^\s*(?:(?:>|[-+*]|\d+[.)])\s*)*(`{3,}|~{3,})(.*)$/.exec(line);
-      if (open) {
-        if (fence?.[1]?.startsWith(open.mark) && !fence[2]?.trim()) {
-          const card = open.omit
-            ? recordCard(open.kind, open.lines.join("\n")) || t("Card content omitted")
-            : "";
-          const shown = open.omit ? (card ? [card] : []) : [line];
-          open = undefined;
-          return shown;
-        }
-        if (open.omit) {
-          open.lines.push(line);
-          return [];
-        }
-        return [line];
+export type RecordFence = { kind: string; line: number; source: string };
+
+/** Separate reply cards from prose without ever copying an unclosed card's source. */
+export function recordReplyBlocks(text: string): (string | RecordFence)[] {
+  let open: { mark: string; omit: boolean; kind: string; line: number; lines: string[] } | undefined;
+  const lines = text.split(/\r\n?|\n/).flatMap((line, index): (string | RecordFence)[] => {
+    const fence = /^\s*(?:(?:>|[-+*]|\d+[.)])\s*)*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (open) {
+      if (fence?.[1]?.startsWith(open.mark) && !fence[2]?.trim()) {
+        const shown = open.omit
+          ? [{ kind: open.kind, line: open.line, source: open.lines.join("\n") }]
+          : [line];
+        open = undefined;
+        return shown;
       }
-      if (!fence) return [line];
-      const mark = fence[1]!;
-      const info = fence[2] ?? "";
-      if (mark[0] === "`" && info.includes("`")) return [line];
-      const kind = info.trim().toLowerCase().split(/\s/, 1)[0] ?? "";
-      open = { mark, omit: appFences.has(kind) || isChartLanguage(kind), kind, lines: [] };
-      return open.omit ? [] : [line];
+      if (open.omit) {
+        open.lines.push(line);
+        return [];
+      }
+      return [line];
+    }
+    if (!fence) return [line];
+    const mark = fence[1]!;
+    const info = fence[2] ?? "";
+    if (mark[0] === "`" && info.includes("`")) return [line];
+    const kind = info.trim().toLowerCase().split(/\s/, 1)[0] ?? "";
+    open = { mark, omit: appFences.has(kind) || isChartLanguage(kind), kind, line: index + 1, lines: [] };
+    return open.omit ? [] : [line];
+  });
+  if (open?.omit) lines.push(t("Card content omitted"));
+  return lines;
+}
+
+function replyText(message: Message, part: number, text: string, cards?: LinkedRecordCards) {
+  return recordReplyBlocks(text)
+    .map((block) => {
+      if (typeof block === "string") return block;
+      const { kind, line, source } = block;
+      let summary;
+      if (kind === "teammate") {
+        const proposal = teammate(message, part, line, source);
+        if (proposal) {
+          summary = summarizeRecordCard((visible) =>
+            [
+              t("Suggested teammate"),
+              visible(proposal.name),
+              visible(proposal.title),
+              t("First assignment"),
+              visible(proposal.task),
+            ].join("\n"),
+          );
+        }
+      } else if (kind === "products") {
+        summary = cards?.products.get(part)?.get(line);
+      } else {
+        summary = recordCard(kind, source);
+      }
+      return summary || t("Card content omitted");
     })
     .join("\n");
-  return open?.omit ? lines + "\n" + t("Card content omitted") : lines;
 }
 
 function attachment(name: string) {
@@ -155,12 +196,16 @@ export const recordReply = (label: string) => `_${inline(t("Reply to {name}", { 
 
 export function recordPassage(m: Message, quote: CheckedQuote) {
   const part = m.parts[quote.part];
-  if (part?.type !== "text" || (m.sender.kind === "agent" && replyText(part.text) !== part.text)) return "";
+  if (
+    part?.type !== "text" ||
+    (m.sender.kind === "agent" && replyText(m, quote.part, part.text) !== part.text)
+  )
+    return "";
   const text = excerpt(m, quote);
   return text ? literal(text) + "\n\n" : "";
 }
 
-export function recordSection(m: Message, names: RecordNames, source: string) {
+export function recordSection(m: Message, names: RecordNames, source: string, cards?: LinkedRecordCards) {
   const words: string[] = [];
   const files: string[] = [];
   const update = m.parts.find((p) => p.type === "automated_update" || p.type === "room_digest");
@@ -170,13 +215,13 @@ export function recordSection(m: Message, names: RecordNames, source: string) {
     text: "",
     comment: quote.comment.trim() ? literal(quote.comment) + "\n\n" : "",
   }));
-  for (const p of m.parts) {
+  for (const [index, p] of m.parts.entries()) {
     switch (p.type) {
       case "imported_turn":
         words.push(literal(`${historyLabel(p.source, p.speaker)}\n${p.text}`));
         break;
       case "text":
-        words.push(literal(m.sender.kind === "agent" ? replyText(p.text) : p.text));
+        words.push(literal(m.sender.kind === "agent" ? replyText(m, index, p.text, cards) : p.text));
         break;
       case "team_post":
         words.push(literal(p.text));
@@ -195,15 +240,20 @@ export function recordSection(m: Message, names: RecordNames, source: string) {
       case "file":
         files.push(attachment(p.name));
         break;
-      case "card":
-        if (typeof p.id === "string" && p.id && Object.hasOwn(cardWords, p.kind)) {
+      case "card": {
+        const task = p.kind === "task" ? cards?.tasks.get(p.id) : undefined;
+        if (task) {
+          words.push(literal(task));
+        } else if (typeof p.id === "string" && p.id && Object.hasOwn(cardWords, p.kind)) {
           words.push(`_${inline(t("Attached card · {kind}", { kind: t(cardWords[p.kind]) }))}_`);
+          if (liveCards.has(p.kind)) words.push(`_${inline(t("Card content omitted"))}_`);
         } else {
           words.push(`_${inline(t("Card content omitted"))}_`);
         }
         break;
+      }
       case "view":
-        words.push(literal(recordView(p.spec)));
+        words.push(literal(recordView(p.spec) || t("Card content omitted")));
         break;
       case "question":
         words.push(question(p, names));

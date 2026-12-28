@@ -14,6 +14,8 @@ export function useChatDownload(chat: Conversation, allowed: boolean) {
   const hasPeople = useHas("people.list");
   const hasAgents = useHas("agents.list");
   const hasProviders = useHas("providers.list");
+  const hasTasks = useHas("tasks.get");
+  const hasProducts = useHas("messages.products");
   const { list } = usePeople();
   const workspace = useWorkspace().id;
   const { path } = usePlace();
@@ -52,7 +54,10 @@ export function useChatDownload(chat: Conversation, allowed: boolean) {
         hasProviders && can("providers.list") ? call("providers.list", {}, signal) : [],
       ]);
       const labels = new Map(providers.filter((p) => p.id !== p.name).map((p) => [p.id, p.name]));
-      await downloadChat(chat, call, recordNames(workspace, agents, people), signal, labels);
+      await downloadChat(chat, call, recordNames(workspace, agents, people), signal, labels, {
+        tasks: hasTasks && can("tasks.get"),
+        products: hasProducts && can("messages.products"),
+      });
     } catch (error) {
       const failure = asError(error);
       if (!signal.aborted && failure.code !== "cancelled") toastError(failure);
