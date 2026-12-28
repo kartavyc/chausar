@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { Conversation, DeviceTeam, Pairing, Workspace } from "../../src/contracts";
-import { expect, test } from "./fixtures";
+import { expect, KEYS, test } from "./fixtures";
 
 test("removes a confirmed teammate from the shared workspace after a fresh review", async ({
   fresh,
   page,
 }) => {
+  await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
   const path = "/settings/devices";
   const other = await fresh.workspace("Independent workshop");
   const team = (await fresh.call(
