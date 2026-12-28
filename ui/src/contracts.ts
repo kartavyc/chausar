@@ -76,6 +76,11 @@ export type AccessScope = {
   rooms?: string[] | null;
 };
 
+export type Account = {
+  connection_id: string;
+  account_id: string;
+};
+
 export type AccountReplyFacts = {
   account: string;
   revision: string;
@@ -186,6 +191,8 @@ export type Add = {
   service?: AccountService | null;
   /** Model ID for a Chat Completions server that does not list its own models. */
   manual_model?: string | null;
+  /** Test this advertised model before saving a Chat Completions server, keeping its full catalogue. */
+  test_model?: string | null;
   name: string;
   /** The address of a server that speaks OpenAI's Chat Completions, such as https://example.com/v1. */
   base_url?: string | null;
@@ -448,6 +455,8 @@ export type AgentUpdate = {
   browser_profile?: string | null;
   budget?: Budget | null;
   notify?: Notify | null;
+  /** The notification level the owner saw. Compared only when saving a level. */
+  expected_notify?: Notify | null;
   plan_first?: boolean | null;
   steer?: boolean | null;
   pinned?: boolean | null;
@@ -718,6 +727,15 @@ export type Application = {
 };
 
 export type ApplicationState = "preparing" | "ready" | "approved" | "handed_over" | "submitting" | "uncertain" | "submitted" | "reported" | "withdrawn" | "closed";
+
+export type Apply = {
+  connection_id: string;
+  account_id: string;
+  change: Edit;
+  review: Review3;
+  /** A fresh key for each review. Reuse it only to look up that attempt. */
+  key: string;
+};
 
 export type ApplyAgentDefaults = {
   expected: NewAgentDefaults;
@@ -1198,7 +1216,7 @@ export type AudienceCheck = {
 };
 
 export type Authorize = {
-  meeting: ReviewInput;
+  meeting: ReviewInput2;
   review: string;
   notice_given: boolean;
   everyone_agreed: boolean;
@@ -4321,8 +4339,18 @@ export type EconomicsLine = {
   estimate: boolean;
 };
 
-/** An edit a person makes with the mouse or keyboard, or an agent makes by name. */
 export type Edit = {
+  kind: "create";
+  parent?: string | null;
+  name: string;
+} | {
+  kind: "rename";
+  folder: string;
+  name: string;
+};
+
+/** An edit a person makes with the mouse or keyboard, or an agent makes by name. */
+export type Edit2 = {
   edit: "split";
   clip_id: string;
   at_ms: number;
@@ -5208,6 +5236,19 @@ export type Flag = {
 
 export type FlagState = "open" | "decided" | "cleared";
 
+export type FolderChoice = {
+  id: string;
+  path: string[];
+  can_create_inside: boolean;
+  can_rename: boolean;
+};
+
+export type FolderResult = {
+  source?: string | null;
+  destination: string;
+  receipt_id: string;
+};
+
 export type FollowUp = {
   id: string;
   thread_id: string;
@@ -5300,6 +5341,8 @@ export type ForgetPreview = {
   addresses: string[];
   copies: Copy[];
   recognised: Forget;
+  /** Generated draft files and their revision history that can be removed. */
+  draft_files: string[];
   /** What stays after forgetting, and why: kept on purpose, and backups until they are replaced. */
   stays: Kept[];
 };
@@ -5500,7 +5543,7 @@ export type Frame = {
 
 export type FrameAt = {
   /** Preview a proposed picture, logo or title. Requires the current saved version and editor access. Nothing is saved or added to the library. */
-  edits?: Edit[];
+  edits?: Edit2[];
   project_id: string;
   at_ms: number;
   preset?: string | null;
@@ -7212,7 +7255,7 @@ export type Listing = {
   price?: Money | null;
   locality?: string;
   city?: string;
-  status?: Status6;
+  status?: Status7;
   /** Expected possession, `YYYY-MM`. */
   possession?: string | null;
   registration?: Registration2 | null;
@@ -7276,6 +7319,13 @@ export type LocalPick = {
   connected: boolean;
   /** Effective previous default, including the only enabled provider. */
   previous?: Choice | null;
+};
+
+export type LocalServer = {
+  name: string;
+  base_url: string;
+  status: Status4;
+  models: ModelInfo[];
 };
 
 export type LocateFile = {
@@ -9952,6 +10002,8 @@ export type Owed = {
 
 /** What a program asks to do with its own tools, as it asked it. The program's words are a claim: what really bounds it is whether Chausar holds it (`confined`). */
 export type OwnAct = {
+  /** Chausar's identity for one live request, independent of the program's IDs. Old saved actions can still be read without it. */
+  request_id?: string | null;
   /** The program, by the name the owner knows it by. */
   program: string;
   kind: OwnKind;
@@ -9959,7 +10011,7 @@ export type OwnAct = {
   what: string;
   /** The files it names. Always inside the work folder: anything else is refused before asking. */
   paths: string[];
-  /** The whole request as it came, without its id and status, so a yes can be tied to it alone. */
+  /** The action details for the approval card, with the provider's tracking fields removed. */
   request: unknown;
   /** Whether Chausar's confinement holds the program in this run, whatever it asks. */
   confined: boolean;
@@ -13572,6 +13624,12 @@ export type Review2 = {
 };
 
 export type Review3 = {
+  source?: string | null;
+  destination: string;
+  seen: string;
+};
+
+export type Review4 = {
   id: string;
   action: ReviewAction;
   /** Bind this decision to the exact document and review state on screen. */
@@ -13608,6 +13666,12 @@ export type ReviewChat = {
 export type ReviewEmailDeletion = Record<string, unknown>;
 
 export type ReviewInput = {
+  connection_id: string;
+  account_id: string;
+  change: Edit;
+};
+
+export type ReviewInput2 = {
   event_id: string;
   connection_id: string;
 };
@@ -14362,7 +14426,9 @@ export type SavedSigninsProfile = {
   profile: string;
 };
 
-export type Scan = {
+export type Scan = Record<string, unknown>;
+
+export type Scan2 = {
   found: number;
   new: string[];
   cleared: number;
@@ -15966,14 +16032,16 @@ export type Status3 = {
   uncertain_receipt?: string | null;
 };
 
-export type Status4 = {
+export type Status4 = "available" | "key_required" | "unavailable" | "invalid_list";
+
+export type Status5 = {
   chrome?: string | null;
   private_available?: boolean;
   running: string[];
   note: string;
 };
 
-export type Status5 = {
+export type Status6 = {
   permissions: Permissions;
   /** The engine host, which may differ from the device displaying the chat. */
   window_problem?: string | null;
@@ -15993,7 +16061,7 @@ export type Status5 = {
   allowed_apps?: Record<string, string> | null;
 };
 
-export type Status6 = "ready" | "under_construction" | "new_launch";
+export type Status7 = "ready" | "under_construction" | "new_launch";
 
 export type Step = {
   id: string;
@@ -16881,6 +16949,7 @@ export type TermListIn = {
 
 export type TermRow = {
   term: Term;
+  /** Whether this decision can be used. A saved price may need its wording corrected. */
   is_set: boolean;
   /** The decision as data, in the shape of its term. */
   value?: TermValue | null;
@@ -17168,7 +17237,7 @@ export type TimelineEdit = {
   project_id: string;
   /** The version you edited; leave out to apply to the latest. */
   version?: number | null;
-  edits: Edit[];
+  edits: Edit2[];
   /** Opt in to moving captions with clips on this track. Requires version and a preview before saving. */
   caption_track?: string | null;
   /** The result reviewed through content.timeline_preview. */
@@ -19376,6 +19445,8 @@ export type WriteIn = {
   base64?: string | null;
   /** Only write if the file is still at this version (0 means it must not exist yet). */
   expect_version?: number | null;
+  /** The file originally opened. A different file at this path may have the same version. */
+  expect_id?: string | null;
   /** Why, kept with the version. */
   note?: string | null;
 };
@@ -19729,7 +19800,7 @@ export interface Ops {
   /** See the page (read) */
   "browser.snapshot": { input: SnapshotIn2; output: SnapshotOut };
   /** Browser status (read) */
-  "browser.status": { input: Empty2; output: Status4 };
+  "browser.status": { input: Empty2; output: Status5 };
   /** Steps taken in a tab (read) */
   "browser.steps": { input: TabIn; output: Step2[] };
   /** Stop the browser (write) */
@@ -19775,7 +19846,7 @@ export interface Ops {
   /** See scheduled meeting attendance (read) */
   "calendar.attendance_history": { input: Empty; output: AttendanceHistory[] };
   /** Review one calendar meeting for attendance (fetch) */
-  "calendar.attendance_review": { input: ReviewInput; output: AttendanceReview };
+  "calendar.attendance_review": { input: ReviewInput2; output: AttendanceReview };
   /** Choose which calendar meetings to attend (write) */
   "calendar.attendance_rule": { input: SetRule; output: Choices2 };
   /** See meeting attendance choices (read) */
@@ -20185,7 +20256,7 @@ export interface Ops {
   /** Start a task in the selected app (write) */
   "computer.start_task": { input: ComputerTask; output: ComputerTaskStarted };
   /** Computer control status (read) */
-  "computer.status": { input: Empty3; output: Status5 };
+  "computer.status": { input: Empty3; output: Status6 };
   /** Stop computer control now (write) */
   "computer.stop": { input: Empty3; output: Done3 };
   /** Stop computer control in every workspace (write) */
@@ -20230,6 +20301,12 @@ export interface Ops {
   "connections.list": { input: ConnectionsList; output: Connection[] };
   /** Choose whether to check an IMAP folder for new mail (admin) */
   "connections.mail_choose_folder": { input: Choose; output: Selected2[] };
+  /** List IMAP folders to manage (fetch) */
+  "connections.mail_folder_catalog": { input: Account; output: FolderChoice[] };
+  /** Apply a reviewed IMAP folder change (send) */
+  "connections.mail_folder_change": { input: Apply; output: FolderResult };
+  /** Review an IMAP folder change (fetch) */
+  "connections.mail_folder_review": { input: ReviewInput; output: Review3 };
   /** Read selected IMAP folders (read) */
   "connections.mail_folder_status": { input: Mailbox; output: Selected2[] };
   /** List folders in one IMAP account (fetch) */
@@ -20383,7 +20460,7 @@ export interface Ops {
   /** List a project's renders (read) */
   "content.renders": { input: ById; output: Render[] };
   /** Review a project (write) */
-  "content.review": { input: Review3; output: ContentProject };
+  "content.review": { input: Review4; output: ContentProject };
   /** Check rights for a use (read) */
   "content.rights_check": { input: RightsCheck; output: Problem[] };
   /** Review generation costs (read) */
@@ -20839,7 +20916,7 @@ export interface Ops {
   /** Mark an insight handled (write) */
   "insights.resolve": { input: Id2; output: Insight };
   /** Look for new insights now (write) */
-  "insights.scan": { input: Empty; output: Scan };
+  "insights.scan": { input: Empty; output: Scan2 };
   /** Stop background work (write) */
   "jobs.cancel": { input: ById; output: JobState };
   /** Look at one piece of background work (read) */
@@ -21486,6 +21563,8 @@ export interface Ops {
   "providers.detect": { input: Detect; output: Provider[] };
   /** Switch off an AI provider (admin) */
   "providers.disconnect": { input: ById; output: Provider };
+  /** Find local model servers (fetch) */
+  "providers.find_local_servers": { input: Scan; output: LocalServer[] };
   /** List AI providers (read) */
   "providers.list": { input: Empty; output: Provider[] };
   /** Check for newly installed AI programs (fetch) */

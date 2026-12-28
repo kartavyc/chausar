@@ -1437,6 +1437,10 @@
       "crate": "agents"
     },
     {
+      "text": "An earlier folder change still needs checking.",
+      "crate": "connect"
+    },
+    {
       "text": "An earlier move of these emails still needs checking.",
       "crate": "connect"
     },
@@ -1479,10 +1483,6 @@
     {
       "text": "An interactive shell. Whatever is typed into it later runs with the access below; it is not shown now.",
       "crate": "files"
-    },
-    {
-      "text": "An interrupted bill could not be linked to an invoice. Review the customer's invoices in Money.",
-      "crate": "market"
     },
     {
       "text": "An interview has a time, and they should confirm it.",
@@ -1611,6 +1611,10 @@
     {
       "text": "Applications can only be allowed on a job board Chausar recognises.",
       "crate": "careers"
+    },
+    {
+      "text": "Apply a reviewed IMAP folder change",
+      "crate": "connect"
     },
     {
       "text": "Apply defaults to selected agents",
@@ -3357,8 +3361,20 @@
       "crate": "connect"
     },
     {
+      "text": "Check the original fee letter, the reply and any existing invoice in Money.",
+      "crate": "market"
+    },
+    {
       "text": "Check the original for private records, account details or secrets before sharing.",
       "crate": "market"
+    },
+    {
+      "text": "Check the original mailbox and the receipt in Activity.",
+      "crate": "connect"
+    },
+    {
+      "text": "Check the original mailbox before settling the receipt in Activity.",
+      "crate": "connect"
     },
     {
       "text": "Check the original provider account. The request will not be repeated.",
@@ -3713,6 +3729,10 @@
       "crate": "server"
     },
     {
+      "text": "Choose a listed model only for a custom server.",
+      "crate": "providers"
+    },
+    {
       "text": "Choose a listed review interval.",
       "crate": "agents"
     },
@@ -3755,6 +3775,10 @@
     {
       "text": "Choose a model in Settings, AI.",
       "crate": "agents"
+    },
+    {
+      "text": "Choose a model to test.",
+      "crate": "providers"
     },
     {
       "text": "Choose a name of up to 80 characters.",
@@ -3815,6 +3839,10 @@
     {
       "text": "Choose a regular file on this computer.",
       "crate": "files"
+    },
+    {
+      "text": "Choose a regular mail folder with no subfolders to rename.",
+      "crate": "connect"
     },
     {
       "text": "Choose a repeating schedule to check for MCP events.",
@@ -4889,6 +4917,10 @@
       "crate": "careers"
     },
     {
+      "text": "Correct the price sentence in Terms, then prepare a new fee letter.",
+      "crate": "market"
+    },
+    {
       "text": "Correct the request and try again.",
       "crate": "connect"
     },
@@ -5491,10 +5523,6 @@
     {
       "text": "Draft the month's invoices to clients",
       "crate": "market"
-    },
-    {
-      "text": "Draft, not to be sent",
-      "crate": "business"
     },
     {
       "text": "Drafting needs an agent, and none is set up.",
@@ -6113,6 +6141,10 @@
       "crate": "files"
     },
     {
+      "text": "Files removed their entries and revisions, but could not delete every unused copy from its storage folder.",
+      "crate": "files"
+    },
+    {
       "text": "Fill in each email address between separators.",
       "crate": "connect"
     },
@@ -6163,6 +6195,10 @@
     {
       "text": "Find free time",
       "crate": "connect"
+    },
+    {
+      "text": "Find local model servers",
+      "crate": "providers"
     },
     {
       "text": "Find new messages in a group chat",
@@ -8171,6 +8207,10 @@
     {
       "text": "List AI providers",
       "crate": "providers"
+    },
+    {
+      "text": "List IMAP folders to manage",
+      "crate": "connect"
     },
     {
       "text": "List MCP client keys",
@@ -10237,7 +10277,15 @@
       "crate": "business"
     },
     {
+      "text": "Only the fee review can record this source.",
+      "crate": "business"
+    },
+    {
       "text": "Only the host owner can change prompt cache settings.",
+      "crate": "providers"
+    },
+    {
+      "text": "Only the host owner can look for local model servers.",
       "crate": "providers"
     },
     {
@@ -10427,6 +10475,10 @@
     {
       "text": "Only the owner can make a link that follows the newest version.",
       "crate": "files"
+    },
+    {
+      "text": "Only the owner can manage IMAP folders.",
+      "crate": "connect"
     },
     {
       "text": "Only the owner can manage Teams inbox sync and replies.",
@@ -12989,6 +13041,10 @@
       "crate": "agents"
     },
     {
+      "text": "Review an IMAP folder change",
+      "crate": "connect"
+    },
+    {
       "text": "Review and change who does a task",
       "crate": "agents"
     },
@@ -13126,6 +13182,10 @@
     },
     {
       "text": "Review the original erasure approval and the issued invoice in this workspace. If the records still disagree, review the remaining data with the workspace owner before removing it.",
+      "crate": "market"
+    },
+    {
+      "text": "Review the playbook again before trying the change again.",
       "crate": "market"
     },
     {
@@ -15289,6 +15349,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Stop checking this folder for new mail before renaming it.",
+      "crate": "connect"
+    },
+    {
       "text": "Stop computer control in every workspace",
       "crate": "computer"
     },
@@ -16119,6 +16183,10 @@
     {
       "text": "That folder is too broad or holds Chausar's own data.",
       "crate": "files"
+    },
+    {
+      "text": "That folder name is reserved or already exists.",
+      "crate": "connect"
     },
     {
       "text": "That follow-up no longer exists.",
@@ -17569,6 +17637,10 @@
       "crate": "careers"
     },
     {
+      "text": "The current permissions do not allow this tool request.",
+      "crate": "providers"
+    },
+    {
       "text": "The current rules do not allow this routine to read MCP events.",
       "crate": "kernel"
     },
@@ -17623,6 +17695,10 @@
     {
       "text": "The do-not-contact list does not hold every entry from the old one.",
       "crate": "careers"
+    },
+    {
+      "text": "The document changed. Open it again to make a new preview.",
+      "crate": "business"
     },
     {
       "text": "The document has no content.",
@@ -18034,6 +18110,10 @@
     },
     {
       "text": "The mail server confirmed {count} of {count2} moves.",
+      "crate": "connect"
+    },
+    {
+      "text": "The mail server did not grant permission to change this folder.",
       "crate": "connect"
     },
     {
@@ -18921,6 +19001,10 @@
       "crate": "connect"
     },
     {
+      "text": "The saved fee wording needs review in Job search.",
+      "crate": "market"
+    },
+    {
       "text": "The saved wording for \"{kind}\" cannot be used. {value}",
       "crate": "careers"
     },
@@ -18967,6 +19051,10 @@
     {
       "text": "The server sent an unsafe {what}, so nothing was sent there.",
       "crate": "connect"
+    },
+    {
+      "text": "The server's model list changed. Check it and choose again.",
+      "crate": "providers"
     },
     {
       "text": "The server's sign-in does not support the safe way Chausar signs in.",
@@ -19066,6 +19154,10 @@
     },
     {
       "text": "The summary timing changed. Check the latest setting and try again.",
+      "crate": "agents"
+    },
+    {
+      "text": "The summary was too long to use.",
       "crate": "agents"
     },
     {
@@ -20281,6 +20373,10 @@
       "crate": "connect"
     },
     {
+      "text": "This email's current mail folder could not be verified.",
+      "crate": "connect"
+    },
+    {
       "text": "This ending was drawn in the workflow itself.",
       "crate": "workflows"
     },
@@ -20299,6 +20395,10 @@
     {
       "text": "This exact application, {value}",
       "crate": "careers"
+    },
+    {
+      "text": "This fee agreement needs review before an invoice can be issued.",
+      "crate": "market"
     },
     {
       "text": "This fee letter is out of date. Prepare a new fee letter before sending.",
@@ -20363,6 +20463,10 @@
     {
       "text": "This folder filter is incomplete.",
       "crate": "workflows"
+    },
+    {
+      "text": "This folder name is already set to be checked for new mail.",
+      "crate": "connect"
     },
     {
       "text": "This follow-up changed. Refresh the list and review it again.",
@@ -20549,12 +20653,20 @@
       "crate": "connect"
     },
     {
+      "text": "This mailbox or folder changed. Open a new folder review.",
+      "crate": "connect"
+    },
+    {
       "text": "This marks it sent. The message itself goes from the inbox, which asks on its own",
       "crate": "business"
     },
     {
       "text": "This may be a code or a PIN. Only the owner types those.",
       "crate": "browser"
+    },
+    {
+      "text": "This may contain an older draft preview. Chausar could not verify that the whole file was generated for this buyer. Review the file and its earlier versions in Files.",
+      "crate": "files"
     },
     {
       "text": "This meeting is not in this workspace.",
@@ -20714,6 +20826,14 @@
     },
     {
       "text": "This playbook asks for permissions it cannot use.",
+      "crate": "market"
+    },
+    {
+      "text": "This playbook changed after it was reviewed.",
+      "crate": "market"
+    },
+    {
+      "text": "This playbook is already being changed or reviewed in another request.",
       "crate": "market"
     },
     {
@@ -20931,6 +21051,10 @@
     {
       "text": "This sequence is not paused.",
       "crate": "outreach"
+    },
+    {
+      "text": "This server did not identify the mail folder safely.",
+      "crate": "connect"
     },
     {
       "text": "This server does not ask for a sign-in.",
@@ -21753,6 +21877,10 @@
       "crate": "market"
     },
     {
+      "text": "Use a folder name without wildcards, control characters or the folder separator.",
+      "crate": "connect"
+    },
+    {
       "text": "Use a local MCP client.",
       "crate": "server"
     },
@@ -21855,6 +21983,10 @@
     {
       "text": "Use a version like 1.0.0.",
       "crate": "market"
+    },
+    {
+      "text": "Use an ASCII folder name for this mail server.",
+      "crate": "connect"
     },
     {
       "text": "Use an MCP client key.",
@@ -22247,6 +22379,10 @@
     {
       "text": "Wait for it to finish, or take the work back first.",
       "crate": "cli"
+    },
+    {
+      "text": "Wait for it to finish, then review the playbook again.",
+      "crate": "market"
     },
     {
       "text": "Wait for its approval, or choose another one.",
@@ -23019,6 +23155,10 @@
     {
       "text": "Write a shorter request before asking the lead to choose.",
       "crate": "agents"
+    },
+    {
+      "text": "Write a single price in the same amount and currency as the decision.",
+      "crate": "careers"
     },
     {
       "text": "Write a temporary draft from outside text",
@@ -25481,6 +25621,11 @@
     {
       "text": "{value} to {value2}",
       "crate": "outreach",
+      "why": "too little fixed text"
+    },
+    {
+      "text": "{what} — {why}",
+      "crate": "business",
       "why": "too little fixed text"
     },
     {

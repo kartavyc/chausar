@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useAction, useCurrentServer, useHas, useOp, useStatus } from "@/engine";
-import type { LocalServer } from "@/engine/ops";
+import type { LocalServer } from "@/contracts";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Select, toast } from "@/kit";
 import { ScopeNote } from "./accounts";
