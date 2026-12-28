@@ -2,9 +2,9 @@
 //! update, taking them away, and saying whether they work. The market keeps no copy of other
 //! modules' rules: each operation judges what it is given.
 
-use super::content;
 use super::package::{Package, PackageKind};
 use super::store::Made;
+use super::{agent_template, content};
 use chausar_kernel::{Ctx, Error, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,9 @@ pub async fn make(c: &Ctx, p: &Package, values: &BTreeMap<String, String>) -> Re
                 "personality": a.personality, "avatar": {"icon": a.icon, "color": a.color},
                 "tools": a.tools, "autonomy": "prepare",
             });
+            if let Some(template) = agent_template::read(p)? {
+                return template.import(c, p, agent).await;
+            }
             // Empty means *all* ordinary skills. Start restricted until the reviewed IDs
             // have been checked and assigned, including skills installed previously.
             let restricted = !p.manifest.needs.packages.is_empty();
@@ -130,6 +133,7 @@ pub async fn take_away(c: &Ctx, m: &Made, fresh: bool) -> Result<()> {
             Ok(_) => c.call("agents.archive", json!({"id": m.id})).await,
             Err(e) => Err(e),
         },
+        "routine" => c.call("routines.remove", json!({"id": m.id})).await,
         "skill" => c.call("skills.remove", json!({"id": m.id})).await,
         "workflow" => {
             let r = c.call("workflows.archive", json!({"id": m.id})).await;
@@ -178,6 +182,17 @@ pub async fn change(
     new: &Package,
     values: &BTreeMap<String, String>,
 ) -> Result<(Vec<Made>, Vec<String>)> {
+    // A profile update cannot silently replace the recipient's skill decisions,
+    // rebind a prompt, or broaden the tools available to a previously reviewed routine.
+    let template = old.manifest.kind == PackageKind::Agent
+        && (old.files.contains_key(agent_template::FILE) || new.files.contains_key(agent_template::FILE));
+    if template
+        && (old.files.get(agent_template::FILE) != new.files.get(agent_template::FILE)
+            || content::agent(old)?.0.tools != content::agent(new)?.0.tools)
+    {
+        return Err(Error::conflict("This template’s skills, routines or limits changed.")
+            .recovery("Review the new template before removing the old one and installing it again."));
+    }
     let mut notes = vec![];
     let mut out = made.to_vec();
     for m in out.iter_mut() {
@@ -211,6 +226,7 @@ pub async fn change(
                     c.call("agents.update", Value::Object(set)).await?;
                 }
             }
+            "skill" if template => continue,
             "skill" => {
                 let expected = m.version.ok_or_else(|| {
                     Error::conflict("You changed this skill since it was installed.")
@@ -343,7 +359,18 @@ pub async fn part_health(c: &Ctx, m: &Made) -> Health {
         },
         "skill" => match c.call("skills.get", json!({"id": m.id})).await {
             Ok(s) if s["state"] == "active" => working("Agents can use it."),
+            Ok(s) if s["state"] == "draft" => {
+                needs("Review the skill before using it.", "Open it", "open", Some(m.id.clone()))
+            }
             Ok(_) => needs("The skill is switched off.", "Open it", "open", Some(m.id.clone())),
+            Err(_) => gone(),
+        },
+        "routine" => match c.call("routines.get", json!({"id": m.id})).await {
+            Ok(r) if r["state"] == "removed" => gone(),
+            Ok(r) if r["state"] == "paused" => {
+                needs("The routine is paused.", "Open it", "open", Some(m.id.clone()))
+            }
+            Ok(_) => working("Installed."),
             Err(_) => gone(),
         },
         "workflow" => match c.call("workflows.get", json!({"id": m.id})).await {

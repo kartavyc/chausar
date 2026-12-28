@@ -89,6 +89,9 @@ pub async fn draft(c: &Ctx, i: MarketDraft) -> Result<MarketEdition> {
     if i.changes.trim().is_empty() || i.changes.chars().count() > 280 {
         return Err(Error::invalid("Describe this version in 1 to 280 characters."));
     }
+    if i.kind != PackageKind::Agent && (!i.skill_ids.is_empty() || !i.routine_ids.is_empty()) {
+        return Err(Error::invalid("Choose an agent to share skills or routines with it."));
+    }
     let mut p = match i.kind {
         PackageKind::Playbook => {
             let (w, look) = custom::look(c, &i.item, &[]).await?;
@@ -98,9 +101,11 @@ pub async fn draft(c: &Ctx, i: MarketDraft) -> Result<MarketEdition> {
             package::parse(w.files)?
         }
         PackageKind::Agent | PackageKind::Skill | PackageKind::Workflow | PackageKind::Dashboard => {
-            let exported = share::export(
+            let exported = share::for_review(
                 c,
                 share::MarketExport { kind: Some(i.kind), item: Some(i.item), ..Default::default() },
+                &i.skill_ids,
+                &i.routine_ids,
             )
             .await?;
             package::from_file(&exported.text)?

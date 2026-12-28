@@ -1,6 +1,6 @@
 //! A template identifies the installed package, never an agent or skill with a similar name.
 use super::{BTreeMap, Entry, Made, MarketInstalled, Package, PackageKind, store, view};
-use crate::catalog::{community, sign::Identity};
+use crate::catalog::{agent_template, community, sign::Identity};
 use chausar_kernel::{Ctx, Error, Result, new_id};
 use rusqlite::{Connection, params};
 use serde_json::json;
@@ -20,9 +20,11 @@ fn same_source(row: &store::Row, e: &Entry) -> bool {
 /// Reopening an older version is not an update. In particular, do not repopulate skills,
 /// rewrite the profile, restore an archived agent or start anything on the owner's behalf.
 pub(super) async fn reopen(c: &Ctx, e: &Entry, row: &store::Row) -> Result<MarketInstalled> {
-    let [item] = row.items.as_slice() else { return Err(already(e)) };
+    let Some(item) = row.items.first() else { return Err(already(e)) };
+    let shared = row.files.contains_key(agent_template::FILE);
     if e.kind != PackageKind::Agent
         || item.kind != "agent"
+        || (!shared && row.items.len() != 1)
         || !same_source(row, e)
         || (row.version == e.version && e.hash().as_ref() != Some(&row.hash))
     {
@@ -31,9 +33,14 @@ pub(super) async fn reopen(c: &Ctx, e: &Entry, row: &store::Row) -> Result<Marke
     let out = view(c, &row.id, vec![]).await?;
     let agent = c.call("agents.get", json!({"id": item.id})).await?;
     let ws = c.workspace()?;
+    let expected = if shared {
+        agent_template::origin(e.package().expect("file package"))
+    } else {
+        format!("market:agent/{}", e.id)
+    };
     if agent["workspace_id"] != ws
         || agent["id"] != item.id.as_str()
-        || agent["origin"] != format!("market:agent/{}", e.id)
+        || agent["origin"] != expected
         || agent["hidden"] != false
         || !matches!(agent["state"].as_str(), Some("active" | "paused"))
     {
@@ -113,10 +120,14 @@ async fn kept_skill(c: &Ctx, e: &Entry, row: &store::Row) -> Result<Kept> {
 pub(super) async fn assign(
     c: &Ctx,
     p: &Package,
-    agent: &str,
+    made: &mut Vec<Made>,
     skills: &BTreeMap<String, Made>,
     kept: &[Kept],
 ) -> Result<()> {
+    if let Some(template) = agent_template::read(p)? {
+        return template.add_routines(c, p, made).await;
+    }
+    let agent = &made[0].id;
     let mut ids = vec![];
     for key in p.manifest.needs.packages.iter().filter(|s| s.starts_with("skill/")) {
         let id = &skills.get(key).ok_or_else(changed)?.id;

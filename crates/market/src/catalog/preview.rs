@@ -137,7 +137,7 @@ pub struct MarketDetail {
     /// For an installed package with an update: what the new version changes, and powers it adds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_changes: Option<MarketUpdate>,
-    /// The connector card, tool or playbook folder behind it, as their owners give them.
+    /// The connector card, tool, agent template or playbook files behind it.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub about: Value,
 }
@@ -467,6 +467,12 @@ pub async fn detail(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> Result<Marke
         Body::Files(p) => {
             install_via = if p.manifest.kind == PackageKind::Playbook { "playbook" } else { "market" };
             let m = &p.manifest;
+            if m.kind == PackageKind::Agent
+                && p.files.contains_key(super::agent_template::FILE)
+                && matches!(c.actor, chausar_kernel::Actor::Owner)
+            {
+                about = json!({"files":p.files});
+            }
             if p.manifest.kind == PackageKind::Playbook {
                 // A business someone shared: started through its own preview, from these files
                 // as they arrived, after the same checks as any package from a stranger.
@@ -713,7 +719,13 @@ pub async fn detail(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> Result<Marke
         content,
         findings,
         blocked,
-        stays: kinds::stays(e.kind).into(),
+        stays: if e.kind == PackageKind::Agent
+            && e.package().is_some_and(|p| p.files.contains_key(super::agent_template::FILE))
+        {
+            super::agent_template::STAYS.into()
+        } else {
+            kinds::stays(e.kind).into()
+        },
         install_via: install_via.into(),
         values,
         update_changes,

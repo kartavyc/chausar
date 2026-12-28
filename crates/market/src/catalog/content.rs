@@ -23,6 +23,9 @@ pub struct AgentFile {
     pub color: Option<String>,
     /// Tools by name or `area.*`. Empty is everything Chausar has.
     pub tools: Vec<String>,
+    /// Requires a restricted template.json, even when no skills are selected.
+    #[serde(default)]
+    pub template: bool,
 }
 
 /// `server.yaml`: a standard MCP server.
@@ -98,6 +101,11 @@ fn json<T: serde::de::DeserializeOwned>(file: &str, text: &str) -> Result<T> {
 
 pub fn agent(p: &Package) -> Result<(AgentFile, String)> {
     let a: AgentFile = yaml("agent.yaml", need(p, "agent.yaml")?)?;
+    if a.template != p.files.contains_key(super::agent_template::FILE) {
+        return Err(Error::invalid(
+            "Check the agent, its assigned text skills and its paused routines before sharing.",
+        ));
+    }
     let instructions = need(p, "instructions.md")?.trim().to_string();
     if a.name.trim().is_empty() || instructions.is_empty() {
         return Err(Error::invalid("An agent package needs a name and instructions."));
@@ -150,7 +158,10 @@ pub fn texts(p: &Package) -> &BTreeMap<String, String> {
 /// Read the kind's own files, so a package that cannot be installed fails before it is shown as one.
 pub fn check(p: &Package) -> Result<()> {
     match p.manifest.kind {
-        PackageKind::Agent => agent(p).map(|_| ()),
+        PackageKind::Agent => {
+            agent(p)?;
+            super::agent_template::read(p).map(|_| ())
+        }
         PackageKind::Skill => skill(p).map(|_| ()),
         PackageKind::Workflow => workflow(p).map(|_| ()),
         PackageKind::Dashboard => dashboard(p).map(|_| ()),

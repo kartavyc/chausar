@@ -8,6 +8,7 @@
 //! connectors, content tools and the playbooks folder). Nothing is fetched unless the owner added
 //! that address. Read `docs/handover/market-catalogue.md`.
 
+mod agent_template;
 pub mod community;
 pub mod content;
 pub mod custom;

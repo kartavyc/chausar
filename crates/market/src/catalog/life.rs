@@ -203,12 +203,12 @@ pub async fn install(c: &Ctx, i: MarketInstall) -> Result<MarketInstalled> {
         let xp = x.package().expect("checked above");
         let values = if rid == &main { i.values.clone() } else { BTreeMap::new() };
         match kinds::make(&o, xp, &values).await {
-            Ok(made) => {
+            Ok(mut made) => {
                 if x.kind == PackageKind::Skill {
                     skills.insert(format!("skill/{}", x.id), made[0].clone());
                 }
                 if x.kind == PackageKind::Agent {
-                    result = template::assign(&o, xp, &made[0].id, &skills, &kept).await;
+                    result = template::assign(&o, xp, &mut made, &skills, &kept).await;
                 }
                 done.push((rid.clone(), made));
                 if result.is_err() {
@@ -503,7 +503,11 @@ pub async fn remove(c: &Ctx, installation: &str) -> Result<MarketRemoved> {
     Ok(MarketRemoved {
         installation: row.id,
         title: row.title,
-        stays: kinds::stays(PackageKind::parse(&row.kind).unwrap_or(PackageKind::Agent)).into(),
+        stays: if row.kind == "agent" && row.files.contains_key(super::agent_template::FILE) {
+            super::agent_template::STAYS.into()
+        } else {
+            kinds::stays(PackageKind::parse(&row.kind).unwrap_or(PackageKind::Agent)).into()
+        },
         kept,
     })
 }

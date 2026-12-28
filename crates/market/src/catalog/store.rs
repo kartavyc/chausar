@@ -102,7 +102,7 @@ chausar_kernel::machine! {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[schemars(rename = "MarketMade")]
 pub struct Made {
-    /// agent | skill | workflow | dashboard | mcp
+    /// agent | skill | routine | workflow | dashboard | mcp
     pub kind: String,
     pub id: String,
     /// The version of it this package last put in place, for going back.

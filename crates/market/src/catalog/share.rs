@@ -49,6 +49,23 @@ pub(crate) fn vault_name(ws: &str) -> String {
 }
 
 pub async fn export(c: &Ctx, i: MarketExport) -> Result<MarketExported> {
+    build(c, i, None).await
+}
+
+pub(super) async fn for_review(
+    c: &Ctx,
+    i: MarketExport,
+    skills: &[String],
+    routines: &[String],
+) -> Result<MarketExported> {
+    build(c, i, Some((skills, routines))).await
+}
+
+async fn build(
+    c: &Ctx,
+    i: MarketExport,
+    selection: Option<(&[String], &[String])>,
+) -> Result<MarketExported> {
     let ws = c.workspace()?.to_string();
     if let Some(id) = &i.installation {
         if c.read(|db| crate::store::get(db, &ws, id)).is_ok_and(|x| x.kind == "playbook") {
@@ -79,17 +96,25 @@ pub async fn export(c: &Ctx, i: MarketExport) -> Result<MarketExported> {
     let (title, summary, needs_ai) = match kind {
         PackageKind::Agent => {
             let a = c.call("agents.get", json!({"id": item})).await?;
-            // A standalone marketplace agent omits skill assignments. The team export
-            // carries them, including an explicit refusal to use any skill.
-            if a["wait_for_ai"] == true {
-                return Err(Error::invalid("This package cannot keep automatic AI switching off.")
-                    .recovery("Export this agent from Agents to keep its backup settings."));
+            let mut file = json!({"name": a["name"], "role": a["role"], "description": a["description"], "personality": a["personality"], "icon": a["avatar"]["icon"], "color": a["avatar"]["color"], "tools": a["tools"]});
+            if let Some((skills, routines)) = selection {
+                // Older readers reject this field instead of silently giving access to all skills.
+                file["template"] = json!(true);
+                files.insert(
+                    super::agent_template::FILE.into(),
+                    super::agent_template::collect(c, &a, skills, routines).await?,
+                );
+            } else {
+                // Standalone exports lack the template's restrictions and review.
+                if a["wait_for_ai"] == true {
+                    return Err(Error::invalid("This package cannot keep automatic AI switching off.")
+                        .recovery("Export this agent from Agents to keep its backup settings."));
+                }
+                if !a["skills"].as_array().is_some_and(Vec::is_empty) {
+                    return Err(Error::invalid("This package cannot keep the agent’s skill restrictions.")
+                        .recovery("Export the agent from Agents to keep its skill settings."));
+                }
             }
-            if !a["skills"].as_array().is_some_and(Vec::is_empty) {
-                return Err(Error::invalid("This package cannot keep the agent’s skill restrictions.")
-                    .recovery("Export the agent from Agents to keep its skill settings."));
-            }
-            let file = json!({"name": a["name"], "role": a["role"], "description": a["description"], "personality": a["personality"], "icon": a["avatar"]["icon"], "color": a["avatar"]["color"], "tools": a["tools"]});
             files.insert("agent.yaml".into(), serde_norway::to_string(&file).map_err(Error::internal)?);
             files
                 .insert("instructions.md".into(), a["instructions"].as_str().unwrap_or_default().to_string());

@@ -42,6 +42,12 @@ pub struct MarketDraft {
     pub kind: PackageKind,
     /// A local agent, skill, workflow or dashboard id, or a playbook installation.
     pub item: String,
+    /// Only explicitly assigned, reviewed text skills of the selected agent.
+    #[serde(default)]
+    pub skill_ids: Vec<String>,
+    /// Only paused recurring prompts for that agent.
+    #[serde(default)]
+    pub routine_ids: Vec<String>,
     pub version: String,
     pub changes: String,
 }

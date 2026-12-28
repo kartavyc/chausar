@@ -1,3 +1,5 @@
+mod agents;
+
 use super::common::Desk;
 use chausar_kernel::{Actor, Autonomy, Code, Ctx, Effect, Reach, Role, machine::describe};
 use chausar_market::catalog::{community::SubmissionMachine, package};
