@@ -15,6 +15,7 @@ mod account_tests;
 #[cfg(test)]
 mod browser_signin_tests;
 mod files;
+pub mod objects;
 pub use files::NoRoom;
 
 use anyhow::{Context, anyhow, bail};

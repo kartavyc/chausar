@@ -132,6 +132,12 @@ pub enum EngineCmd {
         #[arg(long, conflicts_with = "dir")]
         latest: bool,
     },
+    /// Check the stored bytes of file versions and library media on this computer, and bring
+    /// missing ones back from a verified backup without rolling anything else back.
+    Objects {
+        #[command(subcommand)]
+        cmd: backup::objects::Cmd,
+    },
     /// When the data file is damaged and there is no usable backup: keep it aside, start empty.
     Recover {
         #[arg(long, required = true)]
@@ -316,6 +322,7 @@ pub async fn run(home: PathBuf, cmd: EngineCmd) -> anyhow::Result<i32> {
             let kept = backup::restore(&home, &dir)?;
             println!("Restored {}.\nThe data it replaced is kept in {}.", dir.display(), kept.display());
         }
+        EngineCmd::Objects { cmd } => return backup::objects::run(&home, cmd),
         EngineCmd::Recover { .. } => {
             if daemon::running(&home).is_some() {
                 bail!("the engine is running; stop it first");
