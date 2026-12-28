@@ -29,9 +29,9 @@
       },
       {
         "id": "OB-agents-005",
-        "status": "partial",
-        "file": "ui/tests/e2e/check-ins.spec.ts",
-        "note": "New specialists offer suggested tasks and a blank draft. The local test checks a removed recipient before sending. It does not show a first exchange preserved as an answered card."
+        "status": "tested",
+        "file": "ui/tests/e2e/agent-first-task.spec.ts",
+        "note": "Creating an agent in the owner form starts a chat in English or Hindi. It offers three tasks or free text. The reviewed answer survives restart. Duplicates, ordinary replies and a pending answer retried after losing write access cannot overwrite the card."
       },
       {
         "id": "OB-agents-006",
@@ -119,9 +119,9 @@
       },
       {
         "id": "OB-agents-020",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/agents/tests/hands.rs",
-        "note": "Tests preserve limits when a member delegates. Restrictions per member on which agents may be reached are unproven."
+        "note": "Tests with two registered members follow an assignment through three agents. The second handoff uses both current grants, hides unavailable agents, rejects view-only targets and blocks delayed work after revocation. The model is scripted."
       },
       {
         "id": "OB-agents-021",
