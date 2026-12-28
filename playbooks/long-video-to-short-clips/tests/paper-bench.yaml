@@ -1,0 +1,847 @@
+{
+  "id": "paper-bench",
+  "title": "From invited quote to accepted second clip edition",
+  "kind": "normal",
+  "fixtures": [
+    "fixtures/paper-bench.yaml"
+  ],
+  "steps": [
+    {
+      "call": {
+        "op": "objects.create",
+        "input": {
+          "type": "customer",
+          "fields": {
+            "name": "Paper Bench Workshop",
+            "address": "3 Example Lane, Pune 411001",
+            "region": "Maharashtra"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:batch",
+          "fields": {
+            "customer": "$record:customer:Paper Bench Workshop"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "find-clip-producers",
+        "input": {},
+        "expect": {}
+      }
+    },
+    {
+      "approve": {
+        "expect": 1
+      }
+    },
+    {
+      "workflow": {
+        "id": "find-clip-producers",
+        "input": {},
+        "expect": {}
+      }
+    },
+    {
+      "approve": {
+        "expect": 0
+      }
+    },
+    {
+      "call": {
+        "op": "objects.query",
+        "input": {
+          "type": "sc_series",
+          "where": [
+            {
+              "field": "address",
+              "op": "eq",
+              "value": "studio@paperbench.example"
+            }
+          ]
+        },
+        "expect": {
+          "output": {
+            "total": 1
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "offer-clip-pack",
+        "input": {
+          "series_id": "$record:sc_series:Paper Bench Studio"
+        },
+        "expect": {},
+        "choices": {
+          "quote_q": "quote"
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 1
+      }
+    },
+    {
+      "sent": {
+        "expect": 2
+      }
+    },
+    {
+      "call": {
+        "op": "files.write",
+        "input": {
+          "path": "Clips/paper-folds/source.mp4",
+          "base64": "AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAAAhmcmVlAAADyG1kYXQAAAGzABAHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzABMHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzABYHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzABkHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzABwHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzADAHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzADMHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzADYHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzADkHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzADwHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAVZbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAB1MAAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAABIN0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAB1MAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAdTAAAAAAAABAAAAAAP7bWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAeAABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAADpm1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAA2ZzdGJsAAAA6nN0c2QAAAAAAAAAAQAAANptcDR2AAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABE0xhdmM2My4yNC4xMDAgbXBlZzQAAAAAAAAAAAAAAAAAGP//AAAAYGVzZHMAAAAAA4CAgE8AAQAEgICAQSARAAAAAAMNQAAAAEAFgICALwAAAbABAAABtYkTAAABAAAAASAAxI2IAA0AhAIUYwAAAbJMYXZjNjMuMjQuMTAwBoCAgAECAAAAEHBhc3AAAAABAAAAAQAAABRidHJ0AAAAAAADDUAAAABAAAAAGHN0dHMAAAAAAAAAAQAAAHgAAEAAAAAAOHN0c3MAAAAAAAAACgAAAAEAAAANAAAAGQAAACUAAAAxAAAAPQAAAEkAAABVAAAAYQAAAG0AAAAcc3RzYwAAAAAAAAABAAAAAQAAAHgAAAABAAAB9HN0c3oAAAAAAAAAAAAAAHgAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAUc3RjbwAAAAAAAAABAAAALAAAAGJ1ZHRhAAAAWm1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALWlsc3QAAAAlqXRvbwAAAB1kYXRhAAAAAQAAAABMYXZmNjMuMTYuMTAw"
+        },
+        "expect": {
+          "output": {
+            "sha256": "fc16150b599d23a4f5b3b449fbac54c7e169938b3228dafb403c2fa6838e6a67"
+          }
+        }
+      }
+    },
+    {
+      "check": {
+        "id": "rights_clear",
+        "record": "batch",
+        "expect": "pass"
+      }
+    },
+    {
+      "check": {
+        "id": "source_scope",
+        "record": "batch",
+        "expect": "pass"
+      }
+    },
+    {
+      "workflow": {
+        "id": "shortlist-clip-moments",
+        "input": {
+          "batch_id": "$fixture:batch"
+        },
+        "expect": {},
+        "choices": {
+          "select_q": "select"
+        },
+        "answers": {
+          "suggest": {
+            "picks_json": "[{\"id\": \"sketch\", \"reason\": \"The grain mark is visible before the fold and the speaker explains why it matters.\"}, {\"id\": \"tabs\", \"reason\": \"Matching tabs show how to check a cover before assembly.\"}]"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:batch"
+        },
+        "expect": {
+          "output": {
+            "state": "editing",
+            "fields": {
+              "candidate_count": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "files.write",
+        "input": {
+          "path": "Clips/paper-folds/v1/clip-sketch.mp4",
+          "base64": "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"
+        },
+        "expect": {
+          "output": {
+            "sha256": "08e8f9cea74590cfd1ca8bc7db5d3ff3cbacbd6c8ceaf0c61176a3d7eb75e995"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "files.write",
+        "input": {
+          "path": "Clips/paper-folds/v1/clip-tabs.mp4",
+          "base64": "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"
+        },
+        "expect": {
+          "output": {
+            "sha256": "a25a14a503ae48b272fafd7c9423e94f144f4214d1eb2d1dadce61897a564323"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:batch",
+          "fields": {
+            "edits": [
+              {
+                "id": "sketch",
+                "in_ms": 13000,
+                "out_ms": 35000,
+                "measured_ms": 22000,
+                "width": 1080,
+                "height": 1920,
+                "lufs": -14,
+                "head_ms": 300,
+                "tail_ms": 400,
+                "framing": "fit",
+                "reviewer": "Benita Vale",
+                "picture_check": "The two marks and both hands fit.",
+                "caption_check": "Reviewed Hindi and English spellings against the producer glossary.",
+                "title": "Find the grain before you fold",
+                "posting_copy": "Benita marks the grain direction for this paper weight before folding.",
+                "file_sha256": "08e8f9cea74590cfd1ca8bc7db5d3ff3cbacbd6c8ceaf0c61176a3d7eb75e995",
+                "cues": [
+                  {
+                    "start_ms": 400,
+                    "end_ms": 2000,
+                    "lines": [
+                      "Pehle grain ka nishaan lagao."
+                    ]
+                  },
+                  {
+                    "start_ms": 2200,
+                    "end_ms": 4800,
+                    "lines": [
+                      "Use this guide for this paper weight."
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "tabs",
+                "in_ms": 51000,
+                "out_ms": 75000,
+                "measured_ms": 24000,
+                "width": 1080,
+                "height": 1920,
+                "lufs": -14,
+                "head_ms": 300,
+                "tail_ms": 400,
+                "framing": "split",
+                "reviewer": "Benita Vale",
+                "picture_check": "Both samples and the folding hand are visible.",
+                "caption_check": "Reviewed Hindi and English spellings against the producer glossary.",
+                "title": "Check the cover with two test tabs",
+                "posting_copy": "Two matching tabs give a quick check before fitting the cover.",
+                "file_sha256": "a25a14a503ae48b272fafd7c9423e94f144f4214d1eb2d1dadce61897a564323",
+                "cues": [
+                  {
+                    "start_ms": 400,
+                    "end_ms": 2000,
+                    "lines": [
+                      "Cut two matching test tabs."
+                    ]
+                  },
+                  {
+                    "start_ms": 2200,
+                    "end_ms": 4800,
+                    "lines": [
+                      "Use them before you fit the cover."
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-clip-pack",
+        "input": {
+          "batch_id": "$fixture:batch",
+          "mail": true
+        },
+        "expect": {
+          "output": {
+            "steps": [
+              {
+                "node_id": "send",
+                "state": "done"
+              }
+            ]
+          }
+        },
+        "choices": {
+          "release_q": "prepare"
+        },
+        "answers": {
+          "context": {
+            "block": false,
+            "note": "Check the original paper-weight caveat and that both sides of the card are visible."
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:batch"
+        },
+        "expect": {
+          "output": {
+            "state": "review",
+            "fields": {
+              "produced_count": 2,
+              "edition": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "files.read",
+        "input": {
+          "path": "Clips/paper-folds/v1/review-5/clip-sketch.srt"
+        },
+        "expect": {
+          "output": {
+            "text": "1\n00:00:00,400 --> 00:00:02,000\nPehle grain ka nishaan lagao.\n\n2\n00:00:02,200 --> 00:00:04,800\nUse this guide for this paper weight.\n"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "files.read",
+        "input": {
+          "path": "Clips/paper-folds/v1/review-5/clip-tabs.srt"
+        },
+        "expect": {
+          "output": {
+            "text": "1\n00:00:00,400 --> 00:00:02,000\nCut two matching test tabs.\n\n2\n00:00:02,200 --> 00:00:04,800\nUse them before you fit the cover.\n"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "files.get",
+        "input": {
+          "path": "Clips/paper-folds/v1/review-5/review-index.txt"
+        },
+        "expect": {
+          "output": {
+            "sha256": "6f3b4a6a95e90834384533c084705b7fa090dfcc53557eedab3e1c339173e09d"
+          }
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 1
+      }
+    },
+    {
+      "sent": {
+        "expect": 3
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "benita@paperbench.example",
+          "contains": "00:00:13,000 to 00:00:35,000"
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "benita@paperbench.example",
+          "contains": "clip-tabs.mp4 and clip-tabs.srt"
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-clip-pack",
+        "input": {
+          "batch_id": "$fixture:batch",
+          "mail": true
+        },
+        "expect": {}
+      }
+    },
+    {
+      "approve": {
+        "expect": 0
+      }
+    },
+    {
+      "sent": {
+        "expect": 3
+      }
+    },
+    {
+      "next_day": {
+        "days": 1
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-clip-pack",
+        "input": {
+          "batch_id": "$fixture:batch",
+          "mail": true
+        },
+        "expect": {}
+      }
+    },
+    {
+      "approve": {
+        "expect": 0
+      }
+    },
+    {
+      "sent": {
+        "expect": 3
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-clip-feedback",
+        "input": {
+          "batch_id": "$fixture:batch",
+          "feedback": {
+            "edition": 2,
+            "producer": "Benita Vale",
+            "reference": "Fictional decision PB-R2",
+            "transfer": "Fictional private transfer PB-T2",
+            "clip_ids": [
+              "sketch",
+              "tabs"
+            ],
+            "quoted_fee_confirmed": true,
+            "changes": ""
+          }
+        },
+        "expect": {
+          "output": {
+            "steps": [
+              {
+                "node_id": "stale",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:batch"
+        },
+        "expect": {
+          "output": {
+            "state": "review",
+            "fields": {
+              "edition": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-clip-feedback",
+        "input": {
+          "batch_id": "$fixture:batch",
+          "feedback": {
+            "edition": 1,
+            "producer": "Benita Vale",
+            "reference": "Fictional decision PB-R1",
+            "transfer": "Fictional private transfer PB-T1",
+            "clip_ids": [
+              "sketch",
+              "tabs"
+            ],
+            "quoted_fee_confirmed": true,
+            "changes": "In sketch, clarify that the mark is made before the first fold. Set aside tabs for this release."
+          }
+        },
+        "expect": {},
+        "choices": {
+          "decision": "correct"
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:batch"
+        },
+        "expect": {
+          "output": {
+            "state": "editing",
+            "fields": {
+              "edition": 2,
+              "produced_count": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "files.write",
+        "input": {
+          "path": "Clips/paper-folds/v2/clip-sketch.mp4",
+          "base64": "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAAIZnJlZQAAFdNtZGF0AAAANQYFLUdWStxcTEM/lO/FETzRQ6gBAAADAAEDAAADAAMCAAB9AAsAAAMAAAMAAFtKDAORPwGAAAABoSW4IACD//VeoEjGZXY4f4PWPVX2v9VM/wxAAAADAAADAB1i6eNzP1iVgAAAAwAaAAK6AEbACdABsABHAAvgAvAAiAAiAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAA4oAAAAF0h4QRBFw71VKJppBcr0omvYlSjAhR/O+waJRt3j361lLmVoVKbsIUSr4B1XXX4zqa+dbY1vwAiEIZCFKY5zoQhCEIQhCEIQhCEIQhCEIQhCEIQhCEIQhCEIQhCHiAAAABdIeIIQ58JjvBK9bdWNQdU83/NAfNsEG2mto7EkSvjTqYYQ2Lq2NR7Cla2wOWrv0JlOhO1878AIymOc6EpUpa2Ma1rWta1rWta1rWta1rWta1rWta1rWta1rWta4KgAAAAXiHjDELfBZvcZV8n7iFKyzzTwm0vxywvPMPpJ2boF20/oH6qRiqoBMxKgs7QeUjyHDUhkrfCdL41vvfgCEIRCGMhCEIQhCEIQhCEIQhCEIQhCEIQhCEIQhCEIQhCWUAAAABeIeQQQh8CDUaLoR8MoHWFn7JoZjb+xJuQavQlz3GOxkt8oJYYiTtwnSTY07l6fmjKllydTYRpXGd878AQhCIQxkIQhCEIQhCEIQhCEIQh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"
+        },
+        "expect": {
+          "output": {
+            "sha256": "5858dfcdcc6321c5314e028efa06c251ad166cc006aa435bf59e6c394b48fb40"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:batch",
+          "fields": {
+            "edits": [
+              {
+                "id": "sketch",
+                "in_ms": 13000,
+                "out_ms": 35000,
+                "measured_ms": 22000,
+                "width": 1080,
+                "height": 1920,
+                "lufs": -14,
+                "head_ms": 300,
+                "tail_ms": 400,
+                "framing": "fit",
+                "reviewer": "Benita Vale",
+                "picture_check": "The two marks and both hands fit.",
+                "caption_check": "Reviewed Hindi and English spellings against the producer glossary.",
+                "title": "Mark the grain before the first fold",
+                "posting_copy": "Benita marks the grain direction for this paper weight before folding.",
+                "file_sha256": "5858dfcdcc6321c5314e028efa06c251ad166cc006aa435bf59e6c394b48fb40",
+                "cues": [
+                  {
+                    "start_ms": 400,
+                    "end_ms": 2000,
+                    "lines": [
+                      "Pehle grain ka nishaan lagao."
+                    ]
+                  },
+                  {
+                    "start_ms": 2200,
+                    "end_ms": 4800,
+                    "lines": [
+                      "Use this guide for this paper weight."
+                    ]
+                  }
+                ]
+              }
+            ],
+            "shortfall": "The producer put the test-tab clip aside for the next release."
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-clip-pack",
+        "input": {
+          "batch_id": "$fixture:batch",
+          "mail": true
+        },
+        "expect": {
+          "output": {
+            "steps": [
+              {
+                "node_id": "send",
+                "state": "done"
+              }
+            ]
+          }
+        },
+        "choices": {
+          "release_q": "prepare"
+        },
+        "answers": {
+          "context": {
+            "block": false,
+            "note": "Check the original paper-weight caveat and that both sides of the card are visible."
+          }
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 1
+      }
+    },
+    {
+      "sent": {
+        "expect": 4
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "benita@paperbench.example",
+          "contains": "The producer put the test-tab clip aside for the next release."
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-clip-feedback",
+        "input": {
+          "batch_id": "$fixture:batch",
+          "feedback": {
+            "edition": 2,
+            "producer": "Benita Vale",
+            "reference": "Fictional decision PB-R2",
+            "transfer": "Fictional private transfer PB-T2",
+            "clip_ids": [
+              "sketch"
+            ],
+            "quoted_fee_confirmed": false,
+            "changes": ""
+          }
+        },
+        "expect": {
+          "output": {
+            "steps": [
+              {
+                "node_id": "unpriced",
+                "state": "done"
+              }
+            ]
+          }
+        },
+        "choices": {
+          "decision": "accept"
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-clip-feedback",
+        "input": {
+          "batch_id": "$fixture:batch",
+          "feedback": {
+            "edition": 2,
+            "producer": "Benita Vale",
+            "reference": "Fictional decision PB-R2",
+            "transfer": "Fictional private transfer PB-T2",
+            "clip_ids": [
+              "sketch"
+            ],
+            "quoted_fee_confirmed": true,
+            "changes": "A further crop check."
+          }
+        },
+        "expect": {
+          "output": {
+            "steps": [
+              {
+                "node_id": "limit",
+                "state": "done"
+              }
+            ]
+          }
+        },
+        "choices": {
+          "decision": "correct"
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:batch"
+        },
+        "expect": {
+          "output": {
+            "state": "review",
+            "fields": {
+              "edition": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-clip-feedback",
+        "input": {
+          "batch_id": "$fixture:batch",
+          "feedback": {
+            "edition": 2,
+            "producer": "Benita Vale",
+            "reference": "Fictional decision PB-R2",
+            "transfer": "Fictional private transfer PB-T2",
+            "clip_ids": [
+              "sketch"
+            ],
+            "quoted_fee_confirmed": true,
+            "changes": ""
+          }
+        },
+        "expect": {},
+        "choices": {
+          "decision": "accept"
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:batch"
+        },
+        "expect": {
+          "output": {
+            "state": "accepted",
+            "fields": {
+              "edition": 2,
+              "produced_count": 1,
+              "candidate_count": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "render": {
+        "message": "billing-review",
+        "record": "batch",
+        "expect": {
+          "contains": [
+            "Folding with the grain",
+            "edition 1"
+          ]
+        }
+      }
+    },
+    {
+      "next_day": {
+        "days": 16
+      }
+    },
+    {
+      "workflow": {
+        "id": "draft-clip-invoices",
+        "input": {},
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.query",
+        "input": {
+          "type": "invoice",
+          "where": [
+            {
+              "field": "state",
+              "op": "eq",
+              "value": "draft"
+            }
+          ]
+        },
+        "expect": {
+          "output": {
+            "total": 1,
+            "rows": [
+              {
+                "fields": {
+                  "total": {
+                    "minor": 480000,
+                    "currency": "INR"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "draft-clip-invoices",
+        "input": {},
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.query",
+        "input": {
+          "type": "invoice",
+          "where": [
+            {
+              "field": "state",
+              "op": "eq",
+              "value": "draft"
+            }
+          ]
+        },
+        "expect": {
+          "output": {
+            "total": 1
+          }
+        }
+      }
+    },
+    {
+      "sent": {
+        "expect": 4
+      }
+    }
+  ]
+}

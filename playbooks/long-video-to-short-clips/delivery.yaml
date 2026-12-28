@@ -1,0 +1,82 @@
+steps:
+  - id: intake
+    title: Bind approval to the supplied recording
+    owner: owner
+    consumes: [Original private video, written guest permissions and producer brief]
+    produces: [sc_batch.recording, sc_batch.customer, sc_batch.batch_key, sc_batch.source_sha, sc_batch.source_ms, sc_batch.owner_rights, sc_batch.guest_rights, sc_batch.sound_rights, sc_batch.clearance, sc_batch.rights_ref, sc_batch.scope_ref, sc_batch.claims, sc_batch.claim_ref, sc_batch.sponsor, sc_batch.disclosure, sc_batch.target_count, sc_batch.received_on, sc_batch.windows, sc_batch.edition]
+    workflow: shortlist-clip-moments#rights
+    checks: [rights_clear, source_scope]
+    how: Check original material and guest consent against the exact destination. Note the source file's SHA-256, measured runtime and provisionally usable and excluded ranges.
+    if_fails: Hold the batch before a model sees source notes. Ask for narrower clearance or a clean recording. Decline third-party material and music.
+  - id: shortlist
+    title: Choose moments that retain their meaning
+    owner: moment-editor
+    consumes: [Cleared ranges, neighboring context and target clip count]
+    produces: [sc_batch.shortlist, sc_batch.plan_source, sc_batch.candidate_count]
+    workflow: shortlist-clip-moments#select_q
+    approval: true
+    how: Check each suggested exact time range against the recording, including the turn before and after it. Confirm the editor can preserve necessary caveats and visual context.
+    if_fails: Change the marked windows or accept a smaller shortlist after agreeing the reduced target with the producer.
+  - id: edit
+    title: Cut, reframe and caption the recording locally
+    owner: owner
+    consumes: [Owner-selected ranges, style and word glossary]
+    produces: [sc_batch.edits, sc_batch.shortfall]
+    workflow: prepare-clip-pack#validate_edits
+    how: Trim an unbroken window, use a 1080 by 1920 frame and preserve all important people, objects and slides with a fitted layout or split view. Time captions to the clip. Export using original speech only and add approved disclosures where needed.
+    if_fails: Replace an unusable cut with a cleared alternate. Ask for a clean take if speech cannot be checked. Document a shortfall rather than adding filler.
+  - id: review
+    title: Review the exact export against sound and picture
+    owner: owner
+    consumes: [MP4s, cue text, proposed posting copy and edit evidence]
+    produces: [sc_batch.held]
+    workflow: prepare-clip-pack#release_q
+    checks: [human_review]
+    approval: true
+    how: Watch every export on a phone-sized frame and listen against the original. Verify crop, burned-in captions, cue timing, proper names, room tone, caveats and disclosures. Compare each measured check and file digest to the current export.
+    if_fails: Keep the pack in Editing, fix the export and record its new digest before rerunning.
+  - id: package
+    title: Write and index the review edition
+    owner: owner
+    consumes: [Approved exports, corrected cues and draft posting copy]
+    produces: [sc_batch.inventory, sc_batch.manifest, sc_batch.produced_count, sc_batch.turnaround_hours, sc_batch.delivery_id]
+    workflow: prepare-clip-pack#save_pack
+    how: Transfer only the listed MP4, SRT and review index versions by the agreed private route. Keep the original and internal inventory private. The separate approved review note carries the edition and file names.
+    if_fails: Verify the exact versions again before retrying. For an uncertain private transfer or mail receipt check with the producer and avoid a second copy.
+  - id: feedback
+    title: Record the written decision on that edition
+    owner: owner
+    consumes: [Private transfer receipt and the named producer's decision]
+    produces: [sc_batch.feedback_ref, sc_batch.fix_log]
+    workflow: record-clip-feedback#decision
+    approval: true
+    how: Match edition, clip IDs and destination with the indexed files and confirm the named approver. A smaller pack needs explicit agreement to the scope and quoted fee. Record one consolidated correction and rerun export review on the next edition.
+    if_fails: Hold acceptance when a reference is missing, stale or disputed. Agree separate scope for a further round.
+checks:
+  - {id: rights_clear, title: Written rights for the owner-supplied recording and original speech, applies_to: sc_batch, kind: rule, rule: "fields.clearance == 'cleared' and fields.owner_rights == true and fields.guest_rights == true and fields.sound_rights == 'speech_only' and not empty(fields.rights_ref) and not empty(fields.source_sha)", severity: block, fail: Confirm footage and guest permissions and supply original cleared speech before selecting any ranges.}
+  - {id: source_scope, title: The written scope and editorial conditions are ready, applies_to: sc_batch, kind: rule, rule: "fields.source_ms >= 20000 and fields.source_ms <= 5400000 and fields.target_count >= 1 and fields.target_count <= 6 and not empty(fields.received_on) and not empty(fields.scope_ref) and (fields.claims == 'ordinary' or (fields.claims == 'speaker_reviewed' and not empty(fields.claim_ref))) and (in(fields.sponsor, ['none', 'excluded']) or (fields.sponsor == 'disclose' and not empty(fields.disclosure)))", severity: block, fail: Confirm runtime and clip count and resolve claim or disclosure review before working.}
+  - id: human_review
+    title: Confirm caption accuracy, framing and editorial context in the exact MP4
+    applies_to: sc_batch
+    kind: judge
+    rubric:
+      - Compare each cut with the surrounding source. Preserve qualifications, audible speaker attribution and any required disclosure.
+      - In the actual vertical export check the opening and closing, speaker or slide visibility, caption safe area, Hinglish spelling, names and synchronization against the SRT.
+      - Inspect the effective cover frame and target app safe area. Verify the exported dimensions, file digest, duration, loudness and edge silence before deciding.
+    severity: block
+    fail: Return to editing and make the correction against the cleared source.
+evidence:
+  - {id: permissions, what: "Source hash and written ownership, consent and scope references.", proves: Connects permission to the exact supplied recording and distribution brief., kind: record, required_for: [intake, shortlist]}
+  - {id: exact_files, what: "File IDs, versions, hashes and time ranges for the reviewed edition.", proves: Shows which bytes and source windows the owner approved and should transfer., kind: file, required_for: [review, package]}
+  - {id: producer_decision, what: Transfer reference and producer's written edition decision., proves: Links the accepted or corrected cut list to what the producer actually received., kind: reply, required_for: [feedback]}
+exceptions:
+  - {id: denied-rights, when: "Permissions are missing, refused or withdrawn.", handled_by: owner, action: Stop edits. Run Withdraw clip batch for a recorded withdrawal and close access to any transferred copies. Record any recall outside Chausar.}
+  - {id: corrupted-source, when: "The source digest has changed or speech is masked by music, clipping or crosstalk.", handled_by: owner, action: Check the private copy and clear a new revision or exclude the affected ranges.}
+  - {id: crop_or_caption, when: "A cropped slide, incorrect name or crowded caption would change the meaning.", handled_by: owner, action: Fit the source or use a split layout. Correct cues in the fluent review and export again before sign-off.}
+  - {id: incomplete_pack, when: Fewer clips passed than the target., handled_by: owner, action: Explain what held the missing clips. Get written acceptance of the shorter scope and quoted fee before billing.}
+  - {id: stale_or_extra, when: A decision names an old edition or requests a second round., handled_by: owner, action: Keep the current edition pending. Ask the producer to identify the current clips or agree a separate change order.}
+first_delivery:
+  - Install with a fee and tax instructions. Preview activation and leave routines paused until the studio is ready.
+  - Register one made-up recording and rehearse caption timings and file-version checks before handling customer media.
+  - Confirm the real producer's brief before the first cut, and review local playback with the editor and fluent caption reviewer.
+  - Transfer and record the exact edition. Record the producer's decision and check the invoice draft against the fee.

@@ -1,0 +1,51 @@
+customer:
+  who: Podcast producers, educators and founder-led teams with an archive of their own long-form recordings.
+  size: One producer or a small content team recording at least monthly.
+  where: India, working with English, Hindi or Hinglish speech and a reviewer fluent in the source language.
+  buyer: The producer who controls the footage and names the person who can approve clips.
+  signals: [A launch date has been set and suitable recordings are already on hand., Recent long episodes have few shorts because selecting and checking cuts takes too long., An earlier auto-cut failed on names, speaker framing or missing context.]
+  not_for: [Accounts built around film, news or other people's uploads., Anyone requesting music beds, impersonation, misleading edits or promises about reach.]
+problem:
+  statement: The producer has finished recordings but has to find stand-alone ideas, check names and keep speakers or slides in frame before a useful short can leave.
+  cost: A backlog consumes producer review time or misses the release calendar. Source-minute credit pricing can consume budget even when a cut is discarded.
+  alternatives: [Review automatic picks and repair the exports in a clipper; see clipper-pricing and usable-clips., Hire a reel editor and provide selects and a style brief; see freelancer-listing.]
+outcome:
+  statement: Deliver a producer-approved vertical clip batch with timing, corrected captions and the evidence required to trace each clip to the source.
+  measured_by: [accepted_batches, accepted_clips, usable_rate, turnaround_hours]
+offer:
+  name: One recording clip pack
+  summary: A fixed-fee pack for one owner-provided recording, with a written clip target and one consolidated review round.
+  deliverables:
+    - {what: Reviewed 1080 by 1920 MP4s using original cleared speech, by: [edit, review]}
+    - {what: One clip-relative SRT per video plus titles, posting copy and a source timestamp manifest, by: [package]}
+    - {what: Acceptance or correction log tied to the exact delivered edition, by: [feedback]}
+  includes:
+    - {what: Shortlist from cleared source ranges, with one consolidated revision after review, by: [shortlist, feedback]}
+  excludes: [Stock or third-party footage or music, new audio or voice cloning, translation, filming, publishing and promises about reach.]
+  cycle: Each approved recording is a separate batch. Repeat the same pack for later recordings after the pilot.
+  pilot: Start with one recording of up to 90 minutes and agree one to six clips before editing.
+pricing:
+  model: Fixed fee per expressly accepted pack. An undersized pack needs written agreement to the revised scope and quoted fee or a separate quote handled by the owner.
+  components:
+    - {id: pack_fee, label: Accepted recording clip pack, kind: fixed, price: batch_fee}
+  guidance: ["Quote at intake with the expected clip count. Large volumes, new source footage and a second change round need a separate quote."]
+economics:
+  assumptions:
+    - {id: target_clips, label: Accepted clips per pack, value: 4, unit: clips, source: estimate, note: Replace with accepted clips per pack over the first ten recordings.}
+    - {id: edit_minutes, label: Editing time per pack, value: 150, unit: minutes, source: estimate, note: "Track active ingest, edit, captions and export time separately on each batch."}
+    - {id: review_minutes, label: Review time per pack, value: 35, unit: minutes, source: estimate, note: Log review and correction time including discarded candidates.}
+    - {id: hourly_cost, label: Operator hourly cost, value: 550, unit: INR/hour, source: estimate, note: Replace with the operator's actual hourly cost.}
+    - {id: compute_cost, label: Tool and render costs, value: 50, unit: INR, source: estimate, note: Record paid editor and render overhead per batch using local costs.}
+  formulas:
+    - {id: pack_cost, label: Modelled pack delivery cost, expr: "(a.edit_minutes + a.review_minutes) / 60 * a.hourly_cost + a.compute_cost", unit: INR}
+    - {id: pack_margin, label: Modelled pack margin, expr: "params.batch_fee - f.pack_cost", unit: INR}
+    - {id: margin_per_clip, label: Modelled contribution per accepted clip, expr: "f.pack_margin / a.target_clips", unit: INR}
+  sensitivity: ["Crosstalk and slides can cut the usable count while increasing review time. Measure both before quoting repeat packs."]
+limits:
+  - {id: rights, kind: ethics, rule: Use owner-supplied original footage and speech with documented reuse and guest permission. Omit excluded spans and refuse all music beds., handling: The owner records written evidence and checks the source version before any cuts., sources: [usable-clips], enforced_by: [rights_clear]}
+  - {id: context, kind: professional, rule: "Preserve material caveats, disclosures and the meaning of speech in both text and framing.", handling: "A fluent reviewer checks the actual cut, with a written speaker decision before sensitive claims are included.", sources: [usable-clips, hindi-captioning], enforced_by: [source_scope, human_review]}
+  - {id: channel-review, kind: platform, rule: The producer confirms its destination's current limits before posting., handling: Keep posting manual and use a reviewed delivery profile for this service., sources: [meta-publishing], enforced_by: [human_review]}
+check_before_relying:
+  - The research note reports conflicting Instagram automated-publishing limits. This playbook has no publishing step. Confirm platform rules, safe areas and sponsored-disclosure requirements for the actual destination.
+  - Marketplace asking prices, clipper plan limits and usable rates cited in the supplied research are leads for pricing research and were not revalidated for the pilot.
+  - Check the licences of the installed FFmpeg and local speech-to-text builds before distribution. The supplied note did not settle WhisperX licence variants.

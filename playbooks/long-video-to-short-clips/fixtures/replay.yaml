@@ -1,0 +1,124 @@
+{
+  "note": "Entirely fictional producers, releases and review evidence. Media files are silent color fields for file-binding tests.",
+  "records": [
+    {
+      "ref": "series",
+      "type": "sc_series",
+      "fields": {
+        "series_name": "Tape Fold Classroom",
+        "producer": "Benita Vale",
+        "address": "owner@tapefold.example",
+        "invitation": "Producer invited a private pilot quote",
+        "editing_gap": "a long paper-folding tutorial in the release queue",
+        "next_release": "2026-12-28",
+        "approver": "Benita Vale",
+        "destination": "Paper Bench Shorts account",
+        "speech_language": "hinglish",
+        "style": "Keep the grain marks and hands visible. Correct Hin-English terms from the producer glossary. Use the agreed local private transfer."
+      },
+      "state": "active"
+    },
+    {
+      "ref": "batch",
+      "type": "sc_batch",
+      "fields": {
+        "recording": "First intake from Tape Fold",
+        "batch_key": "same-source",
+        "series": "series",
+        "source_sha": "fc16150b599d23a4f5b3b449fbac54c7e169938b3228dafb403c2fa6838e6a67",
+        "source_ms": 120000,
+        "owner_rights": true,
+        "guest_rights": true,
+        "sound_rights": "speech_only",
+        "clearance": "cleared",
+        "rights_ref": "Test producer release PB-12-A, original speech and tutorial footage for the agreed channel",
+        "scope_ref": "Fictional pilot quote PB-Q1",
+        "claims": "ordinary",
+        "sponsor": "none",
+        "target_count": 2,
+        "received_on": "2026-12-16",
+        "windows": [
+          {
+            "id": "sketch",
+            "start_ms": 12000,
+            "end_ms": 36000,
+            "use": "clear",
+            "note": "Benita Vale explains why she marks the grain direction before a fold. Fit the paper demonstration in frame. She limits the tip to this paper weight."
+          },
+          {
+            "id": "tabs",
+            "start_ms": 50000,
+            "end_ms": 76000,
+            "use": "clear",
+            "note": "Benita Vale folds matching test tabs before assembling the cover and says the tests are approximate. Keep her hands and both samples visible."
+          },
+          {
+            "id": "cross",
+            "start_ms": 85000,
+            "end_ms": 110000,
+            "use": "clear",
+            "note": "Scrap-paper examples overlap with a spoken participant name."
+          },
+          {
+            "id": "guest-exclusion",
+            "start_ms": 92000,
+            "end_ms": 98000,
+            "use": "exclude"
+          }
+        ],
+        "edition": 1
+      }
+    },
+    {
+      "ref": "other",
+      "type": "sc_batch",
+      "fields": {
+        "recording": "Second intake from Tape Fold",
+        "batch_key": "same-source",
+        "series": "series",
+        "source_sha": "fc16150b599d23a4f5b3b449fbac54c7e169938b3228dafb403c2fa6838e6a67",
+        "source_ms": 120000,
+        "owner_rights": true,
+        "guest_rights": true,
+        "sound_rights": "speech_only",
+        "clearance": "cleared",
+        "rights_ref": "Test producer release PB-12-A, original speech and tutorial footage for the agreed channel",
+        "scope_ref": "Fictional pilot quote PB-Q1",
+        "claims": "ordinary",
+        "sponsor": "none",
+        "target_count": 2,
+        "received_on": "2026-12-16",
+        "windows": [
+          {
+            "id": "sketch",
+            "start_ms": 12000,
+            "end_ms": 36000,
+            "use": "clear",
+            "note": "Benita Vale explains why she marks the grain direction before a fold. Fit the paper demonstration in frame. She limits the tip to this paper weight."
+          },
+          {
+            "id": "tabs",
+            "start_ms": 50000,
+            "end_ms": 76000,
+            "use": "clear",
+            "note": "Benita Vale folds matching test tabs before assembling the cover and says the tests are approximate. Keep her hands and both samples visible."
+          },
+          {
+            "id": "cross",
+            "start_ms": 85000,
+            "end_ms": 110000,
+            "use": "clear",
+            "note": "Scrap-paper examples overlap with a spoken participant name."
+          },
+          {
+            "id": "guest-exclusion",
+            "start_ms": 92000,
+            "end_ms": 98000,
+            "use": "exclude"
+          }
+        ],
+        "edition": 1
+      }
+    }
+  ]
+}

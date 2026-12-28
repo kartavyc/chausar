@@ -1,0 +1,18 @@
+due_days: payment_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: accepted_pack
+    title: Accepted recording clip pack
+    every: once
+    for: {type: sc_batch, bill_to: customer, if: "state == 'accepted' and fields.clearance == 'cleared' and not empty(fields.feedback_ref)"}
+    components: [pack_fee]
+    message: billing-review
+terms: One fee per accepted source recording. Check the quote, edition, private transfer and written acceptance in Money before issuing. For an agreed different fee, handle the corrected amount with the producer before issue.
+late:
+  - Check the payment record and raise a late payment privately with the producer using the issued invoice.
+  - Hold a new batch until an open payment dispute is resolved.
+disputes: Match the written fee and approved edition. Hold any disputed draft and handle an issued correction in Money.
+tax: The owner uses treatment, service code and rate confirmed by the studio accountant.

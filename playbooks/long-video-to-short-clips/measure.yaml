@@ -1,0 +1,20 @@
+metrics:
+  - {id: accepted_batches, title: Accepted recording packs, definition: Batches with a written decision on the delivered edition., query: {type: sc_batch, where: [{field: state, op: eq, value: accepted}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+  - {id: accepted_clips, title: Accepted clips, definition: Clips in accepted packs., query: {type: sc_batch, where: [{field: state, op: eq, value: accepted}], measures: [{fn: sum, field: produced_count, as: total}]}, unit: count, good: up}
+  - {id: accepted_candidates, title: Selected windows in accepted packs, definition: Denominator for the usable rate limited to completed accepted work., query: {type: sc_batch, where: [{field: state, op: eq, value: accepted}], measures: [{fn: sum, field: candidate_count, as: total}]}, unit: count, good: down}
+  - {id: usable_rate, title: Selected windows delivered and accepted, definition: Approved delivered clips divided by shortlisted windows across accepted packs., expr: "round(m.accepted_clips / max(1, m.accepted_candidates) * 100, 1)", unit: percent, good: up}
+  - {id: turnaround_hours, title: Mean hours to the current reviewed edition, definition: Time from midnight UTC on cleared intake day to preparation for producer review across reviewed and accepted packs., query: {type: sc_batch, where: [{field: state, op: in, value: [review, accepted]}], measures: [{fn: avg, field: turnaround_hours, as: average}]}, unit: hours, good: down}
+  - {id: holds, title: Batches awaiting an owner fix, definition: Intake or editing jobs with a recorded hold., query: {type: sc_batch, where: [{field: state, op: in, value: [intake, editing]}, {field: held, op: not_empty}], measures: [{fn: count, as: count}]}, unit: count, good: down}
+dashboards:
+  - id: clip-desk
+    title: Recording clip desk
+    pages:
+      - id: production
+        title: Production
+        widgets:
+          - {id: accepted, title: Accepted clips, kind: stat, metric: accepted_clips, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: rate, title: Accepted from shortlist, kind: stat, metric: usable_rate, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: holds, title: Intake and edit holds, kind: queue, query: {type: sc_batch, where: [{field: held, op: not_empty}]}, layout: {x: 0, y: 2, w: 12, h: 4}}
+improvement:
+  - {id: source_retrospective, cadence: weekly, reads: [holds, usable_rate], question: Which common sound or framing problem could we catch before shortlisting?, who: owner, may_change: [Clarify the intake example or checklist for the next batch.]}
+  - {id: pack_retrospective, cadence: monthly, reads: [accepted_clips, accepted_batches, turnaround_hours], question: Which batch shapes were profitable and which clips did producers choose to post?, who: owner, may_change: [Replace estimated cost and time with production logs. Quote agreed changes only for future batches.]}

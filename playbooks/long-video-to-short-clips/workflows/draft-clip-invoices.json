@@ -1,0 +1,16 @@
+{
+  "id": "draft-clip-invoices",
+  "title": "Draft fees for accepted clip packs",
+  "summary": "Draft a fee once for each accepted recording in the closed month. The owner checks the Money draft before issue.",
+  "definition": {
+    "nodes": [
+      {"id": "start", "kind": "trigger", "title": "Start on request", "config": {"on": "manual"}, "position": {"x": 0, "y": 0}},
+      {"id": "bill", "kind": "tool", "title": "Draft fixed fees for accepted packs", "config": {"tool": "playbooks.bill", "input": {"installation": "{{ settings.playbook }}"}}, "position": {"x": 260, "y": 0}},
+      {"id": "done", "kind": "end", "title": "Review any resulting drafts in Money", "config": {"result": {"drafting": "{{ nodes.bill.output }}"}}, "position": {"x": 520, "y": 0}}
+    ],
+    "edges": [
+      {"from": "start", "to": "bill"},
+      {"from": "bill", "to": "done"}
+    ]
+  }
+}

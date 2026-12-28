@@ -1,0 +1,11 @@
+routines:
+  - id: invited-clip-producers
+    title: Check invited producers for clip work
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: find-clip-producers}
+    why: Turn recorded enquiries into a short review queue for the studio.
+  - id: clip-pack-invoices
+    title: Draft fees for accepted clip packs
+    schedule: {monthly: 1, at: "10:00"}
+    do: {workflow: draft-clip-invoices}
+    why: Prepare one invoice per accepted recording pack from the closed month.

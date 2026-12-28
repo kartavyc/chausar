@@ -1,0 +1,35 @@
+{
+  "id": "find-clip-producers",
+  "title": "Find invited clip producers",
+  "summary": "Turn a recorded and invited clip enquiry into a reviewable first note from the studio.",
+  "definition": {
+    "nodes": [
+      {"id": "start", "kind": "trigger", "title": "Start on request", "config": {"on": "manual"}, "position": {"x": 0, "y": 0}},
+      {"id": "cards", "kind": "tool", "title": "Read up to twenty invited enquiries", "config": {"tool": "objects.query", "input": {"type": "sc_intro", "where": [{"field": "state", "op": "eq", "value": "listed"}, {"field": "invitation", "op": "not_empty"}, {"field": "editing_gap", "op": "not_empty"}], "limit": 20}}, "position": {"x": 260, "y": 0}},
+      {"id": "each", "kind": "each", "title": "Read each enquiry", "config": {"items": "{{ nodes.cards.output.rows }}", "max": 20}, "position": {"x": 520, "y": 0}},
+      {"id": "prior", "kind": "tool", "title": "Find a relationship with the same address", "config": {"tool": "objects.query", "input": {"type": "sc_series", "where": [{"field": "address", "op": "eq", "value": "{{ item.fields.address }}"}], "limit": 2}}, "position": {"x": 780, "y": 0}},
+      {"id": "new", "kind": "condition", "title": "Is this an unregistered producer?", "config": {"rules": [{"value": "{{ nodes.prior.output.total }}", "op": "eq", "to": 0}]}, "position": {"x": 1040, "y": 0}},
+      {"id": "register", "kind": "tool", "title": "Register the invited producer", "config": {"tool": "objects.create", "input": {"type": "sc_series", "fields": {"series_name": "{{ item.fields.series_name }}", "producer": "{{ item.fields.producer }}", "address": "{{ item.fields.address }}", "invitation": "{{ item.fields.invitation }}", "editing_gap": "{{ item.fields.editing_gap }}", "next_release": "{{ item.fields.next_release }}"}}}, "position": {"x": 1300, "y": 0}},
+      {"id": "current", "kind": "tool", "title": "Read the prospect to be contacted", "config": {"tool": "objects.get", "input": {"id": "{{ nodes.register.output.id }}"}}, "position": {"x": 1560, "y": 0}},
+      {"id": "intro", "kind": "tool", "title": "Prepare the note from the current record", "config": {"tool": "playbooks.render", "input": {"installation": "{{ settings.playbook }}", "message": "clip-introduction", "record": "{{ nodes.current.output.id }}"}}, "position": {"x": 1820, "y": 0}},
+      {"id": "send", "kind": "tool", "title": "Queue one private note for owner approval", "config": {"tool": "outreach.start", "input": {"recipient": {"name": "{{ nodes.current.output.fields.producer }}", "address": "{{ nodes.current.output.fields.address }}", "channel": "email"}, "from": {"connection_id": "{{ settings.params.studio_mail }}"}, "about": {"id": "{{ nodes.current.output.id }}", "type": "sc_series"}, "purpose": "sales", "basis": {"id": "{{ nodes.current.output.id }}", "type": "sc_series"}, "steps": [{"text": "{{ nodes.intro.output.body }}", "subject": "{{ nodes.intro.output.subject }}", "only_while": [{"id": "{{ nodes.current.output.id }}", "field": "state", "is": "prospect", "words": "An invited enquiry is open."}, {"id": "{{ nodes.current.output.id }}", "field": "address", "is": "{{ nodes.current.output.fields.address }}", "words": "The address is the one the producer gave."}]}], "approval": "each"}}, "position": {"x": 0, "y": 180}},
+      {"id": "file", "kind": "tool", "title": "File the processed enquiry", "config": {"tool": "playbooks.move", "input": {"installation": "{{ settings.playbook }}", "record": "{{ item.id }}", "event": "file"}}, "position": {"x": 260, "y": 180}},
+      {"id": "end_card", "kind": "end", "title": "The enquiry was checked", "config": {"result": {}}, "position": {"x": 520, "y": 180}},
+      {"id": "done", "kind": "end", "title": "The invited prospect queue was checked", "config": {"result": {}}, "position": {"x": 780, "y": 180}}
+    ],
+    "edges": [
+      {"from": "start", "to": "cards"},
+      {"from": "cards", "to": "each"},
+      {"from": "each", "to": "prior", "port": "item"},
+      {"from": "each", "to": "done", "port": "done"},
+      {"from": "prior", "to": "new"},
+      {"from": "new", "to": "register", "port": "yes"},
+      {"from": "new", "to": "file", "port": "no"},
+      {"from": "register", "to": "current"},
+      {"from": "current", "to": "intro"},
+      {"from": "intro", "to": "send"},
+      {"from": "send", "to": "file"},
+      {"from": "file", "to": "end_card"}
+    ]
+  }
+}

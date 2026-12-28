@@ -1,0 +1,33 @@
+{
+  "id": "withdraw-clip-batch",
+  "title": "Withdraw a clip batch",
+  "summary": "Record a withdrawal immediately and invalidate any pending edition note before manual recall.",
+  "definition": {
+    "nodes": [
+      {"id": "start", "kind": "trigger", "title": "Start on request", "config": {"on": "manual"}, "position": {"x": 0, "y": 0}},
+      {"id": "batch", "kind": "tool", "title": "Read the versioned recording batch", "config": {"tool": "objects.get", "input": {"id": "{{ trigger.batch_id }}"}}, "position": {"x": 260, "y": 0}},
+      {"id": "open", "kind": "condition", "title": "Can the studio withdraw this record?", "config": {"rules": [{"value": "{{ nodes.batch.output.type }}", "op": "eq", "to": "sc_batch"}, {"value": "{{ nodes.batch.output.state }}", "op": "ne", "to": "withdrawn"}, {"value": "{{ trigger.reason }}", "op": "not_empty"}]}, "position": {"x": 520, "y": 0}},
+      {"id": "withdraw_q", "kind": "human", "title": "Confirm the withdrawal", "config": {"question": "Record the withdrawal on this batch. Check the private transfer route for copies already shared and contact the producer about removal.", "choices": [{"id": "withdraw", "label": "Record withdrawal"}, {"id": "hold", "label": "Return without recording withdrawal"}], "details": "{{ trigger.reason }}"}, "position": {"x": 780, "y": 0}},
+      {"id": "mark", "kind": "tool", "title": "Set the clearance to withdrawn", "config": {"tool": "objects.update", "input": {"id": "{{ trigger.batch_id }}", "version": "{{ nodes.batch.output.version }}", "fields": {"clearance": "withdrawn", "held": "{{ trigger.reason }}"}}}, "position": {"x": 1040, "y": 0}},
+      {"id": "withdraw", "kind": "tool", "title": "Move the batch to Withdrawn", "config": {"tool": "playbooks.move", "input": {"installation": "{{ settings.playbook }}", "record": "{{ trigger.batch_id }}", "event": "withdraw"}}, "position": {"x": 1300, "y": 0}},
+      {"id": "done", "kind": "end", "title": "Review any prior transfer or invoice manually and recall any distributed edition", "config": {"result": {"status": "withdrawn"}}, "position": {"x": 1560, "y": 0}},
+      {"id": "unchanged", "kind": "end", "title": "Leave the batch unchanged", "config": {"result": {"status": "unchanged"}}, "position": {"x": 1820, "y": 0}},
+      {"id": "has_note", "kind": "condition", "title": "Is there a saved private review note?", "config": {"rules": [{"value": "{{ nodes.batch.output.fields.delivery_id | default('') }}", "op": "not_empty"}]}, "position": {"x": 0, "y": 180}},
+      {"id": "stop_note", "kind": "tool", "title": "Stop the recorded review sequence", "config": {"tool": "outreach.stop", "input": {"id": "{{ nodes.batch.output.fields.delivery_id }}", "reason": "The producer withdrew clip rights."}}, "position": {"x": 260, "y": 180}, "on_error": "branch"}
+    ],
+    "edges": [
+      {"from": "start", "to": "batch"},
+      {"from": "batch", "to": "open"},
+      {"from": "open", "to": "withdraw_q", "port": "yes"},
+      {"from": "open", "to": "unchanged", "port": "no"},
+      {"from": "withdraw_q", "to": "mark", "port": "withdraw"},
+      {"from": "withdraw_q", "to": "unchanged", "port": "hold"},
+      {"from": "mark", "to": "withdraw"},
+      {"from": "withdraw", "to": "has_note"},
+      {"from": "has_note", "to": "stop_note", "port": "yes"},
+      {"from": "has_note", "to": "done", "port": "no"},
+      {"from": "stop_note", "to": "done"},
+      {"from": "stop_note", "to": "done", "port": "error"}
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Studio mailbox
+    why: Send an approved quote or review index privately to the named producer.
+    optional: true
+    tools: []
+    manual: Read the edition index in Files and send the exact reviewed pack by the private route agreed with the producer. Record the transfer reference and written decision in the batch.

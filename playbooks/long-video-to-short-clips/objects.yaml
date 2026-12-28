@@ -1,0 +1,106 @@
+types:
+  - name: sc_intro
+    title: Invited clip enquiry
+    plural: Invited clip enquiries
+    icon: film
+    description: The studio's referral or reply with permission to write once.
+    title_field: series_name
+    fields:
+      - {name: series_name, title: Series or organisation, kind: text, required: true}
+      - {name: producer, title: Producer, kind: text, required: true}
+      - {name: address, title: Address supplied for the enquiry, kind: email, required: true, sensitive: true}
+      - {name: invitation, title: How the producer invited contact, kind: text}
+      - {name: editing_gap, title: Specific clip problem the producer named, kind: text}
+      - {name: next_release, title: Planned release date, kind: date}
+    states:
+      states:
+        - {name: listed, explain: Read what the producer requested before preparing a note.}
+        - {name: processed, explain: An existing or new prospect is on the desk., final: true}
+      transitions:
+        - {from: listed, event: file, to: processed, by: [system, owner]}
+  - name: sc_series
+    title: Clip customer
+    plural: Clip customers
+    icon: film
+    description: The people and brief for a producer's short-video pilot.
+    title_field: series_name
+    fields:
+      - {name: series_name, title: Series or organisation, kind: text, required: true}
+      - {name: producer, title: Producer, kind: text, required: true}
+      - {name: address, title: Private review email, kind: email, required: true, sensitive: true}
+      - {name: invitation, title: Invitation reference, kind: text, sensitive: true}
+      - {name: editing_gap, title: Specific editing gap, kind: text}
+      - {name: next_release, title: Planned release date, kind: date}
+      - {name: destination, title: Intended destination and account owner, kind: text, sensitive: true}
+      - {name: approver, title: Named producer who can accept, kind: text}
+      - {name: speech_language, title: Fluent caption review language, kind: select, options: [english, hindi, hinglish, other]}
+      - {name: style, title: "Brand, glossary and agreed private delivery route", kind: long_text, sensitive: true}
+    states:
+      states:
+        - {name: prospect, explain: A producer has invited one note.}
+        - {name: quoted, explain: Pilot scope and fee proposed.}
+        - {name: active, explain: Producer agreed to terms and a review channel.}
+        - {name: closed, explain: The producer declined or work ended., final: true}
+      transitions:
+        - {from: prospect, event: quote, to: quoted, by: [system, owner]}
+        - {from: prospect, event: close, to: closed, by: [owner]}
+        - {from: quoted, event: activate, to: active, by: [owner], guard: "not empty(fields.approver) and not empty(fields.destination) and not empty(fields.style) and in(fields.speech_language, ['english', 'hindi', 'hinglish'])"}
+        - {from: quoted, event: close, to: closed, by: [owner]}
+        - {from: active, event: close, to: closed, by: [owner]}
+  - name: sc_batch
+    title: Source recording and clip batch
+    plural: Source recordings and clip batches
+    icon: film
+    description: One versioned original recording, up to six edit decisions and successive review editions.
+    title_field: recording
+    fields:
+      - {name: recording, title: Recording name, kind: text, required: true}
+      - {name: batch_key, title: Unique lowercase folder key, kind: text, required: true}
+      - {name: series, title: Clip customer, kind: relation, to: sc_series, required: true}
+      - {name: customer, title: Billing customer, kind: relation, to: customer}
+      - {name: source_sha, title: SHA-256 of the approved source in Files, kind: text, sensitive: true}
+      - {name: source_ms, title: Verified source runtime in milliseconds, kind: integer}
+      - {name: owner_rights, title: Producer cleared ownership and editing, kind: boolean}
+      - {name: guest_rights, title: All participating speakers cleared or solely producer, kind: boolean}
+      - {name: sound_rights, title: Original cleared speech only, kind: select, options: [speech_only, pending, music_or_third_party]}
+      - {name: clearance, title: Reuse decision, kind: select, options: [pending, cleared, refused, withdrawn]}
+      - {name: rights_ref, title: Written rights covering this exact source and destination, kind: text, sensitive: true}
+      - {name: scope_ref, title: Written scope and agreed fee reference, kind: text, sensitive: true}
+      - {name: claims, title: Claims handling, kind: select, options: [ordinary, speaker_reviewed, unresolved]}
+      - {name: claim_ref, title: Written speaker scope for claims, kind: text, sensitive: true}
+      - {name: sponsor, title: Sponsor treatment, kind: select, options: [none, excluded, disclose, unresolved]}
+      - {name: disclosure, title: Exact producer-approved disclosure, kind: text, sensitive: true}
+      - {name: target_count, title: Agreed clip count, kind: integer}
+      - {name: received_on, title: Date cleared source was received, kind: date}
+      - {name: windows, title: Source time windows and exclusions, kind: json, sensitive: true}
+      - {name: shortlist, title: Owner-approved candidate windows, kind: json, sensitive: true}
+      - {name: plan_source, title: Snapshot of source and rights at selection, kind: json, sensitive: true}
+      - {name: edits, title: Exact render checks and corrected caption cues, kind: json, sensitive: true}
+      - {name: shortfall, title: Reason for fewer clips than planned, kind: text, sensitive: true}
+      - {name: edition, title: Review edition, kind: integer, required: true}
+      - {name: held, title: What is stopping this batch, kind: long_text, sensitive: true}
+      - {name: delivery_id, title: Outreach delivery note ID, kind: text, sensitive: true}
+      - {name: inventory, title: Exact private file inventory and release basis, kind: json, sensitive: true}
+      - {name: manifest, title: Reviewed handoff text, kind: long_text, sensitive: true}
+      - {name: produced_count, title: Number of checked clips in current edition, kind: integer}
+      - {name: candidate_count, title: Candidates approved for editing, kind: integer}
+      - {name: turnaround_hours, title: Hours from cleared intake to review preparation, kind: number}
+      - {name: fix_log, title: Written change request and delivery reference, kind: json, sensitive: true}
+      - {name: feedback_ref, title: Written acceptance and private delivery reference, kind: json, sensitive: true}
+    states:
+      states:
+        - {name: intake, explain: Awaiting permitted footage and select decisions.}
+        - {name: editing, explain: Approved source windows are ready for local editing.}
+        - {name: review, explain: The owner approved this edition for private producer review.}
+        - {name: accepted, explain: The producer accepted this exact delivered pack.}
+        - {name: withdrawn, explain: Stop work and check whether prior files must be recalled., final: true}
+      transitions:
+        - {from: intake, event: select, to: editing, by: [system, owner], guard: "fields.clearance == 'cleared' and fields.candidate_count > 0"}
+        - {from: editing, event: restart, to: intake, by: [owner]}
+        - {from: editing, event: present, to: review, by: [system, owner], guard: "fields.clearance == 'cleared' and fields.produced_count > 0 and not empty(fields.inventory)"}
+        - {from: review, event: correct, to: editing, by: [system, owner], guard: "fields.edition == 2 and not empty(fields.fix_log)"}
+        - {from: review, event: accept, to: accepted, by: [system, owner], guard: "fields.clearance == 'cleared' and not empty(fields.feedback_ref)"}
+        - {from: intake, event: withdraw, to: withdrawn, by: [system, owner], guard: "fields.clearance == 'withdrawn'"}
+        - {from: editing, event: withdraw, to: withdrawn, by: [system, owner], guard: "fields.clearance == 'withdrawn'"}
+        - {from: review, event: withdraw, to: withdrawn, by: [system, owner], guard: "fields.clearance == 'withdrawn'"}
+        - {from: accepted, event: withdraw, to: withdrawn, by: [system, owner], guard: "fields.clearance == 'withdrawn'"}

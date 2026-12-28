@@ -1,0 +1,17 @@
+agents:
+  - id: moment-editor
+    name: Moment editor
+    role: Find self-contained ideas in time windows the studio has cleared.
+    autonomy: suggest
+    instructions: instructions/moment-editor.md
+    tools: []
+    responsibilities: [Rank cleared windows for a first-time viewer., Explain which neighboring material supplies a caveat or visual dependency.]
+    never: [Suggest an excluded span, write captions from guesswork or change a source time.]
+  - id: context-reader
+    name: Context reader
+    role: Surface fidelity concerns in proposed titles, transcripts and framing notes.
+    autonomy: suggest
+    instructions: instructions/context-reader.md
+    tools: []
+    responsibilities: [Look for titles or captions that overstate the source., Flag slide, two-speaker and proper-name review needs.]
+    never: [Approve rights, sign off pixels or upload and post a clip.]

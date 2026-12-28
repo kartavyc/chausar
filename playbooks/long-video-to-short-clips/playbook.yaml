@@ -1,0 +1,34 @@
+format: 1
+id: long-video-to-short-clips
+version: 1.0.0
+title: Long video to short clips
+summary: Select and verify vertical clips from a producer's cleared footage, then hand over exact reviewed files with captions and a revision trail.
+category: content
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+tags: [shorts, video, captions, creators]
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards, files]
+parameters:
+  - {id: studio, question: What studio name appears on client correspondence?, kind: text, sample: Panel Finch Studio, shareable: false}
+  - {id: coordinator, question: Who signs the studio notes?, kind: text, sample: Kavya Sen, shareable: false}
+  - {id: studio_mail, question: Which mailbox sends a private note after your approval?, kind: connection, sample: con_clipdesk}
+  - {id: batch_fee, question: What is your base fee for one accepted recording pack?, kind: money, sample: "4800"}
+  - {id: payment_days, question: How many days after issue is payment due?, kind: integer, default: 14}
+  - {id: tax_treatment, question: Which tax treatment has your accountant confirmed?, kind: select, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, question: What rate has your accountant confirmed where applicable?, kind: percent, required: false, sample: "18"}
+  - {id: service_code, question: Which service code does your accountant use where applicable?, kind: text, required: false, sample: "998399"}
+  - {id: reverse_charge, question: Did your accountant confirm reverse charge applies where GST is added?, kind: boolean, default: false}
+permissions:
+  - {id: no-agent-send, title: Keep mail away from editorial agents, why: Editors can suggest or check copy while the owner controls private correspondence., rule: deny, tools: [inbox.send], agents: [moment-editor, context-reader]}
+  - {id: issue-with-owner, title: Ask before issuing a pack invoice, why: Check the written acceptance and quoted fee in Money before issue., rule: ask, tools: [money.invoice_issue]}
+sources:
+  - {id: clipper-pricing, title: OpusClip pricing explained, publisher: Castmagic, url: "https://www.castmagic.io/blog/opus-clip-pricing", review_by: "2027-06-30", supports: The supplied research cites source-minute allowances as one pricing model for automatic tools. The cited plans are third-party observations.}
+  - {id: freelancer-listing, title: Instagram reel video editor in India, publisher: Freelancer, url: "https://www.freelancer.in/projects/video-services/instagram-reel-video-editor-india-40371595", review_by: "2027-06-30", supports: The supplied research cites per-reel asking prices on this marketplace as an alternative to a managed pack.}
+  - {id: usable-clips, title: AI video clipping cost per published clip, publisher: Startupik, url: "https://startupik.com/ai-video-clipping-cost-per-published-clip/", review_by: "2027-06-30", supports: The supplied research uses cost per usable clip to compare quality and review costs. Rights and editorial review are service rules.}
+  - {id: hindi-captioning, title: Hindi auto-captioning comes to YouTube, publisher: Inkl, url: "https://www.inkl.com/news/13-years-later-hindi-auto-captioning-launched-for-youtube", review_by: "2027-06-30", supports: The supplied research cites auto-caption errors as a reason to require fluent review.}
+  - {id: meta-publishing, title: Instagram content publishing, publisher: Meta, url: "https://developers.facebook.com/docs/instagram-platform/content-publishing/", review_by: "2027-03-31", supports: The supplied research found conflicting API quotas. The producer checks current destination requirements and publishes manually.}
+changes: ["1.0.0: Rights intake, source selects, caption and framing sign-off, exact private edition, one correction and acceptance-based billing."]

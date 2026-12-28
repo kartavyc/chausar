@@ -1,0 +1,53 @@
+channels:
+  - id: producer-referral
+    title: Production studio introductions
+    why: A studio that hands over long episodes can identify producers already looking for short edits.
+    steps: [Ask an existing partner for producer introductions., Log only producers who invited a single follow-up, with a specific recording backlog.]
+    limits: [One invited note per address and no follow-up on silence., Never scrape addresses or download footage for a sales sample.]
+    needs: [mail]
+    messages: [clip-introduction]
+  - id: incoming-pilot
+    title: Enquiries from a creator workroom
+    why: A producer who requested a sample can compare a fictional edition index with their current review process.
+    steps: [Reply only where the room allows offers and the producer invited a direct reply., Ask for a recording length, clip goal and reviewer before quoting.]
+    limits: [Only use the supplied address and stop on request., Show the invented pack first and only work on supplied originals under a written brief.]
+    needs: [mail]
+    messages: [clip-introduction, clip-offer]
+research:
+  - {id: invitation, step: Confirm who requested the first note and what they want help with., source: Written introduction or producer enquiry, fills: [sc_intro.series_name, sc_intro.producer, sc_intro.address, sc_intro.invitation], rule: A public address does not grant permission to write.}
+  - {id: backlog, step: Record the specific long recording or launch that needs a clip plan., source: Producer's own description, fills: [sc_intro.editing_gap], rule: Leave audience estimates out of the enquiry.}
+  - {id: launch_date, step: Ask for the next release date before fitting a pilot around it., source: Producer's briefing, fills: [sc_intro.next_release], rule: Treat the provided date as a target rather than promising a turnaround.}
+qualification:
+  type: sc_series
+  rules:
+    - {id: invited, when: "not empty(fields.invitation)", points: 2, reason: The producer invited a reply.}
+    - {id: concrete, when: "not empty(fields.editing_gap)", points: 2, reason: The enquiry can be scoped to a recording.}
+    - {id: schedule, when: "not empty(fields.next_release)", points: 1, reason: A planned release makes the timing concrete.}
+  disqualify:
+    - {id: unsolicited, when: "empty(fields.invitation)", reason: The producer did not invite a note.}
+    - {id: language, when: "fields.speech_language == 'other'", reason: The studio needs a fluent reviewer in a supported language.}
+  tiers:
+    - {id: pilot, min: 4, action: Quote a one-recording pilot with written rights and a named approver.}
+    - {id: clarify, min: 0, action: Ask the introducer for the producer's specific request before quoting.}
+process:
+  - {id: enquiry, state: sc_series.prospect, goal: Establish whether a pilot fits, actions: [Read the invited enquiry and approve one note if appropriate.], owner: owner, messages: [clip-introduction], wait_days: 10, if_silent: close, exit: Quote when the producer asks to proceed or close the lead.}
+  - {id: quote, state: sc_series.quoted, goal: Agree the pack and source permissions, actions: [Run Offer a recording clip pack and record the producer's reply.], owner: owner, messages: [clip-offer], wait_days: 14, if_silent: close, exit: Activate when the producer agrees the terms and identifies the approver and delivery route.}
+  - {id: active, state: sc_series.active, goal: Complete the first pack and plan the next recording, actions: [Register a batch after the producer supplies the original and documented consent.], owner: owner, messages: [clip-review], exit: Close if the producer stops commissioning packs.}
+onboarding:
+  type: sc_series
+  message: clip-offer
+  form:
+    - {field: producer, label: Who provides the recording?, sample: Benita Vale, missing: Give the producer's name.}
+    - {field: address, label: Which email address is approved for private review notes?, sample: benita@paperbench.example, missing: Supply a review address., sensitive: true}
+    - {field: approver, label: Who can approve the exact clip edition?, sample: Benita Vale, missing: Name an approver.}
+    - {field: destination, label: Where do you plan to post the clips?, sample: The Paper Bench account on Shorts, missing: Tell us the destination and account owner.}
+    - {field: speech_language, label: Which language should the fluent reviewer check?, sample: hinglish, valid: "in(value, ['english','hindi','hinglish'])", missing: Confirm a supported caption language.}
+    - {field: style, label: What are the brand and caption requirements and the approved transfer route?, sample: Warm captions and a private folder shared directly with the producer, missing: "Give the glossary, layout preferences and a private handoff route.", sensitive: true}
+  required:
+    - {id: original, what: Owner-supplied original, why: Work from the agreed footage., how: "Provide private MP4, runtime, and any separate original dialogue audio for the editor to align locally before intake.", until: No windows are reviewed until the source is verified.}
+    - {id: rights, what: "Written ownership, guest clearance and speech rights", why: Keep the pack scoped to participants and material that can be reused., how: Identify the source and any sections or distribution where consent is restricted., until: Hold the batch until rights can be tied to the current source.}
+    - {id: brief, what: "Target count, release destination, caption glossary and disclosures", why: "Check the quoted scope, copy and actual export.", how: Confirm terms in writing before editing., until: Unresolved claims or advertising decisions block selection.}
+retention:
+  - {id: after_pack, type: sc_batch, when: "state == 'accepted'", every: once, action: Ask which clips the producer posted and compare review effort and usable picks. Use producer-supplied analytics only if shared.}
+upsell:
+  - {id: recurring, type: sc_series, when: "state == 'active'", every: once, action: "After the pilot, plan which future recordings merit a repeat pack or offer a separately scoped translated subtitle track."}

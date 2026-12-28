@@ -1,0 +1,242 @@
+{
+  "id": "key-collision",
+  "title": "Block a duplicate folder key and protect the pending note after withdrawal",
+  "kind": "duplicate",
+  "fixtures": [
+    "fixtures/replay.yaml"
+  ],
+  "steps": [
+    {
+      "workflow": {
+        "id": "shortlist-clip-moments",
+        "input": {
+          "batch_id": "$fixture:batch"
+        },
+        "expect": {
+          "output": {
+            "steps": [
+              {
+                "node_id": "duplicate_hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:batch"
+        },
+        "expect": {
+          "output": {
+            "state": "intake",
+            "fields": {
+              "held": "More than one batch uses this folder key. Reconcile the records before editing."
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:other",
+          "fields": {
+            "batch_key": "other-source"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "files.write",
+        "input": {
+          "path": "Clips/same-source/source.mp4",
+          "base64": "AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAAAhmcmVlAAADyG1kYXQAAAGzABAHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzABMHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzABYHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzABkHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzABwHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzADAHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzADMHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzADYHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzADkHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAGzADwHAAABthYFGCcbYPAsAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAG2awEbAAABtmuBGwAAAbZrARsAAAG2a4EbAAABtmsBGwAAAbZrgRsAAAVZbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAB1MAAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAABIN0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAB1MAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAdTAAAAAAAABAAAAAAP7bWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAeAABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAADpm1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAA2ZzdGJsAAAA6nN0c2QAAAAAAAAAAQAAANptcDR2AAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABE0xhdmM2My4yNC4xMDAgbXBlZzQAAAAAAAAAAAAAAAAAGP//AAAAYGVzZHMAAAAAA4CAgE8AAQAEgICAQSARAAAAAAMNQAAAAEAFgICALwAAAbABAAABtYkTAAABAAAAASAAxI2IAA0AhAIUYwAAAbJMYXZjNjMuMjQuMTAwBoCAgAECAAAAEHBhc3AAAAABAAAAAQAAABRidHJ0AAAAAAADDUAAAABAAAAAGHN0dHMAAAAAAAAAAQAAAHgAAEAAAAAAOHN0c3MAAAAAAAAACgAAAAEAAAANAAAAGQAAACUAAAAxAAAAPQAAAEkAAABVAAAAYQAAAG0AAAAcc3RzYwAAAAAAAAABAAAAAQAAAHgAAAABAAAB9HN0c3oAAAAAAAAAAAAAAHgAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAATAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAUc3RjbwAAAAAAAAABAAAALAAAAGJ1ZHRhAAAAWm1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALWlsc3QAAAAlqXRvbwAAAB1kYXRhAAAAAQAAAABMYXZmNjMuMTYuMTAw"
+        },
+        "expect": {
+          "output": {
+            "sha256": "fc16150b599d23a4f5b3b449fbac54c7e169938b3228dafb403c2fa6838e6a67"
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "shortlist-clip-moments",
+        "input": {
+          "batch_id": "$fixture:batch"
+        },
+        "expect": {},
+        "choices": {
+          "select_q": "select"
+        },
+        "answers": {
+          "suggest": {
+            "picks_json": "[{\"id\": \"sketch\", \"reason\": \"The grain mark is visible before the fold and the speaker explains why it matters.\"}, {\"id\": \"tabs\", \"reason\": \"Matching tabs show how to check a cover before assembly.\"}]"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:batch",
+          "fields": {
+            "edits": [
+              {
+                "id": "sketch",
+                "in_ms": 13000,
+                "out_ms": 35000,
+                "measured_ms": 22000,
+                "width": 1080,
+                "height": 1920,
+                "lufs": -14,
+                "head_ms": 300,
+                "tail_ms": 400,
+                "framing": "fit",
+                "reviewer": "Benita Vale",
+                "picture_check": "The two marks and both hands fit.",
+                "caption_check": "Reviewed Hindi and English spellings against the producer glossary.",
+                "title": "Find the grain before you fold",
+                "posting_copy": "Benita marks the grain direction for this paper weight before folding.",
+                "file_sha256": "08e8f9cea74590cfd1ca8bc7db5d3ff3cbacbd6c8ceaf0c61176a3d7eb75e995",
+                "cues": [
+                  {
+                    "start_ms": 400,
+                    "end_ms": 2000,
+                    "lines": [
+                      "Pehle grain ka nishaan lagao."
+                    ]
+                  },
+                  {
+                    "start_ms": 2200,
+                    "end_ms": 4800,
+                    "lines": [
+                      "Use this guide for this paper weight."
+                    ]
+                  }
+                ]
+              }
+            ],
+            "shortfall": "Tape Fold asked to review a single clip first."
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "files.write",
+        "input": {
+          "path": "Clips/same-source/v1/clip-sketch.mp4",
+          "base64": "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"
+        },
+        "expect": {
+          "output": {
+            "sha256": "08e8f9cea74590cfd1ca8bc7db5d3ff3cbacbd6c8ceaf0c61176a3d7eb75e995"
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-clip-pack",
+        "input": {
+          "batch_id": "$fixture:batch",
+          "mail": true
+        },
+        "expect": {
+          "output": {
+            "steps": [
+              {
+                "node_id": "send",
+                "state": "done"
+              }
+            ]
+          }
+        },
+        "choices": {
+          "release_q": "prepare"
+        },
+        "answers": {
+          "context": {
+            "block": false,
+            "note": "Check the original paper-weight caveat and that both sides of the card are visible."
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:batch"
+        },
+        "expect": {
+          "output": {
+            "state": "review",
+            "fields": {
+              "edition": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "withdraw-clip-batch",
+        "input": {
+          "batch_id": "$fixture:batch",
+          "reason": "Guest withdrew permission for short clips."
+        },
+        "expect": {},
+        "choices": {
+          "withdraw_q": "withdraw"
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:batch"
+        },
+        "expect": {
+          "output": {
+            "state": "withdrawn",
+            "fields": {
+              "clearance": "withdrawn"
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-clip-pack",
+        "input": {
+          "batch_id": "$fixture:batch",
+          "mail": true
+        },
+        "expect": {}
+      }
+    },
+    {
+      "approve": {
+        "expect": 0
+      }
+    },
+    {
+      "sent": {
+        "expect": 0
+      }
+    }
+  ]
+}

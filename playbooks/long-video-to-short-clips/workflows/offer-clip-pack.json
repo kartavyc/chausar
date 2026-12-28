@@ -1,0 +1,29 @@
+{
+  "id": "offer-clip-pack",
+  "title": "Offer a recording clip pack",
+  "summary": "Prepare a privately addressed scope and quote after the producer asks for the price.",
+  "definition": {
+    "nodes": [
+      {"id": "start", "kind": "trigger", "title": "Start on request", "config": {"on": "manual"}, "position": {"x": 0, "y": 0}},
+      {"id": "series", "kind": "tool", "title": "Read the invited producer", "config": {"tool": "objects.get", "input": {"id": "{{ trigger.series_id }}"}}, "position": {"x": 260, "y": 0}},
+      {"id": "eligible", "kind": "condition", "title": "Can this producer receive a quote?", "config": {"rules": [{"value": "{{ nodes.series.output.type }}", "op": "eq", "to": "sc_series"}, {"value": "{{ nodes.series.output.state }}", "op": "eq", "to": "prospect"}, {"value": "{{ nodes.series.output.fields.invitation }}", "op": "not_empty"}]}, "position": {"x": 520, "y": 0}},
+      {"id": "quote_q", "kind": "human", "title": "Check that the producer asked for a quote", "config": {"question": "Confirm the producer requested the pack scope and fee before you prepare it.", "choices": [{"id": "quote", "label": "Prepare the requested quote"}, {"id": "hold", "label": "Keep the prospect under enquiry"}]}, "position": {"x": 780, "y": 0}},
+      {"id": "offer", "kind": "tool", "title": "Prepare the note from the current record", "config": {"tool": "playbooks.render", "input": {"installation": "{{ settings.playbook }}", "message": "clip-offer", "record": "{{ nodes.series.output.id }}"}}, "position": {"x": 1040, "y": 0}},
+      {"id": "send", "kind": "tool", "title": "Queue one private note for owner approval", "config": {"tool": "outreach.start", "input": {"recipient": {"name": "{{ nodes.series.output.fields.producer }}", "address": "{{ nodes.series.output.fields.address }}", "channel": "email"}, "from": {"connection_id": "{{ settings.params.studio_mail }}"}, "about": {"id": "{{ nodes.series.output.id }}", "type": "sc_series"}, "purpose": "service", "basis": {"id": "{{ nodes.series.output.id }}", "type": "sc_series"}, "steps": [{"text": "{{ nodes.offer.output.body }}", "subject": "{{ nodes.offer.output.subject }}", "only_while": [{"id": "{{ nodes.series.output.id }}", "field": "state", "is": "quoted", "words": "The proposal is still open."}, {"id": "{{ nodes.series.output.id }}", "field": "address", "is": "{{ nodes.series.output.fields.address }}", "words": "The review address is unchanged."}]}], "approval": "each"}}, "position": {"x": 1300, "y": 0}},
+      {"id": "quote", "kind": "tool", "title": "Move the producer to Quoted", "config": {"tool": "playbooks.move", "input": {"installation": "{{ settings.playbook }}", "record": "{{ nodes.series.output.id }}", "event": "quote"}}, "position": {"x": 1560, "y": 0}},
+      {"id": "done", "kind": "end", "title": "The quote is queued for owner approval", "config": {"result": {}}, "position": {"x": 1820, "y": 0}},
+      {"id": "held", "kind": "end", "title": "No quote was prepared", "config": {"result": {}}, "position": {"x": 0, "y": 180}}
+    ],
+    "edges": [
+      {"from": "start", "to": "series"},
+      {"from": "series", "to": "eligible"},
+      {"from": "eligible", "to": "quote_q", "port": "yes"},
+      {"from": "eligible", "to": "held", "port": "no"},
+      {"from": "quote_q", "to": "offer", "port": "quote"},
+      {"from": "quote_q", "to": "held", "port": "hold"},
+      {"from": "offer", "to": "quote"},
+      {"from": "quote", "to": "send"},
+      {"from": "send", "to": "done"}
+    ]
+  }
+}
