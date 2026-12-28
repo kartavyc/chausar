@@ -82,7 +82,12 @@ pub(super) async fn turn(
         may_call: true,
         effort: req.effort,
         format,
-        without: vec![],
+        without: if api.verify_model && api.kind == super::Kind::Compatible {
+            // A one-shot setup check only needs the basic Chat Completions fields.
+            vec![Extra::Effort, Extra::UsageInStream]
+        } else {
+            vec![]
+        },
         official: api.official(),
         cache,
         review_output_limit: None,
@@ -208,7 +213,10 @@ pub(super) async fn turn(
             session: None,
             model: t.model.or(Some(ask.model)),
             text: last_text,
-            data: data.and_then(|d| d.inspect_err(|e| tracing::warn!(e, "answer does not match")).ok()),
+            data: data.and_then(|d| {
+                d.inspect_err(|e| tracing::warn!(error = api.peer(None).detail(e), "answer does not match"))
+                    .ok()
+            }),
             usage: t.usage,
             leftover: leftover(&mut req.steer),
         });
@@ -387,9 +395,10 @@ impl Turn<'_> {
     async fn once(&mut self, ask: &Ask, shown: &mut bool) -> Result<Reply, Trouble> {
         let quiet = *shown;
         let peer = self.api.peer(Some(&ask.model));
-        let request = if self.mode == Mode::OneRequest || self.prompt_guard.is_some() {
+        let request = if self.mode == Mode::OneRequest || self.api.verify_model || self.prompt_guard.is_some()
+        {
             let url = format!("{}{}", self.api.base, self.wire.path());
-            self.api.request(http::one_request_client().post(url))?
+            self.api.request(http::one_request_client(self.api.direct()).post(url))?
         } else {
             self.api.post(self.wire.path())?
         };
@@ -403,7 +412,7 @@ impl Turn<'_> {
                 Ok(Some(d)) => d,
                 Ok(None) => break,
                 Err(Gap::Broken(why)) => {
-                    return Err(Trouble::passing(fault::lost(peer.id, peer.name).detail(why)));
+                    return Err(Trouble::passing(fault::lost(peer.id, peer.name).detail(peer.detail(&why))));
                 }
             };
             let pieces = reader.on(&data).map_err(|c| http::sort(None, &c, None, peer, now()))?;
@@ -437,7 +446,8 @@ impl Turn<'_> {
     }
 
     async fn count(&mut self, ask: &Ask, r: &Reply) {
-        if r.model.is_some() {
+        if self.api.kind != super::Kind::Compatible && r.model.is_some() {
+            // Retain the requested route for custom servers. An arbitrary returned ID may echo credentials.
             self.model.clone_from(&r.model);
         }
         let t = &r.tokens;

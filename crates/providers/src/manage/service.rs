@@ -1,6 +1,6 @@
 //! A named key uses the native adapter for its service, never the default account's address,
 //! vault entry or usage history. An owner-supplied server is a separate kind of connection.
-use crate::{fault, models::Kind};
+use crate::models::Kind;
 use chausar_kernel::{Error, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -38,7 +38,7 @@ pub fn model_id(value: &str) -> Result<Option<String>> {
     if m.is_empty() {
         return Ok(None);
     }
-    if m.len() > 256 || m == "usual" || m.chars().any(char::is_control) || fault::scrub(m) != m {
+    if !crate::models::compatible::valid_id(m) {
         return Err(Error::invalid("Enter a model name of up to 256 characters without a key or password."));
     }
     Ok(Some(m.into()))

@@ -5,10 +5,12 @@ use super::ops::{Connect, payer};
 use super::roster;
 use super::service::{self, AccountService};
 use super::store::{self, Provider, Reach};
-use crate::{fault, models};
-use chausar_kernel::{Code, Ctx, Error, Result, new_id};
+use crate::{backend::Backend, fault, hub::RunUsage, models};
+use chausar_kernel::{Code, Ctx, Dispatch, Error, Result, new_id};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use serde_json::json;
+use std::sync::Arc;
 
 #[derive(Deserialize, JsonSchema)]
 pub struct Add {
@@ -18,6 +20,9 @@ pub struct Add {
     /// Model ID for a Chat Completions server that does not list its own models.
     #[serde(default)]
     pub manual_model: Option<String>,
+    /// Test this advertised model before saving a Chat Completions server, keeping its full catalogue.
+    #[serde(default)]
+    pub test_model: Option<String>,
     pub name: String,
     /// The address of a server that speaks OpenAI's Chat Completions, such as https://example.com/v1.
     #[serde(default)]
@@ -47,7 +52,12 @@ impl Desk {
         let name = i.name.trim();
         service::safe_label(
             i.key.as_deref(),
-            &[name, i.base_url.as_deref().unwrap_or_default(), i.manual_model.as_deref().unwrap_or_default()],
+            &[
+                name,
+                i.base_url.as_deref().unwrap_or_default(),
+                i.manual_model.as_deref().unwrap_or_default(),
+                i.test_model.as_deref().unwrap_or_default(),
+            ],
         )?;
         if name.is_empty()
             || name.chars().count() > 60
@@ -59,6 +69,18 @@ impl Desk {
         let given =
             |t: &Option<String>| t.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
         let (base_url, command) = (given(&i.base_url), given(&i.command));
+        let test_model = match &i.test_model {
+            None => None,
+            Some(id)
+                if i.service.is_none()
+                    && base_url.is_some()
+                    && command.is_none()
+                    && i.manual_model.is_none() =>
+            {
+                Some(service::model_id(id)?.ok_or_else(|| Error::invalid("Choose a model to test."))?)
+            }
+            Some(_) => return Err(Error::invalid("Choose a listed model only for a custom server.")),
+        };
         let name = i.service.map_or_else(|| name.to_string(), |s| format!("{} · {name}", s.label()));
         let server = i.args.is_empty() && i.hosts.is_empty();
         let reach = match (i.service, &base_url, &command) {
@@ -105,11 +127,46 @@ impl Desk {
         self.hub.add_backend(&id, &name, &reach.client_id, backend);
         let connect =
             Connect { id: id.clone(), key: i.key, base_url: None, manual_model: None, agreed: i.agreed };
-        let done = self.connect(c, connect).await;
+        let done = self.connect_with_model(c, connect, test_model).await;
         if done.is_err() {
             self.forget(c, &id).await?; // half added helps nobody
         }
         done
+    }
+
+    pub(super) async fn probe_selected(
+        c: &Ctx,
+        workspace: &str,
+        id: &str,
+        model: String,
+        candidate: Arc<dyn Backend>,
+    ) -> Result<RunUsage> {
+        let mut usage = None;
+        c.external(
+            "providers.add",
+            &new_id("probe"),
+            "Test an AI provider",
+            json!({"provider": id}),
+            || async {
+                match Self::probe(&c.k, workspace, id, Some(model), candidate).await {
+                    Ok(proof) => {
+                        usage = Some(proof);
+                        Dispatch::Confirmed(json!({"verified":true}))
+                    }
+                    Err(e)
+                        if matches!(
+                            e.code,
+                            Code::Timeout | Code::Unavailable | Code::Cancelled | Code::Uncertain
+                        ) =>
+                    {
+                        Dispatch::Unknown("It did not answer in time.".into())
+                    }
+                    Err(e) => Dispatch::Rejected(e),
+                }
+            },
+        )
+        .await?;
+        usage.ok_or_else(|| Error::unavailable("It did not answer in time."))
     }
     pub async fn forget(&self, c: &Ctx, id: &str) -> Result<()> {
         c.write(|tx| {

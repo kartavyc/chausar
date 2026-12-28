@@ -4,6 +4,7 @@
 mod approval_review;
 mod codex_program;
 mod local;
+mod local_servers;
 mod ops;
 mod own;
 pub(crate) mod prompt_cache;
@@ -244,7 +245,9 @@ impl Desk {
         let scan = |list: Vec<Provider>, keys: bool| async move {
             let on = list.iter().filter(|p| (p.kind == ProviderKind::Api) == keys && wanted(p));
             let checks = on.map(|p| {
-                let how = if self.must_agree(p).is_some() { Look::Glance } else { Look::Check };
+                let listing_local = only.is_none() && p.kind == ProviderKind::Local && !p.connected;
+                let how =
+                    if listing_local || self.must_agree(p).is_some() { Look::Glance } else { Look::Check };
                 self.look(k, &p.id, how)
             });
             for r in futures::future::join_all(checks).await {

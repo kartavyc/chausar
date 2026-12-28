@@ -11,7 +11,7 @@ fn revoked() -> Error {
 }
 
 fn peer() -> Peer<'static> {
-    Peer { id: "fixture", name: "Fixture", place: Place::Here, model: None }
+    Peer { id: "fixture", name: "Fixture", place: Place::Here, model: None, private: false }
 }
 
 #[tokio::test]

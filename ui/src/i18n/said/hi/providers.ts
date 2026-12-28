@@ -2,12 +2,20 @@ import type { Words } from "../../said-match";
 
 /** What the providers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Find local model servers": "स्थानीय मॉडल सर्वर ढूँढें",
+  "Only the host owner can look for local model servers.": "सिर्फ़ होस्ट का मालिक स्थानीय मॉडल सर्वर ढूँढ सकता है।",
+  "The server's model list changed. Check it and choose again.":
+    "सर्वर की मॉडल सूची बदल गई। उसे जाँचकर फिर से चुनें।",
+  "Choose a model to test.": "जाँचने के लिए एक मॉडल चुनें।",
+  "Choose a listed model only for a custom server.": "सूची में दिया मॉडल सिर्फ़ अपने सर्वर के लिए चुनें।",
   "This request was not allowed because this work may not use its own tools.":
     "इस काम में AI अपने टूल इस्तेमाल नहीं कर सकती, इसलिए अनुरोध की अनुमति नहीं मिली।",
   "This request was not allowed because it could reach outside the work folder.":
     "यह अनुरोध काम के फ़ोल्डर से बाहर पहुँच सकता था, इसलिए इसकी अनुमति नहीं मिली।",
   "This request was not allowed because this agent may not use the web.":
     "इस एजेंट को वेब इस्तेमाल करने की अनुमति नहीं है, इसलिए अनुरोध की अनुमति नहीं मिली।",
+  "The current permissions do not allow this tool request.":
+    "मौजूदा अनुमतियाँ इस टूल अनुरोध की इजाज़त नहीं देतीं।",
   "The owner declined the tool request.": "मालिक ने टूल का अनुरोध अस्वीकार किया।",
   "Nobody answered the tool request in time.": "टूल के अनुरोध का समय पर कोई जवाब नहीं आया।",
   "Change a provider's prompt cache settings": "AI सेवा की प्रॉम्प्ट कैश सेटिंग बदलें",

@@ -1,6 +1,22 @@
 import { copiesHi } from "./copies-hi";
 
 export const hi = {
+  "Find local model servers": "स्थानीय मॉडल सर्वर ढूँढें",
+  "Check the default addresses for Ollama and LM Studio on this computer. The check only asks for model lists.":
+    "इस कंप्यूटर पर Ollama और LM Studio के डिफ़ॉल्ट पते जाँचें। जाँच में सिर्फ़ मॉडल की सूचियाँ माँगी जाती हैं।",
+  "Check local addresses": "स्थानीय पते जाँचें",
+  "Local model servers": "स्थानीय मॉडल सर्वर",
+  "{name} server": "{name} सर्वर",
+  "Enter details for {name}": "{name} की जानकारी भरें",
+  "Model to test": "जाँचने के लिए मॉडल",
+  "Back to local servers": "स्थानीय सर्वर की सूची पर लौटें",
+  "This address requires a key. Enter it in the server setup.": "इस पते के लिए कुंजी चाहिए। उसे सर्वर सेटअप में भरें।",
+  "Start the server and check again, or enter a different address.":
+    "सर्वर चालू करके फिर जाँचें या कोई दूसरा पता भरें।",
+  "The server did not return a model list. You can enter a model ID yourself.":
+    "सर्वर ने मॉडल की सूची नहीं दी। आप मॉडल की आईडी खुद भर सकते हैं।",
+  "Models available": "मॉडल उपलब्ध हैं",
+  "Download a model in the server app, then check again.": "सर्वर ऐप में एक मॉडल डाउनलोड करें, फिर दोबारा जाँचें।",
   "Prompt caching is managed by the provider.": "प्रॉम्प्ट कैशिंग का प्रबंधन AI सेवा करती है।",
   "Prompt cache controls are unavailable for this connection.":
     "इस कनेक्शन के लिए प्रॉम्प्ट कैश की सेटिंग उपलब्ध नहीं है।",

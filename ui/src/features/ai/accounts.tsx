@@ -31,7 +31,15 @@ export function ScopeNote() {
   );
 }
 
-export function ManualModel({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+export function ManualModel({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (id: string) => void;
+  disabled?: boolean;
+}) {
   return (
     <Field
       label={t("Model ID")}
@@ -42,6 +50,7 @@ export function ManualModel({ value, onChange }: { value: string; onChange: (id:
         autoComplete="off"
         spellCheck={false}
         value={value}
+        disabled={disabled}
         maxLength={256}
         onChange={(e) => onChange(e.target.value)}
       />

@@ -18,26 +18,30 @@ use tokio::sync::oneshot;
 mod prompt_tests;
 
 /// Never follows redirects: the key belongs to one address.
-pub fn client() -> &'static reqwest::Client {
+pub fn client(direct: bool) -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
-    C.get_or_init(|| builder().build().unwrap_or_default())
+    static DIRECT: OnceLock<reqwest::Client> = OnceLock::new();
+    if direct { &DIRECT } else { &C }
+        .get_or_init(|| builder(direct).build().expect("the model HTTP client can be configured"))
 }
 
-pub fn one_request_client() -> &'static reqwest::Client {
+pub fn one_request_client(direct: bool) -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
-    C.get_or_init(|| {
-        builder()
+    static DIRECT: OnceLock<reqwest::Client> = OnceLock::new();
+    if direct { &DIRECT } else { &C }.get_or_init(|| {
+        builder(direct)
             .retry(reqwest::retry::never())
             .build()
             .expect("the one-request HTTP client can be configured")
     })
 }
 
-fn builder() -> reqwest::ClientBuilder {
-    reqwest::Client::builder()
+fn builder(direct: bool) -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
-        .user_agent(concat!("Chausar/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Chausar/", env!("CARGO_PKG_VERSION")));
+    if direct { builder.no_proxy() } else { builder }
 }
 
 /// What went wrong, and whether the same request may work in a moment.
@@ -71,6 +75,12 @@ pub struct Peer<'a> {
     pub name: &'a str,
     pub place: Place,
     pub model: Option<&'a str>,
+    pub private: bool,
+}
+impl Peer<'_> {
+    pub fn detail<'a>(self, text: &'a str) -> &'a str {
+        if self.private { "custom server response omitted" } else { text }
+    }
 }
 
 /// Longest wait worth sitting through inside a turn. Beyond this the harness decides.
@@ -159,7 +169,11 @@ pub async fn check(r: Response, p: Peer<'_>, now: Ms) -> Result<Response, Troubl
         return Ok(r);
     }
     let wait = retry_after(r.headers(), now);
-    let body = r.text().await.unwrap_or_default();
+    let body = if p.private {
+        limited_body(r).await.map(|v| String::from_utf8_lossy(&v).into_owned()).unwrap_or_default()
+    } else {
+        r.text().await.unwrap_or_default()
+    };
     let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
     // Google wraps errors of the streaming endpoint in a list.
     let mut c = super::wire::complaint(v.get(0).unwrap_or(&v));
@@ -180,7 +194,11 @@ pub fn sort(
     let (code, text) = (c.code.to_lowercase(), c.message.to_lowercase());
     let said = |words: &[&str]| words.iter().any(|w| code.contains(w) || text.contains(w));
     let n = status.map_or(0, |s| s.as_u16());
-    let detail = format!("{n} {code}: {}", fault::scrub(&c.message));
+    let detail = if p.private {
+        format!("{n} {}", p.detail(""))
+    } else {
+        format!("{n} {code}: {}", fault::scrub(&c.message))
+    };
     let last = |e: Error| Trouble { error: e.detail(&detail), again: None, said: Some(c.message.clone()) };
 
     if said(&[
@@ -261,7 +279,8 @@ pub fn sort(
 }
 
 pub fn failed(e: &reqwest::Error, p: Peer<'_>) -> Trouble {
-    let detail = fault::scrub(&format!("{:?}", e.without_url_ref()));
+    let detail =
+        if p.private { p.detail("").to_owned() } else { fault::scrub(&format!("{:?}", e.without_url_ref())) };
     if !e.is_connect() {
         return Trouble::passing(fault::down(p.id, p.name).detail(detail));
     }
@@ -270,6 +289,22 @@ pub fn failed(e: &reqwest::Error, p: Peer<'_>) -> Trouble {
         Place::Moved => Trouble::last(fault::wrong_address(p.id, p.name).detail(detail)),
         Place::Online => Trouble::passing(fault::unreached(p.id, p.name, no_way_out()).detail(detail)),
     }
+}
+
+/// A model list or error from an arbitrary compatible server must fit in memory.
+pub(super) async fn limited_body(mut r: Response) -> Option<Vec<u8>> {
+    const MAX_BYTES: usize = 1024 * 1024;
+    if r.content_length().is_some_and(|n| n > MAX_BYTES as u64) {
+        return None;
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = r.chunk().await.ok()? {
+        if chunk.len() > MAX_BYTES - body.len() {
+            return None;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Some(body)
 }
 /// Whether this computer has no way to the internet. Asks only the computer itself: connecting a
 /// datagram socket looks up the way there and sends nothing. A network that is there but leads

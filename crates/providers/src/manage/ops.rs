@@ -130,6 +130,15 @@ impl Desk {
     }
 
     pub async fn connect(&self, c: &Ctx, i: Connect) -> Result<Provider> {
+        self.connect_with_model(c, i, None).await
+    }
+
+    pub(super) async fn connect_with_model(
+        &self,
+        c: &Ctx,
+        i: Connect,
+        test_model: Option<String>,
+    ) -> Result<Provider> {
         let p = c.read(|db| store::get(db, &i.id))?;
         let listed = self.listed(&p).ok_or_else(|| Error::not_found("provider", &i.id))?;
         let local = matches!(listed.api(), Some(models::Kind::Ollama | models::Kind::LmStudio));
@@ -171,6 +180,7 @@ impl Desk {
                 &p.name,
                 i.base_url.as_deref().unwrap_or_default(),
                 i.manual_model.as_deref().unwrap_or_default(),
+                test_model.as_deref().unwrap_or_default(),
             ],
         )?;
         let key = key.map(good_key).transpose()?;
@@ -218,7 +228,12 @@ impl Desk {
             reach.key_id = key.as_ref().map(|_| chausar_kernel::new_id("slot"));
         }
         let active_workspace = (p.connected && !new_client).then_some(workspace.as_str());
-        let candidate = listed.build_candidate(&c.k, &reach, source, active_workspace)?;
+        let exact_test = test_model.is_some();
+        let candidate: std::sync::Arc<dyn Backend> = if exact_test {
+            std::sync::Arc::new(models::Api::new(&p.id, &p.name, api, new_url, source)?.verify_model())
+        } else {
+            listed.build_candidate(&c.k, &reach, source, active_workspace)?
+        };
         let health = candidate.check().await;
         if health.found == Found::NeedsSignIn && (key.is_some() || moved || !p.connected) {
             // Nothing is saved, so a typo does not replace a key that works.
@@ -241,20 +256,33 @@ impl Desk {
             return Err(e);
         }
         let replacing = moved || key.is_some() || changed;
-        let proof = if manual.is_some() || (p.reach.scoped && p.answered_at.is_some() && replacing) {
+        let unchanged = |db: &chausar_kernel::rusqlite::Connection| -> Result<()> {
+            let current = store::get(db, &p.id)?;
+            if current.reach != p.reach
+                || current.connected != p.connected
+                || current.disabled != p.disabled
+                || (p.reach.scoped && p.connected && !store::granted(db, &p.id, &workspace)?)
+            {
+                return Err(fault::no_access(&p.id));
+            }
+            Ok(())
+        };
+        if let Some(id) = &test_model
+            && (health.found != Found::Proven || !health.models.iter().any(|m| &m.id == id))
+        {
+            return Err(Error::conflict("The server's model list changed. Check it and choose again."));
+        }
+        let proof = if let Some(model) = test_model {
+            c.read(unchanged)?;
+            Some(Self::probe_selected(c, &workspace, &p.id, model, candidate).await?)
+        } else if manual.is_some() || (p.reach.scoped && p.answered_at.is_some() && replacing) {
             Some(Self::probe(&c.k, &workspace, &p.id, manual.clone(), candidate).await?)
         } else {
             None
         };
         c.write(|tx| {
             // Checking a server takes time. Never undo a change made in another window.
-            let current = store::get(tx, &p.id)?;
-            if current.reach != p.reach
-                || current.connected != p.connected
-                || (p.reach.scoped && p.connected && !store::granted(tx, &p.id, &workspace)?)
-            {
-                return Err(fault::no_access(&p.id));
-            }
+            unchanged(tx)?;
             if (p.reach.scoped || local) && !p.connected {
                 store::keep_default(tx)?;
             }
@@ -295,7 +323,7 @@ impl Desk {
         self.install(&c.k, &p, &reach, backend)?;
         // Connecting a model server discloses its list, not consent to load a
         // possibly paid model. Wait for a choice and a separate, explicit test.
-        if local {
+        if local || exact_test {
             return c.read(|db| store::get(db, &p.id));
         }
         // An accepted key may still have no credit, or no right to the model.
@@ -355,6 +383,15 @@ pub fn register(s: &mut Setup, desk: Desk) {
             d.detect(&c.k, i.id.as_deref()).await?;
             d.list(&c)
         }
+    );
+    op!(
+        Op::new(Effect::Fetch, "providers.find_local_servers", "Find local model servers")
+            .describe("Read the model lists at the default loopback addresses for Ollama and LM Studio. Sends no key or message.")
+            .ui_only()
+            .owner_only()
+            .discover_when(Ctx::is_host_owner)
+            .timeout(5),
+        |_d, c, i: super::local_servers::Scan| super::local_servers::scan(&c, i).await
     );
     op!(
         Op::new(Effect::Spend, "providers.choose_local", "Test a selected model and make it the usual AI")

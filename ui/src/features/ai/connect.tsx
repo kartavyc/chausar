@@ -172,15 +172,17 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
             <Input
               value={address}
               placeholder="http://127.0.0.1:11434/v1"
+              disabled={pending}
               spellCheck={false}
               onChange={(e) => {
                 setAddress(e.target.value);
+                setModel("");
                 clear();
               }}
             />
           </Field>
         )}
-        {server && <ManualModel value={model} onChange={setModel} />}
+        {server && <ManualModel value={model} onChange={setModel} disabled={pending} />}
         {p.custom && p.works_here != null && (
           <p className="text-sm text-mute">
             {t(

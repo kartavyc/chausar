@@ -3,6 +3,7 @@
 
 mod anthropic;
 mod chat;
+pub(crate) mod compatible;
 mod gemini;
 pub(crate) mod http;
 mod responses;
@@ -173,7 +174,11 @@ impl Api {
             (true, true) => Place::Here,
             (true, false) => Place::Moved,
         };
-        Peer { id: &self.id, name: &self.name, place, model }
+        Peer { id: &self.id, name: &self.name, place, model, private: self.kind == Kind::Compatible }
+    }
+    fn direct(&self) -> bool {
+        self.kind == Kind::Compatible
+            && Url::parse(&self.base).is_ok_and(|u| chausar_net::secret::this_computer(&u))
     }
     fn request(&self, r: RequestBuilder) -> Result<RequestBuilder, Trouble> {
         let key = (self.key)().map_err(Trouble::last)?;
@@ -187,7 +192,7 @@ impl Api {
         Ok(r.headers(self.wire.headers(key.as_ref())))
     }
     fn post(&self, path: &str) -> Result<RequestBuilder, Trouble> {
-        self.request(http::client().post(format!("{}{path}", self.base)))
+        self.request(http::client(self.direct()).post(format!("{}{path}", self.base)))
     }
     fn no_key(&self) -> Error {
         Error::new(Code::AuthRequired, format!("{} needs a key.", self.name))
@@ -196,10 +201,32 @@ impl Api {
     }
     async fn get(&self, path: &str) -> Result<Value> {
         let peer = self.peer(None);
-        let r = self.request(http::client().get(format!("{}{path}", self.base))).map_err(|t| t.error)?;
+        let r = self
+            .request(http::client(self.direct()).get(format!("{}{path}", self.base)))
+            .map_err(|t| t.error)?;
         let r = r.timeout(Duration::from_secs(20)).send().await.map_err(|e| http::failed(&e, peer).error)?;
         let r = http::check(r, peer, now()).await.map_err(|t| t.error)?;
         r.json().await.map_err(|e| fault::protocol(&self.id, &self.name, e.without_url()))
+    }
+
+    async fn compatible_models(&self) -> Result<Vec<ModelInfo>> {
+        // Pin the credential used in this request so the same value can be excluded from its catalogue.
+        let key = (self.key)()?;
+        if key.is_some() {
+            chausar_net::secret::may_carry_text(&self.base)?;
+        }
+        let peer = self.peer(None);
+        let response = http::client(self.direct())
+            .get(format!("{}/models", self.base))
+            .headers(self.wire.headers(key.as_ref()))
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(|e| http::failed(&e, peer).error)?;
+        let response = http::check(response, peer, now()).await.map_err(|t| t.error)?;
+        compatible::read(response, key.as_ref(), usize::MAX)
+            .await
+            .ok_or_else(|| fault::protocol(&self.id, &self.name, "invalid or oversized model list"))
     }
 
     async fn list(&self, refresh: bool) -> Result<Vec<ModelInfo>> {
@@ -224,6 +251,20 @@ impl Api {
         {
             return Ok(m.clone());
         }
+        let mut out = if self.kind == Kind::Compatible {
+            self.compatible_models().await?
+        } else {
+            self.native_models().await?
+        };
+        let pick =
+            self.kind.suggested().iter().find(|s| out.iter().any(|m| m.id == **s)).map(|s| s.to_string());
+        let pick = pick.or_else(|| out.iter().find(|m| m.is_default).or(out.first()).map(|m| m.id.clone()));
+        out.iter_mut().for_each(|m| m.is_default = Some(&m.id) == pick.as_ref());
+        *self.models.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), out.clone()));
+        Ok(out)
+    }
+
+    async fn native_models(&self) -> Result<Vec<ModelInfo>> {
         let (mut out, mut page) = (vec![], None);
         for _ in 0..10 {
             let Some(path) = self.wire.models_path(page.as_ref()) else { break };
@@ -240,11 +281,6 @@ impl Api {
         if self.kind == Kind::Ollama {
             self.describe(&mut out).await;
         }
-        let pick =
-            self.kind.suggested().iter().find(|s| out.iter().any(|m| m.id == **s)).map(|s| s.to_string());
-        let pick = pick.or_else(|| out.iter().find(|m| m.is_default).or(out.first()).map(|m| m.id.clone()));
-        out.iter_mut().for_each(|m| m.is_default = Some(&m.id) == pick.as_ref());
-        *self.models.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), out.clone()));
         Ok(out)
     }
     /// Ollama tells what a model can do one model at a time.
