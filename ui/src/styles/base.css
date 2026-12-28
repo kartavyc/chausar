@@ -201,7 +201,9 @@
   ::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* A nonzero duration adds a transition even to plain inherited text. Keep
+       theme colours and their backgrounds in the same frame. */
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }
