@@ -17284,6 +17284,17 @@ export type SiteFinding = {
 /** What the owner said a site is for. */
 export type SiteFor = "work" | "money";
 
+export type SiteHosting = {
+  /** Website links that are on, in every workspace on this computer. */
+  sites: number;
+  /** What their files take up. A file used twice in a workspace is stored once and counted once. */
+  bytes: number;
+  /** Free space on the disk that holds them. Empty when it cannot be read. */
+  disk_free?: number | null;
+  /** Whether another website can be published. */
+  room: boolean;
+};
+
 export type SiteId = {
   site_id: string;
 };
@@ -17291,6 +17302,8 @@ export type SiteId = {
 export type SitePublication = {
   revision: string;
   live?: SiteEdition | null;
+  /** What every published website on this computer takes up. Only `sites.publication` says it, and only to the owner: it counts workspaces a member or an agent may not see. */
+  hosting?: SiteHosting | null;
 };
 
 export type SitePublicationId = {

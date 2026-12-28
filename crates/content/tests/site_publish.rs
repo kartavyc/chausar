@@ -308,7 +308,7 @@ async fn a_shared_link_shows_the_pages_own_words_and_photo_in_its_language() {
     assert_eq!(en["og:locale"], "en_IN");
     assert_eq!(en["twitter:card"], "summary_large_image");
     let listing = preview_tags(&page("listings/baner-2bhk.html").await);
-    assert!(listing["og:title"].contains("Green Orchard"));
+    assert_eq!(listing["og:title"], "2 BHK apartment in Baner, Pune | Sahyadri Realty");
     assert!(!listing["og:image:alt"].is_empty());
     let hi = preview_tags(&page("hi/index.html").await);
     assert!(hi["og:title"].contains("पश्चिम पुणे"));

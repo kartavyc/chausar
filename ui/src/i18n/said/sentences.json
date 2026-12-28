@@ -7513,6 +7513,10 @@
       "crate": "connect"
     },
     {
+      "text": "Free some space on the computer that runs Chausar, then try again.",
+      "crate": "content"
+    },
+    {
       "text": "Free some space on the disk, then try again. Nothing of this backup was kept.",
       "crate": "cli"
     },
@@ -22475,6 +22479,10 @@
     {
       "text": "There is nothing to type.",
       "crate": "files"
+    },
+    {
+      "text": "There is too little free disk space for another published website.",
+      "crate": "content"
     },
     {
       "text": "These answers need fixing: {invalid}.",
