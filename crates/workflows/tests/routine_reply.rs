@@ -144,6 +144,7 @@ async fn body(b: &Bench) -> Value {
 
 async fn body_for(b: &Bench, chat: &str) -> Value {
     let target = b.op("routines.reply_target", json!({"id":chat})).await;
+    assert_eq!(target["destination"]["thread_id"], chat);
     assert!(!target.to_string().contains("history"));
     json!({"title":"Seedlings","schedule":{"every":"1h"},"do":{"prompt":"Count the plants"},
         "telegram_reply":target["destination"]})

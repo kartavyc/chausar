@@ -334,7 +334,7 @@ async fn send(ctx: Ctx, i: RoutineReplyReview) -> Result<RoutineReplyDelivery> {
 pub(super) fn register(s: &mut Setup) {
     s.ops.add(
         Op::read("routines.reply_target", "Check a reply destination").ui_only().owner_only(),
-        |c: Ctx, i: ById| async move { target(&c, &i.id).await },
+        |c: Ctx, i: ById| async move { target(&c, &i.id).await.map(|(target, _)| target) },
     );
     s.ops.add(
         Op::read("routines.review_reply", "Review a final routine reply").ui_only().owner_only(),
