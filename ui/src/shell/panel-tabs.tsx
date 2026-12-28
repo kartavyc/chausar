@@ -15,6 +15,7 @@ import {
   MessageSquareDashed,
   MessagesSquare,
   Minimize2,
+  Network,
   PanelRightClose,
   Pin,
   PinOff,
@@ -37,7 +38,14 @@ import { go } from "./router";
 
 // Only views that can be revisited by reference. In particular, never retain a
 // setup link, approval, secret input or an arbitrary query string in a tab.
-const kinds = new Map<string, { icon: typeof FileText; read: OpName; owner?: boolean }>([
+type TabKind = {
+  icon: typeof FileText;
+  read: OpName;
+  owner?: boolean;
+  returnToPicker?: boolean;
+  unavailable?: { title: string; message: string };
+};
+const kinds = new Map<string, TabKind>([
   ["file", { icon: FileText, read: "files.preview" }],
   ["workspace-files", { icon: FolderOpen, read: "files.list" }],
   ["task", { icon: ClipboardList, read: "tasks.get" }],
@@ -48,6 +56,25 @@ const kinds = new Map<string, { icon: typeof FileText; read: OpName; owner?: boo
   ["browser-tab", { icon: Globe, read: "browser.tab" }],
   ["agent-terminal", { icon: SquareTerminal, read: "terminals.get" }],
   ["agent-settings", { icon: Settings2, read: "agents.get", owner: true }],
+  [
+    "channel-settings",
+    {
+      icon: Settings2,
+      read: "conversations.channel",
+      owner: true,
+      returnToPicker: true,
+      unavailable: { title: "Team chat settings", message: "Team chat settings are unavailable here." },
+    },
+  ],
+  [
+    "provider-helper",
+    {
+      icon: Network,
+      read: "messages.get",
+      returnToPicker: true,
+      unavailable: { title: "Provider helper", message: "This helper report is unavailable in this chat." },
+    },
+  ],
   ["side-question", { icon: MessageSquareDashed, read: "conversations.side_question" }],
   ["helpers", { icon: Users, read: "runs.helpers" }],
   ["chat-panes", { icon: Plus, read: "conversations.get" }],
@@ -57,7 +84,7 @@ export function tabKind(kind: string) {
 }
 
 type Tools = {
-  close: () => void;
+  close: (destination?: "chat") => void;
   visible: boolean;
   kept: boolean;
   full: boolean;

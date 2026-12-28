@@ -6,7 +6,8 @@ import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
 import { go } from "@/shell/router";
 import { Button, Code, prefs, useStore, Markdown, Progress, Spinner, StateIcon, type Tone, cx } from "@/kit";
-import { ProviderHelp, isProviderHelper } from "./provider-help";
+import { ProviderHelp } from "./provider-help";
+import { type ProviderReply, isProviderHelper } from "./provider-help-source";
 import { commandStep, helperStep, privateStep, recentTools, toolName } from "./tool-names";
 import { readOutput } from "./outside";
 
@@ -59,7 +60,7 @@ export function summary(steps: Step[]): string {
     : t("{a} and {b}", both);
 }
 
-export function Steps({ steps }: { steps: Step[] }) {
+export function Steps({ steps, source }: { steps: Step[]; source?: (step: ToolPart) => ProviderReply }) {
   const groups: (Step[] | ToolPart)[] = [];
   for (const step of steps) {
     const last = groups.at(-1);
@@ -93,7 +94,7 @@ export function Steps({ steps }: { steps: Step[] }) {
           })}
       </div>
     ) : (
-      <ProviderHelp step={group} key={"provider-" + group.call} />
+      <ProviderHelp step={group} source={source?.(group)} key={"provider-" + group.call} />
     ),
   );
 }

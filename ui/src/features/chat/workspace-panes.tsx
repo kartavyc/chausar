@@ -13,6 +13,7 @@ import { usePath } from "@/shell/router";
 import { ResultsPicker } from "./results-picker";
 import { SideChats } from "./side-chats";
 import { threadChannel } from "./thread-list";
+import { channelSettingsTarget, useChannelSettingsAccess } from "./channel-settings-entry";
 
 export default function WorkspacePanes({ id }: PanelProps) {
   const current = usePath("/chat/:id")?.id === id;
@@ -21,6 +22,7 @@ export default function WorkspacePanes({ id }: PanelProps) {
   const query = useOp("conversations.get", { id }, { enabled: allowed, topics: ["conversations", "agents"] });
   const { byId } = useAgents();
   const owner = useOwner();
+  const editChannel = useChannelSettingsAccess();
   const terminal = useAgentTerminal();
   const ws = useWorkspace().id;
   const files = useHas("files.list") && can("files.list");
@@ -32,6 +34,7 @@ export default function WorkspacePanes({ id }: PanelProps) {
         <Load query={query}>
           {(chat) => {
             const agent = chat.agent_ids.length === 1 ? byId.get(chat.agent_ids[0]!) : undefined;
+            const channel = editChannel ? channelSettingsTarget(chat, id, ws) : undefined;
             return (
               <div className="flex flex-col items-start gap-3">
                 {files && (
@@ -53,6 +56,11 @@ export default function WorkspacePanes({ id }: PanelProps) {
                 {owner && agent && can("agents.get") && (
                   <Button icon={Settings2} onClick={() => openPanel("agent-settings", agent.id)}>
                     {t("Agent settings")}
+                  </Button>
+                )}
+                {channel && (
+                  <Button icon={Settings2} onClick={() => openPanel("channel-settings", channel)}>
+                    {t("Team chat settings")}
                   </Button>
                 )}
                 {terminal &&

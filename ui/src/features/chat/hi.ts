@@ -17,6 +17,7 @@ import { suggestHi } from "./suggest-hi";
 import { directHi } from "./direct-hi";
 import { historyHi } from "./history-hi";
 import { workingHi } from "./working-hi";
+import { sidePanelHi } from "./side-panel-hi";
 import { providerHelpHi } from "./provider-help-hi";
 import { resultsHi } from "./results-hi";
 import { queueHi } from "./queue-hi";
@@ -327,6 +328,7 @@ export const hi = {
   "Automatic suggestions use the same AI as background reviews.":
     "अपने आप मिलने वाले सुझावों के लिए वही एआई इस्तेमाल होता है जो बैकग्राउंड समीक्षा में होता है।",
   ...providerHelpHi,
+  ...sidePanelHi,
   ...workingHi,
   "New chat": "नई चैट",
   "Start fresh in this chat?": "इस चैट में नए सिरे से शुरू करें?",

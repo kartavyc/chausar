@@ -104,14 +104,14 @@ export function usePanelLayout(
   const point = (id: string) => {
     if (id !== key) commit(groups, id);
   };
-  const close = (id: string) => {
+  const close = (id: string, whenEmpty?: string) => {
     const before = groupOf(groups, id);
     const next = remove(groups, id);
     const near = groups.findIndex((g) => g.id === before?.id);
     const fallback = next.find((g) => g.id === before?.id) ?? next[Math.max(0, near - 1)];
-    const active = key === id ? (fallback?.active ?? null) : key;
+    const active = key === id ? (fallback?.active ?? whenEmpty ?? null) : key;
     notes.delete(id);
-    commit(next, active);
+    commit(!next.length && active && active === whenEmpty ? open(next, active) : next, active);
     return active;
   };
   const only = (id: string) => {

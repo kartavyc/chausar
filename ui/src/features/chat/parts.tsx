@@ -146,7 +146,14 @@ export function Parts({
     }
     return b.kind === "steps" ? (
       <Fragment key={i}>
-        <Steps steps={b.steps} />
+        <Steps
+          steps={b.steps}
+          source={
+            messageId && requestingChat
+              ? (step) => ({ chat: requestingChat, message: messageId, index: parts.indexOf(step) })
+              : undefined
+          }
+        />
         {visual &&
           messageId &&
           b.steps.map(

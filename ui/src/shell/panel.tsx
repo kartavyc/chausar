@@ -112,10 +112,12 @@ export function WindowPanels({
       tab?.scrollIntoView({ block: "nearest", inline: "nearest" });
     });
   };
-  const close = (id = eligible) => {
+  const close = (id = eligible, destination?: "chat") => {
     if (id) {
       const opener = temporary.get(id)?.opener;
-      const next = layout.close(id);
+      const showPicker =
+        !destination && chat && may(me, "conversations.get") && tabKind(resolve(id).kind)?.returnToPicker;
+      const next = layout.close(id, showPicker ? "chat-panes:" + chat : undefined);
       if (next) focus(next);
       else if (opener) requestAnimationFrame(() => opener.isConnected && opener.focus());
     } else closePanel();
@@ -184,7 +186,7 @@ export function WindowPanels({
     >
       <PanelTools
         value={{
-          close: () => close(tab.key),
+          close: (destination) => close(tab.key, destination),
           visible: !hidden,
           kept: tab.kept,
           full: layout.full,
@@ -214,10 +216,15 @@ export function WindowPanels({
       {announcement}
     </span>
   );
+  const unavailable = me && !allowed && tab?.unavailable;
   const Denied = me && !allowed && found?.feature.PanelDenied;
   let body = (
     <div className="min-h-0 flex-1">
-      {Denied ? (
+      {unavailable ? (
+        <Panel title={t(unavailable.title)}>
+          <Empty title={t(unavailable.message)} />
+        </Panel>
+      ) : Denied ? (
         <Panel title={t(found!.feature.title)}>
           <Denied />
         </Panel>
@@ -330,7 +337,7 @@ export function WindowPanels({
 }
 
 function retain(tab: PanelTab) {
-  return /^(side-question|agent-settings):/.test(tab.key);
+  return /^(side-question|agent-settings|channel-settings):/.test(tab.key);
 }
 
 function PanelContent({
@@ -363,7 +370,12 @@ function PanelContent({
 export function ClosePanelButton() {
   const tabs = use(PanelTools);
   return (
-    <IconButton icon={X} label={t("Close panel")} shortcut="escape" onClick={tabs?.close ?? closePanel} />
+    <IconButton
+      icon={X}
+      label={t("Close panel")}
+      shortcut="escape"
+      onClick={() => (tabs?.close ?? closePanel)()}
+    />
   );
 }
 
