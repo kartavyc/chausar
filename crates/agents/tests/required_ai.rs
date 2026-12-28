@@ -169,7 +169,7 @@ async fn only_the_owner_sets_it_from_what_they_saw_and_only_for_one_workspace() 
         Actor::Person { device_id: "d2".into(), role: Role::Viewer },
         Actor::Agent { agent_id: agent["id"].as_str().unwrap().into(), run_id: "r".into() },
     ] {
-        let other = c.with_actor(actor);
+        let other = c.clone().with_actor(actor);
         assert!(other.call(SET, input.clone()).await.is_err());
         assert!(other.call(SEE, json!({})).await.is_err());
     }
