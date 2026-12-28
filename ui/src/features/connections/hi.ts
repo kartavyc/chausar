@@ -410,6 +410,12 @@ export const hi = {
   "Decline question": "जवाब न दें",
   "Send these answers": "ये जवाब भेजें",
   "Review answers": "जवाब जाँचें",
+  "Choose {min} to {max}": "{min} से {max} विकल्प चुनें",
+  "{min} to {max} characters": "{min} से {max} अक्षर",
+  "Use empty selection": "खाली चयन इस्तेमाल करें",
+  "No options selected": "कोई विकल्प नहीं चुना गया",
+  "No answers to send.": "भेजने के लिए कोई जवाब नहीं है।",
+  "The tool filled in some suggested answers.": "टूल ने कुछ सुझाए गए जवाब पहले से भर दिए हैं।",
   "From the tool": "टूल से",
   "This tool receives your answers and may repeat them in chat. Never enter passwords, codes, payment details or other private information.":
     "इस टूल को आपके जवाब मिलेंगे और यह उन्हें चैट में दोहरा सकता है। पासवर्ड, कोड, भुगतान का विवरण या कोई भी निजी जानकारी कभी न भरें।",

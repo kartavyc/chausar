@@ -15,13 +15,17 @@ use tokio::sync::oneshot;
 
 const TOOL: &str = "mcp.research.lookup";
 async fn local() -> (Kernel, Ctx, Value) {
+    local_at(None).await
+}
+async fn local_at(version: Option<&str>) -> (Kernel, Ctx, Value) {
     let k = kernel(None).await;
     let c = testkit::owner(&k);
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mcp_form.py");
+    let args = [Some(script), version].into_iter().flatten().collect::<Vec<_>>();
     let s = c
         .call(
             "mcp.add",
-            json!({"name":"research","transport":{"kind":"stdio","command":"python3","args":[script]}}),
+            json!({"name":"research","transport":{"kind":"stdio","command":"python3","args":args}}),
         )
         .await
         .unwrap();
@@ -31,7 +35,10 @@ async fn local() -> (Kernel, Ctx, Value) {
     (k, c, id)
 }
 fn start(c: Ctx) -> tokio::task::JoinHandle<chausar_kernel::Result<Value>> {
-    tokio::spawn(async move { c.call(TOOL, json!({})).await })
+    start_with(c, json!({}))
+}
+fn start_with(c: Ctx, input: Value) -> tokio::task::JoinHandle<chausar_kernel::Result<Value>> {
+    tokio::spawn(async move { c.call(TOOL, input).await })
 }
 async fn wait_for(c: &Ctx, server: Option<&str>) -> Value {
     let until = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -108,6 +115,87 @@ async fn local_form_is_scoped_validated_and_single_use() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn titled_and_multiple_choices_use_wire_values_and_validate_bounds() {
+    let (k, c, _) = local_at(Some("2025-11-25")).await;
+    let work = start_with(c.clone(), json!({"mode":"rich"}));
+    let f = wait_for(&c, None).await;
+    let fields = f["fields"].as_array().unwrap();
+    let field = |key: &str| fields.iter().find(|f| f["name"] == key).unwrap();
+    assert_eq!(fields[0]["name"], "region", "the schema's field order is preserved");
+    assert_eq!(
+        field("region")["choice_titles"],
+        json!({"north":"Northern region","south":"Southern region"})
+    );
+    assert_eq!(field("topics")["kind"], "multi_choice");
+    assert_eq!(field("topics")["choice_titles"]["brief"], "Brief summary");
+    assert_eq!(field("topics")["default_value"], json!(["brief"]));
+    assert_eq!(field("topics")["min"].as_f64(), Some(1.0));
+    assert_eq!(field("topics")["max"].as_f64(), Some(2.0));
+    assert_eq!(field("formats")["choices"], json!(["Text", "Table"]));
+    assert!(field("formats").get("default_value").is_none());
+    assert_eq!(field("archive")["default_value"], false);
+    assert_eq!(field("score")["default_value"].as_f64(), Some(0.0));
+    assert_eq!(field("notes")["default_value"], "sample");
+    assert!(field("hint").get("default_value").is_none());
+    assert!(!work.is_finished());
+
+    let values = json!({"region":"north","topics":["brief","details"],"count":2,"archive":false,
+                        "notes":"sample-note-573","formats":[],"score":0});
+    for (name, invalid) in [
+        ("region", json!("Northern region")),
+        ("topics", json!("brief")),
+        ("topics", json!([])),
+        ("topics", json!(["brief", "brief"])),
+        ("topics", json!(["brief", "details", "related"])),
+        ("topics", json!(["brief", "unknown"])),
+        ("topics", json!(["brief", null])),
+        ("notes", json!("x")),
+        ("score", json!(-0.51)),
+        ("formats", json!(["Unknown"])),
+    ] {
+        let mut bad = values.clone();
+        bad[name] = invalid;
+        assert!(c.call("mcp.answer_form", json!({"id":f["id"],"accept":true,"values":bad})).await.is_err());
+    }
+    assert!(!work.is_finished());
+    c.call("mcp.answer_form", json!({"id":f["id"],"accept":true,"values":values})).await.unwrap();
+    assert_eq!(work.await.unwrap().unwrap()["text"], "accept");
+    assert!(!in_db(&k, "sample-note-573"));
+
+    let work = start_with(c.clone(), json!({"mode":"empty"}));
+    let f = wait_for(&c, None).await;
+    assert!(!work.is_finished());
+    c.call("mcp.answer_form", json!({"id":f["id"],"accept":true,"values":{}})).await.unwrap();
+    assert_eq!(work.await.unwrap().unwrap()["text"], "accept");
+    for mode in ["unsafe-title", "impossible"] {
+        assert_declined(&c, json!({"mode":mode})).await;
+    }
+}
+
+async fn assert_declined(c: &Ctx, input: Value) {
+    let result = tokio::time::timeout(Duration::from_secs(10), c.call(TOOL, input)).await.unwrap().unwrap();
+    assert_eq!(result["text"], "decline");
+    assert_eq!(c.call("mcp.forms", json!({})).await.unwrap(), json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forms_follow_the_negotiated_protocol_version() {
+    let (_, c, _) = local_at(Some("2025-06-18")).await;
+    let work = start(c.clone());
+    let f = wait_for(&c, None).await;
+    let region = &f["fields"][0];
+    assert_eq!(region["name"], "region");
+    assert_eq!(region["choice_titles"]["North"], "Northern region");
+    assert_eq!(region["default_value"], "South");
+    c.call("mcp.answer_form", reply(&f)).await.unwrap();
+    assert_eq!(work.await.unwrap().unwrap()["text"], "accept");
+    assert_declined(&c, json!({"mode":"rich"})).await;
+
+    let (_, older, _) = local_at(Some("2025-03-26")).await;
+    assert_declined(&older, json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn stop_disconnect_overlap_and_reclassification_close_the_question() {
     for reason in ["stop", "disconnect", "overlap", "changed", "policy"] {
         let (k, c, id) = local().await;
@@ -147,9 +235,8 @@ async fn stop_disconnect_overlap_and_reclassification_close_the_question() {
 async fn no_forms_on_effectful_calls() {
     let (_, c, id) = local().await;
     c.call("mcp.classify", json!({"id":id["id"],"tool":"lookup","effect":"send"})).await.unwrap();
-    let r = tokio::time::timeout(Duration::from_secs(10), c.call(TOOL, json!({}))).await.unwrap().unwrap();
-    assert_eq!(r["text"], "decline");
-    assert_eq!(c.call("mcp.forms", json!({})).await.unwrap(), json!([]));
+    assert_declined(&c, json!({})).await;
+    assert_declined(&c, json!({"mode":"rich"})).await;
 }
 
 type Link = Arc<Mutex<std::collections::HashMap<&'static str, oneshot::Sender<Value>>>>;

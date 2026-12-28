@@ -5,6 +5,7 @@ use super::*;
 use chausar_kernel::{Actor, policy};
 use rmcp::model::{
     ElicitRequestParams, ElicitResult, ElicitationAction, ElicitationCapability, FormElicitationCapability,
+    ProtocolVersion,
 };
 use rmcp::service::{InboundStreamOrigin, RequestContext};
 use tokio::sync::oneshot;
@@ -215,9 +216,10 @@ impl rmcp::ClientHandler for Session {
         {
             return decline();
         }
-        let Some(fields) =
-            serde_json::to_value(requested_schema).ok().and_then(|s| fields::parse(&message, &s))
-        else {
+        let Some(peer) = context.peer.peer_info() else {
+            return decline();
+        };
+        let Some(fields) = fields::parse(&message, &requested_schema, &peer.protocol_version) else {
             return decline();
         };
         let (tx, rx) = oneshot::channel();

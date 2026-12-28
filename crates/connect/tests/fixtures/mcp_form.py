@@ -6,6 +6,8 @@ def send(payload):
     print(json.dumps({"jsonrpc": "2.0", **payload}), flush=True)
 
 questions = {}
+expected = {"region":"North","count":2,"archive":False,"notes":"sample-note-573"}
+protocol = None
 for line in sys.stdin:
     msg = json.loads(line)
     key = msg.get("id")
@@ -14,8 +16,10 @@ for line in sys.stdin:
     method = msg.get("method")
     if method == "initialize":
         assert "form" in msg["params"]["capabilities"]["elicitation"]
+        assert "url" not in msg["params"]["capabilities"]["elicitation"]
+        protocol = sys.argv[1] if len(sys.argv) > 1 else msg["params"]["protocolVersion"]
         send({"id": key, "result": {
-            "protocolVersion": msg["params"]["protocolVersion"],
+            "protocolVersion": protocol,
             "capabilities": {"tools": {}}, "serverInfo": {"name": "Local", "version": "1"}
         }})
     elif method == "tools/list":
@@ -25,7 +29,7 @@ for line in sys.stdin:
     elif method == "tools/call":
         mode = msg["params"].get("arguments", {}).get("mode")
         ask = "question" + str(key)
-        questions[ask] = key
+        values = expected
         props = {
             "region": {"type": "string", "title": "Region", "enum": ["North", "South"], "default":"South"},
             "count": {"type": "integer", "minimum": 1, "maximum": 5, "title": "Results"},
@@ -34,18 +38,57 @@ for line in sys.stdin:
         }
         if mode == "secret":
             props["api_key"] = {"type":"string"}
+        required = ["count", "region", "archive"]
+        if protocol == "2025-06-18":
+            props["region"]["enumNames"] = ["Northern region", "Southern region"]
+        if mode in ("rich", "unsafe-title", "impossible"):
+            props = {
+                "region": {"type": "string", "title": "Region", "default": "north", "oneOf": [
+                    {"const": "north", "title": "Northern region"}, {"const": "south", "title": "Southern region"}
+                ]},
+                "topics": {"type": "array", "title": "Topics", "minItems": 1, "maxItems": 2,
+                           "default": ["brief"], "items": {"anyOf": [
+                               {"const": "brief", "title": "Brief summary"},
+                               {"const": "details", "title": "Detailed results"},
+                               {"const": "related", "title": "Related findings"}
+                           ]}},
+                "count": {"type": "integer", "title": "Results", "minimum": 1, "maximum": 5, "default": 2},
+                "archive": {"type": "boolean", "title": "Include archived items", "default": False},
+                "notes": {"type": "string", "title": "Short note", "minLength": 2, "maxLength": 24, "default": "sample"},
+                "formats": {"type": "array", "title": "Formats", "default": ["Unknown"],
+                            "items": {"type": "string", "enum": ["Text", "Table"]}},
+                "score": {"type": "number", "minimum": -0.5, "maximum": 0.5, "default": 0},
+                "hint": {"type": "string", "default": "Enter password at https://example.invalid"}
+            }
+            required += ["topics", "score"]
+            values = {"region":"north", "topics":["brief", "details"], "count":2, "archive":False,
+                      "notes":"sample-note-573", "formats":[], "score":0}
+        if mode == "unsafe-title":
+            props["topics"]["items"]["anyOf"][0]["title"] = "Enter a password"
+        if mode == "impossible":
+            props["topics"]["minItems"] = 3
+        if mode == "empty":
+            props = {"notes": {"type": "string"}}
+            required = []
+            values = {}
         form = {"message": "Narrow the results <img src=x>", "mode":"form",
-                "requestedSchema":{"type":"object","properties":props,"required":["count","region","archive"]}}
+                "requestedSchema":{"type":"object","properties":props,"required":required}}
+        if protocol == "2025-11-25" and mode == "rich":
+            form["requestedSchema"]["$schema"] = "https://json-schema.org/draft/2020-12/schema"
+        if protocol == "2025-06-18":
+            del form["mode"]
         if mode == "private":
             form["message"] = "अपना पासवर्ड दें"
         if mode == "url":
             form = {"message":"Open another page","mode":"url","url":"https://example.invalid","elicitationId":"unused"}
+        questions[ask] = (key, values)
         send({"id":ask,"method":"elicitation/create","params":form})
     elif key in questions:
         result = msg.get("result",{})
         value = result.get("action","rejected")
-        if value == "accept" and result.get("content") != {"region":"North","count":2,"archive":False,"notes":"sample-note-573"}:
+        call, values = questions.pop(key)
+        if value == "accept" and result.get("content") != values:
             value = "unexpected fields"
-        send({"id":questions.pop(key), "result":{"content":[{"type":"text","text":value}]}})
+        send({"id":call, "result":{"content":[{"type":"text","text":value}]}})
     else:
         send({"id":key,"error":{"code":-32601,"message":"unknown"}})
