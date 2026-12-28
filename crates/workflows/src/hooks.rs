@@ -3,6 +3,9 @@
 //! A call is checked, its keys and its run are saved in one transaction, and only then is it
 //! acknowledged. The work itself happens afterwards.
 
+mod github;
+mod standard;
+
 use crate::def::{HookCheck, HookFilter, Kind, TriggerConfig};
 use crate::engine::store::Source;
 use crate::hands::Hands;
@@ -127,14 +130,39 @@ fn mac(secret: &str, parts: &[&[u8]]) -> Result<String, Refusal> {
     }
     Ok(hex::encode(m.finalize().into_bytes()))
 }
-/// Whether the caller knows the secret. Returns the signature, which stands for this exact call.
+/// Reserve an authenticated replay key even when the workflow has a custom dedupe expression.
+#[derive(Debug, PartialEq)]
+enum Proof {
+    Signature(String),
+    SignedId(String),
+}
 fn admit(
     check: HookCheck,
     secret: &str,
     h: &HeaderMap,
     body: &[u8],
     now: Ms,
-) -> Result<Option<String>, Refusal> {
+) -> Result<Option<Proof>, Refusal> {
+    // A bare webhook-id has historically named a delivery on secret-authenticated hooks.
+    // Once a signing header is present, never fall back to another credential.
+    let standard = standard::present(h) || (check != HookCheck::Secret && h.contains_key("webhook-id"));
+    let credentials = [
+        "authorization",
+        "x-chausar-secret",
+        "stripe-signature",
+        "x-chausar-signature",
+        "x-hub-signature-256",
+    ];
+    let count: usize = credentials.iter().map(|n| h.get_all(*n).iter().count()).sum();
+    if count + usize::from(standard) != 1 {
+        return Err(Refusal::Wrong);
+    }
+    if standard {
+        if check != HookCheck::Signature {
+            return Err(Refusal::Wrong);
+        }
+        return standard::verify(secret, h, body, now).map(|id| Some(Proof::SignedId(id)));
+    }
     let get = |n: &str| h.get(n).and_then(|v| v.to_str().ok()).map(str::trim);
     match check {
         HookCheck::Secret => {
@@ -165,13 +193,15 @@ fn admit(
             if now.abs_diff(at) > FRESH as u64 {
                 return Err(Refusal::Old);
             }
-            Ok(Some(want))
+            Ok(Some(Proof::Signature(want)))
         }
         HookCheck::BodySignature => {
             let given =
                 get("x-hub-signature-256").and_then(|s| s.strip_prefix("sha256=")).ok_or(Refusal::Wrong)?;
             let want = mac(secret, &[body])?;
-            same(given.to_lowercase().as_bytes(), want.as_bytes()).then_some(Some(want)).ok_or(Refusal::Wrong)
+            same(given.to_lowercase().as_bytes(), want.as_bytes())
+                .then_some(Some(Proof::Signature(want)))
+                .ok_or(Refusal::Wrong)
         }
     }
 }
@@ -321,9 +351,12 @@ pub(crate) fn valid(rules: &[HookFilter]) -> bool {
         })
 }
 
-pub(crate) fn matches(rules: &[HookFilter], body: &Value) -> bool {
+fn matches(rules: &[HookFilter], body: &Value, github: Option<&github::Event<'_>>) -> bool {
     valid(rules)
         && rules.iter().all(|r| {
+            if let Some(found) = github.and_then(|event| event.matches(r)) {
+                return found;
+            }
             r.path.split('.').try_fold(body, |at, key| at.get(key)).and_then(Value::as_str)
                 == Some(r.equals.as_str())
         })
@@ -347,7 +380,7 @@ pub(crate) fn local(tx: &Tx, t: &Trigger, key: &str, body: Value, starters: Hand
     }
     let tz = crate::schedule::zone(&chausar_kernel::base::workspace(tx, &t.workspace_id)?.timezone)?;
     let input = event_input(body, Map::new(), json!({}), tx.now, tz)?;
-    if !matches(only, &input["body"]) {
+    if !matches(only, &input["body"], None) {
         return Ok(Delivery::Filtered);
     }
     fire(tx, t, key, input, starters)
@@ -370,18 +403,41 @@ fn accept(
     let TriggerConfig::Webhook { check, ref only, .. } = t.config else { return Ok(Err(Refusal::Nobody)) };
     let Some(secret) = k.vault().get(&vault_name(id))? else { return Ok(Err(Refusal::Nobody)) };
     let now = k.now();
-    let signature = match admit(check, secret.expose(), headers, body, now) {
+    let proof = match admit(check, secret.expose(), headers, body, now) {
         Ok(s) => s,
         Err(r) => return Ok(Err(r)),
     };
     let tz: Tz = k
         .db()
         .read(|c| crate::schedule::zone(&chausar_kernel::base::workspace(c, &t.workspace_id)?.timezone))?;
-    let Ok(input) = event_input(read_body(headers, body), shown(headers), json!(query), now, tz) else {
+    let mut parsed = read_body(headers, body);
+    // GitHub's form deliveries wrap the JSON in a single payload field. Decode it
+    // only after verification and before checking the event for saved sign-ins.
+    if check == HookCheck::BodySignature
+        && parsed.as_object().is_some_and(|form| form.len() == 1)
+        && headers.get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|v| {
+            v.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("application/x-www-form-urlencoded")
+        })
+        && let Some(payload) = parsed["payload"].as_str()
+        && let Ok(value) = serde_json::from_str(payload)
+        && github::Event::read(&value).is_some()
+    {
+        parsed = value;
+    }
+    let Ok(input) = event_input(parsed, shown(headers), json!(query), now, tz) else {
         return Ok(Err(Refusal::SavedSignin));
     };
-    let accepted = matches(only, &input["body"]);
-    let name = delivery(&t.config, headers, &input);
+    let event = (check == HookCheck::BodySignature).then(|| github::Event::read(&input["body"])).flatten();
+    let accepted = matches(only, &input["body"], event.as_ref());
+    let name = match (&proof, &t.config) {
+        (Some(Proof::SignedId(id)), TriggerConfig::Webhook { dedupe: None, .. }) => Some(id.clone()),
+        _ => delivery(&t.config, headers, &input),
+    };
+    let replay = proof.map(|p| match p {
+        Proof::Signature(s) => format!("sig:{s}"),
+        Proof::SignedId(id) => format!("signed:{id}"),
+    });
+    let attempt = event.and_then(|e| e.attempt());
     k.db().write_as("system:workflows", |tx| {
         // Parsing large bodies happens outside the writer. A pause, republish or key
         // rotation while doing that must win before reserving the delivery or starting work.
@@ -400,11 +456,10 @@ fn accept(
         if !accepted {
             return Ok(Ok(Delivery::Filtered));
         }
-        if let Some(s) = &signature {
-            // The delivery name is not signed, so the signature itself also counts only once.
+        for key in [replay, attempt].into_iter().flatten() {
             let new = tx.execute(
                 "INSERT OR IGNORE INTO workflow_fires(trigger_id,key,note,at) VALUES(?,?,'signature',?)",
-                params![t.id, format!("sig:{s}"), tx.now],
+                params![t.id, key, tx.now],
             )?;
             if new == 0 {
                 return Ok(Ok(Delivery::Duplicate));

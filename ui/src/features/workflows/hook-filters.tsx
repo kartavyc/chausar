@@ -36,6 +36,29 @@ export function HookFilters({
           ? t("Every field must match exactly, including capital letters. Use dots for nested fields.")
           : t("All verified events can start this routine.")}
       </p>
+      <details className="text-sm text-mute">
+        <summary className="cursor-pointer">{t("Standard Webhooks and GitHub setup")}</summary>
+        <p className="mt-2">
+          {t(
+            "For Standard Webhooks, choose “Signs each call”. Send webhook-id, webhook-timestamp and webhook-signature together. You can also use all three svix- headers.",
+          )}
+        </p>
+        <p className="mt-2">
+          {t(
+            "Use a unique ID and a Unix timestamp in seconds within five minutes of now. Sign id.timestamp.body with HMAC-SHA256 and send v1, followed by the Base64 signature.",
+          )}
+        </p>
+        <p className="mt-2">
+          {t(
+            "For GitHub, choose “Signs the content”. To catch failed checks on main, match repository to owner/project, branch to main and result to failure.",
+          )}
+        </p>
+        <p className="mt-2">
+          {t(
+            "Use event for pull_request or workflow_run, pull_request for the number, workflow for the name or path and trigger for what started the run. A pull request uses its source branch.",
+          )}
+        </p>
+      </details>
       {rules.map((r, i) => (
         <div key={i} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
           <Field label={t("Event field")}>

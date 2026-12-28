@@ -175,6 +175,15 @@ export const hi = {
   "The scheduled time had passed.": "तय समय बीत चुका था।",
   "Too many starts in one minute.": "एक मिनट में बहुत ज़्यादा काम शुरू हुए।",
   "Event filters": "घटना के फ़िल्टर",
+  "Standard Webhooks and GitHub setup": "Standard Webhooks और GitHub की सेटिंग",
+  "For Standard Webhooks, choose “Signs each call”. Send webhook-id, webhook-timestamp and webhook-signature together. You can also use all three svix- headers.":
+    "Standard Webhooks के लिए “हर बार हस्ताक्षर करके” चुनें। webhook-id, webhook-timestamp और webhook-signature साथ भेजें। आप svix- वाले तीनों हेडर भी इस्तेमाल कर सकते हैं।",
+  "Use a unique ID and a Unix timestamp in seconds within five minutes of now. Sign id.timestamp.body with HMAC-SHA256 and send v1, followed by the Base64 signature.":
+    "हर इवेंट के लिए अलग आईडी और सेकंड में Unix समय दें। समय का अंतर पाँच मिनट से ज़्यादा न हो। id.timestamp.body पर HMAC-SHA256 से हस्ताक्षर करें और v1, के ठीक बाद Base64 हस्ताक्षर भेजें।",
+  "For GitHub, choose “Signs the content”. To catch failed checks on main, match repository to owner/project, branch to main and result to failure.":
+    "GitHub के लिए “सामग्री पर हस्ताक्षर करके” चुनें। main पर विफल जाँच के लिए repository में owner/project, branch में main और result में failure भरें।",
+  "Use event for pull_request or workflow_run, pull_request for the number, workflow for the name or path and trigger for what started the run. A pull request uses its source branch.":
+    "event में pull_request या workflow_run, pull_request में नंबर, workflow में नाम या पथ और trigger में रन शुरू करने वाला इवेंट भरें। पुल अनुरोध के लिए उसकी स्रोत शाखा इस्तेमाल होती है।",
   "Every field must match exactly, including capital letters. Use dots for nested fields.":
     "हर फ़ील्ड का मिलान हूबहू होना चाहिए। छोटे और बड़े अक्षर अलग माने जाएँगे। अंदर के फ़ील्ड के लिए बिंदु लगाएँ।",
   "All verified events can start this routine.": "हर सत्यापित घटना यह काम शुरू कर सकती है।",
