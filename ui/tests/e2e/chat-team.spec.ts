@@ -41,6 +41,10 @@ test("create a team, change the first responder and restore the chat", async ({ 
   await expect(dialog.getByRole("checkbox", { name: "Asha Rao" })).toBeChecked();
   await dialog.getByRole("checkbox", { name: "Chausar" }).uncheck();
   await dialog.getByRole("button", { name: "Save team" }).click();
+  const removal = page.getByRole("dialog", { name: "Remove agents from this chat?", exact: true });
+  await expect(removal.getByRole("listitem")).toHaveText("Chausar");
+  await removal.getByRole("button", { name: "Remove and save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
   await expect
     .poll(async () => ((await app.call("conversations.get", { id: c?.id }, ws)) as Conversation).agent_ids)
     .toEqual([asha]);
