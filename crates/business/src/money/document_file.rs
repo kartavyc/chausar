@@ -106,7 +106,7 @@ async fn print(c: &Ctx, ws: &str, html: &str) -> Result<Option<Vec<u8>>> {
 
 /// The file of record, when it is still in Files: put back from the trash and, if it was changed
 /// behind Files' back, made the issued version again. `None` when the file is gone for good.
-async fn present(c: &Ctx, ws: &str, k: &Object, missing: Vec<String>) -> Result<Option<DocumentFile>> {
+async fn present(c: &Ctx, ws: &str, k: &Object) -> Result<Option<DocumentFile>> {
     // Run as the system, whatever the caller may do: this only puts back, as it was issued, a file this
     // module made, and the caller got here only through money.document_file, which the owner allowed.
     let system = c.k.ctx(Actor::system("money"), Some(ws));
@@ -149,7 +149,6 @@ async fn present(c: &Ctx, ws: &str, k: &Object, missing: Vec<String>) -> Result<
         .as_array()
         .map(|a| a.iter().filter_map(|m| m.as_str().map(str::to_string)).collect())
         .unwrap_or_default();
-    let _ = missing;
     Ok(Some(DocumentFile {
         file_id,
         path,
@@ -166,16 +165,15 @@ pub async fn make(c: &Ctx, id: &str) -> Result<DocumentFile> {
     let doc = load(c, id)?;
     let kind = Kind::of(&doc).ok_or_else(|| Error::invalid("This has no paper."))?;
     let draft = paper::is_draft(&doc);
-    let missing = c.read(|db| paper::missing(db, &ws, &doc))?;
     let system = c.k.ctx(Actor::system("money"), Some(&ws));
     // An issued document never changes, so its file is made once. Asked again, it is the same file.
     if !draft
         && let Some(k) = kept_for(c, &ws, id)?
-        && let Some(d) = present(c, &ws, &k, missing.clone()).await?
+        && let Some(d) = present(c, &ws, &k).await?
     {
         return Ok(d);
     }
-    let html = c.read(|db| paper::html(db, &ws, &doc))?;
+    let (missing, html) = c.read(|db| Ok((paper::missing(db, &ws, &doc)?, paper::html(db, &ws, &doc)?)))?;
     let pdf = print(c, &ws, &html).await?;
     let (format, bytes, note) = match pdf {
         Some(b) => ("pdf", b, None),
@@ -225,7 +223,7 @@ pub async fn make(c: &Ctx, id: &str) -> Result<DocumentFile> {
                 // Somebody else may have just made the record, and two writes at the very same moment
                 // to one name may fail in different ways: then theirs is the file.
                 if let Some(k) = kept_for(c, &ws, id)?
-                    && let Some(d) = present(c, &ws, &k, missing.clone()).await?
+                    && let Some(d) = present(c, &ws, &k).await?
                 {
                     return Ok(d);
                 }
@@ -279,7 +277,7 @@ pub async fn make(c: &Ctx, id: &str) -> Result<DocumentFile> {
         let _ = system.call("files.remove", json!({"path": path})).await;
         let _ = system.call("files.purge", json!({"id": file_id})).await;
         if let Some(k) = kept_for(c, &ws, id)?
-            && let Some(d) = present(c, &ws, &k, missing.clone()).await?
+            && let Some(d) = present(c, &ws, &k).await?
         {
             return Ok(d);
         }

@@ -5,6 +5,7 @@
 //! record does not know is listed, never printed as an empty box. Other countries show the same with
 //! the tax id the record has. The page is self-contained HTML; a browser prints it.
 
+use super::buyer::{self, Buyer};
 use super::docs::{minor, text};
 use super::render::esc;
 use crate::objects::{self, Object};
@@ -51,23 +52,20 @@ impl Kind {
 
 /// Not yet issued: it still changes, so its paper says so across the page.
 pub fn is_draft(o: &Object) -> bool {
-    o.state.as_deref() == Some("draft")
+    matches!(o.state.as_deref(), Some("draft" | "discarded"))
 }
 
-fn party(c: &Connection, ws: &str, f: &objects::Fields, key: &str) -> Option<Object> {
-    text(f, key).and_then(|id| objects::load(c, ws, id).ok())
-}
-
-fn address_of(o: &Object) -> Option<String> {
-    let f = &o.fields;
-    let parts: Vec<&str> =
-        ["address", "city", "region", "country"].iter().filter_map(|k| text(f, k)).collect();
-    (!parts.is_empty()).then(|| parts.join(", "))
+fn buyer(c: &Connection, ws: &str, doc: &Object, kind: Kind) -> Result<Option<Buyer>> {
+    match kind {
+        Kind::Invoice | Kind::CreditNote => buyer::invoice(c, ws, doc),
+        Kind::Quote => buyer::live(c, ws, doc),
+        Kind::Receipt => buyer::receipt(c, ws, doc),
+    }
 }
 
 /// The record's fields; a credit note also carries what its invoice says (the supplier's and the
 /// customer's tax numbers, place of supply) and which invoice it is against, as rule 53 asks.
-fn fields_of(c: &Connection, ws: &str, doc: &Object) -> objects::Fields {
+pub(super) fn fields_of(c: &Connection, ws: &str, doc: &Object) -> objects::Fields {
     let mut f = doc.fields.clone();
     if doc.type_ == "credit_note"
         && let Some(inv) = text(&doc.fields, "invoice").and_then(|id| objects::load(c, ws, id).ok())
@@ -95,7 +93,7 @@ pub fn missing(c: &Connection, ws: &str, doc: &Object) -> Result<Vec<String>> {
     let w = chausar_kernel::base::workspace(c, ws)?;
     let merged = fields_of(c, ws, doc);
     let f = &merged;
-    let who = party(c, ws, f, "customer");
+    let who = buyer(c, ws, doc, kind)?;
     let mut out = Vec::new();
     if kind == Kind::Receipt {
         if who.is_none() {
@@ -128,7 +126,7 @@ pub fn missing(c: &Connection, ws: &str, doc: &Object) -> Result<Vec<String>> {
         out.push("Your business address (Settings)".into());
     }
     // A city is not an address: rule 46 asks for the recipient's address.
-    if who.as_ref().and_then(|o| text(&o.fields, "address")).is_none() {
+    if who.as_ref().and_then(|o| o.street.as_ref()).is_none() {
         out.push("The customer's address".into());
     }
     // No tax charged (a business that is not registered, or a supply with no tax): there is no GSTIN to
@@ -340,7 +338,7 @@ pub fn html(c: &Connection, ws: &str, doc: &Object) -> Result<String> {
     let f = &merged;
     let cur = text(f, "currency").unwrap_or("INR").to_string();
     let draft = is_draft(doc);
-    let who = party(c, ws, f, "customer");
+    let who = buyer(c, ws, doc, kind)?;
     let seller_addr = w.settings.get("address").and_then(Value::as_str).filter(|a| !a.trim().is_empty());
     let mut meta = String::new();
     let number = text(f, "number").or_else(|| text(f, "reference")).unwrap_or("");
@@ -379,8 +377,8 @@ pub fn html(c: &Connection, ws: &str, doc: &Object) -> Result<String> {
     }
     let mut buyer = String::new();
     if let Some(o) = &who {
-        buyer = format!("<strong>{}</strong>", esc(&o.title));
-        if let Some(a) = address_of(o) {
+        buyer = format!("<strong>{}</strong>", esc(&o.name));
+        if let Some(a) = o.address() {
             buyer += &format!("<br>{}", esc(&a));
         }
         if let Some(g) = text(f, "buyer_tax_id") {

@@ -1,6 +1,7 @@
 //! How long the law says to keep issued invoices, by country, with the text it was checked against.
 //! Only rules read in the official text are listed; elsewhere the owner is told to check.
 
+use chausar_kernel::Kept;
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -18,17 +19,24 @@ pub fn rules() -> Vec<Rule> {
     serde_json::from_str(include_str!("retention.json")).unwrap_or_default()
 }
 
-/// Why issued money records stay, for a workspace in `country`.
-pub fn why(country: Option<&str>) -> String {
-    let after = "An invoice shows who it was for, so their name and tax registration stay. Email, phone, notes and history are gone.";
-    match country.and_then(|c| rules().into_iter().find(|r| r.country == c)) {
-        Some(r) => format!(
-            "If you are {}, {} says to {} (source: {}). {after}",
-            r.applies_to, r.law, r.rule, r.source
-        ),
-        None => format!(
-            "Tax law usually requires issued invoices and payment records to be kept for several years; check the rule where you are registered. {after}"
-        ),
+pub(crate) const BILLING_DETAILS: &str = "The original billing name, address and tax details saved at issue stay on issued invoices and credit notes. A standalone receipt keeps only the payer's name as billing identity.";
+
+/// What stays on issued money records in this workspace, and why.
+pub(crate) fn kept(country: Option<&str>, n: usize) -> Kept {
+    Kept {
+        what: BILLING_DETAILS.into(),
+        why: match country.and_then(|c| rules().into_iter().find(|r| r.country == c)) {
+            Some(r) => format!(
+                "Issued money records kept ({n}). If you are {applies_to}, {law} says to {rule} (source: {source}).",
+                applies_to = r.applies_to,
+                law = r.law,
+                rule = r.rule,
+                source = r.source,
+            ),
+            None => format!(
+                "Issued money records kept ({n}). Tax law usually requires keeping them for several years. Check the rule where you are registered."
+            ),
+        },
     }
 }
 
@@ -43,8 +51,8 @@ mod tests {
         for x in &r {
             assert!(x.source.starts_with("https://") && x.checked.len() == 10, "{x:?}");
         }
-        assert!(why(Some("IN")).contains("72 months"));
-        assert!(why(Some("BR")).contains("check the rule"));
-        assert!(why(None).contains("check the rule"));
+        assert!(kept(Some("IN"), 1).why.contains("72 months"));
+        assert!(kept(Some("BR"), 1).why.contains("Check the rule"));
+        assert!(kept(None, 1).why.contains("Check the rule"));
     }
 }

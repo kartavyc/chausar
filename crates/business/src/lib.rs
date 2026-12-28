@@ -42,6 +42,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "business", version: 5, sql: include_str!("schema_v5.sql") },
     Migration { module: "business", version: 6, sql: include_str!("schema_v6.sql") },
     Migration { module: "business", version: 7, sql: include_str!("schema_v7.sql") },
+    Migration { module: "business", version: 8, sql: include_str!("schema_v8.sql") },
 ];
 
 /// The business module. Add it to the engine assembly.

@@ -31,6 +31,70 @@ pub struct Issue {
     #[serde(default)]
     pub version: Option<u32>,
 }
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct InvoiceDraft {
+    #[serde(flatten)]
+    invoice: InvoiceInput,
+    /// A claim reserved by playbook billing for these exact invoice terms.
+    #[serde(default)]
+    bill_key: Option<String>,
+}
+
+/// Market supplies the bill ledger logic. The money operations retain their policy and perform
+/// the ledger changes inside the invoice transaction.
+pub struct InvoiceBilling {
+    pub save: fn(&Tx, &str, &str, InvoiceInput) -> Result<Object>,
+    pub check_issue: fn(&Connection, &str, &str) -> Result<()>,
+}
+
+fn save_invoice(c: &Ctx, draft: InvoiceDraft) -> Result<Object> {
+    let ws = c.workspace()?;
+    let billing = c.k.ext::<InvoiceBilling>();
+    c.write(|tx| match draft.bill_key {
+        None => docs::invoice_save(tx, ws, draft.invoice),
+        Some(key) => {
+            let billing = billing.ok_or_else(|| Error::internal("Playbook billing is unavailable."))?;
+            (billing.save)(tx, ws, &key, draft.invoice)
+        }
+    })
+}
+
+fn check_bill_issue(c: &Ctx, db: &Connection, ws: &str, id: &str) -> Result<()> {
+    if let Some(billing) = c.k.ext::<InvoiceBilling>() {
+        return (billing.check_issue)(db, ws, id);
+    }
+    // Business can run without Market. If this database still contains its bill ledger,
+    // a bound invoice still needs Market's check.
+    let has_ledger: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='market_bills')",
+        [],
+        |r| r.get(0),
+    )?;
+    if has_ledger
+        && db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM market_bills WHERE workspace_id=?1 AND invoice=?2)",
+            [ws, id],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Err(Error::internal("Playbook billing is unavailable."));
+    }
+    Ok(())
+}
+
+fn check_reviewed_buyer(c: &Ctx, tx: &Tx, ws: &str, id: &str, agreed: Option<&Facts>) -> Result<()> {
+    c.hold_to_yes(tx)?;
+    if let Some(buyer) = agreed.and_then(|f| f.shown.iter().find(|s| s.label == "Bill to")) {
+        let invoice = docs::load_typed(tx, ws, id, "invoice")?;
+        let shown = crate::yes::printed(tx, ws, &invoice)?;
+        if !shown.iter().any(|s| s.label == buyer.label && s.text == buyer.text) {
+            return Err(Error::conflict("The invoice's billing details changed after approval.")
+                .recovery("Open the invoice and review the current billing details before issuing."));
+        }
+    }
+    Ok(())
+}
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WithReason {
     pub id: String,
@@ -358,22 +422,20 @@ pub fn register(st: &mut Setup) {
         Op::write("money.invoice_create", "Draft an invoice").facts_in(crate::says::of("money.invoice_create"))
             .describe("Drafts an invoice from lines, or from an order (whole, advance or milestone share, partial amount, or the final balance). Tax is applied only when a treatment or rate is given.")
             .facts(|v| about(s(v, "customer"), "Draft an invoice".into())),
-        |c: Ctx, mut i: InvoiceInput| async move {
-            i.id = None;
-            let ws = c.workspace()?.to_string();
-            c.write(|tx| docs::invoice_save(tx, &ws, i))
+        |c: Ctx, mut i: InvoiceDraft| async move {
+            i.invoice.id = None;
+            save_invoice(&c, i)
         },
     );
     o.add(
         Op::write("money.invoice_update", "Change a draft invoice")
             .facts_in(crate::says::of("money.invoice_update"))
             .describe("Only drafts can change. Send the version you read."),
-        |c: Ctx, i: InvoiceInput| async move {
-            if i.id.is_none() {
+        |c: Ctx, i: InvoiceDraft| async move {
+            if i.invoice.id.is_none() {
                 return Err(Error::invalid("Say which draft to change."));
             }
-            let ws = c.workspace()?.to_string();
-            c.write(|tx| docs::invoice_save(tx, &ws, i))
+            save_invoice(&c, i)
         },
     );
     o.add(
@@ -385,9 +447,10 @@ pub fn register(st: &mut Setup) {
             let ws = c.workspace()?.to_string();
             let key = format!("money.invoice_issue:{}", i.id);
             let summary = format!("Issue invoice {}", i.id);
+            let agreed = c.agreed()?;
             final_step(&c, "money.invoice_issue", &key, &summary, json!({"invoice": i.id}), |tx| {
-                // In the same transaction that issues: the draft is still what the yes was to.
-                c.hold_to_yes(tx)?;
+                check_reviewed_buyer(&c, tx, &ws, &i.id, agreed.as_ref())?;
+                check_bill_issue(&c, tx, &ws, &i.id)?;
                 docs::invoice_issue(tx, &ws, &i.id, i.issue_date.clone(), i.version)
             })
             .await?;

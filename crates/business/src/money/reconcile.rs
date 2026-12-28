@@ -325,7 +325,7 @@ pub fn suggest(c: &Connection, ws: &str, only: Option<&str>) -> Result<Vec<Sugge
         if let Some(cu) = text(&i.fields, "customer")
             && !names.contains_key(cu)
         {
-            let t = crate::objects::load(c, ws, cu).map(|o| o.title).ok();
+            let t = crate::objects::load_visible(c, ws, cu).map(|o| o.title).ok();
             names.insert(cu.to_string(), t);
         }
     }

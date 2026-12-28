@@ -3,9 +3,8 @@
 //! worked out for the client and the month. Drafts only: the owner issues them.
 //!
 //! What it promises:
-//! - Each rule, record and month is billed once. The bill is claimed before its draft is made, in
-//!   one transaction, so a crash or a second run in between never makes two drafts; an
-//!   interrupted claim is finished by the next run, adopting the draft if it was made.
+//! - Each rule, record and month is billed once. The claim records the exact terms in advance,
+//!   and the draft and its link to the claim are saved in one transaction.
 //! - Only months that have ended, in the workspace's time zone.
 //! - A record is billed for a month if its rule held at any time in that month, as the record
 //!   was then: a client who left on 28 November still gets November's bill, one who joined in
@@ -27,6 +26,8 @@ use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+
+mod binding;
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct BillInput {
@@ -95,12 +96,12 @@ struct Planned {
     key: String,
     rule: String,
     record: String,
-    /// Who the invoice is to.
-    customer: String,
     when: String,
     notes: String,
     /// Before tax, in minor units.
     amount: i64,
+    /// For a separate adjustment, how much the original bill already accounts for.
+    adjust_from: Option<i64>,
     input: Value,
 }
 
@@ -478,10 +479,10 @@ impl<'a> Run<'a> {
             key: self.key(rule, rid, &when),
             rule: rule.id.clone(),
             record: rid.to_string(),
-            customer,
             when,
             notes,
             amount,
+            adjust_from: None,
             input,
         }))
     }
@@ -494,10 +495,15 @@ impl<'a> Run<'a> {
     /// A bill made on an earlier run. Still a draft, it is handed back to be gone on with. Issued, it is
     /// named apart: its number and date, and whether its letter was written (`none`, `waiting` or `sent`),
     /// so a run stopped between issuing and the letter writes the letter, and no other run writes it twice.
-    async fn already(&self, base: Value, inv: String) -> Result<Value> {
+    async fn already(&self, p: &Planned, base: Value, inv: String, terms: &str) -> Result<Value> {
         let c = self.c;
         let now = c.call("objects.get", json!({"id": inv})).await?;
         if now["state"] == "draft" {
+            let ws = c.workspace()?;
+            // The job-search plan has just checked the reviewed agreement. Its draft must also
+            // match that plan. Monthly bills keep the original terms until explicitly adjusted.
+            let agreed_fee = self.pb.manifest.id == "job-search-service" && p.rule == "service";
+            c.write(|tx| binding::verify_link(tx, ws, &p.key, &inv, terms, agreed_fee))?;
             return Ok(merge(base, json!({"invoice": inv, "already": true})));
         }
         let number = now["fields"]["number"].as_str().unwrap_or("").to_string();
@@ -530,75 +536,82 @@ impl<'a> Run<'a> {
     }
 
     /// Claim, draft and record one bill. Returns what happened.
-    async fn draft(&self, p: &Planned, period: &str) -> Result<Value> {
+    async fn draft(&self, p: &Planned) -> Result<Value> {
         let c = self.c;
-        let ws = c.workspace()?.to_string();
+        let ws = c.workspace()?;
+        let terms = binding::planned(&p.input)?;
         enum Claim {
             Done(String),
             Busy,
-            Resume,
-            New,
+            Draft,
         }
         let claim = c.write(|tx| {
-            let had: Option<(String, i64)> = tx
-                .query_row("SELECT invoice, claimed_at FROM market_bills WHERE key=?1", [&p.key], |r| Ok((r.get(0)?, r.get(1)?)))
-                .optional()?;
+            let had: Option<(String, i64, Option<String>)> = tx.query_row(
+                "SELECT invoice, claimed_at, invoice_terms FROM market_bills WHERE workspace_id=?1 AND key=?2",
+                params![ws, p.key],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            ).optional()?;
+            if let Some(from) = p.adjust_from
+                && !had.as_ref().is_some_and(|(id, _, _)| !id.is_empty())
+            {
+                let (original, _) = p.key.rsplit_once(":adj:").ok_or_else(binding::changed)?;
+                let latest: i64 = tx.query_row(
+                    "SELECT COALESCE(amount_minor,0) FROM market_bills WHERE workspace_id=?1 AND key=?2",
+                    params![ws, original], |r| r.get(0),
+                )?;
+                if latest != from {
+                    return Err(binding::changed());
+                }
+            }
             Ok(match had {
-                Some((inv, _)) if !inv.is_empty() => Claim::Done(inv),
-                Some((_, at)) if tx.now - at < 10 * 60_000 => Claim::Busy,
-                Some(_) => {
-                    tx.execute("UPDATE market_bills SET claimed_at=?2 WHERE key=?1", params![p.key, tx.now])?;
-                    Claim::Resume
+                Some((inv, _, _)) if !inv.is_empty() => Claim::Done(inv),
+                Some((_, _, Some(saved))) if saved == terms => {
+                    // The money operation can safely race or replay for the same claim.
+                    Claim::Draft
+                }
+                Some((_, at, _)) if tx.now - at < 10 * 60_000 => Claim::Busy,
+                Some((_, _, prior)) => {
+                    if prior.is_none() {
+                        // The old code could have committed an orphan whose fields were then edited.
+                        // An empty legacy link cannot establish whether a draft already exists.
+                        return Err(Error::conflict("An interrupted bill could not be linked to an invoice. Review the customer's invoices in Money."));
+                    }
+                    tx.execute(
+                        "UPDATE market_bills SET claimed_at=?3, invoice_terms=?4, adjust_from=?5, amount_minor=?6, currency=?7, notes=?8
+                         WHERE workspace_id=?1 AND key=?2",
+                        params![ws, p.key, tx.now, terms, p.adjust_from, p.amount, self.currency, p.notes],
+                    )?;
+                    Claim::Draft
                 }
                 None => {
                     tx.execute(
-                        "INSERT INTO market_bills(key, workspace_id, installation, invoice, created_at, rule, record, period, notes, amount_minor, currency, claimed_at)
-                         VALUES (?1, ?2, ?3, '', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?4)",
-                        params![p.key, ws, self.inst.id, tx.now, p.rule, p.record, p.when, p.notes, p.amount, self.currency],
+                        "INSERT INTO market_bills(key, workspace_id, installation, invoice, created_at, rule, record, period, notes, amount_minor, currency, claimed_at, invoice_terms, adjust_from)
+                         VALUES (?1, ?2, ?3, '', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?4, ?11, ?12)",
+                        params![p.key, ws, self.inst.id, tx.now, p.rule, p.record, p.when, p.notes, p.amount, self.currency, terms, p.adjust_from],
                     )?;
-                    Claim::New
+                    Claim::Draft
                 }
             })
         })?;
         let base = json!({"rule": p.rule, "record": p.record, "period": p.when});
-        let inv = match claim {
-            Claim::Done(inv) => return self.already(base, inv).await,
+        match claim {
+            Claim::Done(inv) => return self.already(p, base, inv, &terms).await,
             Claim::Busy => {
                 return Ok(merge(
                     base,
                     json!({"busy": true, "note": "Another run is drafting this bill now."}),
                 ));
             }
-            Claim::Resume => match self.find_draft(p).await? {
-                Some(id) => id,
-                None => self.create(&p.input).await?,
-            },
-            Claim::New => self.create(&p.input).await?,
-        };
-        c.write(|tx| {
-            tx.execute(
-                "UPDATE market_bills SET invoice=?2, amount_minor=?3, currency=?4, notes=?5 WHERE key=?1",
-                params![p.key, inv, p.amount, self.currency, p.notes],
-            )?;
-            Ok(())
-        })?;
-        let _ = period;
+            Claim::Draft => {}
+        }
+        let mut input = p.input.clone();
+        input["bill_key"] = json!(p.key);
+        let invoice = c.call("money.invoice_create", input).await?;
+        let inv = invoice["id"].as_str().ok_or_else(|| Error::internal("The draft invoice has no id."))?;
+        if invoice["state"] != "draft" {
+            return self.already(p, base, inv.to_string(), &terms).await;
+        }
         Ok(merge(base, json!({"invoice": inv, "lines": p.input["lines"], "amount_minor": p.amount})))
-    }
-
-    async fn create(&self, input: &Value) -> Result<String> {
-        let made = self.c.call("money.invoice_create", input.clone()).await?;
-        made["id"].as_str().map(str::to_string).ok_or_else(|| Error::internal("The draft invoice has no id."))
-    }
-
-    /// The draft an interrupted run made, if it got that far.
-    async fn find_draft(&self, p: &Planned) -> Result<Option<String>> {
-        let rows = all_rows(
-            self.c,
-            json!({"type": "invoice", "where": [{"field": "customer", "op": "eq", "value": p.customer}, {"field": "notes", "op": "eq", "value": p.notes}]}),
-        )
-        .await?;
-        Ok(rows.first().and_then(|r| r["id"].as_str()).map(str::to_string))
     }
 
     /// Tell the owner about a record that could not be billed, with a way to try again.
@@ -768,7 +781,7 @@ pub async fn bill(c: &Ctx, inst: &crate::store::Installation, pb: &Playbook, i: 
                 out.push(json!({"rule": rule.id, "record": rid, "period": planned.when, "would_draft": planned.input}));
                 continue;
             }
-            match run.draft(&planned, &period).await {
+            match run.draft(&planned).await {
                 Ok(v) => out.push(v),
                 Err(e) => {
                     run.problem(&rule.id, &rid, &period, &e.message).await?;
@@ -781,7 +794,8 @@ pub async fn bill(c: &Ctx, inst: &crate::store::Installation, pb: &Playbook, i: 
     // Drafts to go on with; the issued ones apart; and what a run has left to do: the drafts, then the
     // issued ones whose letter was never written.
     let (issued, drafts): (Vec<Value>, Vec<Value>) = out.into_iter().partition(|v| v["issued"] == true);
-    let mut to_go_on = drafts.clone();
+    let mut to_go_on: Vec<_> =
+        drafts.iter().filter(|v| i.dry_run || v["invoice"].is_string()).cloned().collect();
     to_go_on.extend(issued.iter().filter(|v| v["letter"] == "none").cloned());
     Ok(
         json!({"period": period, "drafts": drafts, "issued": issued, "to_go_on": to_go_on, "problems": problems, "changed_since_billed": changed}),
@@ -870,11 +884,12 @@ async fn adjust(run: &Run<'_>, i: &BillInput, period: &str) -> Result<Value> {
         .find(|r| &r.id == rule_id)
         .ok_or_else(|| Error::not_found("billing rule", rule_id))?;
     let key = run.key(rule, rid, period);
+    let ws = run.c.workspace()?;
     let row: Option<(String, i64)> = run.c.read(|db| {
         Ok(db
             .query_row(
-                "SELECT invoice, COALESCE(amount_minor,0) FROM market_bills WHERE key=?1",
-                [&key],
+                "SELECT invoice, COALESCE(amount_minor,0) FROM market_bills WHERE workspace_id=?1 AND key=?2",
+                params![ws, key],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?)
@@ -887,25 +902,35 @@ async fn adjust(run: &Run<'_>, i: &BillInput, period: &str) -> Result<Value> {
     };
     let planned = run.plan(rule, rid, period).await?;
     let now = planned.as_ref().map(|p| p.amount).unwrap_or(0);
+    let current = run.c.call("objects.get", json!({"id": inv})).await?;
     if now == had {
+        if current["state"] == "draft"
+            && let Some(p) = &planned
+        {
+            let terms = binding::planned(&p.input)?;
+            run.c.write(|tx| binding::verify_link(tx, ws, &key, &inv, &terms, false))?;
+        }
         return Ok(json!({"outcome": "unchanged", "invoice": inv}));
     }
-    let current = run.c.call("objects.get", json!({"id": inv})).await?;
     if current["state"] == "draft" {
         // Not issued yet: correct the draft itself.
-        let lines = planned.as_ref().map(|p| p.input["lines"].clone()).unwrap_or(json!([]));
-        if lines.as_array().is_none_or(Vec::is_empty) {
-            run.c.call("money.invoice_void", json!({"id": inv, "reason": "Payments recorded since leave nothing to bill for this month."})).await?;
-        } else {
-            let mut upd = planned.as_ref().map(|p| p.input.clone()).unwrap_or_default();
+        if let Some(p) = &planned {
+            let terms = binding::planned(&p.input)?;
+            run.c.write(|tx| binding::prepare_correction(tx, ws, &key, &inv, &terms))?;
+            let mut upd = p.input.clone();
             upd["id"] = json!(inv);
+            upd["bill_key"] = json!(key);
             upd["version"] = current["version"].clone();
             run.c.call("money.invoice_update", upd).await?;
+        } else {
+            let (workspace, draft) = (ws.to_string(), inv.clone());
+            run.c.clone().with_write_check(move |db| binding::check_draft(db, &workspace, &draft))
+                .call("money.invoice_void", json!({"id": inv, "reason": "Payments recorded since leave nothing to bill for this month."})).await?;
+            run.c.write(|tx| {
+                tx.execute("UPDATE market_bills SET amount_minor=0, pending_terms=NULL WHERE workspace_id=?1 AND key=?2", params![ws, key])?;
+                Ok(())
+            })?;
         }
-        run.c.write(|tx| {
-            tx.execute("UPDATE market_bills SET amount_minor=?2 WHERE key=?1", params![key, now])?;
-            Ok(())
-        })?;
         return Ok(
             json!({"outcome": "draft_corrected", "invoice": inv, "billed_minor": had, "now_minor": now}),
         );
@@ -923,8 +948,8 @@ async fn adjust(run: &Run<'_>, i: &BillInput, period: &str) -> Result<Value> {
     }
     let n: i64 = run.c.read(|db| {
         Ok(db.query_row(
-            "SELECT COUNT(*) FROM market_bills WHERE key LIKE ?1",
-            [format!("{key}:adj:%")],
+            "SELECT COUNT(*) FROM market_bills WHERE workspace_id=?1 AND substr(key,1,length(?2))=?2 AND invoice<>''",
+            params![ws, format!("{key}:adj:")],
             |r| r.get(0),
         )?)
     })?;
@@ -933,24 +958,23 @@ async fn adjust(run: &Run<'_>, i: &BillInput, period: &str) -> Result<Value> {
         planned.as_ref().map(|p| p.notes.clone()).unwrap_or_default()
     );
     let mut input = planned.as_ref().map(|p| p.input.clone()).unwrap_or_default();
-    input["lines"] = json!([{"description": format!("Adjustment: {} for {}", rule.title, crate::show::month_name(period)), "unit_minor": diff, "qty": 1}]);
+    let line = &input["lines"][0];
+    input["lines"] = json!([{"description": format!("Adjustment: {} for {}", rule.title, crate::show::month_name(period)), "unit_minor": diff, "qty": 1, "tax_bps": line["tax_bps"].as_i64().unwrap_or(0), "code": line["code"]}]);
     input["notes"] = json!(notes);
-    let customer = input["customer"].as_str().unwrap_or(rid).to_string();
     let adj = Planned {
         key: format!("{key}:adj:{}", n + 1),
         rule: rule.id.clone(),
         record: rid.clone(),
-        customer,
         when: period.to_string(),
         notes,
         amount: diff,
+        adjust_from: Some(had),
         input,
     };
-    let made = run.draft(&adj, period).await?;
-    run.c.write(|tx| {
-        tx.execute("UPDATE market_bills SET amount_minor=?2 WHERE key=?1", params![key, now])?;
-        Ok(())
-    })?;
+    let made = run.draft(&adj).await?;
+    if made["busy"] == true {
+        return Ok(json!({"outcome": "busy", "adjustment": made}));
+    }
     Ok(json!({"outcome": "adjustment_drafted", "adjustment": made, "billed_minor": had, "now_minor": now}))
 }
 
@@ -998,6 +1022,7 @@ pub struct Billed {
 }
 
 pub fn register(s: &mut Setup, parsed: std::sync::Arc<super::Parsed>) {
+    binding::register(s);
     let p2 = parsed.clone();
     s.ops.add(
         Op::write("playbooks.bill", "Draft the month's invoices to clients")

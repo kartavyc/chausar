@@ -344,6 +344,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("message_reactions", Data),
     ("messages", Data),
     ("model_client_keys", ENGINE),
+    ("money_buyers", Data),
     ("money_goals", Data),
     ("money_series", Data),
     ("moved_refusals", Data),

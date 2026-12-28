@@ -88,13 +88,7 @@ fn country(c: &Connection, ws: &str) -> Result<Option<String>> {
 
 /// What issued money documents keep about them, and the law that says so.
 fn money_kept(c: &Connection, ws: &str, n: usize) -> Result<Kept> {
-    Ok(Kept {
-        what: format!(
-            "Their name, tax registration and state on {n} issued money record{}",
-            if n == 1 { "" } else { "s" }
-        ),
-        why: retention::why(country(c, ws)?.as_deref()),
-    })
+    Ok(retention::kept(country(c, ws)?.as_deref(), n))
 }
 
 /// What forgetting `f` will keep in the business's records, found as `forget` finds it, for the

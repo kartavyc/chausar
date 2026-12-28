@@ -69,6 +69,12 @@ export const CALLS = {
 };
 /** Where a closure or a variable, not a listed call, hands the sentence on: `say(rule, policy, because)` in policy.rs. */
 export const SCOPED = [
+  {
+    file: "business/src/privacy/retention.rs",
+    calls: {},
+    lets: [],
+    constants: ["BILLING_DETAILS"],
+  },
   { file: "providers/src/acp/turn.rs", calls: {}, lets: ["permission_notice"] },
   { file: "connect/src/poll/mail_folders.rs", calls: {}, lets: ["message"] },
   { file: "agents/src/compact.rs", calls: {}, lets: [], constants: ["COMPACT_DESCRIPTION"] },
@@ -128,6 +134,18 @@ export const SCOPED = [
     file: "market/src/install/yes.rs",
     calls: { theirs: [0] },
     lets: ["label"],
+  },
+  {
+    file: "market/src/install/update/switchkar.rs",
+    calls: {},
+    lets: [],
+    constants: ["REASON", "REVIEW"],
+  },
+  {
+    file: "market/src/job_search_fee/release.rs",
+    calls: {},
+    lets: [],
+    constants: ["NEEDS_LINK"],
   },
   // What sharing finds in a text: `add(path, kind, text, ..)`, and a line the owner answers for.
   {

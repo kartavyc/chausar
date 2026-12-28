@@ -1,7 +1,7 @@
 //! Payments, partial payments, cheques that clear or bounce, refunds and expenses. An invoice's
 //! paid, credited, refunded and balance are always recomputed from the records, never typed.
 
-use super::docs::{credits_of, currency, load_typed, m, minor, step, text};
+use super::docs::{billing_party, credits_of, currency, load_typed, m, minor, step, text};
 use super::machines::*;
 use crate::objects::{self, Fields, Managed, NewObject, Object, Source};
 use crate::util;
@@ -50,6 +50,7 @@ pub struct PaymentInput {
     pub method: Option<String>,
     #[serde(default)]
     pub received_on: Option<String>,
+    /// The payer of a standalone payment. For invoice payments the invoices determine the customer.
     #[serde(default)]
     pub customer: Option<String>,
     /// Settle this one invoice, up to what is left on it.
@@ -73,6 +74,9 @@ fn src(s: &str) -> Source {
 }
 
 pub fn record(tx: &Tx, ws: &str, i: PaymentInput) -> Result<Object> {
+    if i.invoice.is_some() && !i.allocations.is_empty() {
+        return Err(Error::invalid("Choose one invoice or split the payment across invoices."));
+    }
     let place = util::place(tx, ws)?;
     let first_inv = i.invoice.clone().or_else(|| i.allocations.first().map(|a| a.invoice.clone()));
     let inv0 = first_inv.as_deref().map(|id| load_typed(tx, ws, id, "invoice")).transpose()?;
@@ -97,7 +101,7 @@ pub fn record(tx: &Tx, ws: &str, i: PaymentInput) -> Result<Object> {
             Money::new(settles, &cur)?.display()
         )));
     }
-    let mut customer = i.customer.clone();
+    let mut customer = inv0.as_ref().and_then(|inv| text(&inv.fields, "customer"));
     let mut seen = Vec::new();
     for a in &allocs {
         let inv = load_typed(tx, ws, &a.invoice, "invoice")?;
@@ -137,8 +141,20 @@ pub fn record(tx: &Tx, ws: &str, i: PaymentInput) -> Result<Object> {
             return Err(Error::invalid("Each invoice can appear once in a split."));
         }
         seen.push(a.invoice.clone());
-        customer = customer.or_else(|| text(&inv.fields, "customer").map(str::to_string));
+        if customer != text(&inv.fields, "customer") {
+            customer = None;
+        }
     }
+    // A retained buyer can be used only through the issued invoices this payment settles.
+    let payer = if allocs.is_empty() {
+        i.customer.as_deref().map(|id| billing_party(tx, ws, id)).transpose()?
+    } else {
+        if i.customer.as_deref().is_some_and(|id| Some(id) != customer) {
+            return Err(Error::invalid("The payment customer must match every invoice it pays."));
+        }
+        None
+    };
+    let customer = payer.as_ref().map(|o| o.id.as_str()).or(customer);
     let method = i.method.clone().unwrap_or_else(|| "bank_transfer".into());
     let day = match &i.received_on {
         Some(d) => util::parse_date(d)?,
@@ -151,7 +167,7 @@ pub fn record(tx: &Tx, ws: &str, i: PaymentInput) -> Result<Object> {
     }
     f.insert("method".into(), json!(method));
     f.insert("received_on".into(), json!(util::fmt_date(day)));
-    f.insert("customer".into(), customer.map_or(Value::Null, Value::String));
+    f.insert("customer".into(), json!(customer));
     f.insert("invoices".into(), json!(allocs.iter().map(|a| a.invoice.clone()).collect::<Vec<_>>()));
     f.insert(
         "allocations".into(),
@@ -167,6 +183,9 @@ pub fn record(tx: &Tx, ws: &str, i: PaymentInput) -> Result<Object> {
         &src("money.payment_record"),
         Managed::Yes,
     )?;
+    if let Some(payer) = &payer {
+        super::buyer::remember_payer(tx, ws, &p.id, payer)?;
+    }
     // A recorded payment is not a draft: without a reference it is named by what it was.
     let name = match text(&p.fields, "reference") {
         Some(r) if !r.trim().is_empty() => r.to_string(),
@@ -372,6 +391,9 @@ pub fn expense(tx: &Tx, ws: &str, i: ExpenseInput) -> Result<Object> {
         if let Some(id) = found {
             return objects::load(tx, ws, &id);
         }
+    }
+    if let Some(about) = &i.about {
+        objects::check_not_forgotten(tx, ws, about)?;
     }
     let place = util::place(tx, ws)?;
     let cur = i.currency.unwrap_or(place.currency.clone()).to_uppercase();

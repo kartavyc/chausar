@@ -1,7 +1,7 @@
 //! What a person reads before a yes about a record or a money document, and how a yes is tied to a
 //! record (docs/design/what-a-yes-covers.md). The kernel binds the yes; this says the words.
 
-use crate::money::docs;
+use crate::money::{buyer, docs, paper};
 use crate::objects::Fields;
 use crate::{objects, util};
 use chausar_kernel::shown::{Item, Shown, Stamp, bookkeeping, short};
@@ -204,20 +204,21 @@ fn totals(o: &objects::Object) -> Vec<Shown> {
     out
 }
 /// The document a step acts on: its number, who, how much and what is paid.
-fn document(db: &Connection, ws: &str, o: &objects::Object) -> Vec<Shown> {
+fn document(db: &Connection, ws: &str, o: &objects::Object) -> Result<Vec<Shown>> {
     let cur = docs::currency(o);
+    let buyer = if paper::is_draft(o) { buyer::live(db, ws, o)? } else { buyer::invoice_history(db, ws, o)? };
     let mut out = vec![
         Shown::new(
             "Invoice",
             docs::text(&o.fields, "number").map_or_else(|| format!("Draft ({})", o.id), str::to_string),
         ),
-        Shown::new("Customer", customer(db, ws, &o.fields)),
+        Shown::new("Customer", buyer.map(|b| b.name).unwrap_or_default()),
     ];
     out.extend(totals(o));
     if docs::minor(&o.fields, "paid") != 0 {
         out.push(Shown::new("Paid so far", field_money(&o.fields, "paid", &cur)));
     }
-    out
+    Ok(out)
 }
 fn reason(v: &Value) -> Shown {
     Shown::new("Reason", v.get("reason").and_then(Value::as_str).unwrap_or_default())
@@ -227,7 +228,7 @@ pub async fn invoice_void(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     let ws = c.workspace()?.to_string();
     c.read(|db| {
         let o = invoice(db, &ws, &v, "id")?;
-        let mut out = document(db, &ws, &o);
+        let mut out = document(db, &ws, &o)?;
         // The lines the customer's copy lists, after who it is for.
         out.splice(2..2, lines(&o)?);
         out.extend(printed(db, &ws, &o)?);
@@ -241,7 +242,7 @@ pub async fn credit_note(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     c.read(|db| {
         let o = invoice(db, &ws, &v, "invoice")?;
         let cur = docs::currency(&o);
-        let mut out = document(db, &ws, &o);
+        let mut out = document(db, &ws, &o)?;
         // The lines the customer's copy lists, after who it is for.
         out.splice(2..2, lines(&o)?);
         out.extend(printed(db, &ws, &o)?);
@@ -268,7 +269,7 @@ pub fn forgotten(
     let mut out = vec![];
     for id in f.ids() {
         let s = k.stamp(c, &f.workspace_id, id)?;
-        let o = objects::load(c, &f.workspace_id, id).ok();
+        let o = objects::load_visible(c, &f.workspace_id, id).ok();
         out.push(Item {
             id: id.to_string(),
             version: s.map(|s| s.version).unwrap_or_default(),
@@ -311,11 +312,10 @@ pub async fn forget(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     c.read(|db| {
         let start = crate::privacy::who(db, &ws, &subject)?;
         let found = c.k.recognise(db, &start)?;
-        let mut out = chausar_kernel::shown::all_of("Forgotten for good", &forgotten(&c.k, db, &found)?, None)?;
-        out.push(Shown::new(
-            "Stays",
-            "What the law needs on issued invoices, and a one-way fingerprint so they are not contacted again",
-        ));
+        let mut out =
+            chausar_kernel::shown::all_of("Forgotten for good", &forgotten(&c.k, db, &found)?, None)?;
+        out.push(Shown::new("Stays", crate::privacy::retention::BILLING_DETAILS));
+        out.push(Shown::new("Addresses", "A one-way fingerprint keeps them from being contacted again."));
         Ok(out)
     })
 }
@@ -461,7 +461,19 @@ pub fn printed(db: &Connection, ws: &str, o: &objects::Object) -> Result<Vec<Sho
             out.push(Shown::new(label, v));
         }
     }
-    if let Some(c) = docs::text(f, "customer").and_then(|id| objects::load(db, ws, id).ok()) {
+    if matches!(o.type_.as_str(), "invoice" | "credit_note") {
+        let buyer =
+            if paper::is_draft(o) { buyer::live(db, ws, o)? } else { buyer::invoice_history(db, ws, o)? };
+        if let Some(buyer) = buyer {
+            let address = buyer.address();
+            let mut to = buyer.name;
+            if let Some(address) = address {
+                to.push_str(", ");
+                to.push_str(&address);
+            }
+            out.push(Shown::new("Bill to", to));
+        }
+    } else if let Some(c) = buyer::live_party(db, ws, o)? {
         let mut to = vec![c.title.clone()];
         for k in ["address", "email", "phone"] {
             if let Some(v) = docs::text(&c.fields, k) {

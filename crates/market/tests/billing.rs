@@ -105,6 +105,12 @@ impl World {
             .await
             .map(|v| v["installations"][0].clone())
     }
+    async fn planned_draft(&self, client: &str) -> Value {
+        let result = self.c.call("playbooks.bill", json!({
+            "installation": self.inst, "period": "2026-11", "rule": "monthly", "record": client, "dry_run": true,
+        })).await.unwrap();
+        result["installations"][0]["drafts"][0]["would_draft"].clone()
+    }
     async fn invoices(&self, client: &str) -> Vec<Value> {
         let rec = self.c.call("objects.get", json!({"id": client})).await.unwrap();
         let customer = rec["fields"]["customer"]
@@ -357,36 +363,178 @@ async fn late_payments_are_compared_with_billed_months() {
     w.k.shutdown().await;
 }
 
-/// An interrupted claim is finished by the next run: the draft it made is adopted, not made
-/// again.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_issued_bills_adjustment_is_counted_once() {
+    let w = World::new(answers()).await;
+    let asha = w.client("Asha Stores", "monthly").await;
+    w.mv(&asha, "start").await;
+    w.paid(&asha, 100_000, "INR", "2026-11-05", "UTR1").await;
+    w.to(at("2026-12-02", 4.0));
+    let out = w.bill("2026-11").await.unwrap();
+    let share = drafts(&out).into_iter().find(|d| d["rule"] == "share").unwrap();
+    w.c.call("money.invoice_issue", json!({"id": share["invoice"]})).await.unwrap();
+    w.paid(&asha, 200_000, "INR", "2026-11-25", "UTR2").await;
+
+    let input =
+        json!({"installation": w.inst, "period": "2026-11", "record": asha, "rule": "share", "adjust": true});
+    let first = w.c.call("playbooks.bill", input.clone()).await.unwrap();
+    let result = &first["installations"][0];
+    assert_eq!(result["outcome"], "adjustment_drafted");
+    assert_eq!(result["adjustment"]["amount_minor"], 10_000);
+    let second = w.c.call("playbooks.bill", input).await.unwrap();
+    assert_eq!(second["installations"][0]["outcome"], "unchanged");
+    assert_eq!(w.invoices(&asha).await.len(), 3);
+    w.k.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_interrupted_bill_is_finished_once() {
     let w = World::new(answers()).await;
     let asha = w.client("Asha Stores", "monthly").await;
     w.mv(&asha, "start").await;
     w.to(at("2026-12-02", 4.0));
-    w.bill("2026-11").await.unwrap();
-    assert_eq!(w.invoices(&asha).await.len(), 1);
-    // As if the run stopped after drafting and before saving the invoice's id.
-    w.k.db()
-        .write(|tx| {
-            tx.execute("UPDATE market_bills SET invoice='', claimed_at=0", [])?;
-            Ok(())
-        })
-        .unwrap();
-    let out = w.bill("2026-11").await.unwrap();
-    assert!(out["problems"].as_array().unwrap().is_empty(), "{out:#}");
-    assert_eq!(w.invoices(&asha).await.len(), 1, "the draft was adopted, not made again");
+    let planned = w.planned_draft(&asha).await;
+    let other = w.c.call("money.invoice_create", json!({
+        "customer": planned["customer"], "notes": planned["notes"], "currency": "USD", "tax_treatment": "single",
+        "lines": [{"description": "Other work", "unit_minor": 99, "qty": 1, "tax_bps": 500}],
+    })).await.unwrap();
 
-    // A claim taken a moment ago is another run at work: nothing is drafted.
+    // Fail the link write after the invoice has been drafted inside the transaction.
     w.k.db()
         .write(|tx| {
-            tx.execute("UPDATE market_bills SET invoice='', claimed_at=?1", [w.k.clock().now()])?;
+            tx.execute_batch(
+                "CREATE TRIGGER interrupted_bill BEFORE UPDATE OF invoice ON market_bills
+                WHEN NEW.invoice<>'' BEGIN SELECT RAISE(ABORT, 'synthetic interruption'); END;",
+            )?;
             Ok(())
         })
         .unwrap();
-    let out = w.bill("2026-11").await.unwrap();
-    assert!(drafts(&out).iter().all(|d| d["busy"] == true), "{out:#}");
+    let stopped = w.bill("2026-11").await.unwrap();
+    assert_eq!(stopped["problems"].as_array().unwrap().len(), 1, "{stopped:#}");
+    assert!(drafts(&stopped).is_empty());
+    assert_eq!(w.invoices(&asha).await.len(), 1, "the draft transaction rolled back");
+
+    w.k.db()
+        .write(|tx| {
+            tx.execute_batch("DROP TRIGGER interrupted_bill;")?;
+            Ok(())
+        })
+        .unwrap();
+    let (left, right) = tokio::join!(w.bill("2026-11"), w.bill("2026-11"));
+    let left = left.unwrap();
+    let right = right.unwrap();
+    for out in [&left, &right] {
+        assert!(out["problems"].as_array().unwrap().is_empty(), "{out:#}");
+        assert_eq!(drafts(out).len(), 1, "{out:#}");
+    }
+    let id = &left["drafts"][0]["invoice"];
+    assert_eq!(*id, right["drafts"][0]["invoice"]);
+    assert_ne!(*id, other["id"]);
+    assert_eq!(w.invoices(&asha).await.len(), 2);
+    let own = w.c.call("objects.get", json!({"id": id})).await.unwrap();
+    assert_eq!(own["fields"]["currency"], "INR");
+    assert_eq!(own["fields"]["taxable"]["minor"], 300_000);
+    assert_eq!(own["fields"]["tax"]["minor"], 0);
+    assert_eq!(own["fields"]["lines"][0]["description"], planned["lines"][0]["description"]);
+    w.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_unlinked_claim_does_not_adopt_a_matching_note() {
+    let w = World::new(answers()).await;
+    let asha = w.client("Asha Stores", "monthly").await;
+    w.mv(&asha, "start").await;
+    w.to(at("2026-12-02", 4.0));
+    let first = w.bill("2026-11").await.unwrap();
+    assert_eq!(drafts(&first).len(), 1);
+    w.k.db()
+        .write(|tx| {
+            tx.execute("UPDATE market_bills SET invoice='', invoice_terms=NULL, claimed_at=0", [])?;
+            Ok(())
+        })
+        .unwrap();
+
+    let repeat = w.bill("2026-11").await.unwrap();
+    assert!(drafts(&repeat).is_empty(), "{repeat:#}");
+    assert_eq!(repeat["problems"].as_array().unwrap().len(), 1);
+    assert_eq!(w.invoices(&asha).await.len(), 1);
+    w.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edited_bill_is_blocked_both_on_reuse_and_at_issue() {
+    let w = World::new(answers()).await;
+    let asha = w.client("Asha Stores", "monthly").await;
+    w.mv(&asha, "start").await;
+    w.to(at("2026-12-02", 4.0));
+    let first = w.bill("2026-11").await.unwrap();
+    let id = &first["drafts"][0]["invoice"];
+    let mut changed = w.planned_draft(&asha).await;
+    changed["id"] = id.clone();
+    changed["lines"][0]["description"] = json!("Different work at the same price");
+    w.c.call("money.invoice_update", changed).await.unwrap();
+
+    let repeat = w.bill("2026-11").await.unwrap();
+    assert!(drafts(&repeat).is_empty(), "{repeat:#}");
+    assert!(repeat["to_go_on"].as_array().unwrap().is_empty());
+    assert_eq!(repeat["problems"].as_array().unwrap().len(), 1);
+    let issue = w.c.call("money.invoice_issue", json!({"id": id})).await.unwrap_err();
+    assert_eq!(issue.code, Code::Conflict, "{}", issue.message);
+    let actual = w.c.call("objects.get", json!({"id": id})).await.unwrap();
+    assert_eq!(actual["state"], "draft");
+    assert_eq!(w.invoices(&asha).await.len(), 1);
+    w.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_legacy_bills_cannot_reuse_or_issue_the_same_draft() {
+    let w = World::new(answers()).await;
+    let asha = w.client("Asha Stores", "monthly").await;
+    w.mv(&asha, "start").await;
+    w.to(at("2026-12-02", 4.0));
+    let first = w.bill("2026-11").await.unwrap();
+    let id = &first["drafts"][0]["invoice"];
+    w.k.db()
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO market_bills(key,workspace_id,installation,invoice,created_at)
+            SELECT key || ':duplicate',workspace_id,installation,invoice,created_at FROM market_bills",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let repeat = w.bill("2026-11").await.unwrap();
+    assert!(repeat["to_go_on"].as_array().unwrap().is_empty());
+    assert_eq!(repeat["problems"].as_array().unwrap().len(), 1);
+    let issue = w.c.call("money.invoice_issue", json!({"id": id})).await.unwrap_err();
+    assert_eq!(issue.code, Code::Conflict, "{}", issue.message);
+    assert_eq!(w.invoices(&asha).await.len(), 1);
+    w.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_linked_legacy_draft_can_be_checked_and_then_issued() {
+    let w = World::new(answers()).await;
+    let asha = w.client("Asha Stores", "monthly").await;
+    w.mv(&asha, "start").await;
+    w.to(at("2026-12-02", 4.0));
+    let first = w.bill("2026-11").await.unwrap();
+    let id = &first["drafts"][0]["invoice"];
+    w.k.db()
+        .write(|tx| {
+            tx.execute("UPDATE market_bills SET invoice_terms=NULL", [])?;
+            Ok(())
+        })
+        .unwrap();
+
+    let issue = w.c.call("money.invoice_issue", json!({"id": id})).await.unwrap_err();
+    assert_eq!(issue.code, Code::Conflict, "{}", issue.message);
+    let repeat = w.bill("2026-11").await.unwrap();
+    assert_eq!(*id, repeat["to_go_on"][0]["invoice"], "{repeat:#}");
+    let issued = w.c.call("money.invoice_issue", json!({"id": id})).await.unwrap();
+    assert_eq!(issued["state"], "issued");
     assert_eq!(w.invoices(&asha).await.len(), 1);
     w.k.shutdown().await;
 }

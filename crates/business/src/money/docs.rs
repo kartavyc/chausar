@@ -587,7 +587,7 @@ pub fn invoice_issue(
     if o.state.as_deref() != Some("draft") {
         return Err(Error::new(Code::NotAllowedNow, "Only a draft can be issued."));
     }
-    document_party(tx, ws, &o)?;
+    let party = document_party(tx, ws, &o)?;
     let total = minor(&o.fields, "total");
     if total <= 0 {
         return Err(Error::invalid("An invoice needs something to pay."));
@@ -616,6 +616,7 @@ pub fn invoice_issue(
     }
     objects::patch(tx, ws, id, f, None, &src("money.invoice_issue"), Managed::Yes)?;
     step::<InvoiceMachine>(tx, ws, id, InvoiceEvent::Issue, None)?;
+    super::buyer::remember_invoice(tx, ws, id, &party)?;
     objects::load(tx, ws, id)
 }
 

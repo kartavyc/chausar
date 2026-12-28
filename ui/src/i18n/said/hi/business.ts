@@ -2,6 +2,16 @@ import type { Words } from "../../said-match";
 
 /** What the business crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The invoice's billing details changed after approval.": "मंज़ूरी के बाद बिल की जानकारी बदल गई।",
+  "Open the invoice and review the current billing details before issuing.":
+    "बिल जारी करने से पहले उसे खोलकर उसकी मौजूदा जानकारी जाँचें।",
+  "The owner reviews the candidate's fee reply and billing customer together.":
+    "वर्कस्पेस का मालिक उम्मीदवार के शुल्क संबंधी जवाब और बिल के ग्राहक की साथ में समीक्षा करता है।",
+  "Use the updated Job search fee workflow or ask the owner to review the candidate file.":
+    "नौकरी खोज का नया शुल्क वर्कफ़्लो इस्तेमाल करें या मालिक से उम्मीदवार की फ़ाइल की समीक्षा करने को कहें।",
+  "The buyer details from the time of issue are unavailable.":
+    "दस्तावेज़ जारी करते समय के खरीदार के विवरण उपलब्ध नहीं हैं।",
+  "Use the original document if you saved a copy.": "अगर आपने मूल दस्तावेज़ की प्रति सहेजी थी, तो उसका इस्तेमाल करें।",
   "Paid back": "लौटाई गई राशि",
   "Ask the owner to do it.": "मालिक से इसे करने को कहें।",
   "Enter the date the plan starts.": "योजना शुरू होने की तारीख डालें।",
@@ -17,6 +27,17 @@ export const hi: Words = {
   "The owner reviews changes to recurring billing.": "नियमित बिल में बदलावों की समीक्षा मालिक करते हैं।",
   "The recurring billing terms changed. Ask for approval again.":
     "नियमित बिल की शर्तें बदल गई हैं। दोबारा मंज़ूरी माँगें।",
+  "The payment customer must match every invoice it pays.":
+    "भुगतान में दर्ज ग्राहक वही होना चाहिए जिसका हर चुकाया जाने वाला बिल है।",
+  Addresses: "पते",
+  "A one-way fingerprint keeps them from being contacted again.":
+    "एक एकतरफ़ा पहचान रखी जाती है ताकि उनसे दोबारा संपर्क न हो।",
+  "The original billing name, address and tax details saved at issue stay on issued invoices and credit notes. A standalone receipt keeps only the payer's name as billing identity.":
+    "जारी बिलों और क्रेडिट नोट में जारी करते समय सहेजे गए मूल बिलिंग नाम, पता और कर के विवरण रहते हैं। किसी बिल से अलग रसीद में बिलिंग पहचान के तौर पर सिर्फ़ भुगतान करने वाले का नाम रहता है।",
+  "Issued money records kept ({n}). If you are {applies_to}, {law} says to {rule} (source: {source}).":
+    "जारी वित्तीय रिकॉर्ड में से {n} रखे गए हैं। अगर आप {applies_to} हैं, तो {law} के अनुसार यह नियम लागू है: {rule} (स्रोत: {source})।",
+  "Issued money records kept ({n}). Tax law usually requires keeping them for several years. Check the rule where you are registered.":
+    "जारी वित्तीय रिकॉर्ड में से {n} रखे गए हैं। कर कानून के तहत आम तौर पर इन्हें कई साल तक रखना होता है। जहाँ आप पंजीकृत हैं वहाँ का नियम देखें।",
   "Claim an AI sign-in notice": "AI के साइन-इन की सूचना दिखाने के लिए लें",
   "This step needs a separate approval.": "इस कदम के लिए अलग से मंज़ूरी चाहिए।",
   "Check the request and its outcome before settling this finding.":
@@ -134,6 +155,7 @@ export const hi: Words = {
   "Check the figures again before issuing.": "जारी करने से पहले आँकड़े फिर जाँच लें।",
   "Choose a tax treatment, or set the rate to 0.": "कर का तरीका चुनें, या दर 0 कर दें।",
   "Choose between 1 and 50 duplicates.": "1 से 50 तक डुप्लिकेट चुनें।",
+  "Choose one invoice or split the payment across invoices.": "एक बिल चुनें या भुगतान कई बिलों में बाँटें।",
   "Clear, bounce or reverse a payment": "भुगतान को क्लियर करें, बाउंस करें या पलटें",
   "Close or revise an offer": "प्रस्ताव बंद करें या संशोधित करें",
   "Confirm a bank line": "बैंक की पंक्ति पक्की करें",
@@ -432,8 +454,6 @@ export const hi: Words = {
     "इस इनवॉइस की लाइनें पढ़ी नहीं जा सकीं, इसलिए किसी से पूछा नहीं गया।",
   "This record cannot be read, so nothing about it can be agreed to.":
     "यह रिकॉर्ड पढ़ा नहीं जा सकता, इसलिए इसके बारे में किसी बात पर हाँ नहीं कही जा सकती।",
-  "What the law needs on issued invoices, and a one-way fingerprint so they are not contacted again":
-    "जारी इनवॉइस पर कानून को जो चाहिए वह, और एक एकतरफ़ा पहचान ताकि उनसे फिर संपर्क न किया जाए",
   "Chausar records it. It does not move the money": "Chausar इसे दर्ज करता है। पैसा यह नहीं भेजता",
   Fields: "फ़ील्ड",
   "Fields emptied for good on": "जिन पर फ़ील्ड हमेशा के लिए खाली होंगे",

@@ -2,7 +2,7 @@
 //! Print it to PDF from any browser.
 
 use super::docs::{minor, text};
-use crate::objects::{self, Object};
+use crate::objects::Object;
 use chausar_kernel::{Money, Result};
 use rusqlite::Connection;
 use serde_json::Value;
@@ -28,22 +28,20 @@ fn money(n: i64, cur: &str) -> String {
 
 pub fn invoice_html(c: &Connection, ws: &str, doc: &Object) -> Result<String> {
     let w = chausar_kernel::base::workspace(c, ws)?;
-    let f = &doc.fields;
+    let fields = super::paper::fields_of(c, ws, doc);
+    let f = &fields;
     let cur = text(f, "currency").unwrap_or("INR");
     let kind = if doc.type_ == "credit_note" {
         "Credit note"
-    } else if doc.state.as_deref() == Some("draft") {
+    } else if super::paper::is_draft(doc) {
         "Draft invoice"
     } else {
         "Tax invoice"
     };
-    let customer = text(f, "customer").and_then(|id| objects::load(c, ws, id).ok());
-    let bill_to = customer.as_ref().map(|o| {
-        let mut s = esc(&o.title);
-        for k in ["address", "email", "phone"] {
-            if let Some(v) = text(&o.fields, k) {
-                s += &format!("<br>{}", esc(v));
-            }
+    let bill_to = super::buyer::invoice(c, ws, doc)?.map(|o| {
+        let mut s = esc(&o.name);
+        if let Some(v) = o.address() {
+            s += &format!("<br>{}", esc(&v));
         }
         s
     });

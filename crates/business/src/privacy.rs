@@ -34,9 +34,11 @@ pub fn find(c: &Connection, ws: &str, subject: &str) -> Result<Vec<Object>> {
     let email = s.to_lowercase();
     let phone = objects::normal_phone(s).unwrap_or_default();
     let mut q = c.prepare(&format!(
-        "SELECT {} FROM objects WHERE workspace_id=?1 AND type IN ('person','customer','lead')
-         AND (id=?2 OR json_extract(fields,'$.email')=?3 OR (?4<>'' AND json_extract(fields,'$.phone')=?4))",
-        objects::COLS
+        "SELECT {} FROM objects o WHERE workspace_id=?1 AND type IN ('person','customer','lead')
+         AND (id=?2 OR json_extract(fields,'$.email')=?3 OR (?4<>'' AND json_extract(fields,'$.phone')=?4))
+         AND {}",
+        objects::COLS,
+        objects::visible_sql("o")
     ))?;
     let found: Vec<Object> =
         q.query_map(params![ws, s, email, phone], objects::row)?.collect::<rusqlite::Result<_>>()?;
@@ -50,11 +52,12 @@ pub fn find(c: &Connection, ws: &str, subject: &str) -> Result<Vec<Object>> {
 fn about(c: &impl Read, ws: &str, ids: &[String]) -> Result<Vec<Object>> {
     let list = serde_json::to_string(ids)?;
     let mut q = c.prepare_read(&format!(
-        "SELECT {} FROM objects WHERE workspace_id=?1 AND id NOT IN (SELECT value FROM json_each(?2)) AND (
+        "SELECT {} FROM objects o WHERE workspace_id=?1 AND id NOT IN (SELECT value FROM json_each(?2)) AND (
            id IN (SELECT from_id FROM object_links WHERE to_id IN (SELECT value FROM json_each(?2)))
            OR id IN (SELECT to_id FROM object_links WHERE from_id IN (SELECT value FROM json_each(?2)) AND rel NOT IN ('organisation'))
-         )",
-        objects::COLS
+         ) AND {}",
+        objects::COLS,
+        objects::visible_sql("o")
     ))?;
     Ok(q.query_map(params![ws, list], objects::row)?.collect::<rusqlite::Result<_>>()?)
 }
@@ -103,8 +106,9 @@ pub fn held(c: &ReadOnly<'_>, f: &Forget) -> Result<Held> {
     }
     let own = c
         .prepare(&format!(
-            "SELECT {} FROM objects WHERE workspace_id=?1 AND id IN (SELECT value FROM json_each(?2)) ORDER BY created_at",
-            objects::COLS
+            "SELECT {} FROM objects o WHERE workspace_id=?1 AND id IN (SELECT value FROM json_each(?2)) AND {} ORDER BY created_at",
+            objects::COLS,
+            objects::visible_sql("o")
         ))?
         .query_map(params![ws, serde_json::to_string(&own_ids)?], objects::row)?
         .collect::<rusqlite::Result<Vec<Object>>>()?;
@@ -290,6 +294,14 @@ pub fn who(c: &Connection, ws: &str, subject: &str) -> Result<Forget> {
     })
 }
 
+/// An alias recognised by another module must not make an erased buyer visible again.
+pub(crate) fn check_visible_subject(c: &Connection, f: &Forget) -> Result<()> {
+    for id in f.ids() {
+        objects::check_not_forgotten(c, &f.workspace_id, id)?;
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PreviewRecord {
     pub id: String,
@@ -309,12 +321,13 @@ pub struct ForgetPreview {
     pub stays: Vec<Kept>,
 }
 pub fn preview(c: &Connection, f: Forget) -> Result<ForgetPreview> {
+    check_visible_subject(c, &f)?;
     let ws = f.workspace_id.clone();
     let records = f
         .ids()
         .into_iter()
         .map(|id| {
-            let o = objects::load(c, &ws, id).ok();
+            let o = objects::load_visible(c, &ws, id).ok();
             PreviewRecord {
                 id: id.to_string(),
                 title: o.as_ref().map(|o| o.title.clone()),

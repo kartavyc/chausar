@@ -89,6 +89,7 @@ CREATE TABLE market_report_drafts (
 );
 ",
         },
+        Migration { module: "market", version: 5, sql: include_str!("billing.sql") },
     ]
 }
 

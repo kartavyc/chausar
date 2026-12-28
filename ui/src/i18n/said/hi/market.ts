@@ -2,6 +2,13 @@ import type { Words } from "../../said-match";
 
 /** What the market crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The draft invoice does not match the playbook bill.":
+    "बिल का मसौदा प्लेबुक के हिसाब से तैयार बिल से मेल नहीं खाता।",
+  "Check its customer, lines, currency and tax before billing again.":
+    "दोबारा बिल बनाने से पहले ग्राहक, बिल की मदें, मुद्रा और कर जाँचें।",
+  "Run playbook billing again to check this draft first.": "इस मसौदे की जाँच के लिए पहले प्लेबुक से दोबारा बिल बनाएँ।",
+  "An interrupted bill could not be linked to an invoice. Review the customer's invoices in Money.":
+    "बिल बनाने की प्रक्रिया बीच में रुक गई और उसे किसी बिल से जोड़ा नहीं जा सका। Money में ग्राहक के बिल जाँचें।",
   "Read the candidate's exact fee letter": "उम्मीदवार को भेजा जाने वाला पूरा शुल्क पत्र पढ़ें",
   "Record an agreed job search fee": "नौकरी खोज सेवा का सहमत शुल्क दर्ज करें",
   "The owner reviews the fee reply and the new billing customer together.":
@@ -16,6 +23,20 @@ export const hi: Words = {
     "शुल्क दर्ज होने से पहले उम्मीदवार की फ़ाइल, शुल्क, ग्राहक की जानकारी या जवाब बदल गया।",
   "The price in Job search must match the playbook's service fee.":
     "नौकरी खोज में तय शुल्क और प्लेबुक में दर्ज सेवा शुल्क एक ही होना चाहिए।",
+  "The fee reply needs both a postal address and a state for the invoice.":
+    "बिल के लिए शुल्क के जवाब में डाक का पता और राज्य, दोनों चाहिए।",
+  "The mail provider supplied no sender verification for this fee reply.":
+    "ईमेल सेवा ने शुल्क के इस जवाब के भेजने वाले की पुष्टि नहीं दी।",
+  "The mail provider verified a different sender for this fee reply.":
+    "ईमेल सेवा ने पुष्टि की कि शुल्क का यह जवाब किसी और ने भेजा है।",
+  "The mail provider verified that this reply came from the candidate's confirmed email address.":
+    "ईमेल सेवा ने पुष्टि की कि यह जवाब उम्मीदवार के पुष्टि किए गए ईमेल पते से आया है।",
+  "Chausar could not verify who sent this reply. By approving, you confirm that you contacted the candidate through a separate trusted channel and verified they sent this exact reply, agreed to this fee and gave this invoice address and state.":
+    "चौसर पुष्टि नहीं कर सका कि यह जवाब किसने भेजा। मंज़ूरी देकर आप पुष्टि करते हैं कि आपने किसी दूसरे भरोसेमंद माध्यम से उम्मीदवार से संपर्क किया और जाँच की कि उन्होंने यही जवाब भेजा, इस शुल्क पर सहमति दी और बिल के लिए यही पता और राज्य बताया।",
+  "This fee letter is out of date. Prepare a new fee letter before sending.":
+    "यह शुल्क पत्र पुराना हो गया है। भेजने से पहले नया शुल्क पत्र तैयार करें।",
+  "The fee letter still needs to be linked to the candidate file.":
+    "शुल्क पत्र को अभी उम्मीदवार की फ़ाइल से जोड़ना है।",
   "The invoice must match the buyer, price and tax in the reviewed fee reply.":
     "बिल में वही ग्राहक, शुल्क और कर होने चाहिए जिनकी जाँच शुल्क के जवाब में हुई थी।",
   "A billing customer already has this email address.": "बिल के लिए दर्ज किसी ग्राहक का ईमेल पता पहले से यही है।",
@@ -25,7 +46,7 @@ export const hi: Words = {
   "Invoice address": "बिल का पता",
   "Fee before tax": "कर से पहले का शुल्क",
   "Fee letter": "शुल्क पत्र",
-  "Candidate's reply": "उम्मीदवार का जवाब",
+  "Email reply": "ईमेल का जवाब",
   "The candidate approved exactly this version.": "उम्मीदवार ने इसी संस्करण को मंज़ूरी दी है।",
   "Erase a departing candidate": "सेवा छोड़ रहे उम्मीदवार का डेटा मिटाएँ",
   "The job search desk asks before permanently erasing a candidate.":
@@ -420,6 +441,9 @@ export const hi: Words = {
   "Uses your account": "आपका खाता इस्तेमाल करता है",
   Workflow: "वर्कफ़्लो",
   'Workflow "{title}", when it is started': 'वर्कफ़्लो "{title}", जब इसे शुरू किया जाए',
+  "The playbook update stopped this old fee workflow.": "प्लेबुक अपडेट ने शुल्क का यह पुराना वर्कफ़्लो रोक दिया।",
+  "Open runs of the old fee letter and candidate reply workflows will stop. Their pending questions and fee drafts that have yet to start sending will be cancelled. Review any waiting replies in your desk mailbox. For a new agreement, send the fee again with the updated workflow.":
+    "शुल्क पत्र और उम्मीदवार के जवाब वाले पुराने वर्कफ़्लो के चालू रन रुकेंगे। उनके लंबित सवाल और शुल्क के वे मसौदे रद्द होंगे जिन्हें भेजने की प्रक्रिया शुरू नहीं हुई है। अपने डेस्क के मेलबॉक्स में बाकी जवाब जाँचें। नई सहमति के लिए अपडेट किए गए वर्कफ़्लो से शुल्क फिर भेजें।",
   "Your changes and the new version differ in {value}; settle them first.":
     "आपके बदलाव और नया संस्करण {value} में अलग हैं; पहले इन्हें सुलझाएँ।",
   '{title}: works at "{level}"; may use {may}; the commands it runs have no internet':

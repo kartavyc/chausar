@@ -234,10 +234,14 @@ pub fn receivables(c: &Connection, ws: &str, now: Ms, as_of: Option<&str>) -> Re
         }
         let due = text(&i.fields, "due_date").map(util::parse_date).transpose()?;
         let late = due.map_or(0, |d| (day - d).num_days().max(0));
+        let customer = match text(&i.fields, "customer") {
+            Some(id) if !objects::forgotten(c, ws, id)? => Some(id.to_string()),
+            _ => None,
+        };
         owed.push(Owed {
             invoice: i.id.clone(),
             number: text(&i.fields, "number").map(str::to_string),
-            customer: text(&i.fields, "customer").map(str::to_string),
+            customer,
             due_date: due.map(util::fmt_date),
             days_late: late,
             minor: bal,
@@ -298,7 +302,7 @@ fn title_of(c: &Connection, ws: &str, id: &str) -> String {
     if id.is_empty() {
         return "Not linked".into();
     }
-    objects::load(c, ws, id).map(|o| o.title).unwrap_or_else(|_| id.to_string())
+    objects::load_visible(c, ws, id).map(|o| o.title).unwrap_or_else(|_| id.to_string())
 }
 
 /// Who or what a record belongs to: `by` is `customer` or `service`.
@@ -339,9 +343,31 @@ fn owner_of(
 pub fn breakdown(c: &Connection, ws: &str, now: Ms, p: &Period, by: &str) -> Result<Vec<Line>> {
     let place = util::place(c, ws)?;
     let (from, to) = period(&place, now, p)?;
+    let mut out = breakdown_totals(c, ws, &from, &to, by, true)?;
+    for l in &mut out {
+        l.title = title_of(c, ws, &l.id);
+        l.profit = l.earned.minor - l.costs.minor;
+        l.margin_bps = (l.earned.minor > 0).then(|| dr(l.profit as i128 * 10_000, l.earned.minor as i128));
+    }
+    out.sort_by(|a, b| b.profit.cmp(&a.profit).then(a.id.cmp(&b.id)));
+    Ok(out)
+}
+
+fn breakdown_totals(
+    c: &Connection,
+    ws: &str,
+    from: &str,
+    to: &str,
+    by: &str,
+    hide_forgotten: bool,
+) -> Result<Vec<Line>> {
     let mut cache = BTreeMap::new();
     let mut lines: BTreeMap<(String, String), Line> = BTreeMap::new();
-    let mut entry = |key: String, k: &str| -> (String, String) {
+    let mut entry = |o: &Object, k: &str| -> Result<(String, String)> {
+        let mut key = owner_of(c, ws, o, by, &mut cache);
+        if hide_forgotten && !key.is_empty() && objects::forgotten(c, ws, &key)? {
+            key.clear();
+        }
         let id = (key, k.to_string());
         lines.entry(id.clone()).or_insert_with(|| Line {
             id: id.0.clone(),
@@ -351,27 +377,27 @@ pub fn breakdown(c: &Connection, ws: &str, now: Ms, p: &Period, by: &str) -> Res
             agent_costs: Figure { currency: k.into(), ..Default::default() },
             ..Default::default()
         });
-        id
+        Ok(id)
     };
     let mut ops: Vec<((String, String), &'static str, i64, String)> = Vec::new();
-    for i in of_type(c, ws, "invoice", LIVE_INVOICE, Some(("supply_date", &from, &to)))? {
-        let k = entry(owner_of(c, ws, &i, by, &mut cache), &cur(&i, "total"));
+    for i in of_type(c, ws, "invoice", LIVE_INVOICE, Some(("supply_date", from, to)))? {
+        let k = entry(&i, &cur(&i, "total"))?;
         ops.push((k, "earned", minor(&i.fields, "taxable"), i.id.clone()));
     }
-    for n in of_type(c, ws, "credit_note", &[], Some(("issue_date", &from, &to)))? {
-        let k = entry(owner_of(c, ws, &n, by, &mut cache), &cur(&n, "total"));
+    for n in of_type(c, ws, "credit_note", &[], Some(("issue_date", from, to)))? {
+        let k = entry(&n, &cur(&n, "total"))?;
         ops.push((k, "earned", -minor(&n.fields, "taxable"), n.id.clone()));
     }
-    for e in of_type(c, ws, "expense", &[], Some(("spent_on", &from, &to)))? {
-        let k = entry(owner_of(c, ws, &e, by, &mut cache), &cur(&e, "amount"));
+    for e in of_type(c, ws, "expense", &[], Some(("spent_on", from, to)))? {
+        let k = entry(&e, &cur(&e, "amount"))?;
         let a = minor(&e.fields, "amount");
         ops.push((k.clone(), "costs", a, e.id.clone()));
         if text(&e.fields, "category") == Some("agents") {
             ops.push((k, "agent_costs", a, e.id.clone()));
         }
     }
-    for o in of_type(c, ws, "order", &["open", "delivered", "closed"], Some(("ordered_on", &from, &to)))? {
-        let k = entry(owner_of(c, ws, &o, by, &mut cache), &cur(&o, "total"));
+    for o in of_type(c, ws, "order", &["open", "delivered", "closed"], Some(("ordered_on", from, to)))? {
+        let k = entry(&o, &cur(&o, "total"))?;
         ops.push((k, "orders", 1, o.id.clone()));
     }
     for (k, what, n, id) in ops {
@@ -390,14 +416,7 @@ pub fn breakdown(c: &Connection, ws: &str, now: Ms, p: &Period, by: &str) -> Res
             f.ids.push(id);
         }
     }
-    let mut out: Vec<Line> = lines.into_values().collect();
-    for l in &mut out {
-        l.title = title_of(c, ws, &l.id);
-        l.profit = l.earned.minor - l.costs.minor;
-        l.margin_bps = (l.earned.minor > 0).then(|| dr(l.profit as i128 * 10_000, l.earned.minor as i128));
-    }
-    out.sort_by(|a, b| b.profit.cmp(&a.profit).then(a.id.cmp(&b.id)));
-    Ok(out)
+    Ok(lines.into_values().collect())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -421,7 +440,8 @@ pub fn unit_economics(c: &Connection, ws: &str, now: Ms, p: &Period) -> Result<U
     let place = util::place(c, ws)?;
     let (from, to) = period(&place, now, p)?;
     let by_service = breakdown(c, ws, now, p, "service")?;
-    let by_customer = breakdown(c, ws, now, p, "customer")?;
+    // Distinct buyer counts still include historical invoices. No buyer rows leave this report.
+    let by_customer = breakdown_totals(c, ws, &from, &to, "customer", false)?;
     let mut per: BTreeMap<String, (PerUnit, i64, i64, i64)> = BTreeMap::new();
     for l in &by_customer {
         let e = per.entry(l.currency.clone()).or_default();
@@ -571,8 +591,16 @@ pub fn forecast(c: &Connection, ws: &str, now: Ms, months: u32) -> Result<Foreca
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Count {
     pub n: usize,
-    /// The customers counted.
+    /// The customers counted whose records are still visible.
     pub ids: Vec<String>,
+}
+impl Count {
+    fn include(&mut self, id: &str, visible: bool) {
+        self.n += 1;
+        if visible {
+            self.ids.push(id.to_string());
+        }
+    }
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Kept {
@@ -628,19 +656,17 @@ pub fn economics(c: &Connection, ws: &str, now: Ms, p: &Period) -> Result<Econom
     let mut out = Economics { from: from.clone(), to: to.clone(), estimate: true, ..Default::default() };
     for (who, ds) in &days {
         let first = ds.iter().min().expect("at least one day");
+        let visible = !objects::forgotten(c, ws, who)?;
         if inside(first, &from, &to) {
-            out.won.ids.push(who.clone());
+            out.won.include(who, visible);
         }
         if ds.iter().any(|d| inside(d, &bf, &bt)) {
-            out.kept.before.ids.push(who.clone());
+            out.kept.before.include(who, visible);
             if ds.iter().any(|d| inside(d, &from, &to)) {
-                out.kept.stayed.ids.push(who.clone());
+                out.kept.stayed.include(who, visible);
             }
         }
     }
-    out.won.n = out.won.ids.len();
-    out.kept.before.n = out.kept.before.ids.len();
-    out.kept.stayed.n = out.kept.stayed.ids.len();
     out.kept.rate_bps =
         (out.kept.before.n > 0).then(|| dr(out.kept.stayed.n as i128 * 10_000, out.kept.before.n as i128));
     for e in of_type(c, ws, "expense", &[], Some(("spent_on", &from, &to)))? {

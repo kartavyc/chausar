@@ -50,6 +50,7 @@ pub fn register(s: &mut Setup) {
             let out: Value = c.read(|db| {
                 let start = privacy::who(db, &ws, &i.subject)?;
                 let found = c.k.recognise(db, &start)?;
+                privacy::check_visible_subject(db, &found)?;
                 Ok(privacy::file(&i.subject, now, c.k.held(db, &found)?))
             })?;
             Ok(out)
@@ -61,9 +62,11 @@ pub fn register(s: &mut Setup) {
             .describe("Everything that would be recognised as this person and removed by privacy.forget, across every module: records, addresses, chat accounts and published copies. Show it to the owner before they confirm."),
         |c: Ctx, i: Subject| async move {
             let ws = c.workspace()?.to_string();
-            let start = c.read(|db| privacy::who(db, &ws, &i.subject))?;
-            let found = c.read(|db| c.k.recognise(db, &start))?;
-            let out: privacy::ForgetPreview = c.read(|db| privacy::preview(db, found))?;
+            let out: privacy::ForgetPreview = c.read(|db| {
+                let start = privacy::who(db, &ws, &i.subject)?;
+                let found = c.k.recognise(db, &start)?;
+                privacy::preview(db, found)
+            })?;
             Ok(out)
         },
     );
@@ -71,7 +74,7 @@ pub fn register(s: &mut Setup) {
         Op::new(Effect::Delete, "privacy.forget", "Forget a person")
             .facts_in(crate::says::of("privacy.forget"))
             .shows_or(crate::yes::forget)
-            .describe("Removes a person from every module at once: their records, history, search, links, snapshots and what events, approvals and receipts said about them. What the law needs on issued invoices is kept, and the answer says what and why. They stay on the do-not-contact list as a one-way fingerprint. Earlier backups still hold them until they roll off."),
+            .describe("Removes a person from every module at once: their records, history, search, links, snapshots and what events, approvals and receipts said about them. Issued invoices and credit notes keep the original billing details saved at issue. Standalone receipts keep the payer's name. They stay on the do-not-contact list as a one-way fingerprint. Earlier backups still hold them until they roll off."),
         |c: Ctx, i: Subject| async move {
             let ws = c.workspace()?.to_string();
             let who = c.read(|db| privacy::who(db, &ws, &i.subject))?;

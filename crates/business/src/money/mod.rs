@@ -1,6 +1,7 @@
 //! Money documents and reports. Integer minor units, explicit currencies, every total traceable.
 
 pub mod amount;
+pub(crate) mod buyer;
 pub mod calc;
 pub mod docs;
 pub mod document_file;
