@@ -20,7 +20,10 @@ pub struct Native(pub Box<dyn Computer>);
 
 pub(crate) fn control_host(c: &Ctx) -> Result<()> {
     crate::view::host(c).map_err(|e| {
-        e.recovery("Open Chausar on the computer you want to control and go to Settings, then Computer control. A server connection uses the server’s desktop, when it has one.")
+        crate::capability::host_recovery(Error::new(
+            e.code,
+            "Direct computer control is available only on the computer running Chausar.",
+        ))
     })
 }
 
@@ -728,7 +731,7 @@ pub fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(
         Op::read("computer.status", "Computer control status")
-            .describe("Read saved control state and permission guidance for the computer running Chausar. For a server connection, this is the server, not the chat device. Explain the reported reason to the user and ask the owner at that computer to take any required action."),
+            .describe("Check this before a task that needs a desktop app. Read permissions.control, permissions.screen and permissions.guidance for the computer running Chausar. For a server connection, check the server's own desktop. Use window_problem for window pictures. When the needed capability is unavailable, explain the specific reason and recovery to the user. Ask the owner at that computer to make any required changes before retrying."),
         |c: Ctx, _: Empty| async move {
             let ws = c.workspace()?.to_string();
             let n = native(&c)?;
@@ -745,7 +748,7 @@ pub fn register(s: &mut Setup) {
                     settings_url: None,
                 }];
             } else {
-                crate::capability::guidance(&mut permissions);
+                crate::capability::guidance(&mut permissions, c.is_host_owner());
             }
             let (state, agent_id, app, reason, revision, began_at, last_active_at) = state(&c, &ws)?;
             let private = private || !c.is_host_owner();
@@ -783,26 +786,31 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::write("computer.open_settings", "Open the permission settings").ui_only(),
         |c: Ctx, i: SettingsIn| async move {
+            control_host(&c)?;
             let n = native(&c)?;
-            let p = blocking(move || Ok(n.0.permissions())).await?;
+            let mut p = blocking(move || Ok(n.0.permissions())).await?;
+            crate::capability::guidance(&mut p, true);
             let g = p
                 .guidance
                 .iter()
-                .find(|g| g.permission == i.permission)
+                .find(|g| g.permission == i.permission && g.settings_url.is_some())
                 .ok_or_else(|| Error::invalid("That permission is already on, or not used here."))?;
             #[cfg(target_os = "macos")]
             if let Some(url) = &g.settings_url {
-                chausar_confine::env::apply(&mut std::process::Command::new("open"))
+                let status = chausar_confine::env::apply(&mut std::process::Command::new("open"))
                     .arg(url)
                     .status()
                     .map_err(|e| Error::unavailable("Could not open System Settings.").detail(e))?;
+                if !status.success() {
+                    return Err(Error::unavailable("Could not open System Settings.").recovery(&g.steps));
+                }
             }
             Ok(g.clone())
         },
     );
     o.add(
         Op::read("computer.apps", "Apps on this computer").describe(
-            "Apps with a window that the owner allows. If none are listed, ask the owner to open an allowed app or review app access in Settings, then Computer control, on the computer running Chausar.",
+            "Apps with a window that the owner allows. Check computer.status for host readiness. If control is available but no apps are listed, ask the owner to open an allowed app or review app access in Settings, then Computer control, on the computer running Chausar.",
         ),
         |c: Ctx, _: Empty| async move {
             let ws = c.workspace()?.to_string();

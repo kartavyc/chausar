@@ -1,8 +1,22 @@
 //! Passive checks of the host. Never list windows, request OS access or echo
 //! app paths, device names or adapter errors to a peer.
-use crate::platform::{Capture, Computer, Guide, Permissions};
+use crate::platform::{Capture, Computer, Guide, Permissions, ax_guide, screen_guide};
 use crate::{desktop, ops, sessions};
 use chausar_kernel::{Code, Ctx, Error, Result};
+
+pub(crate) fn host_recovery(error: Error) -> Error {
+    error.recovery("Open Chausar on the computer you want to control and go to Settings, then Computer control. A server connection uses the server’s desktop, when it has one.")
+}
+
+pub(crate) fn no_x11() -> Error {
+    host_recovery(Error::unavailable(
+        "The machine running Chausar has no X11 display. To control apps, run Chausar on a computer with a supported desktop session.",
+    ))
+}
+
+fn wayland(p: &Permissions) -> bool {
+    p.platform == "linux" && p.guidance.iter().any(|g| g.permission == "wayland")
+}
 
 pub(crate) fn control(p: &Permissions) -> Result<()> {
     if p.control {
@@ -14,12 +28,10 @@ pub(crate) fn control(p: &Permissions) -> Result<()> {
             "Computer control needs Accessibility permission on the Mac running Chausar.",
         )
         .recovery("On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar."),
-        "linux" if p.guidance.iter().any(|g| g.permission == "wayland") => Error::unavailable(
+        "linux" if wayland(p) => Error::unavailable(
             "The machine running Chausar uses Wayland. Run Chausar in an X11 desktop session for supported Linux controls.",
         ),
-        "linux" => Error::unavailable(
-            "The machine running Chausar has no X11 display. To control apps, run Chausar on a computer with a supported desktop session.",
-        ),
+        "linux" => no_x11(),
         _ => Error::unavailable("Computer control is unavailable on the machine running Chausar.")
             .recovery("Check Settings, then Computer control, on the computer running Chausar."),
     })
@@ -46,28 +58,35 @@ pub(crate) fn picture(p: &Permissions) -> Result<()> {
     screen(p)
 }
 
-/// Include the diagnosis even if the adapter had no settings link or guide.
-pub(crate) fn guidance(p: &mut Permissions) {
-    let kind = match p.platform.as_str() {
-        "macos" => "accessibility",
-        "linux" if p.guidance.iter().any(|g| g.permission == "wayland") => "wayland",
-        _ => "session",
-    };
-    if let Err(problem) = control(p)
-        && (kind != "accessibility" || !p.guidance.iter().any(|g| g.permission == kind))
-    {
-        p.guidance.retain(|g| g.permission != kind);
-        p.guidance.insert(0, Guide { permission: kind.into(), steps: problem.message, settings_url: None });
+/// Return only built-in recovery text. Native settings links belong to the local owner.
+pub(crate) fn guidance(p: &mut Permissions, host: bool) {
+    let mut guides = Vec::new();
+    if let Err(problem) = control(p) {
+        guides.push(if p.platform == "macos" {
+            ax_guide()
+        } else {
+            Guide {
+                permission: if wayland(p) { "wayland" } else { "session" }.into(),
+                steps: problem.message,
+                settings_url: None,
+            }
+        });
+    } else if p.platform == "windows" {
+        guides.push(crate::platform::windows::admin_guide());
     }
-    if let Err(problem) = screen(p)
-        && !p.guidance.iter().any(|g| matches!(g.permission.as_str(), "screen_recording" | "window"))
-    {
-        p.guidance.push(Guide {
-            permission: if p.platform == "macos" { "screen_recording" } else { "window" }.into(),
-            steps: problem.message,
-            settings_url: None,
+    if let Err(problem) = screen(p) {
+        guides.push(if p.platform == "macos" {
+            screen_guide()
+        } else {
+            Guide { permission: "window".into(), steps: problem.message, settings_url: None }
         });
     }
+    if !host {
+        for guide in &mut guides {
+            guide.settings_url = None;
+        }
+    }
+    p.guidance = guides;
 }
 
 pub(crate) fn sharing(c: &Ctx, db: &rusqlite::Connection, ws: &str) -> Result<()> {

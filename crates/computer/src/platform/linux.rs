@@ -14,8 +14,12 @@ fn run(cmd: &str, args: &[&str]) -> Result<String> {
             .detail(e)
     })?;
     if !o.status.success() {
-        return Err(Error::unavailable(format!("{cmd} failed."))
-            .detail(String::from_utf8_lossy(&o.stderr).to_string()));
+        let stderr = String::from_utf8_lossy(&o.stderr);
+        // A configured DISPLAY can still point to an expired or inaccessible session.
+        if cmd == "wmctrl" && stderr.lines().any(|line| line.trim() == "Cannot open display.") {
+            return Err(crate::capability::no_x11());
+        }
+        return Err(Error::unavailable(format!("{cmd} failed.")).detail(stderr));
     }
     Ok(String::from_utf8_lossy(&o.stdout).to_string())
 }

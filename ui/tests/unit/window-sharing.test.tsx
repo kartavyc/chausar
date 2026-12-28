@@ -186,3 +186,20 @@ it("explains host permission problems and a missed decline in Hindi", () => {
     prefs.set({ ...prefs.get(), language: "en" });
   }
 });
+
+it("routes an unavailable remote connection to Computer control without displaying its address", () => {
+  const original = prefs.get();
+  try {
+    prefs.set({ ...original, language: "en" });
+    const remote = render("unavailable", "");
+    expect(remote).toContain("go to Settings, then Computer control");
+    expect(remote).toContain("A server connection uses the server’s desktop");
+    expect(remote).not.toContain("studio.example.test");
+    expect(remote).not.toContain("Open settings");
+    expect(state.windows).not.toHaveBeenCalled();
+    prefs.set({ ...original, language: "hi" });
+    expect(render("unavailable", "")).toContain("सेटिंग में कंप्यूटर नियंत्रण चुनें");
+  } finally {
+    prefs.set(original);
+  }
+});

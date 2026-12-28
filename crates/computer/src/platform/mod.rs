@@ -33,6 +33,22 @@ pub struct Guide {
     pub settings_url: Option<String>,
 }
 
+pub(crate) fn ax_guide() -> Guide {
+    Guide {
+        permission: "accessibility".into(),
+        steps: "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar. If it is already on, turn it off and on again: new versions of Chausar need it again.".into(),
+        settings_url: Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility".into()),
+    }
+}
+
+pub(crate) fn screen_guide() -> Guide {
+    Guide {
+        permission: "screen_recording".into(),
+        steps: "On the Mac running Chausar, open System Settings, then Privacy & Security, then Screen & System Audio Recording, and turn on Chausar. Then quit and open Chausar again.".into(),
+        settings_url: Some("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture".into()),
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct App {
     pub pid: i32,
@@ -127,12 +143,45 @@ pub trait LiveView {
     fn capture_window(&self, app: &App, window: &Window, generation: u64, sharing: bool) -> Result<Vec<u8>>;
 }
 
+/// One bounded scroll within a reviewed window. Native support must never
+/// move the global pointer, send a key or redirect input to a different window.
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowScroll {
+    Up,
+    Down,
+}
+
+/// A separate opt-in from window capture. Only expose this capability when
+/// native dispatch can prove the same window, its current visibility, the OS
+/// permission and an attended host indicator with a working Stop control.
+pub trait WindowControl: Send + Sync {
+    /// Nonblocking. A replacement, permission loss or visibility interruption
+    /// permanently retires the generation, even if the window ID is reused.
+    fn generation(&self, app: &App, window: &Window, attended: bool) -> Option<u64>;
+
+    /// Dispatch one bounded scroll. Check the attended generation and
+    /// `authorized` in the same native dispatch boundary. This must be bounded,
+    /// with no queued or delayed input after returning and no fallback.
+    fn scroll_window(
+        &self,
+        app: &App,
+        window: &Window,
+        generation: u64,
+        direction: WindowScroll,
+        authorized: &dyn Fn() -> bool,
+    ) -> Result<()>;
+}
+
 pub trait Computer: Send + Sync {
     /// None on other platforms. Windows must positively identify an unlocked session.
     fn windows_session(&self) -> Option<windows::Session> {
         None
     }
     fn live_view(&self) -> Option<&dyn LiveView> {
+        None
+    }
+    fn window_control(&self) -> Option<&dyn WindowControl> {
         None
     }
     /// A process birth stamp. A reused PID must not revive a previous selection.

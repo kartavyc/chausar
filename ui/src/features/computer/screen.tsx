@@ -160,7 +160,7 @@ function LocalSettings() {
                   {t("Control ends after one minute without activity. App permissions stay in place.")}
                 </p>
               )}
-              {s.state === "idle" && !elsewhere && !s.shared && (
+              {s.state === "idle" && !elsewhere && !s.shared && s.permissions.control && (
                 <p className="mt-2 text-fg2">
                   {t(
                     "Choose the apps Chausar can use in this workspace. Start a task from Home or a direct chat.",

@@ -72,8 +72,10 @@ export function WindowSharing() {
     <Section title={host ? t("Window sharing") : t("View a window")}>
       <div className="space-y-3 text-sm">
         {!host && (
-          <p className="break-words font-medium">
-            {new URL(server.url).host} · {ws.name}
+          <p className="text-fg2">
+            {said(
+              "Open Chausar on the computer you want to control and go to Settings, then Computer control. A server connection uses the server’s desktop, when it has one.",
+            )}
           </p>
         )}
         {role === "unavailable" ? (
@@ -91,13 +93,6 @@ export function WindowSharing() {
                       "The person at the computer running Chausar chooses a window and approves each picture.",
                     )}
             </p>
-            {!host && (
-              <p className="text-fg2">
-                {t(
-                  "To use computer controls, open Chausar on the computer you want to control. A server connection uses the server’s desktop, when it has one.",
-                )}
-              </p>
-            )}
             {problem && (!view || view.workspace_id === ws.id) && (
               <div className="flex flex-wrap items-center gap-2">
                 <p role="status">{said(problem)}</p>

@@ -80,6 +80,8 @@ export const hi: Words = {
     "जिस Mac पर Chausar चल रहा है, उसकी सिस्टम सेटिंग में गोपनीयता और सुरक्षा खोलें। फिर ऐक्सेसिबिलिटी में Chausar की अनुमति चालू करें।",
   "Open Chausar on the computer you want to control and go to Settings, then Computer control. A server connection uses the server’s desktop, when it has one.":
     "जिस कंप्यूटर को चलाना चाहते हैं, उसी पर Chausar खोलें और सेटिंग में कंप्यूटर नियंत्रण चुनें। सर्वर से जुड़ने पर उसके डेस्कटॉप का इस्तेमाल होता है, अगर उसके पास डेस्कटॉप है।",
+  "Direct computer control is available only on the computer running Chausar.":
+    "सीधे कंप्यूटर नियंत्रण की सुविधा उसी कंप्यूटर पर उपलब्ध है जिस पर Chausar चल रहा है।",
   "Screen capture is unavailable on the machine running Chausar.":
     "जिस कंप्यूटर पर Chausar चल रहा है, वहाँ स्क्रीन की तस्वीर लेना उपलब्ध नहीं है।",
   "The Windows display on the computer running Chausar is locked. Ask the person at that computer to unlock it.":

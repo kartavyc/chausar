@@ -18,6 +18,15 @@ use std::process::Command;
 
 pub struct Windows;
 
+pub(crate) fn admin_guide() -> Guide {
+    Guide {
+        permission: "none".into(),
+        steps: "Windows does not ask for these permissions. Apps run as administrator cannot be controlled."
+            .into(),
+        settings_url: None,
+    }
+}
+
 fn ps(script: &str) -> Result<String> {
     let o = chausar_confine::env::apply(&mut Command::new("powershell"))
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
@@ -56,7 +65,7 @@ impl Computer for Windows {
             verified: false,
             control: true,
             screen: false,
-            guidance: vec![Guide { permission: "none".into(), steps: "Windows does not ask for these permissions. Apps run as administrator cannot be controlled.".into(), settings_url: None }],
+            guidance: vec![admin_guide()],
         }
     }
     fn apps(&self) -> Result<Vec<App>> {

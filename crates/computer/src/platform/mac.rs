@@ -3,7 +3,8 @@
 
 use super::sys::{self, Element};
 use super::{
-    App, Capture, Computer, Guide, MARK, MenuCmd, Node, Permissions, Window, no_permission, path_of,
+    App, Capture, Computer, MARK, MenuCmd, Node, Permissions, Window, ax_guide, no_permission, path_of,
+    screen_guide,
 };
 use chausar_kernel::{Code, Error, Result};
 use core_graphics::event::{
@@ -14,21 +15,6 @@ use core_graphics::geometry::CGPoint;
 use std::process::Command;
 
 pub struct Mac;
-
-fn ax_guide() -> Guide {
-    Guide {
-        permission: "accessibility".into(),
-        steps: "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar. If it is already on, turn it off and on again: new versions of Chausar need it again.".into(),
-        settings_url: Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility".into()),
-    }
-}
-fn screen_guide() -> Guide {
-    Guide {
-        permission: "screen_recording".into(),
-        steps: "On the Mac running Chausar, open System Settings, then Privacy & Security, then Screen & System Audio Recording, and turn on Chausar. Then quit and open Chausar again.".into(),
-        settings_url: Some("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture".into()),
-    }
-}
 
 fn need_control() -> Result<()> {
     if sys::accessibility_trusted() { Ok(()) } else { Err(no_permission("Accessibility", &ax_guide())) }

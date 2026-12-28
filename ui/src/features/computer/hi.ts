@@ -36,8 +36,6 @@ export const hi = {
   "Desktop session": "डेस्कटॉप सत्र",
   "The person at the computer running Chausar chooses a window and approves each picture.":
     "जिस कंप्यूटर पर Chausar चल रहा है, वहाँ मौजूद व्यक्ति विंडो चुनता है और हर तस्वीर की अनुमति देता है।",
-  "To use computer controls, open Chausar on the computer you want to control. A server connection uses the server’s desktop, when it has one.":
-    "कंप्यूटर नियंत्रण इस्तेमाल करने के लिए उसी कंप्यूटर पर Chausar खोलें जिसे आप चलाना चाहते हैं। सर्वर से जुड़ने पर उसके डेस्कटॉप का इस्तेमाल होता है, अगर उसके पास डेस्कटॉप है।",
   "Ask about a window for a team task": "टीम के काम के लिए विंडो की तस्वीर माँगें",
   "Only this paired device gets the picture. You can draft a note for the agent afterwards.":
     "तस्वीर सिर्फ़ इस जुड़े डिवाइस को मिलेगी। इसके बाद आप एजेंट के लिए संदेश का मसौदा बना सकते हैं।",
