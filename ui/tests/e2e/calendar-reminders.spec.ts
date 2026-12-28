@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Page } from "@playwright/test";
 import { type Stage, expect, test as base } from "./fixtures";
-import { listenLocal } from "./loopback";
+import { closeLocal, listenLocal } from "./loopback";
 
 const minute = 60_000;
 const calendarName = "Fixture calendar";
@@ -88,7 +88,7 @@ const test = base.extend<{ calendar: Fixture }>({
       });
       expect(writes).toEqual([]);
     } finally {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await closeLocal(server);
     }
   },
 });

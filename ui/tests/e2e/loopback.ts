@@ -23,3 +23,13 @@ export async function listenLocal(server: Server, port: number) {
   }
   return bound.port;
 }
+
+/** Stop accepting requests before disconnecting the engine's remaining HTTP connections.
+ * The engine is torn down after its calendar fixture and can still have a sync in flight.
+ */
+export function closeLocal(server: Server) {
+  return new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+    server.closeAllConnections();
+  });
+}
