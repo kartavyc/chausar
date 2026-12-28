@@ -41,6 +41,11 @@ const KNOWN: &[Row] = &[
         install: "npm install -g @google/gemini-cli", help: "https://github.com/google-gemini/gemini-cli",
         sign_in: "gemini", hosts: &["generativelanguage.googleapis.com", "cloudcode-pa.googleapis.com", "oauth2.googleapis.com", "www.googleapis.com"],
         elsewhere: false },
+    // Unlike Gemini CLI, only the explicit executable below is eligible.
+    Row { id: super::antigravity::ID, name: "Antigravity CLI", binaries: &[], args: &["acp"],
+        install: "", help: "https://github.com/google-antigravity/antigravity-cli/releases", sign_in: "",
+        hosts: &["cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com", "oauth2.googleapis.com"],
+        elsewhere: false },
     Row { id: "opencode", name: "OpenCode", binaries: &["opencode"], args: &["acp"],
         install: "curl -fsSL https://opencode.ai/v2/install | bash", help: "https://opencode.ai/docs/",
         sign_in: "opencode auth login", hosts: &[],
@@ -94,7 +99,13 @@ pub fn known() -> Vec<Program> {
     let program = |r: &Row| Program {
         id: r.id.into(),
         name: r.name.into(),
-        binaries: words(r.binaries),
+        binaries: if r.id == super::antigravity::ID {
+            super::antigravity::executable(std::env::var("CHAUSAR_ANTIGRAVITY_PATH").ok().as_deref())
+                .into_iter()
+                .collect()
+        } else {
+            words(r.binaries)
+        },
         args: words(r.args),
         install: maybe(r.install),
         help: maybe(r.help),

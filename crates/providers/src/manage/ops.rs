@@ -117,7 +117,7 @@ impl Desk {
         }
         p.key_page =
             p.service.and_then(|s| s.kind().key_page()).or_else(|| roster::key_page(&p.id)).map(Into::into);
-        if p.id == "hermes"
+        if matches!(p.id.as_str(), "hermes" | "antigravity")
             && (!p.connected
                 || p.state == ProviderState::NeedsSignIn
                 || (p.works_here == Some(false) && !matches!(c.actor, Actor::Owner)))
@@ -225,8 +225,8 @@ impl Desk {
             let backend = self.backend(&p.id)?;
             let reviewed_access = i.reviewed_access.as_deref().filter(|_| i.agreed);
             require_access_review(&p.id, &p.name, backend.before().as_deref(), reviewed_access)?;
-            if p.id == "hermes" && !p.custom {
-                return self.connect_hermes(c, &p, &*backend).await;
+            if matches!(p.id.as_str(), "hermes" | "antigravity") && !p.custom {
+                return self.connect_catalog(c, &p, &*backend).await;
             }
             backend.signed_in().await?;
             c.write(|tx| store::connect(tx, &p.id))?;
@@ -519,14 +519,18 @@ pub fn register(s: &mut Setup, desk: Desk) {
             )
             .ui_only(),
         |d, c, i: ById| {
-            let p = c.write(|tx| {
+            let (p, previous) = c.write(|tx| {
                 c.k.vault().remove_prefix(tx, &roster::key_name(&i.id))?;
-                store::disconnect(tx, &i.id)
+                Ok((store::disconnect(tx, &i.id)?, d.backend(&i.id).ok()))
             })?;
-            if let Ok(b) = d.backend(&i.id) {
+            if let Some(b) = previous {
                 b.cancel_sign_in().await;
                 b.stop().await;
                 b.clear().await;
+            }
+            if p.id == crate::acp::antigravity::ID {
+                let listed = d.listed(&p).ok_or_else(|| Error::not_found("provider", &p.id))?;
+                d.install(&c.k, &p, &p.reach, listed.build_saved(&c.k, &p.reach)?)?;
             }
             Ok::<Provider, Error>(d.show(&c, p))
         }
@@ -589,6 +593,9 @@ pub fn register(s: &mut Setup, desk: Desk) {
             let backend = entry.backend.ok_or_else(|| Error::not_found("provider", &i.id))?;
             let warning = backend.before();
             require_access_review(&p.id, &p.name, warning.as_deref(), i.reviewed_access.as_deref())?;
+            if p.id == crate::acp::antigravity::ID {
+                return d.antigravity_login(&c, &p, i.way).await;
+            }
             let workspace = payer(&c)?;
             let set = |w| *entry.signing_in.lock().unwrap_or_else(|e| e.into_inner()) = w;
             set(Some(workspace.clone())); // before it starts, so a quick end is not missed
@@ -626,6 +633,14 @@ pub fn register(s: &mut Setup, desk: Desk) {
             .timeout(240),
         |d, c, i: Test| {
             let before = c.read(|db| store::get(db, &i.id))?;
+            if before.id == crate::acp::antigravity::ID {
+                if !matches!(c.actor, Actor::Owner) || c.is_optional_fetch() || c.approval().is_some() {
+                    return Err(fault::no_access(&before.id));
+                }
+                if !before.connected || !i.model.as_ref().is_some_and(|id| before.models.iter().any(|m| &m.id == id)) {
+                    return Err(fault::no_model(&before.id, &before.name, None));
+                }
+            }
             if before.reach.scoped && (!matches!(c.actor,Actor::Owner) || !c.read(|db|store::granted(db,&i.id,c.workspace()?))?) {
                 return Err(fault::no_access(&i.id));
             }
@@ -635,7 +650,12 @@ pub fn register(s: &mut Setup, desk: Desk) {
                 let key = roster::saved_key(&c.k, &listed, &before.reach)()?;
                 super::service::safe_label(key.as_ref().map(Secret::expose), &[model])?;
             }
-            let r = d.try_out(&c.k, &payer(&c)?, &i.id, i.model).await;
+            let workspace = payer(&c)?;
+            let r = if before.id == crate::acp::antigravity::ID {
+                d.test_antigravity(&c, &workspace, &before, i.model).await
+            } else {
+                d.try_out(&c.k, &workspace, &i.id, i.model).await
+            };
             let message = r.as_ref().err().map(|e| match (why::explain(&before, e), &e.recovery) {
                 (Some(w), _) => format!("{} {}.", w.reason, w.fix.label.trim_end_matches('.')),
                 (None, Some(next)) => format!("{} {next}", e.message),

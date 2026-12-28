@@ -182,3 +182,6 @@ async fn the_clock_never_sends_a_test() {
     assert_ne!(state(&k).state, ProviderState::Ready);
     k.shutdown().await;
 }
+
+#[cfg(unix)]
+mod antigravity;

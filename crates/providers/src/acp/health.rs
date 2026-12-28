@@ -1,6 +1,6 @@
 //! Whether an ACP program is there and signed in. Model discovery needs consent.
 
-use super::{Acp, Errand, QUICK};
+use super::{Acp, Errand, QUICK, antigravity};
 use crate::backend::*;
 use crate::manage::TEST;
 use crate::private::{Private, only_ours};
@@ -45,6 +45,9 @@ impl Acp {
         }
         if let Some(u) = &self.about.help {
             fix = fix.url(u);
+        }
+        if self.is_antigravity() {
+            return Health::new(Found::NotInstalled).because(antigravity::SETUP, fix);
         }
         Health::new(Found::NotInstalled)
             .because(format!("{} is not installed on this computer.", self.about.name), fix)
@@ -99,14 +102,14 @@ impl Acp {
         h.version = live.hello["agentInfo"]["version"]
             .as_str()
             .filter(|v| {
-                !self.is_hermes()
+                !(self.is_hermes() || self.is_antigravity())
                     || (v.len() <= 48 && v.bytes().all(|b| b.is_ascii_digit() || b".v-+".contains(&b)))
             })
             .map(Into::into);
         h.capabilities = Some(self.able(&live.hello));
         if let Some(folder) = &folder {
             match self.session_models(&mut live, folder).await {
-                Ok(models) if self.is_hermes() => h.models = models,
+                Ok(models) if self.is_hermes() || self.is_antigravity() => h.models = models,
                 Ok(models) => self.known.lock().unwrap_or_else(|p| p.into_inner()).models = models,
                 Err(e) => {
                     live.peer.stop_and_wait().await;
@@ -120,7 +123,7 @@ impl Acp {
         }
         self.learn(&live);
         h.capabilities = Some(self.able(&live.hello));
-        if !self.is_hermes() {
+        if !self.is_hermes() && !self.is_antigravity() {
             h.models = self.known().models;
         }
         let mut why = format!("{} starts, but has not answered anything yet.", self.about.name);
@@ -129,7 +132,8 @@ impl Acp {
             live.peer.finish(Duration::from_secs(5)).await;
             return h.because(why, Fix::new(FixKind::CheckAgain, "Check again"));
         }
-        if live.hello["agentCapabilities"]["auth"]["status"].is_object()
+        if !self.is_antigravity()
+            && live.hello["agentCapabilities"]["auth"]["status"].is_object()
             && let Ok(v) = Self::call(&mut live, "auth/status", json!({}), QUICK).await
         {
             match v["state"].as_str() {
@@ -166,7 +170,7 @@ impl Acp {
 #[async_trait]
 impl Backend for Acp {
     async fn glance(&self) -> Health {
-        if self.fixed.is_none() {
+        if self.fixed.is_none() && !self.is_antigravity() {
             crate::paths::load().await;
         }
         self.presence()
@@ -175,10 +179,14 @@ impl Backend for Acp {
         Some(self.presence())
     }
     async fn check(&self) -> Health {
+        // Only an owner-requested empty session can tell if Google accepts the sign-in.
+        if self.is_antigravity() {
+            return self.presence();
+        }
         self.program_health(self.read_opencode_models.swap(false, Ordering::Relaxed)).await
     }
     async fn connection_catalog(&self) -> Health {
-        if !self.is_hermes() {
+        if !self.is_hermes() && !self.is_antigravity() {
             return self.check().await;
         }
         // Include startup, negotiation, account status and cleanup in one deadline.
@@ -188,12 +196,18 @@ impl Backend for Acp {
     }
     async fn answer_once(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
         // A saved connection from an earlier build may still request an automatic test.
+        if self.is_antigravity() && req.model.as_deref().is_none_or(|m| m.is_empty() || m == "default") {
+            return Err(crate::fault::no_model(&self.about.id, &self.about.name, None));
+        }
         if (self.is_opencode() || self.is_hermes()) && req.model.is_none() {
             return Err(crate::fault::no_model(&self.about.id, &self.about.name, None));
         }
         self.turn(req, events).await
     }
     async fn sign_in(&self, _: SignInWay) -> Result<SignIn> {
+        if self.is_antigravity() {
+            return self.antigravity_login().await;
+        }
         if self.launch().await.is_none() {
             return Err(self.missing());
         }
@@ -249,6 +263,9 @@ impl Backend for Acp {
     }
     fn before(&self) -> Option<String> {
         let name = &self.about.name;
+        if self.is_antigravity() {
+            return Some(antigravity::REVIEW.into());
+        }
         if self.is_hermes() {
             return Some("Connecting starts Hermes with your existing settings and sign-ins. It opens an empty session to list models and may contact your providers. The session may stay in your history. Chausar sends no message until you choose to test a model. Hermes has the same access to files as you do.".into());
         }
@@ -275,7 +292,7 @@ impl Backend for Acp {
         })
     }
     async fn clear(&self) {
-        if self.is_opencode() || self.is_hermes() {
+        if self.is_opencode() || self.is_hermes() || self.is_antigravity() {
             self.read_opencode_models.store(false, Ordering::Relaxed);
             *self.known.lock().unwrap_or_else(|p| p.into_inner()) = super::Known::default();
             *self.shortening() = Default::default();

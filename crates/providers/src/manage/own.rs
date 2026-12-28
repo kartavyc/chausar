@@ -287,7 +287,7 @@ impl Desk {
             Ok(false)
         })?;
         self.install(&c.k, &p, &reach, backend)?;
-        if needs_test {
+        if needs_test || p.id == crate::acp::antigravity::ID {
             return c.read(|db| store::get(db, &p.id));
         }
         self.answer(&c.k, &payer(c)?, &p.id).await

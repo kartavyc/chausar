@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { asError, EngineError, type Provider, useCall, useCurrentServer, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { hermesWarning } from "@/features/ai/said";
+import { antigravityWarning, hermesWarning } from "@/features/ai/said";
 import { Button, Dialog, ErrorNote, SearchField, store, useStore } from "@/kit";
 import { OpenCodeGoKey } from "./opencode-key";
 
@@ -17,9 +17,12 @@ export const isOpenCode = (p: Provider) => p.id === "opencode" && p.kind === "pr
 export const isHermes = (p: Provider) =>
   p.id === "hermes" && p.kind === "program" && !p.custom && p.before_connect === hermesWarning;
 
+export const isAntigravity = (p: Provider) =>
+  p.id === "antigravity" && p.kind === "program" && !p.custom && p.before_connect === antigravityWarning;
+
 function advertised(p: Provider) {
   if (
-    (!isOpenCode(p) && !isHermes(p)) ||
+    (!isOpenCode(p) && !isHermes(p) && !isAntigravity(p)) ||
     !p.connected ||
     p.state === "not_installed" ||
     p.state === "needs_sign_in"
@@ -74,8 +77,10 @@ export function AcpModels({
     : listed;
   const found = models.some((m) => m.id === selected);
   const hermes = isHermes(p);
-  const free = hermes ? [] : models.filter((m) => zenFree.has(m.id));
-  const other = hermes ? models : models.filter((m) => !zenFree.has(m.id));
+  const antigravity = isAntigravity(p);
+  const openCode = isOpenCode(p);
+  const free = !openCode ? [] : models.filter((m) => zenFree.has(m.id));
+  const other = !openCode ? models : models.filter((m) => !zenFree.has(m.id));
   useLayoutEffect(() => {
     const controller = new AbortController();
     active.current = controller;
@@ -157,7 +162,7 @@ export function AcpModels({
       }
     >
       <div className="flex flex-col gap-3">
-        {hermes && (listed.length > 10 || query) && (
+        {!openCode && (listed.length > 10 || query) && (
           <SearchField
             value={query}
             disabled={choose.isPending}
@@ -170,35 +175,48 @@ export function AcpModels({
             }}
           />
         )}
-        {hermes && !models.length && <p role="status">{t("No models match your search.")}</p>}
+        {!openCode && !models.length && <p role="status">{t("No models match your search.")}</p>}
         {group(t("OpenCode Zen free models"), free)}
         {free.length > 0 && (
           <p className="text-sm text-mute">
             {t("These models can run without an API key. OpenCode Zen availability and prices can change.")}
           </p>
         )}
-        {group(hermes ? t("Models listed by Hermes") : t("Other OpenCode models"), other)}
-        {!hermes && other.length > 0 && (
+        {group(
+          antigravity
+            ? t("Models on your Google AI plan")
+            : hermes
+              ? t("Models listed by Hermes")
+              : t("Other OpenCode models"),
+          other,
+        )}
+        {openCode && other.length > 0 && (
           <p className="text-sm text-mute">{t("Other models may need a sign-in or incur charges.")}</p>
         )}
-        {!hermes && !models.length && <p>{t("Check OpenCode again for available models.")}</p>}
+        {openCode && !models.length && <p>{t("Check OpenCode again for available models.")}</p>}
         <p className="text-sm text-mute">
-          {hermes
+          {antigravity
             ? t(
-                "Testing sends one short message to the selected model. It may cost money and stay in Hermes history.",
+                "Testing sends one short message to Google and uses your plan’s allowance. It may stay in Antigravity history.",
               )
-            : t("The test sends OpenCode one short message. It may stay in OpenCode’s history.")}
+            : hermes
+              ? t(
+                  "Testing sends one short message to the selected model. It may cost money and stay in Hermes history.",
+                )
+              : t("The test sends OpenCode one short message. It may stay in OpenCode’s history.")}
         </p>
         {p.works_here === false && (
           <p className="text-sm text-mute">
-            {hermes
-              ? t("To let Hermes work for this business, allow it in AI settings.")
-              : t("To let OpenCode work for this business, allow it in AI settings.")}
+            {antigravity
+              ? t("To let Antigravity CLI work for this business, allow it in AI settings.")
+              : hermes
+                ? t("To let Hermes work for this business, allow it in AI settings.")
+                : t("To let OpenCode work for this business, allow it in AI settings.")}
           </p>
         )}
-        {hermes ? (
+        {!openCode ? (
           <Button disabled={choose.isPending} onClick={check} aria-haspopup="dialog">
-            {t("Check Hermes models")}
+            {antigravity ? t("Check Antigravity models") : t("Check Hermes models")}
           </Button>
         ) : (
           <OpenCodeGoKey disabled={choose.isPending} onCheck={check} />

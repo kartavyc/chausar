@@ -9,6 +9,13 @@
 import { t } from "@/i18n";
 import { said as engine } from "@/i18n/said";
 
+export const antigravityWarning =
+  "Antigravity CLI uses a separate Google sign-in for Chausar. Starting a new sign-in removes the previous CLI sign-in, its local history, saved AI choices and business permissions for this connection. Connecting opens an empty session with Google to list your plan’s models. The session may stay in your history. No message is sent until you test a model.";
+const antigravityLogin =
+  "Run this once in a terminal on the computer running Chausar. Follow Google’s link and enter the code only in that terminal. After the CLI finishes, press Connect.";
+const antigravitySetup =
+  "Install Google's Antigravity CLI 1.5.3 or later. Set CHAUSAR_ANTIGRAVITY_PATH to the full path of its executable and restart Chausar.";
+
 export const hermesWarning =
   "Connecting starts Hermes with your existing settings and sign-ins. It opens an empty session to list models and may contact your providers. The session may stay in your history. Chausar sends no message until you choose to test a model. Hermes has the same access to files as you do.";
 
@@ -104,6 +111,9 @@ const TEST = "This is a connection test. Reply with the single word: ready";
 
 /** What the engine said about this provider, in the person's language where it is one of these. */
 export function said(name: string, text: string): string {
+  if (text === antigravityWarning) return t(antigravityWarning);
+  if (text === antigravityLogin) return t(antigravityLogin);
+  if (text === antigravitySetup) return t(antigravitySetup);
   if (text === hermesWarning) return t(hermesWarning);
   const i = english(name, TEST).indexOf(text);
   if (i >= 0) return known(name, TEST)[i] ?? text;

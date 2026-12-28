@@ -296,7 +296,7 @@ function SignInDialog({
   const server = useCurrentServer();
   // In a browser elsewhere, a page that returns to the engine's own computer would go nowhere.
   const here = /^(localhost|127\.|\[::1\])/.test(new URL(server.url).host);
-  const way = here ? "browser" : "code";
+  const way = here && p.id !== "antigravity" ? "browser" : "code";
   const call = useCall();
   const access = useProviderAccess(p, useMayConnectAI());
   const [step, setStep] = useState<SignIn>();
@@ -488,7 +488,7 @@ function SetUpDialog({ p, onFound, onClose }: Part) {
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={p.fix?.label ?? p.name}
+      title={p.id === "antigravity" ? t("Set up {name}", { name: p.name }) : (p.fix?.label ?? p.name)}
       about={p.reason && said(p.name, p.reason)}
       width="sm"
       actions={

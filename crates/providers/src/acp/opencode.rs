@@ -1,4 +1,4 @@
-//! OpenCode and Hermes advertise their model choices in a new session.
+//! OpenCode, Antigravity and Hermes advertise their model choices in a new session.
 
 use super::{Acp, Live, options};
 use crate::private::Private;
@@ -23,7 +23,7 @@ impl Acp {
             let _ =
                 Self::call(live, "session/delete", json!({ "sessionId": id }), Duration::from_secs(2)).await;
         }
-        if self.is_hermes() {
+        if self.is_hermes() || self.is_antigravity() {
             super::hermes::clean(&mut models);
         }
         Ok(models)

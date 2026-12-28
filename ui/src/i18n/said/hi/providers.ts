@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the providers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Sign in to Antigravity CLI on the computer running Chausar.":
+    "जिस कंप्यूटर पर Chausar चलता है, उस पर Antigravity CLI में साइन इन करें।",
   "Browse the public ACP registry": "सार्वजनिक ACP रजिस्ट्री देखें",
   "Install a reviewed ACP program": "समीक्षा किया हुआ ACP प्रोग्राम इंस्टॉल करें",
   "Chausar could not verify this ACP catalog or download.":

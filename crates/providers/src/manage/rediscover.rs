@@ -2,7 +2,7 @@
 
 use super::Desk;
 use super::store::{self, Provider, ProviderKind, ProviderState};
-use crate::backend::{Backend, FixKind, Found};
+use crate::backend::{Backend, FixKind, Found, SignIn, SignInWay};
 use crate::fault;
 use crate::hub::{Entry, ProviderHub};
 use chausar_kernel::kernel::OwnerDevices;
@@ -91,7 +91,7 @@ impl ProviderHub {
 impl Desk {
     /// Only called after an exact access review. A previous failure or a saved
     /// default must never turn this check into an automatic paid retry.
-    pub(super) async fn connect_hermes(
+    pub(super) async fn connect_catalog(
         &self,
         c: &Ctx,
         p: &Provider,
@@ -128,6 +128,95 @@ impl Desk {
             }
             store::connect_catalog(tx, &p.id, &health)
         })
+    }
+
+    /// Issue a one-use terminal command for a new, private account. The host
+    /// owner must still connect it and explicitly test a listed model.
+    pub(super) async fn antigravity_login(&self, c: &Ctx, p: &Provider, way: SignInWay) -> Result<SignIn> {
+        let denied = || fault::no_access(&p.id);
+        if !c.is_host_owner() || c.is_optional_fetch() || c.approval().is_some() {
+            return Err(chausar_kernel::Error::new(
+                chausar_kernel::Code::Denied,
+                "Sign in to Antigravity CLI on the computer running Chausar.",
+            ));
+        }
+        let entry = self.hub.entry(&p.id).ok_or_else(denied)?;
+        let _one = entry.looking.try_lock().map_err(|_| denied())?;
+        if p.state != ProviderState::NeedsSignIn || entry.client_id != p.reach.client_id {
+            return Err(chausar_kernel::Error::conflict(
+                "The model, server or usual AI changed. Refresh the list and choose again.",
+            ));
+        }
+        let mut reach = p.reach.clone();
+        reach.replace_client(false);
+        reach.antigravity_account = Some(uuid::Uuid::new_v4().into_bytes());
+        let candidate = self.listed(p).ok_or_else(denied)?.build_saved(&c.k, &reach)?;
+        c.before_acting()?;
+        let command = candidate.sign_in(way).await?;
+        c.write(|tx| {
+            if &store::get(tx, &p.id)? != p {
+                return Err(denied());
+            }
+            store::new_sign_in(tx, &p.id, &reach)
+        })?;
+        self.install(&c.k, p, &reach, candidate)?;
+        if let Some(previous) = entry.backend {
+            previous.clear().await;
+        }
+        Ok(command)
+    }
+
+    /// A test may wait behind CLI startup and model selection. Recheck the
+    /// reviewed account and the owner's device on each prompt write.
+    pub(super) async fn test_antigravity(
+        &self,
+        c: &Ctx,
+        workspace: &str,
+        p: &Provider,
+        model: Option<String>,
+    ) -> Result<()> {
+        let denied = || fault::no_access(&p.id);
+        let entry = self.hub.entry(&p.id).ok_or_else(denied)?;
+        let _one = entry.looking.try_lock().map_err(|_| denied())?;
+        if entry.client_id != p.reach.client_id {
+            return Err(denied());
+        }
+        let device = match c.authenticated_device() {
+            Some(id) => Some(c.read(|db| owner_grant(c, db, id))?.ok_or_else(denied)?),
+            None if c.is_paired() => return Err(denied()),
+            None => None,
+        };
+        let current = {
+            let c = c.clone();
+            let p = p.clone();
+            move |db: &Connection| {
+                if store::get(db, &p.id)? != p {
+                    return Err(fault::no_access(&p.id));
+                }
+                if let Some(id) = c.authenticated_device()
+                    && owner_grant(&c, db, id)? != device
+                {
+                    return Err(fault::no_access(&p.id));
+                }
+                Ok(())
+            }
+        };
+        let guard = {
+            let c = c.clone();
+            let check = current.clone();
+            std::sync::Arc::new(move || {
+                c.before_acting()?;
+                c.read(&check)
+            })
+        };
+        guard()?;
+        let backend = entry.backend.ok_or_else(denied)?;
+        let result = Self::probe_guarded(&c.k, workspace, &p.id, model, backend, None, Some(guard)).await;
+        c.write(|tx| {
+            current(tx)?;
+            store::outcome(tx, &p.id, Some(&entry.client_id), result.as_ref().err())
+        })?;
+        self.hub.record(&c.k, result?)
     }
 
     pub(super) async fn recheck(&self, c: &Ctx, input: Recheck) -> Result<Vec<ProgramPresence>> {

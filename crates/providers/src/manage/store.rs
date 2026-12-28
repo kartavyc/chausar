@@ -99,6 +99,9 @@ pub struct Reach {
     pub(super) registry: Option<super::registry::Installed>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
+    /// Random private folder per Google sign-in. Independent of host-list edits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub antigravity_account: Option<[u8; 16]>,
     /// More addresses a program may reach than those of its service.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hosts: Vec<String>,
@@ -352,7 +355,7 @@ fn apply_health(tx: &Tx, id: &str, h: &Health, how: Look, catalog: bool) -> Resu
     }
     super::sign_in_expiry::observe(tx, &before, h, how)?;
     let now_as = h.account.as_deref().map(mark);
-    // Hermes does not identify the signed-in accounts. A different inventory
+    // These programs do not identify the signed-in accounts. A different inventory
     // cannot inherit a previous successful answer or its backup approval.
     let changed_catalog = catalog && before.answered_at.is_some() && h.models != before.models;
     let other =
@@ -366,7 +369,9 @@ fn apply_health(tx: &Tx, id: &str, h: &Health, how: Look, catalog: bool) -> Resu
     // Signed out, and it never says who it is: whoever signs in next may be someone else.
     let anyone =
         h.found == Found::NeedsSignIn && before.kind == ProviderKind::Program && before.known_as.is_none();
-    let (answered, spent) = (before.answered_at.is_some() && !other && !anyone, before.spent && !other);
+    let lost_program = id == crate::acp::antigravity::ID && h.found == Found::NotInstalled;
+    let answered = before.answered_at.is_some() && !other && !anyone && !lost_program;
+    let spent = before.spent && !other;
     let known_trouble = before.state == ProviderState::Unhealthy && !other && needs_an_answer(&before.fix);
     let test = || Some(Fix::new(FixKind::Test, format!("Test {}", before.name)));
 
@@ -491,6 +496,10 @@ pub fn outcome(tx: &Tx, id: &str, client: Option<&str>, error: Option<&Error>) -
     if p.disabled || client.is_some_and(|id| id != p.reach.client_id) {
         return Ok(());
     }
+    // A late turn cannot restore a signed-out or replaced subscription.
+    if id == crate::acp::antigravity::ID && (!p.connected || p.models.is_empty()) {
+        return Ok(());
+    }
     let Some(e) = error else {
         tx.execute(
             "UPDATE providers SET reason=NULL, fix=NULL, spent=0, answered_at=? WHERE id=?",
@@ -508,7 +517,7 @@ pub fn outcome(tx: &Tx, id: &str, client: Option<&str>, error: Option<&Error>) -
     }
     if why.state == ProviderState::NeedsSignIn && p.kind == ProviderKind::Program {
         super::sign_in_expiry::suspend(tx, id)?;
-        if id == "hermes" {
+        if matches!(id, "hermes" | "antigravity") {
             tx.execute("UPDATE providers SET models='[]', answered_at=NULL WHERE id=?", [id])?;
         }
     }
@@ -528,6 +537,17 @@ pub fn start_over(tx: &Tx, id: &str) -> Result<()> {
         [id],
     )?;
     Ok(())
+}
+
+/// A new Google sign-in may be a different account even with the same list of models.
+pub(super) fn new_sign_in(tx: &Tx, id: &str, reach: &Reach) -> Result<()> {
+    set_reach(tx, id, reach)?;
+    // Preserve the sign-in action until the owner explicitly checks the new account.
+    tx.execute("UPDATE providers SET spent=0, answered_at=NULL, models='[]' WHERE id=?", [id])?;
+    review_account_changed(tx, id)?;
+    tx.execute("DELETE FROM provider_choices WHERE provider_id=?", [id])?;
+    tx.execute("DELETE FROM provider_allowed WHERE provider_id=?", [id])?;
+    told(tx, id)
 }
 
 /// The owner says it may be used.
@@ -553,7 +573,13 @@ pub fn disconnect(tx: &Tx, id: &str) -> Result<Provider> {
         review_account_changed(tx, id)?;
     }
     super::sign_in_expiry::forget(tx, id)?;
-    if p.reach.key_id.is_some() || p.reach.replaces.is_some() {
+    if id == crate::acp::antigravity::ID {
+        // Retire the folder even if a CLI is still closing or an old login
+        // command finishes after disconnect. Never attach it on reconnect.
+        let mut reach = Reach { antigravity_account: None, ..p.reach.clone() };
+        reach.replace_client(false);
+        set_reach(tx, id, &reach)?;
+    } else if p.reach.key_id.is_some() || p.reach.replaces.is_some() {
         set_reach(tx, id, &Reach { key_id: None, replaces: None, ..p.reach.clone() })?;
     }
     tx.execute(
@@ -561,7 +587,7 @@ pub fn disconnect(tx: &Tx, id: &str) -> Result<Provider> {
             reason='You switched it off.' WHERE id=?",
         [id],
     )?;
-    if id == "hermes" {
+    if matches!(id, "hermes" | "antigravity") {
         tx.execute("UPDATE providers SET models='[]' WHERE id=?", [id])?;
     }
     tx.execute("DELETE FROM provider_choices WHERE provider_id=?", [id])?;

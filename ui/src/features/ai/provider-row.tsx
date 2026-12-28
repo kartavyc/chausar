@@ -37,7 +37,14 @@ import { useMayConnectAI, useComputer } from "./where";
 import { said } from "./said";
 import { defaultProtocol, protocolLine } from "./server-protocol";
 import { removeWords, stopWords } from "./stopping";
-import { isOpenCode, isHermes, offersAcpModels, offersZenFree, AcpModels } from "@/features/start/opencode";
+import {
+  isOpenCode,
+  isHermes,
+  isAntigravity,
+  offersAcpModels,
+  offersZenFree,
+  AcpModels,
+} from "@/features/start/opencode";
 
 const states: StateWords = {
   ready: ["done", "Ready"],
@@ -85,9 +92,14 @@ export function ProviderRow({
   const hasDefault = useHas("providers.set_default");
   const openCode = hasTest && hasDefault && isOpenCode(p);
   const hermes = hasTest && hasDefault && isHermes(p);
-  const catalog = openCode || hermes;
+  const antigravity = isAntigravity(p);
+  const catalog = openCode || hermes || (hasTest && hasDefault && antigravity);
   const catalogModels = catalog && offersAcpModels(p);
-  const checkLabel = hermes ? t("Check Hermes models") : t("Check OpenCode models");
+  const checkLabel = antigravity
+    ? t("Check Antigravity models")
+    : hermes
+      ? t("Check Hermes models")
+      : t("Check OpenCode models");
   const [selectingAcp, selectAcp] = useState(false);
   const [selecting, select] = useState(false);
   const restricted = p.custom && p.kind !== "program" && p.connected && p.works_here === false;
@@ -105,6 +117,11 @@ export function ProviderRow({
   const access = useProviderAccess(p, may);
   const settled = (now: Provider) => {
     const next = nextFor(now);
+    if (antigravity && next === "sign_in") {
+      // A refused check must never start a new login on its own.
+      setOpen(null);
+      return;
+    }
     if (catalog && offersAcpModels(now)) {
       setOpen(null);
       selectAcp(true);
@@ -177,9 +194,10 @@ export function ProviderRow({
     p.connected && p.models.length > 0 && { label: t("Organise models"), onSelect: () => showModels(true) },
     p.state === "ready" &&
       !restricted &&
+      (!antigravity || catalogModels) &&
       !p.default && {
         label: t("Use it unless an agent says otherwise"),
-        onSelect: () => (local ? select(true) : choose.mutate({ id: p.id })),
+        onSelect: () => (antigravity ? selectAcp(true) : local ? select(true) : choose.mutate({ id: p.id })),
       },
     p.connected && !restricted && next !== "test" && { label: t("Test it"), onSelect: () => act("test") },
     p.kind !== "program" &&
@@ -237,9 +255,11 @@ export function ProviderRow({
   const needsKey = plain && next === "key" && why === t("{name} needs a key.", { name: p.name });
   const checkCatalog = catalog && !catalogModels && p.state !== "not_installed" && next !== "set_up";
   const sub = asking
-    ? hermes
-      ? t("Checking Hermes")
-      : t("Asking it one short question")
+    ? antigravity
+      ? t("Checking Antigravity CLI")
+      : hermes
+        ? t("Checking Hermes")
+        : t("Asking it one short question")
     : p.connected
       ? (why ?? p.account ?? costWords(p, pc.here))
       : p.note
@@ -348,6 +368,21 @@ export function ProviderRow({
             <CodexCopies p={p} inline />
           </div>
         )}
+        {antigravity && !asking && (
+          <p className="pb-2 pl-11 text-sm text-mute narrow:pl-0">
+            {p.state === "not_installed"
+              ? t(
+                  "Use Gemini with your Google AI plan, including Pro or Ultra. Gemini CLI and the Antigravity editor are separate.",
+                )
+              : next === "sign_in"
+                ? t(
+                    "Sign in on the computer running Chausar. Use the Google account with your AI plan and keep the code in the terminal.",
+                  )
+                : t(
+                    "Check which models your Google AI plan offers. This uses a separate sign-in from Gemini CLI.",
+                  )}
+          </p>
+        )}
         {hermes && p.state !== "not_installed" && !asking && (
           <p className="pb-2 pl-11 text-sm text-mute narrow:pl-0">
             {t(
@@ -371,7 +406,7 @@ export function ProviderRow({
             </Button>
           </div>
         )}
-        {may && checkCatalog && p.connected && next !== "sign_in" && !asking && (
+        {may && checkCatalog && !antigravity && p.connected && next !== "sign_in" && !asking && (
           <div className="flex flex-wrap items-center gap-2 pb-2 pl-11 narrow:pl-0">
             <Button onClick={() => void test("default")}>{t("Test configured model")}</Button>
             <span className="text-sm text-mute">
@@ -428,7 +463,12 @@ export function ProviderRow({
       {models && <ModelList key={p.id} p={p} close={() => showModels(false)} />}
       {may && catalogModels && selectingAcp && (
         <AcpModels
-          key={JSON.stringify([p.id, p.account, p.before_connect])}
+          key={JSON.stringify([
+            p.id,
+            p.account,
+            p.before_connect,
+            antigravity ? p.models.map((m) => m.id) : null,
+          ])}
           p={p}
           close={() => selectAcp(false)}
           check={() => {

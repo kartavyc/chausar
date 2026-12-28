@@ -57,12 +57,15 @@ impl Acp {
             let id = split(old).0;
             let mut params = params.clone();
             params["sessionId"] = id.into();
+            if self.is_antigravity() {
+                params["_meta"] = super::antigravity::session_meta();
+            }
             match Self::call(live, method, params, RESTORE).await {
                 Ok(v) => return Ok((id.into(), v, true)),
                 Err(CallError::Refused(e)) if e.code != -32000 => {
                     tracing::info!(
                         provider = self.about.id,
-                        error = e.message,
+                        error = e.code,
                         "its session is gone, starting a new one from our history"
                     );
                 }
@@ -76,9 +79,12 @@ impl Acp {
     pub(super) async fn new_session(
         &self,
         live: &mut Live,
-        params: Value,
+        mut params: Value,
         limit: Duration,
     ) -> Result<(String, Value)> {
+        if self.is_antigravity() {
+            params["_meta"] = super::antigravity::session_meta();
+        }
         let v = self.ask(live, "session/new", params, limit).await?;
         let Some(id) = v["sessionId"].as_str() else {
             return Err(fault::protocol(&self.about.id, &self.about.name, "a session without an id"));
@@ -95,9 +101,19 @@ impl Acp {
         chosen: Option<&str>,
         effort: Option<Effort>,
     ) -> Result<Option<ModelInfo>> {
-        let found = models(about, &live.hello);
-        // A late turn must not refill a revoked or refreshed Hermes catalogue.
-        if !found.is_empty() && !self.is_hermes() {
+        let mut found = models(about, &live.hello);
+        if self.is_antigravity() {
+            super::hermes::clean(&mut found);
+            found.retain(|m| m.id != "default");
+            if found.is_empty() || chosen == Some("default") {
+                return Err(fault::no_model(&self.about.id, &self.about.name, None));
+            }
+        }
+        // Without an explicit choice, use the plan's first advertised model.
+        let chosen =
+            chosen.or_else(|| found.first().filter(|_| self.is_antigravity()).map(|m| m.id.as_str()));
+        // A late turn must not refill a revoked or refreshed account catalogue.
+        if !found.is_empty() && !self.is_hermes() && !self.is_antigravity() {
             self.known.lock().unwrap_or_else(|p| p.into_inner()).models.clone_from(&found);
         }
         let mut current = found.iter().find(|m| m.is_default).map(|m| m.id.clone());
@@ -271,6 +287,9 @@ impl Acp {
             Ok(v) => v,
             Err(e) => return Err(self.explain(live, e).await),
         };
+        if self.is_antigravity() {
+            super::antigravity::check_answer(&story.answer(), &self.about.name)?;
+        }
         let early = match end["stopReason"].as_str().unwrap_or_default() {
             "end_turn" => return Ok(()),
             "refusal" => return Err(fault::refused(&self.about.id, &self.about.name)),

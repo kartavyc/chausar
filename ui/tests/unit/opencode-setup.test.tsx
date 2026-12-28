@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ModelInfo, Provider } from "@/contracts";
 import { EngineError } from "@/engine";
-import { hermesWarning } from "@/features/ai/said";
+import { antigravityWarning, hermesWarning } from "@/features/ai/said";
 import { ProviderRow } from "@/features/ai/provider-row";
 import { OpenCodeGoKey } from "@/features/start/opencode-key";
 import { isOpenCode, offersAcpModels, offersZenFree } from "@/features/start/opencode";
@@ -563,3 +563,128 @@ it("filters a long Hermes list by provider and clears the previous test target",
   expect(button("Test and use by default")?.getAttribute("disabled")).not.toBeNull();
   expect(session.call).not.toHaveBeenCalled();
 });
+
+const antigravity: Provider = {
+  ...installedOpenCode,
+  id: "antigravity",
+  name: "Antigravity CLI",
+  before_connect: antigravityWarning,
+  note: null,
+};
+
+it.each(["en", "hi"] as const)(
+  "keeps Google plan sign-in and model tests separate in %s",
+  async (language) => {
+    prefs.set({ ...prior, language });
+    const en = language === "en";
+    const listed: Provider = {
+      ...antigravity,
+      connected: true,
+      state: "unhealthy",
+      models: [model("gemini-fixture", "Gemini"), model("gemini-test", "Gemini"), zenBeamFree],
+    };
+    session.list = [antigravity];
+    session.call.mockImplementation(async (name: string) => {
+      if (name === "providers.list") return session.list;
+      if (name === "providers.connect") return listed;
+      if (name === "providers.test")
+        return { ok: true, provider: { ...listed, state: "ready", answered_at: 1 } };
+      if (name === "providers.set_default") return {};
+      throw new Error(`Unexpected operation ${name}`);
+    });
+    await renderRow();
+    await click(en ? "Check Antigravity models" : "Antigravity के मॉडल जाँचें");
+    expect(container.textContent).toContain(en ? "separate Google sign-in" : "Google से अलग साइन इन");
+    expect(session.call).not.toHaveBeenCalled();
+    await click(en ? "Agree and connect" : "ठीक है, जोड़ें");
+    await tick();
+    await renderRow(listed);
+    expect(session.call.mock.calls.map(([name, input]) => [name, input])).toEqual([
+      ["providers.list", {}],
+      ["providers.connect", { id: "antigravity", agreed: true, reviewed_access: antigravityWarning }],
+    ]);
+    expect(offersZenFree(listed)).toBe(false);
+    expect(inputs().map((el) => propsOf(el).value)).toEqual(listed.models.map((m) => m.id));
+    expect(container.textContent).toContain(en ? "your plan’s allowance" : "प्लान की सीमा");
+    expect(container.textContent).not.toContain("OpenCode");
+    expect(onReady).not.toHaveBeenCalled();
+    await selectModel("gemini-test");
+    await click(en ? "Test and use by default" : "जाँचें और डिफ़ॉल्ट बनाएँ");
+    await tick();
+    expect(session.call.mock.calls.slice(2).map(([name, input]) => [name, input])).toEqual([
+      ["providers.test", { id: "antigravity", model: "gemini-test" }],
+      ["providers.set_default", { id: "antigravity", model: "gemini-test" }],
+    ]);
+    expect(fetch).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["en", "hi"] as const)(
+  "offers the official terminal login only after separate consent in %s",
+  async (language) => {
+    prefs.set({ ...prior, language });
+    const en = language === "en";
+    const signedOut: Provider = {
+      ...antigravity,
+      connected: true,
+      state: "needs_sign_in",
+      fix: { kind: "sign_in", label: "Sign in" },
+      models: [zenBigPickle],
+    };
+    session.list = [signedOut];
+    session.call.mockImplementation(async (name: string) => {
+      if (name === "providers.list") return session.list;
+      if (name === "providers.sign_in")
+        return {
+          step: "command",
+          command: "fixture acp --login",
+          note: "Run this once in a terminal on the computer running Chausar. Follow Google’s link and enter the code only in that terminal. After the CLI finishes, press Connect.",
+        };
+      throw new Error(`Unexpected operation ${name}`);
+    });
+    await renderRow();
+    expect(offersAcpModels(signedOut)).toBe(false);
+    expect(button(en ? "Test configured model" : "सेट किया गया मॉडल परखें")).toBeUndefined();
+    await click(en ? "Sign inAntigravity CLI" : "साइन इन करेंAntigravity CLI");
+    await tick();
+    expect(session.call).not.toHaveBeenCalled();
+    await click(en ? "Agree and sign in" : "सहमति दें और साइन इन करें");
+    await tick();
+    expect(session.call.mock.calls.map(([name, input]) => [name, input])).toEqual([
+      ["providers.list", {}],
+      ["providers.sign_in", { id: "antigravity", way: "code", reviewed_access: antigravityWarning }],
+    ]);
+    expect(container.textContent).toContain(en ? "code only in that terminal" : "कोड सिर्फ़ उसी टर्मिनल");
+    expect(container.textContent).toContain("fixture acp --login");
+    expect(inputs()).toHaveLength(0);
+    expect(fetch).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["en", "hi"] as const)(
+  "explains the installed CLI override without a download in %s",
+  async (language) => {
+    prefs.set({ ...prior, language });
+    const en = language === "en";
+    session.list = [
+      {
+        ...antigravity,
+        state: "not_installed",
+        reason:
+          "Install Google's Antigravity CLI 1.5.3 or later. Set CHAUSAR_ANTIGRAVITY_PATH to the full path of its executable and restart Chausar.",
+        fix: {
+          kind: "install",
+          label: "Install Antigravity CLI",
+          url: "https://github.com/google-antigravity/antigravity-cli/releases",
+        },
+      },
+    ];
+    await renderRow();
+    await click(en ? "Set upAntigravity CLI" : "सेट अपAntigravity CLI");
+    expect(container.textContent).toContain("CHAUSAR_ANTIGRAVITY_PATH");
+    expect(container.textContent).toContain(en ? "restart Chausar" : "Chausar फिर से शुरू करें");
+    expect(container.textContent).toContain(en ? "Open its instructions" : "इसके निर्देश खोलें");
+    expect(session.call).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  },
+);

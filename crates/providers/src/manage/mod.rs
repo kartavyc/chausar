@@ -172,6 +172,9 @@ async fn look(hub: &ProviderHub, k: &Kernel, id: &str, how: Look) -> Result<Prov
     let e = hub.entry(id).ok_or_else(|| Error::not_found("provider", id))?;
     let backend = e.backend.ok_or_else(|| Error::not_found("provider", id))?;
     let _one = e.looking.lock().await;
+    // Only a reviewed Connect may start an Antigravity session. Checking
+    // installation metadata cannot reverse a sign-out or prove a model.
+    let how = if id == crate::acp::antigravity::ID { Look::Glance } else { how };
     let work = async {
         match how {
             Look::Glance => backend.glance().await,
@@ -265,7 +268,9 @@ impl Desk {
             return scan(all, false).await;
         }
         let programs = async {
-            crate::paths::refresh(only.is_some()).await;
+            if only != Some(crate::acp::antigravity::ID) {
+                crate::paths::refresh(only.is_some()).await;
+            }
             scan(k.db().read(store::list)?, true).await
         };
         let (endpoints, others) = tokio::join!(scan(all, false), programs);
@@ -332,6 +337,18 @@ impl Desk {
         runtime: Arc<dyn Backend>,
         deadline: Option<tokio::time::Instant>,
     ) -> Result<RunUsage> {
+        Self::probe_guarded(k, workspace, id, model, runtime, deadline, None).await
+    }
+
+    async fn probe_guarded(
+        k: &Kernel,
+        workspace: &str,
+        id: &str,
+        model: Option<String>,
+        runtime: Arc<dyn Backend>,
+        deadline: Option<tokio::time::Instant>,
+        prompt_guard: Option<PromptGuard>,
+    ) -> Result<RunUsage> {
         if deadline.is_some_and(|at| at <= tokio::time::Instant::now()) {
             return Err(fault::answer_timeout());
         }
@@ -352,7 +369,7 @@ impl Desk {
             history: vec![],
             session: None,
             reopen: None,
-            prompt_guard: None,
+            prompt_guard,
             cwd: cwd.clone(),
             extra_dirs: vec![],
             mcp: None,

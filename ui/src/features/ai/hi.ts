@@ -1,6 +1,25 @@
 import { copiesHi } from "./copies-hi";
 
 export const hi = {
+  "Antigravity CLI uses a separate Google sign-in for Chausar. Starting a new sign-in removes the previous CLI sign-in, its local history, saved AI choices and business permissions for this connection. Connecting opens an empty session with Google to list your plan’s models. The session may stay in your history. No message is sent until you test a model.":
+    "Antigravity CLI में Chausar के लिए Google से अलग साइन इन होता है। नया साइन इन शुरू करने पर इस कनेक्शन का पुराना CLI साइन इन, उसका स्थानीय इतिहास, सहेजे गए AI विकल्प और व्यवसायों की अनुमतियाँ हट जाएँगी। जोड़ने पर आपके प्लान के मॉडल देखने के लिए Google के साथ एक खाली सत्र खुलेगा। यह सत्र आपके इतिहास में रह सकता है। आपके मॉडल परखने तक कोई संदेश नहीं भेजा जाएगा।",
+  "Run this once in a terminal on the computer running Chausar. Follow Google’s link and enter the code only in that terminal. After the CLI finishes, press Connect.":
+    "जिस कंप्यूटर पर Chausar चलता है उसके टर्मिनल में इसे एक बार चलाएँ। Google का लिंक खोलें और कोड सिर्फ़ उसी टर्मिनल में डालें। CLI का काम पूरा होने पर जोड़ें दबाएँ।",
+  "Install Google's Antigravity CLI 1.5.3 or later. Set CHAUSAR_ANTIGRAVITY_PATH to the full path of its executable and restart Chausar.":
+    "Google का Antigravity CLI 1.5.3 या नया वर्शन इंस्टॉल करें। CHAUSAR_ANTIGRAVITY_PATH में उसकी प्रोग्राम फ़ाइल का पूरा पथ सेट करें और Chausar फिर से शुरू करें।",
+  "Check Antigravity models": "Antigravity के मॉडल जाँचें",
+  "Checking Antigravity CLI": "Antigravity CLI की जाँच हो रही है",
+  "Models on your Google AI plan": "आपके Google AI प्लान के मॉडल",
+  "Testing sends one short message to Google and uses your plan’s allowance. It may stay in Antigravity history.":
+    "जाँच के लिए Google को एक छोटा संदेश भेजा जाएगा जो आपके प्लान की सीमा में गिना जाएगा। यह Antigravity के इतिहास में रह सकता है।",
+  "To let Antigravity CLI work for this business, allow it in AI settings.":
+    "Antigravity CLI को इस व्यवसाय के लिए काम करने देने के लिए AI की सेटिंग में अनुमति दें।",
+  "Use Gemini with your Google AI plan, including Pro or Ultra. Gemini CLI and the Antigravity editor are separate.":
+    "अपने Google AI प्लान के साथ Gemini इस्तेमाल करें। इसमें Pro और Ultra भी शामिल हैं। Gemini CLI और Antigravity एडिटर अलग हैं।",
+  "Sign in on the computer running Chausar. Use the Google account with your AI plan and keep the code in the terminal.":
+    "जिस कंप्यूटर पर Chausar चलता है, उस पर अपने AI प्लान वाले Google खाते से साइन इन करें। कोड सिर्फ़ टर्मिनल में डालें।",
+  "Check which models your Google AI plan offers. This uses a separate sign-in from Gemini CLI.":
+    "देखें कि आपके Google AI प्लान में कौन से मॉडल हैं। इसके लिए Gemini CLI से अलग साइन इन होता है।",
   "May use credits": "क्रेडिट इस्तेमाल हो सकते हैं",
   "No credits left": "क्रेडिट खत्म हो गए हैं",
   "Codex reports that this plan limit has been reached. New replies may use your credits.":

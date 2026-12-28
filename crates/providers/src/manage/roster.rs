@@ -86,7 +86,13 @@ impl Listed {
             Make::Acp(p) => {
                 let mut p = p.clone();
                 p.hosts.extend(reach.hosts.iter().cloned());
-                let mut backend = Acp::new(p, None, home.dir("programs")?.join(&self.id));
+                let mut place = home.dir("programs")?.join(&self.id);
+                if self.id == crate::acp::antigravity::ID {
+                    place.push(
+                        reach.antigravity_account.map(hex::encode).unwrap_or_else(|| "unsigned".into()),
+                    );
+                }
+                let mut backend = Acp::new(p, None, place);
                 backend.registry_digest = reach.registry.as_ref().map(|r| r.digest.clone());
                 Arc::new(backend)
             }

@@ -11,8 +11,9 @@
 //!   an address; `bridge.rs` stands in for the others.
 //! - Nothing tells whether a reported cost is paid or covered by a plan, so it stays unknown.
 //! - Only a session shows a program's models. Opening one can have effects, so discovery normally
-//!   waits for a real turn. An approved OpenCode or Hermes connection can open an empty session.
+//!   waits for a real turn. An approved OpenCode, Hermes or Antigravity connection can open an empty session.
 
+pub(crate) mod antigravity;
 pub mod catalog;
 mod cell;
 mod cursor;
@@ -150,7 +151,7 @@ impl Acp {
         self.known.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
     async fn launch(&self) -> Option<Launch> {
-        if self.fixed.is_none() {
+        if self.fixed.is_none() && !self.is_antigravity() {
             paths::load().await;
         }
         self.program()
@@ -165,7 +166,8 @@ impl Acp {
         Some(l)
     }
     fn missing(&self) -> Error {
-        fault::not_installed(&self.about.id, &self.about.name)
+        let error = fault::not_installed(&self.about.id, &self.about.name);
+        if self.is_antigravity() { error.recovery(antigravity::SETUP) } else { error }
     }
 
     fn review_isolation_error(&self) -> Error {
@@ -198,6 +200,9 @@ impl Acp {
         let goal_review = errand.goal_review;
         let confined = self.confinement(goal_review, cell::can())?;
         let mut l = self.launch().await.ok_or_else(|| self.missing())?;
+        if self.is_antigravity() {
+            self.prepare_antigravity(&mut l).await?;
+        }
         if let Some(digest) = &self.registry_digest {
             crate::manage::registry::verify(&l.program, digest).await?;
         }
@@ -307,12 +312,13 @@ impl Acp {
                 let e = if low.contains("not logged in")
                     || low.contains("please log in")
                     || low.contains("login required")
+                    || (self.is_antigravity() && low.contains("please sign in"))
                 {
                     fault::auth(id, name)
                 } else {
                     fault::lost(id, name)
                 };
-                e.detail(fault::scrub(&words))
+                if self.is_antigravity() { e } else { e.detail(fault::scrub(&words)) }
             }
         }
     }
@@ -341,8 +347,16 @@ impl Acp {
         }
         let all = format!("{} {}", e.message, e.data).to_lowercase();
         let has = |w: &[&str]| w.iter().any(|w| all.contains(w));
-        let detail = fault::scrub(&CallError::Refused(e.clone()).to_string());
+        if self.is_antigravity() && e.code == -32602 && e.message.starts_with("Unknown model ID:") {
+            return fault::no_model(id, name, None);
+        }
+        let detail = if self.is_antigravity() {
+            format!("ACP error {}", e.code)
+        } else {
+            fault::scrub(&CallError::Refused(e.clone()).to_string())
+        };
         if e.code == -32000
+            || (self.is_antigravity() && has(&["please sign in", "authentication required"]))
             || has(&[
                 "unauthorized",
                 "unauthenticated",
