@@ -165,6 +165,25 @@ impl Ctx {
         F: FnOnce() -> Fut,
         Fut: Future<Output = Dispatch>,
     {
+        self.external_with_approval_result(tool, key, summary, request, None, f).await
+    }
+
+    /// Use a projection only when this receipt proves the entire operation succeeded.
+    /// The approval and provider response then commit together, even if the worker stops
+    /// before returning. Nested calls and multi-step operations keep their own completion.
+    pub async fn external_with_approval_result<F, Fut>(
+        &self,
+        tool: &str,
+        key: &str,
+        summary: &str,
+        request: Value,
+        project: Option<fn(&str, &Value) -> Value>,
+        f: F,
+    ) -> Result<Receipt>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Dispatch>,
+    {
         let ws = self.workspace_opt();
         let prepared = self.k.db().write_as(&self.actor.to_string(), |tx| {
             self.check_action(tx)?;
@@ -227,6 +246,19 @@ impl Ctx {
             Dispatch::Confirmed(v) => {
                 tx.execute("UPDATE receipts SET response=? WHERE id=?", params![v.to_string(), id])?;
                 tx.advance::<ReceiptMachine>(&id, ReceiptEvent::Confirm, None)?;
+                if let (Some(project), Some(approval)) = (project, self.approval())
+                    && let Some(approved) = crate::approval::find(tx, approval)?
+                    && ws.as_deref() == Some(approved.workspace_id.as_str())
+                    && approved.actor == self.actor
+                    && approved.tool == tool
+                    && approved.state == crate::approval::ApprovalState::Approved
+                {
+                    // A retry can reuse a receipt ID. Never use another tool's result as proof.
+                    let proof = get(tx, &id)?;
+                    if proof.tool == tool && proof.request == request {
+                        crate::approval::complete(tx, approval, &Ok(project(&id, v)))?;
+                    }
+                }
                 Ok(())
             }
             Dispatch::Rejected(e) => {

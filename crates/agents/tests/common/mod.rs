@@ -28,6 +28,9 @@ pub struct World {
     pub answers: AtomicBool,
     /// Whether the answer leaves the dispatch unconfirmed.
     pub post_unknown: AtomicBool,
+    /// Simulate a power cut after a successful delivery, before the tool returns.
+    pub pause_after_post: AtomicBool,
+    pub confirmed: tokio::sync::Notify,
     /// What `fixture.page` gives back.
     pub page: Mutex<String>,
 }
@@ -70,18 +73,30 @@ impl Module for Fixture {
             let w = w.clone();
             async move {
                 let key = format!("post:{}:{}", i.to, i.text);
-                let sent = c.external("fixture.post", &key, "Post a note", json!({ "to": i.to }), || async {
-                    let n = w.posted.fetch_add(1, Ordering::SeqCst) + 1;
-                    while !w.answers.load(Ordering::SeqCst) {
-                        tokio::time::sleep(Duration::from_millis(20)).await;
-                    }
-                    if w.post_unknown.load(Ordering::SeqCst) {
-                        Dispatch::Unknown("The confirmation was lost".into())
-                    } else {
-                        Dispatch::Confirmed(json!({ "reference": format!("ref-{n}") }))
-                    }
-                });
-                Ok(json!({ "answer": sent.await?.response }))
+                let sent = c.external_with_approval_result(
+                    "fixture.post",
+                    &key,
+                    "Post a note",
+                    json!({ "to": i.to }),
+                    Some(|_, response| json!({ "answer": response })),
+                    || async {
+                        let n = w.posted.fetch_add(1, Ordering::SeqCst) + 1;
+                        while !w.answers.load(Ordering::SeqCst) {
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                        }
+                        if w.post_unknown.load(Ordering::SeqCst) {
+                            Dispatch::Unknown("The confirmation was lost".into())
+                        } else {
+                            Dispatch::Confirmed(json!({ "reference": format!("ref-{n}") }))
+                        }
+                    },
+                );
+                let response = sent.await?.response;
+                if w.pause_after_post.load(Ordering::SeqCst) {
+                    w.confirmed.notify_one();
+                    std::future::pending::<()>().await;
+                }
+                Ok(json!({ "answer": response }))
             }
         });
         let w = self.0.clone();

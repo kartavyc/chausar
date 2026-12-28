@@ -121,10 +121,11 @@ fn load(r: &rusqlite::Row) -> rusqlite::Result<Approval> {
         updated_at: r.get("updated_at")?,
     })
 }
+pub(crate) fn find(c: &rusqlite::Connection, id: &str) -> Result<Option<Approval>> {
+    Ok(c.query_row("SELECT * FROM approvals WHERE id=?", [id], load).optional()?)
+}
 pub fn get(c: &rusqlite::Connection, id: &str) -> Result<Approval> {
-    c.query_row("SELECT * FROM approvals WHERE id=?", [id], load)
-        .optional()?
-        .ok_or_else(|| Error::not_found("request", id))
+    find(c, id)?.ok_or_else(|| Error::not_found("request", id))
 }
 pub fn list(
     c: &rusqlite::Connection,

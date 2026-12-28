@@ -345,6 +345,16 @@ pub(crate) async fn send_shown(
     Ok((out, content))
 }
 
+fn connector_result(receipt: &str, response: &Value) -> Value {
+    let mut out = response.clone();
+    if let Some(o) = out.as_object_mut() {
+        o.insert("receipt_id".into(), json!(receipt));
+        out
+    } else {
+        json!({ "result": out, "receipt_id": receipt })
+    }
+}
+
 /// Run a verb on a connection, inside a receipt if the outside world will notice.
 pub async fn run(ctx: &Ctx, hub: &Arc<Hub>, row: Connection, verb: &str, input: Value) -> Result<Value> {
     run_checked(ctx, hub, row, verb, input, &|| Ok(())).await
@@ -406,7 +416,7 @@ pub(crate) async fn run_checked(
             request["mailbox"] = json!(email::binding(&row));
         }
         let receipt = ctx
-            .external(&tool, &key, &summary, request.clone(), || async {
+            .external_with_approval_result(&tool, &key, &summary, request.clone(), Some(connector_result), || async {
                 if direct && !crate::who::account(ctx, &row.id).is_some_and(|now| {
                     connection::works(&now) && !now.orphaned && email::binding(&now) == email::binding(&row)
                 }) {
@@ -427,13 +437,7 @@ pub(crate) async fn run_checked(
         if direct && receipt.request != request {
             return Err(Error::conflict("This key was used for a different email or account."));
         }
-        let mut out = receipt.response.clone().unwrap_or(Value::Null);
-        if let Some(o) = out.as_object_mut() {
-            o.insert("receipt_id".into(), json!(receipt.id));
-        } else {
-            out = json!({ "result": out, "receipt_id": receipt.id });
-        }
-        Ok(out)
+        Ok(connector_result(&receipt.id, receipt.response.as_ref().unwrap_or(&Value::Null)))
     } else {
         adapter.call(&conn, &v.name, input).await
     };

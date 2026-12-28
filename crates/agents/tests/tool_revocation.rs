@@ -492,3 +492,33 @@ async fn narrowing_stops_a_native_turn_and_withdraws_its_pending_permission() {
     d.until(&next, "done").await;
     d.k.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_confirmed_approval_survives_a_crash_before_the_tool_returns() {
+    let (d, mut turns, _, _) = desk(false).await;
+    let agent = agent(&d, json!(["fixture.find", "fixture.post"]), "suggest").await;
+    let run = start(&d, &agent).await;
+    let turn = running(&mut turns, &run).await;
+    let approval = turn
+        .tools
+        .call("fixture.post", json!({"to":"Sample reader","text":"One delivery"}))
+        .await
+        .unwrap()["approval_id"]
+        .clone();
+    d.world.pause_after_post.store(true, SeqCst);
+    d.ok("approvals.answer", json!({"id":approval,"seen":testkit::seen(&approval),"approve":true})).await;
+    testkit::eventually("one active delivery", || d.world.posted.load(SeqCst) == 1).await;
+    d.ok("agents.update", json!({"id":agent,"tools":["fixture.find"]})).await;
+    d.world.answers.store(true, SeqCst);
+    timeout(DEADLINE, d.world.confirmed.notified()).await.unwrap();
+    let receipt = d.ok("receipts.list", json!({})).await[0].clone();
+    assert_eq!(receipt["state"], "confirmed");
+    let d = d.crash().await;
+    let restored = d.ok("approvals.get", json!({"id":approval})).await;
+    assert_eq!(restored["state"], "done");
+    assert_eq!(restored["result"], json!({"answer":{"reference":"ref-1"}}));
+    assert_eq!(d.ok("receipts.get", json!({"id": receipt["id"]})).await["attempts"], 1);
+    assert_eq!(d.world.posted.load(SeqCst), 1);
+    drop(turn);
+    d.k.shutdown().await;
+}
