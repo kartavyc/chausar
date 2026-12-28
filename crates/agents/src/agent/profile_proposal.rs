@@ -264,8 +264,7 @@ pub(super) fn register(s: &mut Setup) {
         |c: Ctx, i: ProfileProposal| async move {
             let id = c.approval().ok_or_else(|| Error::new(Code::Denied, "Save profile changes from the owner review."))?;
             let ws = c.workspace()?;
-            let revocation = crate::run::revocation::Revocation::reserve(&c.k, &i.id, i.changes.autonomy)?;
-            let stopped = c.write(|tx| {
+            crate::run::revocation::save(&c, &i.id, i.changes.autonomy, |tx| {
                 let a = approval::get(tx, id)?;
                 if a.tool != OP || a.state != ApprovalState::Approved || a.actor != c.actor || a.workspace_id != ws {
                     return Err(stale());
@@ -278,11 +277,8 @@ pub(super) fn register(s: &mut Setup) {
                 let patch = i.patch(&old);
                 validate(&c, tx, ws, &old, &patch)?;
                 let agent = update(tx, ws, patch, None)?;
-                revocation.as_ref().map(|r| r.apply(tx, &old, &agent)).transpose()
-            })?;
-            if let Some((r, stopped)) = revocation.zip(stopped) {
-                r.finish(stopped).await?;
-            }
+                Ok((old, agent))
+            }).await?;
             Ok(DONE)
         },
     );

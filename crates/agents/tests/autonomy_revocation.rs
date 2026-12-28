@@ -203,8 +203,7 @@ async fn acp_downgrade(dispatched: bool) {
     }
     d.ok("agents.update", json!({"id":agent,"autonomy":"prepare"})).await;
     let failed = d.until(&run, "failed").await;
-    let expected = if dispatched { "uncertain" } else { "cancelled" };
-    assert_eq!(failed["error"]["code"], expected);
+    assert_eq!(failed["error"]["code"], "uncertain");
     assert_eq!(failed["turn"], 1);
     if !dispatched {
         assert!(d.call("approvals.answer", answer).await.is_err());
@@ -212,7 +211,7 @@ async fn acp_downgrade(dispatched: bool) {
     }
     assert_eq!(
         revocations(&d, &run),
-        [json!({"turn":1,"agent_id":agent,"autonomy":"prepare","review_required":dispatched})]
+        [json!({"turn":1,"agent_id":agent,"autonomy":"prepare","review_required":true})]
     );
     assert_eq!(
         d.k.db()

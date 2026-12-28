@@ -178,8 +178,11 @@ async fn a_standalone_wrapper_permission_releases_the_session_before_a_crash() {
 
     let d = d.crash().await;
     assert!(disposed(&d));
+    assert_eq!(d.until(&run, "failed").await["error"]["code"], "uncertain");
+    assert!(brain.seen().is_empty());
+    d.ok("runs.resume", json!({"id":run,"note":"I checked the sample. Explain the outcome."})).await;
     assert_eq!(d.until(&run, "done").await["result"], "Checked after restart.");
-    let resumed = brain.last().expect("the interrupted turn ran again");
+    let resumed = brain.last().expect("the reviewed continuation ran");
     assert_eq!(resumed.session, None);
     d.k.shutdown().await;
 }

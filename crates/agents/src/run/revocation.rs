@@ -1,49 +1,82 @@
 //! Fence open turns when an agent loses autonomy, then wait for the programs to stop.
 
-use super::{Run, drive, live::Live, many, native, write};
+use super::{Run, RunState, drive, live::Live, many, native, write};
 use crate::agent::Agent;
 use crate::plan::free::Bar;
-use chausar_kernel::{Autonomy, Code, Error, Kernel, NewEvent, Result, Tx};
+use chausar_kernel::{Autonomy, Code, Ctx, Error, Kernel, NewEvent, Result, Tx};
 use chausar_providers::{Choice, ProviderHub};
 use rusqlite::params;
 use serde_json::json;
 use std::collections::BTreeSet;
 
-pub(crate) struct Revocation {
+pub(crate) async fn save(
+    c: &Ctx,
+    agent: &str,
+    autonomy: Option<Autonomy>,
+    edit: impl FnOnce(&Tx) -> Result<(Agent, Agent)>,
+) -> Result<Agent> {
+    if autonomy.is_none() {
+        return c.write(|tx| edit(tx).map(|(_, after)| after));
+    }
+    let revocation = Revocation { k: c.k.clone(), bar: Bar::reserve(&c.k, agent)? };
+    let (after, pending) = {
+        let _settings = revocation.bar.settings();
+        let (after, stopped) = c.write(|tx| {
+            let (before, after) = edit(tx)?;
+            let stopped = revocation.apply(tx, &before, &after)?;
+            Ok((after, stopped))
+        })?;
+        let pending = revocation.bar.interrupt_runs(&after.workspace_id, &stopped);
+        (after, pending)
+    };
+    revocation.finish(pending).await?;
+    Ok(after)
+}
+
+struct Revocation {
     k: Kernel,
     bar: Bar,
 }
 
 impl Revocation {
-    pub(crate) fn reserve(k: &Kernel, agent: &str, autonomy: Option<Autonomy>) -> Result<Option<Self>> {
-        autonomy.map(|_| Ok(Self { k: k.clone(), bar: Bar::reserve(k, agent)? })).transpose()
-    }
-
-    pub(crate) fn apply(&self, tx: &Tx, before: &Agent, after: &Agent) -> Result<BTreeSet<String>> {
-        let leases = self.bar.runs();
+    fn apply(&self, tx: &Tx, before: &Agent, after: &Agent) -> Result<BTreeSet<String>> {
+        let leases = self.bar.leases(&after.workspace_id);
         let mut stopped = if after.profile.plan_first && !before.profile.plan_first {
             // A combined settings edit also has to drain the plan-first leases.
-            leases.clone()
+            leases.for_agent
         } else {
             BTreeSet::new()
         };
-        if after.profile.autonomy >= before.profile.autonomy {
+        let lowering = after.profile.autonomy < before.profile.autonomy;
+        if !lowering && leases.stopping.is_empty() {
             return Ok(stopped);
         }
         let live = self.k.ext::<Live>().ok_or_else(|| Error::internal("agents module is not registered"))?;
         let hub = self.k.ext::<ProviderHub>();
+        // An earlier save may have ended the run while its program still holds a lease.
+        // Include those runs even on a save of the same autonomy level.
         let runs = many(tx,
             "id IN (
-                WITH RECURSIVE ancestry(run, agent, parent) AS (
-                    SELECT id, agent_id, parent_run_id FROM runs
-                      WHERE workspace_id=?1 AND (state='checking' OR (state='working' AND turn_open=1))
-                    UNION SELECT a.run, r.agent_id, r.parent_run_id FROM ancestry a JOIN runs r ON r.id=a.parent
+                WITH RECURSIVE ancestry(run, agent, parent, hands) AS (
+                    SELECT id, agent_id, parent_run_id, hands FROM runs
+                      WHERE workspace_id=?1 AND (id IN (SELECT value FROM json_each(?3))
+                         OR (?4 AND (state='checking' OR (state='working' AND turn_open=1))))
+                    UNION SELECT a.run, r.agent_id, r.parent_run_id, r.hands FROM ancestry a JOIN runs r ON r.id=a.parent
                       WHERE r.workspace_id=?1
                 ) SELECT run FROM ancestry WHERE agent=?2
-            )", params![after.workspace_id, after.id])?;
+                    OR EXISTS (SELECT 1 FROM json_each(ancestry.hands) h WHERE h.type='text' AND h.value=?2)
+            )", params![after.workspace_id, after.id, serde_json::to_string(&leases.stopping)?, lowering])?;
         for run in runs {
+            if leases.stopping.contains(&run.id) {
+                stopped.insert(run.id.clone());
+            }
+            if !lowering
+                || !(run.state == RunState::Checking || (run.state == RunState::Working && run.turn_open))
+            {
+                continue;
+            }
             let dispatched = run.turn_open && native::dispatched(tx, &run)?;
-            if !dispatched && !leases.contains(&run.id) && (!run.turn_open || run.tools.is_some()) {
+            if !dispatched && !leases.runs.contains(&run.id) && (!run.turn_open || run.tools.is_some()) {
                 continue;
             }
             let acp = if run.turn_open { native::opened_provider(tx, &run)? } else { None };
@@ -53,7 +86,7 @@ impl Revocation {
             // A lease may already be in use before the live writer is registered. The current
             // default is not evidence of which program that lease was granted to.
             let choice = choice.as_ref().or_else(|| {
-                (!leases.contains(&run.id) && run.choice.provider_id.is_some()).then_some(&run.choice)
+                (!leases.runs.contains(&run.id) && run.choice.provider_id.is_some()).then_some(&run.choice)
             });
             if !dispatched
                 && acp.is_none()
@@ -67,21 +100,21 @@ impl Revocation {
             let calls = tx
                 .prepare_cached("SELECT 1 FROM run_calls WHERE run_id=? AND turn=?")?
                 .exists(params![run.id, run.turn])?;
-            // ACP records permission before releasing it. Other native programs may act without
-            // reporting a tool step, so absence of a step does not prove it is safe to replay.
-            let uncertain = dispatched || acp.is_none() || calls || super::reopen::routine(&run);
+            // Native programs can act without a tool event. Only ACP has dispatch evidence.
+            let uncertain =
+                native::may_have_acted(tx, &run)? || acp.is_none() || calls || super::reopen::routine(&run);
             cut(tx, &run, after, provider.as_deref(), uncertain)?;
             stopped.insert(run.id);
         }
         Ok(stopped)
     }
 
-    pub(crate) async fn finish(self, stopped: BTreeSet<String>) -> Result<()> {
-        if stopped.is_empty() {
+    async fn finish(self, pending: BTreeSet<u64>) -> Result<()> {
+        if pending.is_empty() {
             return Ok(());
         }
         // Keep admission closed even if the settings caller disconnects after the commit.
-        tokio::spawn(async move { self.bar.stop(Some(&stopped)).await })
+        tokio::spawn(async move { self.bar.wait(&pending).await })
             .await
             .map_err(|e| Error::internal(e.to_string()))?
             .map_err(|_| {

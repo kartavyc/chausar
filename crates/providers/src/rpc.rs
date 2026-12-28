@@ -125,15 +125,36 @@ impl Peer {
         limit: Duration,
         guard: Option<&PromptGuard>,
     ) -> std::result::Result<Value, CallError> {
+        let guard = guard.map(|guard| {
+            let guard = guard.clone();
+            let dispatch: DispatchGuard = std::sync::Arc::new(move |write| {
+                guard()?;
+                write();
+                Ok(())
+            });
+            dispatch
+        });
+        self.call_dispatch_guarded(method, params, limit, guard).await
+    }
+
+    pub(crate) async fn call_dispatch_guarded(
+        &self,
+        method: &str,
+        params: Value,
+        limit: Duration,
+        guard: Option<DispatchGuard>,
+    ) -> std::result::Result<Value, CallError> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         lock(&self.waiting).insert(id, tx);
         let frame = self.frame(json!({ "id": id, "method": method, "params": params }));
-        let send = async { self.process.send_guarded(&frame, guard).await.map_err(CallError::Blocked) };
-        let sent = if guard.is_some() {
-            tokio::time::timeout(limit, send).await.unwrap_or(Err(CallError::Timeout))
+        let sent = if let Some(guard) = guard {
+            tokio::time::timeout(limit, self.process.send_dispatch_guarded(&frame, guard, None))
+                .await
+                .map_err(|_| CallError::Timeout)
+                .and_then(|sent| sent.map_err(CallError::Blocked))
         } else {
-            send.await
+            Ok(self.process.send(&frame).await)
         };
         if !matches!(sent, Ok(true)) {
             lock(&self.waiting).remove(&id);

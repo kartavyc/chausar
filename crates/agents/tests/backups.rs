@@ -78,12 +78,12 @@ async fn provider_tool_activity_without_a_payload_blocks_automatic_fallback() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_acp_command_approval_blocks_fallback_without_tool_updates() {
+async fn a_dispatched_acp_prompt_blocks_fallback_without_tool_updates() {
     use chausar_kernel::testkit;
     use chausar_providers::PrivateDir;
     use std::time::Duration;
 
-    for (approve, state, option) in [(true, "failed", "yes"), (false, "done", "no")] {
+    for (approve, option) in [(true, "yes"), (false, "no")] {
         let place = PrivateDir::new().unwrap();
         let backup = Scripted::new([answer("Backup answered")]);
         let hub = ProviderHub::empty();
@@ -115,16 +115,11 @@ async fn an_acp_command_approval_blocks_fallback_without_tool_updates() {
             json!({"id":approval["id"],"seen":testkit::seen(&approval["id"]),"approve":approve}),
         )
         .await;
-        let result = d.until(&run, state).await;
+        let result = d.until(&run, "failed").await;
         assert_eq!(std::fs::read_to_string(place.path().join("outcome")).unwrap(), option);
         assert_eq!(d.ok("runs.calls", json!({"id":run})).await, json!([]));
-        if approve {
-            assert_eq!(result["error"]["code"], "uncertain");
-            assert!(backup.seen().is_empty());
-        } else {
-            assert_eq!(result["result"], "Backup answered");
-            assert_eq!(backup.seen().len(), 1);
-        }
+        assert_eq!(result["error"]["code"], "uncertain");
+        assert!(backup.seen().is_empty());
         d.k.shutdown().await;
     }
 }

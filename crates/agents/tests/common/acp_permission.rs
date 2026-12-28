@@ -76,6 +76,11 @@ fn fixture() {
                 std::fs::write(&outcome, "restoring").unwrap();
             }
             "session/set_mode" | "session/delete" => reply(id, json!({})),
+            "session/prompt" if role == "silent-stall" => {
+                // A local sentinel stands in for a native action, without any ACP tool event.
+                std::fs::write(&outcome, "acted").unwrap();
+                open_prompt = Some(id.clone());
+            }
             "session/prompt" if role == "restore-stall" => {
                 update(json!({"sessionUpdate":"agent_message_chunk",
                     "content":{"type":"text","text":"Initial reply."}}));
@@ -186,6 +191,9 @@ fn fixture() {
                     assert_eq!(outcome_value["outcome"], "cancelled");
                     "cancelled"
                 });
+                if choice == "yes" {
+                    std::fs::write(outcome.with_file_name("acted"), b"allowed").unwrap();
+                }
                 std::fs::write(&outcome, choice).unwrap();
                 if role == "command" {
                     send(

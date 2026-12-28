@@ -29,6 +29,7 @@ use tokio_util::sync::CancellationToken;
 
 mod events;
 mod failed;
+mod native_writer;
 use failed::failed;
 
 /// A turn that shows no sign of life for this long is given up.
@@ -121,55 +122,16 @@ impl ToolHost for TurnTools {
         self.host.permit(act).await
     }
 
-    async fn before_native_action(&self, act: Option<&OwnAct>) -> Result<DispatchGuard> {
-        let stopped = || Error::new(Code::Cancelled, "This work was stopped.");
-        let k = self.ctx.k.clone();
-        let hub = k.ext::<ProviderHub>().ok_or_else(stopped)?;
-        let actor = self.ctx.actor.to_string();
-        let ctx = self.ctx.clone();
-        let request_id = act
-            .map(|act| act.request_id.as_deref().filter(|id| !id.is_empty()).ok_or_else(stopped))
-            .transpose()?;
-        let facts = act.map(crate::permit::act_facts);
-        let (run, provider, cancel) = (self.run.clone(), self.provider.clone(), self.cancel.clone());
-        let authorize = move |tx: &Tx| {
-            if cancel.is_cancelled()
-                || k.stopping().is_cancelled()
-                || !super::holds(tx, &run.id, run.turn)?
-                || plan::closed(tx, &run.agent_id, &run.id)?
-                || chausar_kernel::hold::is_held(tx, &run.workspace_id)?
-                || !crate::access::run_is_allowed(tx, &get(tx, &run.id)?)?
-                || hub.taken_away(tx, &run.workspace_id, &provider)?.is_some()
-            {
-                return Err(stopped());
-            }
-            if let Some(facts) = &facts
-                && let Some(refusal) =
-                    chausar_kernel::approval::policy_denial(&ctx, tx, crate::permit::OP, facts, &[])?
-            {
-                return Err(refusal);
-            }
-            Ok(())
-        };
-        // Commit the record before the first byte is queued. Each writer poll checks current
-        // authority, including policies saved while the pipe is backpressured.
-        let db = self.ctx.k.db().clone();
-        db.write_as(&actor, |tx| {
-            authorize(tx)?;
-            if let Some(id) = request_id
-                && !self.native_replies.lock().map_err(|_| stopped())?.insert(id.to_string())
-            {
-                return Err(stopped());
-            }
-            native::dispatching(tx, &self.run, &self.provider.provider_id)
-        })?;
-        Ok(Arc::new(move |dispatch: &mut dyn FnMut()| {
-            db.write_as(&actor, |tx| {
-                authorize(tx)?;
-                dispatch();
-                Ok(())
-            })
-        }))
+    fn native_prompt_guard(&self) -> Result<Option<DispatchGuard>> {
+        Ok(Some(self.native_prompt()?))
+    }
+
+    async fn before_native_action(
+        &self,
+        act: Option<&OwnAct>,
+        approval_id: Option<&str>,
+    ) -> Result<DispatchGuard> {
+        self.native_action(act, approval_id)
     }
 }
 

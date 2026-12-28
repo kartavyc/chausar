@@ -152,9 +152,27 @@ impl Acp {
         let params = json!({ "sessionId": session, "prompt": blocks });
         let mut stopping = None::<tokio::time::Instant>;
         let mut asks = Asks::default();
+        let native = if req.own_tools { req.tools.native_prompt_guard()? } else { None };
+        let private = req.prompt_guard.clone();
+        let cancel = req.cancel.clone();
+        let guard = (native.is_some() || private.is_some()).then(|| {
+            let dispatch: DispatchGuard = std::sync::Arc::new(move |write| {
+                if cancel.is_cancelled() {
+                    return Err(fault::stopped());
+                }
+                if let Some(check) = &private {
+                    check()?;
+                }
+                if let Some(check) = &native {
+                    return check(write);
+                }
+                write();
+                Ok(())
+            });
+            dispatch
+        });
         let answer = {
-            let mut call =
-                std::pin::pin!(peer.call_guarded("session/prompt", params, TURN, req.prompt_guard.as_ref()));
+            let mut call = std::pin::pin!(peer.call_dispatch_guarded("session/prompt", params, TURN, guard));
             loop {
                 let give_up = stopping.unwrap_or_else(|| tokio::time::Instant::now() + TURN);
                 if let Some(what) = &story.broke_out {
@@ -476,17 +494,22 @@ async fn allow_native(
     let reply = choose(options, true);
     let mut denied_by_policy = false;
     let mut stopped = false;
+    let reviewed = permission.is_some();
     if reply["outcome"]["outcome"] == "selected" {
         // After an allow reply the provider can act without sending any further tool updates.
         let guard = tokio::select! {
             biased;
             _ = req.cancel.cancelled() => None,
             guard = async {
-                if events.send(TurnEvent::ToolActivity).await.is_err() || req.cancel.is_cancelled() {
+                if events.is_closed()
+                    || !reviewed && events.send(TurnEvent::ToolActivity).await.is_err()
+                    || req.cancel.is_cancelled()
+                {
                     stopped = true;
                     return None;
                 }
-                match req.tools.before_native_action(act).await {
+                let approval_id = permission.as_ref().map(Reply::approval_id);
+                match req.tools.before_native_action(act, approval_id).await {
                     Ok(guard) => Some(guard),
                     Err(e) => {
                         denied_by_policy = e.code == Code::Denied;
@@ -512,7 +535,12 @@ async fn allow_native(
                 _ = req.cancel.cancelled() => None,
             };
             match sent {
-                Some(Ok(true)) => return,
+                Some(Ok(true)) => {
+                    if reviewed {
+                        let _ = events.send(TurnEvent::ToolActivity).await;
+                    }
+                    return;
+                }
                 Some(Err(e)) => {
                     denied_by_policy = e.code == Code::Denied;
                     tracing::warn!(code = ?e.code, "native tool reply was blocked");

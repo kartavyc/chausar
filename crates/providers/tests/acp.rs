@@ -591,7 +591,11 @@ impl ToolHost for Owner {
         guard.1 = true;
         Ok(p)
     }
-    async fn before_native_action(&self, _act: Option<&OwnAct>) -> chausar_kernel::Result<DispatchGuard> {
+    async fn before_native_action(
+        &self,
+        _act: Option<&OwnAct>,
+        _approval_id: Option<&str>,
+    ) -> chausar_kernel::Result<DispatchGuard> {
         (self.activity)().await
     }
 }

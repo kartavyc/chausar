@@ -152,10 +152,18 @@ pub trait ToolHost: Send + Sync {
     async fn permit(&self, _act: &OwnAct) -> Result<Permit> {
         Ok(Permit::No)
     }
+    /// Record possible native activity before sending a prompt to a program with its own tools.
+    fn native_prompt_guard(&self) -> Result<Option<DispatchGuard>> {
+        Ok(None)
+    }
     /// Commit a record that a native action may run and return the guard for writing its approval.
-    /// Pass the exact action sent to `permit`, or `None` for an automatic fetch. A runtime must
-    /// use the guard to release a native action it cannot track through `call`.
-    async fn before_native_action(&self, _act: Option<&OwnAct>) -> Result<DispatchGuard> {
+    /// Pass the exact action sent to `permit`, or `None` for an automatic fetch. Link the approval
+    /// when the writer can attest to delivery. Use the guard for actions outside `call`.
+    async fn before_native_action(
+        &self,
+        _act: Option<&OwnAct>,
+        _approval_id: Option<&str>,
+    ) -> Result<DispatchGuard> {
         Err(Error::new(Code::Cancelled, "This work was stopped."))
     }
 }

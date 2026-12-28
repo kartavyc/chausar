@@ -3,26 +3,29 @@
 use super::{Run, drive, removed, write};
 use chausar_kernel::{Code, Error, NewEvent, Result, Tx};
 use rusqlite::{OptionalExtension, params};
-use serde_json::json;
+use serde_json::{Value, json};
 
 pub(super) fn opened(tx: &Tx, run: &Run, provider: &str) -> Result<()> {
-    record(tx, run, provider, "acp_turn_opened")
+    record(tx, run, "acp_turn_opened", json!({ "provider_id": provider, "tracks_prompt_dispatch": true }))
 }
 
-pub(super) fn dispatching(tx: &Tx, run: &Run, provider: &str) -> Result<()> {
+pub(super) fn prompt_dispatching(tx: &Tx, run: &Run, provider: &str) -> Result<()> {
+    record(tx, run, "acp_prompt_dispatching", json!({ "provider_id": provider }))
+}
+
+pub(super) fn dispatching(tx: &Tx, run: &Run, provider: &str, approval_id: Option<&str>) -> Result<()> {
     // The provider can act as soon as the reply is sent. Record only that it may act, since a
     // crash after this commit could still prevent the reply from reaching it.
-    record(tx, run, provider, "native_action_dispatching")
+    let mut data = json!({ "provider_id": provider });
+    if let Some(id) = approval_id {
+        data["approval_id"] = json!(id);
+    }
+    record(tx, run, "native_action_dispatching", data)
 }
 
-fn record(tx: &Tx, run: &Run, provider: &str, kind: &str) -> Result<()> {
-    tx.emit(NewEvent::new(
-        &run.workspace_id,
-        "runs",
-        kind,
-        &run.id,
-        json!({ "turn": run.turn, "provider_id": provider }),
-    ))?;
+fn record(tx: &Tx, run: &Run, kind: &str, mut data: Value) -> Result<()> {
+    data["turn"] = json!(run.turn);
+    tx.emit(NewEvent::new(&run.workspace_id, "runs", kind, &run.id, data))?;
     Ok(())
 }
 
@@ -33,6 +36,40 @@ pub(super) fn dispatched(tx: &Tx, run: &Run) -> Result<bool> {
              AND kind='native_action_dispatching' AND data->>'$.turn'=?",
         )?
         .exists(params![run.id, run.workspace_id, run.turn])?)
+}
+
+fn action_may_have_run(tx: &Tx, run: &Run) -> Result<bool> {
+    // A writer's terminal zero-byte result can clear only its own approval-backed dispatch.
+    // Older, automatic, missing and partial delivery records still carry uncertainty.
+    Ok(tx
+        .prepare_cached(
+            "SELECT 1 FROM events e WHERE e.entity_id=?1 AND e.workspace_id=?2 AND e.topic='runs'
+             AND e.kind='native_action_dispatching' AND e.data->>'$.turn'=?3
+             AND NOT EXISTS (
+                 SELECT 1 FROM approvals a WHERE a.id=e.data->>'$.approval_id'
+                 AND a.workspace_id=e.workspace_id AND a.tool=?4
+                 AND a.actor->>'$.kind'='agent' AND a.actor->>'$.run_id'=e.entity_id
+                 AND a.native_permission_delivery IN ('withheld','cancelled')
+             )",
+        )?
+        .exists(params![run.id, run.workspace_id, run.turn, crate::permit::OP])?)
+}
+
+fn prompt_may_have_run(tx: &Tx, run: &Run) -> Result<bool> {
+    // Older open turns did not track prompt delivery. With no tool list restricting the
+    // runtime, recovery cannot tell whether their prompt arrived while it could act.
+    Ok(tx
+        .prepare_cached(
+            "SELECT 1 FROM events WHERE entity_id=?1 AND workspace_id=?2 AND topic='runs'
+             AND data->>'$.turn'=?3 AND (kind='acp_prompt_dispatching' OR (
+                 kind='acp_turn_opened' AND ?4 AND coalesce(data->>'$.tracks_prompt_dispatch', 0)=0
+             ))",
+        )?
+        .exists(params![run.id, run.workspace_id, run.turn, run.tools.is_none()])?)
+}
+
+pub(super) fn may_have_acted(tx: &Tx, run: &Run) -> Result<bool> {
+    Ok(run.turn_open && (prompt_may_have_run(tx, run)? || action_may_have_run(tx, run)?))
 }
 
 pub(super) fn opened_provider(tx: &Tx, run: &Run) -> Result<Option<String>> {
@@ -57,24 +94,29 @@ pub(super) fn discard_session(tx: &Tx, run: &Run) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn uncertain() -> Error {
-    Error::new(Code::Uncertain, "An approved tool may have run.").recovery(
-        "Check what the tool did, then add a note explaining what still needs to be done before continuing.",
-    )
-}
-
 /// Keep the original inputs marked as delivered. Only a reviewed continuation may proceed.
 pub(super) fn fail_if_dispatched(tx: &Tx, run: &Run, taken: Option<&str>) -> Result<Option<Run>> {
-    if !run.turn_open || !dispatched(tx, run)? {
+    if !run.turn_open {
         return Ok(None);
     }
+    let message = if prompt_may_have_run(tx, run)? {
+        "This work was stopped."
+    } else if action_may_have_run(tx, run)? {
+        "An approved tool may have run."
+    } else {
+        return Ok(None);
+    };
+    let error = Error::new(Code::Uncertain, message).recovery(
+        "Check what the tool did, then add a note explaining what still needs to be done before continuing.",
+    );
     discard_session(tx, run)?;
     write::close_broken(tx, &run.id, write::CRASHED)?;
     crate::toolbox::lose_turn(tx, &run.id, run.turn)?;
+    crate::permit::abandoned(tx, &run.id)?;
     if let Some(provider) = taken {
         removed::note(tx, run, provider, true)?;
     }
-    let failed = drive::fail(tx, run, &uncertain())?;
+    let failed = drive::fail(tx, run, &error)?;
     drive::turn_interrupted(tx, run)?;
     Ok(Some(failed))
 }

@@ -161,7 +161,7 @@ async fn stopping_an_acp_turn_withdraws_both_unanswered_parallel_permissions() {
     for reply in [first, second] {
         assert_eq!(reply["result"]["outcome"], json!({"outcome":"cancelled"}));
     }
-    d.until(&run, "stopped").await;
+    assert_eq!(d.until(&run, "failed").await["error"]["code"], "uncertain");
     assert!(receipts(&d, &run).is_empty());
 
     let d = d.restart().await;
@@ -203,7 +203,7 @@ async fn stopping_an_acp_turn_after_approval_cancels_it_and_keeps_review_require
     answer_permission(&d, &approval, true, &place, "yes").await;
     let chat = text(&d.run(&run).await, "conversation_id");
     assert!(bound(&d, &chat).is_some());
-    let expected = vec![json!({"provider_id":PROVIDER,"turn":1})];
+    let expected = vec![json!({"provider_id":PROVIDER,"turn":1,"approval_id":approval["id"]})];
     assert_eq!(receipts(&d, &run), expected);
 
     let stopped = d.ok("runs.stop", json!({"id":run})).await;
@@ -245,36 +245,33 @@ async fn stopping_an_acp_turn_after_approval_cancels_it_and_keeps_review_require
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn crash_after_acp_permission_retries_only_the_denied_request() {
+async fn crash_after_an_ordinary_acp_prompt_requires_review_with_either_permission_answer() {
     for (approve, option) in [(true, "yes"), (false, "no")] {
         let place = PrivateDir::new().unwrap();
         let (d, run, approval) = permission(&place).await;
         answer_permission(&d, &approval, approve, &place, option).await;
         assert_eq!(d.run(&run).await["state"], "working");
-        let expected = if approve { vec![json!({"provider_id":PROVIDER,"turn":1})] } else { vec![] };
+        let expected = if approve {
+            vec![json!({"provider_id":PROVIDER,"turn":1,"approval_id":approval["id"]})]
+        } else {
+            vec![]
+        };
         assert_eq!(receipts(&d, &run), expected);
 
         let d = d.crash().await;
         assert_eq!(receipts(&d, &run), expected);
-        if approve {
-            let stopped = d.until(&run, "failed").await;
-            assert_eq!(stopped["error"]["code"], "uncertain");
-            assert_eq!(stopped["turn"], 1);
-            assert!(stopped["waiting"].as_array().unwrap().is_empty());
-            assert!(d.brain.seen().is_empty());
-            let error = d.call("runs.resume", json!({"id":run})).await.unwrap_err();
-            assert_eq!(error.code, Code::Uncertain);
-            assert!(error.recovery.unwrap().contains("add a note"));
-            let note = "I checked the result. Summarize what is done.";
-            d.ok("runs.resume", json!({"id":run,"note":note})).await;
-            d.until(&run, "done").await;
-            assert_reviewed_continuation(&d.brain.last().unwrap(), note);
-        } else {
-            d.until(&run, "done").await;
-            let seen = d.brain.last().unwrap();
-            assert_eq!(seen.session, None);
-            assert!(seen.text().contains(REQUEST));
-        }
+        let stopped = d.until(&run, "failed").await;
+        assert_eq!(stopped["error"]["code"], "uncertain");
+        assert_eq!(stopped["turn"], 1);
+        assert!(stopped["waiting"].as_array().unwrap().is_empty());
+        assert!(d.brain.seen().is_empty());
+        let error = d.call("runs.resume", json!({"id":run})).await.unwrap_err();
+        assert_eq!(error.code, Code::Uncertain);
+        assert!(error.recovery.unwrap().contains("add a note"));
+        let note = "I checked the result. Summarize what is done.";
+        d.ok("runs.resume", json!({"id":run,"note":note})).await;
+        d.until(&run, "done").await;
+        assert_reviewed_continuation(&d.brain.last().unwrap(), note);
         d.k.shutdown().await;
     }
 }
@@ -347,8 +344,11 @@ async fn the_acp_writer_refuses_a_deny_committed_after_its_dispatch_record() {
             .map(|e| e.data)
             .collect();
     assert_eq!(events.last(), Some(&json!({"native_permission_delivery":"withheld"})));
-    assert_eq!(receipts(&d, &run), [json!({"provider_id":PROVIDER,"turn":1})]);
+    assert_eq!(receipts(&d, &run), [json!({"provider_id":PROVIDER,"turn":1,"approval_id":approval["id"]})]);
+    assert!(!place.path().join("acted").exists());
+    assert_eq!(d.ok("runs.calls", json!({"id":run})).await, json!([]));
     d.ok("runs.stop", json!({"id":run})).await;
+    assert_eq!(d.run(&run).await["error"]["code"], "uncertain");
     d.k.shutdown().await;
 }
 
@@ -379,8 +379,9 @@ async fn acp_withholds_the_grant_when_the_audit_transaction_fails() {
         .unwrap();
     answer_permission(&d, &approval, true, &place, "cancelled").await;
     assert!(receipts(&d, &run).is_empty());
+    assert!(!place.path().join("acted").exists());
     d.ok("runs.stop", json!({"id":run})).await;
-    assert_eq!(d.run(&run).await["state"], "stopped");
+    assert_eq!(d.run(&run).await["error"]["code"], "uncertain");
     d.k.shutdown().await;
 }
 

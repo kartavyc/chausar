@@ -56,6 +56,10 @@ impl Reply {
         })
     }
 
+    pub fn approval_id(&self) -> &str {
+        &self.id
+    }
+
     /// Commit uncertainty before the writer can expose any bytes. The compare-and-set prevents
     /// a second writer from claiming this approval, even if its original outcome is unknown.
     pub fn begin(&mut self) -> Result<()> {
