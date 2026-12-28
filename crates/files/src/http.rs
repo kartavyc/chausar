@@ -7,24 +7,25 @@
 //!   the workspace access revision from their review.
 
 use crate::model::FileState;
-use crate::store::{Store, WriteOpts};
+use crate::store::Store;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Path, Query, Request, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Ms, Result};
 use chausar_server::{ApiError, Gate, Routes, devices::DeviceGate};
-use futures::StreamExt;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
+mod upload;
+use upload::upload;
+pub(crate) use upload::{UploadAccess, stage_local};
 mod download_access;
 use download_access::DownloadAccess;
 mod result_revision;
@@ -440,167 +441,6 @@ async fn serve(k: Kernel, id: String, q: DownloadQ, req: Request) -> Result<Resp
         res = res.map(|body| access.bind(body));
     }
     Ok(res)
-}
-
-#[derive(Deserialize)]
-struct UploadQ {
-    ws: Option<String>,
-    path: String,
-    expect_version: Option<u32>,
-    upload_id: Option<String>,
-    expected_access: Option<String>,
-    #[serde(default)]
-    owner_draft: bool,
-}
-
-#[derive(Clone)]
-pub(crate) struct UploadAccess {
-    pub admitted: chausar_server::Admitted,
-    pub owner_draft: bool,
-    pub expected_access: Option<String>,
-    pub upload_key: Option<String>,
-    pub interrupted: tokio_util::sync::CancellationToken,
-}
-impl UploadAccess {
-    pub fn check(&self, tx: &chausar_kernel::Tx<'_>, ws: &str) -> Result<()> {
-        chausar_server::devices::check_upload(
-            tx,
-            &self.admitted,
-            ws,
-            self.owner_draft,
-            self.expected_access.as_deref(),
-        )?;
-        if self.interrupted.is_cancelled() {
-            return Err(Error::invalid("The upload was cut short."));
-        }
-        Ok(())
-    }
-}
-
-// A disconnected client can drop the receive future during either streaming loop.
-// The blocking worker owns this guard once the whole body has arrived.
-struct Incoming(std::path::PathBuf);
-impl Incoming {
-    fn create(spool: &std::path::Path) -> Result<(Self, std::fs::File)> {
-        let path = spool.join(format!(".chausar-up-{}", uuid::Uuid::new_v4().simple()));
-        let file = std::fs::File::create_new(&path)?;
-        Ok((Self(path), file))
-    }
-    fn path(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-impl Drop for Incoming {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-async fn upload(
-    State(k): State<Kernel>,
-    Query(q): Query<UploadQ>,
-    headers: HeaderMap,
-    body: Body,
-) -> Response {
-    match receive(k, q, headers, body).await {
-        Ok(files) => (StatusCode::OK, axum::Json(serde_json::json!({ "ok": files }))).into_response(),
-        Err(e) => ApiError(e).into_response(),
-    }
-}
-async fn receive(k: Kernel, q: UploadQ, headers: HeaderMap, body: Body) -> Result<Vec<crate::model::File>> {
-    let admitted = bearer(&k, &headers)
-        .ok_or_else(|| Error::new(Code::AuthRequired, "This device is not connected to Chausar."))?;
-    let actor = admitted.actor.clone();
-    let ws = workspace(&headers, q.ws.as_deref())?;
-    // Uploading is writing: a viewer may not, and nobody but the owner outside their workspaces.
-    if let Actor::Person { role, .. } = &actor
-        && !role.allows(chausar_kernel::Effect::Write)
-    {
-        return Err(Error::new(Code::Denied, "Your role on this Chausar does not allow adding files.")
-            .recovery("Ask the owner to change your role."));
-    }
-    k.ctx(actor.clone(), Some(&ws)).admit(false)?;
-    if k.agent_scope(&actor, Some(&ws))?.is_some() {
-        return Err(chausar_kernel::people::nothing_here());
-    }
-    let store = Store::new(k.clone());
-    let ctype = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    let upload_key = if let Some(id) = q.upload_id {
-        let invalid = || Error::invalid("An upload receipt needs a new file and a valid upload ID.");
-        if q.expect_version != Some(0) || ctype.starts_with("multipart/form-data") {
-            return Err(invalid());
-        }
-        let id = uuid::Uuid::parse_str(&id).map_err(|_| invalid())?;
-        let scope = serde_json::json!([ws, actor.to_string(), admitted.device, id.to_string()]);
-        Some(hex::encode(Sha256::digest(scope.to_string())))
-    } else {
-        None
-    };
-    // Dropping a request does not stop a spawn_blocking worker. If the request
-    // disappears while it waits or hashes, do not publish that uncommitted file.
-    let interrupted = tokio_util::sync::CancellationToken::new();
-    let _cancel = interrupted.clone().drop_guard();
-    let access = UploadAccess {
-        admitted,
-        owner_draft: q.owner_draft,
-        expected_access: q.expected_access,
-        upload_key,
-        interrupted,
-    };
-    let spool = k.home().dir("tmp")?;
-    if let Some(boundary) =
-        ctype.strip_prefix("multipart/form-data").and_then(|r| r.split("boundary=").nth(1))
-    {
-        let boundary = boundary.trim_matches('"').to_string();
-        let mut mp = multer::Multipart::new(body.into_data_stream(), boundary);
-        let mut out = Vec::new();
-        while let Some(mut field) =
-            mp.next_field().await.map_err(|e| Error::invalid("The upload was cut short.").detail(e))?
-        {
-            let Some(name) = field.file_name().map(str::to_string) else { continue };
-            let (tmp, mut f) = Incoming::create(&spool)?;
-            while let Some(chunk) =
-                field.chunk().await.map_err(|e| Error::invalid("The upload was cut short.").detail(e))?
-            {
-                f.write_all(&chunk)?;
-            }
-            drop(f);
-            let target = format!(
-                "{}/{}",
-                q.path.trim_end_matches('/'),
-                name.rsplit(['/', '\\']).next().unwrap_or(&name)
-            );
-            let (s, ws, who) = (store.clone(), ws.clone(), actor.to_string());
-            let access = access.clone();
-            out.push(
-                crate::blocking(move || {
-                    s.adopt_checked(&who, &ws, &target, tmp.path(), WriteOpts::default(), Some(access))
-                })
-                .await?,
-            );
-        }
-        return Ok(out);
-    }
-    let (tmp, mut f) = Incoming::create(&spool)?;
-    let mut stream = body.into_data_stream();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| Error::invalid("The upload was cut short.").detail(e))?;
-        f.write_all(&chunk)?;
-    }
-    drop(f);
-    let (who, path, expect) = (actor.to_string(), q.path.clone(), q.expect_version);
-    let file = crate::blocking(move || {
-        store.adopt_checked(
-            &who,
-            &ws,
-            &path,
-            tmp.path(),
-            WriteOpts { expect_version: expect, note: Some("uploaded".into()) },
-            Some(access),
-        )
-    })
-    .await?;
-    Ok(vec![file])
 }
 
 /// Percent-encode a file name for `Content-Disposition`.

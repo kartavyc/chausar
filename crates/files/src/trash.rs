@@ -166,51 +166,28 @@ impl Store {
     }
     /// `purge`, with `hold` called on the file as it is in the transaction that deletes it.
     pub fn purge_held(&self, actor: &str, ws: &str, id: &str, hold: &Hold) -> Result<()> {
-        let shas = self.k.db().write_as(actor, |tx| {
+        self.k.db().write_as(actor, |tx| {
             let f = get_row(tx, ws, id)?;
             if f.state != FileState::Trashed {
                 return Err(Error::new(Code::NotAllowedNow, format!("Put {} in the trash first.", f.name)));
             }
             hold(tx, std::slice::from_ref(&f))?;
-            purge_row(tx, ws, &f)
-        })?;
-        self.drop_orphans(&shas)
+            self.queue_unused(tx, purge_row(tx, ws, &f)?)
+        })
     }
     /// Everything in the trash, for good, in one transaction: `hold` sees exactly what goes, and
     /// what arrives there later is not in it.
     pub fn empty_trash(&self, actor: &str, ws: &str, hold: &Hold) -> Result<u32> {
-        let (n, shas) = self.k.db().write_as(actor, |tx| {
+        self.k.db().write_as(actor, |tx| {
             let all = trashed_in(tx, ws)?;
             hold(tx, &all)?;
             let mut shas = vec![];
             for f in &all {
                 shas.extend(purge_row(tx, ws, f)?);
             }
-            Ok((all.len() as u32, shas))
-        })?;
-        self.drop_orphans(&shas)?;
-        Ok(n)
-    }
-    /// Remove blobs no version refers to any more.
-    pub(crate) fn drop_orphans(&self, shas: &[String]) -> Result<()> {
-        for sha in shas {
-            let used: bool = self.k.db().read(|c| {
-                Ok(c.query_row("SELECT 1 FROM file_versions WHERE sha256=? LIMIT 1", [sha], |_| Ok(()))
-                    .is_ok())
-            })?;
-            let snap: bool = self.k.db().read(|c| {
-                Ok(c.query_row(
-                    "SELECT 1 FROM file_snapshots WHERE instr(entries, ?) > 0 LIMIT 1",
-                    [sha],
-                    |_| Ok(()),
-                )
-                .is_ok())
-            })?;
-            if !used && !snap {
-                let _ = std::fs::remove_file(self.blob_path(sha)?);
-            }
-        }
-        Ok(())
+            self.queue_unused(tx, shas)?;
+            Ok(all.len() as u32)
+        })
     }
 
     /// Move or rename a file or folder.

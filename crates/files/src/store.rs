@@ -513,6 +513,11 @@ impl Store {
         let _one_at_a_time = o.expect_version.map(|_| EXPECTING.lock().unwrap_or_else(|e| e.into_inner()));
         self.k.db().read(|c| crate::kept::refuse_key(c, ws, &loc.rel.key(), loc.rel.as_str()))?;
         let (sha, size) = hash_file(tmp)?;
+        if let Some((digest, count)) = access.as_ref().and_then(|a| a.received.as_ref())
+            && (digest != &sha || *count != size)
+        {
+            return Err(Error::invalid("The upload was cut short."));
+        }
         // Only a create-only upload can have a receipt. Concurrent retries are serialized
         // by EXPECTING. Never disclose a receipt to a different device or a former reader.
         let upload_key = access.as_ref().and_then(|a| a.upload_key.clone());
@@ -552,6 +557,7 @@ impl Store {
             if let Some(f) = receipt()? {
                 if !std::fs::symlink_metadata(&loc.disk).is_ok_and(|m| m.is_file())
                     || !hash_file(&loc.disk).is_ok_and(|(hash, bytes)| hash == sha && bytes == size)
+                    || self.attachment_path(ws, &f).is_err()
                 {
                     return Err(mismatch());
                 }
@@ -560,7 +566,16 @@ impl Store {
                 return receipt()?.filter(|live| live.id == f.id).ok_or_else(mismatch);
             }
         }
-        self.check_quota(ws, &sha, size)?;
+        if access.is_some() {
+            // Reusing a content-addressed copy must not bless a damaged history.
+            let blob = self.blob_path(&sha)?;
+            if crate::cleanup::blob_exists(&blob)? && hash_file(&blob)? != (sha.clone(), size) {
+                return Err(Error::new(
+                    Code::NotAllowedNow,
+                    "This upload no longer matches the saved file. Check Files and attach it again.",
+                ));
+            }
+        }
         let seen = if let Some(want) = o.expect_version {
             let found = self.sync_checked(ws, loc, "outside", access.as_ref())?;
             let now = found.as_ref().map_or(0, |f| f.version);
@@ -578,6 +593,7 @@ impl Store {
                 if let Some(access) = &access {
                     access.check(tx, ws)?;
                 }
+                Self::check_quota(tx, ws, &sha, size)?;
                 crate::kept::refuse_key(tx, ws, &loc.rel.key(), loc.rel.as_str())?;
                 if let Some(want) = o.expect_version
                     && (old.map_or(0, |f| f.version) != want
@@ -601,8 +617,9 @@ impl Store {
                 Ok(())
             };
             let publish = || {
-                // A draft must never take over a name created outside Files after the check.
-                if draft.is_some() && o.expect_version == Some(0) {
+                // A create-only upload or draft must never take over a name created
+                // outside Files while its bytes were being checked.
+                if (draft.is_some() || access.is_some()) && o.expect_version == Some(0) {
                     std::fs::hard_link(tmp, &loc.disk).map_err(|e| {
                         if e.kind() == std::io::ErrorKind::AlreadyExists {
                             version_changed(&loc.rel, 1)
@@ -1021,28 +1038,26 @@ impl Store {
             Ok(Usage { live_bytes: live as u64, stored_bytes: stored as u64, quota_bytes, files: files as u64, trashed: trashed as u64 })
         })
     }
-    fn check_quota(&self, ws: &str, sha: &str, size: u64) -> Result<()> {
-        let known: bool = self.k.db().read(|c| {
-            Ok(c.query_row(
-                "SELECT 1 FROM file_versions v JOIN files f ON f.id=v.file_id WHERE f.workspace_id=? AND v.sha256=? LIMIT 1",
-                params![ws, sha],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some())
-        })?;
-        if known {
+    // Check inside the transaction that adds the revision. Concurrent uploads
+    // without a version precondition must not both spend the last available bytes.
+    fn check_quota(tx: &Tx, ws: &str, sha: &str, size: u64) -> Result<()> {
+        if tx.prepare_cached(
+            "SELECT 1 FROM file_versions v JOIN files f ON f.id=v.file_id WHERE f.workspace_id=? AND v.sha256=? LIMIT 1",
+        )?.exists(params![ws, sha])? {
             return Ok(());
         }
-        let u = self.usage(ws)?;
-        if u.stored_bytes + size > u.quota_bytes {
+        let quota: u64 = tx
+            .query_row("SELECT bytes FROM file_quotas WHERE workspace_id=?", [ws], |r| r.get(0))
+            .optional()?
+            .unwrap_or(DEFAULT_QUOTA);
+        let used: u64 = tx.query_row(
+            "SELECT coalesce(sum(size),0) FROM (SELECT DISTINCT v.sha256, v.size FROM file_versions v JOIN files f ON f.id=v.file_id WHERE f.workspace_id=?)",
+            [ws], |r| r.get(0),
+        )?;
+        if size > quota.saturating_sub(used) || used > quota {
             return Err(Error::new(
                 Code::BudgetExceeded,
-                format!(
-                    "This workspace's file space is full ({} of {}).",
-                    human(u.stored_bytes),
-                    human(u.quota_bytes)
-                ),
+                format!("This workspace's file space is full ({} of {}).", human(used), human(quota)),
             )
             .recovery("Empty the trash, remove old files, or raise the limit in Settings."));
         }
@@ -1243,6 +1258,7 @@ mod tests {
             owner_draft: false,
             expected_access: None,
             upload_key: None,
+            received: None,
             interrupted: Default::default(),
         };
         // No receipt means this upload has only the final check just before publication.

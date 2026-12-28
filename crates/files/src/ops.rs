@@ -907,6 +907,7 @@ pub fn register(s: &mut Setup) {
                 }
                 let access = i.owner_draft.then_some(crate::http::UploadAccess {
                     upload_key: None,
+                    received: None,
                     expected_access: None,
                     interrupted: Default::default(),
                     admitted: chausar_server::Admitted { actor: Actor::Owner, device: None },
@@ -918,11 +919,9 @@ pub fn register(s: &mut Setup) {
                     _ => (name.clone(), String::new()),
                 };
                 for n in 1..=50 {
-                    let tmp = c.k.home().dir("tmp")?.join(format!(".chausar-drop-{}", uuid::Uuid::new_v4().simple()));
-                    std::fs::copy(&src, &tmp)?;
+                    let tmp = crate::http::stage_local(&s, &ws, &src, &i.into, i.owner_draft)?;
                     let path = format!("{}/{stem}{}{ext}", i.into.trim_end_matches('/'), if n > 1 { format!(" {n}") } else { String::new() });
-                    let r = s.adopt_checked(&by, &ws, &path, &tmp, WriteOpts { expect_version: Some(0), ..Default::default() }, access.clone());
-                    let _ = std::fs::remove_file(&tmp);
+                    let r = s.adopt_checked(&by, &ws, &path, tmp.path()?, WriteOpts { expect_version: Some(0), ..Default::default() }, access.clone());
                     match r {
                         Err(e) if e.code == Code::Conflict => continue,
                         r => return r.map(|f| Brought { file: Some(f), folder: None }),

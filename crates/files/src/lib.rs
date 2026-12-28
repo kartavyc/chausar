@@ -5,6 +5,7 @@
 //! Read `paths` first (how a path is kept inside its workspace), then `store`.
 
 pub mod archive;
+mod cleanup;
 pub mod documents;
 pub mod forget;
 pub mod git;
@@ -92,6 +93,7 @@ impl Module for FilesModule {
         s.provide(Arc::new(terminals::Hub::default()));
         s.provide(self.running.clone());
         s.job(index::JOB, IndexJob);
+        s.job(cleanup::JOB, cleanup::Cleanup);
         ops::register(s);
         sharing::register(s);
     }
