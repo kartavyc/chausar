@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import type { WorkflowRunsPage, WorkflowRunView } from "../../src/contracts";
+import type { WorkflowRunsPage, WorkflowRunView, WorkflowView } from "../../src/contracts";
 
 const plan = (label = "Places") => ({
   inputs: [
@@ -92,13 +92,26 @@ test("a newly published form never receives answers from an older review", async
   };
   await app.open(page, "/workflows/runs/" + r.id, ws);
   const open = page.getByRole("button", { name: "Try different inputs" });
+  const reviewed = (await call("workflows.get", { id })) as WorkflowView;
   await open.click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Customer").fill("Edited example");
   await call("workflows.save", { id, definition: plan("Changed meaning") });
   await call("workflows.publish", { id });
   const start = dialog.getByRole("button", { name: "Start trial" });
-  if (await start.isEnabled()) await start.click();
+  // A publication can arrive between checking the button and pressing it.
+  // Exercise the stale submission itself as well as the UI's response to the event.
+  await expect(
+    call("workflows.run", {
+      id,
+      version: reviewed.shown_version,
+      expected_hash: reviewed.hash,
+      trigger_node: "start",
+      input: { count: 5, person: "Edited example" },
+      dry_run: true,
+    }),
+  ).rejects.toThrow(/workflow changed/i);
+  await expect(start).toBeDisabled();
   await expect(dialog.getByText(/The workflow changed/)).toBeVisible();
   await expect(dialog.getByLabel("Customer")).toHaveValue("Edited example");
   await dialog.getByRole("button", { name: "Cancel" }).click();
