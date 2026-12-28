@@ -27,11 +27,11 @@ async fn call(c: &Ctx, op: &str, input: Value) -> Value {
 }
 
 async fn agent(c: &Ctx, name: &str) -> String {
-    call(c, "agents.create", json!({"name":name}))["id"].as_str().unwrap().to_owned()
+    call(c, "agents.create", json!({"name":name})).await["id"].as_str().unwrap().to_owned()
 }
 
 async fn chat(c: &Ctx, agent: &str, title: &str) -> String {
-    call(c, "conversations.create", json!({"agent_ids":[agent],"title":title}))["id"]
+    call(c, "conversations.create", json!({"agent_ids":[agent],"title":title})).await["id"]
         .as_str()
         .unwrap()
         .to_owned()
