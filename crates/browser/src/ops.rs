@@ -2302,7 +2302,7 @@ pub fn register(s: &mut Setup) {
     });
 
     o.add(
-        Op::new(Effect::Act, "browser.open", "Open a web page").describe("Open a page in a new tab of Chausar's own browser. Then use browser.snapshot to see it. An address Chausar did not see on a page, in a search or from the owner, and that could carry data (a query, a long or encoded part), counts as sending to that site.").timeout(90).facts_in(|c: Ctx, v: Value| async move { crate::defaults::bind(&c, &v, address_facts(&c, &v, "Open")) }),
+        Op::new(Effect::Act, "browser.open", "Open a web page").describe("Open a page in a new tab of Chausar's own browser. Then use browser.snapshot to see it. Set keep to true when asked to leave the tab open. An address Chausar did not see on a page, in a search or from the owner, and that could carry data (a query, a long or encoded part), counts as sending to that site.").timeout(90).facts_in(|c: Ctx, v: Value| async move { crate::defaults::bind(&c, &v, address_facts(&c, &v, "Open")) }),
         |c: Ctx, i: OpenIn| async move {
             let ws = c.workspace()?.to_string();
             let url = normalise_url(&i.url)?;

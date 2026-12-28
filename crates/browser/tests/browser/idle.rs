@@ -48,6 +48,19 @@ async fn one_draft_keeps_sibling_tabs_alive_until_cleared() {
         &t,
         r#"
         document.querySelector("input").value = "";
+        document.body.insertAdjacentHTML("beforeend", '<select multiple><option>First</option></select>');
+        document.querySelector("select[multiple]").options[0].selected = true;
+        true
+    "#,
+    )
+    .await
+    .unwrap();
+    expire(&k).await;
+    assert!(hub.is_live(&first));
+    eval(
+        &t,
+        r#"
+        document.querySelector("select[multiple]").options[0].selected = false;
         document.body.insertAdjacentHTML("beforeend",
           '<input type=hidden value=fixture><input readonly value=fixture><input disabled value=fixture>');
         true

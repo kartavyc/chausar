@@ -10,8 +10,11 @@ fn busy(k: &Kernel, profile: &str, tabs: &[(Arc<LiveTab>, usize)]) -> bool {
     k.db()
         .read(|c| {
             Ok(c.query_row(
-                "SELECT EXISTS(SELECT 1 FROM browser_tabs WHERE profile_id=? AND state IN ('person','asked'))",
-                [profile], |r| r.get::<_, bool>(0),
+                "SELECT EXISTS(SELECT 1 FROM browser_tabs t WHERE profile_id=? AND
+                (state IN ('person','asked') OR EXISTS (
+                    SELECT 1 FROM browser_downloads WHERE tab_id=t.id AND state='saving')))",
+                [profile],
+                |r| r.get::<_, bool>(0),
             )?)
         })
         .unwrap_or(true)

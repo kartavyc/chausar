@@ -2,11 +2,18 @@
 use super::*;
 use chausar_kernel::kernel::BrowserAgentBusy;
 
-const IDLE: &str = "Chausar closed this tab after an hour without use.";
+fn idle_error() -> Error {
+    Error::new(Code::NotAllowedNow, "Chausar closed this tab after an hour without use.")
+}
 
 pub(crate) fn closed_error(tab: &crate::model::Tab) -> Error {
-    let message = if tab.reason.as_deref() == Some(IDLE) { IDLE } else { "That tab is closed." };
-    Error::new(Code::NotAllowedNow, message).recovery("Open the page again with browser.open.")
+    let idle = idle_error();
+    if tab.reason.as_deref() == Some(idle.message.as_str()) {
+        idle
+    } else {
+        Error::new(Code::NotAllowedNow, "That tab is closed.")
+    }
+    .recovery("Open the page again with browser.open.")
 }
 
 pub(super) fn sleeping(k: &Kernel, tab: &LiveTab) {
@@ -56,11 +63,12 @@ impl Hub {
                 if (busy.0)(tx, &workspace, &agent)? {
                     return Ok(());
                 }
+                let reason = idle_error().message;
                 tx.execute(
                     "UPDATE browser_tabs SET reason=?, idle_close_at=NULL WHERE id=?",
-                    params![IDLE, id],
+                    params![reason, id],
                 )?;
-                tx.advance::<HandoffMachine>(&id, TabEvent::Close, Some(IDLE))?;
+                tx.advance::<HandoffMachine>(&id, TabEvent::Close, Some(&reason))?;
                 Ok(())
             })?;
         }
