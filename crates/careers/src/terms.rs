@@ -104,6 +104,7 @@ impl TermValue {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct TermRow {
     pub term: Term,
+    /// Whether this decision can be used. A saved price may need its wording corrected.
     pub is_set: bool,
     /// The decision as data, in the shape of its term.
     pub value: Option<TermValue>,
@@ -112,6 +113,15 @@ pub struct TermRow {
     pub set_at: Option<Ms>,
     /// Filled when it applies to one candidate only.
     pub candidate_id: Option<String>,
+}
+impl TermRow {
+    fn for_review(mut self) -> Self {
+        if self.term == Term::Price {
+            self.is_set = matches!((&self.value, &self.sentence), (Some(TermValue::Price(price)), Some(words))
+                if price.matches_price_sentence(words));
+        }
+        self
+    }
 }
 fn row(r: &Row) -> rusqlite::Result<TermRow> {
     let value: Option<String> = r.get("value")?;
@@ -124,8 +134,12 @@ fn row(r: &Row) -> rusqlite::Result<TermRow> {
         candidate_id: r.get("candidate_id")?,
     })
 }
-/// The latest decision, the candidate's own before the general one. `None` means not decided.
+/// The latest usable decision, the candidate's own before the general one.
 pub fn current(c: &Connection, ws: &str, candidate: Option<&str>, term: Term) -> Result<Option<TermRow>> {
+    Ok(saved(c, ws, candidate, term)?.map(TermRow::for_review).filter(|r| r.is_set))
+}
+
+fn saved(c: &Connection, ws: &str, candidate: Option<&str>, term: Term) -> Result<Option<TermRow>> {
     let t = enum_str(&term)?;
     let of = |who: Option<&str>| {
         opt(
@@ -200,10 +214,10 @@ pub fn register(s: &mut Setup) {
         c.read(|db| {
             let mut out: Vec<TermRow> = vec![];
             for t in TERMS {
-                out.push(current(db, ws, None, t)?.unwrap_or(TermRow { term: t, is_set: false, value: None, sentence: None, set_at: None, candidate_id: None }));
+                out.push(saved(db, ws, None, t)?.unwrap_or(TermRow { term: t, is_set: false, value: None, sentence: None, set_at: None, candidate_id: None }));
             }
             out.extend(all(db, "SELECT * FROM careers_terms WHERE workspace_id=? AND candidate_id IS NOT NULL AND value IS NOT NULL AND id IN (SELECT max(id) FROM careers_terms GROUP BY candidate_id, term)", [ws], row)?);
-            Ok(out)
+            Ok(out.into_iter().map(TermRow::for_review).collect::<Vec<_>>())
         })
     });
     s.ops.add(Op::write("careers.terms_set", "Decide a commercial term").ui_only(), |c: Ctx, i: TermSet| async move {
@@ -211,15 +225,21 @@ pub fn register(s: &mut Setup) {
             return Err(Error::new(Code::Denied, "Only the owner decides commercial terms."));
         }
         let ws = c.workspace()?.to_string();
-        if i.value.is_some() != i.sentence.as_ref().is_some_and(|s| !s.trim().is_empty()) {
+        let sentence = i.sentence.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        if i.value.is_some() != sentence.is_some() {
             return Err(Error::invalid("Give both the decision and the exact sentence that states it, or neither to unset it."));
         }
         let value = i.value.as_ref().map(|v| TermValue::read(i.term, v)).transpose()?;
+        if let (Some(TermValue::Price(price)), Some(words)) = (&value, sentence)
+            && !price.matches_price_sentence(words)
+        {
+            return Err(Error::invalid("Write a single price in the same amount and currency as the decision."));
+        }
         let who = c.actor.to_string();
         c.write(|tx| {
             tx.execute(
                 "INSERT INTO careers_terms(workspace_id,candidate_id,term,value,sentence,set_by,at) VALUES(?,?,?,?,?,?,?)",
-                params![ws, i.candidate_id, enum_str(&i.term)?, i.value.as_ref().map(Value::to_string), i.sentence.as_deref().map(str::trim), who, tx.now],
+                params![ws, i.candidate_id, enum_str(&i.term)?, i.value.as_ref().map(Value::to_string), sentence, who, tx.now],
             )?;
             if i.value.is_some() {
                 for id in crate::db::strings(tx, "SELECT id FROM careers_flags WHERE workspace_id=? AND state='open' AND key=?", [&ws, &format!("-:terms:{}", enum_str(&i.term)?)])? {
@@ -230,7 +250,7 @@ pub fn register(s: &mut Setup) {
             let term = enum_str(&i.term)?;
             let id = format!("{}:{term}", i.candidate_id.as_deref().unwrap_or("-"));
             tx.emit(chausar_kernel::NewEvent::new(&ws, "careers_terms", "changed", &id, json!({"term": term, "candidate_id": i.candidate_id, "is_set": i.value.is_some()})))?;
-            Ok(TermRow { term: i.term, is_set: i.value.is_some(), value, sentence: i.sentence, set_at: Some(tx.now), candidate_id: i.candidate_id })
+            Ok(TermRow { term: i.term, is_set: i.value.is_some(), value, sentence: sentence.map(str::to_string), set_at: Some(tx.now), candidate_id: i.candidate_id })
         })
     });
     s.ops.add(

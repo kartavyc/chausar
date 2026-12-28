@@ -533,12 +533,15 @@ export const hi = {
     "कभी नहीं बताया जाता। लोगों से कहा जाता है कि कोई व्यक्ति समझाएगा।",
   Decided: "तय",
   "Not decided": "तय नहीं",
+  "Needs review": "जाँच बाकी है",
   "From now on it is not stated, and people are told a person will explain.":
     "अब से यह नहीं बताया जाएगा, और लोगों से कहा जाएगा कि कोई व्यक्ति समझाएगा।",
   "Stop stating it": "बताना बंद करें",
   "How many interviews you promise": "आप कितने इंटरव्यू का वादा करते हैं",
   "In how many days": "कितने दिनों में",
   "The exact sentence people are told": "लोगों को बताया जाने वाला सटीक वाक्य",
+  "Write ‘The service costs’ followed by the price with its currency and a period.":
+    "‘सेवा का शुल्क’ के बाद मुद्रा के साथ रकम लिखें और वाक्य ‘है।’ से पूरा करें।",
   "This sentence, word for word, is the only way it is ever stated.":
     "यही वाक्य, शब्दशः, इसे बताने का अकेला तरीका है।",
   "Fill in the decision first": "पहले फ़ैसला भरें",

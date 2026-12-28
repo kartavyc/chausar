@@ -23,6 +23,9 @@ export const hi: Words = {
     "शुल्क दर्ज होने से पहले उम्मीदवार की फ़ाइल, शुल्क, ग्राहक की जानकारी या जवाब बदल गया।",
   "The price in Job search must match the playbook's service fee.":
     "नौकरी खोज में तय शुल्क और प्लेबुक में दर्ज सेवा शुल्क एक ही होना चाहिए।",
+  "The saved fee wording needs review in Job search.": "नौकरी खोज में शुल्क बताने वाला सहेजा गया वाक्य जाँचें।",
+  "Correct the price sentence in Terms, then prepare a new fee letter.":
+    "शर्तों में कीमत बताने वाला वाक्य ठीक करें, फिर नया शुल्क पत्र तैयार करें।",
   "The fee reply needs both a postal address and a state for the invoice.":
     "बिल के लिए शुल्क के जवाब में डाक का पता और राज्य, दोनों चाहिए।",
   "The mail provider supplied no sender verification for this fee reply.":
@@ -39,6 +42,10 @@ export const hi: Words = {
     "शुल्क पत्र को अभी उम्मीदवार की फ़ाइल से जोड़ना है।",
   "The invoice must match the buyer, price and tax in the reviewed fee reply.":
     "बिल में वही ग्राहक, शुल्क और कर होने चाहिए जिनकी जाँच शुल्क के जवाब में हुई थी।",
+  "This fee agreement needs review before an invoice can be issued.":
+    "बिल जारी करने से पहले शुल्क की इस सहमति की जाँच करें।",
+  "Check the original fee letter, the reply and any existing invoice in Money.":
+    "मूल शुल्क पत्र, उसका जवाब और Money में पहले से मौजूद बिल जाँचें।",
   "A billing customer already has this email address.": "बिल के लिए दर्ज किसी ग्राहक का ईमेल पता पहले से यही है।",
   "Review the existing customer in Money before recording the fee.":
     "शुल्क दर्ज करने से पहले Money में मौजूदा ग्राहक की जाँच करें।",
@@ -223,6 +230,8 @@ export const hi: Words = {
   "Remove that first.": "पहले उसे हटाएँ।",
   "Rename or remove yours first, so neither is overwritten.":
     "पहले अपना वाला नाम बदलें या हटाएँ, ताकि कोई भी ओवरराइट न हो।",
+  "Review the playbook again before trying the change again.":
+    "बदलाव दोबारा करने से पहले प्लेबुक की फिर से समीक्षा करें।",
   "Run a quality check": "गुणवत्ता जाँच चलाएँ",
   "Run the dry run again and agree to what it shows now.": "ड्राई रन फिर चलाएँ और जो अब दिखता है उस पर सहमत हों।",
   "Run the playbooks' daily clock": "प्लेबुक की रोज़ की घड़ी चलाएँ",
@@ -282,6 +291,9 @@ export const hi: Words = {
   "These answers need fixing: {invalid}.": "इन जवाबों को ठीक करना होगा: {invalid}।",
   "This package, or something it brings with it, changed since you looked at it.":
     "आपके देखने के बाद यह पैकेज, या इसके साथ आने वाला कुछ, बदल गया।",
+  "This playbook changed after it was reviewed.": "समीक्षा के बाद यह प्लेबुक बदल गई है।",
+  "This playbook is already being changed or reviewed in another request.":
+    "इस प्लेबुक में किसी दूसरे अनुरोध से बदलाव हो रहा है या उसकी समीक्षा चल रही है।",
   "This playbook needs engine {engine}; this engine is {value}.":
     "इस प्लेबुक को इंजन {engine} चाहिए; यह इंजन {value} है।",
   "This update is not from {text}, who made the version you have.":
@@ -301,6 +313,8 @@ export const hi: Words = {
   "Uses the AI you connected.": "आपके जोड़े गए AI का इस्तेमाल करता है।",
   "Uses your {title} account.": "आपके {title} खाते का इस्तेमाल करता है।",
   "Version {version} from the marketplace": "मार्केटप्लेस से संस्करण {version}",
+  "Wait for it to finish, then review the playbook again.":
+    "उसके पूरा होने का इंतज़ार करें, फिर प्लेबुक की दोबारा समीक्षा करें।",
   "What is installed from the marketplace": "मार्केटप्लेस से क्या इंस्टॉल है",
   "What left the sandbox mailboxes": "सैंडबॉक्स मेलबॉक्स से क्या बाहर गया",
   "Where packages come from": "पैकेज कहाँ से आते हैं",

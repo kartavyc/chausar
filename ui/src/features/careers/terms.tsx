@@ -49,12 +49,13 @@ export default function TermsScreen() {
                   {rows
                     .filter((r) => r.candidate_id)
                     .map((r) => (
-                      <Row
-                        stack
+                      <One
                         key={`${r.candidate_id}-${r.term}`}
                         title={`${name(r.candidate_id!)}: ${t(TERM[r.term])}`}
-                        sub={r.sentence && <span className="whitespace-pre-line">"{r.sentence}"</span>}
-                        meta={r.set_at && <span className="text-sm text-mute">{date(r.set_at)}</span>}
+                        term={r.term}
+                        row={r}
+                        owner={owner && r.term === "price"}
+                        onChange={() => void terms.refetch()}
                       />
                     ))}
                 </List>
@@ -69,17 +70,20 @@ export default function TermsScreen() {
 
 function One({
   term,
+  title = t(TERM[term]),
   row,
   owner,
   onChange,
 }: {
   term: Term;
+  title?: string;
   row?: TermRow;
   owner: boolean;
   onChange: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const set = row?.is_set ?? false;
+  const saved = set || row?.value != null || row?.sentence != null;
   const unset = useAction("careers.terms_set", {
     quiet: true,
     onSuccess: () => {
@@ -90,12 +94,12 @@ function One({
   return (
     <Row
       stack
-      title={t(TERM[term])}
+      title={title}
       sub={
-        set ? (
+        saved ? (
           <>
             <span className="block whitespace-pre-line text-fg">"{row?.sentence}"</span>
-            {row?.set_at && (
+            {set && row?.set_at && (
               <span className="block text-mute">{t("Decided {day}", { day: date(row.set_at) })}</span>
             )}
           </>
@@ -104,22 +108,26 @@ function One({
         )
       }
       meta={
-        set ? <Status tone="done">{t("Decided")}</Status> : <Status tone="quiet">{t("Not decided")}</Status>
+        set ? (
+          <Status tone="done">{t("Decided")}</Status>
+        ) : (
+          <Status tone="quiet">{saved ? t("Needs review") : t("Not decided")}</Status>
+        )
       }
       actions={
         owner &&
         !open && (
           <>
             <Button size="sm" onClick={() => setOpen(true)}>
-              {set ? t("Change") : t("Decide")}
+              {saved ? t("Change") : t("Decide")}
             </Button>
-            {set && (
+            {saved && (
               <Button
                 size="sm"
                 kind="ghost"
                 busy={unset.isPending}
                 title={t("From now on it is not stated, and people are told a person will explain.")}
-                onClick={() => unset.mutate({ term })}
+                onClick={() => unset.mutate({ term, candidate_id: row?.candidate_id })}
               >
                 {t("Stop stating it")}
               </Button>

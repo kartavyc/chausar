@@ -48,10 +48,10 @@ pub(super) fn last_clock_change(db: &Connection, ws: &str, candidate: &str) -> R
 }
 
 /// The same precedence as Careers: the latest set candidate price, or the latest workspace price.
-pub(super) fn price(db: &Connection, ws: &str, candidate: &str) -> Result<(i64, Money, String)> {
-    let (id, value, sentence): (i64, String, String) = db
+pub(super) fn price(db: &Connection, ws: &str, candidate: &str) -> Result<(i64, Money, Option<String>)> {
+    let (id, value, sentence): (i64, String, Option<String>) = db
         .query_row(
-            "SELECT id, value, sentence FROM careers_terms WHERE value IS NOT NULL AND sentence IS NOT NULL
+            "SELECT id, value, sentence FROM careers_terms WHERE value IS NOT NULL
            AND id IN (SELECT max(id) FROM careers_terms WHERE workspace_id=?1 AND term='price'
                       AND (candidate_id=?2 OR candidate_id IS NULL) GROUP BY candidate_id)
          ORDER BY candidate_id IS NOT NULL DESC LIMIT 1",

@@ -7,7 +7,9 @@ pub(super) use release::withheld;
 
 use crate::{engine, final_notice, live, load, report::Report, runtime, store};
 use chausar_business::{
+    money::calc::Line,
     objects::{self, Fields, Managed, NewObject, Source},
+    ops_objects::JOB_SEARCH_FEE_REVIEW_SOURCE,
     types::{self, Cardinality, FieldKind, TypeDef},
     writers,
 };
@@ -138,6 +140,10 @@ fn offer(db: &Connection, ws: &str, installation: &str, record: &str) -> Result<
     {
         return Err(Error::conflict("The price in Job search must match the playbook's service fee."));
     }
+    let sentence = sentence.filter(|s| amount.matches_price_sentence(s)).ok_or_else(|| {
+        Error::conflict("The saved fee wording needs review in Job search.")
+            .recovery("Correct the price sentence in Terms, then prepare a new fee letter.")
+    })?;
     let connection = params.get("desk_mailbox").and_then(Value::as_str).ok_or_else(unavailable)?.to_string();
     let tax = engine::billing::tax_terms(&pb, &params)?;
     let charge = charge_version(&amount, &tax);
@@ -170,22 +176,18 @@ fn offer(db: &Connection, ws: &str, installation: &str, record: &str) -> Result<
 }
 
 fn charge_version(amount: &Money, tax: &Option<(String, i64)>) -> String {
-    digest(json!([amount, tax]))
+    digest(json!([JOB_SEARCH_FEE_REVIEW_SOURCE, amount, tax]))
 }
 
-fn accepted_charge(db: &Connection, ws: &str, record: &str) -> Result<Option<(String, String)>> {
-    // Use the change that attached the new buyer. A later edit of a visible desk field cannot
-    // replace that record of what the owner approved. Old fees predate this binding.
-    Ok(db
-        .query_row(
-            "SELECT changes ->> '$.customer.to', changes ->> '$.fee_charge.to'
-         FROM object_changes WHERE workspace_id=?1 AND object_id=?2 AND kind='updated' AND source=?3
-           AND json_type(changes,'$.customer.to')='text' AND json_type(changes,'$.fee_charge.to')='text'
-         ORDER BY id LIMIT 1",
-            params![ws, record, TOOL],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?)
+fn already_bound(db: &Connection, ws: &str, record: &str) -> Result<bool> {
+    // An earlier bind, even under the old wording rules, prevents opening a second buyer.
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1
+         FROM object_changes WHERE workspace_id=?1 AND object_id=?2 AND kind='updated' AND source IN (?3, ?4)
+           AND json_type(changes,'$.customer.to')='text' AND json_type(changes,'$.fee_charge.to')='text')",
+        params![ws, record, TOOL, JOB_SEARCH_FEE_REVIEW_SOURCE],
+        |r| r.get(0),
+    )?)
 }
 
 pub(crate) fn check_charge(
@@ -196,14 +198,68 @@ pub(crate) fn check_charge(
     tax: &Option<(String, i64)>,
 ) -> Result<()> {
     let ws = c.workspace()?;
-    if let Some((accepted_buyer, charge)) = c.read(|db| accepted_charge(db, ws, record))?
-        && (accepted_buyer != buyer || charge != charge_version(price, tax))
-    {
-        return Err(Error::conflict(
-            "The invoice must match the buyer, price and tax in the reviewed fee reply.",
-        ));
+    c.read(|db| verify_charge(db, ws, record, buyer, price, tax))
+}
+
+fn invoice_changed() -> Error {
+    Error::conflict("The invoice must match the buyer, price and tax in the reviewed fee reply.")
+}
+
+fn verify_charge(
+    db: &Connection,
+    ws: &str,
+    record: &str,
+    buyer: &str,
+    price: &Money,
+    tax: &Option<(String, i64)>,
+) -> Result<()> {
+    // The general object operations reserve this source for the bind transaction. Older changes
+    // could record a buyer and charge without establishing what price the candidate was shown.
+    let reviewed: Option<(Option<String>, Option<String>)> = db
+        .query_row(
+            "SELECT changes ->> '$.customer.to', changes ->> '$.fee_charge.to'
+         FROM object_changes WHERE workspace_id=?1 AND object_id=?2 AND kind='updated' AND source=?3
+         GROUP BY object_id HAVING count(*)=1",
+            params![ws, record, JOB_SEARCH_FEE_REVIEW_SOURCE],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((Some(accepted_buyer), Some(charge))) = reviewed else {
+        return Err(Error::conflict("This fee agreement needs review before an invoice can be issued.")
+            .recovery("Check the original fee letter, the reply and any existing invoice in Money."));
+    };
+    if accepted_buyer != buyer || charge != charge_version(price, tax) {
+        return Err(invoice_changed());
     }
     Ok(())
+}
+
+/// Check an unissued playbook fee invoice against the exact reviewed fee, inside the transaction.
+pub(crate) fn verify_invoice_fee(
+    db: &Connection,
+    ws: &str,
+    record: &str,
+    invoice: &objects::Object,
+) -> Result<()> {
+    let field = |key| invoice.fields.get(key).ok_or_else(invoice_changed);
+    let buyer = field("customer")?.as_str().ok_or_else(invoice_changed)?;
+    let price = serde_json::from_value::<Money>(field("subtotal")?.clone()).map_err(|_| invoice_changed())?;
+    if field("taxable")? != field("subtotal")? || field("currency")?.as_str() != Some(price.currency.as_str())
+    {
+        return Err(invoice_changed());
+    }
+    let lines =
+        serde_json::from_value::<Vec<Line>>(field("lines")?.clone()).map_err(|_| invoice_changed())?;
+    let rate = lines.first().ok_or_else(invoice_changed)?.tax_bps;
+    if lines.iter().any(|line| line.tax_bps != rate || line.discount_bps != 0) {
+        return Err(invoice_changed());
+    }
+    let tax = match field("tax_treatment")?.as_str() {
+        Some("none") if rate == 0 => None,
+        Some(t @ ("single" | "igst" | "cgst_sgst" | "zero_rated_lut")) => Some((t.into(), rate)),
+        _ => return Err(invoice_changed()),
+    };
+    verify_charge(db, ws, record, buyer, &price, &tax)
 }
 
 struct Binding {
@@ -238,7 +294,7 @@ fn binding(
     }
     let reply = evidence::reply(db, ws, i, &offer)?;
     let sender_evidence = reply.sender_evidence(ws, &offer, authentication)?;
-    if accepted_charge(db, ws, &i.record)?.is_some()
+    if already_bound(db, ws, &i.record)?
         || [postal_address, state].into_iter().any(|part| !reply.text.contains(part))
     {
         return Err(changed());
@@ -386,7 +442,7 @@ pub(super) fn register(s: &mut Setup) {
                     return Err(changed());
                 }
                 writers::check(&c.actor, &b.buyer_type, &b.buyer, true)?;
-                let src = Source { source: Some(TOOL.into()) };
+                let src = Source { source: Some(JOB_SEARCH_FEE_REVIEW_SOURCE.into()) };
                 let buyer = objects::create(tx, ws, NewObject {
                     type_: "customer".into(), fields: b.buyer, links: vec![],
                     origin: Some(c.actor.to_string()), state: None,
@@ -400,6 +456,7 @@ pub(super) fn register(s: &mut Setup) {
                 }
                 let fields = json!({
                     "customer": buyer.id, "fee_agreed_on": b.day, "fee_charge": b.offer.charge,
+                    "fee_words": b.offer.quote.sentence,
                     "address": buyer.fields.get("address"), "region": buyer.fields.get("region"),
                     "asked": "nothing", "asked_about": null, "asked_version": null,
                     "asked_sequence": null, "asked_message_version": null

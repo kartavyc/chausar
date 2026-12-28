@@ -11,6 +11,16 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// Reserved for the transaction that binds the reviewed fee letter to a billing customer.
+pub const JOB_SEARCH_FEE_REVIEW_SOURCE: &str = "playbooks.job_search_fee_bind:price_reviewed";
+
+fn check_source(source: Option<&str>) -> chausar_kernel::Result<()> {
+    if source == Some(JOB_SEARCH_FEE_REVIEW_SOURCE) {
+        return Err(Error::invalid("Only the fee review can record this source."));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct LinkInput {
     pub rel: String,
@@ -120,12 +130,14 @@ async fn general_archive(c: Ctx, v: Value) -> chausar_kernel::Result<()> {
 
 async fn general_create(c: Ctx, v: Value) -> chausar_kernel::Result<()> {
     let i: Create = chausar_kernel::op::parse(v)?;
+    check_source(i.source.as_deref())?;
     let ws = c.workspace()?;
     c.read(|db| crm_guard::create(&c, db, ws, &types::get(db, ws, &i.type_)?, &i))
 }
 
 async fn general_update(c: Ctx, v: Value) -> chausar_kernel::Result<()> {
     let i: Update = chausar_kernel::op::parse(v)?;
+    check_source(i.source.as_deref())?;
     let ws = c.workspace()?;
     c.read(|db| {
         let o = objects::load_visible(db, ws, &i.id)?;
@@ -179,6 +191,7 @@ pub fn register(s: &mut Setup) {
             .describe("Create a customer, lead, project or any other record. Fields are checked against the type; relation fields take the other record's id.")
             .facts(|v| Facts { summary: Some(format!("Create a {}", id_of(v, "type"))), ..Default::default() }),
         |c: Ctx, i: Create| async move {
+            check_source(i.source.as_deref())?;
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
                 let t = types::get(tx, &ws, &i.type_)?;
@@ -211,6 +224,7 @@ pub fn register(s: &mut Setup) {
             .ready(general_update)
             .facts(|v| object_fact(&id_of(v, "id"), "Change a record".into())),
         |c: Ctx, i: Update| async move {
+            check_source(i.source.as_deref())?;
             let ws = c.workspace()?.to_string();
             let now = c.k.now();
             c.write(|tx| {

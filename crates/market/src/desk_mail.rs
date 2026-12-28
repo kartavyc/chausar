@@ -1,6 +1,6 @@
 //! Desk mail can leave only while the candidate is still being served, except for their last letter.
 
-use crate::{final_notice, job_search_fee, live, load, report::Report, runtime, store};
+use crate::{engine::billing, final_notice, job_search_fee, live, load, report::Report, runtime, store};
 use chausar_kernel::address::Address;
 use chausar_kernel::{Releasing, Result, Withheld};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -24,11 +24,11 @@ pub(super) fn withheld(c: &Connection, ws: &str, message: &Releasing<'_>) -> Res
     let fields: Value = serde_json::from_str(&fields)?;
     let candidate = if let Some(reference) = fields["ref"].as_str() {
         c.query_row(
-            "SELECT c.id, c.state, c.opted_out_at IS NOT NULL, coalesce(k.state='paused',0)
+            "SELECT c.id, c.state, c.opted_out_at IS NOT NULL, coalesce(k.state='paused',0), c.email
              FROM careers_candidates c LEFT JOIN careers_clocks k ON k.workspace_id=c.workspace_id AND k.id=c.id
              WHERE c.workspace_id=? AND c.ref=?",
             params![ws, reference],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?, r.get::<_, bool>(3)?)),
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?, r.get::<_, bool>(3)?, r.get::<_, Option<String>>(4)?)),
         )
         .optional()?
     } else {
@@ -36,8 +36,8 @@ pub(super) fn withheld(c: &Connection, ws: &str, message: &Releasing<'_>) -> Res
     };
     let linked = fields["candidate"].as_str().filter(|id| !id.is_empty());
     match (state.as_str(), candidate.as_ref()) {
-        ("enquired", None) if linked.is_none() => Ok(None),
-        ("enquired" | "invited" | "joining" | "active", Some((candidate, stage, false, paused)))
+        ("enquired", None) if linked.is_none() && !message.files => Ok(None),
+        ("enquired" | "invited" | "joining" | "active", Some((candidate, stage, false, paused, email)))
             if linked == Some(candidate.as_str()) && stage != "closed" =>
         {
             if let (Some(draft), Some((boundary, _))) =
@@ -49,9 +49,17 @@ pub(super) fn withheld(c: &Connection, ws: &str, message: &Releasing<'_>) -> Res
             if *paused {
                 return Ok(Some(Withheld::Never(PAUSED.into())));
             }
-            job_search_fee::withheld(c, ws, id, &fields, message)
+            if let Some(reason) = job_search_fee::withheld(c, ws, id, &fields, message)? {
+                return Ok(Some(reason));
+            }
+            if message.files && !current_file_recipient(c, ws, id, &fields, email.as_deref(), message)? {
+                return Ok(Some(Withheld::Never(
+                    "Verify the candidate's private service email and confirm it in their Candidate file before preparing a new message.".into(),
+                )));
+            }
+            billing::withhold_invoice_letter(c, ws, id, &fields, message)
         }
-        ("leaving", Some((id, stage, false, _))) if linked == Some(id.as_str()) && stage == "closed" => {
+        ("leaving", Some((id, stage, false, _, _))) if linked == Some(id.as_str()) && stage == "closed" => {
             let Some((boundary, event)) = final_notice::lifecycle(c, ws, id)? else { return Ok(closed()) };
             if event != "close" {
                 return Ok(closed());
@@ -60,6 +68,45 @@ pub(super) fn withheld(c: &Connection, ws: &str, message: &Releasing<'_>) -> Res
         }
         _ => Ok(closed()),
     }
+}
+
+fn current_file_recipient(
+    c: &Connection,
+    ws: &str,
+    record: &str,
+    fields: &Value,
+    candidate_email: Option<&str>,
+    message: &Releasing<'_>,
+) -> Result<bool> {
+    let Some(draft) = &message.prepared else { return Ok(false) };
+    let exact = |email: Option<&str>| {
+        email.and_then(|raw| Address::parse(raw, Some("email")).ok()).as_ref() == Some(message.to)
+    };
+    if fields["service_email_confirmed"] != true
+        || !exact(fields["email"].as_str())
+        || !exact(candidate_email)
+    {
+        return Ok(false);
+    }
+    // Careers checks the owner's confirmation. Even after reconfirmation, a draft with files
+    // predating a change of address or identity must be prepared again. Event order also handles
+    // a change and reversal within the same millisecond.
+    c.query_row(
+        "SELECT EXISTS (
+           SELECT 1 FROM events prepared WHERE prepared.workspace_id=?1 AND prepared.entity_id=?2
+             AND prepared.topic='outreach_sequences' AND prepared.kind='created'
+             AND NOT EXISTS (SELECT 1 FROM events changed WHERE changed.workspace_id=?1 AND changed.seq>prepared.seq
+                 AND ((changed.entity_id=?3 AND changed.topic='objects' AND changed.kind='updated'
+                       AND EXISTS (SELECT 1 FROM json_each(changed.data -> '$.changed')
+                                   WHERE value IN ('email','ref','candidate','service_email_confirmed')))
+                      OR (changed.entity_id=?4 AND changed.topic='careers_candidates' AND changed.kind='changed'
+                          AND changed.data ->> '$.what'='updated'))))
+         AND NOT EXISTS (SELECT 1 FROM objects other WHERE other.workspace_id=?1 AND other.id<>?3
+             AND other.type='js_client' AND other.archived_at IS NULL AND other.merged_into IS NULL
+             AND (other.fields ->> '$.candidate'=?4 OR other.fields ->> '$.ref'=?5))",
+        params![ws, draft.sequence, record, fields["candidate"].as_str(), fields["ref"].as_str()],
+        |r| r.get(0),
+    ).map_err(Into::into)
 }
 
 fn final_letter(

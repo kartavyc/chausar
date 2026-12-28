@@ -28,6 +28,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 mod binding;
+mod delivery;
+pub(crate) use delivery::withhold_invoice_letter;
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct BillInput {
@@ -435,7 +437,11 @@ impl<'a> Run<'a> {
             .iter()
             .map(|l| l["unit_minor"].as_i64().unwrap_or(0) * l["qty"].as_i64().unwrap_or(0))
             .sum();
-        if pb.manifest.id == "job-search-service" && rule.id == "service" {
+        let key = self.key(rule, rid, &when);
+        if pb.manifest.id == "job-search-service"
+            && rule.id == "service"
+            && !self.c.read(|db| binding::has_issued_claim(db, self.c.workspace()?, &key))?
+        {
             let price = chausar_kernel::Money { minor: amount, currency: self.currency.clone() };
             crate::job_search_fee::check_charge(self.c, rid, &customer, &price, &tax)?;
         }
@@ -476,7 +482,7 @@ impl<'a> Run<'a> {
             input["due_days"] = json!(d.to_i64());
         }
         Ok(Some(Planned {
-            key: self.key(rule, rid, &when),
+            key,
             rule: rule.id.clone(),
             record: rid.to_string(),
             when,
@@ -497,17 +503,14 @@ impl<'a> Run<'a> {
     /// so a run stopped between issuing and the letter writes the letter, and no other run writes it twice.
     async fn already(&self, p: &Planned, base: Value, inv: String, terms: &str) -> Result<Value> {
         let c = self.c;
-        let now = c.call("objects.get", json!({"id": inv})).await?;
-        if now["state"] == "draft" {
-            let ws = c.workspace()?;
-            // The job-search plan has just checked the reviewed agreement. Its draft must also
-            // match that plan. Monthly bills keep the original terms until explicitly adjusted.
-            let agreed_fee = self.pb.manifest.id == "job-search-service" && p.rule == "service";
-            c.write(|tx| binding::verify_link(tx, ws, &p.key, &inv, terms, agreed_fee))?;
+        c.call("objects.get", json!({"id": inv})).await?;
+        let ws = c.workspace()?;
+        let now = c.write(|tx| binding::recover(tx, ws, &inv, p, terms))?;
+        if now.state.as_deref() == Some("draft") {
             return Ok(merge(base, json!({"invoice": inv, "already": true})));
         }
-        let number = now["fields"]["number"].as_str().unwrap_or("").to_string();
-        let record = base["record"].as_str().unwrap_or("").to_string();
+        let number = now.fields["number"].as_str().unwrap_or_default();
+        let record = &p.record;
         let mut letter = "none";
         if !number.is_empty()
             && let Ok(r) = c.call("objects.get", json!({"id": record})).await
@@ -516,7 +519,7 @@ impl<'a> Run<'a> {
                 c.call("outreach.list", json!({"about": {"type": kind, "id": record}, "limit": 200})).await
         {
             for seq in page["sequences"].as_array().into_iter().flatten() {
-                if !seq["subject"].as_str().unwrap_or("").contains(&number) {
+                if !seq["subject"].as_str().unwrap_or("").contains(number) {
                     continue;
                 }
                 if seq["sent"].as_i64().unwrap_or(0) > 0 {
@@ -531,7 +534,7 @@ impl<'a> Run<'a> {
         Ok(merge(
             base,
             json!({"invoice": inv, "already": true, "issued": true, "number": number,
-                   "issue_date": now["fields"]["issue_date"], "letter": letter}),
+                   "issue_date": now.fields["issue_date"], "letter": letter}),
         ))
     }
 
@@ -574,7 +577,7 @@ impl<'a> Run<'a> {
                     if prior.is_none() {
                         // The old code could have committed an orphan whose fields were then edited.
                         // An empty legacy link cannot establish whether a draft already exists.
-                        return Err(Error::conflict("An interrupted bill could not be linked to an invoice. Review the customer's invoices in Money."));
+                        return Err(Error::conflict(binding::RECONCILE));
                     }
                     tx.execute(
                         "UPDATE market_bills SET claimed_at=?3, invoice_terms=?4, adjust_from=?5, amount_minor=?6, currency=?7, notes=?8
@@ -903,13 +906,11 @@ async fn adjust(run: &Run<'_>, i: &BillInput, period: &str) -> Result<Value> {
     let planned = run.plan(rule, rid, period).await?;
     let now = planned.as_ref().map(|p| p.amount).unwrap_or(0);
     let current = run.c.call("objects.get", json!({"id": inv})).await?;
+    if let Some(p) = &planned {
+        let terms = binding::planned(&p.input)?;
+        run.c.write(|tx| binding::recover(tx, ws, &inv, p, &terms))?;
+    }
     if now == had {
-        if current["state"] == "draft"
-            && let Some(p) = &planned
-        {
-            let terms = binding::planned(&p.input)?;
-            run.c.write(|tx| binding::verify_link(tx, ws, &key, &inv, &terms, false))?;
-        }
         return Ok(json!({"outcome": "unchanged", "invoice": inv}));
     }
     if current["state"] == "draft" {

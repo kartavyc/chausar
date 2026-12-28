@@ -539,6 +539,104 @@ async fn a_linked_legacy_draft_can_be_checked_and_then_issued() {
     w.k.shutdown().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn two_historical_claims_to_one_issued_invoice_leave_no_letter_to_queue() {
+    let w = World::new(answers()).await;
+    let asha = w.client("Asha Stores", "monthly").await;
+    let bela = w.client("Bela Works", "monthly").await;
+    for client in [&asha, &bela] {
+        w.mv(client, "start").await;
+    }
+    w.to(at("2026-12-02", 4.0));
+    let first = w.bill("2026-11").await.unwrap();
+    let invoices = drafts(&first);
+    assert_eq!(invoices.len(), 2, "{first:#}");
+    let id = &invoices.iter().find(|d| d["record"] == asha.as_str()).unwrap()["invoice"];
+    let issued = w.c.call("money.invoice_issue", json!({"id": id})).await.unwrap();
+    assert_eq!(issued["state"], "issued");
+
+    // The older ledger recorded the link without an exact terms fingerprint. Both rows still
+    // have their own client and period, but only Asha's customer belongs to this invoice.
+    w.k.db()
+        .write(|tx| {
+            assert_eq!(
+                tx.execute(
+                    "UPDATE market_bills SET invoice=?1, invoice_terms=NULL WHERE installation=?2",
+                    rusqlite::params![id.as_str().unwrap(), w.inst],
+                )?,
+                2
+            );
+            Ok(())
+        })
+        .unwrap();
+
+    let repeat = w.bill("2026-11").await.unwrap();
+    for field in ["drafts", "issued", "to_go_on"] {
+        assert_eq!(repeat[field], json!([]), "{repeat:#}");
+    }
+    let problems = repeat["problems"].as_array().unwrap();
+    assert_eq!(problems.len(), 2, "{repeat:#}");
+    for client in [&asha, &bela] {
+        assert!(problems.iter().any(|p| p["record"].as_str() == Some(client.as_str())
+            && p["problem"].as_str().unwrap().contains("Review the customer's invoices in Money")));
+    }
+    assert!(w.insights().await.contains("Review the customer's invoices in Money"));
+    let queued: i64 =
+        w.k.db()
+            .read(|db| Ok(db.query_row("SELECT count(*) FROM outreach_steps", [], |r| r.get(0))?))
+            .unwrap();
+    assert_eq!(queued, 0);
+    assert_eq!(w.invoices(&asha).await.len(), 1);
+    assert_eq!(w.invoices(&bela).await.len(), 1);
+    w.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_unique_issued_legacy_claim_recovers_only_with_its_original_terms_and_buyer() {
+    let w = World::new(answers()).await;
+    let asha = w.client("Asha Stores", "monthly").await;
+    let bela = w.client("Bela Works", "monthly").await;
+    w.mv(&asha, "start").await;
+    w.to(at("2026-12-02", 4.0));
+    let first = w.bill("2026-11").await.unwrap();
+    let id = &first["drafts"][0]["invoice"];
+    let issued = w.c.call("money.invoice_issue", json!({"id": id})).await.unwrap();
+    assert_eq!(issued["fields"]["issue_date"], issued["fields"]["supply_date"]);
+    w.k.db()
+        .write(|tx| {
+            tx.execute(
+                "UPDATE market_bills SET invoice_terms=NULL WHERE invoice=?1",
+                [id.as_str().unwrap()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let recovered = w.bill("2026-11").await.unwrap();
+    assert_eq!(recovered["problems"], json!([]), "{recovered:#}");
+    assert_eq!(recovered["issued"][0]["invoice"], *id);
+    assert_eq!(recovered["to_go_on"][0]["invoice"], *id);
+    let terms: String =
+        w.k.db()
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT invoice_terms FROM market_bills WHERE invoice=?1",
+                    [id.as_str().unwrap()],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap();
+    assert!(!terms.is_empty());
+
+    let other_buyer = w.org(&bela).await;
+    w.c.call("objects.update", json!({"id": asha, "fields": {"customer": other_buyer}})).await.unwrap();
+    let changed = w.bill("2026-11").await.unwrap();
+    assert_eq!(changed["issued"], json!([]), "{changed:#}");
+    assert_eq!(changed["to_go_on"], json!([]), "{changed:#}");
+    assert_eq!(changed["problems"].as_array().unwrap().len(), 1);
+    w.k.shutdown().await;
+}
+
 /// More records than one page are all billed.
 #[tokio::test(flavor = "multi_thread")]
 async fn every_page_is_read() {

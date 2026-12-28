@@ -46,7 +46,7 @@ export function TermForm({
   onClose: () => void;
   onDone: () => void;
 }) {
-  const was = row?.is_set ? row.value : null;
+  const was = row?.value;
   const priced = term === "price" || term === "renewal";
   const [price, setPrice] = useState<Money | null>(() => paid(term, was));
   const [numbers, setNumbers] = useState<Record<string, string>>(() =>
@@ -89,7 +89,8 @@ export function TermForm({
       className="flex max-w-xl flex-col gap-3 pb-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (value !== null && sentence.trim()) save.mutate({ term, value, sentence: sentence.trim() });
+        if (value !== null && sentence.trim())
+          save.mutate({ term, value, sentence: sentence.trim(), candidate_id: row?.candidate_id });
       }}
     >
       {priced && (
@@ -100,7 +101,11 @@ export function TermForm({
       {fields}
       <Field
         label={t("The exact sentence people are told")}
-        hint={t("This sentence, word for word, is the only way it is ever stated.")}
+        hint={
+          term === "price"
+            ? t("Write ‘The service costs’ followed by the price with its currency and a period.")
+            : t("This sentence, word for word, is the only way it is ever stated.")
+        }
       >
         <Textarea value={sentence} onChange={(e) => setSentence(e.target.value)} />
       </Field>

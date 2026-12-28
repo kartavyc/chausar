@@ -250,6 +250,8 @@ export const hi: Words = {
   "Only the candidate can say this, and there is no message of theirs to show it.":
     "यह सिर्फ़ उम्मीदवार कह सकता है, और इसे दिखाने वाला उनका कोई संदेश नहीं है।",
   "Only the owner decides commercial terms.": "व्यावसायिक शर्तें सिर्फ़ मालिक तय करते हैं।",
+  "Write a single price in the same amount and currency as the decision.":
+    "एक ही कीमत लिखें, जिसकी रकम और मुद्रा तय किए गए मूल्य से मेल खाती हो।",
   "Open Moving over to see what is left to do.": 'क्या करना बाकी है, यह देखने के लिए "स्थानांतरण" खोलें।',
   "Open a candidate": "उम्मीदवार खोलें",
   "Open a role": "पद खोलें",

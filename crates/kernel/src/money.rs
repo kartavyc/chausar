@@ -4,6 +4,8 @@ use crate::error::{Error, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+mod price_sentence;
+
 /// GSTIN check: format plus the mod-36 checksum. Returns the two-digit state code.
 pub fn gstin_state(gstin: &str) -> Result<String> {
     const A: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
