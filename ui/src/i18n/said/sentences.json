@@ -17845,6 +17845,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "Take over the tab and check the payment before continuing.",
+      "crate": "browser"
+    },
+    {
       "text": "Take over the tab first.",
       "crate": "browser"
     },
@@ -19951,6 +19955,10 @@
     {
       "text": "The check script returned too much.",
       "crate": "workflows"
+    },
+    {
+      "text": "The checkout amount or currency is unclear.",
+      "crate": "browser"
     },
     {
       "text": "The clipboard cannot be read here.",
