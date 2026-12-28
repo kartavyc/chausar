@@ -8273,7 +8273,7 @@ export type MarketDetail = {
   values: MarketValue[];
   /** For an installed package with an update: what the new version changes, and powers it adds. */
   update_changes?: MarketUpdate | null;
-  /** The connector card, tool or playbook folder behind it, as their owners give them. */
+  /** The connector card, tool, agent template or playbook files behind it. */
   about?: unknown;
 };
 
@@ -8281,6 +8281,10 @@ export type MarketDraft = {
   kind: MarketPackageKind;
   /** A local agent, skill, workflow or dashboard id, or a playbook installation. */
   item: string;
+  /** Only explicitly assigned, reviewed text skills of the selected agent. */
+  skill_ids?: string[];
+  /** Only paused recurring prompts for that agent. */
+  routine_ids?: string[];
   version: string;
   changes: string;
 };
@@ -8465,7 +8469,7 @@ export type MarketListing = {
 
 /** Something an install made, through its owner's operation. */
 export type MarketMade = {
-  /** agent | skill | workflow | dashboard | mcp */
+  /** agent | skill | routine | workflow | dashboard | mcp */
   kind: string;
   id: string;
   /** The version of it this package last put in place, for going back. */
@@ -9057,6 +9061,8 @@ export type McpServer = {
   /** The owner's list of tools, shared by all accounts of one server. None: everything it lists. */
   selection?: McpSelection | null;
   last_error?: string | null;
+  /** Present only while an authorization failure awaits verified discovery. */
+  reconnect_epoch?: string | null;
   /** Switched off: nothing starts it and agents do not see its tools. */
   enabled: boolean;
   /** The saved team has switched off this personal server. Its configuration stays saved. */

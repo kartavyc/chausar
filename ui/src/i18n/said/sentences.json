@@ -3533,6 +3533,10 @@
       "crate": "server"
     },
     {
+      "text": "Check the agent, its assigned text skills and its paused routines before sharing.",
+      "crate": "market"
+    },
+    {
       "text": "Check the app client ID and try again.",
       "crate": "connect"
     },
@@ -4451,6 +4455,10 @@
     {
       "text": "Choose an agent routine for a test conversation.",
       "crate": "workflows"
+    },
+    {
+      "text": "Choose an agent to share skills or routines with it.",
+      "crate": "market"
     },
     {
       "text": "Choose an agent.",
@@ -14549,6 +14557,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Review the new template before removing the old one and installing it again.",
+      "crate": "market"
+    },
+    {
       "text": "Review the open invoice letter in Outreach. Stop it if it is out of date, then run billing again.",
       "crate": "market"
     },
@@ -20970,7 +20982,7 @@
     },
     {
       "text": "The server did not accept the sign-in.",
-      "crate": "connect"
+      "crate": "agents"
     },
     {
       "text": "The server did not confirm the model you selected. Choose again.",
@@ -23339,6 +23351,10 @@
     {
       "text": "This team is already saved. Open it to continue.",
       "crate": "server"
+    },
+    {
+      "text": "This template’s skills, routines or limits changed.",
+      "crate": "market"
     },
     {
       "text": "This text was just typed and the field holds it. It is not typed twice.",

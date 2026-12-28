@@ -2,6 +2,12 @@ import type { Words } from "../../said-match";
 
 /** What the market crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check the agent, its assigned text skills and its paused routines before sharing.":
+    "शेयर करने से पहले एजेंट, उसे दिए गए टेक्स्ट कौशल और रोकी गई दिनचर्याएँ जाँचें।",
+  "Choose an agent to share skills or routines with it.": "कौशल या दिनचर्याएँ साथ में शेयर करने के लिए एजेंट चुनें।",
+  "Review the new template before removing the old one and installing it again.":
+    "पुराना टेम्पलेट हटाकर दोबारा इंस्टॉल करने से पहले नया टेम्पलेट जाँचें।",
+  "This template’s skills, routines or limits changed.": "इस टेम्पलेट के कौशल, दिनचर्याएँ या सीमाएँ बदल गई हैं।",
   "This agent is no longer available.": "यह एजेंट अब उपलब्ध नहीं है।",
   "Review the installed agent in Marketplace.": "मार्केटप्लेस में इंस्टॉल किया हुआ एजेंट जाँचें।",
   "The installed skill no longer matches this template.": "इंस्टॉल किया हुआ कौशल अब इस टेम्पलेट से मेल नहीं खाता।",
