@@ -1,0 +1,425 @@
+{
+  "id": "approve-copy",
+  "title": "Approve the exact WhatsApp pilot copy",
+  "summary": "Review the rendered promotional message and store the exact approved text and shop scope.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "batch",
+        "kind": "tool",
+        "title": "Read batch",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 165
+        }
+      },
+      {
+        "id": "shop",
+        "kind": "tool",
+        "title": "Read shop",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.batch.output.fields.shop }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 330
+        }
+      },
+      {
+        "id": "inputs",
+        "kind": "tool",
+        "title": "Run campaign inputs",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "check": "campaign_inputs"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 495
+        }
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Is this a draft on the verified shop and in its agreed language?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.inputs.output.pass }}",
+              "op": "is_true"
+            },
+            {
+              "value": "{{ nodes.batch.output.state }}",
+              "op": "eq",
+              "to": "draft"
+            },
+            {
+              "value": "{{ nodes.shop.output.state }}",
+              "op": "eq",
+              "to": "verified"
+            },
+            {
+              "value": "{{ nodes.shop.output.fields.language }}",
+              "op": "eq",
+              "to": "{{ nodes.batch.output.fields.language }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 660
+        }
+      },
+      {
+        "id": "draft",
+        "kind": "tool",
+        "title": "Render campaign copy",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "message": "campaign-copy"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "footer",
+        "kind": "tool",
+        "title": "Run stop line",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "check": "stop_line",
+            "text": "{{ nodes.draft.output.body }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 165
+        }
+      },
+      {
+        "id": "wording",
+        "kind": "condition",
+        "title": "Does the copy retain the opt-out instruction?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.footer.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 330
+        }
+      },
+      {
+        "id": "approve",
+        "kind": "human",
+        "title": "Owner decision",
+        "config": {
+          "question": "Approve these exact campaign words after checking the offer terms, availability and chosen language?",
+          "details": "{{ nodes.draft.output.body }}",
+          "choices": [
+            {
+              "id": "accept",
+              "label": "Approve this exact copy"
+            },
+            {
+              "id": "hold",
+              "label": "Keep on hold"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 495
+        }
+      },
+      {
+        "id": "latest_shop",
+        "kind": "tool",
+        "title": "Read latest shop",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.batch.output.fields.shop }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 660
+        }
+      },
+      {
+        "id": "same_shop",
+        "kind": "condition",
+        "title": "Is this the shop and scope just reviewed?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.latest_shop.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.shop.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "snapshot",
+        "kind": "code",
+        "title": "Bind the copy to the account, promotion and review time",
+        "config": {
+          "code": "return {...input,at:new Date(input.at).toISOString()};",
+          "input": {
+            "body": "{{ nodes.draft.output.body }}",
+            "batch": "{{ nodes.batch.output.fields.batch_ref }}",
+            "account": "{{ nodes.shop.output.fields.account_ref }}",
+            "language": "{{ nodes.batch.output.fields.language }}",
+            "facts": "{{ nodes.batch.output.fields.facts_ref }}",
+            "at": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 165
+        }
+      },
+      {
+        "id": "approval",
+        "kind": "tool",
+        "title": "Save approval",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.batch.output.id }}",
+            "version": "{{ nodes.batch.output.version }}",
+            "fields": {
+              "copy_review": "{{ nodes.snapshot.output.result }}"
+            }
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 330
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "approve_transition",
+        "kind": "tool",
+        "title": "Record approve copy",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "event": "approve_copy"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 495
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "accepted",
+        "kind": "end",
+        "title": "Exact campaign copy approved.",
+        "config": {
+          "result": {
+            "status": "approved",
+            "body": "{{ nodes.draft.output.body }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 660
+        }
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "Only a complete draft for a verified shop can be approved.",
+        "config": {
+          "result": {
+            "status": "blocked"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        },
+        "join": "any"
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "The owner held copy review.",
+        "config": {
+          "result": {
+            "status": "held"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 165
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Records changed. Read the current records and start again.",
+        "config": {
+          "result": {
+            "status": "stale"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 330
+        },
+        "join": "any"
+      }
+    ],
+    "edges": [
+      {
+        "from": "approval",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "approve_transition",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "batch"
+      },
+      {
+        "from": "batch",
+        "to": "shop"
+      },
+      {
+        "from": "shop",
+        "to": "inputs"
+      },
+      {
+        "from": "inputs",
+        "to": "eligible"
+      },
+      {
+        "from": "eligible",
+        "to": "draft",
+        "port": "yes"
+      },
+      {
+        "from": "eligible",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "draft",
+        "to": "footer"
+      },
+      {
+        "from": "footer",
+        "to": "wording"
+      },
+      {
+        "from": "wording",
+        "to": "approve",
+        "port": "yes"
+      },
+      {
+        "from": "wording",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "approve",
+        "to": "latest_shop",
+        "port": "accept"
+      },
+      {
+        "from": "approve",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "latest_shop",
+        "to": "same_shop"
+      },
+      {
+        "from": "same_shop",
+        "to": "snapshot",
+        "port": "yes"
+      },
+      {
+        "from": "same_shop",
+        "to": "stale",
+        "port": "no"
+      },
+      {
+        "from": "snapshot",
+        "to": "approval"
+      },
+      {
+        "from": "approval",
+        "to": "approve_transition"
+      },
+      {
+        "from": "approve_transition",
+        "to": "accepted"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "batch_id",
+        "label": "Batch id",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

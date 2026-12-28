@@ -1,0 +1,97 @@
+types:
+  - name: wba_request
+    title: WhatsApp setup enquiry
+    plural: WhatsApp setup enquiries
+    icon: inbox
+    description: A shop or a permissioned introduction waiting for one service reply.
+    title_field: shop_name
+    fields:
+      - {name: shop_name, title: Shop name, kind: text, required: true}
+      - {name: contact_name, title: Shop contact, kind: text, required: true}
+      - {name: work_email, title: Work email, kind: email, required: true, sensitive: true}
+      - {name: source_kind, title: Enquiry channel, kind: select, options: [inbound, introduction], required: true}
+      - {name: reply_ref, title: Permission to reply reference, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: waiting, explain: The request is waiting for a desk reply.}
+        - {name: logged, explain: The desk matched the request to a shop record., final: true}
+      transitions:
+        - {from: waiting, event: log, to: logged, by: [owner, system]}
+  - name: wba_shop
+    title: WhatsApp shop setup
+    plural: WhatsApp shop setups
+    icon: store
+    description: The owner-operated account, setup evidence and first-party permission register for one shop.
+    title_field: shop_name
+    fields:
+      - {name: shop_name, title: Public shop name, kind: text, required: true}
+      - {name: contact_name, title: Shop contact, kind: text, required: true}
+      - {name: work_email, title: Work email, kind: email, required: true, sensitive: true}
+      - {name: source_kind, title: Enquiry channel, kind: select, options: [inbound, introduction]}
+      - {name: request, title: Original request, kind: relation, to: wba_request}
+      - {name: customer, title: Billed organisation, kind: relation, to: organisation}
+      - {name: route, title: Agreed route, kind: select, options: [app, platform, migration]}
+      - {name: list_origin, title: Audience origin, kind: select, options: [first_party, unproven, bought, scraped]}
+      - {name: account_ref, title: Owner's opaque account reference, kind: text, sensitive: true}
+      - {name: operator, title: Owner-side operator, kind: text, sensitive: true}
+      - {name: hours, title: Public opening hours, kind: text}
+      - {name: pickup, title: Public pickup or service instructions, kind: text}
+      - {name: language, title: Language for campaign and permission, kind: select, options: [en, hi]}
+      - {name: brief_ref, title: Signed scope and verified public facts reference, kind: text, sensitive: true}
+      - {name: catalogue, title: Approved catalogue rows, kind: json}
+      - {name: setup_proof, title: Redacted setup evidence, kind: json, sensitive: true}
+      - {name: register, title: First-party permission rows, kind: json, sensitive: true}
+      - {name: suppression, title: Current account-level suppression snapshot, kind: json, sensitive: true}
+      - {name: pilot_reservation, title: Issued pilot reservation, kind: json, sensitive: true}
+    states:
+      states:
+        - {name: enquiry, explain: The desk has an owner request to consider.}
+        - {name: agreed, explain: The shop and desk agree the route and fee.}
+        - {name: configuring, explain: The owner is entering and checking settings.}
+        - {name: verified, explain: The owner verified the setup evidence. A pilot may enter review.}
+        - {name: closed, explain: The shop is declined or paused and campaigns stay on hold., final: true}
+      transitions:
+        - {from: enquiry, event: agree, to: agreed, guard: "fields.route == 'app' and not empty(fields.brief_ref)", by: [owner]}
+        - {from: agreed, event: configure, to: configuring, by: [owner]}
+        - {from: configuring, event: verify, to: verified, guard: "not empty(fields.setup_proof)", by: [owner, system]}
+        - {from: enquiry, event: close, to: closed, by: [owner]}
+        - {from: agreed, event: close, to: closed, by: [owner]}
+        - {from: configuring, event: close, to: closed, by: [owner]}
+        - {from: verified, event: close, to: closed, by: [owner]}
+  - name: wba_campaign
+    title: WhatsApp pilot batch
+    plural: WhatsApp pilot batches
+    icon: message-square
+    description: The approved wording, time-limited manual handoff and reconciled observation for one owner-run pilot batch.
+    title_field: label
+    fields:
+      - {name: label, title: Batch title, kind: text, required: true}
+      - {name: shop, title: Shop setup, kind: relation, to: wba_shop, required: true}
+      - {name: batch_ref, title: Stable campaign reference within the shop, kind: text, required: true}
+      - {name: language, title: Campaign language, kind: select, options: [en, hi], required: true}
+      - {name: offer, title: Owner-checked offer and terms, kind: long_text}
+      - {name: action_line, title: Customer action, kind: text}
+      - {name: facts_ref, title: Offer terms and availability evidence, kind: text, sensitive: true}
+      - {name: copy_review, title: Exact copy approved by the owner, kind: json, sensitive: true}
+      - {name: preflight, title: Candidate keys and live preview evidence, kind: json, sensitive: true}
+      - {name: handoff, title: One-time handoff record, kind: json, sensitive: true}
+      - {name: observation, title: Owner's redacted per-key observation, kind: json, sensitive: true}
+      - {name: result, title: Reconciled evidence references and totals, kind: json, sensitive: true}
+      - {name: delivered_count, title: Confirmed deliveries, kind: integer}
+      - {name: reply_count, title: Unique recipients who replied, kind: integer}
+      - {name: stop_count, title: Unique recipients who opted out, kind: integer}
+      - {name: unresolved_count, title: Attempts with unresolved status, kind: integer}
+    states:
+      states:
+        - {name: draft, explain: The offer is being prepared for review.}
+        - {name: approved, explain: One exact message is approved. No audience has been released.}
+        - {name: handed_off, explain: A one-time manual window was issued. Settle it before considering any new attempt.}
+        - {name: reconciled, explain: The owner's observation reconciles the handoff., final: true}
+        - {name: cancelled, explain: The batch was cancelled before handoff., final: true}
+      transitions:
+        - {from: draft, event: approve_copy, to: approved, guard: "not empty(fields.copy_review.body)", by: [owner, system]}
+        - {from: approved, event: issue_handoff, to: handed_off, guard: "not empty(fields.handoff.at)", by: [owner, system]}
+        - {from: handed_off, event: reconcile, to: reconciled, guard: "not empty(fields.result.evidence)", by: [owner, system]}
+        - {from: approved, event: reopen, to: draft, guard: "empty(fields.handoff.at)", by: [owner]}
+        - {from: draft, event: cancel, to: cancelled, by: [owner]}
+        - {from: approved, event: cancel, to: cancelled, guard: "empty(fields.handoff.at)", by: [owner]}

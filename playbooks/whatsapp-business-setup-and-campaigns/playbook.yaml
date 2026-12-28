@@ -1,0 +1,58 @@
+format: 1
+id: whatsapp-business-setup-and-campaigns
+version: 1.0.0
+title: WhatsApp Business storefront and first campaign
+summary: Prepare an owner-operated shop setup, review first-party permission, approve exact copy, and reconcile evidence of a manual pilot.
+category: marketing
+tags: [whatsapp, catalogue, consent, local-retail]
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en, hi]
+currency: INR
+icon: message-square
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+parameters:
+  - {id: desk_name, question: What is your setup desk called?, kind: text, sample: Courtyard Setup Desk, shareable: false}
+  - {id: owner_name, question: Who signs a reply from the desk?, kind: text, sample: Kavita, shareable: false}
+  - {id: desk_mailbox, question: Which desk inbox handles owner enquiries?, kind: connection, required: false, sample: con_desk}
+  - {id: setup_fee, question: What fee do you quote for a verified setup before tax?, kind: money, sample: "5500"}
+  - {id: due_days, question: How many days are given to pay a setup invoice?, kind: integer, default: 14}
+  - {id: tax_treatment, question: What GST treatment has your accountant advised?, kind: select, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, question: What GST rate do you apply when GST is added?, kind: percent, required: false, sample: "18"}
+  - {id: service_code, question: What service code do you use when GST is added?, kind: text, required: false, sample: "998599"}
+  - {id: reverse_charge, question: Does reverse charge apply?, kind: boolean, default: false}
+permissions:
+  - id: restrict-setup-agents
+    title: Keep account, outreach and direct message actions out of setup agents' hands
+    why: Drafting and review work from facts and redacted references provided by the owner.
+    rule: deny
+    tools: [inbox.send, outreach.start]
+    agents: [setup-adviser, campaign-reviewer]
+sources:
+  - id: business-app
+    title: WhatsApp Business app features
+    publisher: WhatsApp Business
+    url: https://whatsappbusiness.com/products/business-app-features/
+    review_by: "2027-06-30"
+    supports: The December brief identifies the Business app as the path for a catalogue, saved replies and greeting and away messages. Confirm availability on the actual device.
+  - id: meta-pricing
+    title: WhatsApp Business Platform pricing
+    publisher: Meta
+    url: https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing
+    review_by: "2027-06-30"
+    supports: The December brief reviewed the Business Platform pricing structure. Provider costs and current rates require a separate check.
+  - id: broadcast-qiscus
+    title: WhatsApp broadcast limits and list management
+    publisher: Qiscus
+    url: https://www.qiscus.com/en/blog/whatsapp-broadcast-limit/
+    review_by: "2027-06-30"
+    supports: Vendor context from the December brief for first-party audience management and variability in broadcast reach. It is not a policy or capacity guarantee.
+  - id: broadcast-respond
+    title: WhatsApp Broadcast
+    publisher: respond.io
+    url: https://respond.io/blog/whatsapp-broadcast/
+    review_by: "2027-06-30"
+    supports: Vendor context from the December brief for separating app and platform choices and validating the audience.
+changes: ["1.0.0: Owner setup, bilingual permission and exact copy review, manual handoff and delivery evidence."]

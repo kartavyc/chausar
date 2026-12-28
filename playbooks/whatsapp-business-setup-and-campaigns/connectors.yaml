@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Setup desk inbox
+    why: Reply to a shop that requested the service after the desk owner reviews the email.
+    tools: []
+    optional: true
+    manual: Read the prepared response and reply yourself in the original enquiry thread after confirming it belongs to the requesting shop.

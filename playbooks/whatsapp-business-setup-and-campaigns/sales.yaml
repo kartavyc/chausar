@@ -1,0 +1,86 @@
+channels:
+  - id: shop-enquiry
+    title: Owner enquiry at a local event or on the desk's service page
+    why: A near-term product release or recurring chat workload makes a specific pilot easy to discuss.
+    steps:
+      - Offer a redacted sample setup pack at a market association meeting or on the desk's own page.
+      - Record requests for a reply with the source receipt and business email in WhatsApp setup enquiries.
+      - Run the enquiry workflow to match the shop and prepare its first response for approval.
+    limits: [One enquiry per workflow run, One initial response per work address, No messaging a shop's customers]
+    needs: [mail]
+    messages: [first-response]
+  - id: shops-introduced
+    title: Introductions by a print shop or point-of-sale installer
+    why: A QR sign or a new till is often the moment a shop wants its chat storefront organised.
+    steps:
+      - Ask partners to introduce an owner who specifically requested assistance.
+      - Record the owner's permission in the shared introduction, without customer contacts.
+    limits: [No exported client rosters, No introduction without a request from the shop]
+    needs: [mail]
+    messages: [first-response]
+research:
+  - id: permission-source
+    step: Ask to see the blank signup language and how the shop records a positive choice.
+    source: The shop's owner and redacted signup material.
+    fills: [wba_shop.list_origin]
+    rule: A purchase, an inbound enquiry or a saved number alone provides no scope for offers.
+  - id: operation
+    step: Ask who operates the account, how many people need access and whether the number is moving.
+    source: The owner explaining their setup without showing sign-in details.
+    fills: [wba_shop.route, wba_shop.operator]
+    rule: Route a move or shared staff queue to a separate owner-led assessment.
+  - id: proof
+    step: Read the agreed scope and verify the catalogue pickup information against the shop's own price sheet.
+    source: Owner-confirmed public store facts and approved quote.
+    fills: [wba_shop.brief_ref, wba_request.shop_name, wba_request.contact_name, wba_request.work_email, wba_request.source_kind, wba_request.reply_ref]
+    rule: Preserve only the approved public facts and the owner's reference for permission to contact.
+qualification:
+  type: wba_shop
+  rules:
+    - {id: app-scope, when: "fields.route == 'app'", points: 3, reason: A single owner can operate the Business app.}
+    - {id: affirmative-records, when: "fields.list_origin == 'first_party'", points: 3, reason: A permissioned pilot may be feasible after reviewing every candidate.}
+    - {id: accountable-owner, when: "not empty(fields.operator)", points: 2, reason: The shop has someone to apply stops and operate the device.}
+  disqualify:
+    - {id: impermissible-list, when: "in(fields.list_origin, ['bought', 'scraped'])", reason: Decline promotion to purchased or scraped contacts.}
+    - {id: separate-route, when: "in(fields.route, ['platform', 'migration'])", reason: Hand back a separate route assessment before quoting this app pilot.}
+  tiers:
+    - {id: pilot, min: 8, action: Review the fixed-fee setup offer for one shop.}
+    - {id: hold, min: 0, action: Ask for ownership and provenance and leave the campaign on hold.}
+process:
+  - id: intake
+    state: wba_shop.enquiry
+    goal: Confirm account ownership, eligibility and work scope.
+    owner: owner
+    actions: [Fill qualification facts from the owner's responses, Close out unsuitable list sources or route sizes]
+    messages: [first-response, setup-offer]
+    exit: Record the agreed quote and scope reference before moving to Agreed.
+  - id: agreement
+    state: wba_shop.agreed
+    goal: Collect public shop facts and identify the person who will operate the app.
+    owner: owner
+    actions: [Fill the onboarding form, Run Prepare shop to generate the setup pack]
+    messages: [setup-pack]
+    exit: Move to Configuring when the owner has what they need to enter the settings.
+  - id: walkthrough
+    state: wba_shop.configuring
+    goal: Confirm the owner applied the settings and can record a stop request.
+    owner: owner
+    actions: [Request redacted proof for each setting, Run Confirm setup and check the proof together]
+    messages: [setup-pack]
+    exit: Hand back specifics for correction or mark the setup verified.
+onboarding:
+  type: wba_shop
+  message: setup-pack
+  form:
+    - {field: account_ref, label: What opaque reference identifies your app account?, sample: monsoon-counter, valid: "not empty(value)", missing: Give a nickname for the account and keep the phone number on your device., sensitive: true}
+    - {field: operator, label: Who will use the device and handle stops?, sample: Tara, valid: "not empty(value)", missing: Name the designated shop operator., sensitive: true}
+    - {field: hours, label: What hours should customers see?, sample: Tuesday to Sunday from 10 am to 6 pm, valid: "not empty(value)", missing: Give current public hours.}
+    - {field: pickup, label: How should people arrange pickup?, sample: Ask at the counter beside the courtyard gate., valid: "not empty(value)", missing: Give the current public pickup instructions.}
+    - {field: language, label: What language will the pilot and its opt-in use?, sample: en, valid: "in(value, ['en', 'hi'])", missing: Choose English or Hindi.}
+  required:
+    - {id: public-assets, what: "Approved descriptions, price display and permissioned photographs", why: The storefront should agree with what people can buy today, how: "Provide public catalogue details and opaque asset references", until: Leave the catalogue in preparation.}
+    - {id: owner-side, what: Authority over the device and permissions ledger, why: The shop applies settings and owns release, how: Have the operator show redacted evidence and keep its private files, until: Hold the pilot.}
+retention:
+  - {id: catalogue-refresh, when: "state == 'verified'", action: "Review stale products, hours and frequently used shortcuts with the owner.", every: month}
+upsell:
+  - {id: seasonal-refresh, when: "state == 'verified'", action: "Quote a separate seasonal refresh after reviewing delivery observations and opt-outs.", every: month}

@@ -1,0 +1,478 @@
+{
+  "id": "find-shop-enquiries",
+  "title": "Review new WhatsApp setup enquiries",
+  "summary": "Match an evidenced enquiry to one shop and prepare a first desk email for approval.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "requests",
+        "kind": "tool",
+        "title": "Read the first request with permission to reply",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "wba_request",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "waiting"
+              },
+              {
+                "field": "reply_ref",
+                "op": "not_empty"
+              }
+            ],
+            "limit": 1
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 165
+        }
+      },
+      {
+        "id": "has_request",
+        "kind": "condition",
+        "title": "Is there a permissioned request?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.requests.output.total }}",
+              "op": "gt",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 330
+        }
+      },
+      {
+        "id": "request",
+        "kind": "tool",
+        "title": "Read request",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.requests.output.rows.0.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 495
+        }
+      },
+      {
+        "id": "known",
+        "kind": "tool",
+        "title": "Look for an existing shop contact",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "wba_shop",
+            "where": [
+              {
+                "field": "work_email",
+                "op": "eq",
+                "value": "{{ nodes.request.output.fields.work_email | lower }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 660
+        }
+      },
+      {
+        "id": "unmatched",
+        "kind": "condition",
+        "title": "Is the address new?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.known.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Open a new shop enquiry",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "wba_shop",
+            "fields": {
+              "shop_name": "{{ nodes.request.output.fields.shop_name }}",
+              "contact_name": "{{ nodes.request.output.fields.contact_name }}",
+              "source_kind": "{{ nodes.request.output.fields.source_kind }}",
+              "work_email": "{{ nodes.request.output.fields.work_email | lower }}",
+              "request": "{{ nodes.request.output.id }}"
+            }
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 165
+        }
+      },
+      {
+        "id": "same_request",
+        "kind": "condition",
+        "title": "Could this be a retry of the original enquiry?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.known.output.rows.0.fields.request }}",
+              "op": "eq",
+              "to": "{{ nodes.request.output.id }}"
+            },
+            {
+              "value": "{{ nodes.known.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 330
+        }
+      },
+      {
+        "id": "current",
+        "kind": "tool",
+        "title": "Read the matching shop",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "wba_shop",
+            "where": [
+              {
+                "field": "work_email",
+                "op": "eq",
+                "value": "{{ nodes.request.output.fields.work_email | lower }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 495
+        },
+        "join": "any"
+      },
+      {
+        "id": "one_shop",
+        "kind": "condition",
+        "title": "Exactly one shop matched?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.current.output.total }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.current.output.rows.0.fields.request }}",
+              "op": "eq",
+              "to": "{{ nodes.request.output.id }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 660
+        }
+      },
+      {
+        "id": "reply",
+        "kind": "tool",
+        "title": "Render first response",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.current.output.rows.0.id }}",
+            "message": "first-response"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "mailbox",
+        "kind": "code",
+        "title": "Check whether the owner named a desk inbox",
+        "config": {
+          "code": "return typeof input.params.desk_mailbox === 'string' && input.params.desk_mailbox.trim() !== '';",
+          "input": {
+            "params": "{{ settings.params }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 165
+        }
+      },
+      {
+        "id": "has_mailbox",
+        "kind": "condition",
+        "title": "Is a desk inbox configured?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.mailbox.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 330
+        }
+      },
+      {
+        "id": "manual",
+        "kind": "end",
+        "title": "Review the prepared note and reply in the original enquiry thread.",
+        "config": {
+          "result": {
+            "status": "manual_reply",
+            "subject": "{{ nodes.reply.output.subject }}",
+            "body": "{{ nodes.reply.output.body }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 495
+        }
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Prepare one desk response for the owner",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.current.output.rows.0.fields.work_email }}",
+              "name": "{{ nodes.current.output.rows.0.fields.contact_name }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "wba_shop",
+              "id": "{{ nodes.current.output.rows.0.id }}"
+            },
+            "purpose": "outreach",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.reply.output.subject }}",
+                "text": "{{ nodes.reply.output.body }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 660
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "log",
+        "kind": "tool",
+        "title": "Mark request matched",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.request.output.id }}",
+            "event": "log"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        },
+        "join": "any",
+        "on_error": "branch"
+      },
+      {
+        "id": "matched",
+        "kind": "end",
+        "title": "The enquiry was matched to an existing or new shop.",
+        "config": {
+          "result": {
+            "status": "matched"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 165
+        }
+      },
+      {
+        "id": "empty",
+        "kind": "end",
+        "title": "No permissioned enquiries are waiting.",
+        "config": {
+          "result": {
+            "status": "empty"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 330
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Check for duplicate shop records or an earlier draft before continuing.",
+        "config": {
+          "result": {
+            "status": "held"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 495
+        },
+        "join": "any"
+      }
+    ],
+    "edges": [
+      {
+        "from": "queue",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "log",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "requests"
+      },
+      {
+        "from": "requests",
+        "to": "has_request"
+      },
+      {
+        "from": "has_request",
+        "to": "request",
+        "port": "yes"
+      },
+      {
+        "from": "has_request",
+        "to": "empty",
+        "port": "no"
+      },
+      {
+        "from": "request",
+        "to": "known"
+      },
+      {
+        "from": "known",
+        "to": "unmatched"
+      },
+      {
+        "from": "unmatched",
+        "to": "create",
+        "port": "yes"
+      },
+      {
+        "from": "unmatched",
+        "to": "same_request",
+        "port": "no"
+      },
+      {
+        "from": "create",
+        "to": "current"
+      },
+      {
+        "from": "same_request",
+        "to": "current",
+        "port": "yes"
+      },
+      {
+        "from": "same_request",
+        "to": "log",
+        "port": "no"
+      },
+      {
+        "from": "current",
+        "to": "one_shop"
+      },
+      {
+        "from": "one_shop",
+        "to": "reply",
+        "port": "yes"
+      },
+      {
+        "from": "one_shop",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "reply",
+        "to": "mailbox"
+      },
+      {
+        "from": "mailbox",
+        "to": "has_mailbox"
+      },
+      {
+        "from": "has_mailbox",
+        "to": "queue",
+        "port": "yes"
+      },
+      {
+        "from": "has_mailbox",
+        "to": "manual",
+        "port": "no"
+      },
+      {
+        "from": "queue",
+        "to": "log"
+      },
+      {
+        "from": "log",
+        "to": "matched"
+      }
+    ]
+  }
+}

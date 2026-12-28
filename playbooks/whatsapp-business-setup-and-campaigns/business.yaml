@@ -1,0 +1,71 @@
+customer:
+  who: Owner-run bakeries, salons and local retailers that handle everyday enquiries on WhatsApp and have customers who explicitly asked for offers.
+  size: One shop, one owner-operated WhatsApp Business app account and one pilot of at most 100 candidate keys. This is a desk limit.
+  where: India. Start with English or Hindi copy reviewed by the shop owner.
+  buyer: The person responsible for the shop's account and able to stop a campaign immediately.
+  signals:
+    - Staff keep typing variations of the same price, pickup and opening-hours answers.
+    - A festival range is due and the owner cannot tell which regulars asked for offers.
+    - A previous promotion drew a stop request and no one knows whether the old list was updated.
+  not_for:
+    - Purchased, scraped or inferred audiences, rotated numbers, unclear ownership or restricted product promotions.
+    - Multi-agent queues, bulk automation, clinics handling patient information, or teams that need a Business Platform integration.
+problem:
+  statement: Owners juggle a storefront and a chat inbox. Repeated questions slow replies, and a chat history does not establish who agreed to a promotion.
+  cost: Staff repeat basic answers and spend time fixing lists. Unexpected promotions invite complaints and force the owner to pause future activity.
+  alternatives:
+    - Set up and maintain the app in house using the Business app features source.
+    - Assess an official Business Platform provider when several agents, channel integration or sustained volume are essential. Confirm current provider and Meta charges separately.
+outcome:
+  statement: An owner-verified storefront and reply kit, plus a record of the exact approved copy, reconciled pilot outcome and opt-outs.
+  measured_by: [verified_shops, batches_reconciled, confirmed_deliveries, observed_replies, unresolved_attempts, recorded_stops]
+offer:
+  name: WhatsApp Business storefront and first campaign
+  summary: Set up a shop's profile, catalogue, saved replies and first permissioned promotional handoff.
+  deliverables:
+    - {what: Owner setup and consent pack with a checked catalogue, text kit and account evidence., by: [prepare-shop, confirm-setup]}
+    - {what: Exact reviewed campaign copy and a short-lived permission and suppression recheck for manual release., by: [approve-copy, release-pilot]}
+    - {what: Reconciled delivery observation linked to the specific account, batch, approved copy and evidence., by: [record-observation]}
+  includes:
+    - {what: A review of one campaign draft and one manual pilot observation, by: [approve-copy, record-observation]}
+  excludes:
+    - Account access, number migration, changing platform settings, submitting provider templates, list acquisition and sending campaigns.
+    - Platform charges and promises of delivery, sales, eligibility or account recovery.
+  cycle: One setup and one pilot, with an observation reviewed around day seven.
+  pilot: Begin with one offer, one language and one shop-operated account. Record the hours spent before quoting additional catalogue or campaign work.
+pricing:
+  model: One fixed fee after the owner verifies the storefront setup. A blocked or unsent pilot does not affect the agreed storefront fee. The shop pays platform fees directly.
+  components:
+    - {id: setup_fee, label: Owner-verified WhatsApp Business storefront and pilot preparation, kind: fixed, price: setup_fee, when: Once per verified shop setup.}
+  guidance:
+    - Quote against catalogue size and owner time. Price separately any later campaign refresh or provider selection.
+    - The December brief found no dependable implementation fee. Compare accepted quotes and actual hours across the first five enquiries.
+economics:
+  assumptions:
+    - {id: preparation_minutes, label: Prepare and fact-check the setup pack, value: 90, unit: minutes, source: estimate, note: Time the first three profile and catalogue preparation sessions.}
+    - {id: review_minutes, label: Owner setup and consent review, value: 60, unit: minutes, source: estimate, note: Time account verification and pilot reconciliation separately.}
+    - {id: labour_rate, label: Internal hourly cost, value: 600, unit: rupees per hour, source: estimate, note: Use the desk's actual loaded hourly rate.}
+    - {id: compute_cost, label: Direct drafting cost, value: 100, unit: rupees, source: estimate, note: Allocate recorded usage across the first three pilots.}
+  formulas:
+    - {id: labour, label: Direct labour cost, expr: "(a.preparation_minutes + a.review_minutes) * a.labour_rate / 60", unit: rupees}
+    - {id: direct_cost, label: Estimated direct cost, expr: "f.labour + a.compute_cost", unit: rupees}
+    - {id: margin, label: Estimated contribution before overhead and tax, expr: "params.setup_fee - f.direct_cost", unit: rupees}
+  sensitivity:
+    - Time spent tracing consent and cleaning up the shop's catalogue will move contribution more than drafting cost.
+limits:
+  - id: owner-route
+    kind: platform
+    rule: The owner controls the account and confirms its current capabilities. This workflow supports the Business app route only.
+    handling: Park Business Platform and migration cases with the owner. Verify the app setup in person or from redacted screenshots.
+    sources: [business-app, meta-pricing]
+    enforced_by: [app_route]
+  - id: permission
+    kind: privacy
+    rule: Promotional messages require first-party affirmative WhatsApp permission with exact wording, timestamp, source and matching language. Suppress every stop.
+    handling: Apply this service standard to the private register and recheck against live records at handoff. Collect new consent through an in-store or other first-party signup the owner controls.
+    sources: [broadcast-qiscus, broadcast-respond]
+    enforced_by: [campaign_inputs, stop_line]
+check_before_relying:
+  - The brief's reports about app broadcast capacity and saved-number requirements came from providers. Verify actual availability, reach constraints and charges on the shop's account. The desk's 100-key limit makes no platform capacity claim.
+  - Confirm current applicable messaging, commerce and privacy requirements for the shop and its products before going live. The December research did not verify the policy text or privacy rollout details.
+  - For number migration or a Business Platform provider, the owner must confirm backup and rollback options, policy, current templates and fees directly. The research found conflicting secondary rates.

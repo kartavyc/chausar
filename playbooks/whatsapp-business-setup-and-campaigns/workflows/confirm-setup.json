@@ -1,0 +1,323 @@
+{
+  "id": "confirm-setup",
+  "title": "Confirm owner-operated setup",
+  "summary": "Verify the storefront and practice stop from redacted references before marking setup complete.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "shop",
+        "kind": "tool",
+        "title": "Read shop",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.shop_id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 165
+        }
+      },
+      {
+        "id": "route",
+        "kind": "tool",
+        "title": "Run app route",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.shop.output.id }}",
+            "check": "app_route"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 330
+        }
+      },
+      {
+        "id": "configuring",
+        "kind": "condition",
+        "title": "Can this setup be verified?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.route.output.pass }}",
+              "op": "is_true"
+            },
+            {
+              "value": "{{ nodes.shop.output.state }}",
+              "op": "eq",
+              "to": "configuring"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 495
+        }
+      },
+      {
+        "id": "proof",
+        "kind": "code",
+        "title": "Check the setup evidence references",
+        "config": {
+          "code": "const text = x => typeof x === 'string' && x.trim() !== '';\nconst p = input.fields.setup_proof;\nconst catalogue = input.fields.catalogue;\nreturn !!p && p.account === input.fields.account_ref &&\n  ['profile','catalogue','quick_replies','greeting','away','labels','stop_test'].every(k => text(p[k])) &&\n  Array.isArray(catalogue) && catalogue.length > 0 && catalogue.length <= 25 &&\n  catalogue.every(i => i && [i.name,i.description,i.display_price,i.photo_ref].every(text)) &&\n  p.catalogue_items === catalogue.length && Number.isInteger(p.quick_reply_count) && p.quick_reply_count >= 10;",
+          "input": {
+            "fields": "{{ nodes.shop.output.fields }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 660
+        }
+      },
+      {
+        "id": "proof_complete",
+        "kind": "condition",
+        "title": "Do the proof references cover the complete setup?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.proof.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Owner decision",
+        "config": {
+          "question": "Did the shop operator apply and test the storefront settings and a practice stop on their device?",
+          "details": "{{ nodes.shop.output.fields.setup_proof }}",
+          "choices": [
+            {
+              "id": "verify",
+              "label": "Confirm observed setup"
+            },
+            {
+              "id": "hold",
+              "label": "Keep on hold"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 165
+        }
+      },
+      {
+        "id": "latest",
+        "kind": "tool",
+        "title": "Read latest",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.shop_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 330
+        }
+      },
+      {
+        "id": "unchanged",
+        "kind": "condition",
+        "title": "Is this still the reviewed setup?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.latest.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.shop.output.version }}"
+            },
+            {
+              "value": "{{ nodes.latest.output.state }}",
+              "op": "eq",
+              "to": "configuring"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 495
+        }
+      },
+      {
+        "id": "verify",
+        "kind": "tool",
+        "title": "Record verify",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.shop.output.id }}",
+            "event": "verify"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 660
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The owner verified the storefront.",
+        "config": {
+          "result": {
+            "status": "verified"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "The setup must be in Configuring with evidence for each setting and a test stop.",
+        "config": {
+          "result": {
+            "status": "blocked"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 165
+        },
+        "join": "any"
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "The owner held verification.",
+        "config": {
+          "result": {
+            "status": "held"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 330
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Records changed. Read the current records and start again.",
+        "config": {
+          "result": {
+            "status": "stale"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 495
+        },
+        "join": "any"
+      }
+    ],
+    "edges": [
+      {
+        "from": "verify",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "shop"
+      },
+      {
+        "from": "shop",
+        "to": "route"
+      },
+      {
+        "from": "route",
+        "to": "configuring"
+      },
+      {
+        "from": "configuring",
+        "to": "proof",
+        "port": "yes"
+      },
+      {
+        "from": "configuring",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "proof",
+        "to": "proof_complete"
+      },
+      {
+        "from": "proof_complete",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "proof_complete",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "latest",
+        "port": "verify"
+      },
+      {
+        "from": "review",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "latest",
+        "to": "unchanged"
+      },
+      {
+        "from": "unchanged",
+        "to": "verify",
+        "port": "yes"
+      },
+      {
+        "from": "unchanged",
+        "to": "stale",
+        "port": "no"
+      },
+      {
+        "from": "verify",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "shop_id",
+        "label": "Shop id",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,4 @@
+note: Fictional shop and local evidence references. No number or live account.
+records:
+  - {"ref": "asked", "type": "wba_request", "fields": {"shop_name": "Monsoon Crumb", "contact_name": "Tara", "work_email": "tara@monsoon.example", "source_kind": "inbound", "reply_ref": "inbound/first-request"}}
+  - {"ref": "no-proof", "type": "wba_request", "fields": {"shop_name": "Monsoon Crumb", "contact_name": "Tara", "work_email": "stranger@unasked.example", "source_kind": "introduction"}}

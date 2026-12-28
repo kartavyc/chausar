@@ -1,0 +1,63 @@
+metrics:
+  - id: verified_shops
+    title: Owner-verified storefronts
+    definition: Shop setups currently verified by an owner.
+    query: {type: wba_shop, where: [{field: state, op: eq, value: verified}], measures: [{fn: count, as: total}]}
+    unit: count
+    good: up
+  - id: batches_reconciled
+    title: Pilot batches reconciled
+    definition: Campaigns with a reconciled observation, including any entirely unattempted ones.
+    query: {type: wba_campaign, where: [{field: state, op: eq, value: reconciled}], measures: [{fn: count, as: total}]}
+    unit: count
+    good: up
+  - id: confirmed_deliveries
+    title: Confirmed deliveries
+    definition: Sum of deliveries confirmed by owner evidence.
+    query: {type: wba_campaign, measures: [{fn: sum, field: delivered_count, as: total}]}
+    unit: count
+    good: up
+  - id: observed_replies
+    title: Campaign recipients who replied
+    definition: Sum of unique replying keys per campaign.
+    query: {type: wba_campaign, measures: [{fn: sum, field: reply_count, as: total}]}
+    unit: count
+    good: up
+  - id: unresolved_attempts
+    title: Unresolved attempts
+    definition: Attempts for which the shop could not classify delivery.
+    query: {type: wba_campaign, measures: [{fn: sum, field: unresolved_count, as: total}]}
+    unit: count
+    good: down
+  - id: recorded_stops
+    title: Pilot recipients with a recorded stop
+    definition: Sum of campaign recipient keys whose stop is in the account-level register.
+    query: {type: wba_campaign, measures: [{fn: sum, field: stop_count, as: total}]}
+    unit: count
+    good: down
+dashboards:
+  - id: storefront-and-pilot
+    title: Storefront and pilot results
+    pages:
+      - id: owner-review
+        title: Owner review
+        widgets:
+          - {id: shops, title: Verified storefronts, kind: stat, metric: verified_shops, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: batches, title: Reconciled batches, kind: stat, metric: batches_reconciled, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: deliveries, title: Confirmed deliveries, kind: stat, metric: confirmed_deliveries, layout: {x: 8, y: 0, w: 4, h: 2}}
+          - {id: replies, title: Recipients who replied, kind: stat, metric: observed_replies, layout: {x: 0, y: 2, w: 4, h: 2}}
+          - {id: stops, title: Recipients who opted out, kind: stat, metric: recorded_stops, layout: {x: 4, y: 2, w: 4, h: 2}}
+          - {id: uncertain, title: Unresolved attempts, kind: stat, metric: unresolved_attempts, layout: {x: 8, y: 2, w: 4, h: 2}}
+improvement:
+  - id: better-replies
+    cadence: monthly
+    reads: [verified_shops, observed_replies]
+    question: Which questions came back despite the storefront and reply kit?
+    who: owner
+    may_change: [Update one shortcut based on recurring questions and have the shop test it on the device.]
+  - id: safer-selection
+    cadence: monthly
+    reads: [batches_reconciled, confirmed_deliveries, unresolved_attempts, recorded_stops]
+    question: Does the selection match the signup expectation, and were there any unresolved attempts or unwanted offers?
+    who: owner
+    may_change: [Pause an audience while checking the promise and tighten the next campaign's scope.]

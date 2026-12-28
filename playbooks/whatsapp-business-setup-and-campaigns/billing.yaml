@@ -1,0 +1,17 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: verified-setup
+    title: Verified storefront setup
+    every: once
+    for: {type: wba_shop, bill_to: customer, if: "state == 'verified'"}
+    components: [setup_fee]
+    message: issued-invoice
+terms: Review and issue one invoice once the storefront is verified. The owner's approved setup fee and due date apply. Platform fees are paid by the shop.
+late:
+  - Check the issued invoice and any payment before drafting a reminder. Keep payment discussions separate from customer campaign contact.
+disputes: Check signed scope against the redacted storefront evidence. Hold a disputed invoice before issue and use an approved correction if already issued.
+tax: Confirm the applicable treatment with your accountant before quoting and issuing.

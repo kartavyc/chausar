@@ -1,0 +1,342 @@
+{
+  "id": "record-observation",
+  "title": "Reconcile the pilot observation",
+  "summary": "Verify owner-provided redacted app activity against the handoff and account-level stops.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "batch",
+        "kind": "tool",
+        "title": "Read batch",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 165
+        }
+      },
+      {
+        "id": "shop",
+        "kind": "tool",
+        "title": "Read shop",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.batch.output.fields.shop }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 330
+        }
+      },
+      {
+        "id": "audit",
+        "kind": "code",
+        "title": "Reconcile batch activity and each recipient status",
+        "config": {
+          "code": "const text = x => typeof x === 'string' && x.trim() !== '';\nconst c = input.batch.fields, s = input.shop.fields;\nconst handoff = c.handoff, o = c.observation;\nconst reservation = s.pilot_reservation;\nconst stop = s.suppression;\nconst at = x => typeof x === 'string' && /(?:Z|[+-]\\d{2}:\\d{2})$/.test(x) ? Date.parse(x) : NaN;\nconst now = Date.parse(input.now);\nconst block = reason => ({ok:false,reason});\nif (input.batch.type !== 'wba_campaign' || input.batch.archived || input.batch.state !== 'handed_off' || !handoff ||\n    !reservation || reservation.record !== input.batch.id || reservation.batch !== handoff.batch ||\n    reservation.account !== handoff.account || reservation.at !== handoff.at)\n  return block('Only an unsettled handoff can receive an observation.');\nif (!o || !text(o.evidence) || o.account !== handoff.account || o.batch !== handoff.batch ||\n    o.body !== handoff.body || !(at(o.as_of) >= at(handoff.at) && at(o.as_of) <= now) ||\n    !Array.isArray(o.rows) || o.rows.length !== handoff.keys.length)\n  return block('Match the exact handoff, copy, time, reference and one observation per key.');\nconst keySet = new Set(handoff.keys), seen = new Set();\nconst summary = {cleared:keySet.size,attempted:0,delivered:0,failed:0,unresolved:0,unattempted:0,replies:0,stops:0,complaints:0};\nfor (const row of o.rows) {\n  if (!row || !keySet.has(row.key) || seen.has(row.key) ||\n      !['delivered','failed','unresolved','unattempted'].includes(row.status) ||\n      ![row.replied,row.opt_out,row.complaint].every(v => typeof v === 'boolean'))\n    return block('Each cleared key needs one distinct status and explicit reply, stop and complaint counts.');\n  seen.add(row.key);\n  if (row.status === 'unattempted' && (row.replied || row.complaint))\n    return block('A key recorded as unattempted cannot have a reply or complaint attributed to this campaign.');\n  if (row.replied && row.status === 'failed')\n    return block('Check source evidence for the reply and failed status on the same key.');\n  if (row.opt_out &&\n      (!stop || stop.account !== handoff.account || stop.complete !== true ||\n       !Array.isArray(stop.rows) || !stop.rows.some(r => r && r.key === row.key && text(r.ref) &&\n          at(r.at) <= at(o.as_of) && at(r.at) <= at(stop.as_of))))\n    return block('Record the new stop on the shop account before finalising the observation.');\n  summary[row.status] += 1;\n  if (row.replied) summary.replies += 1;\n  if (row.opt_out) summary.stops += 1;\n  if (row.complaint) summary.complaints += 1;\n}\nsummary.attempted = summary.delivered + summary.failed + summary.unresolved;\nif (summary.attempted && !(at(o.attempted_at) >= at(handoff.at) &&\n    at(o.attempted_at) < at(handoff.expires) && at(o.attempted_at) <= at(o.as_of)))\n  return block('The claimed manual attempt falls outside the recorded handoff window. Keep the batch held and investigate.');\nif (!summary.attempted && o.attempted_at)\n  return block('Clear the attempt time if the batch was wholly unattempted.');\nreturn {ok:true,result:{...summary,evidence:o.evidence,as_of:o.as_of,attempted_at:o.attempted_at || null,account:o.account,batch:o.batch}};",
+          "input": {
+            "batch": "{{ nodes.batch.output }}",
+            "shop": "{{ nodes.shop.output }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 495
+        }
+      },
+      {
+        "id": "matches",
+        "kind": "condition",
+        "title": "Does this evidence reconcile with the batch?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.audit.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 660
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Owner decision",
+        "config": {
+          "question": "Have you checked these observations against the original app activity and recorded all stops on the shop account?",
+          "details": "{{ nodes.audit.output.result.result }}",
+          "choices": [
+            {
+              "id": "record",
+              "label": "Record the observation"
+            },
+            {
+              "id": "hold",
+              "label": "Keep on hold"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "live_shop",
+        "kind": "tool",
+        "title": "Read live shop",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.shop.output.id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 165
+        }
+      },
+      {
+        "id": "stops_unchanged",
+        "kind": "condition",
+        "title": "Does the shop still have the reviewed suppression record?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.live_shop.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.shop.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 330
+        }
+      },
+      {
+        "id": "result",
+        "kind": "tool",
+        "title": "Save result",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.batch.output.id }}",
+            "version": "{{ nodes.batch.output.version }}",
+            "fields": {
+              "result": "{{ nodes.audit.output.result.result }}",
+              "delivered_count": "{{ nodes.audit.output.result.result.delivered }}",
+              "reply_count": "{{ nodes.audit.output.result.result.replies }}",
+              "stop_count": "{{ nodes.audit.output.result.result.stops }}",
+              "unresolved_count": "{{ nodes.audit.output.result.result.unresolved }}"
+            }
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 495
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "reconcile",
+        "kind": "tool",
+        "title": "Record reconcile",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "event": "reconcile"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 660
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "report",
+        "kind": "tool",
+        "title": "Render pilot outcome",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "message": "pilot-outcome"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "reconciled",
+        "kind": "end",
+        "title": "Observed results recorded for this batch.",
+        "config": {
+          "result": {
+            "status": "reconciled",
+            "summary": "{{ nodes.audit.output.result.result }}",
+            "body": "{{ nodes.report.output.body }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 165
+        }
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "Keep the handoff open and inspect the reported evidence issue.",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "{{ nodes.audit.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 330
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Owner held the evidence for manual review.",
+        "config": {
+          "result": {
+            "status": "held"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 495
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Records changed. Read the current records and start again.",
+        "config": {
+          "result": {
+            "status": "stale"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 660
+        },
+        "join": "any"
+      }
+    ],
+    "edges": [
+      {
+        "from": "result",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "reconcile",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "batch"
+      },
+      {
+        "from": "batch",
+        "to": "shop"
+      },
+      {
+        "from": "shop",
+        "to": "audit"
+      },
+      {
+        "from": "audit",
+        "to": "matches"
+      },
+      {
+        "from": "matches",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "matches",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "live_shop",
+        "port": "record"
+      },
+      {
+        "from": "review",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "live_shop",
+        "to": "stops_unchanged"
+      },
+      {
+        "from": "stops_unchanged",
+        "to": "result",
+        "port": "yes"
+      },
+      {
+        "from": "stops_unchanged",
+        "to": "stale",
+        "port": "no"
+      },
+      {
+        "from": "result",
+        "to": "reconcile"
+      },
+      {
+        "from": "reconcile",
+        "to": "report"
+      },
+      {
+        "from": "report",
+        "to": "reconciled"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "batch_id",
+        "label": "Batch id",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

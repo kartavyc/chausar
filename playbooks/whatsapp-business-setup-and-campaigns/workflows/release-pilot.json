@@ -1,0 +1,621 @@
+{
+  "id": "release-pilot",
+  "title": "Review a one-time manual pilot handoff",
+  "summary": "Compare the approved copy, shop register and live stop snapshot, then issue one short manual handoff.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "batch",
+        "kind": "tool",
+        "title": "Read batch",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 165
+        }
+      },
+      {
+        "id": "shop",
+        "kind": "tool",
+        "title": "Read shop",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.batch.output.fields.shop }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 330
+        }
+      },
+      {
+        "id": "slots",
+        "kind": "tool",
+        "title": "Look for the same batch on this shop",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "wba_campaign",
+            "where": [
+              {
+                "field": "shop",
+                "op": "eq",
+                "value": "{{ nodes.shop.output.id }}"
+              },
+              {
+                "field": "batch_ref",
+                "op": "eq",
+                "value": "{{ nodes.batch.output.fields.batch_ref }}"
+              },
+              {
+                "field": "state",
+                "op": "ne",
+                "value": "cancelled"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 495
+        }
+      },
+      {
+        "id": "prior",
+        "kind": "tool",
+        "title": "Find previously used pilot windows on the shop",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "wba_campaign",
+            "where": [
+              {
+                "field": "shop",
+                "op": "eq",
+                "value": "{{ nodes.shop.output.id }}"
+              },
+              {
+                "field": "state",
+                "op": "in",
+                "value": [
+                  "handed_off",
+                  "reconciled"
+                ]
+              }
+            ],
+            "limit": 1
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 660
+        }
+      },
+      {
+        "id": "active",
+        "kind": "code",
+        "title": "Check whether a handoff is available",
+        "config": {
+          "code": "return input.batch.type === 'wba_campaign' && !input.batch.archived &&\n  input.batch.state === 'approved' && !input.batch.fields.handoff?.at &&\n  !input.batch.fields.observation?.evidence && input.shop.type === 'wba_shop' &&\n  input.shop.state === 'verified' && !input.shop.archived &&\n  input.shop.fields.route === 'app' && input.shop.fields.list_origin === 'first_party' &&\n  !input.shop.fields.pilot_reservation?.batch && input.prior === 0;",
+          "input": {
+            "batch": "{{ nodes.batch.output }}",
+            "shop": "{{ nodes.shop.output }}",
+            "prior": "{{ nodes.prior.output.total }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "available",
+        "kind": "condition",
+        "title": "Is this an approved and unsent app pilot?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.active.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 165
+        }
+      },
+      {
+        "id": "current_copy",
+        "kind": "tool",
+        "title": "Render campaign copy",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "message": "campaign-copy"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 330
+        }
+      },
+      {
+        "id": "audit",
+        "kind": "code",
+        "title": "Reconcile live selection, permission and suppressions",
+        "config": {
+          "code": "const text = x => typeof x === 'string' && x.trim() !== '';\nconst permissionWords = (shop,lang) => lang === 'hi'\n  ? 'मैं WhatsApp पर ' + shop + ' के कभी-कभार आने वाले ऑफ़र पाना चाहता/चाहती हूँ। संदेश बंद करने के लिए मैं STOP लिखकर जवाब दे सकता/सकती हूँ।'\n  : 'I want occasional offers from ' + shop + ' on WhatsApp. I can stop them by replying STOP.';\nconst {batch,shop,body} = input;\nconst c = batch.fields, s = shop.fields;\nconst approved = c.copy_review, preview = c.preflight;\nconst ledger = s.register, stops = s.suppression;\nconst now = Date.parse(input.now);\nconst at = x => typeof x === 'string' && /(?:Z|[+-]\\d{2}:\\d{2})$/.test(x) ? Date.parse(x) : NaN;\nconst fresh = x => at(x) <= now && now - at(x) < 900000;\nconst key = x => typeof x === 'string' && /^wa-[a-z][a-z0-9-]{2,31}$/.test(x);\nconst block = reason => ({ok:false,reason});\nif (input.slots !== 1 || !/^[a-z][a-z0-9-]{2,40}$/.test(c.batch_ref))\n  return block('Use one stable batch reference on this shop.');\nif (!approved || approved.account !== s.account_ref || approved.batch !== c.batch_ref ||\n    approved.body !== body || approved.language !== c.language || c.language !== s.language ||\n    approved.facts !== c.facts_ref || !(at(approved.at) <= now))\n  return block('Account, offer facts, language or exact copy changed. Reopen copy review.');\nif (!preview || preview.account !== s.account_ref || preview.batch !== c.batch_ref ||\n    preview.body !== body || preview.language !== c.language || !fresh(preview.checked_at) ||\n    !(at(approved.at) <= at(preview.checked_at)) || !text(preview.evidence) ||\n    preview.available !== true || !Number.isInteger(preview.capacity) ||\n    !Array.isArray(preview.keys) || preview.keys.length < 1 || preview.keys.length > 100 ||\n    preview.capacity < preview.keys.length || !preview.keys.every(key) ||\n    new Set(preview.keys).size !== preview.keys.length)\n  return block('Enter a fresh matching app preview with unique keys and confirmed capacity.');\nif (!ledger || ledger.account !== s.account_ref || !text(ledger.evidence) ||\n    !Array.isArray(ledger.rows) || ledger.rows.length > 1000 ||\n    !ledger.rows.every(r => r && key(r.key)))\n  return block('Provide the shop permission register with opaque keys and an evidence reference.');\nif (!stops || stops.account !== s.account_ref || stops.complete !== true || !text(stops.evidence) ||\n    !fresh(stops.as_of) || !(at(stops.as_of) >= at(preview.checked_at)) ||\n    !Array.isArray(stops.rows) || stops.rows.length > 1000 ||\n    !stops.rows.every(r => r && key(r.key) && text(r.ref) && at(r.at) <= at(stops.as_of)))\n  return block('Refresh the complete shop stop list after checking the live preview.');\nconst suppressed = new Set(stops.rows.map(r => r.key));\nconst expected = permissionWords(s.shop_name,c.language);\nconst problems = [];\nconst proofs = [];\nfor (const candidate of preview.keys) {\n  if (suppressed.has(candidate)) {\n    problems.push({key:candidate,reason:'opted out'});\n    continue;\n  }\n  const rows = ledger.rows.filter(r => r.key === candidate);\n  if (rows.length !== 1) {\n    problems.push({key:candidate,reason:rows.length ? 'duplicate or conflicting permission' : 'permission missing'});\n    continue;\n  }\n  const r = rows[0];\n  if (r.affirmative !== true || r.scope !== 'whatsapp_offers' || r.language !== c.language ||\n      r.wording !== expected || !['counter_form','shop_form','inbound_signup'].includes(r.source) ||\n      !text(r.ref) || !(at(r.at) <= at(stops.as_of))) {\n    problems.push({key:candidate,reason:'first-party permission proof or wording does not match'});\n    continue;\n  }\n  proofs.push({key:candidate,ref:r.ref});\n}\nif (problems.length) return {ok:false,reason:'Remove the excluded keys from the live selection and run a fresh check.',problems};\nreturn {ok:true, packet:{\n  account:s.account_ref,batch:c.batch_ref,language:c.language,body,keys:preview.keys.slice().sort(),\n  evidence:{copy_approved_at:approved.at,facts:approved.facts,preview:preview.evidence,register:ledger.evidence,permission:proofs,stop_snapshot:stops.evidence,stop_checked_at:stops.as_of},\n  expires:new Date(Math.min(at(stops.as_of),at(preview.checked_at))+900000).toISOString()\n}};",
+          "input": {
+            "batch": "{{ nodes.batch.output }}",
+            "shop": "{{ nodes.shop.output }}",
+            "slots": "{{ nodes.slots.output.total }}",
+            "body": "{{ nodes.current_copy.output.body }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 495
+        }
+      },
+      {
+        "id": "passes",
+        "kind": "condition",
+        "title": "Did every candidate pass the permission and stop checks?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.audit.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 660
+        }
+      },
+      {
+        "id": "confirm",
+        "kind": "human",
+        "title": "Owner decision",
+        "config": {
+          "question": "Compare these words and opaque keys with the live app preview. Have you applied every stop across the shop, checked the account can use this campaign feature, and confirmed this batch has never been attempted?",
+          "details": "{{ nodes.audit.output.result.packet }}",
+          "choices": [
+            {
+              "id": "handoff",
+              "label": "Record the manual handoff"
+            },
+            {
+              "id": "hold",
+              "label": "Keep on hold"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "live_shop",
+        "kind": "tool",
+        "title": "Read live shop",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.shop.output.id }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 165
+        }
+      },
+      {
+        "id": "live_slots",
+        "kind": "tool",
+        "title": "Recheck the batch reference after owner review",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "wba_campaign",
+            "where": [
+              {
+                "field": "shop",
+                "op": "eq",
+                "value": "{{ nodes.shop.output.id }}"
+              },
+              {
+                "field": "batch_ref",
+                "op": "eq",
+                "value": "{{ nodes.batch.output.fields.batch_ref }}"
+              },
+              {
+                "field": "state",
+                "op": "ne",
+                "value": "cancelled"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 330
+        }
+      },
+      {
+        "id": "live_prior",
+        "kind": "tool",
+        "title": "Recheck for a previously used pilot window",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "wba_campaign",
+            "where": [
+              {
+                "field": "shop",
+                "op": "eq",
+                "value": "{{ nodes.shop.output.id }}"
+              },
+              {
+                "field": "state",
+                "op": "in",
+                "value": [
+                  "handed_off",
+                  "reconciled"
+                ]
+              }
+            ],
+            "limit": 1
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 495
+        }
+      },
+      {
+        "id": "fresh",
+        "kind": "code",
+        "title": "Recheck the shop version and handoff deadline",
+        "config": {
+          "code": "return input.before === input.after && input.slots === 1 && input.prior === 0 &&\n  input.active === 'verified' && !input.archived && Date.parse(input.now) < Date.parse(input.expires);",
+          "input": {
+            "before": "{{ nodes.shop.output.version }}",
+            "after": "{{ nodes.live_shop.output.version }}",
+            "slots": "{{ nodes.live_slots.output.total }}",
+            "prior": "{{ nodes.live_prior.output.total }}",
+            "active": "{{ nodes.live_shop.output.state }}",
+            "archived": "{{ nodes.live_shop.output.archived }}",
+            "now": "{{ now }}",
+            "expires": "{{ nodes.audit.output.result.packet.expires }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 660
+        }
+      },
+      {
+        "id": "still_fresh",
+        "kind": "condition",
+        "title": "Are the register, suppressions and clearance window still current?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.fresh.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "stamp",
+        "kind": "code",
+        "title": "Stamp the one-time handoff",
+        "config": {
+          "code": "const at = new Date(input.now).toISOString();\nreturn {handoff:{...input.packet,at}, reservation:{account:input.packet.account,batch:input.packet.batch,record:input.batch,at}};",
+          "input": {
+            "packet": "{{ nodes.audit.output.result.packet }}",
+            "now": "{{ now }}",
+            "batch": "{{ nodes.batch.output.id }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 165
+        }
+      },
+      {
+        "id": "reserve_shop",
+        "kind": "tool",
+        "title": "Save reserve shop",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.live_shop.output.id }}",
+            "version": "{{ nodes.live_shop.output.version }}",
+            "fields": {
+              "pilot_reservation": "{{ nodes.stamp.output.result.reservation }}"
+            }
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 330
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "reserve",
+        "kind": "tool",
+        "title": "Save reserve",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.batch.output.id }}",
+            "version": "{{ nodes.batch.output.version }}",
+            "fields": {
+              "handoff": "{{ nodes.stamp.output.result.handoff }}"
+            }
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 495
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "handoff",
+        "kind": "tool",
+        "title": "Record issue handoff",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "event": "issue_handoff"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 660
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "handed_off",
+        "kind": "end",
+        "title": "Owner may use this one-time window after one final live stop check.",
+        "config": {
+          "result": {
+            "status": "handed_off",
+            "packet": "{{ nodes.stamp.output.result.handoff }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "unavailable",
+        "kind": "end",
+        "title": "A verified app shop can issue one pilot window after copy approval.",
+        "config": {
+          "result": {
+            "status": "unavailable"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 165
+        }
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "The audience or live preview needs correction.",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "audit": "{{ nodes.audit.output.result }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 330
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "The owner held the release.",
+        "config": {
+          "result": {
+            "status": "held"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 495
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Records changed. Read the current records and start again.",
+        "config": {
+          "result": {
+            "status": "stale"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 660
+        },
+        "join": "any"
+      }
+    ],
+    "edges": [
+      {
+        "from": "reserve_shop",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "reserve",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "handoff",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "batch"
+      },
+      {
+        "from": "batch",
+        "to": "shop"
+      },
+      {
+        "from": "shop",
+        "to": "slots"
+      },
+      {
+        "from": "slots",
+        "to": "prior"
+      },
+      {
+        "from": "prior",
+        "to": "active"
+      },
+      {
+        "from": "active",
+        "to": "available"
+      },
+      {
+        "from": "available",
+        "to": "current_copy",
+        "port": "yes"
+      },
+      {
+        "from": "available",
+        "to": "unavailable",
+        "port": "no"
+      },
+      {
+        "from": "current_copy",
+        "to": "audit"
+      },
+      {
+        "from": "audit",
+        "to": "passes"
+      },
+      {
+        "from": "passes",
+        "to": "confirm",
+        "port": "yes"
+      },
+      {
+        "from": "passes",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "confirm",
+        "to": "live_shop",
+        "port": "handoff"
+      },
+      {
+        "from": "confirm",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "live_shop",
+        "to": "live_slots"
+      },
+      {
+        "from": "live_slots",
+        "to": "live_prior"
+      },
+      {
+        "from": "live_prior",
+        "to": "fresh"
+      },
+      {
+        "from": "fresh",
+        "to": "still_fresh"
+      },
+      {
+        "from": "still_fresh",
+        "to": "stamp",
+        "port": "yes"
+      },
+      {
+        "from": "still_fresh",
+        "to": "stale",
+        "port": "no"
+      },
+      {
+        "from": "stamp",
+        "to": "reserve_shop"
+      },
+      {
+        "from": "reserve_shop",
+        "to": "reserve"
+      },
+      {
+        "from": "reserve",
+        "to": "handoff"
+      },
+      {
+        "from": "handoff",
+        "to": "handed_off"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "batch_id",
+        "label": "Batch id",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  },
+  "main": true
+}

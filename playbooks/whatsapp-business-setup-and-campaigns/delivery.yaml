@@ -1,0 +1,111 @@
+steps:
+  - id: pack
+    title: Check the route and prepare the storefront
+    owner: setup-adviser
+    consumes: [wba_shop.hours, wba_shop.pickup, wba_shop.language]
+    produces: [wba_shop.catalogue]
+    checks: [app_route]
+    workflow: prepare-shop#guide
+    how: Confirm the public shop name, hours, pickup instructions and approved catalogue rows. Give the owner the profile, quick replies, greeting, away and label checklist in the agreed language.
+    if_fails: Ask the owner to confirm missing prices or photos. Refer account migration or shared staff operation back as a separate decision.
+  - id: configure
+    title: Owner enters settings and proves the setup
+    owner: client
+    consumes: [pack]
+    produces: [wba_shop.setup_proof]
+    workflow: confirm-setup#review
+    approval: true
+    how: On the shop's device, enter each setting and use a shop-controlled test conversation for the checkout flow and a practice stop. Record a reference for each redacted check.
+    if_fails: Keep the shop in Configuring and repeat the missing test on the shop device with the operator.
+  - id: approve
+    title: Review the exact promotional copy
+    owner: owner
+    consumes: [configure]
+    produces: [wba_campaign.label, wba_campaign.batch_ref, wba_campaign.language, wba_campaign.offer, wba_campaign.action_line, wba_campaign.facts_ref, wba_campaign.copy_review]
+    checks: [campaign_inputs, stop_line, offer_clear]
+    workflow: approve-copy#approve
+    approval: true
+    how: Confirm the offer against actual stock, dates and exclusions, then read the exact text with the operator in the chosen language. Reopen copy review after any material change.
+    if_fails: Hold the draft and ask for the missing offer facts or a clearer version of the copy.
+  - id: release
+    title: Reconcile the live selection and hand it back to the owner
+    owner: owner
+    consumes: [approve]
+    produces: [wba_shop.register, wba_shop.suppression, wba_campaign.preflight, wba_campaign.handoff]
+    workflow: release-pilot#confirm
+    approval: true
+    how: Copy opaque keys from the live app selection. Compare the exact preview and all current stops with the first-party register. Check app capacity on the device. After handoff and just before pressing send, check the live chats for a new stop and abandon the handoff if anything changed.
+    if_fails: Keep the batch on hold. Remove excluded keys from the app selection and use a new preview and suppression snapshot. After a window has been issued, reconcile it before doing anything else.
+  - id: evidence
+    title: Reconcile what happened in the app
+    owner: client
+    consumes: [release]
+    produces: [wba_campaign.observation, wba_campaign.result]
+    workflow: record-observation#reconcile
+    how: Record one redacted result per approved key and attach the shop's private observation reference. Apply fresh opt-outs in the app and ledger before running the observation check. Aim for a day-seven review and record what remains unresolved.
+    if_fails: Hold the evidence, check the original app activity, and record unresolved attempts as unresolved. Never retry the same batch from an ambiguous result.
+checks:
+  - id: app_route
+    title: Owner-operated Business app setup with agreement
+    applies_to: wba_shop
+    kind: rule
+    severity: block
+    rule: "fields.route == 'app' and not empty(fields.account_ref) and not empty(fields.operator) and not empty(fields.brief_ref)"
+    fail: Confirm the shop-controlled app, operator and agreed scope before preparing this setup.
+  - id: campaign_inputs
+    title: Complete source facts for a promotional draft
+    applies_to: wba_campaign
+    kind: rule
+    severity: block
+    rule: "not empty(fields.offer) and not empty(fields.action_line) and not empty(fields.facts_ref) and not empty(fields.batch_ref)"
+    fail: Store the verified offer, requested action and evidence reference first.
+  - id: stop_line
+    title: Visible opt-out in the approved language
+    applies_to: message
+    kind: rule
+    severity: block
+    rule: "(fields.language == 'en' and contains(text, 'Reply STOP to stop getting offer messages.')) or (fields.language == 'hi' and contains(text, 'ऑफ़र संदेश बंद करने के लिए STOP लिखकर जवाब दें।'))"
+    fail: Re-render the exact copy with the opt-out instruction in the agreed language.
+  - id: offer_clear
+    title: The owner can honour this promotion
+    applies_to: message
+    kind: judge
+    severity: warn
+    rubric:
+      - A reader can understand the item, offer dates and any exclusion without guessing.
+      - The action and frequency fit what recipients saw when they opted in.
+      - The shop confirms available stock and any restricted product stays out.
+    fail: Take the specific unclear term back to the operator before approving the message.
+evidence:
+  - {id: setup-proof, what: "Redacted references for profile, catalogue, quick replies, greeting, away text, labels and practice stop.", proves: The shop operator applied and checked the agreed settings., kind: file, required_for: [configure]}
+  - {id: approval-and-selection, what: "Exact copy approval, live preview, permission refs and time-stamped stop snapshot.", proves: Why this exact batch was eligible at handoff., kind: record, required_for: [release]}
+  - {id: app-observation, what: Owner's redacted per-key app observation and evidence reference., proves: "What the owner could observe about attempts, delivery, replies and opt-outs.", kind: file, required_for: [evidence]}
+exceptions:
+  - id: non-app-route
+    when: The number must migrate, or staff need shared queues and provider-managed templates.
+    handled_by: owner
+    action: Keep this playbook's campaign closed and run a separate owner-led route and backup assessment.
+  - id: no-valid-permission
+    when: A row lacks proof, uses different wording or came from another list.
+    handled_by: owner
+    action: Hold the selection. Accept a new affirmative signup only through a shop-controlled first-party surface.
+  - id: new-stop
+    when: A customer withdraws permission before or after handoff.
+    handled_by: owner
+    action: Apply the stop immediately in the app and account ledger. Abandon any open handoff that includes the key. Reconcile actual activity without retrying.
+  - id: restricted-or-uncertain
+    when: The device is restricted, the preview differs, or the operator cannot tell whether the batch went out.
+    handled_by: owner
+    action: Stop further campaigns, preserve the redacted activity history and confirm app status. Retain unresolved outcomes and let the owner contact official support if needed.
+    detect: {type: wba_campaign, state: handed_off, if: "empty(fields.result.evidence)"}
+    raise_after_hours: 168
+  - id: complaint
+    when: A recipient reports an unwanted offer.
+    handled_by: owner
+    action: Suppress the key, pause campaign activity and compare the actual signup wording and selection against the observed send.
+first_delivery:
+  - Review the installation and leave the desk inbox unset unless you intend to use it for first-party enquiries.
+  - Create one shop setup with agreed scope, catalogue facts and owner-controlled account reference. Run Prepare shop.
+  - Have the owner enter and test the profile, catalogue and reply kit. Enter redacted references and confirm the setup.
+  - Check the offer terms with the shop and approve one exact message. Compare the app preview against permissions and stops before issuing any handoff.
+  - Compare the owner's observed results against the handoff and agree what to fix before preparing another pilot.

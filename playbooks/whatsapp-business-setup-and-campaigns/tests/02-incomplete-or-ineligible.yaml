@@ -1,0 +1,27 @@
+id: "incomplete-or-ineligible"
+title: "Route referral, refusal, Hindi wording and stale permission evidence"
+kind: "missing_information"
+fixtures: ["fixtures/holds.yaml"]
+steps:
+  - {"qualify": {"record": "paper", "expect": {"tier": "pilot", "points": 8}}}
+  - {"qualify": {"record": "platform", "expect": {"disqualified": "separate-route"}}}
+  - {"qualify": {"record": "scraped", "expect": {"disqualified": "impermissible-list"}}}
+  - {"check": {"id": "app_route", "record": "platform", "expect": "fail"}}
+  - {"workflow": {"id": "prepare-shop", "input": {"shop_id": "$fixture:platform"}, "expect": {"output": {"output": {"status": "blocked"}}}}}
+  - {"call": {"op": "objects.create", "input": {"type": "wba_campaign", "fields": {"shop": "$fixture:paper", "label": "Hindi counter pilot", "batch_ref": "hi-counter", "language": "hi", "offer": "संतरे का केक शनिवार को दुकान से ले सकते हैं। बुकिंग शुक्रवार शाम तक खुली है।", "action_line": "बुकिंग के लिए केक लिखकर जवाब दें।"}}, "expect": {"output": {"state": "draft"}}}}
+  - {"workflow": {"id": "approve-copy", "input": {"batch_id": "$record:wba_campaign:Hindi counter pilot"}, "expect": {"output": {"output": {"status": "blocked"}}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:wba_campaign:Hindi counter pilot", "fields": {"facts_ref": "offer/weekend-signed"}}, "expect": {}}}
+  - {"workflow": {"id": "approve-copy", "input": {"batch_id": "$record:wba_campaign:Hindi counter pilot"}, "expect": {"output": {"output": {"status": "approved", "body": "Paper Terrace\n\nसंतरे का केक शनिवार को दुकान से ले सकते हैं। बुकिंग शुक्रवार शाम तक खुली है।\n\nबुकिंग के लिए केक लिखकर जवाब दें।\n\nआपने WhatsApp पर हमारे ऑफ़र पाने के लिए सहमति दी थी। ऑफ़र संदेश बंद करने के लिए STOP लिखकर जवाब दें।\n"}}}, "choices": {"approve": "accept"}}}
+  - {"next_hours": {"hours": 1}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:paper", "fields": {"register": {"account": "paper-counter", "rows": [{"key": "wa-lotus", "language": "hi", "wording": "Unrelated consent for store receipts", "scope": "whatsapp_offers", "source": "counter_form", "affirmative": true, "at": "2026-12-12T11:00:00Z", "ref": "proof/wa-lotus"}], "evidence": "signups/owner-ledger"}, "suppression": {"account": "paper-counter", "as_of": "2027-01-01T05:28:00Z", "complete": true, "rows": [], "evidence": "stops/private-recheck"}}}, "expect": {}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:wba_campaign:Hindi counter pilot", "fields": {"preflight": {"account": "paper-counter", "batch": "hi-counter", "evidence": "preview/redacted-a", "available": true, "capacity": 8, "body": "Paper Terrace\n\nसंतरे का केक शनिवार को दुकान से ले सकते हैं। बुकिंग शुक्रवार शाम तक खुली है।\n\nबुकिंग के लिए केक लिखकर जवाब दें।\n\nआपने WhatsApp पर हमारे ऑफ़र पाने के लिए सहमति दी थी। ऑफ़र संदेश बंद करने के लिए STOP लिखकर जवाब दें।\n", "keys": ["wa-lotus"], "checked_at": "2027-01-01T05:27:00Z", "language": "hi"}}}, "expect": {}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:paper", "fields": {"suppression": {"account": "paper-counter", "as_of": "2027-01-01T05:26:00Z", "complete": true, "rows": [], "evidence": "stops/private-recheck"}}}, "expect": {}}}
+  - {"workflow": {"id": "release-pilot", "input": {"batch_id": "$record:wba_campaign:Hindi counter pilot"}, "expect": {"output": {"output": {"status": "blocked", "audit": {"reason": "Refresh the complete shop stop list after checking the live preview."}}}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:paper", "fields": {"suppression": {"account": "paper-counter", "as_of": "2027-01-01T05:28:00Z", "complete": true, "rows": [], "evidence": "stops/private-recheck"}}}, "expect": {}}}
+  - {"workflow": {"id": "release-pilot", "input": {"batch_id": "$record:wba_campaign:Hindi counter pilot"}, "expect": {"output": {"output": {"status": "blocked", "audit": {"problems": [{"key": "wa-lotus", "reason": "first-party permission proof or wording does not match"}]}}}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:paper", "fields": {"register": {"account": "paper-counter", "rows": [{"key": "wa-lotus", "language": "hi", "wording": "मैं WhatsApp पर Paper Terrace के कभी-कभार आने वाले ऑफ़र पाना चाहता/चाहती हूँ। संदेश बंद करने के लिए मैं STOP लिखकर जवाब दे सकता/सकती हूँ।", "scope": "whatsapp_offers", "source": "counter_form", "affirmative": true, "at": "2026-12-12T11:00:00Z", "ref": "proof/wa-lotus"}], "evidence": "signups/owner-ledger"}}}, "expect": {}}}
+  - {"next_hours": {"hours": 1}}
+  - {"workflow": {"id": "release-pilot", "input": {"batch_id": "$record:wba_campaign:Hindi counter pilot"}, "expect": {"output": {"output": {"status": "blocked", "audit": {"reason": "Enter a fresh matching app preview with unique keys and confirmed capacity."}}}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:wba_campaign:Hindi counter pilot"}, "expect": {"output": {"state": "approved"}}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 0}}

@@ -1,0 +1,425 @@
+{
+  "id": "bill-verified-setup",
+  "title": "Prepare the verified setup invoice",
+  "summary": "Draft the one-time storefront invoice, ask the owner to issue it, and prepare the finished note and PDF for manual handover.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "shop",
+        "kind": "tool",
+        "title": "Read shop",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.shop_id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 165
+        }
+      },
+      {
+        "id": "billable",
+        "kind": "condition",
+        "title": "Is the storefront verified and the billed organisation recorded?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.shop.output.state }}",
+              "op": "eq",
+              "to": "verified"
+            },
+            {
+              "value": "{{ nodes.shop.output.fields.customer }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 330
+        }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Get the matching setup invoice",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.shop.output.id }}",
+            "rule": "verified-setup"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 495
+        }
+      },
+      {
+        "id": "match_invoice",
+        "kind": "code",
+        "title": "Look up the invoice for this shop only",
+        "config": {
+          "code": "const invoices = input.bill.installations?.[0]?.to_go_on || [];\nreturn invoices.length === 1 && invoices[0].record === input.shop;",
+          "input": {
+            "bill": "{{ nodes.bill.output }}",
+            "shop": "{{ nodes.shop.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 660
+        }
+      },
+      {
+        "id": "one_invoice",
+        "kind": "condition",
+        "title": "Did billing return one matching invoice?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.match_invoice.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "draft",
+        "kind": "tool",
+        "title": "Read draft",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.bill.output.installations.0.to_go_on.0.invoice }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 165
+        }
+      },
+      {
+        "id": "is_issued",
+        "kind": "condition",
+        "title": "Was the matching invoice already issued?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.draft.output.state }}",
+              "op": "eq",
+              "to": "issued"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 330
+        }
+      },
+      {
+        "id": "issue_q",
+        "kind": "human",
+        "title": "Owner decision",
+        "config": {
+          "question": "Review the draft customer, service, due date and tax. Issue the invoice only if the agreed storefront service matches.",
+          "details": "{{ nodes.draft.output.fields }}",
+          "choices": [
+            {
+              "id": "issue",
+              "label": "Issue the invoice"
+            },
+            {
+              "id": "hold",
+              "label": "Keep on hold"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 495
+        }
+      },
+      {
+        "id": "issue",
+        "kind": "tool",
+        "title": "Request owner-authorised invoice issue",
+        "config": {
+          "tool": "money.invoice_issue",
+          "input": {
+            "id": "{{ nodes.draft.output.id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 660
+        }
+      },
+      {
+        "id": "invoice",
+        "kind": "tool",
+        "title": "Read the issued invoice",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.draft.output.id }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        },
+        "join": "any"
+      },
+      {
+        "id": "confirmed",
+        "kind": "condition",
+        "title": "Is this an issued invoice?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.invoice.output.state }}",
+              "op": "eq",
+              "to": "issued"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 165
+        }
+      },
+      {
+        "id": "pdf",
+        "kind": "tool",
+        "title": "Read the issued invoice PDF",
+        "config": {
+          "tool": "money.document_file",
+          "input": {
+            "id": "{{ nodes.invoice.output.id }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 330
+        }
+      },
+      {
+        "id": "complete",
+        "kind": "condition",
+        "title": "Is there a complete issued invoice PDF?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.pdf.output.draft }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.pdf.output.missing }}",
+              "op": "empty"
+            },
+            {
+              "value": "{{ nodes.pdf.output.format }}",
+              "op": "eq",
+              "to": "pdf"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 495
+        }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Render issued invoice",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.shop.output.id }}",
+            "message": "issued-invoice",
+            "with": {
+              "invoice": "{{ nodes.invoice.output }}"
+            }
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 660
+        }
+      },
+      {
+        "id": "ready",
+        "kind": "end",
+        "title": "The note and PDF are ready for the owner to share.",
+        "config": {
+          "result": {
+            "status": "prepared",
+            "body": "{{ nodes.note.output.body }}",
+            "file_id": "{{ nodes.pdf.output.file_id }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "Check verified setup, organisation, invoice status and PDF details.",
+        "config": {
+          "result": {
+            "status": "blocked"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 165
+        },
+        "join": "any"
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "The owner left the invoice as a draft.",
+        "config": {
+          "result": {
+            "status": "held"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 330
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "shop"
+      },
+      {
+        "from": "shop",
+        "to": "billable"
+      },
+      {
+        "from": "billable",
+        "to": "bill",
+        "port": "yes"
+      },
+      {
+        "from": "billable",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "bill",
+        "to": "match_invoice"
+      },
+      {
+        "from": "match_invoice",
+        "to": "one_invoice"
+      },
+      {
+        "from": "one_invoice",
+        "to": "draft",
+        "port": "yes"
+      },
+      {
+        "from": "one_invoice",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "draft",
+        "to": "is_issued"
+      },
+      {
+        "from": "is_issued",
+        "to": "invoice",
+        "port": "yes"
+      },
+      {
+        "from": "is_issued",
+        "to": "issue_q",
+        "port": "no"
+      },
+      {
+        "from": "issue_q",
+        "to": "issue",
+        "port": "issue"
+      },
+      {
+        "from": "issue_q",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "issue",
+        "to": "invoice"
+      },
+      {
+        "from": "invoice",
+        "to": "confirmed"
+      },
+      {
+        "from": "confirmed",
+        "to": "pdf",
+        "port": "yes"
+      },
+      {
+        "from": "confirmed",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "pdf",
+        "to": "complete"
+      },
+      {
+        "from": "complete",
+        "to": "note",
+        "port": "yes"
+      },
+      {
+        "from": "complete",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "note",
+        "to": "ready"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "shop_id",
+        "label": "Shop id",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

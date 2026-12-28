@@ -1,0 +1,6 @@
+routines:
+  - id: check-shop-enquiries
+    title: Find shop enquiries with permission to reply
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: find-shop-enquiries}
+    why: Match one first-party service enquiry to a shop record and prepare an owner-approved desk reply.

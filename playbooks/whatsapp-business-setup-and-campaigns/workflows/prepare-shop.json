@@ -1,0 +1,224 @@
+{
+  "id": "prepare-shop",
+  "title": "Prepare the storefront and signup pack",
+  "summary": "Check the route and catalogue basics and render a setup and opt-in pack from the shop facts.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "shop",
+        "kind": "tool",
+        "title": "Read shop",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.shop_id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 165
+        }
+      },
+      {
+        "id": "route",
+        "kind": "tool",
+        "title": "Run app route",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.shop.output.id }}",
+            "check": "app_route"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 330
+        }
+      },
+      {
+        "id": "can_prepare",
+        "kind": "condition",
+        "title": "Is this an owner-operated app setup?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.route.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 495
+        }
+      },
+      {
+        "id": "pack",
+        "kind": "code",
+        "title": "Prepare replies and consent wording",
+        "config": {
+          "code": "const text = x => typeof x === 'string' && x.trim() !== '';\nconst permissionWords = (shop,lang) => lang === 'hi'\n  ? 'मैं WhatsApp पर ' + shop + ' के कभी-कभार आने वाले ऑफ़र पाना चाहता/चाहती हूँ। संदेश बंद करने के लिए मैं STOP लिखकर जवाब दे सकता/सकती हूँ।'\n  : 'I want occasional offers from ' + shop + ' on WhatsApp. I can stop them by replying STOP.';\nconst s = input.shop.fields;\nconst items = s.catalogue;\nif (!['agreed','configuring'].includes(input.shop.state) ||\n    !text(s.hours) || !text(s.pickup) || !['en','hi'].includes(s.language) ||\n    !Array.isArray(items) || items.length < 1 || items.length > 25 ||\n    !items.every(i => i && [i.name, i.description, i.display_price, i.photo_ref].every(text)) ||\n    new Set(items.map(i => i.name.trim().toLowerCase())).size !== items.length)\n  return {ok:false};\nconst hi = s.language === 'hi';\nconst answers = hi ? [\n  s.hours, s.pickup, 'मौजूदा कीमत सूची में देखें।', 'उपलब्धता के लिए वस्तु का नाम बताएं।',\n  'ऑर्डर के लिए वस्तु और संख्या बताएं।', 'ऑर्डर की पुष्टि के बाद भुगतान का तरीका बताएंगे।',\n  'बदलाव के लिए अपना ऑर्डर संदर्भ बताएं।', 'रद्द करने के लिए अपना ऑर्डर संदर्भ बताएं।',\n  'टैक्स या डिलीवरी शुल्क की पुष्टि ऑर्डर से पहले करें।', 'ऑफ़र संदेश बंद करने के लिए STOP लिखकर जवाब दें।'\n] : [\n  s.hours, s.pickup, 'See the catalogue for the current display price.', 'Tell us the item so we can check stock.',\n  'Tell us the item and quantity you would like.', 'We can explain payment after we confirm your order.',\n  'Send your order reference and tell us what you need to change.', 'Send your order reference so we can check your cancellation.',\n  'Ask us to confirm any tax or delivery charge before you order.', 'Reply STOP to stop offer messages.'\n];\nreturn {\n  ok:true,\n  replies:['hours','pickup','price','stock','order','payment','change','cancel','charges','stop'].map((key,i) => ({shortcut:'/'+key,text:answers[i]})),\n  greeting:hi ? s.shop_name + ' में आपका स्वागत है। बताएं कि आपको किस चीज़ की जानकारी चाहिए।' : 'Thanks for writing to ' + s.shop_name + '. Tell us what you would like help with.',\n  away:hi ? 'अभी दुकान बंद है। खुलने का समय: ' + s.hours : 'We are away from the counter. Our hours are ' + s.hours + '.',\n  consent:permissionWords(s.shop_name,s.language)\n};",
+          "input": {
+            "shop": "{{ nodes.shop.output }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 660
+        }
+      },
+      {
+        "id": "complete",
+        "kind": "condition",
+        "title": "Are hours, language and catalogue complete?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.pack.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "offer",
+        "kind": "tool",
+        "title": "Render setup offer",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.shop.output.id }}",
+            "message": "setup-offer"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 165
+        }
+      },
+      {
+        "id": "guide",
+        "kind": "tool",
+        "title": "Render setup pack",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.shop.output.id }}",
+            "message": "setup-pack",
+            "with": {
+              "pack": "{{ nodes.pack.output.result }}"
+            }
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 330
+        }
+      },
+      {
+        "id": "ready",
+        "kind": "end",
+        "title": "Storefront and signup pack prepared for review.",
+        "config": {
+          "result": {
+            "status": "prepared",
+            "body": "{{ nodes.guide.output.body }}",
+            "quote": "{{ nodes.offer.output.body }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 495
+        }
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "Check route, scope, hours, language and fully specified catalogue rows.",
+        "config": {
+          "result": {
+            "status": "blocked"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 660
+        },
+        "join": "any"
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "shop"
+      },
+      {
+        "from": "shop",
+        "to": "route"
+      },
+      {
+        "from": "route",
+        "to": "can_prepare"
+      },
+      {
+        "from": "can_prepare",
+        "to": "pack",
+        "port": "yes"
+      },
+      {
+        "from": "can_prepare",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "pack",
+        "to": "complete"
+      },
+      {
+        "from": "complete",
+        "to": "offer",
+        "port": "yes"
+      },
+      {
+        "from": "complete",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "offer",
+        "to": "guide"
+      },
+      {
+        "from": "guide",
+        "to": "ready"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "shop_id",
+        "label": "Shop id",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}
