@@ -20,22 +20,21 @@ import {
 import type { Workspace } from "@/contracts";
 import { chatLinkParameter, chatLinkTarget } from "@/engine/chat-link";
 import { usePrivateOnly } from "@/engine/network";
-import { type Server, currentServer, openServer, servers, windowComputer } from "@/engine/servers";
+import { type Server, currentServer, servers, windowComputer } from "@/engine/servers";
 import { t } from "@/i18n";
 import { Logo } from "@/kit/logo";
 import { Button } from "@/kit/button";
 import { cx } from "@/kit/cx";
-import { Attempt, ConnectionHelp, Offline } from "./connection";
+import { Offline } from "./connection";
 import { stepRow, useShortcut } from "@/kit/keys";
 import { ConfirmHost, Sheet, TipProvider } from "@/kit/overlay";
 import { prefs } from "@/kit/prefs";
 import { Resizer } from "@/kit/split";
-import { Empty, ErrorNote, Waiting } from "@/kit/states";
-import { Dot, Spinner } from "@/kit/status";
+import { Empty, Waiting } from "@/kit/states";
+import { Dot } from "@/kit/status";
 import { useStore } from "@/kit/store";
 
 import { ToastHost, toastError } from "@/kit/toast";
-import { useEngine } from "@/engine";
 import { type Area, useAreas } from "./areas";
 import { Asleep } from "./asleep";
 import { CommandKey, useCommands } from "./commands";
@@ -43,6 +42,7 @@ import { placeIn } from "./desktop";
 import { useDesktopMenu } from "./desktop-menu";
 import { DeviceSignOut } from "./sign-out";
 import { ConnectScreen } from "./connect";
+import { Opening, ReturnHome } from "./opening";
 import { Stranger } from "./stranger";
 import { features, screenFor } from "./features";
 import { KeysDialog } from "./keys-dialog";
@@ -161,62 +161,6 @@ function WorkspaceDesk({
         </>
       )}
     </WorkspaceProvider>
-  );
-}
-
-/** A failed or empty remote login must never strand the desktop on that server. */
-function ReturnHome({ server }: { server: Server }) {
-  const home = window.__CHAUSAR__?.url;
-  if (!home || home === server.url) return null;
-  return (
-    <Button
-      className="mt-4"
-      onClick={() => {
-        go("/", { replace: true });
-        openServer(new URL(home).host);
-      }}
-    >
-      {t("Return to this computer")}
-    </Button>
-  );
-}
-
-function Opening({ server, error }: { server: Server; error: Error | null }) {
-  const status = useStatus();
-  const engine = useEngine();
-  const trouble = status.state === "connecting" && (status.attempt > 1 || !navigator.onLine);
-  return (
-    <main
-      className="mx-auto flex h-full max-w-sm flex-col items-center justify-center px-6 text-center"
-      aria-live="polite"
-    >
-      <Logo size={36} className="mb-5" />
-      {error ? (
-        <ErrorNote
-          error={{
-            message: error.message,
-            recovery: t("Try again. If it keeps happening, restart Chausar."),
-          }}
-          onRetry={() => location.reload()}
-        />
-      ) : trouble ? (
-        <>
-          <p className="font-medium">{t("{name} is not answering", { name: server.name })}</p>
-          <div className="my-2 max-w-sm">
-            <ConnectionHelp />
-          </div>
-          <Attempt status={status} />
-          <Button className="mt-4" onClick={engine.retryNow}>
-            {t("Try now")}
-          </Button>
-        </>
-      ) : (
-        <p className="flex items-center gap-2 text-fg2" style={{ animation: "fade-in 160ms 300ms both" }}>
-          <Spinner /> {t("Opening")}
-        </p>
-      )}
-      <ReturnHome server={server} />
-    </main>
   );
 }
 

@@ -120,6 +120,9 @@
   .anim-rise {
     animation: rise 160ms var(--ease-out);
   }
+  .anim-startup {
+    animation: fade-in 160ms 300ms both;
+  }
   /* The logo's green tile steps round the open side of the square and back. */
   .logo-moves {
     animation: logo-moves 2.4s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
@@ -209,6 +212,7 @@
   ::before,
   ::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     /* A nonzero duration adds a transition even to plain inherited text. Keep
        theme colours and their backgrounds in the same frame. */
@@ -222,9 +226,18 @@
 :root[data-motion="reduced"] ::before,
 :root[data-motion="reduced"] ::after {
   animation-duration: 0.01ms !important;
+  animation-delay: 0ms !important;
   animation-iteration-count: 1 !important;
   transition: none !important;
   scroll-behavior: auto !important;
+}
+/* Opting out of startup animation keeps opening still without changing motion in the rest of the app. */
+:root[data-startup-animation="off"] [data-startup-screen],
+:root[data-startup-animation="off"] [data-startup-screen] *,
+:root[data-startup-animation="off"] [data-startup-screen] ::before,
+:root[data-startup-animation="off"] [data-startup-screen] ::after {
+  animation: none !important;
+  transition: none !important;
 }
 
 /* On a phone a window rises from the bottom. Its notes go above it, in the room it leaves at the top. */

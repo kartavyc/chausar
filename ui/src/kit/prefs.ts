@@ -20,6 +20,8 @@ export type Prefs = {
   font: "chausar" | "system";
   /** Stops movement here too. The computer's own reduced motion setting applies either way. */
   reduceMotion: boolean;
+  /** Show opening motion while Chausar starts. Stops automatically when reduced motion is on. */
+  startupAnimation: boolean;
   sidebar: "open" | "rail";
   sidebarWidth: number;
   /** Enter sends, or Enter makes a new line and Cmd+Enter sends. */
@@ -48,6 +50,7 @@ export const prefs = store<Prefs>("chausar.prefs", {
   textScale: 1,
   font: "chausar",
   reduceMotion: false,
+  startupAnimation: true,
   sidebar: "open",
   sidebarWidth: 224,
   enterSends: true,
@@ -89,6 +92,8 @@ export function applyPrefs() {
   else delete root.dataset.font;
   if (p.reduceMotion === true) root.dataset.motion = "reduced";
   else delete root.dataset.motion;
+  if (p.startupAnimation === false) root.dataset.startupAnimation = "off";
+  else delete root.dataset.startupAnimation;
 }
 export function watchPrefs() {
   const frame = watchFrame(() => themeFor(prefs.get()));

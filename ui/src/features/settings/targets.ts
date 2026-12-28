@@ -30,6 +30,12 @@ export const destinations = [
     words: "animation transition movement still accessibility एनिमेशन हलचल",
   },
   {
+    id: "startup-animation",
+    title: "Startup animation",
+    section: "this-device",
+    words: "opening launch splash motion still fast शुरुआत एनिमेशन हलचल",
+  },
+  {
     id: "tool-names",
     title: "Show exact tool names",
     section: "this-device",

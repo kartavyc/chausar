@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
     <meta name="color-scheme" content="light dark" />
     <meta name="referrer" content="no-referrer" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
@@ -14,7 +17,10 @@
           var read = function (key) {
             return JSON.parse(localStorage.getItem(key) || "{}");
           };
-          var p = read("chausar.prefs");
+          var p = read("chausar.prefs") || {};
+          if (p.font === "system") document.documentElement.dataset.font = "system";
+          if (p.reduceMotion === true) document.documentElement.dataset.motion = "reduced";
+          if (p.startupAnimation === false) document.documentElement.dataset.startupAnimation = "off";
           var theme = p.theme;
           // The desktop app keeps a choice for each computer. See src/kit/appearance.ts.
           var shell = window.__CHAUSAR__;
@@ -29,7 +35,8 @@
             var own = !kept || (kept.token === shell.token && kept.url === new URL(shell.url).origin);
             theme = p.themes[own ? "this-computer" : kept.url] || theme;
           }
-          var dark = theme === "dark" || (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+          var dark =
+            theme === "dark" || (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
           document.documentElement.dataset.theme = dark ? "dark" : "light";
         } catch (e) {}
       })();

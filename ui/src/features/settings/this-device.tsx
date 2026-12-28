@@ -6,6 +6,7 @@ import { SettingTarget } from "./target";
 import { t } from "@/i18n";
 import { Section, Segmented, Switch, chooseTheme, prefs, useStore } from "@/kit";
 import { themeFor } from "@/kit/appearance";
+import { useReducedMotion } from "@/kit/startup-motion";
 import { servers } from "@/engine/servers";
 import { DeviceMedia } from "./device-media";
 import { DeviceAccess } from "./device-access";
@@ -20,6 +21,7 @@ import { ChatPreferences } from "./chat-preferences";
 /** Kept on this device only: how it looks, how writing works, whether it may interrupt. */
 export function ThisDevice() {
   const p = useStore(prefs);
+  const reducedMotion = useReducedMotion();
   const several = useStore(servers, (s) => !!window.__CHAUSAR__ && s.servers.length > 1);
   const set = (change: Partial<typeof p>) => prefs.set((v) => ({ ...v, ...change }));
   return (
@@ -83,6 +85,22 @@ export function ThisDevice() {
               )}
               checked={p.reduceMotion === true}
               onChange={(reduceMotion) => set({ reduceMotion })}
+            />
+          </SettingTarget>
+          <SettingTarget name="startup-animation" className="pr-2">
+            <Switch
+              label={t("Startup animation")}
+              hint={
+                reducedMotion
+                  ? t(
+                      "Stopped while reduced motion is on. Turn this off to keep startup still even when motion is allowed.",
+                    )
+                  : t(
+                      "Show animation while Chausar opens on this device. Stops automatically when reduced motion is on.",
+                    )
+              }
+              checked={p.startupAnimation !== false}
+              onChange={(startupAnimation) => set({ startupAnimation })}
             />
           </SettingTarget>
           <SettingTarget name="tool-names">

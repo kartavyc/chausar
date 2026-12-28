@@ -4,6 +4,11 @@ export const paletteHi = {
   "Reduce motion": "हलचल कम करें",
   "Stop animations and transitions on this device. Your computer's reduced motion setting applies even when this is off.":
     "इस डिवाइस पर एनिमेशन और बदलाव के प्रभाव रोकें। यह बंद हो तब भी कंप्यूटर की कम हलचल वाली सेटिंग लागू रहती है।",
+  "Startup animation": "शुरुआती एनिमेशन",
+  "Show animation while Chausar opens on this device. Stops automatically when reduced motion is on.":
+    "इस डिवाइस पर चौसर खुलते समय एनिमेशन दिखाएँ। हलचल कम करने की सेटिंग चालू होने पर यह अपने आप रुक जाता है।",
+  "Stopped while reduced motion is on. Turn this off to keep startup still even when motion is allowed.":
+    "हलचल कम करने की सेटिंग चालू होने पर यह रुका रहता है। हलचल की अनुमति होने पर भी शुरुआत स्थिर रखने के लिए इसे बंद करें।",
   "Button preview": "बटन का नमूना",
   "Accent colour": "मुख्य रंग",
   "Chausar green": "चौसर हरा",
