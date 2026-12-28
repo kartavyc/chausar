@@ -36,6 +36,7 @@ test("each bundled native command remains registered behind the same guard", () 
   const commands = [
     "activity_strip",
     "agent_dock",
+    "begin_badge",
     "begin_joined_notices",
     "browser_picture",
     "choose_channel_folder",
@@ -46,6 +47,7 @@ test("each bundled native command remains registered behind the same guard", () 
     "desktop_page_window",
     "desktop_update",
     "device_palettes",
+    "end_badge",
     "end_joined_notices",
     "engine",
     "enter_connection_key",
@@ -54,6 +56,7 @@ test("each bundled native command remains registered behind the same guard", () 
     "notice_preferences",
     "open_privacy",
     "pick_element",
+    "report_badge",
     "screen_access",
     "screen_shortcut",
     "select_screen",
@@ -62,6 +65,8 @@ test("each bundled native command remains registered behind the same guard", () 
     "take_joined_notice",
     "take_notice",
     "take_screen_selection",
+    "tray_recent_report",
+    "tray_recent_scope",
     "update_joined_notices",
   ];
   // Passkeys capture the window lifetime synchronously before handing async work to Tauri.
@@ -90,6 +95,24 @@ test("each bundled native command remains registered behind the same guard", () 
   assert.match(shell, /\.on_permission_request\(permissions::microphone_only\)/);
   assert.match(shell, /\.on_new_window\([\s\S]*?NewWindowResponse::Deny/);
   assert.equal(shell.match(/permissions::local_script\(/g)?.length, 2);
+});
+
+test("badge counts and recent agents are scoped to the reporting app window", () => {
+  const badge = read("src/badge.rs");
+  const tray = read("src/tray/recent.rs");
+  assert.ok(badge.includes("!crate::dock::is_dock(window.label())"));
+  assert.ok(badge.includes("crate::permissions::local(window.label(), &url)"));
+  assert.ok(tray.includes("crate::permissions::main_local(window.label(), window.as_ref().window().label(), &url)"));
+  for (const [source, guard, commands] of [
+    [badge, "server_window", ["begin_badge", "report_badge", "end_badge"]],
+    [tray, "desk_window", ["tray_recent_scope", "tray_recent_report"]],
+  ]) {
+    for (const command of commands) {
+      const body = source.split("pub fn " + command + "(")[1]?.split("\n}")[0];
+      assert.ok(body?.includes(guard + "(&window)"), command);
+      assert.ok(body.includes("window.label()"), command);
+    }
+  }
 });
 
 test("joined workspace notices are limited to the local main window", () => {
