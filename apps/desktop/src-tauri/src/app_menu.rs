@@ -27,6 +27,7 @@ pub fn desktop_menu(window: tauri::WebviewWindow, available: Available) -> Resul
             return Err("local");
         }
         if available.desk {
+            crate::recovery::language(window.app_handle(), available.hindi);
             crate::activity::mac::language(window.app_handle(), available.hindi);
             crate::selection_reader::language(window.app_handle(), available.hindi);
             crate::screen_key::desktop::language(window.app_handle(), available.hindi);
@@ -224,6 +225,9 @@ pub mod mac {
                 }
             })
             .on_page_load(|view, page| {
+                if page.event() == PageLoadEvent::Started {
+                    crate::recovery::navigating(view);
+                }
                 if page.event() == PageLoadEvent::Finished
                     && !crate::dock::is_dock(view.label())
                     && permissions::local(view.label(), page.url())

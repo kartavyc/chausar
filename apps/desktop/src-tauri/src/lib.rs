@@ -20,6 +20,8 @@ mod page_apps;
 mod palettes;
 mod permissions;
 mod picture;
+#[cfg(target_os = "macos")]
+mod recovery;
 mod saved_signins;
 mod screen;
 mod screen_key;
@@ -284,6 +286,8 @@ fn quit(app: &AppHandle) {
         });
 }
 fn disconnect_then_exit(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    recovery::stop(app);
     let e = app.state::<Arc<Engine>>().inner().clone();
     let app = app.clone();
     std::thread::spawn(move || {
@@ -292,6 +296,8 @@ fn disconnect_then_exit(app: &AppHandle) {
     });
 }
 fn stop_then_exit(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    recovery::stop(app);
     let e = app.state::<Arc<Engine>>().inner().clone();
     let app = app.clone();
     std::thread::spawn(move || {
@@ -538,7 +544,7 @@ pub fn run() {
         }
     }
     #[cfg(target_os = "macos")]
-    let builder = app_menu::mac::install(builder);
+    let builder = recovery::install(app_menu::mac::install(builder));
     builder
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_notification::init())
@@ -758,7 +764,10 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => show_main(app),
             #[cfg(target_os = "macos")]
+            RunEvent::ExitRequested { code: Some(_), .. } => recovery::stop(app),
+            #[cfg(target_os = "macos")]
             RunEvent::Exit => {
+                recovery::stop(app);
                 selection_reader::close();
                 awake::mac::close(app);
             }
