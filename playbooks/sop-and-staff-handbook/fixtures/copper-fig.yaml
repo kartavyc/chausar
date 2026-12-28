@@ -1,0 +1,33 @@
+note: The cafe, staff codes, procedures, policy wording and references are all fictional.
+records:
+  - ref: request
+    type: sh_inquiry
+    state: queued
+    fields:
+      business_name: Copper Fig Cafe
+      request_key: CF-CLOCK
+      reply_email: operations@copper-fig.example
+      route: inbound
+      permission_ref: REQUEST-CF-01
+      trigger_reason: The Clocktower branch is adding its first weekend shift lead.
+      staff_available: true
+      approver_available: true
+      regulated_request: false
+  - ref: duplicate-request
+    type: sh_inquiry
+    state: queued
+    fields:
+      business_name: Copper Fig Cafe
+      request_key: CF-CLOCK
+      reply_email: operations@copper-fig.example
+      route: permitted_referral
+      regulated_request: false
+  - ref: blocked-request
+    type: sh_inquiry
+    state: queued
+    fields:
+      business_name: Juniper Gate Laundry
+      request_key: JGL-BRANCH
+      reply_email: owner@juniper-gate.example
+      route: permitted_referral
+      regulated_request: true

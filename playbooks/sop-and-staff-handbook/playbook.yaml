@@ -1,0 +1,56 @@
+format: 1
+id: sop-and-staff-handbook
+version: 0.1.0
+title: SOP and staff handbook desk
+summary: Turn verified shift observations and approved policies into a staff-tested, versioned pack with private delivery and acknowledgement evidence.
+category: operations
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+requires: {engine: ">=0.1", modules: [business, agents, workflows, outreach, dashboards, files]}
+parameters:
+  - {id: desk_name, kind: text, question: What name signs handbook notes?, sample: Tern Process Desk, shareable: false}
+  - {id: desk_mailbox, kind: connection, question: Which owner mailbox handles requested introductory replies?, sample: con_desk, shareable: false}
+  - {id: pack_fee, kind: money, question: What fixed fee did you quote for the commissioned pack?, sample: "12500"}
+  - {id: due_days, kind: integer, question: How many days after issue is the agreed payment due?, default: 14}
+  - {id: tax_treatment, kind: select, question: Which tax treatment has the accountant confirmed?, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, kind: percent, question: What rate applies when GST is added?, sample: "18", required: false}
+  - {id: service_code, kind: text, question: What service code applies when the accountant confirms tax?, sample: "998399", required: false}
+  - {id: reverse_charge, kind: boolean, question: Did the accountant confirm reverse charge for this service?, default: false}
+permissions:
+  - {id: review-inquiry, title: Review one requested introductory reply, why: The desk needs a person to verify the permission and recipient before a reply leaves., rule: ask, tools: [outreach.start]}
+  - {id: review-invoice, title: Approve issuing a verified edition fee, why: The owner compares the draft and agreed quote before issue., rule: ask, tools: [money.invoice_issue]}
+sources:
+  - id: sop-market
+    title: Standard operating procedures and user guides
+    publisher: Contra
+    url: https://contra.com/s/A6oEvErs-standard-operating-procedures-user-guides-operation-manuals
+    review_by: "2027-06-30"
+    supports: The supplied December 2026 research records separately priced SOPs and revision scope as a freelance alternative.
+  - id: operations-demand
+    title: Standard operating procedure writing project
+    publisher: Upwork
+    url: https://www.upwork.com/services/product/admin-customer-support-an-effective-standard-operating-procedure-sop-that-won-t-collect-dust-1645523777359753216
+    review_by: "2027-06-30"
+    supports: The supplied research identified adoption by staff as a concern reflected in a provider's listing.
+  - id: handbook-alternative
+    title: Employee handbook cost
+    publisher: SixFifty
+    url: https://www.sixfifty.com/blog/employee-handbook-cost
+    review_by: "2027-06-30"
+    supports: The supplied research identifies lawyer-led handbook work as an alternative in another jurisdiction.
+  - id: employment-context
+    title: Grievance mechanisms and standing orders context
+    publisher: Chambers and Partners
+    url: https://chambers.com/articles/works-committees-and-grievance-redressal-under-the-industrial-relations-code-2020
+    review_by: "2027-06-30"
+    supports: Secondary context in the supplied research, which flags the need for verified specialist review without establishing what applies to a particular employer.
+  - id: local-evidence
+    title: Source material and versioned workspace files
+    publisher: Chausar
+    url: https://github.com/kartavyc/chausar/blob/main/docs/contracts.md
+    review_by: "2027-06-30"
+    supports: The checked-in files contract describes versioned reads, workspace scope and file hashes. Client source access and approval are confirmed privately by the owner.
+changes:
+  - "0.1.0: verified source ledger, staff walkthroughs, exact-edition review, delivery and acknowledgement."

@@ -1,0 +1,405 @@
+{
+  "id": "queue-inquiries",
+  "title": "Review requested handbook inquiries",
+  "summary": "Find staged inquiries with documented permission, create a project record and prepare one initial reply for approval.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the handbook desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "inquiries",
+        "kind": "tool",
+        "title": "Find up to ten staged requests",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "sh_inquiry",
+            "limit": 10,
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "queued"
+              }
+            ],
+            "sort": [
+              {
+                "field": "created_at",
+                "dir": "asc"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Inspect staged requests",
+        "config": {
+          "items": "{{ nodes.inquiries.output.rows }}"
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "permission",
+        "kind": "condition",
+        "title": "Does the inquiry have documented permission for in-scope work?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ item.fields.permission_ref | default('') }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ item.fields.regulated_request | default(false) }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "confirm",
+        "kind": "human",
+        "title": "Confirm the documented request and exact address",
+        "config": {
+          "question": "Review the requested introduction for {{ item.fields.business_name }} at {{ item.fields.reply_email }}.",
+          "details": "{{ item.fields.permission_ref }}",
+          "choices": [
+            {
+              "id": "prepare",
+              "label": "Prepare the one requested reply"
+            },
+            {
+              "id": "skip",
+              "label": "Leave in the inquiry queue"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "existing",
+        "kind": "tool",
+        "title": "Look up the original project key",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "sh_release",
+            "limit": 2,
+            "where": [
+              {
+                "field": "request_key",
+                "op": "eq",
+                "value": "{{ item.fields.request_key }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "found",
+        "kind": "condition",
+        "title": "Is there an edition record for this project key?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.existing.output.total }}",
+              "op": "gt",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 175
+        }
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Create the edition inquiry linked to the original request",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "sh_release",
+            "fields": {
+              "business_name": "{{ item.fields.business_name }}",
+              "request_key": "{{ item.fields.request_key }}",
+              "inquiry": "{{ item.id }}"
+            }
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 175
+        }
+      },
+      {
+        "id": "project",
+        "kind": "tool",
+        "title": "Read the exact project associated with this reply",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "sh_release",
+            "limit": 2,
+            "where": [
+              {
+                "field": "request_key",
+                "op": "eq",
+                "value": "{{ item.fields.request_key }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 175
+        }
+      },
+      {
+        "id": "original",
+        "kind": "condition",
+        "title": "Does only this original request own the inquiry?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.project.output.total }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.project.output.rows.0.fields.inquiry }}",
+              "op": "eq",
+              "to": "{{ item.id }}"
+            },
+            {
+              "value": "{{ nodes.project.output.rows.0.state }}",
+              "op": "eq",
+              "to": "inquiry"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 175
+        }
+      },
+      {
+        "id": "reply",
+        "kind": "tool",
+        "title": "Render the appropriate permissioned introduction",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "message": "first-reply"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 175
+        }
+      },
+      {
+        "id": "prepare",
+        "kind": "tool",
+        "title": "Queue one introductory reply for owner approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ item.fields.reply_email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "sh_release",
+              "id": "{{ nodes.project.output.rows.0.id }}"
+            },
+            "purpose": "sales",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.reply.output.subject }}",
+                "text": "{{ nodes.reply.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "permission_ref",
+                    "is": "{{ item.fields.permission_ref }}",
+                    "words": "The original permission for this reply still matches."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "reply_email",
+                    "is": "{{ item.fields.reply_email }}",
+                    "words": "The recipient address is the one the owner reviewed."
+                  },
+                  {
+                    "id": "{{ nodes.project.output.rows.0.id }}",
+                    "field": "state",
+                    "is": "inquiry",
+                    "words": "The project remains at the original inquiry stage."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 175
+        }
+      },
+      {
+        "id": "processed",
+        "kind": "tool",
+        "title": "Confirm the original inquiry is ready to send",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "answer"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      },
+      {
+        "id": "skip",
+        "kind": "end",
+        "title": "Leave the request without an outgoing message",
+        "config": {},
+        "position": {
+          "x": 280,
+          "y": 350
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The bounded inquiry queue has been reviewed",
+        "config": {},
+        "position": {
+          "x": 560,
+          "y": 350
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "inquiries"
+      },
+      {
+        "from": "inquiries",
+        "to": "each"
+      },
+      {
+        "from": "each",
+        "to": "permission",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "permission",
+        "to": "confirm",
+        "port": "yes"
+      },
+      {
+        "from": "permission",
+        "to": "skip",
+        "port": "no"
+      },
+      {
+        "from": "confirm",
+        "to": "existing",
+        "port": "prepare"
+      },
+      {
+        "from": "confirm",
+        "to": "skip",
+        "port": "skip"
+      },
+      {
+        "from": "existing",
+        "to": "found"
+      },
+      {
+        "from": "found",
+        "to": "project",
+        "port": "yes"
+      },
+      {
+        "from": "found",
+        "to": "create",
+        "port": "no"
+      },
+      {
+        "from": "create",
+        "to": "project"
+      },
+      {
+        "from": "project",
+        "to": "original"
+      },
+      {
+        "from": "original",
+        "to": "reply",
+        "port": "yes"
+      },
+      {
+        "from": "original",
+        "to": "skip",
+        "port": "no"
+      },
+      {
+        "from": "reply",
+        "to": "prepare"
+      },
+      {
+        "from": "prepare",
+        "to": "processed"
+      }
+    ]
+  }
+}

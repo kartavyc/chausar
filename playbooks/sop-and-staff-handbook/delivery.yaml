@@ -1,0 +1,107 @@
+steps:
+  - id: capture
+    title: Verify source copies and record site observations
+    owner: owner
+    consumes: [sh_release.scope_ref, sh_release.scope]
+    produces: [sh_release.source_ledger, sh_release.procedures, sh_release.policies]
+    checks: [evidence-intake]
+    how: Check every source in private with its custodian. Record the site, revision, locator, verification date and reviewer code. Transcribe approved policy wording into the ledger and keep observed routines in the separate procedure list.
+    if_fails: Ask the client owner for missing originals or a written decision identifying the current wording, and leave the release in collection.
+  - id: walkthrough
+    title: Have a staff member walk through exact instructions
+    owner: client
+    consumes: [capture]
+    produces: [sh_release.procedures]
+    checks: [suitable-for-staff]
+    how: Ask a staff member other than the process owner to use the draft. Witness the trigger, ordered steps, check and exception. Record exact tested text, the staff and witness codes, date, result and reference. A changed draft goes through another walkthrough.
+    if_fails: Re-interview at the shift where the steps differ, revise the instructions and keep a separate failed walkthrough reference until a repeat passes.
+  - id: review
+    title: Approve the exact review packet
+    owner: owner
+    workflow: prepare-edition#review
+    consumes: [capture, walkthrough, sh_release.approval_ref]
+    produces: [sh_release.approval_ref, sh_release.approved, sh_release.blocker, sh_release.reviewed_count, sh_release.roster_count, sh_release.acknowledged_count, sh_release.outstanding_count]
+    checks: [evidence-intake, suitable-for-staff]
+    approval: true
+    how: Read the private draft output against the cited sources. Obtain the client's approval of the exact words and record its reference before choosing to seal the edition. Confirm scope, authority and redaction. Choose to seal the edition only when those exact words are approved. The workflow writes a private versioned file.
+    if_fails: Read the named gap or conflict. A changed source or released file requires an edition review with fresh approval.
+  - id: handover
+    title: Confirm private delivery against the archived revision
+    owner: owner
+    workflow: record-edition-evidence#verify
+    consumes: [review]
+    produces: [sh_release.delivery]
+    checks: [reviewed-archive]
+    approval: true
+    how: Compare the agreed recipient and route with the reviewed archive. Deliver the approved file through the client's private route. After the recipient confirms receipt, run the workflow with the edition, file checksum, date and private proof reference.
+    if_fails: Keep handover unrecorded if the checksum, authority, private route or receipt differs. Confirm the recipient and reapprove a new edition if the source or file changed.
+  - id: reconcile-staff
+    title: Record exact-edition staff acknowledgement
+    owner: owner
+    workflow: record-edition-evidence#verify
+    consumes: [handover]
+    produces: [sh_release.acknowledgements, sh_release.acknowledged_count, sh_release.outstanding_count]
+    approval: true
+    how: Ask the custodian for signed or authenticated confirmations using only the scoped staff codes. Check that each confirmation cites the edition the person received, then enter private proof references. Keep outstanding staff codes on the private list.
+    if_fails: A wrong edition, unknown code, reused proof or conflicting entry holds the batch. Ask the custodian for the original confirmation and correct the batch before retrying.
+checks:
+  - id: evidence-intake
+    title: Release has a scoped source ledger and staff review material
+    applies_to: sh_release
+    kind: rule
+    rule: "not empty(fields.edition) and not empty(fields.scope_ref) and not empty(fields.scope.roster) and not empty(fields.source_ledger) and not empty(fields.procedures)"
+    severity: block
+    fail: Collect the scope, dated source ledger, staff walkthroughs and client approval reference before preparing the edition.
+  - id: reviewed-archive
+    title: Release has the exact private review archive
+    applies_to: sh_release
+    kind: rule
+    rule: "not empty(fields.approved.file.id) and not empty(fields.approved.file.sha256) and fields.approved.edition == fields.edition and fields.approved.ref == fields.approval_ref"
+    severity: block
+    fail: Open the reviewed edition and get fresh approval if its file or scope changed.
+  - id: suitable-for-staff
+    title: A staff member can use the reviewed procedure on shift
+    applies_to: sh_release
+    kind: judge
+    severity: warn
+    rubric:
+      - Ask a staff tester to locate the trigger and identify who owns the procedure before they start.
+      - Observe whether the tester performs the ordered steps, finds the completion check and knows who to ask about the named exception.
+      - Scan for staff identifiers, policy inferences and instructions that extend beyond the observed site scope.
+    fail: Revise the procedure with the process owner, update the private source notes and run another witnessed walkthrough.
+evidence:
+  - {id: checked-sources, what: Site-bound observation and policy source ledger with dated verification and authority references., proves: Where each instruction came from and who can vouch for it., kind: record, required_for: [capture, review]}
+  - {id: walkthrough-result, what: Separate staff tester and witness codes with exact tested text and results., proves: The rehearsal covered the exact revision of the procedure., kind: record, required_for: [walkthrough, review]}
+  - {id: archived-text, what: "Create-only Markdown path with file ID, version and SHA-256 in the approval snapshot.", proves: Which file edition was approved and checked before recording delivery., kind: file, required_for: [review, handover]}
+  - {id: verified-handover, what: Private recipient receipt and staff acknowledgement references by staff code., proves: Which approved file was received and which staff members acknowledged it., kind: reply, required_for: [handover, reconcile-staff]}
+exceptions:
+  - id: source-gap
+    when: A handbook topic has no signed current wording or a walkthrough is missing or contradictory.
+    handled_by: owner
+    action: Ask the client owner or qualified reviewer to resolve the named gap. Keep the edition in collection and preserve the original observation.
+    raise_after_hours: 72
+    detect: {type: sh_release, state: collecting, if: "not empty(fields.blocker)"}
+  - id: stale-signoff
+    when: The source ledger, scope, text, approval or reviewed file changed since the owner reviewed the edition.
+    handled_by: owner
+    action: Stop release recording. Save the reason and commission a successor edition with a private withdrawal or replacement plan and fresh approval.
+  - id: unconfirmed-route
+    when: File receipt is missing or the named custodian or route does not match the approved scope.
+    handled_by: owner
+    action: Compare the route and receipt directly with the client approver before logging any handover.
+  - id: staff-receipt-gap
+    when: A delivered edition has unacknowledged staff codes or evidence for another edition.
+    handled_by: owner
+    action: Give the client custodian the missing codes privately. Use only authenticated confirmations matching the approved edition.
+    raise_after_hours: 168
+    detect: {type: sh_release, state: delivered, if: "fields.outstanding_count > 0"}
+  - id: restricted-request
+    when: The client requests unapproved legal wording or regulated procedure authorship.
+    handled_by: owner
+    action: Decline that portion in writing and ask for approved client text before considering a revised scope.
+first_delivery:
+  - Agree a simple site pilot with one custodian and witnessed ordinary procedures. Get written permission to use redacted material.
+  - Enter the site scope and exact approved handbook topic wording with private source references, then rehearse the checklists on shift with coded staff.
+  - Compare the full draft with the approval. Run the workflow and record the archive file ID, version and checksum from the reviewed edition.
+  - Deliver privately after confirming the file still matches. Record the recipient receipt, then enter staff evidence and reconcile the outstanding roster with the custodian.
+  - Compare the received edition and signed quote before drafting the Money entry.

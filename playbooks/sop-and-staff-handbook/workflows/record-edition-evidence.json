@@ -1,0 +1,591 @@
+{
+  "id": "record-edition-evidence",
+  "title": "Verify current archive, delivery and staff acknowledgements",
+  "summary": "Compare private evidence with the approved edition, logging only exact file and roster matches.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the handbook desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "edition",
+        "kind": "tool",
+        "title": "Read the selected handbook edition",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.edition_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Is this an active edition at the required stage?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.edition.output.type }}",
+              "op": "eq",
+              "to": "sh_release"
+            },
+            {
+              "value": "{{ nodes.edition.output.archived }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.edition.output.state }}",
+              "op": "in",
+              "to": [
+                "reviewed",
+                "delivered"
+              ]
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "archive_check",
+        "kind": "tool",
+        "title": "Check for the reviewed file and approval reference",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edition.output.id }}",
+            "check": "reviewed-archive"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "has_archive",
+        "kind": "condition",
+        "title": "Is there an approved archive to verify?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.archive_check.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "action",
+        "kind": "switch",
+        "title": "Match the requested evidence action to the current edition stage",
+        "config": {
+          "value": "{{ trigger.action ~ ':' ~ nodes.edition.output.state }}",
+          "cases": [
+            {
+              "id": "preview",
+              "label": "Check before handover",
+              "op": "eq",
+              "to": "preview:reviewed"
+            },
+            {
+              "id": "deliver",
+              "label": "Verify private handover",
+              "op": "eq",
+              "to": "deliver:reviewed"
+            },
+            {
+              "id": "acknowledge",
+              "label": "Verify staff acknowledgements",
+              "op": "eq",
+              "to": "acknowledge:delivered"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "file",
+        "kind": "tool",
+        "title": "Read the current archived file metadata",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "id": "{{ nodes.edition.output.fields.approved.file.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 175
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "match",
+        "kind": "code",
+        "title": "Compare archive, approval and the exact receipt evidence",
+        "config": {
+          "code": "function requireEvidence(condition, message) {\n  if (!condition) throw new Error(message);\n}\n\nfunction canonical(value) {\n  if (Array.isArray(value)) return value.map(canonical);\n  if (value && typeof value === \"object\") {\n    return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));\n  }\n  return value;\n}\n\nfunction same(a, b) {\n  return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));\n}\n\nfunction proofCode(value, label) {\n  requireEvidence(typeof value === \"string\" && /^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/.test(value),\n    \"Record a valid \" + label + \" reference.\");\n}\n\nfunction checkDate(value, first, label) {\n  const time = Date.parse(value);\n  requireEvidence(typeof value === \"string\" && /^\\d{4}-\\d{2}-\\d{2}$/.test(value) &&\n    Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value &&\n    value >= first && value <= new Date(input.now).toISOString().slice(0, 10),\n    \"Record a dated \" + label + \" between \" + first + \" and today.\");\n}\n\ntry {\n  const fields = input.edition.fields;\n  const approved = fields.approved;\n  const file = input.file;\n  const proof = input.proof;\n  requireEvidence(Object.entries(approved.snapshot).every(([key, value]) => same(fields[key] ?? null, value)),\n    \"Approval is stale because the edition scope or its evidence changed. Review a successor edition.\");\n  requireEvidence(file.id === approved.file.id && file.path === approved.file.path &&\n    file.version === approved.file.version && file.sha256 === approved.file.sha256 &&\n    file.state === \"live\" && !file.draft && !file.withheld && !file.missing?.length,\n    \"Approval is stale because the reviewed file changed. Review a successor edition.\");\n  if (input.action === \"preview\") return {ok: true, changed: false, file: {\n    id: file.id, path: file.path, version: file.version, sha256: file.sha256\n  }};\n  requireEvidence(proof && proof.edition === approved.edition && proof.sha256 === file.sha256,\n    \"The receipt must identify the exact reviewed edition and file checksum.\");\n\n  if (input.action === \"deliver\") {\n    requireEvidence(proof.route === fields.scope.route && proof.recipient === fields.scope.custodian,\n      \"The recorded route and recipient differ from the approved scope.\");\n    proofCode(proof.ref, \"private delivery proof\");\n    checkDate(proof.on, approved.sealed_on, \"delivery receipt\");\n    return {ok: true, changed: true, delivery: {\n      edition: proof.edition, sha256: file.sha256, version: file.version,\n      route: proof.route, recipient: proof.recipient, ref: proof.ref, on: proof.on\n    }};\n  }\n\n  const delivery = fields.delivery;\n  requireEvidence(delivery.edition === approved.edition && delivery.sha256 === file.sha256 &&\n    delivery.version === file.version, \"Find the recorded delivery of this exact reviewed file first.\");\n  requireEvidence(Array.isArray(proof.receipts) && proof.receipts.length > 0 && proof.receipts.length <= 80,\n    \"Enter between one and eighty staff acknowledgement rows.\");\n  const roster = new Set(fields.scope.roster.map(staff => staff.id));\n  const prior = fields.acknowledgements ?? [];\n  const byStaff = new Map(prior.map(row => [row.staff, row]));\n  const byRef = new Map(prior.map(row => [row.ref, row.staff]));\n  const batch = new Set();\n  for (const row of proof.receipts) {\n    requireEvidence(roster.has(row.staff), \"An acknowledgement uses a staff code outside the scoped roster.\");\n    requireEvidence(!batch.has(row.staff), \"Enter one acknowledgement per staff code in this batch.\");\n    batch.add(row.staff);\n    proofCode(row.ref, \"staff acknowledgement\");\n    requireEvidence(row.edition === approved.edition,\n      \"The acknowledgement for \" + row.staff + \" names a different edition.\");\n    checkDate(row.on, delivery.on, \"staff acknowledgement\");\n    const accepted = {staff: row.staff, ref: row.ref, on: row.on, edition: row.edition, sha256: file.sha256};\n    requireEvidence(!byRef.has(row.ref) || byRef.get(row.ref) === row.staff,\n      \"A proof reference cannot acknowledge two staff codes.\");\n    requireEvidence(!byStaff.has(row.staff) || same(byStaff.get(row.staff), accepted),\n      \"The new acknowledgement differs from the one already verified for \" + row.staff + \".\");\n    byStaff.set(row.staff, accepted);\n    byRef.set(row.ref, row.staff);\n  }\n  return {ok: true, changed: byStaff.size > prior.length || byStaff.size === roster.size, acknowledgements: Array.from(byStaff.values()),\n    acknowledged: byStaff.size, outstanding: roster.size - byStaff.size};\n} catch (error) {\n  return {ok: false, reason: error instanceof TypeError ? \"Complete the exact-edition receipt and its proof fields.\" : error.message};\n}\n",
+          "input": {
+            "edition": "{{ nodes.edition.output }}",
+            "file": "{{ nodes.file.output.file }}",
+            "proof": "{{ trigger.proof | default({}) }}",
+            "action": "{{ trigger.action }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 175
+        }
+      },
+      {
+        "id": "matched",
+        "kind": "condition",
+        "title": "Does the receipt or preflight match the approved edition?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.match.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 175
+        }
+      },
+      {
+        "id": "pending_write",
+        "kind": "condition",
+        "title": "Is there new evidence to record?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.match.output.result.changed }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 175
+        }
+      },
+      {
+        "id": "verify",
+        "kind": "human",
+        "title": "Verify the private proof before recording",
+        "config": {
+          "question": "Confirm the client or staff evidence against its private original and this exact edition.",
+          "details": "{{ nodes.match.output.result }}",
+          "choices": [
+            {
+              "id": "record",
+              "label": "Record verified evidence"
+            },
+            {
+              "id": "hold",
+              "label": "Hold the current state"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 175
+        }
+      },
+      {
+        "id": "live_file",
+        "kind": "tool",
+        "title": "Recheck the current file after the owner confirms evidence",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "id": "{{ nodes.edition.output.fields.approved.file.id }}"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 175
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "recheck",
+        "kind": "code",
+        "title": "Check whether the private file changed during review",
+        "config": {
+          "code": "const a = input.before;\nconst b = input.after;\nreturn a.id === b.id && a.path === b.path && a.version === b.version && a.sha256 === b.sha256 &&\n  b.state === \"live\" && !b.draft && !b.withheld && !b.missing?.length;",
+          "input": {
+            "before": "{{ nodes.file.output.file }}",
+            "after": "{{ nodes.live_file.output.file }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      },
+      {
+        "id": "still_current",
+        "kind": "condition",
+        "title": "Is the reviewed file still current?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.recheck.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 350
+        }
+      },
+      {
+        "id": "is_delivery",
+        "kind": "condition",
+        "title": "Is the evidence the private delivery receipt?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ trigger.action }}",
+              "op": "eq",
+              "to": "deliver"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 350
+        }
+      },
+      {
+        "id": "save_delivery",
+        "kind": "tool",
+        "title": "Record the exact verified delivery",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "delivery": "{{ nodes.match.output.result.delivery }}"
+            }
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 350
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "delivered",
+        "kind": "tool",
+        "title": "Mark the edition delivered",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edition.output.id }}",
+            "event": "deliver"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 350
+        }
+      },
+      {
+        "id": "save_staff",
+        "kind": "tool",
+        "title": "Save the deduplicated verified roster evidence",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "acknowledgements": "{{ nodes.match.output.result.acknowledgements }}",
+              "acknowledged_count": "{{ nodes.match.output.result.acknowledged }}",
+              "outstanding_count": "{{ nodes.match.output.result.outstanding }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 350
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "roster_complete",
+        "kind": "condition",
+        "title": "Has each scoped staff code acknowledged the current edition?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.match.output.result.outstanding }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 525
+        }
+      },
+      {
+        "id": "acknowledged",
+        "kind": "tool",
+        "title": "Close the acknowledged roster",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edition.output.id }}",
+            "event": "complete"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 525
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The verified evidence is recorded",
+        "config": {},
+        "position": {
+          "x": 560,
+          "y": 525
+        }
+      },
+      {
+        "id": "no_change",
+        "kind": "end",
+        "title": "Archive check or exact receipt replay completed without any writes",
+        "config": {},
+        "position": {
+          "x": 840,
+          "y": 525
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Keep the current state and resolve the receipt or archive mismatch",
+        "config": {},
+        "position": {
+          "x": 1120,
+          "y": 525
+        }
+      },
+      {
+        "id": "rereview",
+        "kind": "end",
+        "title": "Recheck changed evidence against the current edition",
+        "config": {},
+        "position": {
+          "x": 1400,
+          "y": 525
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "edition"
+      },
+      {
+        "from": "edition",
+        "to": "eligible"
+      },
+      {
+        "from": "eligible",
+        "to": "archive_check",
+        "port": "yes"
+      },
+      {
+        "from": "eligible",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "archive_check",
+        "to": "has_archive"
+      },
+      {
+        "from": "has_archive",
+        "to": "action",
+        "port": "yes"
+      },
+      {
+        "from": "has_archive",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "action",
+        "to": "file",
+        "port": "preview"
+      },
+      {
+        "from": "action",
+        "to": "file",
+        "port": "deliver"
+      },
+      {
+        "from": "action",
+        "to": "file",
+        "port": "acknowledge"
+      },
+      {
+        "from": "action",
+        "to": "held",
+        "port": "other"
+      },
+      {
+        "from": "file",
+        "to": "match"
+      },
+      {
+        "from": "match",
+        "to": "matched"
+      },
+      {
+        "from": "file",
+        "to": "held",
+        "port": "error"
+      },
+      {
+        "from": "matched",
+        "to": "pending_write",
+        "port": "yes"
+      },
+      {
+        "from": "matched",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "pending_write",
+        "to": "verify",
+        "port": "yes"
+      },
+      {
+        "from": "pending_write",
+        "to": "no_change",
+        "port": "no"
+      },
+      {
+        "from": "verify",
+        "to": "live_file",
+        "port": "record"
+      },
+      {
+        "from": "verify",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "live_file",
+        "to": "recheck"
+      },
+      {
+        "from": "recheck",
+        "to": "still_current"
+      },
+      {
+        "from": "live_file",
+        "to": "rereview",
+        "port": "error"
+      },
+      {
+        "from": "still_current",
+        "to": "is_delivery",
+        "port": "yes"
+      },
+      {
+        "from": "still_current",
+        "to": "rereview",
+        "port": "no"
+      },
+      {
+        "from": "is_delivery",
+        "to": "save_delivery",
+        "port": "yes"
+      },
+      {
+        "from": "is_delivery",
+        "to": "save_staff",
+        "port": "no"
+      },
+      {
+        "from": "save_delivery",
+        "to": "delivered"
+      },
+      {
+        "from": "delivered",
+        "to": "done"
+      },
+      {
+        "from": "save_staff",
+        "to": "roster_complete"
+      },
+      {
+        "from": "roster_complete",
+        "to": "acknowledged",
+        "port": "yes"
+      },
+      {
+        "from": "roster_complete",
+        "to": "done",
+        "port": "no"
+      },
+      {
+        "from": "acknowledged",
+        "to": "done"
+      },
+      {
+        "from": "save_delivery",
+        "to": "rereview",
+        "port": "error"
+      },
+      {
+        "from": "save_staff",
+        "to": "rereview",
+        "port": "error"
+      }
+    ]
+  }
+}

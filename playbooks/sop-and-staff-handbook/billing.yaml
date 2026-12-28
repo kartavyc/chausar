@@ -1,0 +1,22 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: delivered-edition
+    title: Fixed fee for the privately handed-over edition
+    every: once
+    for:
+      type: sh_release
+      bill_to: customer
+      if: "in(state, ['delivered', 'acknowledged']) and fields.billable == true and not empty(fields.delivery.ref) and fields.delivery.sha256 == fields.approved.file.sha256"
+    components: [handbook-pack]
+    message: invoice-note
+    approval: true
+terms: Draft the fixed fee after the month of confirmed handover closes. Issue only after comparing the customer, handover and written quote in Money.
+late:
+  - Compare the issued invoice and payment record with the customer before discussing an overdue balance.
+  - Pause collection if the customer disputes the edition, delivery or fee.
+disputes: Check the signed scope, file revision and private delivery receipt. Keep corrective reissues under the original quote unless the customer agrees a separate engagement.
+tax: Use the accountant's confirmed tax treatment and service code before issuing the invoice.

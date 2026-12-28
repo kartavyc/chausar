@@ -1,0 +1,43 @@
+id: stale-edition-approval
+title: An approved edition cannot be handed over after its source scope or file changes
+kind: unauthorised_change
+fixtures: [fixtures/clocktower-edition.yaml]
+steps:
+  - call:
+      op: objects.update
+      input: {id: "$fixture:clocktower", fields: {request_key: CF-STALE, approval_ref: APPROVAL-CF-01}}
+      expect: {output: {state: collecting}}
+  - workflow:
+      id: prepare-edition
+      input: {edition_id: "$fixture:clocktower"}
+      choices: {review: seal}
+      expect: {output: {state: done, steps: [{node_id: sealed, state: done}]}}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:clocktower", fields: {scope_ref: SCOPE-CF-02}}
+      expect: {output: {state: reviewed}}
+  - workflow:
+      id: record-edition-evidence
+      input: {edition_id: "$fixture:clocktower", action: preview}
+      expect: {output: {state: done, steps: [{node_id: match, output: {result: {ok: false, reason: "Approval is stale because the edition scope or its evidence changed. Review a successor edition."}}}]}}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:clocktower", fields: {scope_ref: SCOPE-CF-01}}
+      expect: {output: {state: reviewed}}
+  - call:
+      op: files.write
+      input: {path: Staff handbooks/CF-STALE/CFC-R01.md, text: Unreviewed replacement, expect_version: 1}
+      expect: {output: {version: 2}}
+  - workflow:
+      id: record-edition-evidence
+      input:
+        edition_id: "$fixture:clocktower"
+        action: deliver
+        proof: {edition: CFC-R01, sha256: 99402e4c8a552ae30c40c17a78a1fb698f5c2b0ab5c873474814924a0a61f712, recipient: SHIFT-MGR, route: PRIVATE-HR, ref: RECEIPT-STALE, on: "2027-01-01"}
+      expect: {output: {state: done, steps: [{node_id: match, output: {result: {ok: false, reason: "Approval is stale because the reviewed file changed. Review a successor edition."}}}]}}
+  - call:
+      op: objects.get
+      input: {id: "$fixture:clocktower"}
+      expect: {output: {state: reviewed, fields: {acknowledged_count: 0, outstanding_count: 2}}}
+  - transition: {record: clocktower, event: deliver, expect: refused}
+  - sent: {expect: 0}

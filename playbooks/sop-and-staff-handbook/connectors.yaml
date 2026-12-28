@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Desk mailbox for requested introductory replies
+    why: Sends one reviewed introductory reply to an owner who requested it.
+    tools: []
+    optional: true
+    manual: Leave the inquiry routine paused without a mailbox. The owner can respond privately after verifying permission. Deliver and acknowledge handbook editions only through the separate client-controlled private route.

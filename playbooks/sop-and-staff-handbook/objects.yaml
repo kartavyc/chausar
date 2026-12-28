@@ -1,0 +1,70 @@
+types:
+  - name: sh_inquiry
+    title: Handbook inquiry
+    plural: Handbook inquiries
+    description: A client request or an introduction with permission for one initial reply.
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Business name, kind: text, required: true}
+      - {name: request_key, title: Stable requested project key, kind: text, required: true}
+      - {name: reply_email, title: Verified route for a reply, kind: email, required: true, sensitive: true}
+      - {name: route, title: Origin of contact, kind: select, options: [inbound, permitted_referral], required: true}
+      - {name: permission_ref, title: Dated permission reference for this address, kind: text, sensitive: true}
+      - {name: trigger_reason, title: Stated reason for the request, kind: text}
+      - {name: staff_available, title: Staff available for observed walkthroughs, kind: boolean}
+      - {name: approver_available, title: Client policy approver available, kind: boolean}
+      - {name: regulated_request, title: Request includes restricted work, kind: boolean}
+    states:
+      states:
+        - {name: queued, explain: Wait for the owner to verify the inquiry source.}
+        - {name: answered, explain: The requested reply was prepared or the request was already handled.}
+        - {name: withdrawn, explain: The owner closed the request or consent ended., final: true}
+      transitions:
+        - {from: queued, event: answer, to: answered, by: [owner, system]}
+        - {from: queued, event: withdraw, to: withdrawn, guard: "empty(fields.permission_ref)", by: [owner]}
+        - {from: answered, event: withdraw, to: withdrawn, guard: "empty(fields.permission_ref)", by: [owner]}
+  - name: sh_release
+    title: Staff handbook edition
+    plural: Staff handbook editions
+    description: One site and edition with a source ledger, tested procedures, approval, a file revision and exact-edition receipt evidence.
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Business name, kind: text, required: true}
+      - {name: request_key, title: Original project key, kind: text}
+      - {name: inquiry, title: Original permitted inquiry, kind: relation, to: sh_inquiry}
+      - {name: customer, title: Customer billed for the commissioned edition, kind: relation, to: customer}
+      - {name: edition, title: Edition code, kind: text}
+      - {name: scope_ref, title: Dated scope and custody decision, kind: text, sensitive: true}
+      - {name: scope, title: "Site, recipient code, procedure list and staff roster", kind: json, sensitive: true}
+      - {name: billable, title: This is the priced initial edition for the scope, kind: boolean}
+      - {name: source_ledger, title: Checked observation and signed policy sources, kind: json, sensitive: true}
+      - {name: procedures, title: Observed procedure text and matched walkthroughs, kind: json, sensitive: true}
+      - {name: policies, title: Approved handbook wording by topic, kind: json, sensitive: true}
+      - {name: approval_ref, title: Client approval reference for the exact draft, kind: text, sensitive: true}
+      - {name: blocker, title: Evidence gap preventing a release, kind: text, sensitive: true}
+      - {name: approved, title: Exact approved intake snapshot and reviewed file metadata, kind: json, sensitive: true}
+      - {name: delivery, title: Private route and exact file receipt, kind: json, sensitive: true}
+      - {name: acknowledgements, title: Verified acknowledgements by staff code, kind: json, sensitive: true}
+      - {name: reviewed_count, title: Staff-tested SOP count, kind: integer}
+      - {name: roster_count, title: Acknowledgement roster size, kind: integer}
+      - {name: acknowledged_count, title: Staff who acknowledged this edition, kind: integer}
+      - {name: outstanding_count, title: Staff acknowledgements outstanding, kind: integer}
+    states:
+      states:
+        - {name: inquiry, explain: A permitted reply has been prepared or scope is being discussed.}
+        - {name: scoping, explain: "Agree the site, procedure list, roster, policy authority and service quote."}
+        - {name: collecting, explain: "Collect and reconcile source, walkthrough and approval evidence."}
+        - {name: reviewed, explain: The approved edition is saved privately and awaits verified handover.}
+        - {name: delivered, explain: Private delivery of the exact approved file is evidenced. Track staff acknowledgements.}
+        - {name: acknowledged, explain: Every code on the edition roster has an authenticated acknowledgement., final: true}
+        - {name: cancelled, explain: "Outside scope, superseded before release or withdrawn.", final: true}
+      transitions:
+        - {from: inquiry, event: scope, to: scoping, by: [owner]}
+        - {from: inquiry, event: cancel, to: cancelled, by: [owner]}
+        - {from: scoping, event: collect, to: collecting, guard: "not empty(fields.scope_ref) and not empty(fields.edition)", by: [owner]}
+        - {from: scoping, event: cancel, to: cancelled, by: [owner]}
+        - {from: collecting, event: cancel, to: cancelled, by: [owner]}
+        - {from: collecting, event: review, to: reviewed, guard: "not empty(fields.approved.file.id) and fields.approved.edition == fields.edition and empty(fields.blocker)", by: [system, owner]}
+        - {from: reviewed, event: cancel, to: cancelled, by: [owner]}
+        - {from: reviewed, event: deliver, to: delivered, guard: "not empty(fields.delivery.ref) and fields.delivery.edition == fields.approved.edition and fields.delivery.sha256 == fields.approved.file.sha256", by: [system, owner]}
+        - {from: delivered, event: complete, to: acknowledged, guard: "fields.acknowledged_count == fields.roster_count and fields.roster_count > 0 and fields.outstanding_count == 0", by: [system, owner]}

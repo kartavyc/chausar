@@ -1,0 +1,55 @@
+id: missing-pay-authority
+title: Hold an edition with observed pay practice and no approved pay policy
+kind: missing_information
+fixtures: [fixtures/clocktower-edition.yaml]
+steps:
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:clocktower"
+        fields:
+          policies:
+            - {id: conduct, source: POL-CONDUCT}
+            - {id: hours, source: POL-HOURS, specialist: SPECIALIST-01}
+            - {id: attendance, source: POL-ATTEND}
+            - {id: leave, source: POL-LEAVE, specialist: SPECIALIST-01}
+            - {id: grievance, source: POL-GRIEVANCE, specialist: SPECIALIST-01}
+            - {id: discipline, source: POL-DISCIPLINE, specialist: SPECIALIST-01}
+            - {id: safety, source: POL-SAFETY, specialist: SPECIALIST-01}
+            - {id: data-and-devices, source: POL-DATA}
+      expect: {output: {state: collecting}}
+  - workflow:
+      id: prepare-edition
+      input: {edition_id: "$fixture:clocktower"}
+      expect:
+        output:
+          state: done
+          steps:
+            - {node_id: hold_evidence, output: {state: collecting, fields: {blocker: "Missing approved handbook wording for Pay administration."}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:clocktower"
+        fields:
+          policies:
+            - {id: conduct, source: POL-CONDUCT}
+            - {id: hours, source: POL-HOURS, specialist: SPECIALIST-01}
+            - {id: attendance, source: POL-ATTEND}
+            - {id: leave, source: POL-LEAVE, specialist: SPECIALIST-01}
+            - {id: pay, source: OBS-OPEN, specialist: SPECIALIST-01}
+            - {id: grievance, source: POL-GRIEVANCE, specialist: SPECIALIST-01}
+            - {id: discipline, source: POL-DISCIPLINE, specialist: SPECIALIST-01}
+            - {id: safety, source: POL-SAFETY, specialist: SPECIALIST-01}
+            - {id: data-and-devices, source: POL-DATA}
+      expect: {output: {state: collecting}}
+  - workflow:
+      id: prepare-edition
+      input: {edition_id: "$fixture:clocktower"}
+      expect:
+        output:
+          state: done
+          steps:
+            - {node_id: hold_evidence, output: {state: collecting, fields: {blocker: "Supply a current verified policy source for Pay administration at this site."}}}
+  - transition: {record: clocktower, event: review, expect: refused}
+  - check: {id: reviewed-archive, record: clocktower, expect: fail}
+  - sent: {expect: 0}

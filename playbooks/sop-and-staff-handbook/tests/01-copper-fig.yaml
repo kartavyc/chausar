@@ -1,0 +1,136 @@
+id: copper-fig-edition
+title: Verified sources, staff walkthroughs, exact edition, private handover and one fixed fee
+kind: normal
+today: "2026-12-16"
+fixtures: [fixtures/copper-fig.yaml, fixtures/clocktower-edition.yaml]
+steps:
+  - economics: {expect: {total_hours: 8, delivery_cost: 5600, contribution: 6900}}
+  - qualify: {record: request, expect: {tier: ready, points: 8}}
+  - qualify: {record: blocked-request, expect: {disqualified: regulated}}
+  - workflow:
+      id: queue-inquiries
+      choices: {confirm: prepare}
+      expect: {output: {state: done, steps: [{node_id: done, state: done}]}}
+  - approve: {expect: 1}
+  - sent: {expect: 1}
+  - call:
+      op: objects.get
+      input: {id: "$fixture:request"}
+      expect: {output: {state: answered}}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:duplicate-request", fields: {permission_ref: REQUEST-CF-02}}
+      expect: {output: {state: queued}}
+  - workflow:
+      id: queue-inquiries
+      choices: {confirm: prepare}
+      expect: {output: {state: done, steps: [{node_id: skip, state: done}]}}
+  - approve: {expect: 0}
+  - call:
+      op: objects.query
+      input: {type: sh_release, where: [{field: request_key, op: eq, value: CF-CLOCK}]}
+      expect: {output: {total: 1}}
+  - render: {message: first-reply, record: duplicate-request, expect: {contains: ["introduced us with your permission"], absent: ["Thank you for asking"]}}
+  - render: {message: proposal, record: clocktower, expect: {contains: ["12,500", "one correction pass", "qualified review"]}}
+  - render: {message: intake, record: clocktower, expect: {contains: ["current approved policy", "Use staff codes"]}}
+  - render: {message: invoice-note, record: clocktower, expect: {contains: ["verified private handover", "issue the invoice separately"]}}
+  - call:
+      op: objects.create
+      input: {type: customer, fields: {name: Copper Fig Cafe, address: "14 Fictional Market Lane, Pune", region: Maharashtra}}
+      expect: {output: {title: Copper Fig Cafe}}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:clocktower", fields: {customer: "$record:customer:Copper Fig Cafe", billable: true}}
+      expect: {output: {state: collecting}}
+  - check: {id: evidence-intake, record: clocktower, expect: pass}
+  - check: {id: reviewed-archive, record: clocktower, expect: fail}
+  - workflow:
+      id: prepare-edition
+      input: {edition_id: "$fixture:clocktower"}
+      expect: {output: {state: done, steps: [{node_id: draft, state: done}]}}
+  - call:
+      op: files.read
+      input: {path: Staff handbooks/CF-PILOT/CFC-R01.md}
+      expect: {code: not_found}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:clocktower", fields: {approval_ref: APPROVAL-CF-01}}
+      expect: {output: {state: collecting}}
+  - workflow:
+      id: prepare-edition
+      input: {edition_id: "$fixture:clocktower"}
+      choices: {review: seal}
+      expect: {output: {state: done, steps: [{node_id: sealed, state: done}]}}
+  - call:
+      op: files.read
+      input: {path: Staff handbooks/CF-PILOT/CFC-R01.md}
+      expect: {output: {file: {version: 1, sha256: 99402e4c8a552ae30c40c17a78a1fb698f5c2b0ab5c873474814924a0a61f712}}}
+  - call:
+      op: objects.get
+      input: {id: "$fixture:clocktower"}
+      expect: {output: {state: reviewed, fields: {reviewed_count: 2, roster_count: 2, acknowledged_count: 0, outstanding_count: 2, approved: {edition: CFC-R01, ref: APPROVAL-CF-01, file: {version: 1, sha256: 99402e4c8a552ae30c40c17a78a1fb698f5c2b0ab5c873474814924a0a61f712}}}}}
+  - workflow:
+      id: prepare-edition
+      input: {edition_id: "$fixture:clocktower"}
+      expect: {output: {state: done, steps: [{node_id: leave, state: done}]}}
+  - workflow:
+      id: record-edition-evidence
+      input: {edition_id: "$fixture:clocktower", action: preview}
+      expect: {output: {state: done, steps: [{node_id: match, output: {result: {ok: true, changed: false, file: {version: 1, sha256: 99402e4c8a552ae30c40c17a78a1fb698f5c2b0ab5c873474814924a0a61f712}}}}]}}
+  - workflow:
+      id: record-edition-evidence
+      input:
+        edition_id: "$fixture:clocktower"
+        action: deliver
+        proof: {edition: CFC-R01, sha256: 99402e4c8a552ae30c40c17a78a1fb698f5c2b0ab5c873474814924a0a61f712, route: PRIVATE-HR, recipient: SHIFT-MGR, ref: RECEIPT-CF-01, on: "2026-12-16"}
+      choices: {verify: record}
+      expect: {output: {state: done, steps: [{node_id: delivered, output: {state: delivered}}]}}
+  - workflow:
+      id: review-acknowledgements
+      expect: {output: {state: done, steps: [{node_id: open, output: {total: 1}}]}}
+  - workflow:
+      id: record-edition-evidence
+      input: &first-ack
+        edition_id: "$fixture:clocktower"
+        action: acknowledge
+        proof: {edition: CFC-R01, sha256: 99402e4c8a552ae30c40c17a78a1fb698f5c2b0ab5c873474814924a0a61f712, receipts: [{staff: CREW-01, edition: CFC-R01, ref: ACK-CF-01, on: "2026-12-16"}]}
+      choices: {verify: record}
+      expect: {output: {state: done, steps: [{node_id: save_staff, output: {fields: {acknowledged_count: 1, outstanding_count: 1}}}]}}
+  - workflow:
+      id: record-edition-evidence
+      input: *first-ack
+      expect: {output: {state: done, steps: [{node_id: no_change, state: done}]}}
+  - workflow:
+      id: record-edition-evidence
+      input:
+        edition_id: "$fixture:clocktower"
+        action: acknowledge
+        proof: {edition: CFC-R01, sha256: 99402e4c8a552ae30c40c17a78a1fb698f5c2b0ab5c873474814924a0a61f712, receipts: [{staff: CREW-02, edition: CFC-R00, ref: ACK-CF-02, on: "2026-12-16"}]}
+      expect: {output: {state: done, steps: [{node_id: match, output: {result: {ok: false, reason: The acknowledgement for CREW-02 names a different edition.}}}]}}
+  - workflow:
+      id: record-edition-evidence
+      input:
+        edition_id: "$fixture:clocktower"
+        action: acknowledge
+        proof: {edition: CFC-R01, sha256: 99402e4c8a552ae30c40c17a78a1fb698f5c2b0ab5c873474814924a0a61f712, receipts: [{staff: CREW-02, edition: CFC-R01, ref: ACK-CF-02, on: "2026-12-16"}]}
+      choices: {verify: record}
+      expect: {output: {state: done, steps: [{node_id: acknowledged, output: {state: acknowledged, fields: {acknowledged_count: 2, outstanding_count: 0}}}]}}
+  - next_day: {days: 1}
+  - workflow:
+      id: prepare-edition
+      input: {edition_id: "$fixture:clocktower"}
+      expect: {output: {state: done, steps: [{node_id: leave, state: done}]}}
+  - call:
+      op: files.read
+      input: {path: Staff handbooks/CF-PILOT/CFC-R01.md}
+      expect: {output: {file: {version: 1, sha256: 99402e4c8a552ae30c40c17a78a1fb698f5c2b0ab5c873474814924a0a61f712}}}
+  - sent: {expect: 1}
+  - next_day: {days: 15}
+  - call:
+      op: playbooks.bill
+      input: {installation: "$installation", record: "$fixture:clocktower", rule: delivered-edition, period: "2026-12"}
+      expect: {output: {installations: [{drafts: [{amount_minor: 1250000}]}]}}
+  - call:
+      op: playbooks.bill
+      input: {installation: "$installation", record: "$fixture:clocktower", rule: delivered-edition, period: "2026-12"}
+      expect: {output: {installations: [{drafts: [{already: true}]}]}}

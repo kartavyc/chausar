@@ -1,0 +1,11 @@
+routines:
+  - id: review-inquiries
+    title: Look for permissioned SOP and handbook requests
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: queue-inquiries}
+    why: Review a bounded queue of requests and verify direct consent before preparing each first reply.
+  - id: acknowledgement-review
+    title: Review editions with staff acknowledgements still due
+    schedule: {weekly: friday, at: "10:00"}
+    do: {workflow: review-acknowledgements}
+    why: The client custodian can follow up with its own staff after comparing private records for the correct edition.

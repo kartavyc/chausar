@@ -1,0 +1,114 @@
+note: All content and proof codes are invented for one sample pilot edition at a cafe.
+records:
+  - ref: clocktower
+    type: sh_release
+    state: collecting
+    fields:
+      business_name: Copper Fig Cafe
+      request_key: CF-PILOT
+      edition: CFC-R01
+      scope_ref: SCOPE-CF-01
+      billable: false
+      scope:
+        site: Clocktower branch
+        language: English
+        approver: OPS-LEAD
+        custodian: SHIFT-MGR
+        route: PRIVATE-HR
+        procedures: [OPEN, CLOSE]
+        roster:
+          - {id: CREW-01, role: Shift lead}
+          - {id: CREW-02, role: Counter attendant}
+      source_ledger:
+        - {id: OBS-OPEN, kind: observation, site: Clocktower branch, revision: OPEN-03, locator: Opening walk sheet rows 2 to 7, verified_by: WRITER-01, verified_on: "2026-12-12", current: true, procedure: OPEN}
+        - {id: OBS-CLOSE, kind: observation, site: Clocktower branch, revision: CLOSE-02, locator: Close walk sheet rows 4 to 9, verified_by: WRITER-01, verified_on: "2026-12-12", current: true, procedure: CLOSE}
+        - {id: POL-CONDUCT, kind: policy, site: Clocktower branch, revision: BOOK-03, locator: Approved policy section 1, verified_by: WRITER-01, verified_on: "2026-12-12", current: true, topic: conduct, approver: OPS-LEAD, approval: SIGN-CF-03, wording: "Use courteous language with coworkers and guests. Bring concerns about conduct to the shift lead or use the grievance route below if that is more suitable."}
+        - {id: POL-HOURS, kind: policy, site: Clocktower branch, revision: BOOK-03, locator: Approved policy section 2, verified_by: WRITER-01, verified_on: "2026-12-12", current: true, topic: hours, approver: OPS-LEAD, approval: SIGN-CF-03, wording: "Use the roster in the staff area to confirm your start, finish and break arrangements. Ask the shift lead about a roster discrepancy before working beyond the posted shift."}
+        - {id: POL-ATTEND, kind: policy, site: Clocktower branch, revision: BOOK-03, locator: Approved policy section 3, verified_by: WRITER-01, verified_on: "2026-12-12", current: true, topic: attendance, approver: OPS-LEAD, approval: SIGN-CF-03, wording: "Record your own arrival and departure on the shift register. If a mark is missing, tell the shift lead and ask them to correct it with you."}
+        - {id: POL-LEAVE, kind: policy, site: Clocktower branch, revision: BOOK-03, locator: Approved policy section 4, verified_by: WRITER-01, verified_on: "2026-12-12", current: true, topic: leave, approver: OPS-LEAD, approval: SIGN-CF-03, wording: "Record planned leave in the private staff portal. For an unexpected absence, contact the shift lead as soon as you can. Ask the operations lead for the current process and available options."}
+        - {id: POL-PAY, kind: policy, site: Clocktower branch, revision: BOOK-03, locator: Approved policy section 5, verified_by: WRITER-01, verified_on: "2026-12-12", current: true, topic: pay, approver: OPS-LEAD, approval: SIGN-CF-03, wording: "Check the payroll calendar in the private staff portal. Raise discrepancies privately with payroll and include the shift date so they can identify the entry."}
+        - {id: POL-GRIEVANCE, kind: policy, site: Clocktower branch, revision: BOOK-03, locator: Approved policy section 6, verified_by: WRITER-01, verified_on: "2026-12-12", current: true, topic: grievance, approver: OPS-LEAD, approval: SIGN-CF-03, wording: "Use the private concern form in the staff portal to reach the operations lead. If the concern involves that person, use the alternate contact listed on the same form."}
+        - {id: POL-DISCIPLINE, kind: policy, site: Clocktower branch, revision: BOOK-03, locator: Approved policy section 7, verified_by: WRITER-01, verified_on: "2026-12-12", current: true, topic: discipline, approver: OPS-LEAD, approval: SIGN-CF-03, wording: "Ask the operations lead for the current written process and where to send a response. The operations lead will explain the next step and provide the applicable documents privately."}
+        - {id: POL-SAFETY, kind: policy, site: Clocktower branch, revision: BOOK-03, locator: Approved policy section 8, verified_by: WRITER-01, verified_on: "2026-12-12", current: true, topic: safety, approver: OPS-LEAD, approval: SIGN-CF-03, wording: "Tell the shift lead about safety hazards using the site's posted reporting route. Ask the shift lead to show you the current safety briefing during induction."}
+        - {id: POL-DATA, kind: policy, site: Clocktower branch, revision: BOOK-03, locator: Approved policy section 9, verified_by: WRITER-01, verified_on: "2026-12-12", current: true, topic: data-and-devices, approver: OPS-LEAD, approval: SIGN-CF-03, wording: "Keep customer and staff information in the approved workspace. If you find information shared elsewhere, tell the operations lead privately so they can handle it."}
+        - id: SPECIALIST-01
+          kind: specialist
+          site: Clocktower branch
+          revision: ADVICE-02
+          locator: Private specialist sign-off schedule A
+          verified_by: WRITER-01
+          verified_on: "2026-12-13"
+          current: true
+          approval: ADVICE-CF-02
+          covers:
+            - {source: POL-HOURS, revision: BOOK-03}
+            - {source: POL-LEAVE, revision: BOOK-03}
+            - {source: POL-PAY, revision: BOOK-03}
+            - {source: POL-GRIEVANCE, revision: BOOK-03}
+            - {source: POL-DISCIPLINE, revision: BOOK-03}
+            - {source: POL-SAFETY, revision: BOOK-03}
+      policies:
+        - {id: conduct, source: POL-CONDUCT}
+        - {id: hours, source: POL-HOURS, specialist: SPECIALIST-01}
+        - {id: attendance, source: POL-ATTEND}
+        - {id: leave, source: POL-LEAVE, specialist: SPECIALIST-01}
+        - {id: pay, source: POL-PAY, specialist: SPECIALIST-01}
+        - {id: grievance, source: POL-GRIEVANCE, specialist: SPECIALIST-01}
+        - {id: discipline, source: POL-DISCIPLINE, specialist: SPECIALIST-01}
+        - {id: safety, source: POL-SAFETY, specialist: SPECIALIST-01}
+        - {id: data-and-devices, source: POL-DATA}
+      procedures:
+        - id: OPEN
+          source: OBS-OPEN
+          owner: CREW-01
+          title: Prepare the counter for the first shift
+          trigger: &open-trigger The opening lead arrives and collects the day's counter sheet.
+          steps: &open-steps
+            - Read the previous shift's handover sheet and mark open items for the team briefing.
+            - Check that the till, paper rolls and counter labels are ready for service.
+            - Compare the day board with the current menu and tell the attendant which lines are unavailable.
+          check: &open-check Initial the opening sheet and ask the attendant to repeat the unavailable lines.
+          exception: &open-exception If a counter item is missing, set a replacement aside or notify the duty manager before opening that station.
+          walkthrough:
+            edition: CFC-R01
+            observation_revision: OPEN-03
+            owner: CREW-01
+            role: Shift lead
+            title: Prepare the counter for the first shift
+            language: English
+            result: pass
+            tester: CREW-02
+            witness: OBSERVER-01
+            ref: WALK-OPEN-03
+            on: "2026-12-14"
+            trigger: *open-trigger
+            steps: *open-steps
+            check: *open-check
+            exception: *open-exception
+        - id: CLOSE
+          source: OBS-CLOSE
+          owner: CREW-02
+          title: Hand over the closed counter
+          trigger: &close-trigger The lead calls end of service and the last order has left the counter.
+          steps: &close-steps
+            - Mark the menu board closed and put its reusable signs in the counter drawer.
+            - List shortages and unresolved guest orders on the shift handover sheet.
+            - Put the handover sheet in the agreed holder so the opening lead can find it without contacting the closing team.
+          check: &close-check Ask the lead to compare the open items on the sheet with the last order screen and initial the handover.
+          exception: &close-exception If an order is still unresolved, give its internal reference to the duty manager and note the next owner on the handover sheet.
+          walkthrough:
+            edition: CFC-R01
+            observation_revision: CLOSE-02
+            owner: CREW-02
+            role: Counter attendant
+            title: Hand over the closed counter
+            language: English
+            result: pass
+            tester: CREW-01
+            witness: OBSERVER-01
+            ref: WALK-CLOSE-02
+            on: "2026-12-14"
+            trigger: *close-trigger
+            steps: *close-steps
+            check: *close-check
+            exception: *close-exception

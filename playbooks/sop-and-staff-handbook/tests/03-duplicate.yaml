@@ -1,0 +1,24 @@
+id: duplicate-source
+title: Duplicate source IDs cannot be used to quietly pick a policy revision
+kind: duplicate
+fixtures: [fixtures/clocktower-edition.yaml]
+steps:
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:clocktower"
+        fields:
+          source_ledger:
+            - {id: OBS-OPEN, kind: observation, revision: OPEN-03}
+            - {id: OBS-OPEN, kind: observation, revision: OPEN-04}
+      expect: {output: {state: collecting}}
+  - workflow:
+      id: prepare-edition
+      input: {edition_id: "$fixture:clocktower"}
+      expect:
+        output:
+          state: done
+          steps:
+            - {node_id: hold_evidence, output: {state: collecting, fields: {blocker: "Resolve duplicate source OBS-OPEN."}}}
+  - check: {id: reviewed-archive, record: clocktower, expect: fail}
+  - sent: {expect: 0}

@@ -1,0 +1,31 @@
+metrics:
+  - {id: reviewed_sops, title: Staff-tested SOPs, definition: SOPs in approved editions with a matching staff walkthrough result., query: {type: sh_release, where: [{field: state, op: in, value: [reviewed, delivered, acknowledged]}], measures: [{fn: sum, field: reviewed_count, as: total}]}, unit: count, good: up}
+  - {id: pending_evidence, title: Editions with source or review gaps, definition: Collection records where a preflight named missing or conflicting evidence., query: {type: sh_release, where: [{field: state, op: eq, value: collecting}, {field: blocker, op: not_empty}], measures: [{fn: count, as: total}]}, unit: count, good: down}
+  - {id: awaiting_delivery, title: Reviewed editions waiting for private handover, definition: Private reviewed editions where exact delivery is yet to be verified., query: {type: sh_release, where: [{field: state, op: eq, value: reviewed}], measures: [{fn: count, as: total}]}, unit: count, good: down}
+  - {id: outstanding_acknowledgements, title: Staff acknowledgements outstanding, definition: Codes still missing verified acknowledgement after private handover., query: {type: sh_release, where: [{field: state, op: eq, value: delivered}], measures: [{fn: sum, field: outstanding_count, as: total}]}, unit: count, good: down}
+  - {id: fully_acknowledged, title: Editions acknowledged by the entire scoped roster, definition: Delivered editions whose roster is fully matched to verified acknowledgements., query: {type: sh_release, where: [{field: state, op: eq, value: acknowledged}], measures: [{fn: count, as: total}]}, unit: count, good: up}
+dashboards:
+  - id: handbook-editions
+    title: Staff handbook delivery desk
+    pages:
+      - id: release
+        title: Edition evidence and handover
+        widgets:
+          - {id: sops, kind: stat, title: Staff-tested SOPs, metric: reviewed_sops, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: gaps, kind: stat, title: Editions with gaps, metric: pending_evidence, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: handover, kind: stat, title: Awaiting private handover, metric: awaiting_delivery, layout: {x: 8, y: 0, w: 4, h: 2}}
+          - {id: acknowledgements, kind: stat, title: Staff acknowledgements due, metric: outstanding_acknowledgements, layout: {x: 0, y: 2, w: 6, h: 2}}
+          - {id: completed, kind: stat, title: Roster fully acknowledged, metric: fully_acknowledged, layout: {x: 6, y: 2, w: 6, h: 2}}
+improvement:
+  - id: source-gap-review
+    cadence: monthly
+    reads: [pending_evidence, reviewed_sops]
+    question: Which topics or walkthrough steps keep coming back for clarification?
+    who: owner
+    may_change: [Ask for the missing evidence earlier and adjust the future pilot scope using recorded review time.]
+  - id: staff-use-review
+    cadence: monthly
+    reads: [awaiting_delivery, outstanding_acknowledgements, fully_acknowledged]
+    question: Which roles or shifts still need a supervised briefing, and which instruction proved hardest to follow?
+    who: owner
+    may_change: [Agree a separate briefing with the custodian and commission a successor edition for changed text.]

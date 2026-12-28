@@ -1,0 +1,25 @@
+agents:
+  - id: source-editor
+    name: Source editor
+    role: Prepares a source-indexed, redacted procedure draft for the owner.
+    responsibilities:
+      - Index observed steps and exceptions by site, record revision and observation locator.
+      - Return a separate list of unsourced, contradictory or unapproved handbook topics.
+    never:
+      - Never treat an interview, chat or unsigned draft as staff policy or issue a final document.
+    tools: []
+    skills: [source-ledger]
+    instructions: instructions/source-editor.md
+    autonomy: suggest
+  - id: walkthrough-editor
+    name: Walkthrough editor
+    role: Reviews whether a redacted operating draft can be followed on shift.
+    responsibilities:
+      - Check each trigger, step order, completion check and exception against a staff walkthrough.
+      - Flag readability, accessibility and private information problems for the human reviewers.
+    never:
+      - Never claim that a walkthrough, legal review, delivery or acknowledgement happened from inferred evidence.
+    tools: []
+    skills: [source-ledger]
+    instructions: instructions/walkthrough-editor.md
+    autonomy: suggest

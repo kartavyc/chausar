@@ -1,0 +1,75 @@
+{
+  "id": "review-acknowledgements",
+  "title": "Review outstanding staff acknowledgements",
+  "summary": "List up to twenty delivered editions with outstanding cases for the owner to discuss privately with their custodians.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the handbook desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "open",
+        "kind": "tool",
+        "title": "List the first twenty open acknowledgement registers",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "sh_release",
+            "limit": 20,
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "delivered"
+              },
+              {
+                "field": "outstanding_count",
+                "op": "gt",
+                "value": 0
+              }
+            ],
+            "sort": [
+              {
+                "field": "updated_at",
+                "dir": "asc"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Review the open edition records through the private route",
+        "config": {},
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "open"
+      },
+      {
+        "from": "open",
+        "to": "done"
+      }
+    ]
+  }
+}

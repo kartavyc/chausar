@@ -1,0 +1,98 @@
+channels:
+  - id: operations-inquiry
+    title: Owners who requested help with new shift leads
+    why: A known owner can describe the handovers they keep repeating and identify a staff member to test the first draft.
+    steps:
+      - Invite operations leads who ask about branch onboarding to a scoping conversation.
+      - Stage their dated request and reply address for the weekly inquiry review.
+    limits:
+      - Review up to ten staged inquiries per run and prepare one initial reply per project. Stop if permission is withdrawn.
+    needs: [mail]
+    messages: [first-reply]
+  - id: permissioned-hr-introduction
+    title: Small-business HR adviser introductions
+    why: An adviser can handle policy wording while the desk documents everyday operating steps.
+    steps:
+      - At an invited session, demonstrate a fictional opening checklist.
+      - Ask the adviser to have the owner give direct permission for a reply before logging the introduction.
+    limits:
+      - No association list exports, unsolicited member mail or referral fees. Keep the timestamped permission reference with each reply.
+    needs: [mail]
+    messages: [first-reply]
+research:
+  - id: origin
+    step: Record the business name, original request and permissioned address from the introduction.
+    source: The owner request or an introduction including direct permission from the named recipient.
+    fills: [sh_inquiry.business_name, sh_inquiry.request_key, sh_inquiry.reply_email, sh_inquiry.route, sh_inquiry.permission_ref, sh_inquiry.trigger_reason]
+    rule: Use one stable key per project and only the address where the recipient asked for this reply.
+  - id: participants
+    step: Ask who owns a policy decision and who actually opens, closes or hands over a shift.
+    source: The operations lead's private scoping discussion.
+    fills: [sh_inquiry.staff_available, sh_inquiry.approver_available]
+    rule: Record availability only after each role is nominated and the operations lead says they can take part.
+  - id: exclusions
+    step: Ask whether the client wants clinical, technical safety or employment rules authored or certified.
+    source: The buyer's description and written scope.
+    fills: [sh_inquiry.regulated_request]
+    rule: Decline the restricted work unless the scope is narrowed to ordinary routines and transcription of decisions already approved by the client.
+qualification:
+  type: sh_inquiry
+  rules:
+    - {id: trigger, when: "not empty(fields.trigger_reason)", points: 2, reason: A named buying moment makes process priorities easier to agree.}
+    - {id: staffed, when: "fields.staff_available == true", points: 3, reason: A process worker can demonstrate the real steps and test the edited checklist.}
+    - {id: approval, when: "fields.approver_available == true", points: 3, reason: A policy owner can resolve discrepancies and approve the edition.}
+  disqualify:
+    - {id: regulated, when: "fields.regulated_request == true", reason: The desk cannot write or certify sensitive employment or regulated operating rules.}
+  tiers:
+    - {id: ready, min: 8, action: Quote one site and agree which staff will walk through the SOPs.}
+    - {id: clarify, min: 0, action: "Ask for the trigger, staff reviewer or policy owner before quoting."}
+process:
+  - id: first-conversation
+    state: sh_release.inquiry
+    goal: Understand what keeps breaking at handover or onboarding.
+    actions: [Review the permitted inquiry, Discuss one everyday procedure and the sources already available.]
+    owner: owner
+    messages: [first-reply]
+    wait_days: 7
+    exit: Move to scope after the buyer replies or cancel the inquiry if they decline.
+  - id: quote
+    state: sh_release.scoping
+    goal: Agree one site, the edition scope, the private review route and the fee.
+    actions: [Review the written exclusions, Agree the specialist and sign-off path before collecting sensitive policy.]
+    owner: owner
+    messages: [proposal, intake]
+    wait_days: 10
+    exit: Record the approved scope reference and start collection, or cancel the unaccepted scope.
+  - id: gather
+    state: sh_release.collecting
+    goal: Assemble a source ledger, staff walkthroughs and approval for the exact edition.
+    actions: [Hold policy gaps for written decisions, Re-read each source and run the edition workflow when evidence is complete.]
+    owner: owner
+    messages: [intake]
+    wait_days: 14
+    exit: Seal the reviewed edition once the checks pass or cancel an edition that the client has withdrawn.
+onboarding:
+  type: sh_release
+  message: intake
+  form:
+    - {field: business_name, label: What business should the edition name?, sample: Copper Fig Cafe, missing: Give us the business name staff will recognise.}
+    - {field: edition, label: What revision code does this site use?, sample: CFC-R01, valid: "len(value) >= 3", missing: Assign an edition code before collecting approval.}
+    - {field: scope_ref, label: Where did the client confirm scope and custody?, sample: SCOPE-CF-01, missing: Record the private reference to the dated scope, sensitive: true}
+    - field: scope
+      label: "Which site, procedures, approver, private route and staff codes are in scope?"
+      sample: {site: Clocktower branch, language: English, approver: OPS-LEAD, custodian: SHIFT-MGR, route: PRIVATE-HR, procedures: [OPEN, CLOSE], roster: [{id: CREW-01, role: Shift lead}]}
+      missing: Supply the site's scope and coded roster in the agreed workspace.
+      sensitive: true
+    - {field: billable, label: Is this the priced initial edition for the signed scope?, sample: true, missing: Record whether this edition carries the original fee or is a corrective reissue.}
+  required:
+    - {id: originals, what: Client-approved policy originals and redacted walkthrough notes., why: Release claims must be traced to a checked source., how: Demonstrate intake with redacted copies held in the agreed workspace or owner-controlled folder., until: Keep collection open and identify the missing source to the client owner.}
+    - {id: agreed-review, what: "A process owner, independent staff tester, policy approver and private custodian.", why: Each has a separate role in approving or receiving the edition., how: Record role codes and the client's approval and walk-through references., until: Hold publication and reassign missing roles with the client.}
+retention:
+  - id: first-use-review
+    when: "in(state, ['delivered', 'acknowledged'])"
+    action: Schedule a private review after the first month of use. Ask which steps failed under shift pressure and which staff codes still need briefings.
+upsell:
+  - id: new-site
+    every: once
+    when: "state == 'acknowledged'"
+    action: Ask if a second location needs its own scope and source check. Quote that separately after reviewing site differences.

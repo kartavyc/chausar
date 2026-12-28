@@ -1,0 +1,73 @@
+customer:
+  who: Owners and operations leads of small multi-shift shops, cafes and service businesses with experienced staff but little written operating guidance.
+  size: Usually 8 to 80 staff. Start with a named team and one site.
+  where: India, with the operating location and staff reading language agreed for each edition.
+  buyer: The owner or operations head who can supply source documents and name the handbook approver.
+  signals:
+    - A second location is opening and new shift leads are learning too much by shadowing the owner.
+    - A manager is leaving and different shifts are teaching different versions of the same routine.
+    - Staff keep asking which handbook applies because old copies and informal instructions are both in circulation.
+  not_for:
+    - Businesses that want employment terms, wage deductions, grievance waivers or disciplinary rules written from scratch without qualified review.
+    - Regulated clinical or safety-critical procedures that require named specialist authorship or approval outside this service.
+    - Buyers who want a competitor's manual copied or cannot make a process owner and a staff reviewer available.
+problem:
+  statement: The branch has ways of working but no dependable record of who does what, whose approval matters, and which copy staff should use.
+  cost: Managers repeat basic instructions, staff use different escalation paths, and onboarding has to be repeated when the person who normally does it is away.
+  alternatives:
+    - A freelance SOP writer creates individual process documents. The buyer still needs to plan staff walkthroughs, sign-off and custody of the current edition.
+    - A handbook builder or employment adviser provides a policy starting point. Neither replaces a walk-through of the customer's actual shifts.
+outcome:
+  statement: Produce one private, versioned site pack with tested SOPs and handbook sections tied to authorised wording, then record private delivery and exact-edition staff acknowledgements.
+  measured_by: [reviewed_sops, pending_evidence, awaiting_delivery, outstanding_acknowledgements, fully_acknowledged]
+offer:
+  name: Site SOP and staff handbook pack
+  summary: Document a bounded list of observed routines, test them with staff and assemble the handbook from supplied approvals.
+  deliverables:
+    - {what: Editable Markdown edition with role checklists, tested exceptions, and handbook wording sourced to approved policy., by: [capture, walkthrough, prepare-edition]}
+    - {what: Edition register with file identity, version, private handover proof and roster acknowledgement tally., by: [handover, reconcile-staff]}
+  includes:
+    - {what: One staff walkthrough per SOP and one correction pass before approving the edition., by: [walkthrough, review]}
+    - {what: A private gap list for missing policy or specialist review and a later review of unacknowledged staff codes., by: [prepare-edition, acknowledgement-review]}
+  excludes:
+    - Writing employment terms, interpreting labour rules, certification, filing, implementation audits and safety-critical procedure drafting.
+    - Publishing to an HR system, collecting signatures, filming staff or distributing the edition to staff.
+  cycle: A fixed-scope edition from evidence intake to controlled handover. Time depends on staff and approver availability.
+  pilot: Start with one site and two shift routines before extending to additional roles and branches.
+pricing:
+  model: A fixed, owner-quoted fee for the commissioned edition. A corrective reissue under the original agreement carries no new fee.
+  components:
+    - {id: handbook-pack, label: Site SOP and handbook pack, kind: fixed, price: pack_fee}
+  guidance:
+    - Quote only after counting the SOPs, interviews, walkthroughs and approval rounds. Ask the client to procure specialist review separately.
+    - Compare recent local quotes for the same deliverable before setting a rate. The supplied research did not establish an Indian market price.
+economics:
+  assumptions:
+    - {id: sop_count, label: SOPs per pilot pack, value: 2, unit: count, source: estimate, note: Replace with the signed scope count from actual pilot engagements.}
+    - {id: hours_per_sop, label: "Capture, drafting and walkthrough hours per SOP", value: 2, unit: hours, source: estimate, note: "Track interview, editing and floor-test minutes separately on the first three jobs."}
+    - {id: edition_hours, label: Handbook and handover hours, value: 4, unit: hours, source: estimate, note: "Time source cross-check, review and receipt reconciliation for each delivered edition."}
+    - {id: labor_rate, label: Loaded owner time per hour, value: 650, unit: INR, source: estimate, note: Replace with the owner's actual cost of an hour of delivery work.}
+    - {id: handling_cost, label: Workspace and evidence handling cost, value: 400, unit: INR, source: estimate, note: "Record actual model use, storage and print proof costs per job."}
+  formulas:
+    - {id: total_hours, label: Estimated delivery hours, expr: a.sop_count * a.hours_per_sop + a.edition_hours, unit: hours}
+    - {id: delivery_cost, label: Estimated delivery cost, expr: f.total_hours * a.labor_rate + a.handling_cost, unit: INR}
+    - {id: contribution, label: Estimated contribution before tax, expr: params.pack_fee - f.delivery_cost, unit: INR}
+  sensitivity:
+    - Repeated walkthroughs raise hours more quickly than formatting work. Record why each additional walkthrough was needed.
+    - Track time spent chasing approvals separately from specialist fees paid by the client.
+check_before_relying:
+  - The research note used secondary summaries for policy applicability and thresholds. The client and their qualified adviser must check the current official text for the site, employer and workforce before supplying approved policy.
+  - Competitor listings are dated inputs to research. Confirm current scope and locally comparable quotes before using them for pricing.
+limits:
+  - id: employment-boundary
+    kind: professional
+    rule: Handbook rules require current approved client policy and sensitive topics require specialist sign-off for that wording and site.
+    handling: Return a named gap to the client owner. Observed practices stay out of handbook policy wording.
+    sources: [employment-context, handbook-alternative]
+    enforced_by: [evidence-intake, reviewed-archive]
+  - id: copy-boundary
+    kind: ethics
+    rule: Use only authorised, redacted client material and only the private recipient route agreed in scope.
+    handling: Keep staff references pseudonymous, read the actual source at its recorded locator and recheck the archived file before logging handover.
+    sources: [sop-market, local-evidence]
+    enforced_by: [evidence-intake, reviewed-archive, suitable-for-staff]

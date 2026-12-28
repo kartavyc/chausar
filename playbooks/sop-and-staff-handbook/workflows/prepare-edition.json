@@ -1,0 +1,631 @@
+{
+  "id": "prepare-edition",
+  "title": "Prepare and seal a reviewed handbook edition",
+  "summary": "Trace observed SOPs and signed policies, compare staff walkthroughs and save the exact owner-approved staff copy privately.",
+  "main": true,
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the handbook desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "edition",
+        "kind": "tool",
+        "title": "Read the selected handbook edition",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.edition_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "collecting",
+        "kind": "condition",
+        "title": "Is this an active edition at the required stage?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.edition.output.type }}",
+              "op": "eq",
+              "to": "sh_release"
+            },
+            {
+              "value": "{{ nodes.edition.output.archived }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.edition.output.state }}",
+              "op": "eq",
+              "to": "collecting"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "intake_check",
+        "kind": "tool",
+        "title": "Check scope, source ledger and walkthrough material",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edition.output.id }}",
+            "check": "evidence-intake"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "has_intake",
+        "kind": "condition",
+        "title": "Is the edition ready for detailed evidence review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.intake_check.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "hold_intake",
+        "kind": "tool",
+        "title": "Record the incomplete evidence intake",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "blocker": "Complete the scope, source ledger and staff walkthroughs."
+            }
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "preflight",
+        "kind": "code",
+        "title": "Reconcile the source ledger, handbook topics and exact witnessed steps",
+        "config": {
+          "code": "function requireEvidence(ok, message) {\n  if (!ok) throw new Error(message);\n}\n\nfunction code(value, label) {\n  requireEvidence(typeof value === \"string\" && /^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/.test(value),\n    \"Record a valid \" + label + \" code.\");\n  return value;\n}\n\nfunction line(value, label, max = 600) {\n  requireEvidence(typeof value === \"string\" && value === value.trim() &&\n    value.length > 0 && value.length <= max && !/[\\u0000-\\u001f<>\\[\\]@\\\\]/.test(value) &&\n    !/https?:\\/\\//i.test(value), \"Enter redacted plain text for \" + label + \".\");\n  return value.replace(/([*_~`|])/g, \"\\\\$1\");\n}\n\nfunction list(rows, label, min, max) {\n  requireEvidence(Array.isArray(rows) && rows.length >= min && rows.length <= max,\n    label + \" needs between \" + min + \" and \" + max + \" entries.\");\n  return rows;\n}\n\nfunction date(value, label) {\n  const time = Date.parse(value);\n  requireEvidence(typeof value === \"string\" && /^\\d{4}-\\d{2}-\\d{2}$/.test(value) &&\n    Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value && value <= today,\n    \"Record a real date through today for \" + label + \".\");\n  return value;\n}\n\nfunction indexed(rows, label) {\n  const map = new Map();\n  for (const row of rows) {\n    const id = code(row?.id, label);\n    requireEvidence(!map.has(id), \"Resolve duplicate \" + label + \" \" + id + \".\");\n    map.set(id, row);\n  }\n  return map;\n}\n\nconst topicLabels = {\n  conduct: \"Conduct\",\n  hours: \"Working hours\",\n  attendance: \"Attendance\",\n  leave: \"Leave\",\n  pay: \"Pay administration\",\n  grievance: \"Grievances\",\n  discipline: \"Disciplinary process\",\n  safety: \"Safety reporting and escalation\",\n  \"data-and-devices\": \"Data and devices\"\n};\nconst specialistTopics = new Set([\"hours\", \"leave\", \"pay\", \"grievance\", \"discipline\", \"safety\"]);\nconst snapshotKeys = [\"business_name\", \"request_key\", \"customer\", \"edition\", \"scope_ref\", \"scope\",\n  \"source_ledger\", \"procedures\", \"policies\", \"approval_ref\", \"billable\"];\nconst today = new Date(input.now).toISOString().slice(0, 10);\nconst fields = input.edition.fields;\ntry {\n  const scope = fields.scope;\n  const request = code(fields.request_key, \"project\");\n  const edition = code(fields.edition, \"edition\");\n  code(fields.scope_ref, \"approved scope\");\n  if (fields.approval_ref) code(fields.approval_ref, \"client sign-off\");\n  const businessName = line(fields.business_name, \"business name\", 120);\n  requireEvidence(fields.billable !== true || fields.customer, \"Link the billed customer for the priced edition.\");\n  const site = line(scope.site, \"site\", 90);\n  const language = line(scope.language, \"training language\", 45);\n  code(scope.approver, \"client approver\");\n  code(scope.custodian, \"private custodian\");\n  code(scope.route, \"private route\");\n\n  const roster = indexed(list(scope.roster, \"The scoped acknowledgement roster\", 1, 80), \"staff\");\n  for (const staff of roster.values()) line(staff.role, \"staff role\", 90);\n\n  const sources = indexed(list(fields.source_ledger, \"The verified source ledger\", 1, 60), \"source\");\n  function source(id, kind, item) {\n    const found = sources.get(id);\n    requireEvidence(found && found.kind === kind && found.site === scope.site && found.current === true,\n      \"Supply a current verified \" + kind + \" source for \" + item + \" at this site.\");\n    code(found.revision, \"revision of source \" + found.id);\n    code(found.verified_by, \"verifier of source \" + found.id);\n    line(found.locator, \"private locator of source \" + found.id, 160);\n    date(found.verified_on, \"verification of source \" + found.id);\n    return found;\n  }\n\n  const scopeSops = list(scope.procedures, \"The agreed procedure list\", 1, 20);\n  const procedures = indexed(list(fields.procedures, \"The drafted SOP list\", 1, 20), \"procedure\");\n  requireEvidence(new Set(scopeSops).size === scopeSops.length && procedures.size === scopeSops.length,\n    \"Reconcile the drafted SOPs to the exact procedure list in scope.\");\n  const procedureText = [];\n  const walkthroughRefs = new Set();\n  for (const id of scopeSops) {\n    const row = procedures.get(id);\n    requireEvidence(row, \"Supply procedure \" + id + \" from the approved scope.\");\n    const observation = source(row.source, \"observation\", id);\n    requireEvidence(observation.procedure === id, \"Confirm which observation belongs to procedure \" + id + \".\");\n    const processOwner = code(row.owner, \"process owner for \" + id);\n    requireEvidence(roster.has(processOwner), \"Place the process owner on the scoped roster for \" + id + \".\");\n    const role = line(roster.get(processOwner).role, \"procedure role\", 90);\n    const title = line(row.title, \"procedure title\", 90);\n    const steps = list(row.steps, \"Steps for \" + id, 3, 12);\n    const tested = row.walkthrough;\n    requireEvidence(tested && tested.result === \"pass\" && tested.edition === edition &&\n      tested.observation_revision === observation.revision &&\n      tested.owner === row.owner && tested.title === row.title && tested.role === roster.get(processOwner).role &&\n      tested.language === scope.language &&\n      tested.trigger === row.trigger && tested.check === row.check && tested.exception === row.exception &&\n      JSON.stringify(tested.steps) === JSON.stringify(steps) &&\n      roster.has(tested.tester) && tested.tester !== processOwner,\n      \"Repeat a passed staff walkthrough of the exact wording for \" + id + \".\");\n    const walkthroughRef = code(tested.ref, \"walkthrough proof for \" + id);\n    requireEvidence(!walkthroughRefs.has(walkthroughRef), \"Record separate walkthrough proof for \" + id + \".\");\n    walkthroughRefs.add(walkthroughRef);\n    requireEvidence(code(tested.witness, \"walkthrough witness\") !== tested.tester,\n      \"Record a separate witness for \" + id + \".\");\n    requireEvidence(date(tested.on, \"walkthrough for \" + id) >= observation.verified_on,\n      \"The walkthrough predates the verified observation for \" + id + \".\");\n    procedureText.push([\n      \"### \" + id + \" · \" + title,\n      \"\",\n      \"**Role:** \" + role,\n      \"**Start when:** \" + line(row.trigger, \"trigger for \" + id),\n      \"\",\n      ...steps.map((step, index) => (index + 1) + \". \" + line(step, \"step in \" + id)),\n      \"\",\n      \"**Completion check:** \" + line(row.check, \"check for \" + id),\n      \"**Exception:** \" + line(row.exception, \"exception for \" + id),\n      \"\",\n      \"Observation \" + observation.id + \", revision \" + observation.revision + \". Staff walkthrough \" + tested.ref + \".\"\n    ].join(\"\\n\"));\n  }\n\n  const policies = indexed(list(fields.policies, \"The required handbook topic list\", 0, 9), \"handbook topic\");\n  const policyText = [];\n  for (const [id, title] of Object.entries(topicLabels)) {\n    const topic = policies.get(id);\n    requireEvidence(topic, \"Missing approved handbook wording for \" + title + \".\");\n    const approved = source(topic.source, \"policy\", title);\n    requireEvidence(approved.topic === id && approved.approver === scope.approver,\n      \"Confirm the client policy authority and topic for \" + title + \".\");\n    code(approved.approval, \"policy approval for \" + title);\n    if (specialistTopics.has(id)) {\n      const review = source(topic.specialist, \"specialist\", title);\n      code(review.approval, \"specialist approval for \" + title);\n      requireEvidence(Array.isArray(review.covers) && review.covers.some(item =>\n        item.source === approved.id && item.revision === approved.revision),\n        \"Specialist review must cover the exact policy revision for \" + title + \".\");\n    }\n    policyText.push(\"### \" + title + \"\\n\\n\" + line(approved.wording, \"approved wording for \" + title, 1800) +\n      \"\\n\\nPolicy source \" + approved.id + \", revision \" + approved.revision + \".\");\n  }\n\n  const snapshot = Object.fromEntries(snapshotKeys.map(key => [key, fields[key] ?? null]));\n  return {\n    ok: true, path: \"Staff handbooks/\" + request + \"/\" + edition + \".md\",\n    pack: {business_name: businessName, site, language, procedures: procedureText.join(\"\\n\\n\"), policies: policyText.join(\"\\n\\n\")},\n    snapshot, roster_count: roster.size, reviewed_count: procedures.size\n  };\n} catch (error) {\n  return {ok: false, reason: error instanceof TypeError ? \"Complete the structured scope or evidence record before review.\" : error.message};\n}\n",
+          "input": {
+            "edition": "{{ nodes.edition.output }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 175
+        }
+      },
+      {
+        "id": "complete",
+        "kind": "condition",
+        "title": "Did all policy and walkthrough evidence match?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.preflight.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 175
+        }
+      },
+      {
+        "id": "hold_evidence",
+        "kind": "tool",
+        "title": "Record the reason the edition remains in collection",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "blocker": "{{ nodes.preflight.output.result.reason }}"
+            }
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 175
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Render the exact staff edition",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edition.output.id }}",
+            "message": "edition",
+            "with": {
+              "pack": "{{ nodes.preflight.output.result.pack }}"
+            }
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 175
+        }
+      },
+      {
+        "id": "has_signoff",
+        "kind": "condition",
+        "title": "Has the client approved the exact draft?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.edition.output.fields.approval_ref | default('') }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 175
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review the exact edition and evidence",
+        "config": {
+          "question": "Compare this edition with the client sign-off {{ nodes.edition.output.fields.approval_ref }}. Confirm the current authorised sources, witnessed steps and final text.",
+          "details": "{{ nodes.render.output.body }}",
+          "choices": [
+            {
+              "id": "seal",
+              "label": "Seal this exact private copy"
+            },
+            {
+              "id": "revise",
+              "label": "Return for revision"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 175
+        }
+      },
+      {
+        "id": "live",
+        "kind": "tool",
+        "title": "Reread the source record after review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      },
+      {
+        "id": "unchanged",
+        "kind": "condition",
+        "title": "Is the record still the version shown for approval?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.live.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.edition.output.version }}"
+            },
+            {
+              "value": "{{ nodes.live.output.state }}",
+              "op": "eq",
+              "to": "collecting"
+            },
+            {
+              "value": "{{ nodes.live.output.archived }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 350
+        }
+      },
+      {
+        "id": "write",
+        "kind": "tool",
+        "title": "Create the approved Markdown file without overwriting an edition",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "{{ nodes.preflight.output.result.path }}",
+            "expect_version": 0,
+            "text": "{{ nodes.render.output.body }}",
+            "note": "Private staff edition sealed after exact text review."
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 350
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "read",
+        "kind": "tool",
+        "title": "Read the saved archive and check file identity",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "path": "{{ nodes.preflight.output.result.path }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 350
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "exact",
+        "kind": "condition",
+        "title": "Did the private archive retain the exact reviewed text?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.read.output.text }}",
+              "op": "eq",
+              "to": "{{ nodes.render.output.body }}"
+            },
+            {
+              "value": "{{ nodes.read.output.file.version }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.read.output.file.state }}",
+              "op": "eq",
+              "to": "live"
+            },
+            {
+              "value": "{{ nodes.read.output.file.draft | default(false) }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.read.output.file.withheld | default('') }}",
+              "op": "empty"
+            },
+            {
+              "value": "{{ nodes.read.output.file.missing | default([]) }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 350
+        }
+      },
+      {
+        "id": "seal",
+        "kind": "code",
+        "title": "Record the file revision and review date",
+        "config": {
+          "code": "const file = input.file;\nreturn {file: {id: file.id, path: file.path, version: file.version, sha256: file.sha256},\n  sealed_on: new Date(input.now).toISOString().slice(0, 10)};",
+          "input": {
+            "file": "{{ nodes.read.output.file }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 350
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save the approval snapshot only against the version reviewed",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.live.output.id }}",
+            "version": "{{ nodes.live.output.version }}",
+            "fields": {
+              "blocker": "",
+              "approved": {
+                "edition": "{{ nodes.edition.output.fields.edition }}",
+                "ref": "{{ nodes.edition.output.fields.approval_ref }}",
+                "sealed_on": "{{ nodes.seal.output.result.sealed_on }}",
+                "snapshot": "{{ nodes.preflight.output.result.snapshot }}",
+                "file": "{{ nodes.seal.output.result.file }}"
+              },
+              "reviewed_count": "{{ nodes.preflight.output.result.reviewed_count }}",
+              "roster_count": "{{ nodes.preflight.output.result.roster_count }}",
+              "acknowledged_count": 0,
+              "outstanding_count": "{{ nodes.preflight.output.result.roster_count }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 525
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "advance",
+        "kind": "tool",
+        "title": "Mark the edition reviewed for private use",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edition.output.id }}",
+            "event": "review"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 525
+        }
+      },
+      {
+        "id": "draft",
+        "kind": "end",
+        "title": "Review the private draft output and record the client approval reference",
+        "config": {},
+        "position": {
+          "x": 560,
+          "y": 525
+        }
+      },
+      {
+        "id": "sealed",
+        "kind": "end",
+        "title": "The reviewed edition is available for private handover",
+        "config": {},
+        "position": {
+          "x": 840,
+          "y": 525
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Keep the edition in collection and review its evidence gap",
+        "config": {},
+        "position": {
+          "x": 1120,
+          "y": 525
+        }
+      },
+      {
+        "id": "leave",
+        "kind": "end",
+        "title": "There is no new edition to seal at this stage",
+        "config": {},
+        "position": {
+          "x": 1400,
+          "y": 525
+        }
+      },
+      {
+        "id": "revise",
+        "kind": "end",
+        "title": "Revise the evidence and gather fresh sign-off",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 700
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Review the current evidence again before handover",
+        "config": {},
+        "position": {
+          "x": 280,
+          "y": 700
+        }
+      },
+      {
+        "id": "archive_conflict",
+        "kind": "end",
+        "title": "Keep the file private and resolve the archive conflict with a fresh edition",
+        "config": {},
+        "position": {
+          "x": 560,
+          "y": 700
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "edition"
+      },
+      {
+        "from": "edition",
+        "to": "collecting"
+      },
+      {
+        "from": "collecting",
+        "to": "intake_check",
+        "port": "yes"
+      },
+      {
+        "from": "collecting",
+        "to": "leave",
+        "port": "no"
+      },
+      {
+        "from": "intake_check",
+        "to": "has_intake"
+      },
+      {
+        "from": "has_intake",
+        "to": "preflight",
+        "port": "yes"
+      },
+      {
+        "from": "has_intake",
+        "to": "hold_intake",
+        "port": "no"
+      },
+      {
+        "from": "hold_intake",
+        "to": "held"
+      },
+      {
+        "from": "preflight",
+        "to": "complete"
+      },
+      {
+        "from": "complete",
+        "to": "render",
+        "port": "yes"
+      },
+      {
+        "from": "complete",
+        "to": "hold_evidence",
+        "port": "no"
+      },
+      {
+        "from": "hold_evidence",
+        "to": "held"
+      },
+      {
+        "from": "render",
+        "to": "has_signoff"
+      },
+      {
+        "from": "has_signoff",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "has_signoff",
+        "to": "draft",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "live",
+        "port": "seal"
+      },
+      {
+        "from": "review",
+        "to": "revise",
+        "port": "revise"
+      },
+      {
+        "from": "live",
+        "to": "unchanged"
+      },
+      {
+        "from": "unchanged",
+        "to": "write",
+        "port": "yes"
+      },
+      {
+        "from": "unchanged",
+        "to": "stale",
+        "port": "no"
+      },
+      {
+        "from": "write",
+        "to": "read"
+      },
+      {
+        "from": "read",
+        "to": "exact"
+      },
+      {
+        "from": "write",
+        "to": "read",
+        "port": "error"
+      },
+      {
+        "from": "read",
+        "to": "archive_conflict",
+        "port": "error"
+      },
+      {
+        "from": "exact",
+        "to": "seal",
+        "port": "yes"
+      },
+      {
+        "from": "exact",
+        "to": "archive_conflict",
+        "port": "no"
+      },
+      {
+        "from": "seal",
+        "to": "save"
+      },
+      {
+        "from": "save",
+        "to": "advance"
+      },
+      {
+        "from": "advance",
+        "to": "sealed"
+      },
+      {
+        "from": "hold_intake",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "hold_evidence",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "save",
+        "to": "stale",
+        "port": "error"
+      }
+    ]
+  }
+}
