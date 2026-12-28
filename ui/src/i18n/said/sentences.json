@@ -10958,7 +10958,7 @@
     },
     {
       "text": "Note",
-      "crate": "connect"
+      "crate": "agents"
     },
     {
       "text": "Note how much a candidate wants an employer",
@@ -12055,6 +12055,10 @@
     {
       "text": "Only the owner on this computer can change page access.",
       "crate": "dashboards"
+    },
+    {
+      "text": "Only the owner on this computer can change who manages other agents.",
+      "crate": "agents"
     },
     {
       "text": "Only the owner on this computer can convert voice notes.",
@@ -15079,6 +15083,10 @@
     {
       "text": "Revise it first, or make a new offer.",
       "crate": "business"
+    },
+    {
+      "text": "Revoke a client key you no longer use, then create another.",
+      "crate": "server"
     },
     {
       "text": "Revoke a marketplace preview link",
@@ -22669,7 +22677,19 @@
       "crate": "agents"
     },
     {
+      "text": "This agent can manage other agents in your direct chats on this computer and your recurring check-ins, subject to its permissions.",
+      "crate": "agents"
+    },
+    {
+      "text": "This agent can manage other agents only in your direct chats on this computer, subject to its permissions.",
+      "crate": "agents"
+    },
+    {
       "text": "This agent can no longer take that guidance. Check the task before trying again.",
+      "crate": "agents"
+    },
+    {
+      "text": "This agent cannot manage other agents.",
       "crate": "agents"
     },
     {
@@ -22887,6 +22907,10 @@
     {
       "text": "This check-in changed before it could start.",
       "crate": "agents"
+    },
+    {
+      "text": "This client key has made too many requests.",
+      "crate": "server"
     },
     {
       "text": "This code is incorrect or no longer valid.",
@@ -23343,6 +23367,10 @@
     {
       "text": "This key combination works the system, not the app. Chausar never presses it.",
       "crate": "computer"
+    },
+    {
+      "text": "This key has made too many requests. Try again later.",
+      "crate": "server"
     },
     {
       "text": "This key was already used for a different message (the {what} differs). Nothing was sent.",
@@ -25369,6 +25397,10 @@
       "crate": "market"
     },
     {
+      "text": "Wait a minute and try again.",
+      "crate": "server"
+    },
+    {
       "text": "Wait a minute, then try again. Without it the old service would send it a second time.",
       "crate": "careers"
     },
@@ -26467,6 +26499,10 @@
     {
       "text": "You have not confirmed this: {text}",
       "crate": "careers"
+    },
+    {
+      "text": "You have reached the limit for client keys.",
+      "crate": "server"
     },
     {
       "text": "You need permission to chat with this agent.",

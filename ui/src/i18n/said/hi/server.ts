@@ -56,6 +56,12 @@ export const hi: Words = {
   "Site excerpts can only be shared in a workspace without other devices or invitations.":
     "साइट के अंश सिर्फ़ ऐसे कार्यस्थल में साझा कर सकते हैं जिससे दूसरे डिवाइस नहीं जुड़े हैं और जिसके लिए कोई खुला निमंत्रण नहीं है।",
 
+  "Revoke a client key you no longer use, then create another.":
+    "जिस क्लाइंट कुंजी का इस्तेमाल नहीं करते हैं, उसे रद्द करें। फिर नई कुंजी बनाएँ।",
+  "This client key has made too many requests.": "इस क्लाइंट कुंजी से बहुत ज़्यादा अनुरोध आए हैं।",
+  "This key has made too many requests. Try again later.":
+    "इस कुंजी से बहुत ज़्यादा अनुरोध आए हैं। थोड़ी देर बाद फिर कोशिश करें।",
+  "You have reached the limit for client keys.": "आपकी क्लाइंट कुंजियों की संख्या तय सीमा तक पहुँच गई है।",
   "Review client keys in this workspace": "इस कार्यस्थल की क्लाइंट कुंजियाँ देखें",
   "Only the owner on this computer can manage client keys.":
     "क्लाइंट की कुंजियाँ सिर्फ़ इस कंप्यूटर पर मौजूद मालिक सँभाल सकते हैं।",

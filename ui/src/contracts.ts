@@ -347,6 +347,8 @@ export type Agent = {
   autonomy?: Autonomy;
   /** Operations it may use, such as `objects.query` or `inbox.*`. Empty means everything its permissions allow. */
   tools?: string[];
+  /** Which owner requests can use the existing agent management tools. */
+  management?: AgentManagement;
   /** Empty allows ordinary active skills. ["@none"] allows none. Otherwise only these IDs, including any explicitly assigned playbook skills. */
   skills?: string[];
   /** Let commands it runs in its own folder use the internet. */
@@ -505,6 +507,12 @@ export type AgentMailCard = {
   error?: string | null;
 };
 
+export type AgentManagement = {
+  mode: ManagementMode;
+  /** On an edit, send the revision last read. A new revision is issued even after a reversal. */
+  revision: string;
+};
+
 export type AgentMessage = {
   /** Teammate's name or id. */
   to: string;
@@ -575,6 +583,8 @@ export type AgentUpdate = {
   wait_for_ai?: boolean | null;
   autonomy?: Autonomy | null;
   tools?: string[] | null;
+  /** Host owner only. Include the revision received with the agent. */
+  management?: AgentManagement | null;
   /** Empty for ordinary active skills, ["@none"] for none, or a list of allowed skill IDs. */
   skills?: string[] | null;
   network?: boolean | null;
@@ -3063,6 +3073,12 @@ export type ClientKeyReader = {
 
 export type ClientKeySettings = {
   requests_per_hour: number;
+  /** Requests one key can make in a rolling minute, including reads. */
+  requests_per_minute: number;
+  /** Keys the owner can have at once, of both kinds and in every workspace. */
+  key_limit: number;
+  /** Keys not yet revoked, of both kinds and in every workspace. */
+  keys_in_use: number;
   mcp: ClientKeyGroup;
   model: ClientKeyGroup;
   readers: ClientKeyReader[];
@@ -8326,6 +8342,8 @@ export type ManagedSubmit = {
   review: ManagedReview;
   token: string;
 };
+
+export type ManagementMode = "off" | "chat" | "chat_and_check_ins";
 
 export type Manifest = {
   /** Short stable id, also the tool prefix: `gmail`, `telegram`. */
