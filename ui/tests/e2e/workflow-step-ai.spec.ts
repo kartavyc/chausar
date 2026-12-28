@@ -28,11 +28,18 @@ test("an owner reviews and publishes a scheduled step's AI without changing the 
           },
           {
             id: "work",
+            position: { x: 300, y: 0 },
             kind: "agent",
             title: "Review stock",
             config: { agent_id: agent.id, prompt: "Summarize the stock notes", context: "Fictional notes" },
           },
-          { id: "done", kind: "end", title: "Finish", config: { result: "{{ work.text }}" } },
+          {
+            id: "done",
+            position: { x: 600, y: 0 },
+            kind: "end",
+            title: "Finish",
+            config: { result: "Review complete" },
+          },
         ],
         edges: [
           { from: "start", to: "work" },
@@ -60,6 +67,8 @@ test("an owner reviews and publishes a scheduled step's AI without changing the 
   await expect
     .poll(async () => (await read()).definition.nodes?.find((node) => node.id === "work")?.config?.step_ai)
     .toMatchObject(pick);
+  const checked = await fresh.call("workflows.validate", { id: saved.id }, ws);
+  expect(checked, JSON.stringify(checked)).toMatchObject({ ok: true });
   await page.getByRole("main").getByRole("button", { name: "Make it live", exact: true }).click();
   const review = page.getByRole("dialog", { name: 'Make "Scheduled stock review" live?' });
   await expect(review).toContainText("Review stock");
