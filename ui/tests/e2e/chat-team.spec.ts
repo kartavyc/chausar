@@ -200,3 +200,35 @@ parallelTest(
     expect(second.agent.requests).toHaveLength(1);
   },
 );
+
+test("Escape works as soon as an archived team gives focus to Close", async ({ app, page }) => {
+  const ws = await app.workspace("Archived team");
+  const { id: lead } = (await app.call("agents.lead", {}, ws)) as { id: string };
+  const { id } = (await app.call(
+    "conversations.create",
+    { title: "Archived planning", kind: "group", agent_ids: [lead] },
+    ws,
+  )) as Conversation;
+  await app.open(page, "/chat/" + id, ws);
+  await page.getByRole("button", { name: "More for this conversation" }).click();
+  await page.getByRole("menuitem", { name: "Archive", exact: true }).click();
+  await expect(page.getByText("This conversation is archived.")).toBeVisible();
+  const team = page.getByRole("button", { name: "Team and tasks" });
+  await page.evaluate(() => {
+    function onFocus(event: FocusEvent) {
+      const button = event.target;
+      if (
+        !(button instanceof HTMLButtonElement) ||
+        !button.closest('[role="dialog"]') ||
+        button.getAttribute("aria-label") !== "Close"
+      )
+        return;
+      document.removeEventListener("focusin", onFocus, true);
+      button.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    }
+    document.addEventListener("focusin", onFocus, true);
+  });
+  await team.click();
+  await expect(team).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});

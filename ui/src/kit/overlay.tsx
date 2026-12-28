@@ -188,7 +188,25 @@ export function Dialog({
               {about && <D.Description className="mt-1 text-fg2">{about}</D.Description>}
             </div>
             <D.Close asChild>
-              <IconButton icon={X} label={t("Close")} size="sm" className="-mr-1.5 touch:-mt-1.5" plainTip />
+              <IconButton
+                icon={X}
+                label={t("Close")}
+                size="sm"
+                className="-mr-1.5 touch:-mt-1.5"
+                plainTip
+                onKeyDown={(event) => {
+                  // Focus can reach Close before the dialog installs its document Escape listener.
+                  if (
+                    event.key !== "Escape" ||
+                    event.defaultPrevented ||
+                    event.nativeEvent.isComposing ||
+                    event.keyCode === 229
+                  )
+                    return;
+                  event.preventDefault();
+                  onOpenChange(false);
+                }}
+              />
             </D.Close>
           </header>
           <Body>{children}</Body>
