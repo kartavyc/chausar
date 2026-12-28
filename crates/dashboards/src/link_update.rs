@@ -8,6 +8,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+const MULTIPLE_LINKS: &str = "multiple_links";
+
 #[derive(Serialize, JsonSchema)]
 struct LinkUpdatePreview {
     version: u32,
@@ -73,7 +75,7 @@ fn link(db: &Connection, ws: &str, id: &str, now: Ms) -> Result<Link> {
     ))?);
     if rows.next()?.is_some() {
         return Err(Error::conflict("Page access changed. Open the sharing settings again.")
-            .data(json!({"reason":"multiple_links"})));
+            .data(json!({"reason":MULTIPLE_LINKS})));
     }
     Ok(Link { token_hash, revision, created_at, expires_at })
 }

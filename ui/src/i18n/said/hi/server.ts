@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Read the task again before replying.": "जवाब देने से पहले टास्क फिर से पढ़ें।"
   "This server has reached its email account limit.": "इस सर्वर पर ईमेल खातों की सीमा पूरी हो गई है।",
   "Ask the server owner to raise the email account limit.": "सर्वर के मालिक से ईमेल खातों की सीमा बढ़ाने को कहें।",
   "Check team audit access": "टीम के ऑडिट लॉग तक पहुँच जाँचें",
