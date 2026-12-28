@@ -1,0 +1,6 @@
+routines:
+  - id: weekly-candidate-review
+    title: Find local spreadsheet dashboard prospects
+    schedule: {weekly: tuesday, at: "09:30"}
+    do: {workflow: find-prospects}
+    why: A small weekly queue gives the owner time to verify where each business welcomes an enquiry before approving a note.

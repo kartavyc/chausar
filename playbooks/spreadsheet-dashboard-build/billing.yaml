@@ -1,0 +1,15 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+invoices:
+  - id: build-fee
+    title: Accepted dashboard build
+    every: once
+    for: {type: sdb_project, bill_to: customer, if: "state == 'accepted' and not empty(fields.acceptance_ref)"}
+    components: [build]
+    message: build-invoice
+terms: Draft the fixed build fee after written handover acceptance for a delivered edition. The owner checks the amount and issues the invoice in Money.
+late:
+  - Verify that the issued invoice reached the billing contact and let the owner follow up in the existing thread.
+disputes: Compare the scope and named edition in the acceptance with the fee. The owner resolves differences with the client before collecting.
+tax: The desk accountant confirms the build service's invoice tax treatment separately from the dashboard amounts.

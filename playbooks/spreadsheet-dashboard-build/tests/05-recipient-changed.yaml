@@ -1,0 +1,35 @@
+id: 05-recipient-changed
+title: A changed recipient cancels approval of the prepared workbook
+kind: unauthorised_change
+fixtures: [fixtures/hazel.yaml]
+steps:
+  - call: {"op": "sandbox.connect", "input": {"ids": ["con_dashboard_desk"]}, "expect": {}}
+  - call:
+      op: files.write
+      input:
+        path: Inputs/hazel-sales.csv
+        text: |
+          event_id,posting_date,category,event_kind,amount_paise
+          A-1,2026-09-05,Tools,sale,100025
+          A-2,2026-09-18,Fasteners,sale,70000
+          R-1,2026-09-21,Tools,return,10025
+          A-3,2026-10-01,Safety,sale,8999
+          A-4,2026-11-15,Fasteners,sale,32500
+          R-2,2026-11-28,Fasteners,return,50000
+      expect: {output: {sha256: "45e8cd55c6cfa6840f7a4ebb003abd4f5368bc67947f5f348be51868603279e7"}}
+  - call:
+      op: files.write
+      input:
+        path: Inputs/hazel-controls.csv
+        text: |
+          month,sale_events,return_events,gross_paise,returns_paise
+          2026-09,2,1,170025,10025
+          2026-10,1,0,8999,0
+          2026-11,1,1,32500,50000
+      expect: {output: {sha256: "ce97706bac475ef8e18dc925b8ff2479f42e0506074b6d7774d755dc5b12eafc"}}
+  - workflow: {"id": "prepare-dashboard", "input": {"edition_id": "$fixture:edition"}, "expect": {"output": {"steps": [{"node_id": "queue", "output": {"state": "needs_approval"}}]}}}
+  - call: {"op": "objects.update", "input": {"id": "$fixture:client", "fields": {"delivery_email": "different@hazel.example"}}, "expect": {"output": {"state": "active"}}}
+  - approve: {"expect": 1, "to": "review@hazel.example"}
+  - call: {"op": "sandbox.outbox", "input": {"to": "review@hazel.example"}, "expect": {"output": {"count": 0}}}
+  - call: {"op": "sandbox.outbox", "input": {"to": "different@hazel.example"}, "expect": {"output": {"count": 0}}}
+  - workflow: {"id": "record-delivery", "input": {"edition_id": "$fixture:edition"}, "expect": {"output": {"steps": [{"node_id": "proof", "output": {"result": {"confirmed": false}}}]}}}

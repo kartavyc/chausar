@@ -1,0 +1,235 @@
+{
+  "id": "draft-build-fee",
+  "title": "Draft the agreed build fee",
+  "summary": "Draft one build invoice for an accepted project with a delivered edition.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "edition",
+        "kind": "tool",
+        "title": "Read the delivered workbook edition",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.edition_id }}"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "delivered",
+        "kind": "condition",
+        "title": "Does this edition have a confirmed transport receipt?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.edition.output.type }}",
+              "op": "eq",
+              "to": "sdb_edition"
+            },
+            {
+              "value": "{{ nodes.edition.output.state }}",
+              "op": "eq",
+              "to": "delivered"
+            },
+            {
+              "value": "{{ nodes.edition.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.edition.output.fields.receipt_ref }}",
+              "op": "not_empty",
+              "to": null
+            }
+          ]
+        },
+        "position": {
+          "x": 660,
+          "y": 0
+        }
+      },
+      {
+        "id": "project",
+        "kind": "tool",
+        "title": "Read the acceptance and billing organisation",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.edition.output.fields.project }}"
+          }
+        },
+        "position": {
+          "x": 990,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "accepted",
+        "kind": "condition",
+        "title": "Did the billing client accept this selected edition?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.project.output.type }}",
+              "op": "eq",
+              "to": "sdb_project"
+            },
+            {
+              "value": "{{ nodes.project.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.project.output.state }}",
+              "op": "eq",
+              "to": "accepted"
+            },
+            {
+              "value": "{{ nodes.project.output.fields.selected_edition }}",
+              "op": "eq",
+              "to": "{{ nodes.edition.output.fields.edition_ref }}"
+            },
+            {
+              "value": "{{ nodes.project.output.fields.acceptance_ref }}",
+              "op": "not_empty",
+              "to": null
+            },
+            {
+              "value": "{{ nodes.project.output.fields.customer }}",
+              "op": "not_empty",
+              "to": null
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Draft the build fee in Money",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.project.output.id }}",
+            "rule": "build-fee",
+            "period": "{{ trigger.billing_month }}"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Review the one-time fee and taxes in Money before issuing.",
+        "config": {},
+        "position": {
+          "x": 660,
+          "y": 170
+        }
+      },
+      {
+        "id": "stop",
+        "kind": "end",
+        "title": "Confirm the delivered edition and written acceptance before drafting a fee.",
+        "config": {},
+        "position": {
+          "x": 990,
+          "y": 170
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "edition"
+      },
+      {
+        "from": "edition",
+        "to": "delivered"
+      },
+      {
+        "from": "edition",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "delivered",
+        "to": "project",
+        "port": "yes"
+      },
+      {
+        "from": "delivered",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "project",
+        "to": "accepted"
+      },
+      {
+        "from": "project",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "accepted",
+        "to": "bill",
+        "port": "yes"
+      },
+      {
+        "from": "accepted",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "bill",
+        "to": "done"
+      },
+      {
+        "from": "bill",
+        "to": "stop",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "edition_id",
+        "label": "Delivered edition record",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "billing_month",
+        "label": "Billing month in YYYY-MM",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

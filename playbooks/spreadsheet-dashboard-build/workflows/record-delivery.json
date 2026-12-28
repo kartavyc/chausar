@@ -1,0 +1,302 @@
+{
+  "id": "record-delivery",
+  "title": "Record confirmed workbook transport",
+  "summary": "Check Outreach for the exact approved attachment and receipt before marking a prepared edition delivered.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "edition",
+        "kind": "tool",
+        "title": "Read the requested edition",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.edition_id }}"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "prepared",
+        "kind": "condition",
+        "title": "Is there a prepared workbook to reconcile?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.edition.output.type }}",
+              "op": "eq",
+              "to": "sdb_edition"
+            },
+            {
+              "value": "{{ nodes.edition.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.edition.output.state }}",
+              "op": "eq",
+              "to": "prepared"
+            }
+          ]
+        },
+        "position": {
+          "x": 660,
+          "y": 0
+        }
+      },
+      {
+        "id": "history",
+        "kind": "tool",
+        "title": "Find the edition service sequence",
+        "config": {
+          "tool": "outreach.about",
+          "input": {
+            "type": "sdb_edition",
+            "id": "{{ nodes.edition.output.id }}",
+            "purpose": "service"
+          }
+        },
+        "position": {
+          "x": 990,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "one",
+        "kind": "condition",
+        "title": "Was one sequence prepared?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.history.output.sequences | length }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "sequence",
+        "kind": "tool",
+        "title": "Read the approval and attachment receipt",
+        "config": {
+          "tool": "outreach.get",
+          "input": {
+            "id": "{{ nodes.history.output.sequences[0].id }}"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "proof",
+        "kind": "code",
+        "title": "Confirm the approved workbook was sent",
+        "config": {
+          "code": "const {edition, sequence} = input;\nif (!Array.isArray(sequence.steps) || sequence.steps.length !== 1) return {confirmed: false};\nconst step = sequence.steps[0];\nconst confirmed = step.state === 'sent' && !!step.approved_by && !!step.receipt_id && !!step.message_id &&\n  step.subject === 'Sales workbook ' + edition.edition_ref + ' through ' + edition.through_month &&\n  Array.isArray(step.files) && step.files.length === 1 && step.files[0].id === edition.workbook;\nreturn {confirmed, receipt: step.receipt_id};",
+          "input": {
+            "edition": "{{ nodes.edition.output.fields }}",
+            "sequence": "{{ nodes.sequence.output }}"
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 170
+        }
+      },
+      {
+        "id": "confirmed",
+        "kind": "condition",
+        "title": "Did the approved attachment leave?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.proof.output.result.confirmed }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 990,
+          "y": 170
+        }
+      },
+      {
+        "id": "store",
+        "kind": "tool",
+        "title": "Record verified transport reference",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "receipt_ref": "{{ nodes.proof.output.result.receipt }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "confirm",
+        "kind": "tool",
+        "title": "Mark this edition delivered",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edition.output.id }}",
+            "event": "confirm"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "stop",
+        "kind": "end",
+        "title": "No confirmed transport receipt was recorded. Check the edition and Outreach.",
+        "config": {},
+        "position": {
+          "x": 660,
+          "y": 340
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Transport confirmed. Record client acceptance separately.",
+        "config": {},
+        "position": {
+          "x": 990,
+          "y": 340
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "edition"
+      },
+      {
+        "from": "edition",
+        "to": "prepared"
+      },
+      {
+        "from": "edition",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "prepared",
+        "to": "history",
+        "port": "yes"
+      },
+      {
+        "from": "prepared",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "history",
+        "to": "one"
+      },
+      {
+        "from": "history",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "one",
+        "to": "sequence",
+        "port": "yes"
+      },
+      {
+        "from": "one",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "sequence",
+        "to": "proof"
+      },
+      {
+        "from": "sequence",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "proof",
+        "to": "confirmed"
+      },
+      {
+        "from": "confirmed",
+        "to": "store",
+        "port": "yes"
+      },
+      {
+        "from": "confirmed",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "store",
+        "to": "confirm"
+      },
+      {
+        "from": "store",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "confirm",
+        "to": "done"
+      },
+      {
+        "from": "confirm",
+        "to": "stop",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "edition_id",
+        "label": "Prepared dashboard edition",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

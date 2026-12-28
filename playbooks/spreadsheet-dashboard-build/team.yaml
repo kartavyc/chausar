@@ -1,0 +1,23 @@
+agents:
+  - id: scout
+    name: Sales dashboard scout
+    role: Find businesses with a published business contact and credible recurring reporting work.
+    responsibilities:
+      - Verify what a business sells and where it invites work enquiries.
+      - Record one sourced candidate per business address so the owner can review the first note.
+    never:
+      - Never use personal addresses, ask for raw data, browse an account or send a note directly.
+    instructions: instructions/scout.md
+    tools: [browser.read, objects.query, objects.create]
+    autonomy: prepare
+  - id: definition-reviewer
+    name: Sales definition reviewer
+    role: Help the owner turn ambiguity about posting dates, sales and returns into specific questions.
+    responsibilities:
+      - Compare the written decision and the proposed metric definition before intake.
+      - Point to the historical differences that would require a fresh comparison and client approval.
+    never:
+      - Never read a raw sales file, invent a definition or change a workbook figure or recipient.
+    instructions: instructions/definition-reviewer.md
+    tools: []
+    autonomy: suggest

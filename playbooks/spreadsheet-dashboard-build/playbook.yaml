@@ -1,0 +1,51 @@
+format: 1
+id: spreadsheet-dashboard-build
+version: 1.0.0
+title: Spreadsheet dashboard build
+summary: Build and hand over a reconciled three-month category sales workbook using authorised local exports.
+category: data
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+icon: bar-chart
+currency: INR
+requires: {engine: ">=0.1", modules: [business, agents, workflows, outreach, dashboards]}
+parameters:
+  - {id: desk_name, question: Which service name signs the handover?, kind: text, sample: Juniper Ledger Studio}
+  - {id: desk_mailbox, question: Which service mailbox sends approved notes?, kind: connection, sample: con_dashboard_desk, shareable: false}
+  - {id: city, question: Which city should the scout focus on?, kind: text, sample: Pune}
+  - {id: build_fee, question: What fee have you agreed for a three-month workbook build?, kind: money, sample: "7200"}
+  - {id: due_days, question: How many days does the client have to pay the invoice?, kind: integer, default: 14}
+  - {id: tax_treatment, question: Which tax treatment did your accountant confirm?, kind: select, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, question: If tax applies what rate is to be added?, kind: percent, required: false, sample: "18"}
+permissions:
+  - {id: public-scout, title: Read business pages for local sales dashboard prospects, why: The scout records where a business published its services and contact route., rule: allow, tools: [browser.read], agents: [scout], count_per_day: 15}
+  - {id: no-direct-mail, title: Keep both agents out of direct mail, why: The owner approves exact recipients and attachments in Outreach., rule: deny, tools: [inbox.send], agents: [scout, definition-reviewer]}
+  - {id: invoice-review, title: Ask before issuing a build invoice, why: Check the acceptance and the agreed amount in Money., rule: ask, tools: [money.invoice_issue]}
+sources:
+  - id: dashboard-job
+    title: Build a data dashboard using Google Sheets
+    publisher: Upwork
+    url: https://www.upwork.com/freelance-jobs/apply/Build-data-dashboard-using-Google-Sheets_~022064618508670764319/
+    review_by: "2027-06-30"
+    supports: The supplied December 2026 research cites this request as an example of someone asking for a spreadsheet dashboard. The listing was not reread.
+  - id: dashboard-market
+    title: Google Data Studio freelancers
+    publisher: Upwork
+    url: https://www.upwork.com/hire/google-data-studio-freelancers/
+    review_by: "2027-06-30"
+    supports: The research cites several advertised starting prices in December 2026. Scope and data cleanup were variable and local prices were not established.
+  - id: freshness
+    title: Manage data freshness
+    publisher: Google Cloud
+    url: https://docs.cloud.google.com/looker/docs/studio/manage-data-freshness
+    review_by: "2027-06-30"
+    supports: The research refers to different freshness settings by connector for hosted dashboards. The workbook pilot avoids connector schedules.
+  - id: metabase
+    title: Metabase
+    publisher: Metabase on GitHub
+    url: https://github.com/metabase/metabase
+    review_by: "2027-06-30"
+    supports: The supplied note identifies a separately deployed dashboard alternative with an open-source edition. Any later hosted scope needs its own viewer access review.
+changes:
+  - "1.0.0: authorised local intake, metric definitions and independent control totals, Excel workbook and approval-bound handover."

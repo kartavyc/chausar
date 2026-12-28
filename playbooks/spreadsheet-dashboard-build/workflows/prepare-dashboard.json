@@ -1,0 +1,1237 @@
+{
+  "id": "prepare-dashboard",
+  "title": "Prepare a reconciled sales workbook",
+  "summary": "Validate permissioned source copies, tie the three months to independent controls and queue the workbook for exact approval.",
+  "main": true,
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "edition",
+        "kind": "tool",
+        "title": "Read the selected edition",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.edition_id }}"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "intake",
+        "kind": "condition",
+        "title": "Is this a fresh workbook intake?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.edition.output.type }}",
+              "op": "eq",
+              "to": "sdb_edition"
+            },
+            {
+              "value": "{{ nodes.edition.output.state }}",
+              "op": "eq",
+              "to": "intake"
+            },
+            {
+              "value": "{{ nodes.edition.output.archived }}",
+              "op": "eq",
+              "to": false
+            }
+          ]
+        },
+        "position": {
+          "x": 660,
+          "y": 0
+        }
+      },
+      {
+        "id": "project",
+        "kind": "tool",
+        "title": "Read the project and access agreement",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.edition.output.fields.project }}"
+          }
+        },
+        "position": {
+          "x": 990,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "authorised",
+        "kind": "tool",
+        "title": "Check permission before reading either file",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "authorised",
+            "record": "{{ nodes.project.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "access_ok",
+        "kind": "condition",
+        "title": "Is this still the authorised edition?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.authorised.output.pass }}",
+              "op": "eq",
+              "to": true
+            },
+            {
+              "value": "{{ nodes.project.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.edition.output.fields.edition_ref }}",
+              "op": "eq",
+              "to": "{{ nodes.project.output.fields.selected_edition }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 330,
+          "y": 170
+        }
+      },
+      {
+        "id": "unique_inputs",
+        "kind": "tool",
+        "title": "Require both approved input copies and reporting dates",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "ready_input",
+            "record": "{{ nodes.edition.output.id }}"
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 170
+        }
+      },
+      {
+        "id": "input_ready",
+        "kind": "condition",
+        "title": "Are two distinct input copies approved?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.unique_inputs.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 990,
+          "y": 170
+        }
+      },
+      {
+        "id": "siblings",
+        "kind": "tool",
+        "title": "Look for another record with the same project and edition reference",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "sdb_edition",
+            "where": [
+              {
+                "field": "project",
+                "op": "eq",
+                "value": "{{ nodes.project.output.id }}"
+              },
+              {
+                "field": "edition_ref",
+                "op": "eq",
+                "value": "{{ nodes.edition.output.fields.edition_ref }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "one_edition",
+        "kind": "condition",
+        "title": "Is this the only edition with this reference?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.siblings.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 330,
+          "y": 340
+        }
+      },
+      {
+        "id": "sales_file",
+        "kind": "tool",
+        "title": "Read the whole authorised sales table",
+        "config": {
+          "tool": "documents.table",
+          "input": {
+            "header_row": 1,
+            "all": true,
+            "file_id": "{{ nodes.sales_metadata.output.id }}"
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "controls_file",
+        "kind": "tool",
+        "title": "Read the whole authorised close controls table",
+        "config": {
+          "tool": "documents.table",
+          "input": {
+            "header_row": 1,
+            "all": true,
+            "file_id": "{{ nodes.controls_metadata.output.id }}"
+          }
+        },
+        "position": {
+          "x": 990,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "profile",
+        "kind": "code",
+        "title": "Check file digests, schema, unique events and the three monthly controls",
+        "config": {
+          "code": "const {edition, project, sales, controls, today} = input;\nconst fail = reason => ({ok: false, reason});\nconst saleHeader = ['event_id', 'posting_date', 'category', 'event_kind', 'amount_paise'];\nconst controlHeader = ['month', 'sale_events', 'return_events', 'gross_paise', 'returns_paise'];\nconst categories = ['Fasteners', 'Safety', 'Tools', 'Other'];\nconst monthPattern = /^(20[0-9]{2})-(0[1-9]|1[0-2])$/;\nconst datePattern = /^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;\nconst validDate = value => {\n  if (typeof value !== 'string' || !datePattern.test(value)) return false;\n  const date = new Date(value + 'T00:00:00Z');\n  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;\n};\nconst int = value => /^(0|[1-9][0-9]{0,14})$/.test(value) ? Number(value) : null;\nconst monthMatch = monthPattern.exec(edition.through_month);\nif (!monthMatch || edition.through_month >= today.slice(0, 7))\n  return fail('The last reporting month must be a closed calendar month in YYYY-MM.');\nif (!validDate(edition.next_refresh) || edition.next_refresh < today)\n  return fail('Set a next refresh date of today or later in YYYY-MM-DD.');\nif (!/^[A-Z][A-Z0-9-]{2,47}$/.test(edition.edition_ref))\n  return fail('Use a short uppercase edition reference beginning with a letter.');\n\nfor (const [name, table, hash, header, limit] of [\n  ['Sales export', sales, edition.sales_sha, saleHeader, 2000],\n  ['Close controls', controls, edition.controls_sha, controlHeader, 3],\n]) {\n  if (table.sha256 !== hash)\n    return fail(name + ': file bytes changed since the written grant. Verify the source copy and obtain fresh permission.');\n  if (!/\\.csv$/i.test(table.name) || table.format !== 'text' || table.delimiter !== ',' ||\n      table.header_row !== 1 || table.columns.join('|') !== header.join('|') ||\n      table.blank_rows !== 0 || table.above.length || table.below.length || table.formulas !== 0)\n    return fail(name + ': supply a comma-separated, value-only file with the exact heading row and no blank or subtotal rows.');\n  if (!Array.isArray(table.all) || table.rows !== table.all.length || table.rows < 1 || table.rows > limit)\n    return fail(name + ': expected 1 to ' + limit + ' complete records. No partial file is reported.');\n}\n\nconst year = Number(monthMatch[1]);\nconst month = Number(monthMatch[2]);\nconst months = [2, 1, 0].map(offset => new Date(Date.UTC(year, month - 1 - offset, 1)).toISOString().slice(0, 7));\nif (!months.every(value => monthPattern.test(value)))\n  return fail('The reporting window must fit within years 2000 to 2099.');\nconst totals = new Map(months.map(period => [period, [0, 0, 0, 0]]));\nconst byCategory = new Map(months.map(period => [period, new Map(categories.map(category => [category, [0, 0, 0, 0]]))]));\nconst seen = new Map();\n\nfor (const row of sales.all) {\n  const [id, date, category, kind, amount] = row.cells.map(cell => cell.v);\n  const period = date.slice(0, 7);\n  if (row.cells.some(cell => cell.formula || /^[\\s\\uFEFF]*[=+@-]/.test(cell.v)))\n    return fail('Sales row ' + row.n + ': use literal values. A formula-like cell was refused.');\n  const paise = int(amount);\n  if (!/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(id) || !validDate(date) || !totals.has(period) ||\n      !categories.includes(category) || !['sale', 'return'].includes(kind) || paise === null ||\n      paise < 1 || paise > 100000000000)\n    return fail('Sales row ' + row.n + ': check event ID, date, category, kind and positive integer paise against the schema.');\n  const key = id.toUpperCase();\n  if (seen.has(key))\n    return fail('Duplicate event ID on sales rows ' + seen.get(key) + ' and ' + row.n + '. Ask the source owner to correct the export.');\n  seen.set(key, row.n);\n  const index = kind === 'sale' ? 0 : 1;\n  for (const group of [totals.get(period), byCategory.get(period).get(category)]) {\n    group[index] += 1;\n    group[index + 2] += paise;\n  }\n}\n\nconst close = new Map();\nfor (const row of controls.all) {\n  const [period, ...raw] = row.cells.map(cell => cell.v);\n  const values = raw.map(int);\n  if (!totals.has(period) || values.length !== 4 || values.some(value => value === null))\n    return fail('Controls row ' + row.n + ': use a selected month and four nonnegative integers.');\n  if (close.has(period))\n    return fail('Duplicate control month on rows ' + close.get(period).row + ' and ' + row.n + '.');\n  close.set(period, {row: row.n, values});\n}\n\nconst labels = ['sale events', 'return events', 'gross sales in paise', 'returns in paise'];\nconst differences = [];\nfor (const period of months) {\n  if (!close.has(period)) return fail('Independent close controls are missing for ' + period + '.');\n  const actual = totals.get(period);\n  const target = close.get(period);\n  for (let i = 0; i < labels.length; i++) {\n    if (actual[i] !== target.values[i])\n      differences.push(period + ' ' + labels[i] + ': export ' + actual[i] + ', close ' + target.values[i] + ' (control row ' + target.row + ').');\n  }\n}\nif (differences.length)\n  return fail('Reconciliation differences. ' + differences.join(' '));\n\nconst inr = paise => {\n  const magnitude = Math.abs(paise);\n  return 'INR ' + (paise < 0 ? '-' : '') + Math.floor(magnitude / 100) + '.' + String(magnitude % 100).padStart(2, '0');\n};\nconst metricValues = ([sales, returns, gross, refunds]) =>\n  [String(sales), String(returns), inr(gross), inr(refunds), inr(gross - refunds)];\nconst headings = ['Sale events', 'Return events', 'Gross sales (INR)', 'Returns (INR)', 'Net sales (INR)'];\nconst overview = [['Month', ...headings], ...months.map(period => [period, ...metricValues(totals.get(period))])];\nconst categoryRows = [['Month', 'Category', ...headings]];\nfor (const period of months) {\n  for (const [category, values] of byCategory.get(period))\n    categoryRows.push([period, category, ...metricValues(values)]);\n}\n\nconst reconciliation = [['Month', 'Measure', 'Unit', 'Export', 'Independent close', 'Difference', 'Close row']];\nfor (const period of months) {\n  const actual = totals.get(period);\n  const target = close.get(period);\n  for (let i = 0; i < labels.length; i++)\n    reconciliation.push([period, labels[i], i < 2 ? 'events' : 'paise', String(actual[i]), String(target.values[i]), '0', String(target.row)]);\n}\nconst definitions = [\n  ['Metric or rule', 'Definition', 'Source fields'],\n  ['Reporting month', 'Calendar month of each event as posted by the source system in Asia/Kolkata. Returns use their own posting dates.', 'posting_date'],\n  ['Sale events', 'Count unique event IDs with kind sale. This is an event count, so one order may contribute several events.', 'event_id, event_kind'],\n  ['Return events', 'Count unique event IDs with kind return.', 'event_id, event_kind'],\n  ['Gross sales', 'Sum positive pre-GST paise for sale events. Use the posted amount after line discounts.', 'event_kind, amount_paise'],\n  ['Returns', 'Sum positive pre-GST paise for return events. Preserve returns in their posting month.', 'event_kind, amount_paise'],\n  ['Net sales', 'Gross sales less returns. Negative net figures in a category or month are allowed.', 'derived from gross sales and returns'],\n  ['Category', 'Fixed export grouping. Other requires an explicit mapping by the source owner. No transaction or customer detail goes into the workbook.', 'category'],\n  ['Reconciliation', 'A separate close report supplies one control row per month. Counts and paise all agree exactly.', 'close controls: sale_events, return_events, gross_paise, returns_paise'],\n];\nconst refresh = [\n  ['Item', 'Instructions'],\n  ['Edition', edition.edition_ref],\n  ['Business', project.business_name],\n  ['Next run owner', project.release_permission.refresh_owner],\n  ['Next refresh due', edition.next_refresh],\n  ['Window', months[0] + ' to ' + months[2] + ' inclusive'],\n  ['Use', 'Management information, unaudited. Compare months on Overview and filter Categories by month and category.'],\n  ['Prepare', 'The named operator obtains fresh read-only values for the last three closed months and the independently produced monthly totals. Keep raw copies private.'],\n  ['Validate', 'Select a new edition in the dashboard project, record the approved copies and their checksums, and rerun Prepare a reconciled sales workbook.'],\n  ['On failure', 'Keep using the last verified edition and tell the source owner which row, period or schema changed. Obtain corrected exports and fresh authority before retrying.'],\n  ['Release', 'Check both filter axes and Reconciliation. The service owner approves the exact replacement workbook and named recipient in Outreach.'],\n];\nconst sheets = [\n  ['Overview', overview], ['Categories', categoryRows], ['Reconciliation', reconciliation],\n  ['Definitions', definitions], ['Refresh', refresh],\n].map(([name, rows]) => ({name, rows}));\nreturn {\n  ok: true,\n  rows: sales.all.length,\n  matched: months.length,\n  overview: overview.slice(1),\n  sheets,\n  handover: {edition: edition.edition_ref, business: project.business_name, first_month: months[0], through_month: edition.through_month, rows: sales.all.length, refresh_owner: project.release_permission.refresh_owner, next_refresh: edition.next_refresh},\n};",
+          "input": {
+            "edition": "{{ nodes.edition.output.fields }}",
+            "project": "{{ nodes.project.output.fields }}",
+            "sales": "{{ nodes.sales_file.output }}",
+            "controls": "{{ nodes.controls_file.output }}",
+            "today": "{{ now | date('%Y-%m-%d', 'Asia/Kolkata') }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 510
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "source_ok",
+        "kind": "condition",
+        "title": "Did the complete source tie exactly?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.profile.output.result.ok }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 330,
+          "y": 510
+        }
+      },
+      {
+        "id": "store_totals",
+        "kind": "tool",
+        "title": "Keep the validated row and period counts",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "matched_months": "{{ nodes.profile.output.result.matched }}",
+              "included_rows": "{{ nodes.profile.output.result.rows }}",
+              "hold_reason": ""
+            }
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 510
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "tie",
+        "kind": "tool",
+        "title": "Check the stored reconciliation",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "exact_tie",
+            "record": "{{ nodes.edition.output.id }}"
+          }
+        },
+        "position": {
+          "x": 990,
+          "y": 510
+        }
+      },
+      {
+        "id": "tied",
+        "kind": "condition",
+        "title": "May the workbook be built?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.tie.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 680
+        }
+      },
+      {
+        "id": "claim",
+        "kind": "tool",
+        "title": "Claim the edition for one workbook build",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edition.output.id }}",
+            "event": "build"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 680
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "workbook",
+        "kind": "tool",
+        "title": "Make the aggregate dashboard and refresh guide",
+        "config": {
+          "tool": "documents.make",
+          "input": {
+            "format": "xlsx",
+            "path": "Dashboards/{{ nodes.edition.output.id }}/{{ nodes.edition.output.fields.edition_ref }}.xlsx",
+            "sheets": "{{ nodes.profile.output.result.sheets }}"
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 680
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "store_file",
+        "kind": "tool",
+        "title": "Record the exact workbook file",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.claim_read.output.version }}",
+            "fields": {
+              "workbook": "{{ nodes.workbook.output.id }}"
+            }
+          }
+        },
+        "position": {
+          "x": 990,
+          "y": 680
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "prepared",
+        "kind": "tool",
+        "title": "Make the edition available for exact approval",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edition.output.id }}",
+            "event": "prepare"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 850
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Write the handover from the checked edition",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "workbook-handover",
+            "record": "{{ nodes.edition.output.id }}",
+            "with": {
+              "handover": "{{ nodes.profile.output.result.handover }}"
+            }
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 850
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "words",
+        "kind": "tool",
+        "title": "Check handover terms and refresh ownership",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "handover_words",
+            "record": "{{ nodes.edition.output.id }}",
+            "text": "{{ nodes.render.output.body }}"
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 850
+        }
+      },
+      {
+        "id": "words_ok",
+        "kind": "condition",
+        "title": "Is the handover complete?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.words.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 990,
+          "y": 850
+        }
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Await approval of the address, note and workbook",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.project.output.fields.delivery_email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "sdb_edition",
+              "id": "{{ nodes.edition.output.id }}"
+            },
+            "basis": {
+              "type": "sdb_project",
+              "id": "{{ nodes.project.output.id }}"
+            },
+            "purpose": "service",
+            "approval": "each",
+            "timezone": "Asia/Kolkata",
+            "steps": [
+              {
+                "subject": "{{ nodes.render.output.subject }}",
+                "text": "{{ nodes.render.output.body }}",
+                "files": [
+                  "{{ nodes.workbook.output.id }}"
+                ],
+                "only_while": [
+                  {
+                    "id": "{{ nodes.project.output.id }}",
+                    "field": "state",
+                    "is": "{{ nodes.project.output.state }}",
+                    "words": "The project still has the same active or accepted status."
+                  },
+                  {
+                    "id": "{{ nodes.project.output.id }}",
+                    "field": "release_permission",
+                    "is": "{{ nodes.project.output.fields.release_permission }}",
+                    "words": "The written delivery grant and named refresh operator are unchanged."
+                  },
+                  {
+                    "id": "{{ nodes.project.output.id }}",
+                    "field": "delivery_email",
+                    "is": "{{ nodes.project.output.fields.delivery_email }}",
+                    "words": "The approved recipient is unchanged."
+                  },
+                  {
+                    "id": "{{ nodes.project.output.id }}",
+                    "field": "selected_edition",
+                    "is": "{{ nodes.edition.output.fields.edition_ref }}",
+                    "words": "This is still the selected edition."
+                  },
+                  {
+                    "id": "{{ nodes.edition.output.id }}",
+                    "field": "state",
+                    "is": "prepared",
+                    "words": "The workbook edition is still prepared for release."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 1020
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "access_hold",
+        "kind": "tool",
+        "title": "Record why this edition cannot proceed",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "hold_reason": "The project does not authorise this edition, its source use or its named recipient.",
+              "matched_months": 0,
+              "included_rows": 0
+            }
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 1020
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "input_hold",
+        "kind": "tool",
+        "title": "Record why this edition cannot proceed",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "hold_reason": "Supply both distinct, approved exports and the reporting and refresh dates.",
+              "matched_months": 0,
+              "included_rows": 0
+            }
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 1020
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "duplicate_hold",
+        "kind": "tool",
+        "title": "Record why this edition cannot proceed",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "hold_reason": "More than one edition uses this project and edition reference.",
+              "matched_months": 0,
+              "included_rows": 0
+            }
+          }
+        },
+        "position": {
+          "x": 990,
+          "y": 1020
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "file_hold",
+        "kind": "tool",
+        "title": "Record why this edition cannot proceed",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "hold_reason": "An approved input could not be read. Check the private file path, size and exact CSV layout.",
+              "matched_months": 0,
+              "included_rows": 0
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 1190
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "profile_hold",
+        "kind": "tool",
+        "title": "Record why this edition cannot proceed",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "hold_reason": "{{ nodes.profile.output.result.reason }}",
+              "matched_months": 0,
+              "included_rows": 0
+            }
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 1190
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "hold",
+        "kind": "tool",
+        "title": "Hold the edition for the owner",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edition.output.id }}",
+            "event": "hold"
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 1190
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Correct the recorded issue before returning the edition to intake.",
+        "config": {},
+        "position": {
+          "x": 990,
+          "y": 1190
+        }
+      },
+      {
+        "id": "already",
+        "kind": "end",
+        "title": "This edition is outside fresh intake. Check its state and any existing Outreach sequence.",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 1360
+        }
+      },
+      {
+        "id": "stop",
+        "kind": "end",
+        "title": "No workbook was queued here. Reopen the edition and inspect the failed or conflicting step.",
+        "config": {},
+        "position": {
+          "x": 330,
+          "y": 1360
+        }
+      },
+      {
+        "id": "build_failure",
+        "kind": "end",
+        "title": "Review a claimed edition and its Outreach history before withdrawing it or recording a receipt.",
+        "config": {},
+        "position": {
+          "x": 660,
+          "y": 1360
+        }
+      },
+      {
+        "id": "queued",
+        "kind": "end",
+        "title": "The edition waits for exact approval in Outreach.",
+        "config": {},
+        "position": {
+          "x": 990,
+          "y": 1360
+        }
+      },
+      {
+        "id": "read_workbook",
+        "kind": "tool",
+        "title": "Read back the written Excel overview",
+        "config": {
+          "tool": "documents.table",
+          "input": {
+            "file_id": "{{ nodes.workbook.output.id }}",
+            "sheet": "Overview",
+            "header_row": 1,
+            "all": true
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 1360
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "workbook_ok",
+        "kind": "condition",
+        "title": "Does the Excel file have the five expected tabs and three overview rows?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.read_workbook.output.format }}",
+              "op": "eq",
+              "to": "xlsx"
+            },
+            {
+              "value": "{{ nodes.read_workbook.output.rows }}",
+              "op": "eq",
+              "to": 3
+            },
+            {
+              "value": "{{ nodes.read_workbook.output.sheets | length }}",
+              "op": "eq",
+              "to": 5
+            },
+            {
+              "value": "{{ nodes.read_workbook.output.formulas }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 330,
+          "y": 1360
+        }
+      },
+      {
+        "id": "claim_read",
+        "kind": "tool",
+        "title": "Read the claimed edition version",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 1360
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "claim_valid",
+        "kind": "condition",
+        "title": "Did only the claim change the reconciled edition?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.claim_read.output.state }}",
+              "op": "eq",
+              "to": "building"
+            },
+            {
+              "value": "{{ nodes.claim_read.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.store_totals.output.version + 1 }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 660,
+          "y": 1360
+        }
+      },
+      {
+        "id": "sales_metadata",
+        "kind": "tool",
+        "title": "Check the approved sales file metadata",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "path": "{{ nodes.edition.output.fields.sales_path }}"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 1360
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "controls_metadata",
+        "kind": "tool",
+        "title": "Check the approved controls file metadata",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "path": "{{ nodes.edition.output.fields.controls_path }}"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 1360
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "original_bytes",
+        "kind": "condition",
+        "title": "Do both file checksums still match the written authorisation?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.sales_metadata.output.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.edition.output.fields.sales_sha }}"
+            },
+            {
+              "value": "{{ nodes.controls_metadata.output.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.edition.output.fields.controls_sha }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 330,
+          "y": 1360
+        }
+      },
+      {
+        "id": "stale_file",
+        "kind": "tool",
+        "title": "Hold copies that differ from the approved bytes",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.id }}",
+            "version": "{{ nodes.edition.output.version }}",
+            "fields": {
+              "hold_reason": "An input changed since the written grant. Verify both source copies and obtain fresh permission.",
+              "matched_months": 0,
+              "included_rows": 0
+            }
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 1020
+        },
+        "on_error": "branch"
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "edition"
+      },
+      {
+        "from": "edition",
+        "to": "intake"
+      },
+      {
+        "from": "edition",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "intake",
+        "to": "project",
+        "port": "yes"
+      },
+      {
+        "from": "intake",
+        "to": "already",
+        "port": "no"
+      },
+      {
+        "from": "project",
+        "to": "authorised"
+      },
+      {
+        "from": "project",
+        "to": "access_hold",
+        "port": "error"
+      },
+      {
+        "from": "authorised",
+        "to": "access_ok"
+      },
+      {
+        "from": "access_ok",
+        "to": "unique_inputs",
+        "port": "yes"
+      },
+      {
+        "from": "access_ok",
+        "to": "access_hold",
+        "port": "no"
+      },
+      {
+        "from": "unique_inputs",
+        "to": "input_ready"
+      },
+      {
+        "from": "input_ready",
+        "to": "siblings",
+        "port": "yes"
+      },
+      {
+        "from": "input_ready",
+        "to": "input_hold",
+        "port": "no"
+      },
+      {
+        "from": "siblings",
+        "to": "one_edition"
+      },
+      {
+        "from": "siblings",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "one_edition",
+        "to": "sales_metadata",
+        "port": "yes"
+      },
+      {
+        "from": "one_edition",
+        "to": "duplicate_hold",
+        "port": "no"
+      },
+      {
+        "from": "sales_file",
+        "to": "controls_file"
+      },
+      {
+        "from": "sales_file",
+        "to": "file_hold",
+        "port": "error"
+      },
+      {
+        "from": "controls_file",
+        "to": "profile"
+      },
+      {
+        "from": "controls_file",
+        "to": "file_hold",
+        "port": "error"
+      },
+      {
+        "from": "profile",
+        "to": "source_ok"
+      },
+      {
+        "from": "profile",
+        "to": "file_hold",
+        "port": "error"
+      },
+      {
+        "from": "source_ok",
+        "to": "store_totals",
+        "port": "yes"
+      },
+      {
+        "from": "source_ok",
+        "to": "profile_hold",
+        "port": "no"
+      },
+      {
+        "from": "store_totals",
+        "to": "tie"
+      },
+      {
+        "from": "store_totals",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "tie",
+        "to": "tied"
+      },
+      {
+        "from": "tied",
+        "to": "claim",
+        "port": "yes"
+      },
+      {
+        "from": "tied",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "claim",
+        "to": "claim_read"
+      },
+      {
+        "from": "claim",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "workbook",
+        "to": "read_workbook"
+      },
+      {
+        "from": "workbook",
+        "to": "build_failure",
+        "port": "error"
+      },
+      {
+        "from": "store_file",
+        "to": "prepared"
+      },
+      {
+        "from": "store_file",
+        "to": "build_failure",
+        "port": "error"
+      },
+      {
+        "from": "prepared",
+        "to": "render"
+      },
+      {
+        "from": "prepared",
+        "to": "build_failure",
+        "port": "error"
+      },
+      {
+        "from": "render",
+        "to": "words"
+      },
+      {
+        "from": "render",
+        "to": "build_failure",
+        "port": "error"
+      },
+      {
+        "from": "words",
+        "to": "words_ok"
+      },
+      {
+        "from": "words_ok",
+        "to": "queue",
+        "port": "yes"
+      },
+      {
+        "from": "words_ok",
+        "to": "build_failure",
+        "port": "no"
+      },
+      {
+        "from": "queue",
+        "to": "queued"
+      },
+      {
+        "from": "queue",
+        "to": "build_failure",
+        "port": "error"
+      },
+      {
+        "from": "access_hold",
+        "to": "hold"
+      },
+      {
+        "from": "access_hold",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "input_hold",
+        "to": "hold"
+      },
+      {
+        "from": "input_hold",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "duplicate_hold",
+        "to": "hold"
+      },
+      {
+        "from": "duplicate_hold",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "file_hold",
+        "to": "hold"
+      },
+      {
+        "from": "file_hold",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "profile_hold",
+        "to": "hold"
+      },
+      {
+        "from": "profile_hold",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "hold",
+        "to": "held"
+      },
+      {
+        "from": "hold",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "read_workbook",
+        "to": "workbook_ok"
+      },
+      {
+        "from": "read_workbook",
+        "to": "build_failure",
+        "port": "error"
+      },
+      {
+        "from": "workbook_ok",
+        "to": "store_file",
+        "port": "yes"
+      },
+      {
+        "from": "workbook_ok",
+        "to": "build_failure",
+        "port": "no"
+      },
+      {
+        "from": "claim_read",
+        "to": "claim_valid"
+      },
+      {
+        "from": "claim_read",
+        "to": "build_failure",
+        "port": "error"
+      },
+      {
+        "from": "claim_valid",
+        "to": "workbook",
+        "port": "yes"
+      },
+      {
+        "from": "claim_valid",
+        "to": "build_failure",
+        "port": "no"
+      },
+      {
+        "from": "sales_metadata",
+        "to": "file_hold",
+        "port": "error"
+      },
+      {
+        "from": "controls_metadata",
+        "to": "file_hold",
+        "port": "error"
+      },
+      {
+        "from": "sales_metadata",
+        "to": "controls_metadata"
+      },
+      {
+        "from": "controls_metadata",
+        "to": "original_bytes"
+      },
+      {
+        "from": "original_bytes",
+        "to": "sales_file",
+        "port": "yes"
+      },
+      {
+        "from": "original_bytes",
+        "to": "stale_file",
+        "port": "no"
+      },
+      {
+        "from": "stale_file",
+        "to": "hold"
+      },
+      {
+        "from": "stale_file",
+        "to": "stop",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "edition_id",
+        "label": "Dashboard edition record",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

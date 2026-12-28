@@ -1,0 +1,29 @@
+note: Fictional permission and workbook records.
+records:
+  - ref: client
+    type: sdb_project
+    state: qualified
+    fields:
+      business_name: "Maple Fasteners"
+      contact: "Leela Rao"
+      email: "leela@maple.example"
+      repeat_review: true
+      stable_export: true
+      inflate: false
+      source_owner: "Dinesh Sen"
+      release_permission: {"grant_ref": "MAPLE-DATA-01", "refresh_owner": "Kiran Pal"}
+      delivery_email: "review@maple.example"
+      scope_ref: "MAPLE-OPS-01"
+      selected_edition: "MAPLE-2026-11-R1"
+      baseline_minutes: 92
+  - ref: edition
+    type: sdb_edition
+    fields:
+      edition_ref: "MAPLE-2026-11-R1"
+      project: "client"
+      through_month: "2026-11"
+      next_refresh: "2027-01-05"
+      sales_path: "Inputs/maple-sales.csv"
+      sales_sha: "45e8cd55c6cfa6840f7a4ebb003abd4f5368bc67947f5f348be51868603279e7"
+      controls_path: "Inputs/maple-controls.csv"
+      controls_sha: "ce97706bac475ef8e18dc925b8ff2479f42e0506074b6d7774d755dc5b12eafc"

@@ -1,0 +1,56 @@
+metrics:
+  - id: held_editions
+    title: Editions waiting on corrections
+    definition: Editions held after an access, source or reconciliation check.
+    query: {type: sdb_edition, where: [{field: state, op: eq, value: held}], measures: [{fn: count, as: total}]}
+    unit: count
+    good: down
+  - id: prepared_editions
+    title: Workbooks awaiting a confirmed receipt
+    definition: Prepared workbook editions still waiting for confirmation in Outreach.
+    query: {type: sdb_edition, where: [{field: state, op: eq, value: prepared}], measures: [{fn: count, as: total}]}
+    unit: count
+    good: down
+  - id: tied_months
+    title: Months reconciled in delivered editions
+    definition: Sum of all months that tied in delivered editions. A month can appear again in a rolling refresh.
+    query: {type: sdb_edition, where: [{field: state, op: eq, value: delivered}], measures: [{fn: sum, field: matched_months, as: total}]}
+    unit: count
+    good: up
+  - id: delivered_editions
+    title: Editions with a transport receipt
+    definition: Workbook editions with confirmed Outreach transport.
+    query: {type: sdb_edition, where: [{field: state, op: eq, value: delivered}], measures: [{fn: count, as: total}]}
+    unit: count
+    good: up
+  - id: accepted_builds
+    title: Accepted client builds
+    definition: Projects with handover acceptance currently on record.
+    query: {type: sdb_project, where: [{field: state, op: eq, value: accepted}], measures: [{fn: count, as: total}]}
+    unit: count
+    good: up
+dashboards:
+  - id: workbook-operations
+    title: Spreadsheet dashboard desk
+    pages:
+      - id: build-quality
+        title: Reconciliation and handover
+        widgets:
+          - {id: held, kind: stat, title: Held editions, metric: held_editions, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: pending, kind: stat, title: Prepared workbooks, metric: prepared_editions, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: tied, kind: stat, title: Reconciled months, metric: tied_months, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: accepted, kind: stat, title: Accepted projects, metric: accepted_builds, layout: {x: 9, y: 0, w: 3, h: 2}}
+          - {id: queue, kind: queue, title: Input and delivery follow-up, query: {type: sdb_edition, where: [{field: state, op: in, value: [held, building, prepared]}]}, layout: {x: 0, y: 2, w: 12, h: 5}}
+improvement:
+  - id: first-hold
+    cadence: weekly
+    reads: [held_editions, tied_months]
+    question: Which validation failure required the most work from the client?
+    who: owner
+    may_change: [Update the intake example or request a cleaner read-only export after agreement with the source owner.]
+  - id: handover-completion
+    cadence: monthly
+    reads: [prepared_editions, delivered_editions, accepted_builds]
+    question: Did the refresh owner repeat the build on time and how did actual review minutes compare with the baseline on the project?
+    who: owner
+    may_change: [Review the handover steps and quote recurring care only if the client wants that work.]

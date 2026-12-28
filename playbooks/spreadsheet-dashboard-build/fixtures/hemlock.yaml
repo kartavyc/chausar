@@ -1,0 +1,29 @@
+note: Fictional permission and workbook records.
+records:
+  - ref: client
+    type: sdb_project
+    state: active
+    fields:
+      business_name: "Hemlock Tools"
+      contact: "Leela Rao"
+      email: "leela@hemlock.example"
+      repeat_review: true
+      stable_export: true
+      inflate: false
+      source_owner: "Dinesh Sen"
+      release_permission: {"grant_ref": "HEMLOCK-DATA-01", "refresh_owner": "Kiran Pal"}
+      delivery_email: "review@hemlock.example"
+      scope_ref: "HEMLOCK-OPS-01"
+      selected_edition: "HEMLOCK-2026-11-R1"
+      baseline_minutes: 92
+  - ref: edition
+    type: sdb_edition
+    fields:
+      edition_ref: "HEMLOCK-2026-11-R1"
+      project: "client"
+      through_month: "2026-11"
+      next_refresh: "2027-01-05"
+      sales_path: "Inputs/hemlock-sales.csv"
+      sales_sha: "77e6ca9e2c46cc63fc0b9d9a602ef33056ff8205e5058e481cdf564e41378b1f"
+      controls_path: "Inputs/hemlock-controls.csv"
+      controls_sha: "ce97706bac475ef8e18dc925b8ff2479f42e0506074b6d7774d755dc5b12eafc"

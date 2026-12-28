@@ -1,0 +1,80 @@
+types:
+  - name: sdb_project
+    title: Spreadsheet dashboard project
+    plural: Spreadsheet dashboard projects
+    icon: bar-chart
+    description: The client agreement, authorised recipient and operator responsible for future refreshes.
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Business name, kind: text, required: true}
+      - {name: contact, title: Business contact, kind: text}
+      - {name: email, title: Published or referred work address, kind: email, sensitive: true}
+      - {name: lead_source, title: Public source or permissioned introduction, kind: text}
+      - {name: repeat_review, title: Monthly review needs a category comparison, kind: boolean}
+      - {name: stable_export, title: Stable sales export and separate period controls are available, kind: boolean}
+      - {name: inflate, title: Asked to alter the source results, kind: boolean}
+      - {name: source_owner, title: Named source owner, kind: text, sensitive: true}
+      - {name: release_permission, title: Written release grant and named refresh operator, kind: json, sensitive: true}
+      - {name: delivery_email, title: Named approved workbook recipient address, kind: email, sensitive: true}
+      - {name: scope_ref, title: Signed metric dictionary and fixed build scope reference, kind: text}
+      - {name: selected_edition, title: Currently authorised edition reference, kind: text}
+      - {name: customer, title: Bill to organisation, kind: relation, to: organisation}
+      - {name: acceptance_ref, title: Client acceptance naming the delivered edition, kind: text, sensitive: true}
+      - {name: baseline_minutes, title: Minutes to prepare a review before the build, kind: integer}
+      - {name: review_minutes, title: Minutes to prepare the first review from a refreshed workbook, kind: integer}
+    states:
+      states:
+        - {name: prospect, explain: A sourced candidate for a local build.}
+        - {name: invited, explain: A first note awaits review or was prepared.}
+        - {name: qualified, explain: The buyer has a recurring decision and comparable exports.}
+        - {name: active, explain: Written source and delivery permission and a signed scope are in force.}
+        - {name: accepted, explain: The client accepted handover and refreshes may continue.}
+        - {name: closed, explain: Work ceased or the engagement was declined., final: true}
+      transitions:
+        - {from: prospect, event: invite, to: invited, by: [owner, system]}
+        - {from: invited, event: qualify, to: qualified, guard: "fields.repeat_review and fields.stable_export and fields.inflate != true", by: [owner]}
+        - {from: qualified, event: authorise, to: active, guard: "not empty(fields.release_permission.grant_ref) and not empty(fields.scope_ref) and fields.inflate != true", by: [owner]}
+        - {from: active, event: accept, to: accepted, guard: "not empty(fields.acceptance_ref) and not empty(fields.customer)", by: [owner]}
+        - {from: prospect, event: close, to: closed, by: [owner]}
+        - {from: invited, event: close, to: closed, by: [owner]}
+        - {from: qualified, event: close, to: closed, by: [owner]}
+        - {from: active, event: close, to: closed, by: [owner]}
+        - {from: accepted, event: close, to: closed, by: [owner]}
+  - name: sdb_edition
+    title: Dashboard edition
+    plural: Dashboard editions
+    icon: file
+    description: One selected reporting window, exact input checksums, reconciliation result and delivery receipt.
+    title_field: edition_ref
+    fields:
+      - {name: edition_ref, title: Edition reference, kind: text, required: true}
+      - {name: project, title: Parent dashboard project, kind: relation, to: sdb_project, required: true}
+      - {name: through_month, title: Last closed month in YYYY-MM, kind: text}
+      - {name: next_refresh, title: Agreed next refresh in YYYY-MM-DD, kind: text}
+      - {name: sales_path, title: Approved sales export path in Files, kind: text, sensitive: true}
+      - {name: sales_sha, title: Approved sales export checksum, kind: text, sensitive: true}
+      - {name: controls_path, title: Approved independent monthly controls path in Files, kind: text, sensitive: true}
+      - {name: controls_sha, title: Approved controls checksum, kind: text, sensitive: true}
+      - {name: hold_reason, title: First blocking discrepancy or incomplete step, kind: long_text, sensitive: true}
+      - {name: matched_months, title: Months matching all four independent controls, kind: integer}
+      - {name: included_rows, title: Validated sales and return event rows, kind: integer}
+      - {name: workbook, title: Prepared aggregate workbook, kind: file, sensitive: true}
+      - {name: receipt_ref, title: Outreach transport receipt, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: intake, explain: The edition awaits its first validation.}
+        - {name: held, explain: Stop reason recorded. The owner may correct this intake before it is prepared.}
+        - {name: building, explain: One run has claimed this edition for workbook generation.}
+        - {name: prepared, explain: The workbook is saved and may be awaiting exact Outreach approval.}
+        - {name: delivered, explain: A confirmed transport receipt was recorded., final: true}
+        - {name: withdrawn, explain: An owner withdrew the edition. Use a separate edition for a replacement., final: true}
+      transitions:
+        - {from: intake, event: hold, to: held, by: [owner, system]}
+        - {from: held, event: revise, to: intake, by: [owner]}
+        - {from: intake, event: build, to: building, guard: "fields.matched_months == 3 and fields.included_rows > 0", by: [owner, system]}
+        - {from: building, event: prepare, to: prepared, guard: "not empty(fields.workbook)", by: [owner, system]}
+        - {from: prepared, event: confirm, to: delivered, guard: "not empty(fields.receipt_ref)", by: [owner, system]}
+        - {from: intake, event: withdraw, to: withdrawn, by: [owner]}
+        - {from: held, event: withdraw, to: withdrawn, by: [owner]}
+        - {from: building, event: withdraw, to: withdrawn, by: [owner]}
+        - {from: prepared, event: withdraw, to: withdrawn, by: [owner]}

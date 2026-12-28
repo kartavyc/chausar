@@ -1,0 +1,66 @@
+id: 01-build-and-handover
+title: Three tied months, exact approved handover, receipt and one fee draft
+kind: normal
+fixtures: [fixtures/opal.yaml]
+steps:
+  - check: {"id": "authorised", "record": "client", "expect": "pass"}
+  - check: {"id": "ready_input", "record": "edition", "expect": "pass"}
+  - qualify: {"record": "client", "expect": {"tier": "ready", "points": 7}}
+  - economics: {"expect": {"contribution": 4275}}
+  - call: {"op": "sandbox.connect", "input": {"ids": ["con_dashboard_desk"]}, "expect": {}}
+  - workflow: {"id": "find-prospects", "answers": {"research": {"reviewed": true}}, "expect": {"output": {"steps": [{"node_id": "prepare", "output": {"state": "needs_approval"}}]}}}
+  - approve: {"expect": 1, "to": "office@marigold-trade.example"}
+  - workflow: {"id": "review-definitions", "input": {"notes": "Which categories drove net sales? Return posting month still needs confirmation."}, "answers": {"review": {"question": "Confirm that returns use their own posting dates."}}, "expect": {"output": {"steps": [{"node_id": "review", "output": {"data": {"question": "Confirm that returns use their own posting dates."}}}]}}}
+  - render: {"message": "scope-note", "record": "client", "expect": {"contains": ["three consecutive closed calendar months", "₹7,200", "next refresh"]}}
+  - call:
+      op: files.write
+      input:
+        path: Inputs/opal-sales.csv
+        text: |
+          event_id,posting_date,category,event_kind,amount_paise
+          A-1,2026-09-05,Tools,sale,100025
+          A-2,2026-09-18,Fasteners,sale,70000
+          R-1,2026-09-21,Tools,return,10025
+          A-3,2026-10-01,Safety,sale,8999
+          A-4,2026-11-15,Fasteners,sale,32500
+          R-2,2026-11-28,Fasteners,return,50000
+      expect: {output: {sha256: "45e8cd55c6cfa6840f7a4ebb003abd4f5368bc67947f5f348be51868603279e7"}}
+  - call:
+      op: files.write
+      input:
+        path: Inputs/opal-controls.csv
+        text: |
+          month,sale_events,return_events,gross_paise,returns_paise
+          2026-09,2,1,170025,10025
+          2026-10,1,0,8999,0
+          2026-11,1,1,32500,50000
+      expect: {output: {sha256: "ce97706bac475ef8e18dc925b8ff2479f42e0506074b6d7774d755dc5b12eafc"}}
+  - workflow:
+      id: prepare-dashboard
+      input: {edition_id: "$fixture:edition"}
+      expect:
+        output:
+          steps:
+            - {"node_id": "profile", "output": {"result": {"matched": 3, "rows": 6, "overview": [["2026-09", "2", "1", "INR 1700.25", "INR 100.25", "INR 1600.00"], ["2026-10", "1", "0", "INR 89.99", "INR 0.00", "INR 89.99"], ["2026-11", "1", "1", "INR 325.00", "INR 500.00", "INR -175.00"]], "sheets": [{"name": "Refresh", "rows": [["Next run owner", "Kiran Pal"], ["Next refresh due", "2027-01-05"]]}]}}}
+            - {"node_id": "read_workbook", "output": {"format": "xlsx", "rows": 3, "formulas": 0, "sheets": [{"name": "Overview"}, {"name": "Categories"}, {"name": "Reconciliation"}, {"name": "Definitions"}, {"name": "Refresh"}], "all": [{"n": 2, "cells": [{"v": "2026-09"}, {"v": "2"}, {"v": "1"}, {"v": "1700.25"}, {"v": "100.25"}, {"v": "1600"}]}, {"n": 3, "cells": [{"v": "2026-10"}, {"v": "1"}, {"v": "0"}, {"v": "89.99"}, {"v": "0"}, {"v": "89.99"}]}, {"n": 4, "cells": [{"v": "2026-11"}, {"v": "1"}, {"v": "1"}, {"v": "325"}, {"v": "500"}, {"v": "-175"}]}]}}
+            - {"node_id": "queue", "output": {"state": "needs_approval", "existing": false}}
+  - call: {"op": "objects.get", "input": {"id": "$fixture:edition"}, "expect": {"output": {"state": "prepared", "fields": {"matched_months": 3, "included_rows": 6}}}}
+  - workflow: {"id": "record-delivery", "input": {"edition_id": "$fixture:edition"}, "expect": {"output": {"steps": [{"node_id": "proof", "output": {"result": {"confirmed": false}}}]}}}
+  - call: {"op": "sandbox.outbox", "input": {"to": "review@opal.example"}, "expect": {"output": {"count": 0}}}
+  - approve: {"expect": 1, "to": "review@opal.example"}
+  - workflow: {"id": "prepare-dashboard", "input": {"edition_id": "$fixture:edition"}, "expect": {"output": {"steps": [{"node_id": "already", "state": "done"}]}}}
+  - next_hours: {"hours": 1}
+  - workflow: {"id": "prepare-dashboard", "input": {"edition_id": "$fixture:edition"}, "expect": {"output": {"steps": [{"node_id": "already", "state": "done"}]}}}
+  - sent: {"expect": 2}
+  - call: {"op": "sandbox.outbox", "input": {"to": "review@opal.example"}, "expect": {"output": {"count": 1}}}
+  - workflow: {"id": "record-delivery", "input": {"edition_id": "$fixture:edition"}, "expect": {"output": {"steps": [{"node_id": "confirm", "output": {"state": "delivered"}}]}}}
+  - call: {"op": "objects.get", "input": {"id": "$fixture:edition"}, "expect": {"output": {"state": "delivered", "fields": {"matched_months": 3, "included_rows": 6}}}}
+  - call: {"op": "objects.create", "input": {"type": "organisation", "fields": {"name": "Opal Hardware Billing", "address": "5 Fictional Lane, Pune 411001"}}, "expect": {"output": {"title": "Opal Hardware Billing"}}}
+  - call: {"op": "objects.update", "input": {"id": "$fixture:client", "fields": {"customer": "$record:organisation:Opal Hardware Billing", "acceptance_ref": "OH-17 confirms OPAL-2026-11-R1 and refresh rehearsal", "review_minutes": 32}}, "expect": {"output": {"state": "active"}}}
+  - call: {"op": "objects.move", "input": {"id": "$fixture:client", "event": "accept"}, "expect": {"output": {"state": "accepted"}}}
+  - render: {"message": "build-invoice", "record": "client", "with": {"fields": {"business_name": "Opal Hardware", "contact": "Leela Rao", "acceptance_ref": "OH-17 confirms OPAL-2026-11-R1 and refresh rehearsal"}}, "expect": {"contains": ["OH-17 confirms OPAL-2026-11-R1", "issued invoice"]}}
+  # Advance to 1 January. The December acceptance month must close before billing.
+  - next_day: {days: 16}
+  - workflow: {"id": "draft-build-fee", "input": {"edition_id": "$fixture:edition", "billing_month": "2026-12"}, "expect": {"output": {"steps": [{"node_id": "bill", "output": {"installations": [{"drafts": [{"amount_minor": 720000, "period": "once"}]}]}}]}}}
+  - workflow: {"id": "draft-build-fee", "input": {"edition_id": "$fixture:edition", "billing_month": "2026-12"}, "expect": {"output": {"steps": [{"node_id": "bill", "state": "done"}]}}}
+  - call: {"op": "objects.query", "input": {"type": "invoice"}, "expect": {"output": {"total": 1}}}

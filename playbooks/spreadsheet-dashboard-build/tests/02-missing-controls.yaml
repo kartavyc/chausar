@@ -1,0 +1,34 @@
+id: 02-missing-controls
+title: Missing file and missing control month block the workbook
+kind: missing_information
+fixtures: [fixtures/beryl.yaml]
+steps:
+  - call:
+      op: files.write
+      input:
+        path: Inputs/beryl-sales.csv
+        text: |
+          event_id,posting_date,category,event_kind,amount_paise
+          A-1,2026-09-05,Tools,sale,100025
+          A-2,2026-09-18,Fasteners,sale,70000
+          R-1,2026-09-21,Tools,return,10025
+          A-3,2026-10-01,Safety,sale,8999
+          A-4,2026-11-15,Fasteners,sale,32500
+          R-2,2026-11-28,Fasteners,return,50000
+      expect: {output: {sha256: "45e8cd55c6cfa6840f7a4ebb003abd4f5368bc67947f5f348be51868603279e7"}}
+  - workflow: {"id": "prepare-dashboard", "input": {"edition_id": "$fixture:edition"}, "expect": {"output": {"steps": [{"node_id": "file_hold", "state": "done"}]}}}
+  - call: {"op": "objects.get", "input": {"id": "$fixture:edition"}, "expect": {"output": {"state": "held"}}}
+  - call: {"op": "sandbox.outbox", "input": {"to": "review@beryl.example"}, "expect": {"output": {"count": 0}}}
+  - call: {"op": "objects.move", "input": {"id": "$fixture:edition", "event": "revise"}, "expect": {"output": {"state": "intake"}}}
+  - call:
+      op: files.write
+      input:
+        path: Inputs/beryl-controls.csv
+        text: |
+          month,sale_events,return_events,gross_paise,returns_paise
+          2026-09,2,1,170025,10025
+          2026-11,1,1,32500,50000
+      expect: {output: {sha256: "b6ee2f3b635b4482bef33310d3b4d3306e5063f9a71871fcd6dc3de81e258b42"}}
+  - workflow: {"id": "prepare-dashboard", "input": {"edition_id": "$fixture:edition"}, "expect": {"output": {"steps": [{"node_id": "profile", "output": {"result": {"ok": false, "reason": "Independent close controls are missing for 2026-10."}}}]}}}
+  - call: {"op": "objects.get", "input": {"id": "$fixture:edition"}, "expect": {"output": {"state": "held", "fields": {"matched_months": 0}}}}
+  - call: {"op": "sandbox.outbox", "input": {"to": "review@beryl.example"}, "expect": {"output": {"count": 0}}}

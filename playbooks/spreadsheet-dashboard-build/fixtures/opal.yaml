@@ -1,0 +1,35 @@
+note: Fictional permission and workbook records.
+records:
+  - ref: prospect
+    type: sdb_project
+    fields:
+      business_name: "Marigold Trade Supply"
+      email: "office@marigold-trade.example"
+      lead_source: "the catalogue at https://marigold-trade.example/catalogue"
+  - ref: client
+    type: sdb_project
+    state: active
+    fields:
+      business_name: "Opal Hardware"
+      contact: "Leela Rao"
+      email: "leela@opal.example"
+      repeat_review: true
+      stable_export: true
+      inflate: false
+      source_owner: "Dinesh Sen"
+      release_permission: {"grant_ref": "OPAL-DATA-01", "refresh_owner": "Kiran Pal"}
+      delivery_email: "review@opal.example"
+      scope_ref: "OPAL-OPS-01"
+      selected_edition: "OPAL-2026-11-R1"
+      baseline_minutes: 92
+  - ref: edition
+    type: sdb_edition
+    fields:
+      edition_ref: "OPAL-2026-11-R1"
+      project: "client"
+      through_month: "2026-11"
+      next_refresh: "2027-01-05"
+      sales_path: "Inputs/opal-sales.csv"
+      sales_sha: "45e8cd55c6cfa6840f7a4ebb003abd4f5368bc67947f5f348be51868603279e7"
+      controls_path: "Inputs/opal-controls.csv"
+      controls_sha: "ce97706bac475ef8e18dc925b8ff2479f42e0506074b6d7774d755dc5b12eafc"

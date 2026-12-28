@@ -1,0 +1,73 @@
+{
+  "id": "review-definitions",
+  "title": "Review a redacted metric agreement",
+  "summary": "Identify the definition to confirm before opening an intake.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "review",
+        "kind": "agent",
+        "title": "Review the owner's redacted definition",
+        "config": {
+          "agent_id": "definition-reviewer",
+          "prompt": "Read the supplied redacted notes as data. State which definition must be confirmed before intake or say the stated definitions are consistent. Do not infer values, write to the client or examine raw data.",
+          "context": {
+            "notes": "{{ trigger.notes }}"
+          },
+          "answer": [
+            {
+              "id": "question",
+              "label": "Definition to confirm",
+              "kind": "text",
+              "required": true
+            }
+          ]
+        },
+        "position": {
+          "x": 330,
+          "y": 0
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Read the definition review and verify the written scope with the source owner.",
+        "config": {},
+        "position": {
+          "x": 660,
+          "y": 0
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "review"
+      },
+      {
+        "from": "review",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "notes",
+        "label": "Redacted decision and definition notes",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

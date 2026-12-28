@@ -1,0 +1,121 @@
+steps:
+  - id: permissions
+    title: Authorise the scope and exact source copies
+    owner: owner
+    consumes: [client decision, source owner's written grant, independent report owner, named recipient and internal viewer list]
+    produces: [sdb_project.source_owner, sdb_project.release_permission, sdb_project.delivery_email, sdb_project.scope_ref, sdb_project.selected_edition, sdb_edition.edition_ref, sdb_edition.next_refresh, sdb_edition.through_month, sdb_edition.sales_path, sdb_edition.controls_path, sdb_edition.sales_sha, sdb_edition.controls_sha]
+    workflow: prepare-dashboard#authorised
+    checks: [authorised, ready_input]
+    how: Record written authority for the two read-only copies, data retention and the aggregate recipient. Confirm each file's checksum, the three closed months and responsibility for the next refresh. Select the edition on the project.
+    if_fails: Stop before file access. Ask the source owner to renew or narrow the permission in writing.
+  - id: profile
+    title: Check file shape, periods and unique posting events
+    owner: owner
+    consumes: [authorised sales and control copies, edition dates]
+    produces: [sdb_edition.hold_reason, sdb_edition.included_rows]
+    workflow: prepare-dashboard#profile
+    how: Preserve each export. Compare the header, posting dates, values and unique event identifiers against the agreed schema. Reject workbook formulas and CSV values outside the approved formats. Never combine duplicate event IDs.
+    if_fails: Ask for a corrected value-only export. If an ID repeats, inspect both source records and have the source owner re-export with a stable distinct ID per event.
+  - id: tie
+    title: Reconcile each month against a separately closed report
+    owner: owner
+    consumes: [validated sales and return events, independent monthly controls]
+    produces: [sdb_edition.matched_months]
+    workflow: prepare-dashboard#tie
+    checks: [exact_tie]
+    how: Count sale and return events and sum gross and return paise, by posting month. Compare all four figures separately for every month with zero tolerance. A zero-activity month needs its own zero control row.
+    if_fails: Read the first mismatched period and measure. Have the source owner resolve definition, filter or posting cut-offs before producing new inputs.
+  - id: workbook
+    title: Produce and inspect the workbook and refresh instructions
+    owner: owner
+    consumes: [matched monthly controls, category totals, refresh owner and due date]
+    produces: [sdb_edition.workbook]
+    workflow: prepare-dashboard#workbook
+    how: Inspect Overview, Categories, Reconciliation, Definitions and Refresh. Check the expected category and period filter on a desktop and a phone, and have the named operator rehearse the refresh.
+    if_fails: Withhold approval until the workbook opens, filters and explains which figures it covers. Start a separate edition when reviewed content changes.
+  - id: release
+    title: Approve the exact workbook and confirm the transport receipt
+    owner: owner
+    consumes: [workbook, authorised recipient, exact handover note, Outreach receipt]
+    produces: [sdb_edition.receipt_ref, sdb_project.acceptance_ref, sdb_project.customer, sdb_project.review_minutes]
+    workflow: prepare-dashboard#queue
+    checks: [handover_words]
+    approval: true
+    how: Review the precise recipient, subject, text and attachment in Outreach. Reconcile the transport receipt and record a separate written acceptance after the client confirms this edition and names the refresh operator.
+    if_fails: Withhold on a scope or address change. For skipped or uncertain sends check Outreach before deciding recovery. Pause future release and handle unauthorised access with the source owner.
+checks:
+  - id: authorised
+    title: Source license and release authority are in force
+    applies_to: sdb_project
+    kind: rule
+    rule: "(state == 'active' or state == 'accepted') and fields.inflate != true and not empty(fields.release_permission.grant_ref) and len(fields.release_permission.grant_ref) <= 120 and not empty(fields.scope_ref) and not empty(fields.source_owner) and not empty(fields.delivery_email) and not empty(fields.release_permission.refresh_owner) and len(fields.release_permission.refresh_owner) <= 120 and not empty(fields.selected_edition)"
+    severity: block
+    fail: Written scope, named authority, named recipient or refresh operator is missing, or the work is closed.
+  - id: ready_input
+    title: The edition names the second source and exact selected bytes
+    applies_to: sdb_edition
+    kind: rule
+    rule: "not empty(fields.through_month) and not empty(fields.next_refresh) and not empty(fields.sales_path) and not empty(fields.controls_path) and len(fields.sales_sha) == 64 and len(fields.controls_sha) == 64 and fields.sales_path != fields.controls_path and fields.sales_sha != fields.controls_sha"
+    severity: block
+    fail: Supply a separate control export, both file paths and checksums, plus the monthly window and next refresh date.
+  - id: exact_tie
+    title: All three months tie across all measured controls
+    applies_to: sdb_edition
+    kind: rule
+    rule: "fields.matched_months == 3 and fields.included_rows > 0"
+    severity: block
+    fail: The workbook cannot leave until the three months all match.
+  - id: handover_words
+    title: Handover explains the measure, reconciliation and next run
+    applies_to: message
+    kind: rule
+    rule: "contains(text, 'Management information, unaudited') and contains(text, 'Net sales means gross sales less returns') and contains(text, 'owns the next refresh')"
+    severity: block
+    fail: Explain the net sales calculation, management use and who refreshes next.
+evidence:
+  - id: scope-and-inputs
+    what: Written scope and access reference, exact selection, the two approved input checksums, and first hold reason if applicable.
+    proves: What was authorised, which bytes were checked, and why an edition had to wait.
+    kind: record
+    required_for: [permissions, profile]
+  - id: control-comparison
+    what: The Reconciliation and Definitions workbook tabs, with export and control values and four differences for each month.
+    proves: Figures used identical periods and definitions and each comparison tied before release.
+    kind: file
+    required_for: [tie, workbook]
+  - id: dispatch-evidence
+    what: Exact Outreach approval and receipt, plus the owner's separately recorded handover acceptance.
+    proves: What was sent, where it went and whether the client accepted handover.
+    kind: record
+    required_for: [release]
+exceptions:
+  - id: missing-or-corrected-inputs
+    when: A file, a period, an ID or an amount is missing or the file differs from its approved checksum.
+    handled_by: owner
+    action: Keep the last verified edition available. Record the corrected input checksum and source approval before retrying an unprepared intake.
+    detect: {type: sdb_edition, state: held}
+    raise_after_hours: 24
+  - id: duplicated-event
+    when: The same ID appears twice, even with the same values, or two edition records use one reference.
+    handled_by: owner
+    action: Verify the two source rows with the source owner. Request a new export and preserve separate IDs for legitimate events. Withdraw any unused duplicate edition.
+  - id: control-difference
+    when: Any monthly gross, return or event count fails its independent comparison.
+    handled_by: owner
+    action: Compare posting dates, close filters and GST treatment. Give the client the actual discrepancy and wait for a corrected export or decline the request to change a number without evidence.
+  - id: lost-access
+    when: The scope is withdrawn, the audience changes or a viewer receives a workbook they should not see.
+    handled_by: owner
+    action: Withdraw the edition or close the project, stop any queued delivery, revoke separate sharing manually and let the source owner investigate. Email copies already received cannot be recalled reliably.
+  - id: receipt-pending
+    when: A prepared workbook still lacks transport confirmation.
+    handled_by: owner
+    action: Check the Outreach state and attachment. Record only a confirmed receipt. Investigate an uncertain send before taking any decision on replacement delivery.
+    detect: {type: sdb_edition, state: prepared}
+    raise_after_hours: 24
+first_delivery:
+  - Bring the latest three comparable closed months and agree what the owner needs to decide from the workbook.
+  - Get data-owner approval for both private value-only exports, a named recipient and a date for removing working copies after the handover.
+  - Check the three months against the separate close report and rehearse one month and one category filter with the client.
+  - Have the named operator rehearse a new edition in the workspace, including what to do if a header or recipient changes.
+  - Approve the exact handover and record the confirmed receipt. Record the client's acknowledgment and actual review preparation minutes separately.

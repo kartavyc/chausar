@@ -1,0 +1,12 @@
+connectors:
+  - id: mail
+    title: The desk's approved mailbox
+    why: Deliver the exact workbook only to the client address recorded on the project.
+    tools: []
+    manual: Keep the workbook private while the mailbox is unconnected. Once loaded, verify the sender and recipient in Outreach before approval.
+  - id: web
+    title: Published business pages
+    why: Only the scout's prospect search needs public web reading.
+    tools: []
+    optional: true
+    manual: Enter a sourced business contact from a permissioned referral or a public business page and review its first note.

@@ -1,0 +1,95 @@
+channels:
+  - id: published-work-address
+    title: Shops and distributors that publish a business enquiry address
+    why: A limited catalogue or recurring trade assortment gives the desk a relevant prompt about category sales.
+    steps:
+      - Check the firm's own pages for what it sells and its published route for work enquiries.
+      - Give the owner one relevant first note to approve.
+    limits:
+      - At most three new prospects per search. Skip personal inboxes, vendors whose terms bar solicitation and contacts who declined.
+    messages: [first-note]
+    needs: [web, mail]
+  - id: bookkeeping-referral
+    title: Introductions through bookkeepers
+    why: A bookkeeper can point to a client already doing a closed-period comparison with two sources.
+    steps:
+      - Ask the bookkeeper for a permissioned introduction to the business owner.
+      - Show the fictional workbook and agree which recurring question the first build will answer.
+    limits:
+      - Discuss exports only with the named data owner. Keep client data out of the introduction thread.
+    messages: [scope-note]
+research:
+  - id: product-fit
+    step: Identify what the firm sells and where it invites enquiries.
+    source: The business's own public catalogue and contact page.
+    fills: [sdb_project.business_name, sdb_project.email, sdb_project.lead_source]
+    rule: Record the actual public address and source. A product list does not establish that the firm uses a sales spreadsheet.
+    tools: [browser.read]
+  - id: meeting
+    step: Ask what decision the owner revisits each month and who prepares the numbers.
+    source: A reply from the business owner or a permissioned introduction.
+    fills: [sdb_project.repeat_review, sdb_project.contact, sdb_project.baseline_minutes]
+    rule: Ask for the last measured preparation time. Leave the baseline empty until someone logs it.
+  - id: source
+    step: Confirm a stable posting-date export and an independent month-close report under the same definition.
+    source: The source owner describes its export schema and the reviewer verifies the redacted definition.
+    fills: [sdb_project.stable_export, sdb_project.source_owner, sdb_project.inflate]
+    rule: Record a decline if asked to make the sales look higher or rebuild a missing close report out of the same rows.
+qualification:
+  type: sdb_project
+  rules:
+    - {id: repeat, when: "fields.repeat_review == true", points: 2, reason: The workbook supports a recurring review.}
+    - {id: comparable, when: "fields.stable_export == true", points: 3, reason: The same definition can be checked across three months.}
+    - {id: named, when: "not empty(fields.source_owner)", points: 2, reason: A named source owner can grant and revoke permission.}
+  disqualify:
+    - {id: integrity, when: "fields.inflate == true", reason: End the engagement if the buyer asks to change the reported results without corrected evidence.}
+  tiers:
+    - {id: ready, min: 7, action: Agree written metrics and source-access scope.}
+    - {id: clarify, min: 3, action: Ask the client to identify the owner and missing source.}
+    - {id: hold, min: 0, action: Leave the opportunity idle.}
+process:
+  - id: research
+    state: sdb_project.prospect
+    goal: Establish a relevant question and an authorised business contact route.
+    actions: [Read the published catalogue and work address for the first note.]
+    owner: scout
+    messages: [first-note]
+    exit: A relevant first note is prepared or the owner closes the candidate.
+  - id: qualify
+    state: sdb_project.invited
+    goal: Make sure a repeated review and suitable exports exist before asking for any files.
+    actions: [Ask about posting dates and separate source controls using a redacted schema.]
+    owner: owner
+    wait_days: 10
+    if_silent: close
+    exit: Stable export and close totals are confirmed or the prospect is closed.
+  - id: proposal
+    state: sdb_project.qualified
+    goal: Agree which metrics the workbook presents and who owns source access and refresh.
+    actions: [Review the proposed definition and have the client accept scope before selecting files.]
+    owner: owner
+    messages: [scope-note]
+    exit: Signed scope and named read-only access have been recorded.
+onboarding:
+  type: sdb_project
+  message: scope-note
+  form:
+    - {field: contact, label: Who reviews the dashboard with us?, missing: Name the person meeting the desk., sample: Leela Rao}
+    - {field: source_owner, label: Who may grant use of both exports?, missing: Identify the source owner., sample: Dinesh Sen, sensitive: true}
+    - {field: delivery_email, label: Which named recipient may receive the workbook?, missing: Give the one authorised work address., sample: review@opal-hardware.example, valid: "contains(value, '@')", sensitive: true}
+    - {field: scope_ref, label: Where did both sides approve the definitions and build scope?, missing: Record the written approval reference., sample: OH-OPS-01}
+    - {field: release_permission, label: What written grant covers the input copies and the recipient and who owns the next refresh?, missing: Supply the grant reference and refresh owner., sample: {grant_ref: OH-DATA-01, refresh_owner: Kiran Pal}, sensitive: true}
+  required:
+    - {id: controls, what: Two value-only CSV exports for the same three closed calendar months, why: Independent counts and amounts can catch incomplete exports or drift., how: The source owner uploads both to the private workspace and confirms the checksum of each., until: Leave the edition in intake or held.}
+    - {id: private-recipient, what: "Named owner, downstream viewers and authorised recipient", why: The workbook aggregates commercial figures that may still be sensitive., how: The client records viewers and phone or desktop access rules separately. The desk sends to one named mailbox and the client does any internal sharing., until: Keep the edition private.}
+retention:
+  - id: verify-next-run
+    type: sdb_project
+    when: "state == 'accepted'"
+    every: month
+    action: Ask whether the operator refreshed on time. Review any held edition and compare actual review minutes with the baseline.
+upsell:
+  - id: agreed-care
+    type: sdb_project
+    when: "state == 'accepted'"
+    action: If the client wants the desk to run refreshes or add stock, quote a new scope with independent controls and a fresh access review.

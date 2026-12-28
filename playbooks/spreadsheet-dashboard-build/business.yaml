@@ -1,0 +1,70 @@
+customer:
+  who: Owners of small distributors and shops with a monthly sales review and a stable spreadsheet export.
+  size: One business, one INR sales source, one manager review and three consecutive closed months.
+  where: Referrals from local bookkeepers and relevant requests published by businesses.
+  buyer: The owner who can approve source access, designate the recipient and name the next refresh operator.
+  signals:
+    - A manager rebuilds the same monthly category comparisons before each review.
+    - Two people bring different sales totals to the meeting because they include returns differently.
+  not_for:
+    - Businesses with no data owner, mixed currencies, unstable sales exports or a request to change the figures for a lender.
+    - Customer-level dashboards, statutory reporting or buyers looking for live hosted access in this pilot.
+problem:
+  statement: A sales export and the owner's close totals answer different questions until somebody agrees what a sale, return and month mean.
+  cost: Owners spend time assembling review sheets and resolving discrepancies during the meeting. Measure preparation time with the client before the pilot.
+  alternatives:
+    - Build an internal workbook from the exports and ask a team member to maintain the definitions and evidence.
+    - Hire a Looker Studio freelancer for design and connector work. Confirm who reconciles totals and handles refresh failures.
+outcome:
+  statement: A filterable sales workbook for three closed months, reconciled to independent source controls, with a named refresh operator and a confirmed delivery receipt.
+  measured_by: [held_editions, prepared_editions, tied_months, delivered_editions, accepted_builds]
+offer:
+  name: Three-month sales dashboard build
+  summary: Answer which categories drove changes in sales after returns and leave the owner a repeatable way to refresh the workbook.
+  deliverables:
+    - {what: An Excel workbook with monthly comparisons and a filterable category breakdown, by: [workbook, release]}
+    - {what: A metric dictionary and a month-by-month comparison against independent counts and gross sales and returns totals, by: [tie, workbook]}
+    - {what: A refresh guide with a named operator and a dated next run, by: [permissions, workbook]}
+  includes:
+    - {what: One fixed build fee drafted after written handover acceptance, by: [build-fee]}
+  excludes:
+    - Direct editing of the source sheet, customer-level data, publishing or maintaining a hosted dashboard, and audited or statutory figures.
+    - Additional sources, currency conversion, source repairs and ongoing refresh work unless separately scoped.
+  cycle: Build the initial three-month window. A later refresh creates a new edition from a new three-month window and goes through the same checks and approval.
+  pilot: Ask the owner to bring three closed periods and the separate monthly-close totals. Compare the owner's logged review preparation time with the next review.
+pricing:
+  model: The agreed one-time build fee is billed after written acceptance. Recurring refresh care is a separate offer.
+  components:
+    - {id: build, label: Sales dashboard build and handover, kind: fixed, price: build_fee, when: Draft once the client accepts a delivered edition and the owner records the acceptance.}
+  guidance:
+    - Estimate source preparation and reconciliation time before quoting. Keep licensing and follow-on work separate.
+    - Quote the authorised scope even if the initial spreadsheet has more tabs.
+economics:
+  assumptions:
+    - {id: intake_hours, label: Permissions and definition review, value: 1, unit: hours, source: estimate, note: Replace with the time recorded on the first three builds.}
+    - {id: recon_hours, label: Input checks and reconciliation, value: 2, unit: hours, source: estimate, note: Track reasons and time for each hold and correction.}
+    - {id: handover_hours, label: Build and handover review, value: 1.5, unit: hours, source: estimate, note: Time the desktop and mobile checks and the refresh rehearsal.}
+    - {id: labour_rate, label: Blended operator cost, value: 650, unit: INR per hour, source: estimate, note: Replace with loaded labour cost.}
+    - {id: tool_cost, label: Tool expense per build, value: 0, unit: INR, source: estimate, note: Record any actual incremental workbook or processing charges.}
+  formulas:
+    - {id: hours, label: Hours per build, unit: hours, expr: "a.intake_hours + a.recon_hours + a.handover_hours"}
+    - {id: cost, label: Build labour and tools, unit: INR, expr: "f.hours * a.labour_rate + a.tool_cost"}
+    - {id: contribution, label: Contribution before overhead, unit: INR, expr: "params.build_fee - f.cost"}
+  sensitivity:
+    - Compare reconciliation hours on ready exports and after the first schema change. A restart and a second permission review can erase the margin on a small build.
+check_before_relying:
+  - Marketplace starting rates in the supplied research vary by scope and do not establish a local price.
+  - Confirm current connector settings with the platform before separately offering hosted refresh. This workbook runs from local exports.
+limits:
+  - id: narrow-source-access
+    kind: privacy
+    rule: Use a read-only export with source-owner authority and a named recipient for the aggregate workbook.
+    handling: Verify the permission and edition before reading. Withhold the release if access or the recipient changes.
+    sources: [freshness, metabase]
+    enforced_by: [authorised]
+  - id: comparable-figures
+    kind: ethics
+    rule: Show only comparable closed months and decline requests to inflate or omit source figures.
+    handling: Require signed definitions and independent monthly controls. Hold any mismatch or missing input, and label the workbook as management information.
+    sources: [dashboard-job, dashboard-market]
+    enforced_by: [ready_input, exact_tie, handover_words]

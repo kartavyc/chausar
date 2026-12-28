@@ -1,0 +1,29 @@
+note: Fictional permission and workbook records.
+records:
+  - ref: client
+    type: sdb_project
+    state: active
+    fields:
+      business_name: "Elm Traders"
+      contact: "Leela Rao"
+      email: "leela@elm.example"
+      repeat_review: true
+      stable_export: true
+      inflate: false
+      source_owner: "Dinesh Sen"
+      release_permission: {"grant_ref": "ELM-DATA-01", "refresh_owner": "Kiran Pal"}
+      delivery_email: "review@elm.example"
+      scope_ref: "ELM-OPS-01"
+      selected_edition: "ELM-2026-11-R1"
+      baseline_minutes: 92
+  - ref: edition
+    type: sdb_edition
+    fields:
+      edition_ref: "ELM-2026-11-R1"
+      project: "client"
+      through_month: "2026-11"
+      next_refresh: "2027-01-05"
+      sales_path: "Inputs/elm-sales.csv"
+      sales_sha: "61925b9df179adc0b9e4406edfc48407c29cca63f2f5300125ee43f99b6e1140"
+      controls_path: "Inputs/elm-controls.csv"
+      controls_sha: "c3d9064dfcac14c02a201baefe18fff5b0a039a056d72a79d05d495955c7c03e"

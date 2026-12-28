@@ -1,0 +1,9 @@
+id: 06-no-consent
+title: Authority gates both input reads before any workbook is built
+kind: edge
+fixtures: [fixtures/maple.yaml]
+steps:
+  - check: {"id": "authorised", "record": "client", "expect": "fail"}
+  - workflow: {"id": "prepare-dashboard", "input": {"edition_id": "$fixture:edition"}, "expect": {"output": {"steps": [{"node_id": "access_hold", "state": "done"}]}}}
+  - call: {"op": "objects.get", "input": {"id": "$fixture:edition"}, "expect": {"output": {"state": "held"}}}
+  - call: {"op": "sandbox.outbox", "input": {"to": "review@maple.example"}, "expect": {"output": {"count": 0}}}
