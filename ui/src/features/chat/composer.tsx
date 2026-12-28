@@ -36,7 +36,7 @@ import { VoiceButtons, VoiceLine, useVoice } from "./talk";
 import { NextQuestion } from "./next-question";
 import { VoiceMode } from "./voice-mode";
 import { ComposerTools } from "./composer-tools";
-import { useCan, useConversationAccess, useMay, useOwner } from "@/shell/role";
+import { useCan, useConversationAccess, useOwner } from "@/shell/role";
 import type { Choice, Conversation, MessageSend } from "@/contracts";
 import { Audience } from "./audience";
 import { ChatModel } from "./chat-model";
@@ -182,10 +182,21 @@ export function Composer({
   const mayCompactNow = supportsNow && can("conversations.compact_now");
   const mayQueue = supportsQueue && can("conversations.compact");
   const compactHint = useId();
+  const compactAvailable =
+    !!conversationId &&
+    conversation?.id === conversationId &&
+    conversation.kind === "direct" &&
+    conversation.state === "open" &&
+    conversation.agent_ids.length === 1 &&
+    !conversation.channel_id &&
+    !conversation.routine_run_id &&
+    access("chat") &&
+    can("conversations.context") &&
+    (mayCompactNow || mayQueue);
   const aside = useSideQuestion(privateSide ? undefined : conversation, team);
   if (temporary && temporary.key !== draftKey) setTemporary(undefined);
   const workspace = useWorkspace();
-  const mayRead = useMay("messages.get");
+  const mayRead = can("messages.get");
   const replying = replyTo !== undefined;
   const original = useOp(
     "messages.get",
@@ -339,6 +350,14 @@ export function Composer({
       attach,
       quote,
       disabled: privateSide || side || sending || !!voice.mode || recovering,
+      compact:
+        compactAvailable &&
+        !replying &&
+        !quoting &&
+        !files.length &&
+        !mentioned.length &&
+        !element &&
+        !talking,
       tabs: !scratch && (areaKey === "new" || !!conversationId),
       direct: !conversation || conversation.kind === "direct",
     },
@@ -390,16 +409,7 @@ export function Composer({
   const quoteConflict = quoting && (!!tab || !!element || !!suggest.pin || !!suggest.tool);
   const compactError = !compact
     ? undefined
-    : !conversationId ||
-        conversation?.id !== conversationId ||
-        conversation.kind !== "direct" ||
-        conversation.state !== "open" ||
-        conversation.agent_ids.length !== 1 ||
-        conversation.channel_id ||
-        conversation.routine_run_id ||
-        !access("chat") ||
-        !can("conversations.context") ||
-        !(mayCompactNow || mayQueue)
+    : !compactAvailable
       ? t("Use /compact in an open one-to-one AI chat where you can shorten history.")
       : replying ||
           quoting ||

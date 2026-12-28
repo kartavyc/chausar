@@ -25,6 +25,7 @@ export type ComposerActions = {
   quote: (words: string) => void;
   disabled: boolean;
   direct: boolean;
+  compact?: boolean;
   tabs: boolean;
 };
 

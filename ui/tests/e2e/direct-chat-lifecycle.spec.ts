@@ -135,7 +135,19 @@ test("a bare /compact in an empty chat never reaches the provider, ordinary text
   const { messages } = await setup(app, page);
   const before = await messages();
   app.ai.asked = [];
-  await editor(page).fill("/compact");
+  await editor(page).pressSequentially("/compa");
+  await page.getByRole("option", { name: /\/compact/ }).click();
+  await expect(editor(page)).toHaveValue("/compact");
+  await page.locator('input[type="file"][multiple]').setInputFiles({
+    name: "proof.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Sample draft"),
+  });
+  await expect(page.getByText(/Use \/compact on its own/)).toBeVisible();
+  await editor(page).press("Enter");
+  await expect(editor(page)).toHaveValue("/compact");
+  expect(await messages()).toEqual(before);
+  await page.getByRole("button", { name: "Remove proof.txt" }).click();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("There is no more history to shorten.", { exact: true })).toBeVisible();
   await expect(editor(page)).toHaveValue("");

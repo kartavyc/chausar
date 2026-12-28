@@ -173,6 +173,23 @@ export function useSuggest(
         sub: t("Ask something on the side"),
       });
   }
+  if (
+    actions.compact &&
+    !pin &&
+    !tools.chosen &&
+    !tabs.chosen &&
+    mark === "/" &&
+    start === 0 &&
+    found?.end === text.length &&
+    "compact".startsWith(typed)
+  ) {
+    options.push({
+      key: "compact-history",
+      insert: "/compact",
+      title: "/compact",
+      sub: t("Shorten chat history now or before the next reply. This can use AI credits."),
+    });
+  }
   // Reserve space for shortcuts without taking Enter away from an existing person or skill.
   if (shortcuts.fileMode || tools.mode || tabs.mode) options.length = 0;
   options.splice(Math.min(1, options.length), 0, ...shortcuts.items, ...tools.items, ...tabs.items);
