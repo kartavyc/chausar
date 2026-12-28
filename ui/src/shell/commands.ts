@@ -2,7 +2,7 @@ import { MessagesSquare, Keyboard, Languages, Moon, Plus, Sun } from "lucide-rea
 import { useOperations } from "@/engine";
 import { isMac } from "@/kit/format";
 import { typing, useShortcut } from "@/kit/keys";
-import { prefs } from "@/kit/prefs";
+import { chooseTheme, prefs } from "@/kit/prefs";
 import { useStore } from "@/kit/store";
 import type { Command } from "./feature";
 import { bindCommands, editingKey } from "./shortcuts";
@@ -54,14 +54,14 @@ const own: Command[] = [
     title: "Light appearance",
     icon: Sun,
     keywords: ["theme"],
-    run: () => prefs.set((p) => ({ ...p, theme: "light" })),
+    run: () => chooseTheme("light"),
   },
   {
     id: "dark",
     title: "Dark appearance",
     icon: Moon,
     keywords: ["theme", "night"],
-    run: () => prefs.set((p) => ({ ...p, theme: "dark" })),
+    run: () => chooseTheme("dark"),
   },
   {
     id: "language",
