@@ -407,6 +407,9 @@ export const hi = {
   "On the next screen, choose Sign in and confirm the right account in your browser.":
     "अगली स्क्रीन पर साइन इन चुनें और ब्राउज़र में सही खाते की पुष्टि करें।",
   "Review question from {name}": "{name} का सवाल देखें",
+  "Review question {number} from {name}": "{name} का सवाल नंबर {number} देखें",
+  "Question {number} for the same request. Review these answers separately.":
+    "उसी अनुरोध का सवाल नंबर {number} है। इन जवाबों को अलग से जाँचें।",
   "Tool question": "टूल का सवाल",
   "Answer by {time} or the question expires.": "{time} तक जवाब दें। इसके बाद सवाल बंद हो जाएगा।",
   "Decline question": "जवाब न दें",

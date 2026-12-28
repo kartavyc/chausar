@@ -8,7 +8,7 @@ import { dispatch, Document, type Element } from "./fake-dom";
 const { call, refetch, access } = vi.hoisted(() => ({
   call: vi.fn(),
   refetch: vi.fn(),
-  access: { owner: true, classified: true, effect: "send", workspace: "one" },
+  access: { owner: true, classified: true, effect: "send", workspace: "one", round: 1 },
 }));
 
 vi.mock("@/engine", () => ({
@@ -24,17 +24,26 @@ vi.mock("@/engine", () => ({
       refetch,
       data: [
         {
-          id: "form",
+          id: access.round === 1 ? "form" : "follow-up",
+          round: access.round,
           server: "Studio",
           destination: "fixture",
           tool: "record_note",
           expires_at: Date.now() + 60000,
-          message: "Choose a title",
+          message: access.round === 1 ? "Choose a title" : "Choose a subtitle",
           write:
             access.effect === "fetch"
               ? undefined
               : { effect: access.effect, arguments: { note: '"<img src=x>"' } },
-          fields: [{ name: "title", title: "Title", required: true, kind: "text", default_value: "Draft" }],
+          fields: [
+            {
+              name: "title",
+              title: "Title",
+              required: true,
+              kind: "text",
+              default_value: access.round === 1 ? "Draft" : "Subtitle",
+            },
+          ],
         },
       ],
     };
@@ -80,7 +89,7 @@ beforeEach(() => {
   host = doc.createElement("div");
   doc.body.appendChild(host);
   root = createRoot(host as unknown as HTMLElement);
-  Object.assign(access, { owner: true, classified: true, effect: "send", workspace: "one" });
+  Object.assign(access, { owner: true, classified: true, effect: "send", workspace: "one", round: 1 });
   prefs.set({ ...initial, language: "en" });
 });
 afterEach(async () => {
@@ -120,8 +129,44 @@ it.each(["en", "hi"] as const)(
       values: { title: "Draft" },
     });
     expect(refetch).toHaveBeenCalledOnce();
+
+    access.round = 2;
+    await render();
+    await click(hi ? "Studio का सवाल नंबर 2 देखें" : "Review question 2 from Studio");
+    expect(host.textContent).toContain(hi ? "उसी अनुरोध का सवाल नंबर 2" : "Question 2 for the same request");
+    expect(host.textContent).toContain("Choose a subtitle");
+    expect(host.textContent).toContain(hi ? "मूल अनुरोध" : "Original request");
+    expect(host.textContent).not.toContain(hi ? "जवाब भेजें और आगे बढ़ें" : "Send answers and continue");
+    await click(hi ? "जवाब जाँचें" : "Review answers");
+    expect(host.textContent).not.toContain("Draft");
+    expect(host.textContent).toContain("Subtitle");
+    expect(call).toHaveBeenCalledOnce();
+    await click(hi ? "जवाब भेजें और आगे बढ़ें" : "Send answers and continue");
+    expect(call).toHaveBeenLastCalledWith("mcp.answer_form", {
+      id: "follow-up",
+      accept: true,
+      reviewed_write: "send",
+      values: { title: "Subtitle" },
+    });
   },
 );
+
+it("keeps the new review open when the previous answer finishes late", async () => {
+  let finish!: () => void;
+  call.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+  await render();
+  await click("Review question from Studio");
+  await click("Review answers");
+  await click("Send answers and continue");
+  access.round = 2;
+  await render();
+  await click("Review question 2 from Studio");
+  await click("Review answers");
+  await act(async () => finish());
+  expect(host.textContent).toContain("Subtitle");
+  expect(host.textContent).not.toContain("Draft");
+  expect(call).toHaveBeenCalledOnce();
+});
 
 it("discards review across workspaces and declines without sending values", async () => {
   access.owner = false;

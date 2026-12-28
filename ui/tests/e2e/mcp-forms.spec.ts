@@ -104,7 +104,7 @@ test("review titled choices, defaults and empty selections in Hindi before sendi
   await expect(dialog).toBeHidden();
 });
 
-test("review the original action before answering a write on a server with no lookup tools", async ({
+test("review each question separately for one write on a server with no lookup tools", async ({
   page,
   app,
 }) => {
@@ -114,17 +114,29 @@ test("review the original action before answering a write on a server with no lo
   await app.call("mcp.test", { id }, ws);
   await app.call("mcp.classify", { id, tool: "lookup", effect: "send" }, ws);
   await app.open(page, "/chat", ws);
-  const work = app.call("mcp.studio.lookup", { mode: "empty" }, ws) as Promise<{ text: string }>;
+  const work = app.call("mcp.studio.lookup", { mode: "rounds" }, ws) as Promise<{ text: string }>;
   await page.getByRole("button", { name: "Review question from studio" }).click();
   const dialog = page.getByRole("dialog", { name: "Tool question" });
   await expect(dialog).toContainText("Original request");
-  await expect(dialog).toContainText('"empty"');
+  await expect(dialog).toContainText('"rounds"');
   await expect(dialog).toContainText("Declining cannot undo changes");
   const send = dialog.getByRole("button", { name: "Send answers and continue" });
   await expect(send).toHaveCount(0);
   await dialog.getByRole("button", { name: "Review answers" }).click();
   await expect(dialog).toContainText("No answers to send.");
   expect(await app.call("mcp.forms", {}, ws)).toHaveLength(1);
+  await send.click();
+  await page.getByRole("button", { name: "Review question 2 from studio" }).click();
+  await expect(dialog).toContainText("Question 2 for the same request");
+  await expect(dialog).toContainText("Name the milestone");
+  await expect(dialog).toContainText('"rounds"');
+  await expect(send).toHaveCount(0);
+  const review = dialog.getByRole("button", { name: "Review answers" });
+  await expect(review).toBeDisabled();
+  await dialog.getByRole("textbox", { name: /Milestone/ }).fill("milestone-42");
+  await review.click();
+  await expect(dialog).toContainText("milestone-42");
+  expect(JSON.stringify(await app.call("mcp.forms", {}, ws))).not.toContain("milestone-42");
   await send.click();
   expect((await work).text).toBe("accept");
   await expect(dialog).toBeHidden();

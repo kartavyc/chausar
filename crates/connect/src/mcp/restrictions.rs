@@ -76,8 +76,11 @@ impl Live {
         })
     }
 
-    pub(super) fn check_send(&self, handoff: Option<&dispatch::Handoff>) -> Result<()> {
-        handoff.map_or_else(|| self.check(), dispatch::Handoff::check)
+    pub(super) fn check_send(
+        &self,
+        handoff: Option<(dispatch::Handoff, rmcp::model::RequestId)>,
+    ) -> Result<()> {
+        handoff.map_or_else(|| self.check(), |(call, id)| call.check(id))
     }
 }
 
@@ -118,12 +121,12 @@ impl Transport<rmcp::RoleClient> for Stdio {
     ) -> impl Future<Output = std::io::Result<()>> + Send + 'static {
         let live = self.1.clone();
         let writer = self.2.clone();
-        let handoff = dispatch::handoff(&item).cloned();
+        let handoff = dispatch::handoff(&item);
         let send = self.0.send(item);
         async move {
             // The SDK can schedule several writes. Check after earlier messages flush.
             let _writer = writer.lock().await;
-            live.check_send(handoff.as_ref()).map_err(std::io::Error::other)?;
+            live.check_send(handoff).map_err(std::io::Error::other)?;
             send.await
         }
     }

@@ -4,14 +4,14 @@ use super::{McpServer, McpTool, email, get};
 use chausar_kernel::approval::{self, ApprovalState};
 use chausar_kernel::policy::{self, Autonomy, Question, Rule};
 use chausar_kernel::{Actor, Code, Ctx, Effect, Error, Facts, Result};
-use rmcp::model::{CallToolRequest, ClientJsonRpcMessage, ClientRequest};
+use rmcp::model::{CallToolRequest, ClientJsonRpcMessage, ClientRequest, RequestId};
 use serde_json::Value;
 use std::sync::{Arc, Mutex, OnceLock};
 
 enum State {
     Waiting,
     Rejected(Error),
-    HandedOff,
+    HandedOff(RequestId),
     Stopped,
 }
 
@@ -146,20 +146,22 @@ impl Drop for Pending {
 }
 
 /// The request may have waited in the SDK after the receipt and catalogue checks.
-pub(super) fn handoff(message: &ClientJsonRpcMessage) -> Option<&Handoff> {
+pub(super) fn handoff(message: &ClientJsonRpcMessage) -> Option<(Handoff, RequestId)> {
     let ClientJsonRpcMessage::Request(request) = message else { return None };
     let ClientRequest::CallToolRequest(tool) = &request.request else { return None };
-    tool.extensions.get::<Handoff>()
+    Some((tool.extensions.get::<Handoff>()?.clone(), request.id.clone()))
 }
 
 impl Handoff {
     /// A form continues the dispatched request. It must never admit a waiting
     /// request or consume the transport's one opportunity to send it.
-    pub(super) fn dispatched(&self) -> Option<&Ctx> {
-        matches!(*self.state.lock().unwrap_or_else(|p| p.into_inner()), State::HandedOff).then_some(&self.ctx)
+    pub(super) fn dispatched(&self) -> Option<(&Ctx, RequestId)> {
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let State::HandedOff(id) = &*state else { return None };
+        Some((&self.ctx, id.clone()))
     }
 
-    pub(super) fn check(&self) -> Result<()> {
+    pub(super) fn check(&self, id: RequestId) -> Result<()> {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         if !matches!(*state, State::Waiting) {
             return Err(denied());
@@ -171,7 +173,7 @@ impl Handoff {
             self.ctx.before_acting()
         };
         *state = match &result {
-            Ok(()) => State::HandedOff,
+            Ok(()) => State::HandedOff(id),
             Err(error) => State::Rejected(error.clone()),
         };
         result

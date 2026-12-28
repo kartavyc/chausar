@@ -19,8 +19,9 @@ import {
   initialDraft,
 } from "./tool-question-values";
 
-// Older engines only return questions for lookups.
+// Older engines return a single question without a round number.
 type QuestionForm = McpForm & {
+  round?: number;
   write?: { effect: Effect; arguments: Record<string, string> } | null;
 };
 
@@ -51,7 +52,7 @@ function Waiting() {
   const pending = useOp("mcp.forms", {}, { every: 2200, topics: ["mcp_servers"] });
   const [id, select] = useState<string>();
   if (!pending.data?.length || pending.error) return null;
-  const forms = pending.data;
+  const forms: QuestionForm[] = pending.data;
   const selected = forms.find((f) => f.id === id);
   return (
     <>
@@ -59,7 +60,11 @@ function Waiting() {
         {!selected &&
           forms.map((f) => (
             <Button key={f.id} kind="primary" icon={MessageSquareText} onClick={() => select(f.id)}>
-              <span className="truncate">{t("Review question from {name}", { name: f.server })}</span>
+              <span className="truncate">
+                {f.round && f.round > 1
+                  ? t("Review question {number} from {name}", { number: f.round, name: f.server })
+                  : t("Review question from {name}", { name: f.server })}
+              </span>
             </Button>
           ))}
       </div>
@@ -68,7 +73,8 @@ function Waiting() {
           key={selected.id}
           form={selected}
           close={() => {
-            select(undefined);
+            // Polling can deliver a follow-up before the previous submission resolves.
+            select((current) => (current === selected.id ? undefined : current));
             void pending.refetch();
           }}
         />
@@ -153,6 +159,13 @@ function Question({ form, close }: { form: QuestionForm; close: () => void }) {
             <bdi>{form.destination}</bdi>
           </p>
         </div>
+        {form.round && form.round > 1 && (
+          <p className="font-medium">
+            {t("Question {number} for the same request. Review these answers separately.", {
+              number: form.round,
+            })}
+          </p>
+        )}
         {form.write && (
           <section className="space-y-2 rounded-md border border-line-strong p-3">
             <h3 className="font-medium">{t("Original request")}</h3>

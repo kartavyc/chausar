@@ -6,16 +6,21 @@ use super::*;
 use chausar_kernel::{Actor, policy};
 use rmcp::model::{
     ElicitRequestParams, ElicitResult, ElicitationAction, ElicitationCapability, FormElicitationCapability,
-    ProtocolVersion,
+    ProtocolVersion, RequestId,
 };
 use rmcp::service::{InboundStreamOrigin, RequestContext};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use write::McpFormWrite;
 
+// All rounds share the original deadline and one tools/call.
+const MAX_QUESTIONS: usize = 4;
+const ANSWER_WINDOW: Duration = Duration::from_secs(85);
+
 #[derive(Clone, Serialize, JsonSchema)]
 struct McpForm {
     id: String,
+    round: usize,
     server_id: String,
     server: String,
     destination: String,
@@ -48,9 +53,11 @@ struct Call {
     effect: Effect,
     access: String,
     handoff: dispatch::Handoff,
+    http: bool,
     write: Option<McpFormWrite>,
     clock: progress::Clock,
     deadline: tokio::time::Instant,
+    expires_at: Ms,
     stop: CancellationToken,
 }
 struct Waiting {
@@ -65,7 +72,7 @@ struct Active {
     last_used: Option<tokio::time::Instant>,
     call: Option<Call>,
     waiting: Option<Waiting>,
-    asked: bool,
+    questions: Vec<RequestId>,
 }
 /// Each transport owns a separate instance, including after reconnect.
 /// The protocol allows a question without a parent ID over stdio. If more
@@ -85,6 +92,7 @@ impl Active {
             c.stop.cancel();
         }
         self.waiting = None;
+        self.questions.clear();
     }
     fn pending(&self, ws: &str, host: bool) -> Option<(&Call, &Waiting)> {
         let c = self.call.as_ref()?;
@@ -139,7 +147,6 @@ impl Session {
         let mut active = self.state();
         active.clear();
         active.count += 1;
-        active.asked = false;
         if active.count == 1 {
             active.call = call;
         }
@@ -180,6 +187,7 @@ impl Session {
             }
             _ => return self.other(),
         };
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         self.start(Some(Call {
             workspace: s.workspace_id.clone(),
             server_id: s.id.clone(),
@@ -191,10 +199,12 @@ impl Session {
             access,
             effect: t.effect,
             handoff: handoff.clone(),
+            http: matches!(s.transport, Transport::Http { .. }),
             write,
             stop: c.cancel.child_token(),
             clock,
-            deadline: tokio::time::Instant::now() + Duration::from_secs(85),
+            deadline: tokio::time::Instant::now() + ANSWER_WINDOW,
+            expires_at: (now + ANSWER_WINDOW).as_millis() as Ms,
         }))
     }
 }
@@ -231,12 +241,7 @@ impl rmcp::ClientHandler for Session {
         let ElicitRequestParams::FormElicitationParams { message, requested_schema, .. } = request else {
             return decline();
         };
-        if self.legacy_sse
-            || matches!(
-                context.extensions.get::<InboundStreamOrigin>(),
-                Some(InboundStreamOrigin::Unassociated)
-            )
-        {
+        if self.legacy_sse || context.ct.is_cancelled() {
             return decline();
         }
         let Some(peer) = context.peer.peer_info() else {
@@ -245,22 +250,48 @@ impl rmcp::ClientHandler for Session {
         let Some(fields) = fields::parse(&message, &requested_schema, &peer.protocol_version) else {
             return decline();
         };
-        let (tx, rx) = oneshot::channel();
-        let (stop, deadline, _pause) = {
+        let Some(call) = self.state().call.clone() else { return decline() };
+        let Some((original, id)) = call.handoff.dispatched() else { return decline() };
+        // Only stdio lacks a stream identifier. An HTTP question must be
+        // on this tools/call's response stream, even on a reused client.
+        match context.extensions.get::<InboundStreamOrigin>() {
+            Some(InboundStreamOrigin::OutboundRequest(parent)) if call.http && parent == &id => {}
+            None if !call.http => {}
+            _ => return decline(),
+        }
+        let (_pause, round) = {
             let mut active = self.state();
-            let Some(call) = active.call.clone() else {
-                return decline();
-            };
-            let Some(original) = call.handoff.dispatched() else { return decline() };
-            let left = call.deadline.saturating_duration_since(tokio::time::Instant::now());
-            if active.asked || left.is_zero() || call.stop.is_cancelled() {
+            if active.questions.len() >= MAX_QUESTIONS
+                || active.questions.contains(&context.id)
+                || call.stop.is_cancelled()
+                || tokio::time::Instant::now() >= call.deadline
+            {
                 return decline();
             }
+            // Keep this exclusive pause through review and hand-off, even
+            // after take() has removed the pending form from the list.
             let Some(pause) = call.clock.pause() else { return decline() };
-            active.asked = true;
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+            active.questions.push(context.id.clone());
+            (pause, active.questions.len())
+        };
+        // A decline, cancellation, lost answer or dropped handler ends all
+        // questions for this call. Only an accepted answer opens another round.
+        let stop_questions = call.stop.drop_guard_ref();
+        if round > 1 && original.before_acting().is_err() {
+            return decline();
+        }
+        let (tx, rx) = oneshot::channel();
+        {
+            let mut active = self.state();
+            if tokio::time::Instant::now() >= call.deadline
+                || call.stop.is_cancelled()
+                || context.ct.is_cancelled()
+            {
+                return decline();
+            }
             let form = McpForm {
                 id: new_id("form"),
+                round,
                 server_id: call.server_id,
                 server: call.title,
                 destination: call.destination,
@@ -269,18 +300,21 @@ impl rmcp::ClientHandler for Session {
                 write: call.write,
                 message,
                 fields,
-                expires_at: (now + left).as_millis() as Ms,
+                expires_at: call.expires_at,
             };
             active.waiting = Some(Waiting { form, answer: tx, cancelled: context.ct.clone() });
-            (call.stop, call.deadline, pause)
-        };
+        }
         let cancel = || ElicitResult::new(ElicitationAction::Cancel);
-        Ok(tokio::select! { biased;
-            _=stop.cancelled()=>cancel(),
+        let result = tokio::select! { biased;
+            _=call.stop.cancelled()=>cancel(),
             _=context.ct.cancelled()=>cancel(),
-            _=tokio::time::sleep_until(deadline)=>cancel(),
+            _=tokio::time::sleep_until(call.deadline)=>cancel(),
             answer=rx=>answer.unwrap_or_else(|_|cancel())
-        })
+        };
+        if matches!(result.action, ElicitationAction::Accept) {
+            stop_questions.disarm();
+        }
+        Ok(result)
     }
 }
 
@@ -295,7 +329,7 @@ fn gone() -> Error {
 }
 
 fn hand_off(c: &Ctx, call: &Call, live: &Running, w: Waiting, result: ElicitResult) -> Result<()> {
-    let original = call.handoff.dispatched().ok_or_else(gone)?;
+    let (original, _) = call.handoff.dispatched().ok_or_else(gone)?;
     let autonomy = original.autonomy()?;
     // Reuse the original dispatch guards, including tool scope, installation,
     // explicit approvals and later denials. This never issues another tools/call.

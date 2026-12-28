@@ -1,5 +1,7 @@
 //! Form answers are ephemeral and can only reach the live request that asked for them.
 mod common;
+#[path = "mcp_forms/rounds.rs"]
+mod rounds;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response, Sse, sse::Event};
 use axum::routing::post;
@@ -288,11 +290,12 @@ async fn a_lost_write_result_stays_uncertain_after_answering() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_approved_send_still_needs_a_separate_answer_and_obeys_new_denials() {
-    for deny in [false, true] {
+    for (follow_up, deny) in [(false, true), (true, true), (true, false)] {
         let (k, c, id) = local().await;
         classify(&c, &id, "send").await;
         let agent = testkit::agent(&k, "lookup");
-        let input = json!({"mode":"approved"});
+        let mode = if follow_up { "approved-rounds" } else { "approved" };
+        let input = json!({"mode":mode});
         let err = agent.call(TOOL, input).await.unwrap_err();
         assert_eq!(err.code, Code::ApprovalRequired);
         let data = err.data.unwrap();
@@ -306,6 +309,20 @@ async fn an_approved_send_still_needs_a_separate_answer_and_obeys_new_denials() 
         let f = wait_for(&c, None).await;
         assert_eq!(f["write"]["effect"], "send");
         assert!(agent.call("mcp.answer_form", reviewed(&f)).await.is_err());
+        let answer = if follow_up {
+            c.call("mcp.answer_form", reviewed(&f)).await.unwrap();
+            let next = wait_for(&c, None).await;
+            assert_eq!(next["round"], 2);
+            assert_eq!(next["write"], f["write"]);
+            assert_eq!(next["run_id"], f["run_id"]);
+            assert!(c.call("mcp.answer_form", reviewed(&f)).await.is_err());
+            let mut answer = reviewed(&next);
+            answer["values"] = json!({"notes":"milestone-42"});
+            assert!(agent.call("mcp.answer_form", answer.clone()).await.is_err());
+            answer
+        } else {
+            reviewed(&f)
+        };
         if deny {
             c.call(
                 "permissions.save",
@@ -314,11 +331,12 @@ async fn an_approved_send_still_needs_a_separate_answer_and_obeys_new_denials() 
             .await
             .unwrap();
         }
-        assert_eq!(c.call("mcp.answer_form", reviewed(&f)).await.is_err(), deny);
+        assert_eq!(c.call("mcp.answer_form", answer).await.is_err(), deny);
         testkit::eventually("tool completion", || request().result.is_some()).await;
         let out = request().result.unwrap();
         assert_eq!(out["text"], if deny { "cancel" } else { "accept" }, "{out}");
         assert!(!in_db(&k, "sample-note-573"));
+        assert!(!in_db(&k, "milestone-42"));
     }
 }
 

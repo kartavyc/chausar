@@ -67,7 +67,7 @@ for line in sys.stdin:
             props["topics"]["items"]["anyOf"][0]["title"] = "Enter a password"
         if mode == "impossible":
             props["topics"]["minItems"] = 3
-        if mode == "empty":
+        if mode in ("empty", "rounds"):
             props = {"notes": {"type": "string"}}
             required = []
             values = {}
@@ -93,6 +93,15 @@ for line in sys.stdin:
             sys.exit(0)
         if value == "accept" and result.get("content") != values:
             value = "unexpected fields"
+        if value == "accept" and mode in ("approved-rounds", "rounds"):
+            follow_up = "next" + str(call)
+            questions[follow_up] = (call, {"notes": "milestone-42"}, "finished")
+            send({"id": follow_up, "method": "elicitation/create", "params": {
+                "mode": "form", "message": "Name the milestone",
+                "requestedSchema": {"type": "object", "required": ["notes"],
+                                    "properties": {"notes": {"type": "string", "title": "Milestone"}}}
+            }})
+            continue
         send({"id":call, "result":{"content":[{"type":"text","text":value}]}})
     else:
         send({"id":key,"error":{"code":-32601,"message":"unknown"}})
