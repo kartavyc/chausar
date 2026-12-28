@@ -205,9 +205,9 @@ impl OwnAct {
     }
 }
 /// The answer to an `OwnAct`. A yes is for that one request.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Permit {
     Yes,
+    Reviewed(chausar_kernel::approval::native::Reply),
     No,
 }
 

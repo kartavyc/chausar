@@ -9,6 +9,7 @@ use crate::private::Private;
 use crate::rpc::{CallError, Incoming, Peer};
 use crate::runtime::*;
 use crate::{attach, bridge, fault, schema};
+use chausar_kernel::approval::native::{NativePermissionDelivery as Delivery, Reply};
 use chausar_kernel::{Code, Error, Result, new_id};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -457,17 +458,24 @@ fn cancelled() -> Value {
     json!({ "outcome": { "outcome": "cancelled" } })
 }
 
+struct NativeAction<'a> {
+    act: &'a OwnAct,
+    permission: Option<Reply>,
+}
+
 async fn allow_native(
     peer: &Peer,
     id: Value,
     options: &Value,
     events: &mpsc::Sender<TurnEvent>,
     req: &TurnRequest,
-    act: Option<&OwnAct>,
+    action: Option<NativeAction<'_>>,
     deny: impl FnOnce(),
 ) {
+    let (act, mut permission) = action.map_or((None, None), |a| (Some(a.act), a.permission));
     let reply = choose(options, true);
     let mut denied_by_policy = false;
+    let mut stopped = false;
     if reply["outcome"]["outcome"] == "selected" {
         // After an allow reply the provider can act without sending any further tool updates.
         let guard = tokio::select! {
@@ -475,12 +483,14 @@ async fn allow_native(
             _ = req.cancel.cancelled() => None,
             guard = async {
                 if events.send(TurnEvent::ToolActivity).await.is_err() || req.cancel.is_cancelled() {
+                    stopped = true;
                     return None;
                 }
                 match req.tools.before_native_action(act).await {
                     Ok(guard) => Some(guard),
                     Err(e) => {
                         denied_by_policy = e.code == Code::Denied;
+                        stopped = e.code == Code::Cancelled;
                         tracing::warn!(code = ?e.code, "native tool activity could not be recorded");
                         None
                     }
@@ -495,7 +505,7 @@ async fn allow_native(
                 }
                 guard(write)
             });
-            let send = peer.reply_guarded(id.clone(), reply, dispatch);
+            let send = peer.reply_guarded(id.clone(), reply, dispatch, permission.take());
             let sent = tokio::select! {
                 biased;
                 sent = tokio::time::timeout(QUICK, send) => sent.ok(),
@@ -514,6 +524,13 @@ async fn allow_native(
                 }
             }
         }
+    }
+    if let Some(permission) = permission {
+        permission.finish(if stopped || req.cancel.is_cancelled() {
+            Delivery::Cancelled
+        } else {
+            Delivery::Withheld
+        });
     }
     deny();
     peer.reply(id, cancelled()).await;
@@ -574,8 +591,13 @@ impl Asks {
     ) {
         self.ids.retain(|(id, _)| *id != ask.id);
         let permission_notice = match got {
-            Some(Permit::Yes) => {
-                allow_native(peer, ask.id, &ask.options, events, req, Some(&ask.act), || {
+            Some(permit @ (Permit::Yes | Permit::Reviewed(_))) => {
+                let permission = match permit {
+                    Permit::Reviewed(reply) => Some(reply),
+                    _ => None,
+                };
+                let action = NativeAction { act: &ask.act, permission };
+                allow_native(peer, ask.id, &ask.options, events, req, Some(action), || {
                     story.deny_tool(&ask.tool_call, &ask.act.request);
                 })
                 .await;

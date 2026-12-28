@@ -51,6 +51,11 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         version: 7,
         sql: "CREATE TABLE receipt_calls(call_id TEXT NOT NULL, receipt_id TEXT NOT NULL REFERENCES receipts(id) ON DELETE CASCADE, attempt INTEGER NOT NULL, run_id TEXT NOT NULL, workspace_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(call_id, receipt_id)) STRICT; CREATE INDEX receipt_calls_receipt ON receipt_calls(receipt_id);",
     },
+    Migration {
+        module: "kernel",
+        version: 8,
+        sql: "ALTER TABLE approvals ADD COLUMN native_permission_delivery TEXT CHECK(native_permission_delivery IN ('waiting','withheld','cancelled','uncertain','sent'));",
+    },
 ];
 
 crate::machine! {

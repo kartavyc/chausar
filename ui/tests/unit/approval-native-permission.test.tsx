@@ -62,7 +62,9 @@ const run = {
   error: { code: "uncertain", message: "Sample internal details" },
 } satisfies Pick<Run, "id" | "agent_id" | "workspace_id" | "state" | "error">;
 
-const card = (changes?: Partial<Approval>) =>
+type Evidence = Parameters<typeof ownPermissionStanding>[0]["native_permission_delivery"];
+
+const card = (changes?: Partial<Approval> & { native_permission_delivery?: Evidence }) =>
   renderToStaticMarkup(<ApprovalCard approval={{ ...request, ...changes }} said />);
 
 afterEach(() => {
@@ -113,6 +115,36 @@ it("distinguishes explicit cancellation from an approval with unconfirmed delive
   expect(html).toContain("Ask the agent for a new permission request");
   expect(html).not.toContain("Approval recorded");
   expect(read.mock.calls.some(([op]) => op === "runs.get")).toBe(false);
+});
+
+it.each([
+  ["waiting", "Sending permission", "अनुमति भेजी जा रही है"],
+  ["withheld", "Permission withheld", "अनुमति रोक दी गई"],
+  ["cancelled", "Permission delivery cancelled", "अनुमति भेजना रद्द हुआ"],
+  ["uncertain", "Permission delivery uncertain", "अनुमति भेजे जाने की पुष्टि नहीं है"],
+  ["sent", "Permission sent", "अनुमति भेजी गई"],
+] as const)("uses the request's saved %s evidence in the card and history", (evidence, en, hi) => {
+  const saved = { ...request, native_permission_delivery: evidence };
+  expect(ownPermissionStanding(saved)?.[1]).toBe(en);
+  expect(card(saved)).toContain(en);
+  prefs.set((p) => ({ ...p, language: "hi" }));
+  expect(card(saved)).toContain(hi);
+});
+
+it("shows sent permission separately from tool activity", () => {
+  const html = card({ native_permission_delivery: "sent" });
+  expect(html).toContain(
+    "Chausar sent the permission reply to the program. Check the run for tool activity.",
+  );
+  expect(html).not.toContain(">Done<");
+  expect(html).not.toContain("Permission delivery is unconfirmed");
+});
+
+it("shows uncertainty for this request even without access to the run", () => {
+  mayReadRun.mockReturnValue(false);
+  const html = card({ native_permission_delivery: "uncertain" });
+  expect(html).toContain("The permission may have reached the program");
+  expect(html).not.toContain("Open the run");
 });
 
 it("reads the saved state if the provider stops waiting while the owner answers", () => {

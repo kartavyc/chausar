@@ -110,6 +110,7 @@ async fn simultaneous_identical_acp_actions_need_separate_decisions() {
         assert_eq!(first["summary"], second["summary"]);
         assert!(text(&first, "summary").contains("echo sample"));
         for approval in [&first, &second] {
+            assert_eq!(approval["native_permission_delivery"], "waiting");
             let act = &approval["input"]["act"];
             let request_id = act["request_id"].as_str().expect("local permission request ID");
             assert!(act["request"].get("toolCallId").is_none());
@@ -131,6 +132,7 @@ async fn simultaneous_identical_acp_actions_need_separate_decisions() {
         let pending = d.ok("approvals.list", json!({"state":"pending"})).await;
         let [pending] = pending.as_array().unwrap().as_slice() else { panic!("one decision still pending") };
         assert_eq!(pending["id"], second["id"]);
+        assert_eq!(pending["native_permission_delivery"], "waiting");
         assert_eq!(receipts(&d, &run).len(), 1);
 
         d.ok("approvals.answer", answer(&second, &second["facts"]["bound"], false)).await;
@@ -138,6 +140,11 @@ async fn simultaneous_identical_acp_actions_need_separate_decisions() {
         assert_ne!(refused["id"], allowed["id"]);
         assert_eq!(refused["result"]["outcome"], json!({"outcome":"selected","optionId":"no"}));
         d.until(&run, "done").await;
+        let history = d.ok("approvals.list", json!({})).await;
+        for (request, expected) in [(&first, "sent"), (&second, "withheld")] {
+            let saved = history.as_array().unwrap().iter().find(|item| item["id"] == request["id"]).unwrap();
+            assert_eq!(saved["native_permission_delivery"], expected);
+        }
         assert_eq!(receipts(&d, &run).len(), 1);
         d.k.shutdown().await;
     }
@@ -160,7 +167,9 @@ async fn stopping_an_acp_turn_withdraws_both_unanswered_parallel_permissions() {
     let d = d.restart().await;
     for approval in approvals {
         let id = &approval["id"];
-        assert_eq!(d.ok("approvals.get", json!({"id":id})).await["state"], "withdrawn");
+        let saved = d.ok("approvals.get", json!({"id":id})).await;
+        assert_eq!(saved["state"], "withdrawn");
+        assert_eq!(saved["native_permission_delivery"], "cancelled");
         assert!(d.call("approvals.answer", json!({"id":id,"approve":true})).await.is_err());
     }
     d.k.shutdown().await;
@@ -217,6 +226,8 @@ async fn stopping_an_acp_turn_after_approval_cancels_it_and_keeps_review_require
 
     let d = d.restart().await;
     assert_eq!(d.run(&run).await["error"]["code"], "uncertain");
+    let saved = d.ok("approvals.get", json!({"id":approval["id"]})).await;
+    assert_eq!(saved["native_permission_delivery"], "sent");
     assert_eq!(receipts(&d, &run), expected);
     for input in [json!({"id":run}), json!({"id":run,"note":"  "})] {
         assert_eq!(d.call("runs.resume", input).await.unwrap_err().code, Code::Uncertain);
@@ -299,6 +310,7 @@ async fn a_deny_saved_after_the_acp_card_is_answered_blocks_the_approved_job() {
     let checked = d.ok("approvals.get", json!({"id":approval["id"]})).await;
     assert_eq!(checked["state"], "failed");
     assert_eq!(checked["result"]["code"], "denied");
+    assert_eq!(checked["native_permission_delivery"], "withheld");
     assert!(receipts(&d, &run).is_empty());
     d.ok("runs.stop", json!({"id":run})).await;
     d.k.shutdown().await;
@@ -321,6 +333,20 @@ async fn the_acp_writer_refuses_a_deny_committed_after_its_dispatch_record() {
     let checked = d.ok("approvals.get", json!({"id":approval["id"]})).await;
     assert_eq!(checked["state"], "done");
     assert_eq!(checked["result"]["allowed"], true);
+    assert_eq!(checked["native_permission_delivery"], "withheld");
+    let events: Vec<_> =
+        d.k.db()
+            .events_after(0, 10_000)
+            .unwrap()
+            .into_iter()
+            .filter(|e| {
+                e.topic == "approvals"
+                    && e.kind == "delivery_changed"
+                    && e.entity_id == approval["id"].as_str().unwrap()
+            })
+            .map(|e| e.data)
+            .collect();
+    assert_eq!(events.last(), Some(&json!({"native_permission_delivery":"withheld"})));
     assert_eq!(receipts(&d, &run), [json!({"provider_id":PROVIDER,"turn":1})]);
     d.ok("runs.stop", json!({"id":run})).await;
     d.k.shutdown().await;

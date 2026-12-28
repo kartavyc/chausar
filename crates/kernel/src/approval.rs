@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+pub mod native;
+
 crate::machine! {
     /// A question only the owner can answer.
     ApprovalMachine: "approval" on "approvals";
@@ -51,6 +53,9 @@ pub struct Approval {
     pub state: ApprovalState,
     pub answer_note: Option<String>,
     pub result: Option<Value>,
+    /// Delivery of the one-time permission reply over ACP. Absent on older requests and other approvals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_permission_delivery: Option<native::NativePermissionDelivery>,
     pub expires_at: Ms,
     pub created_at: Ms,
     pub updated_at: Ms,
@@ -95,6 +100,7 @@ fn load(r: &rusqlite::Row) -> rusqlite::Result<Approval> {
         state: crate::db::enum_col(r, "state")?,
         answer_note: r.get("answer_note")?,
         result: r.get::<_, Option<String>>("result")?.and_then(|s| serde_json::from_str(&s).ok()),
+        native_permission_delivery: native::load(r)?,
         expires_at: r.get("expires_at")?,
         created_at: r.get("created_at")?,
         updated_at: r.get("updated_at")?,
@@ -145,9 +151,10 @@ pub(crate) fn ask(tx: &Tx, a: Ask) -> Result<Approval> {
     }
     let id = new_id("apr");
     let summary = a.facts.summary.clone().unwrap_or_else(|| a.title.to_string());
+    let delivery = native::initial(a.tool, a.input);
     tx.execute(
-        "INSERT INTO approvals(id,workspace_id,tool,title,summary,effect,input,facts,because,actor,agents,digest,state,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?)",
-        params![id, a.ws, a.tool, a.title, summary, crate::db::enum_str(&a.effect)?, a.input.to_string(), serde_json::to_string(a.facts)?, a.decision.because, actor, serde_json::to_string(a.agents)?, digest, tx.now + 7 * DAY, tx.now, tx.now],
+        "INSERT INTO approvals(id,workspace_id,tool,title,summary,effect,input,facts,because,actor,agents,digest,state,expires_at,created_at,updated_at,native_permission_delivery) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?)",
+        params![id, a.ws, a.tool, a.title, summary, crate::db::enum_str(&a.effect)?, a.input.to_string(), serde_json::to_string(a.facts)?, a.decision.because, actor, serde_json::to_string(a.agents)?, digest, tx.now + 7 * DAY, tx.now, tx.now, delivery],
     )?;
     tx.emit(NewEvent::new(a.ws, "approvals", "created", &id, json!({"tool": a.tool, "summary": summary})))?;
     tx.enqueue(
@@ -610,6 +617,7 @@ impl JobHandler for ApprovalExpiry {
 /// A call approved just before a crash may or may not have run. Its receipt, if any, says which.
 pub(crate) fn recover(k: &Kernel) -> Result<()> {
     k.db().write(|tx| {
+        native::recover(tx)?;
         let ids: Vec<(String, String)> = {
             let mut q = tx.prepare("SELECT id, workspace_id FROM approvals WHERE state='approved'")?;
             q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?

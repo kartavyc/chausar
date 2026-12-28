@@ -1,7 +1,8 @@
 //! A child program that speaks JSON, one value per line, on its standard streams.
 
 use crate::runtime::{DispatchGuard, PromptGuard};
-use chausar_kernel::{Error, Result};
+use chausar_kernel::approval::native::{NativePermissionDelivery as Delivery, Reply};
+use chausar_kernel::{Code, Error, Result};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::future::poll_fn;
@@ -73,7 +74,13 @@ impl Launch {
 
 struct Outgoing {
     line: String,
-    guarded: Option<(DispatchGuard, oneshot::Sender<Result<bool>>)>,
+    guarded: Option<Guarded>,
+}
+
+struct Guarded {
+    check: DispatchGuard,
+    receipt: oneshot::Sender<Result<bool>>,
+    permission: Option<Reply>,
 }
 
 fn poll_frame(
@@ -102,33 +109,48 @@ fn poll_frame(
 async fn write_guarded(
     input: &mut (impl AsyncWrite + Unpin),
     line: &[u8],
-    guard: &DispatchGuard,
-    mut reply: oneshot::Sender<Result<bool>>,
+    Guarded { check, mut receipt, mut permission }: Guarded,
     stop: &CancellationToken,
 ) -> bool {
     let mut written = 0;
-    let sent = poll_fn(|cx| {
-        loop {
-            if reply.poll_closed(cx).is_ready() || stop.is_cancelled() {
-                return Poll::Ready(None);
-            }
-            let mut attempt = Poll::Pending;
-            if let Err(error) = guard(&mut || {
-                if !reply.is_closed() && !stop.is_cancelled() {
-                    attempt = poll_frame(input, line, &mut written, cx);
+    let sent = if receipt.is_closed() || stop.is_cancelled() {
+        None
+    } else if let Err(error) = permission.as_mut().map_or(Ok(()), Reply::begin) {
+        Some(Err(error))
+    } else {
+        poll_fn(|cx| {
+            loop {
+                if receipt.poll_closed(cx).is_ready() || stop.is_cancelled() {
+                    return Poll::Ready(None);
                 }
-            }) {
-                return Poll::Ready(Some(Err(error)));
+                let mut attempt = Poll::Pending;
+                if let Err(error) = check(&mut || {
+                    if !receipt.is_closed() && !stop.is_cancelled() {
+                        attempt = poll_frame(input, line, &mut written, cx);
+                    }
+                }) {
+                    return Poll::Ready(Some(Err(error)));
+                }
+                if attempt.is_pending() && (receipt.is_closed() || stop.is_cancelled()) {
+                    return Poll::Ready(None);
+                }
+                if let ControlFlow::Break(sent) = ready!(attempt) {
+                    return Poll::Ready(Some(Ok(sent)));
+                }
             }
-            if attempt.is_pending() && (reply.is_closed() || stop.is_cancelled()) {
-                return Poll::Ready(None);
-            }
-            if let ControlFlow::Break(sent) = ready!(attempt) {
-                return Poll::Ready(Some(Ok(sent)));
-            }
+        })
+        .await
+    };
+    if let Some(permission) = permission {
+        if matches!(&sent, Some(Ok(true))) {
+            permission.finish(Delivery::Sent);
+        } else if written == 0 {
+            let cancelled =
+                sent.is_none() || matches!(&sent, Some(Err(error)) if error.code == Code::Cancelled);
+            permission.finish(if cancelled { Delivery::Cancelled } else { Delivery::Withheld });
         }
-    })
-    .await;
+        // A partial frame or a failed flush leaves the write-ahead uncertainty in place.
+    }
     let open = !stop.is_cancelled()
         && match &sent {
             Some(Ok(sent)) => *sent,
@@ -139,7 +161,7 @@ async fn write_guarded(
         stop.cancel();
     }
     if let Some(sent) = sent {
-        let _ = reply.send(sent);
+        let _ = receipt.send(sent);
     }
     open
 }
@@ -152,8 +174,8 @@ async fn write_lines(
 ) {
     while let Some(Outgoing { mut line, guarded }) = lines.recv().await {
         line.push('\n');
-        if let Some((guard, reply)) = guarded {
-            if !write_guarded(&mut input, line.as_bytes(), &guard, reply, &stop).await {
+        if let Some(guarded) = guarded {
+            if !write_guarded(&mut input, line.as_bytes(), guarded, &stop).await {
                 drop(lines);
                 // Keep stdin open until the child exits. Some readers treat EOF as a delimiter.
                 gone.cancelled().await;
@@ -282,23 +304,25 @@ impl Process {
                 dispatch();
                 Ok(())
             }),
+            None,
         )
         .await
     }
 
-    pub(crate) async fn send_dispatch_guarded(&self, v: &Value, guard: DispatchGuard) -> Result<bool> {
+    pub(crate) async fn send_dispatch_guarded(
+        &self,
+        v: &Value,
+        check: DispatchGuard,
+        permission: Option<Reply>,
+    ) -> Result<bool> {
         let (reply, sent) = oneshot::channel();
-        if !self.queue(v, Some((guard, reply))).await {
+        if !self.queue(v, Some(Guarded { check, receipt: reply, permission })).await {
             return Ok(false);
         }
         sent.await.unwrap_or(Ok(false))
     }
 
-    async fn queue(
-        &self,
-        v: &Value,
-        guarded: Option<(DispatchGuard, oneshot::Sender<Result<bool>>)>,
-    ) -> bool {
+    async fn queue(&self, v: &Value, guarded: Option<Guarded>) -> bool {
         let to = self.stdin.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let Some(to) = to.filter(|_| !self.is_gone()) else { return false };
         to.send(Outgoing { line: v.to_string(), guarded }).await.is_ok()

@@ -7,6 +7,7 @@
 //! holds it (`OwnAct::effect`), and a yes is for this one request: `Facts.content` covers all of it.
 
 use crate::run::{self, RunState};
+use chausar_kernel::approval::native::{NativePermissionDelivery as Delivery, Reply};
 use chausar_kernel::approval::{self, ApprovalEvent, ApprovalMachine, ApprovalState};
 use chausar_kernel::shown::Shown;
 use chausar_kernel::{Code, Ctx, Effect, Error, Facts, Op, Result, Setup, Tx};
@@ -17,7 +18,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
-pub(crate) const OP: &str = "runs.own_tool";
+pub(crate) const OP: &str = chausar_kernel::approval::native::TOOL;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -211,7 +212,9 @@ pub(crate) async fn ask(
             return Ok(Permit::No);
         }
     };
-    let mut open = Open { ctx, id, answered: false };
+    let reply =
+        act.request_id.as_ref().filter(|id| !id.is_empty()).map(|_| Reply::new(ctx, &id)).transpose()?;
+    let mut open = Open { ctx, id, answered: false, reply };
     card(&open.id)?;
     loop {
         let request = ctx.read(|db| approval::get(db, &open.id))?;
@@ -223,10 +226,16 @@ pub(crate) async fn ask(
             }
             ApprovalState::Done if request.input == input => {
                 open.answered = true;
-                return Ok(Permit::Yes);
+                return Ok(open.reply.take().map_or(Permit::Yes, Permit::Reviewed));
             }
             _ => {
                 open.answered = true;
+                if let Some(reply) = open.reply.take() {
+                    let cancelled = ctx.cancel.is_cancelled()
+                        || matches!(request.state, ApprovalState::Expired | ApprovalState::Withdrawn)
+                        || request.result.as_ref().is_some_and(|r| r["code"] == "cancelled");
+                    reply.finish(if cancelled { Delivery::Cancelled } else { Delivery::Withheld });
+                }
                 return Ok(Permit::No);
             }
         }
@@ -254,6 +263,7 @@ struct Open<'a> {
     ctx: &'a Ctx,
     id: String,
     answered: bool,
+    reply: Option<Reply>,
 }
 impl Drop for Open<'_> {
     fn drop(&mut self) {

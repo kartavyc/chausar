@@ -31,11 +31,19 @@ export const hi = {
   "Decline permission": "अनुमति देने से मना करें",
   "Checking approval": "मंज़ूरी की जाँच हो रही है",
   "Approval recorded": "मंज़ूरी दर्ज हुई",
+  "Sending permission": "अनुमति भेजी जा रही है",
   "Permission withheld": "अनुमति रोक दी गई",
   "Permission declined": "अनुमति देने से मना किया गया",
   "Permission request expired": "अनुमति माँगने की समय-सीमा खत्म हुई",
   "Permission request cancelled": "अनुमति का अनुरोध रद्द हुआ",
   "Permission delivery cancelled": "अनुमति भेजना रद्द हुआ",
+  "Permission delivery uncertain": "अनुमति भेजे जाने की पुष्टि नहीं है",
+  "Permission sent": "अनुमति भेजी गई",
+  "Chausar held back the permission reply.": "Chausar ने अनुमति का जवाब रोक लिया।",
+  "The permission may have reached the program. Check what happened before trying again.":
+    "हो सकता है कि प्रोग्राम को अनुमति मिल गई हो। दोबारा कोशिश करने से पहले जाँचें कि क्या हुआ।",
+  "Chausar sent the permission reply to the program. Check the run for tool activity.":
+    "Chausar ने प्रोग्राम को अनुमति का जवाब भेजा। टूल ने क्या किया, यह काम के विवरण में देखें।",
   "Ask the agent for a new permission request if you still need this action.":
     "अगर यह काम अब भी ज़रूरी है, तो एजेंट से फिर अनुमति माँगने को कहें।",
   "Permission delivery is unconfirmed. Check the run for tool activity.":

@@ -67,6 +67,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("agents", Power("profile: how freely the agent acts, its tools and provider", Asleep)),
     (
         "approvals",
+        // Delivery evidence belongs to the original program connection too.
         Dropped {
             why: "A yes given here is never a yes somewhere else. Requests still open are asked again there.",
             moves: false,

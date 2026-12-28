@@ -370,7 +370,7 @@ impl Runtime for Scripted {
                         let asks = acts.iter().map(|a| tokio::time::timeout(wait, req.tools.permit(a)));
                         for got in futures::future::join_all(asks).await {
                             let said = match got {
-                                Ok(Ok(Permit::Yes)) => "yes",
+                                Ok(Ok(Permit::Yes | Permit::Reviewed(_))) => "yes",
                                 Ok(Ok(Permit::No)) => "no",
                                 Ok(Err(_)) => "error",
                                 Err(_) => "no answer",
