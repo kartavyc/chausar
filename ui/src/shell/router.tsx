@@ -7,7 +7,23 @@ import { type ComponentProps, useMemo, useSyncExternalStore } from "react";
 export type Place = { path: string; query: URLSearchParams; index: number; length: number };
 
 const listeners = new Set<() => void>();
-let length = 0;
+// Keep just the extent of this window's app history across a reload. The
+// browser's history.length includes any sites opened before or after the app.
+const depthKey = "chausar.desktop-history";
+function restoredDepth() {
+  if (typeof window === "undefined" || !window.__TAURI__) return 0;
+  const stack = window.history.state?.stack;
+  if (!stack) return 0;
+  try {
+    const saved = JSON.parse(window.sessionStorage.getItem(depthKey) ?? "null");
+    return saved?.stack === stack && Number.isSafeInteger(saved.depth) && saved.depth < window.history.length
+      ? saved.depth
+      : 0;
+  } catch {
+    return 0;
+  }
+}
+let length = restoredDepth();
 let stepping = false;
 const indexNow = () => (window.history.state as { i?: number } | null)?.i ?? 0;
 let place: Place = read();
@@ -46,11 +62,24 @@ export function go(to: string, opts: { replace?: boolean } = {}) {
   const keepVisit =
     next?.pathname === window.location.pathname && next.searchParams.get("computer") === visit;
   const history = keepVisit ? state : {};
+  let stack = state?.stack;
+  if (window.__TAURI__ && !stack && !opts.replace) {
+    stack = crypto.randomUUID();
+    window.history.replaceState({ ...state, stack, i: indexNow() }, "", now + (window.location.hash ?? ""));
+  }
+  const entry = stack ? { ...history, stack } : history;
   if (opts.replace) {
-    window.history.replaceState({ ...history, i: indexNow() }, "", to);
+    window.history.replaceState({ ...entry, i: indexNow() }, "", to);
   } else {
     length = indexNow() + 1;
-    window.history.pushState({ ...history, i: length }, "", to);
+    window.history.pushState({ ...entry, i: length }, "", to);
+    if (stack) {
+      try {
+        window.sessionStorage.setItem(depthKey, JSON.stringify({ stack, depth: length }));
+      } catch {
+        // Browsing still works with this document's in-memory bounds.
+      }
+    }
   }
   changed();
 }
