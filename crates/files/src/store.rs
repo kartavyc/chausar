@@ -10,7 +10,7 @@ use crate::model::{
     Entry, EntryKind, File, FileEvent, FileMachine, FileState, LinkedFolder, Usage, Version, load_file,
 };
 use crate::paths::{LINKED, Located, RelPath, Roots, TEMP_PREFIX, key_of};
-use chausar_kernel::{Code, Error, Kernel, Ms, NewEvent, Result, Tx, new_id};
+use chausar_kernel::{Code, Ctx, Error, Kernel, Ms, NewEvent, Result, Tx, new_id};
 use rusqlite::{OptionalExtension, params};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -42,11 +42,13 @@ pub struct WriteOpts {
 type WriteCheck<'a> = dyn Fn(&rusqlite::Connection) -> Result<()> + 'a;
 
 struct WriteGuard<'a> {
+    authority: Option<&'a Ctx>,
     draft_missing: Option<&'a [String]>,
     check: &'a WriteCheck<'a>,
 }
 
 struct Placement<'a> {
+    authority: Option<&'a Ctx>,
     check: &'a dyn Fn(&Tx, Option<&File>) -> Result<()>,
     publish: &'a dyn Fn() -> Result<()>,
     draft: Option<&'a [String]>,
@@ -337,24 +339,33 @@ impl Store {
         self.write_inner(actor, ws, path, bytes, o, None)
     }
 
-    pub(crate) fn write_for_file(
+    pub(crate) fn write_authorized(
         &self,
-        actor: &str,
-        ws: &str,
+        c: &Ctx,
         path: &str,
         bytes: &[u8],
         o: WriteOpts,
-        expected_id: &str,
+        expected_id: Option<&str>,
     ) -> Result<File> {
+        let ws = c.workspace()?;
         let rel = RelPath::parse(path)?;
         let check = |db: &rusqlite::Connection| {
-            let current = get_row(db, ws, expected_id)?;
-            if current.state != FileState::Live || key_of(&current.path) != rel.key() {
-                return Err(version_changed(&rel, current.version));
+            if let Some(id) = expected_id {
+                let current = get_row(db, ws, id)?;
+                if current.state != FileState::Live || key_of(&current.path) != rel.key() {
+                    return Err(version_changed(&rel, current.version));
+                }
             }
             Ok(())
         };
-        self.write_inner(actor, ws, path, bytes, o, Some(&WriteGuard { draft_missing: None, check: &check }))
+        self.write_inner(
+            &c.actor.to_string(),
+            ws,
+            path,
+            bytes,
+            o,
+            Some(&WriteGuard { authority: Some(c), draft_missing: None, check: &check }),
+        )
     }
 
     /// Publish Money's preview and its draft marker together, after rechecking the rendered record.
@@ -386,7 +397,7 @@ impl Store {
             path,
             bytes,
             WriteOpts { expect_version: Some(existing.as_ref().map_or(0, |f| f.version)), note: Some(note) },
-            Some(&WriteGuard { draft_missing: Some(missing), check }),
+            Some(&WriteGuard { authority: None, draft_missing: Some(missing), check }),
         )
     }
 
@@ -435,8 +446,15 @@ impl Store {
         o: WriteOpts,
         check: &WriteCheck<'_>,
     ) -> Result<File> {
-        let out =
-            self.adopt_inner(actor, ws, path, src, o, None, Some(&WriteGuard { draft_missing: None, check }));
+        let out = self.adopt_inner(
+            actor,
+            ws,
+            path,
+            src,
+            o,
+            None,
+            Some(&WriteGuard { authority: None, draft_missing: None, check }),
+        );
         let _ = std::fs::remove_file(src);
         out
     }
@@ -602,6 +620,8 @@ impl Store {
                 }
                 Ok(())
             };
+            #[cfg(test)]
+            write_revocation_tests::before_placement(&self.k);
             self.record(
                 actor,
                 ws,
@@ -612,7 +632,12 @@ impl Store {
                 mtime,
                 o.note.as_deref(),
                 upload_key.as_deref(),
-                Some(&Placement { check: &check, publish: &publish, draft }),
+                Some(&Placement {
+                    authority: guard.and_then(|g| g.authority),
+                    check: &check,
+                    publish: &publish,
+                    draft,
+                }),
             )
         })
     }
@@ -633,16 +658,23 @@ impl Store {
         placement: Option<&Placement<'_>>,
     ) -> Result<File> {
         let index_now = mime::is_text(mime) && size <= INDEX_TEXT_MAX;
-        let (f, paper) = self.k.db().write_as(actor, |tx| {
+        let record = |tx: &Tx| {
             let old = tx
-                .query_row("SELECT * FROM files WHERE workspace_id=? AND key=? AND state='live'", params![ws, rel.key()], load_file)
+                .query_row(
+                    "SELECT * FROM files WHERE workspace_id=? AND key=? AND state='live'",
+                    params![ws, rel.key()],
+                    load_file,
+                )
                 .optional()?;
             if let Some(p) = placement {
                 (p.check)(tx, old.as_ref())?;
             }
             let (id, version, kind) = match old {
                 Some(o) if o.sha256 == sha => {
-                    tx.execute("UPDATE files SET mtime=?, path=?, name=? WHERE id=?", params![mtime, rel.as_str(), rel.name(), o.id])?;
+                    tx.execute(
+                        "UPDATE files SET mtime=?, path=?, name=? WHERE id=?",
+                        params![mtime, rel.as_str(), rel.name(), o.id],
+                    )?;
                     if let Some(p) = placement {
                         if let Some(draft) = p.draft {
                             mark_draft(tx, &o.id, draft)?;
@@ -670,7 +702,13 @@ impl Store {
                 "INSERT INTO file_versions(file_id,version,sha256,size,path,by,note,at) VALUES(?,?,?,?,?,?,?,?)",
                 params![id, version, sha, size as i64, rel.as_str(), actor, note, tx.now],
             )?;
-            tx.emit(NewEvent::new(ws, "files", kind, &id, json!({"path": rel.as_str(), "version": version, "by": actor})))?;
+            tx.emit(NewEvent::new(
+                ws,
+                "files",
+                kind,
+                &id,
+                json!({"path": rel.as_str(), "version": version, "by": actor}),
+            ))?;
             if let Some(draft) = placement.and_then(|p| p.draft) {
                 mark_draft(tx, &id, draft)?;
             }
@@ -680,15 +718,24 @@ impl Store {
                 tx.execute("DELETE FROM files_fts WHERE workspace_id=? AND file_id=?", params![ws, id])?;
             } else if !index_now && crate::documents::text::extractable(mime) {
                 tx.enqueue(
-                    chausar_kernel::NewJob::new(ws, crate::index::JOB, json!({"file_id": id, "version": version}))
-                        .dedupe(format!("files.index:{id}:{version}")),
+                    chausar_kernel::NewJob::new(
+                        ws,
+                        crate::index::JOB,
+                        json!({"file_id": id, "version": version}),
+                    )
+                    .dedupe(format!("files.index:{id}:{version}")),
                 )?;
             }
             if let Some(p) = placement {
                 (p.publish)()?;
             }
             Ok((f, paper))
-        })?;
+        };
+        // Check the operation's live authority in the writer that records and renames the file.
+        let (f, paper) = match placement.and_then(|p| p.authority) {
+            Some(c) => c.write(record),
+            None => self.k.db().write_as(actor, record),
+        }?;
         if paper {
             return Ok(f);
         }
@@ -785,7 +832,7 @@ impl Store {
                 mtime,
                 Some("changed outside Chausar"),
                 None,
-                Some(&Placement { check: &check, publish: commit, draft: None }),
+                Some(&Placement { authority: None, check: &check, publish: commit, draft: None }),
             )
         });
         match saved {
@@ -1171,6 +1218,9 @@ pub fn human(n: u64) -> String {
     }
     if i == 0 { format!("{n} bytes") } else { format!("{v:.1} {}", UNITS[i]) }
 }
+
+#[cfg(test)]
+mod write_revocation_tests;
 
 #[cfg(test)]
 mod tests {

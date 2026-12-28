@@ -569,7 +569,7 @@ pub fn register(s: &mut Setup) {
         .await
     });
     o.add(quiet(Op::write("files.write", "Write a file")).model_review(chausar_kernel::review::Work::FileWrite).describe("Create or replace a file with text or base64 bytes. Folders are created as needed and the previous version is kept. Pass expect_version to avoid overwriting someone else's change.").facts(path_summary("Write")).shows_or(write_shown), |c: Ctx, i: WriteIn| async move {
-        let (s, ws, by) = (store(&c), c.workspace()?.to_string(), who(&c));
+        let s = store(&c);
         let bytes = match (i.text, i.base64) {
             (Some(t), None) => t.into_bytes(),
             (None, Some(b)) => base64::engine::general_purpose::STANDARD.decode(b.trim()).map_err(|_| Error::invalid("The base64 content is not valid."))?,
@@ -578,10 +578,7 @@ pub fn register(s: &mut Setup) {
         };
         blocking(move || {
             let opts = WriteOpts { expect_version: i.expect_version, note: i.note };
-            match i.expect_id.as_deref() {
-                Some(id) => s.write_for_file(&by, &ws, &i.path, &bytes, opts, id),
-                None => s.write(&by, &ws, &i.path, &bytes, opts),
-            }
+            s.write_authorized(&c, &i.path, &bytes, opts, i.expect_id.as_deref())
         }).await
     });
     o.add(
