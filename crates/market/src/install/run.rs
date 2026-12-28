@@ -80,8 +80,15 @@ impl Source {
 
 pub(crate) fn parse(files: &BTreeMap<String, String>) -> Result<Playbook> {
     let mut r = Report::default();
-    let mut pb = load::load(files, &mut r).ok_or_else(|| {
-        let first = r.problems.first().map(|p| format!(" {}: {}", p.file, p.message)).unwrap_or_default();
+    // The checker keeps parsing after a broken section so it can explain all errors.
+    // Never use that partial plan to preview, install or replace the owner's work.
+    let mut pb = load::load(files, &mut r).filter(|_| r.errors() == 0).ok_or_else(|| {
+        let first = r
+            .problems
+            .iter()
+            .find(|p| p.level == crate::report::Level::Error)
+            .map(|p| format!(" {}: {}", p.file, p.message))
+            .unwrap_or_default();
         Error::invalid(format!("This playbook does not load.{first} Run playbooks.check for the full list."))
     })?;
     // A file cannot choose a local account, even if it knows a valid connection id.

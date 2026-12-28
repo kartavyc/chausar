@@ -39,6 +39,30 @@ async fn install(c: &chausar_kernel::Ctx, files: &BTreeMap<String, String>, answ
 }
 
 #[tokio::test]
+async fn a_broken_workflow_cannot_disappear_from_a_preview_or_installation() {
+    let k = testkit::kernel(modules()).await;
+    let c = testkit::owner(&k);
+    let mut files = files();
+    let path = "workflows/welcome.json";
+    let mut workflow: Value = serde_json::from_str(&files[path]).unwrap();
+    workflow["definition"]["nodes"][0].as_object_mut().unwrap().remove("title").unwrap();
+    files.insert(path.into(), workflow.to_string());
+    let answers: BTreeMap<String, Value> = serde_json::from_value(answers()).unwrap();
+    let fingerprint = chausar_market::install::grants::fingerprint(&files, &answers);
+    let mut input = json!({"files":files, "answers":answers});
+    for op in ["playbooks.preview", "playbooks.install"] {
+        if op == "playbooks.install" {
+            input["fingerprint"] = json!(fingerprint);
+        }
+        let err = c.call(op, input.clone()).await.unwrap_err();
+        assert_eq!(err.code, chausar_kernel::Code::InvalidInput, "{op}: {err:?}");
+        assert!(err.message.contains(path), "{op}: {err:?}");
+    }
+    let installed = c.call("playbooks.installed", json!({})).await.unwrap();
+    assert_eq!(installed["installations"], json!([]));
+}
+
+#[tokio::test]
 async fn install_activate_pause_remove() {
     let k = testkit::kernel(modules()).await;
     let c = testkit::owner(&k);
