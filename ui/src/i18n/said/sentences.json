@@ -6573,6 +6573,10 @@
       "crate": "server"
     },
     {
+      "text": "Enter a few search words without secrets, up to 160 characters.",
+      "crate": "agents"
+    },
+    {
       "text": "Enter a model name of up to 256 characters without a key or password.",
       "crate": "providers"
     },
@@ -11981,6 +11985,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner on this computer can search replaced notes.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner on this computer can set up email sign-in.",
       "crate": "server"
     },
@@ -15783,6 +15791,10 @@
     {
       "text": "Search open roles",
       "crate": "careers"
+    },
+    {
+      "text": "Search replaced notes",
+      "crate": "agents"
     },
     {
       "text": "Search the public tool directory",

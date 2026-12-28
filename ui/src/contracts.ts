@@ -5125,6 +5125,17 @@ export type Ended = {
 /** What ended a sequence. Decides whether another may ever follow it. */
 export type Ended2 = "reply" | "complaint" | "bounce" | "by_hand" | "stop" | "listed" | "rule" | "duplicate";
 
+export type EndedMemory = {
+  id: string;
+  text: string;
+  subject?: string | null;
+  source: MemorySource;
+  created_at: number;
+  /** Older imports may have no transition history. */
+  ended_at?: number | null;
+  expires_at?: number | null;
+};
+
 export type Engine = "local" | "openai";
 
 export type Enquiry = {
@@ -9438,6 +9449,18 @@ export type Memory = {
 
 export type MemoryAllowanceFor = {
   agent_id: string;
+};
+
+export type MemoryArchivePage = {
+  notes: EndedMemory[];
+  more: boolean;
+};
+
+export type MemoryArchiveSearch = {
+  query: string;
+  /** Omit for shared notes only. A named notebook never includes shared notes. */
+  agent_id?: string | null;
+  offset?: number | null;
 };
 
 export type MemoryBudget = {
@@ -15416,6 +15439,12 @@ export type RoutineProvenance = {
   catch_up?: CatchUp | null;
   /** Times covered by this decision, excluding an on-time start. */
   missed?: number;
+  /** The revision at admission. Never infer this from the current routine. */
+  revision?: string | null;
+  /** An earlier occurrence of this same recurring timer was still open. This is not the run of the skipped slot, which has no run of its own. */
+  overlap_run_id?: string | null;
+  /** Delay from the latest due time to admission, for materially late timer runs. */
+  late_by_minutes?: number | null;
 };
 
 export type RoutineReplyDelivery = {
@@ -15477,6 +15506,8 @@ export type RoutineRow = {
   last?: RoutineLog | null;
   /** The run going on now, and what it waits for. */
   run_id?: string | null;
+  /** Revision of the open run, when recorded. It can differ from the saved routine. */
+  run_revision?: string | null;
   /** A workflow it started that needs a person. Its question belongs to that run. */
   attention_run_id?: string | null;
   waits: WorkflowRunWait[];
@@ -23177,6 +23208,8 @@ export interface Ops {
   "memory.save": { input: MemorySave; output: Memory };
   /** Search memory (read) */
   "memory.search": { input: MemorySearch; output: Memory[] };
+  /** Search replaced notes (read) */
+  "memory.search_archive": { input: MemoryArchiveSearch; output: MemoryArchivePage };
   /** Clear memory service copies for a chat (send) */
   "memory.service_clear": { input: MemoryServiceById; output: Done };
   /** See memory service copies (read) */
