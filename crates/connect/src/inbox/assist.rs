@@ -37,7 +37,7 @@ struct ReplySuggestion {
     reply_revision: String,
 }
 
-fn changed() -> Error {
+pub(super) fn changed() -> Error {
     Error::conflict(
         "The conversation changed. Check the latest messages and who is responsible before continuing.",
     )
