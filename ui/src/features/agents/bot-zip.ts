@@ -1,4 +1,5 @@
 import { t } from "@/i18n";
+import { openBotLayout } from "./openbot";
 
 export const maxBotFile = 16 * 1024 * 1024;
 export const largeBotFile = () => new Error(t("Choose a bot export up to 16 MiB."));
@@ -17,7 +18,7 @@ type Entry = {
 
 // Read only root JSON documents. Use central-directory sizes because streamed
 // Rakazo exports put sizes and checksums after the compressed data.
-function entries(bytes: Uint8Array<ArrayBuffer>): Entry[] {
+function entries(bytes: Uint8Array<ArrayBuffer>) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const word = (offset: number) => view.getUint16(offset, true);
   const long = (offset: number) => view.getUint32(offset, true);
@@ -37,10 +38,8 @@ function entries(bytes: Uint8Array<ArrayBuffer>): Entry[] {
   )
     throw broken();
 
-  const decode = new TextDecoder("utf-8", { fatal: true });
-  const names = new Set<string>();
-  const found: Entry[] = [];
-  let total = 0;
+  const decode = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const directory = [];
   let at = offset;
   for (let i = 0; i < count; i++) {
     if (at + 46 > end || long(at) !== 0x02014b50) throw broken();
@@ -50,8 +49,21 @@ function entries(bytes: Uint8Array<ArrayBuffer>): Entry[] {
     if (next > end || word(at + 34)) throw broken();
     const path = bytes.subarray(startName, endName);
     const name = decode.decode(path);
-    if (!name.startsWith(".") && /^[^/\\:\p{Cc}]+\.json$/iu.test(name)) {
-      const key = name.normalize("NFC").toLowerCase();
+    directory.push({ at, name, path });
+    at = next;
+  }
+  if (at !== end) throw broken();
+
+  // An OpenBot ZIP is a single export, even if some workspace files look
+  // like bot setups. Check all its headers but inflate only the manifest.
+  const layout = openBotLayout(directory.map(({ name }) => name));
+  const names = new Set<string>();
+  const found: Entry[] = [];
+  let total = 0;
+  for (const { at, name, path } of directory) {
+    if (layout || (!name.startsWith(".") && /^[^/\\:\p{Cc}]+\.json$/iu.test(name))) {
+      const folder = name.endsWith("/");
+      const key = name.replace(/\/$/, "").normalize("NFC").toLowerCase();
       const unixType = (long(at + 38) >>> 16) & 0xf000;
       const flags = word(at + 8);
       const method = word(at + 10);
@@ -61,7 +73,8 @@ function entries(bytes: Uint8Array<ArrayBuffer>): Entry[] {
       const local = long(at + 42);
       if (
         names.has(key) ||
-        (unixType && unixType !== 0x8000) ||
+        (unixType && unixType !== (folder ? 0x4000 : 0x8000)) ||
+        (folder && size !== 0) ||
         flags & ~0x080e ||
         (method !== 0 && method !== 8) ||
         (method === 0 && compressed !== size) ||
@@ -83,17 +96,19 @@ function entries(bytes: Uint8Array<ArrayBuffer>): Entry[] {
         else if (matches(stop)) finish += 12;
         else throw broken();
       } else if (!matches(local + 14)) throw broken();
-      total += size;
+      if (!layout || name === layout.manifest) total += size;
       if (total > maxBotFile) throw largeBotFile();
       names.add(key);
       found.push({ name, start, finish, local, compressed, size, method, crc });
     }
-    at = next;
   }
-  if (at !== end || !found.length) throw broken();
+  if (!found.length) throw broken();
   const sorted = found.toSorted((a, b) => a.local - b.local);
   if (sorted.some((entry, i) => i > 0 && entry.local < sorted[i - 1]!.finish)) throw broken();
-  return found;
+  return {
+    files: layout ? found.filter((row) => row.name === layout.manifest) : found,
+    paths: layout?.paths,
+  };
 }
 
 function checksum(bytes: Uint8Array) {
@@ -138,15 +153,15 @@ async function unpack(data: Uint8Array<ArrayBuffer>, row: Entry) {
 export async function* readBotZip(buffer: ArrayBuffer) {
   if (buffer.byteLength > maxBotFile) throw largeBotFile();
   const bytes = new Uint8Array(buffer);
-  let files: Entry[];
+  let archive: ReturnType<typeof entries>;
   try {
-    files = entries(bytes);
+    archive = entries(bytes);
   } catch (error) {
     if (error instanceof TypeError) throw broken();
     throw error;
   }
   const decode = new TextDecoder("utf-8", { fatal: true });
-  for (const row of files) {
+  for (const row of archive.files) {
     let text: string;
     try {
       const data = await unpack(bytes.subarray(row.start, row.start + row.compressed), row);
@@ -155,6 +170,6 @@ export async function* readBotZip(buffer: ArrayBuffer) {
     } catch {
       throw broken();
     }
-    yield { name: row.name, text };
+    yield { name: row.name, text, paths: archive.paths };
   }
 }

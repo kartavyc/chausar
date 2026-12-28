@@ -1,9 +1,9 @@
-import { crc32, deflateRawSync } from "node:zlib";
 import { expect, it } from "vitest";
 import type { Agent } from "@/contracts";
 import { rakazoManifest, reviewAgentFile } from "@/features/agents/bot-exchange";
 import { maxBotFile } from "@/features/agents/bot-zip";
 import { importNameErrors, suggestImportNames } from "@/features/agents/transfer-names";
+import { archive } from "../agent-zip";
 
 const jsonFile = (name: string, data: unknown) => new File([JSON.stringify(data)], name);
 const rakazo = (name = "Proof reader") => ({
@@ -18,53 +18,6 @@ const rakazo = (name = "Proof reader") => ({
   history: [{ id: "sample-message", role: "user", blocks: [] }],
 });
 const grok = (data: object) => ({ format: "grok-bot-export", version: 1, ...data });
-
-// Classic ZIP entries with the signed descriptors used by Rakazo's streamed
-// exporter. Small entries can be deflated, large entries can be stored.
-function archive(rows: { name: string; body: string; store?: boolean; size?: number }[]) {
-  const records: Buffer[] = [];
-  const directory: Buffer[] = [];
-  let offset = 0;
-  for (const { name, body, store, size } of rows) {
-    const path = Buffer.from(name);
-    const data = Buffer.from(body);
-    const compressed = store ? data : deflateRawSync(data);
-    const crc = crc32(data);
-    const flags = 0x0808;
-    const method = store ? 0 : 8;
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(flags, 6);
-    local.writeUInt16LE(method, 8);
-    local.writeUInt16LE(path.length, 26);
-    const descriptor = Buffer.alloc(16);
-    descriptor.writeUInt32LE(0x08074b50, 0);
-    descriptor.writeUInt32LE(crc, 4);
-    descriptor.writeUInt32LE(compressed.length, 8);
-    descriptor.writeUInt32LE(size ?? data.length, 12);
-    const central = Buffer.alloc(46);
-    central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(20, 6);
-    central.writeUInt16LE(flags, 8);
-    central.writeUInt16LE(method, 10);
-    central.writeUInt32LE(crc, 16);
-    central.writeUInt32LE(compressed.length, 20);
-    central.writeUInt32LE(size ?? data.length, 24);
-    central.writeUInt16LE(path.length, 28);
-    central.writeUInt32LE(offset, 42);
-    records.push(local, path, compressed, descriptor);
-    directory.push(central, path);
-    offset += local.length + path.length + compressed.length + descriptor.length;
-  }
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(rows.length, 8);
-  end.writeUInt16LE(rows.length, 10);
-  end.writeUInt32LE(Buffer.concat(directory).length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Uint8Array.from(Buffer.concat([...records, ...directory, end]));
-}
 
 it("projects the Rakazo v1 manifest and its multi-bot ZIP into restricted Chausar profiles", async () => {
   const single = await reviewAgentFile(jsonFile("proof-reader-export.json", rakazo()));

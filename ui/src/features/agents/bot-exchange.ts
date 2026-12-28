@@ -1,7 +1,15 @@
 import type { AgentBundle } from "@/contracts";
 import { t } from "@/i18n";
 import { largeBotFile, maxBotFile, readBotZip } from "./bot-zip";
-import { checkText, invalidAgentFile, maxSize, readAgentFile, transferCopy } from "./exchange";
+import {
+  checkText,
+  invalidAgentFile,
+  maxSize,
+  privateProfileText,
+  readAgentFile,
+  transferCopy,
+} from "./exchange";
+import { openBotProfiles } from "./openbot";
 
 const invalidSetup = () => new Error(t("A bot setup export is incomplete or cannot be read."));
 const currentVersion = () => new Error(t("Choose a version 1 bot setup export."));
@@ -19,6 +27,7 @@ export type BotReview = {
 };
 export type AgentFileReview =
   | { kind: "native" | "profile"; bundle: AgentBundle }
+  | { kind: "openbot"; bundle: AgentBundle; selected: boolean[] }
   | { kind: "bots"; bundle: AgentBundle; setup: BotReview };
 
 function record(value: unknown): value is Row {
@@ -81,20 +90,7 @@ export function rakazoManifest(bundle: AgentBundle) {
     throw new Error(t("Use up to 4,000 characters for the description and 20,000 for the instructions."));
   // Free text still needs human review. Refuse common pasted contact and account details.
   for (const value of Object.values(bot)) {
-    if (
-      /[\p{Cc}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u.test(
-        value.replace(/[\n\r\t]/g, ""),
-      ) ||
-      /\S@\S|(?:\p{Nd}[ ().-]*){9}\p{Nd}|[/\\](?:Users|home)[/\\]|[?&](?:key|signature|code|auth|sig)=/iu.test(
-        value,
-      ) ||
-      /\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA|ya29\.)[\w-]{10,}|\bBasic\s+[a-z0-9+/]{16,}|\bBearer\s+[\w.+/-]{8,}/i.test(
-        value,
-      ) ||
-      /(?:token|secret|password|passwd|pwd|passcode|api[ _-]?key|authorization|cookie|private[ _-]?key)["']?\s*(?:[:=]|\sis\s)\s*\S/i.test(
-        value,
-      )
-    )
+    if (privateProfileText(value))
       throw new Error(
         t("Remove contact details, private paths, sign-in details and hidden characters before downloading."),
       );
@@ -269,6 +265,10 @@ export async function reviewAgentFile(file: File): Promise<AgentFileReview> {
   if (archive) {
     const setups: Setup[] = [];
     for await (const entry of readBotZip(buffer)) {
+      if (entry.paths) {
+        const bundle = openBotProfiles(parse(entry.text), entry.paths);
+        return { kind: "openbot", bundle, selected: bundle.agents.map(() => bundle.agents.length === 1) };
+      }
       const setup = readSetup(parse(entry.text));
       if (setup) setups.push(setup);
       else if (/(?:-export\.json$|^grok-bot-export)/i.test(entry.name)) throw invalidSetup();

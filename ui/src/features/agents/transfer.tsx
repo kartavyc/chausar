@@ -10,6 +10,7 @@ import { rakazoManifest, rakazoProfile, reviewAgentFile, type AgentFileReview } 
 import { BotAppRequirements, BotSetupReview } from "./bot-review";
 import { checkText, transferCopy } from "./exchange";
 import { agentName } from "./names";
+import { checkOpenBotProfile } from "./openbot";
 import { importNameErrors, suggestImportNames } from "./transfer-names";
 
 export function Transfer({ team, existing }: { team: Agent[]; existing: Agent[] }) {
@@ -108,11 +109,16 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
   const download = review?.kind === "download";
   const rakazo = download ? review.rakazo : undefined;
   const showSettings = review?.kind === "native" || (download && !rakazo);
-  const target = review && transferCopy(review.bundle, include);
-  const names = target && (!download || rakazo) ? importNameErrors(target, download ? [] : existing) : [];
+  const openBot = review?.kind === "openbot" ? review : undefined;
+  const draft = review && transferCopy(review.bundle, showSettings && include);
+  const target =
+    openBot && draft ? { ...draft, agents: draft.agents.filter((_, i) => openBot.selected[i]) } : draft;
+  const errors = target && (!download || rakazo) ? importNameErrors(target, download ? [] : existing) : [];
+  const names = new Map(target?.agents.map((entry, i) => [entry, errors[i]]));
   const ready =
     !uncertain &&
-    !names.some(Boolean) &&
+    !errors.some(Boolean) &&
+    !!target?.agents.length &&
     target?.agents.every(
       ({ agent }) => agent.name?.trim() && (review?.kind !== "profile" || agent.instructions?.trim()),
     );
@@ -120,8 +126,11 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
     attempt(async () => {
       if (!target || !ready || result) return;
       for (const { agent } of target.agents) {
-        checkText(agent.name ?? "");
-        if (agent.instructions?.trim()) checkText(agent.instructions);
+        if (openBot) checkOpenBotProfile(agent);
+        else {
+          checkText(agent.name ?? "");
+          if (agent.instructions?.trim()) checkText(agent.instructions);
+        }
       }
       const text = JSON.stringify(rakazo ? rakazoManifest(target) : target, null, 2);
       checkText(text);
@@ -199,7 +208,9 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
                 ? rakazo
                   ? t("Download Rakazo setup")
                   : t("Download agent")
-                : tn(target?.agents.length ?? 0, "Add one agent", "Add {n} agents")}
+                : openBot && !target?.agents.length
+                  ? t("Select agents to add")
+                  : tn(target?.agents.length ?? 0, "Add one agent", "Add {n} agents")}
             </Button>
           </>
         ) : undefined
@@ -242,7 +253,7 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
               <h3 className="font-semibold">{t("Bring an agent here")}</h3>
               <p className="text-sm text-mute">
                 {t(
-                  "Choose a Chausar agent file, a Rakazo or Grok Bot setup (JSON or ZIP), or a text profile such as SOUL.md or AGENTS.md.",
+                  "Choose a Chausar agent file, an OpenBot ZIP, a Rakazo or Grok Bot setup (JSON or ZIP), or a text profile such as SOUL.md or AGENTS.md.",
                 )}
               </p>
               <input
@@ -318,7 +329,16 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
                     )}
             </div>
             {review.kind === "bots" && target && <BotSetupReview setup={review.setup} bundle={target} />}
-            {target?.agents.map(({ agent, skills }, i) => {
+            {openBot && (
+              <p className="text-sm">
+                {t(
+                  "OpenBot descriptions appear below as editable instructions. Only names, roles and the instructions you keep will be added. Files, skills, routines, memory, chats and sign-ins stay behind.",
+                )}
+              </p>
+            )}
+            {draft?.agents.map((entry, i) => {
+              const { agent, skills } = entry;
+              const disabled = busy || uncertain || Boolean(openBot && !openBot.selected[i]);
               const original = review.kind === "download" ? undefined : review.originalNames[i];
               const patch = (fields: Partial<typeof agent>) =>
                 set({
@@ -332,9 +352,19 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
                 });
               return (
                 <section key={i} className="flex flex-col gap-3 border-t pt-3">
+                  {openBot && openBot.selected.length > 1 && (
+                    <Checkbox
+                      label={t("Include {name}", {
+                        name: agent.name?.trim() || original || t("Unnamed agent"),
+                      })}
+                      checked={openBot.selected[i]!}
+                      disabled={busy || uncertain}
+                      onChange={(checked) => set({ ...openBot, selected: openBot.selected.with(i, checked) })}
+                    />
+                  )}
                   <Field
                     label={t("Name")}
-                    error={names[i]}
+                    error={names.get(entry)}
                     hint={
                       original && original !== agent.name?.trim()
                         ? t("Name in the export · {name}", { name: original })
@@ -342,12 +372,22 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
                     }
                   >
                     <Input
-                      disabled={busy || uncertain}
+                      disabled={disabled}
                       value={agent.name ?? ""}
                       onChange={(e) => patch({ name: e.target.value })}
                     />
                   </Field>
-                  {agent.role && <p className="text-sm wrap-anywhere">{agent.role}</p>}
+                  {openBot ? (
+                    <Field label={t("Agent role")}>
+                      <Input
+                        disabled={disabled}
+                        value={agent.role ?? ""}
+                        onChange={(e) => patch({ role: e.target.value })}
+                      />
+                    </Field>
+                  ) : (
+                    agent.role && <p className="text-sm wrap-anywhere">{agent.role}</p>
+                  )}
                   {rakazo ? (
                     <Field label={t("Description")}>
                       <Textarea
@@ -361,7 +401,7 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
                   )}
                   <Field label={t("Instructions")}>
                     <Textarea
-                      disabled={busy || uncertain}
+                      disabled={disabled}
                       rows={6}
                       value={agent.instructions ?? ""}
                       onChange={(e) => patch({ instructions: e.target.value })}

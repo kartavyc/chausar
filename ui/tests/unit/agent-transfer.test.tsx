@@ -5,6 +5,7 @@ import type { Agent } from "@/contracts";
 import { EngineError } from "@/engine";
 import { Transfer } from "@/features/agents/transfer";
 import { prefs } from "@/kit/prefs";
+import { archive } from "../agent-zip";
 import { dispatch, Document, type Element } from "./fake-dom";
 
 const { call, scope } = vi.hoisted(() => ({ call: vi.fn(), scope: { workspace: "print" } }));
@@ -17,6 +18,11 @@ vi.mock("@/engine", async (original) => ({
 }));
 vi.mock("@/kit", async (original) => ({
   ...(await original<typeof import("@/kit")>()),
+  Checkbox: ({ label, checked, disabled, onChange }: ComponentProps<typeof import("@/kit").Checkbox>) => (
+    <button disabled={disabled} onClick={() => onChange(!checked)}>
+      {label}
+    </button>
+  ),
   Select: ({
     onChange,
     options,
@@ -85,7 +91,7 @@ const upload = () =>
   host.find((el) => el.tagName === "INPUT" && props<ComponentProps<"input">>(el).type === "file")[0]!;
 const change = (data: unknown) =>
   act(async () => {
-    const file = new File([JSON.stringify(data)], "setup.json");
+    const file = data instanceof File ? data : new File([JSON.stringify(data)], "setup.json");
     props<ComponentProps<"input">>(upload()).onChange!({
       target: { files: [file], value: file.name },
     } as never);
@@ -293,4 +299,100 @@ it("blocks changed, revoked and late downloads after the Hindi review", async ()
   expect(button(confirm)).toBeUndefined();
   expect(call).toHaveBeenCalledTimes(4);
   expect(create).not.toHaveBeenCalled();
+});
+
+const openBotFile = () =>
+  new File(
+    [
+      archive([
+        {
+          name: "openbot-import.json",
+          store: true,
+          body: JSON.stringify({
+            format: "openbot-agent-import",
+            version: 1,
+            agents: [
+              { key: "bind", name: "Binder", description: "Do not send this." },
+              {
+                key: "proof",
+                name: "Proof reader",
+                title: "Editor",
+                description: "Check margins. <img src='x'>",
+                files: "agents/proof/files",
+                network: true,
+                tools: ["*"],
+                instructions: "Do not send this.",
+                memories: ["Private note"],
+              },
+            ],
+          }),
+        },
+        { name: "agents/proof/files/AGENTS.md", body: "Do not send this." },
+      ]),
+    ],
+    "agents.zip",
+  );
+
+it("adds only the selected OpenBot profile after local review, edits and a final privacy check", async () => {
+  await render();
+  await click("Import or export agents");
+  await change(openBotFile());
+  expect(host.textContent).toContain("OpenBot descriptions");
+  expect(host.textContent).not.toMatch(/Include model|Private note/);
+  expect(host.find((el) => el.tagName === "IMG")).toHaveLength(0);
+  expect(button("Select agents to add").getAttribute("disabled")).not.toBeNull();
+  await click("Include Proof reader 2");
+  await click("Include Binder");
+  expect(button("Add 2 agents")).toBeDefined();
+  await click("Include Binder");
+  const field = (value: string) =>
+    host.find(
+      (el) =>
+        ["INPUT", "TEXTAREA"].includes(el.tagName) && props<ComponentProps<"input">>(el).value === value,
+    )[0]!;
+  await edit(field("Proof reader 2"), "Proof reader");
+  expect(button("Add one agent").getAttribute("disabled")).not.toBeNull();
+  await edit(field("Proof reader"), "Copy editor");
+  await edit(field("Check margins. <img src='x'>"), "Review margins.");
+  await edit(field("Editor"), "token=private");
+  await click("Add one agent");
+  expect(host.textContent).toContain("Remove private details");
+  expect(call).not.toHaveBeenCalled();
+  await edit(field("token=private"), "Reviewer");
+  await click("Add one agent");
+  expect(call).toHaveBeenCalledExactlyOnceWith("agents.import", {
+    bundle: {
+      format: "chausar.agents/2",
+      skills: [],
+      agents: [
+        {
+          agent: {
+            name: "Copy editor",
+            role: "Reviewer",
+            instructions: "Review margins.",
+            tools: ["view.show"],
+            skills: [],
+            autonomy: "suggest",
+            plan_first: true,
+            network: false,
+          },
+          skills: ["@none"],
+        },
+      ],
+    },
+  });
+});
+
+it("discards a Hindi OpenBot selection on a workspace switch", async () => {
+  prefs.set({ ...original, language: "hi" });
+  await render();
+  await click("एजेंट आयात या निर्यात करें");
+  await change(openBotFile());
+  expect(host.textContent).toContain("OpenBot के विवरण");
+  await click("Binder को शामिल करें");
+  expect(button("एक एजेंट जोड़ें")).toBeDefined();
+  scope.workspace = "other";
+  await render();
+  expect(button("एक एजेंट जोड़ें")).toBeUndefined();
+  expect(call).not.toHaveBeenCalled();
 });

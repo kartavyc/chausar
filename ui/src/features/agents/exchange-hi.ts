@@ -1,4 +1,14 @@
 export const exchangeHi = {
+  "Check the OpenBot export. Choose a version 1 ZIP with matching agent folders.":
+    "OpenBot का निर्यात जाँचें। संस्करण 1 की ऐसी ZIP चुनें जिसमें एजेंट के सही फ़ोल्डर हों।",
+  "Choose a ZIP with up to 100 agents.": "अधिकतम 100 एजेंट वाली ZIP चुनें।",
+  "Remove private details, links and hidden characters from the profile and try again.":
+    "प्रोफ़ाइल से निजी जानकारी, लिंक और छिपे हुए अक्षर हटाकर फिर कोशिश करें।",
+  "Select agents to add": "जोड़ने के लिए एजेंट चुनें",
+  "Include {name}": "{name} को शामिल करें",
+  "Agent role": "एजेंट की भूमिका",
+  "OpenBot descriptions appear below as editable instructions. Only names, roles and the instructions you keep will be added. Files, skills, routines, memory, chats and sign-ins stay behind.":
+    "OpenBot के विवरण नीचे निर्देशों के रूप में दिए गए हैं। आप इन्हें बदल सकते हैं। सिर्फ़ नाम, भूमिकाएँ और आपके रखे हुए निर्देश जोड़े जाएँगे। फ़ाइलें, कौशल, रूटीन, यादें, बातचीत और साइन इन की जानकारी साथ नहीं आएँगी।",
   Instructions: "निर्देश",
   "Choose a file smaller than 2 MB.": "2 एमबी से छोटी फ़ाइल चुनें।",
   "This looks like it contains a sign-in secret. Remove it from the original and try again.":
@@ -16,8 +26,8 @@ export const exchangeHi = {
   "No task has started. Open an agent to check its settings.":
     "कोई काम शुरू नहीं हुआ है। सेटिंग जाँचने के लिए एजेंट खोलें।",
   "Bring an agent here": "एजेंट यहाँ लाएँ",
-  "Choose a Chausar agent file, a Rakazo or Grok Bot setup (JSON or ZIP), or a text profile such as SOUL.md or AGENTS.md.":
-    "चौसर की एजेंट फ़ाइल, Rakazo या Grok Bot का सेटअप (JSON या ZIP), या SOUL.md या AGENTS.md जैसी टेक्स्ट प्रोफ़ाइल चुनें।",
+  "Choose a Chausar agent file, an OpenBot ZIP, a Rakazo or Grok Bot setup (JSON or ZIP), or a text profile such as SOUL.md or AGENTS.md.":
+    "चौसर की एजेंट फ़ाइल, OpenBot की ZIP, Rakazo या Grok Bot का सेटअप (JSON या ZIP) या SOUL.md या AGENTS.md जैसी टेक्स्ट प्रोफ़ाइल चुनें।",
   "Choose an exported Chausar agent file, a bot setup export or a plain text profile.":
     "चौसर से निर्यात की गई एजेंट फ़ाइल, बॉट सेटअप का निर्यात या सादे टेक्स्ट की प्रोफ़ाइल चुनें।",
   "Choose a bot export up to 16 MiB.": "16 MiB तक की बॉट निर्यात फ़ाइल चुनें।",

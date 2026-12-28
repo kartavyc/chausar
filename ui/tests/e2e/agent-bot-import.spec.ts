@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Agent } from "../../src/contracts";
+import { archive } from "../agent-zip";
 import { expect, test } from "./fixtures";
 
 const rakazo = {
@@ -227,13 +228,11 @@ test("reviews Grok groups and app requirements without importing their configura
   const before = await agents();
   const launch = page.getByRole("button", { name: "Import or export agents" });
   const upload = () =>
-    page
-      .getByLabel("Agent file", { exact: true })
-      .setInputFiles({
-        name: "grok.json",
-        mimeType: "application/json",
-        buffer: Buffer.from(JSON.stringify(grok)),
-      });
+    page.getByLabel("Agent file", { exact: true }).setInputFiles({
+      name: "grok.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(grok)),
+    });
   await launch.click();
   await upload();
   const review = page.getByRole("dialog", { name: "Review import" });
@@ -276,13 +275,11 @@ test("imports a Rakazo ZIP and shows the review in Hindi", async ({ app, page })
   await app.open(page, "/agents", ws);
   await expect.poll(async () => (await agents()).some((agent) => agent.lead)).toBe(true);
   await page.getByRole("button", { name: "एजेंट आयात या निर्यात करें" }).click();
-  await page
-    .getByLabel("एजेंट फ़ाइल", { exact: true })
-    .setInputFiles({
-      name: "bots.zip",
-      mimeType: "application/zip",
-      buffer: storedZip("paper-export.json", JSON.stringify(rakazo)),
-    });
+  await page.getByLabel("एजेंट फ़ाइल", { exact: true }).setInputFiles({
+    name: "bots.zip",
+    mimeType: "application/zip",
+    buffer: storedZip("paper-export.json", JSON.stringify(rakazo)),
+  });
   const review = page.getByRole("dialog", { name: "लाने से पहले जाँचें" });
   await expect(review).toContainText("Rakazo बॉट सेटअप");
   await expect(review).toContainText("यादें, रूटीन, फ़ाइलें");
@@ -292,4 +289,67 @@ test("imports a Rakazo ZIP and shows the review in Hindi", async ({ app, page })
     instructions: "Compare fictional paper samples.",
     network: false,
   });
+});
+
+test("imports a selected OpenBot profile without attaching workspace files or starting work", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("OpenBot profiles");
+  const agents = async () => (await app.call("agents.list", {}, ws)) as Agent[];
+  await app.open(page, "/agents", ws);
+  await expect.poll(async () => (await agents()).some((agent) => agent.lead)).toBe(true);
+  const before = await agents();
+  const manifest = {
+    format: "openbot-agent-import",
+    version: 1,
+    agents: [
+      { key: "layout", name: "Layout", description: "Review the page." },
+      {
+        key: "review",
+        name: "Proof reader",
+        title: "Editor",
+        description: "Check the proof.",
+        skills: ["paper"],
+        files: "agents/review/files",
+        routines: [{ active: true, instruction: "private routine" }],
+        memories: ["private memory"],
+        network: true,
+        autonomy: "full",
+        tools: ["*"],
+      },
+    ],
+  };
+  await page.getByRole("button", { name: "Import or export agents" }).click();
+  await page.getByLabel("Agent file", { exact: true }).setInputFiles({
+    name: "profiles.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from(
+      archive([
+        { name: "openbot-import.json", body: JSON.stringify(manifest) },
+        { name: "agents/review/skills/paper/SKILL.md", body: "private skill" },
+        { name: "agents/review/files/INSTRUCTIONS.md", body: "private instructions" },
+      ]),
+    ),
+  });
+  const review = page.getByRole("dialog", { name: "Review import" });
+  await expect(review.getByRole("button", { name: "Select agents to add" })).toBeDisabled();
+  await review.getByRole("checkbox", { name: "Include Proof reader" }).click();
+  await review.getByLabel("Instructions", { exact: true }).last().fill("Compare trim marks.");
+  await expect(review).not.toContainText("private");
+  expect(await agents()).toEqual(before);
+  await review.getByRole("button", { name: "Add one agent" }).click();
+  await expect(page.getByRole("dialog", { name: "Agents added" })).toBeVisible();
+  const after = await agents();
+  expect(after).toHaveLength(before.length + 1);
+  expect(after.find((agent) => agent.name === "Proof reader")).toMatchObject({
+    role: "Editor",
+    instructions: "Compare trim marks.",
+    tools: ["view.show"],
+    skills: ["@none"],
+    network: false,
+    autonomy: "suggest",
+    plan_first: true,
+  });
+  expect(await app.call("runs.list", {}, ws)).toEqual([]);
 });

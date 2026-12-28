@@ -28,6 +28,23 @@ function checkDecoded(text: string) {
     );
 }
 
+export function privateProfileText(value: string) {
+  return (
+    /[\p{Cc}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u.test(
+      value.replace(/[\n\r\t]/g, ""),
+    ) ||
+    /\S@\S|(?:\p{Nd}[ ().-]*){9}\p{Nd}|[/\\](?:Users|home)[/\\]|[?&](?:key|signature|code|auth|sig)=/iu.test(
+      value,
+    ) ||
+    /\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA|ya29\.)[\w-]{10,}|\bBasic\s+[a-z0-9+/]{16,}|\bBearer\s+[\w.+/-]{8,}/i.test(
+      value,
+    ) ||
+    /(?:token|secret|password|passwd|pwd|passcode|api[ _-]?key|authorization|cookie|private[ _-]?key)["']?\s*(?:[:=]|\sis\s)\s*\S/i.test(
+      value,
+    )
+  );
+}
+
 function native(source: string): AgentBundle {
   let parsed: unknown;
   try {
