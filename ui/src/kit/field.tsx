@@ -316,17 +316,30 @@ export function Checkbox({
  * moved the focus (the choice followed only while the key was held). Here the move itself chooses.
  */
 function useArrowChoice<V extends string>(value: V | null | undefined, onChange: (v: V) => void) {
-  const arrow = useRef(false);
+  // Radix defers the focus move. A previous keyup (including Shift+Tab)
+  // must not clear a newer arrow before its focus event arrives.
+  const arrow = useRef<ReactKeyboardEvent | null>(null);
   return {
     root: {
       onKeyDown: (e: ReactKeyboardEvent) => {
-        if (e.key.startsWith("Arrow")) arrow.current = true;
+        arrow.current = e.key.startsWith("Arrow") ? e : null;
       },
-      onKeyUp: () => void setTimeout(() => (arrow.current = false)),
+      onKeyUp: () => {
+        const pending = arrow.current;
+        if (pending) {
+          setTimeout(() => {
+            if (arrow.current === pending) arrow.current = null;
+          });
+        }
+      },
     },
     item: (v: V) => ({
-      onFocus: () => {
-        if (arrow.current && v !== value) onChange(v);
+      onFocus: (event: React.FocusEvent) => {
+        if (!arrow.current) return;
+        arrow.current = null;
+        // Handle this move once, even if Radix also saw the keydown.
+        event.preventDefault();
+        if (v !== value) onChange(v);
       },
     }),
   };
