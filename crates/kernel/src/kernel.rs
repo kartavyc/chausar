@@ -214,16 +214,17 @@ impl Role {
         self.may_call_with_effect(op, op.spec.effect)
     }
     fn may_call_with_effect(self, op: &crate::op::Operation, effect: Effect) -> bool {
-        // Viewers can give up their own session or update their own page notes.
+        // Viewers can give up their own session or update their own reader state.
         // Dynamic tools keep their ordinary checks.
         let sign_out = op.spec.name == "devices.sign_out"
             && !op.spec.agent
             && op.spec.effect == Effect::Admin
             && effect == Effect::Admin;
-        let reader_state = op.spec.name == "dashboards.reader_save"
-            && !op.spec.agent
-            && op.spec.effect == Effect::Write
-            && effect == Effect::Write;
+        let reader_state =
+            matches!(op.spec.name.as_str(), "dashboards.reader_save" | "conversations.set_channel_alerts")
+                && !op.spec.agent
+                && op.spec.effect == Effect::Write
+                && effect == Effect::Write;
         (self.allows(effect) || sign_out || reader_state) && (self == Role::Owner || !op.owners_only())
     }
 }
