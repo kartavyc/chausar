@@ -53,7 +53,7 @@ test("the owner can add, edit and forget shared memory from team chat settings",
   await expect(submit).toBeDisabled();
   await text.fill(`  ${note}  `);
   await submit.click();
-  await expect(section.getByText(note, { exact: true })).toBeVisible();
+  await expect(section.getByRole("listitem").getByText(note, { exact: true })).toBeVisible();
   const [entry] = (await memories()).entries;
   expect(entry).toMatchObject({ active: true, text: note });
 
@@ -64,7 +64,7 @@ test("the owner can add, edit and forget shared memory from team chat settings",
   await expect(text).toHaveValue(note);
   await text.fill(next);
   await submit.click();
-  await expect(section.getByText(next, { exact: true })).toBeVisible();
+  await expect(section.getByRole("listitem").getByText(next, { exact: true })).toBeVisible();
   expect((await memories()).entries).toEqual([{ ...entry, text: next }]);
 
   const remove = section.getByRole("button", { name: "Forget memory", exact: true });
@@ -174,13 +174,12 @@ test("Hindi channel memory controls are available in the main chat only", async 
   const hindi = "नीले नमूने ऊपर की दराज़ में रखें।";
   await section.getByRole("textbox", { name: "याद में क्या रखें" }).fill(hindi);
   await section.getByRole("button", { name: "याद सहेजें" }).click();
-  await expect(section.getByText(hindi, { exact: true })).toBeVisible();
+  await expect(section.getByRole("listitem").getByText(hindi, { exact: true })).toBeVisible();
   expect((await memories()).entries).toMatchObject([{ text: hindi, active: true }]);
 
   await page.goto(fresh.url + "/chat/" + discussion.id);
   await button(page, settings).click();
-  const panel = page.locator("[data-panel]");
-  await expect(panel.getByLabel("उद्देश्य", { exact: true })).toBeVisible();
-  await expect(panel.getByText(hindi, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "उद्देश्य", exact: true })).toBeVisible();
+  await expect(page.getByText(hindi, { exact: true })).toHaveCount(0);
   await expect(section).toHaveCount(0);
 });

@@ -60,8 +60,8 @@ const kinds = new Map<string, TabKind>([
     "channel-settings",
     {
       icon: Settings2,
-      read: "conversations.channel",
-      owner: true,
+      // The panel checks settings and shared-memory permissions separately.
+      read: "conversations.get",
       returnToPicker: true,
       unavailable: { title: "Team chat settings", message: "Team chat settings are unavailable here." },
     },
