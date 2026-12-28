@@ -83,6 +83,16 @@ impl Server {
     pub async fn call(&self, method: &str, params: Value) -> Result<Value, CallError> {
         self.peer.call(method, params, QUICK).await
     }
+
+    pub(super) async fn call_guarded(
+        &self,
+        method: &str,
+        params: Value,
+        guard: &DispatchGuard,
+    ) -> Result<Value, CallError> {
+        self.peer.call_dispatch_guarded(method, params, QUICK, Some(guard.clone())).await
+    }
+
     /// Receive a conversation's notifications. `None` when a turn is already running in it.
     pub fn follow(&self, thread: &str) -> Option<mpsc::UnboundedReceiver<Note>> {
         let mut routes = lock(&self.routes);

@@ -204,6 +204,8 @@ impl Codex {
         s: &Server,
         req: &TurnRequest,
         private: &Path,
+        context: &DispatchGuard,
+        reopen: Option<&recovery::Reopen>,
     ) -> Result<(String, bool, Option<String>)> {
         let mut config = s.settings(req.mcp.as_ref(), req.network, req.own_tools);
         if let (Some(all), Value::Object(rules)) = (config.as_object_mut(), reach::rules(req, private)) {
@@ -213,9 +215,6 @@ impl Codex {
         let mut p = json!({ "cwd": req.cwd, "approvalPolicy": "never", "config": config });
         if let Some(m) = &req.model {
             p["model"] = m.as_str().into();
-        }
-        if !req.system.is_empty() {
-            p["developerInstructions"] = req.system.as_str().into();
         }
         if let Some(old) = req.session.as_deref().filter(|s| !ours(s)) {
             tracing::info!(
@@ -227,13 +226,13 @@ impl Codex {
             let mut again = p.clone();
             again["threadId"] = thread.into();
             again["excludeTurns"] = true.into();
-            match s.call("thread/resume", again).await {
+            match s.call_guarded("thread/resume", again, context).await {
                 Ok(r) if !reach::took(&r, req) => return Err(fault::no_rules(ID, NAME)),
                 Ok(r) if r["thread"]["id"] != thread => return Err(fault::stopped()),
                 Ok(r) => return Ok((thread.into(), false, text(&r["model"]))),
                 // No turn/start has been sent. Unload the old tool token before
                 // allowing a new attempt. An unconfirmed unload is ambiguous.
-                Err(CallError::Timeout) if req.reopen.is_some() => {
+                Err(CallError::Timeout) if reopen.is_some() => {
                     let released = s
                         .call("thread/unsubscribe", json!({"threadId":thread}))
                         .await
@@ -245,7 +244,7 @@ impl Codex {
                         "provider": ID, "reason": fault::reason::REOPEN_TIMEOUT
                     })));
                 }
-                Err(e) if req.reopen.as_ref().is_some_and(|r| r.retry) => return Err(failed(e, &s.peer)),
+                Err(e) if reopen.is_some_and(|r| r.retry) => return Err(failed(e, &s.peer)),
                 // Deleted, archived or from another computer: carry on in a new one.
                 Err(CallError::Refused(e)) => {
                     tracing::info!(error = %e.message, "Codex session could not be resumed")
@@ -254,7 +253,10 @@ impl Codex {
             }
         }
         p["serviceName"] = "chausar".into();
-        let r = s.call("thread/start", p).await.map_err(|e| match &e {
+        if !req.system.is_empty() {
+            p["developerInstructions"] = req.system.as_str().into();
+        }
+        let r = s.call_guarded("thread/start", p, context).await.map_err(|e| match &e {
             CallError::Refused(r) if r.message.contains(items::SERVER) => {
                 Error::unavailable("Codex could not reach Chausar's tools.")
                     .recovery("Try again. If it keeps happening, restart Chausar.")
@@ -334,6 +336,31 @@ fn message(role: &str, text: &str) -> Value {
     let kind = if role == "assistant" { "output_text" } else { "input_text" };
     json!({ "type": "message", "role": role, "content": [{ "type": kind, "text": text }] })
 }
+
+fn dispatch_guard(
+    req: &TurnRequest,
+    reopen: Option<Arc<recovery::Reopen>>,
+    turn_input: bool,
+) -> Result<DispatchGuard> {
+    // Setup and injection carry private context but cannot start native work.
+    let native = req.tools.native_prompt_guard(turn_input && req.own_tools)?;
+    let private = req.prompt_guard.clone();
+    let cancel = req.cancel.clone();
+    Ok(Arc::new(move |write| {
+        if cancel.is_cancelled() || reopen.as_ref().is_some_and(|r| !(r.allowed)(&r.access)) {
+            return Err(fault::stopped());
+        }
+        if let Some(check) = &private {
+            check()?;
+        }
+        if let Some(check) = &native {
+            return check(write);
+        }
+        write();
+        Ok(())
+    }))
+}
+
 /// Whatever happens to the turn, even if its future is dropped: stop it and unload the thread.
 struct Leave {
     server: Arc<Server>,
@@ -407,19 +434,21 @@ impl Runtime for Codex {
         if account["account"].is_null() && account["requiresOpenaiAuth"] == true {
             return Err(fault::auth(ID, NAME));
         }
-        if let Some(check) = &req.reopen {
-            match check.verified(&account) {
-                Some(true) if req.session.as_deref().is_some_and(ours) => {}
+        let reopen = match req.reopen.take() {
+            Some(check) => match check.verified(&account) {
+                Some(true) if req.session.as_deref().is_some_and(ours) => Some(Arc::new(check)),
                 Some(false) => return Err(fault::stopped()),
                 _ if check.retry => return Err(fault::stopped()),
                 // An ordinary first attempt can still use a login the protocol
                 // cannot identify. It cannot authorize a later retry.
-                _ => req.reopen = None,
-            }
-        }
+                _ => None,
+            },
+            None => None,
+        };
+        let context = dispatch_guard(&req, reopen.clone(), false)?;
         let private = Private::new()?;
         let (thread, fresh, model) = tokio::select! {
-            r = self.open(&s, &req, private.path()) => r?,
+            r = self.open(&s, &req, private.path(), &context, reopen.as_deref()) => r?,
             _ = req.cancel.cancelled() => return Err(fault::stopped()),
         };
         let Some(mut news) = s.follow(&thread) else {
@@ -441,8 +470,9 @@ impl Runtime for Codex {
             ));
         }
         if !add.is_empty() {
-            let r = s.call("thread/inject_items", json!({ "threadId": thread, "items": add })).await;
-            r.map_err(|e| failed(e, &s.peer))?;
+            s.call_guarded("thread/inject_items", json!({ "threadId": thread, "items": add }), &context)
+                .await
+                .map_err(|e| failed(e, &s.peer))?;
         }
         let session = session_of(&thread, &now);
         let _ =
@@ -474,18 +504,14 @@ impl Runtime for Codex {
             }
             _ => {}
         }
-        if let Some(check) = req.reopen.as_ref().filter(|check| check.retry) {
+        if let Some(check) = reopen.as_ref().filter(|check| check.retry) {
             let live = s.call("account/read", json!({})).await.map_err(|e| failed(e, &s.peer))?;
             if check.verified(&live) != Some(true) || req.cancel.is_cancelled() {
                 return Err(fault::stopped());
             }
         }
-        let dispatch = req.prompt_dispatch_guard()?;
-        let started = s
-            .peer
-            .call_dispatch_guarded("turn/start", p, server::QUICK, Some(dispatch.clone()))
-            .await
-            .map_err(|e| failed(e, &s.peer))?;
+        let dispatch = dispatch_guard(&req, reopen, true)?;
+        let started = s.call_guarded("turn/start", p, &dispatch).await.map_err(|e| failed(e, &s.peer))?;
         let turn =
             text(&started["turn"]["id"]).ok_or_else(|| fault::protocol(ID, NAME, "turn without an id"))?;
         guard.turn = Some(turn.clone());
@@ -660,9 +686,7 @@ impl Codex {
                     Some(parts) => {
                         let ticket = receipts.received();
                         let p = json!({ "threadId": thread, "expectedTurnId": turn, "input": input(&parts) });
-                        if let Err(e) = s.peer.call_dispatch_guarded(
-                            "turn/steer", p, server::QUICK, Some(dispatch.clone()),
-                        ).await {
+                        if let Err(e) = s.call_guarded("turn/steer", p, &dispatch).await {
                             tracing::debug!(error = %e, "too late to steer");
                             late.extend(parts);
                         } else {
