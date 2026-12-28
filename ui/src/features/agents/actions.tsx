@@ -29,15 +29,20 @@ import { useAgentWindow } from "@/features/chat/dock-target";
 import { agentName } from "./names";
 import { CopyAgent } from "./copy-agent";
 import { AgentHistory } from "./history";
+import { RemoveAgent } from "./remove-agent";
 import { useAgents } from "./use-agents";
 
 type Move = { up?: () => void; down?: () => void };
-type Panel = { agent: Agent; view: "history" | "group" | "copy"; returnTo: RefObject<HTMLElement | null> };
+type Panel = {
+  agent: Agent;
+  returnTo: RefObject<HTMLElement | null>;
+} & ({ view: "history" | "group" | "copy" } | { view: "remove"; serverId: string; sidebar: boolean });
 
 export function useAgentActions(detail = false) {
   const can = useCan();
   const access = useAgentAccess();
-  const owner = useOwner() === true;
+  const role = useOwner();
+  const owner = role === true;
   const workspace = useWorkspace().id;
   const [panel, show] = useState<Panel>();
   const id = panel?.agent.workspace_id === workspace ? panel.agent.id : undefined;
@@ -50,7 +55,6 @@ export function useAgentActions(detail = false) {
   const restore = useAction("agents.restore");
   const server = useCurrentServer();
   const mayCopy = owner && can("agents.duplicate") && can("agents.get");
-  const remove = useAction("agents.remove");
   const history =
     useHasAll(["conversations.list", "conversations.get", "messages.list"]) &&
     can("conversations.list") &&
@@ -147,25 +151,7 @@ export function useAgentActions(detail = false) {
           icon: Trash2,
           danger: true,
           onSelect: () =>
-            void confirm({
-              title: t("Delete {name}?", { name: agentName(a) }),
-              about: t(
-                "Direct chats, instructions and private memories will be deleted. The agent’s files stay. Chausar asks AI providers to delete chat copies. Some providers archive or keep them.",
-              ),
-              action: t("Delete"),
-              danger: true,
-            }).then(
-              (yes) =>
-                yes &&
-                remove.mutate(
-                  { id },
-                  {
-                    onSuccess: () => {
-                      if (!sidebar || location.pathname === "/agents/" + id) go("/agents", { replace: true });
-                    },
-                  },
-                ),
-            ),
+            show({ agent: a, view: "remove", serverId: server.id, sidebar, returnTo: returnTo() }),
         },
     ];
     return [
@@ -237,6 +223,17 @@ export function useAgentActions(detail = false) {
         <CopyAgent key={JSON.stringify([server.id, workspace, id])} {...panel} close={close} />
       ) : panel.view === "group" && mayUpdate(id) ? (
         <Group key={id} {...panel} close={close} />
+      ) : panel.view === "remove" && role !== false && panel.serverId === server.id ? (
+        <RemoveAgent
+          key={JSON.stringify([server.id, workspace, id])}
+          agent={panel.agent}
+          returnTo={panel.returnTo}
+          close={close}
+          onRemoved={() => {
+            close();
+            if (!panel.sidebar || location.pathname === "/agents/" + id) go("/agents", { replace: true });
+          }}
+        />
       ) : null),
   };
 }

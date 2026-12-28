@@ -61,6 +61,7 @@ export default function AgentScreen({ params }: ScreenProps) {
   if (!a)
     return (
       <Page title={t("Agent")} up={up}>
+        {controls.panels}
         {q.error ? <ErrorNote error={q.error} onRetry={() => void q.refetch()} /> : <Waiting />}
       </Page>
     );

@@ -8,6 +8,7 @@ import { t, tn } from "@/i18n";
 import { Button, Field, Input, StateIcon, Textarea, cx, money, nice } from "@/kit";
 import { isMoney, show } from "@/kit/view";
 import { useWho } from "@/features/agents/use-agents";
+import { AgentRemovalReview } from "@/features/agents/removal-review";
 import { GrantAsked } from "@/features/permissions/grant";
 import { OWN, OwnRequest } from "./own-request";
 import { Readable } from "./readable";
@@ -86,7 +87,12 @@ export function Payload({
       {grants && (
         <GrantAsked tool={a.tool} input={record(a.input)} by={who.actor(a.actor, { asking: true })} />
       )}
-      {shown.length > 0 && <EmailReview approval={a} all={all} />}
+      {shown.length > 0 &&
+        (a.tool === "agents.remove" ? (
+          <AgentRemovalReview shown={shown} all={all} />
+        ) : (
+          <EmailReview approval={a} all={all} />
+        ))}
       {words.map(([k, text], i) => (
         <Words key={k} label={i > 0 ? t(nice(k)) : undefined} subject={i ? undefined : subject} all={all}>
           {text}

@@ -3,15 +3,18 @@
 
 use crate::plan::free::{Free, KILLED};
 use crate::types::Provenance;
-use chausar_kernel::{Autonomy, Code, Ctx, Error, Result, ToolSpec, new_id};
+use chausar_kernel::{Autonomy, Code, Ctx, Error, Result, ToolSpec};
 use chausar_providers::runtime::{Input, ToolHost, TurnEvent, TurnRequest};
 use chausar_providers::{Choice, ProviderHub, Resolved, RunUsage};
 use rusqlite::OptionalExtension;
 use serde_json::Value;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
+
+mod scratch;
+#[cfg(unix)]
+pub(crate) use scratch::register as register_scratch;
 
 /// What a program gets to end in good order after it was told to stop.
 const GRACE: Duration = Duration::from_secs(30);
@@ -137,8 +140,7 @@ async fn run(
         }
         let cancel = c.cancel.child_token();
         // An empty folder: whatever this runtime can do by itself, there is nothing here to touch.
-        let cwd = c.k.home().dir("scratch")?.join(new_id("think"));
-        std::fs::create_dir_all(&cwd)?;
+        let scratch = scratch::Scratch::new(c)?;
         let native = !bounded && r.runtime.capabilities().structured;
         let ask = match &t.schema {
             Some(s) if !native && !bounded => format!(
@@ -173,7 +175,7 @@ async fn run(
             session: None,
             reopen: None,
             prompt_guard: None,
-            cwd: cwd.clone(),
+            cwd: scratch.path().to_owned(),
             extra_dirs: vec![],
             mcp: lease.as_ref().map(|l| l.address.clone()),
             tools,
@@ -223,7 +225,7 @@ async fn run(
         drop(free); // the program is gone
         drain.abort();
         drop(lease);
-        let _ = remove(cwd);
+        drop(scratch);
         let out = out.unwrap_or_else(|_| Err(Error::new(Code::Timeout, "The model took too long.")));
         let opened = opened.lock().unwrap_or_else(|p| p.into_inner()).take();
         if let Some(s) = out.as_ref().ok().and_then(|e| e.session.clone()).or(opened) {
@@ -274,7 +276,4 @@ async fn run(
         }
     }
     Err(Error::new(Code::Unavailable, "The model did not give a usable answer.").detail(last))
-}
-fn remove(p: PathBuf) -> std::io::Result<()> {
-    std::fs::remove_dir_all(p)
 }

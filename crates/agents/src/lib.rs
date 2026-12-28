@@ -171,6 +171,8 @@ impl Module for Agents {
         bundle::register(s);
         compact::register(s);
         background_review::register(s);
+        #[cfg(unix)]
+        brain::register_scratch(s);
         conversation::register(s);
         chat_ai::register(s);
         side_work::register(s);

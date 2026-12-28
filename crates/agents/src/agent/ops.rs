@@ -8,7 +8,7 @@ use super::{
 use crate::plan::free::Bar;
 use crate::types::*;
 use chausar_kernel::kernel::{CheckInCopy, CopyCheckIns};
-use chausar_kernel::{Actor, Autonomy, ById, Ctx, DONE, Effect, Empty, Error, Facts, NewEvent, Op, Setup};
+use chausar_kernel::{Actor, Autonomy, ById, Ctx, Effect, Empty, Error, Facts, NewEvent, Op, Setup};
 use chausar_providers::runtime::Effort;
 use chausar_providers::{Choice, ProviderHub};
 use rusqlite::params;
@@ -494,41 +494,5 @@ pub(crate) fn register(s: &mut Setup) {
         };
         o.add(op, move |c: Ctx, i: ById| async move { advance(&c, &i.id, event) });
     }
-    o.add(
-        Op::new(Effect::Delete, "agents.remove", "Delete an agent")
-            .describe("Delete an agent for good, with its direct conversations and what only it remembered. Its folder of files stays.")
-            .shows_or(|c: Ctx, v: serde_json::Value| async move {
-                crate::gone::agent_shown(&c, v["id"].as_str().unwrap_or_default())
-            }),
-        |c: Ctx, i: ById| async move {
-            let ws = c.workspace()?.to_string();
-            let agreed = c.agreed()?;
-            c.write(|tx| {
-                let a = in_workspace(tx, &ws, &i.id)?;
-                if a.lead {
-                    return Err(Error::invalid("Chausar stays. You can hide it instead."));
-                }
-                // Exactly what the owner's yes named goes, or nothing.
-                chausar_kernel::shown::hold_to_all(agreed.as_ref(), crate::gone::GONE, &crate::gone::agent_gone(tx, &a.id)?)?;
-                if a.state == AgentState::Active {
-                    tx.advance::<AgentMachine>(&a.id, AgentEvent::Pause, None)?;
-                }
-                for id in crate::gone::agent_chats(tx, &a.id)? {
-                    crate::conversation::remove(tx, &id)?;
-                }
-                crate::memory::service::clear_agent(tx, &ws, &a.id)?;
-                crate::run::stop_agent(tx, &a.id, "The agent was deleted.")?;
-                tx.execute("DELETE FROM conversation_agents WHERE agent_id=?", [&a.id])?;
-                let mut q = tx.prepare("SELECT id FROM memories WHERE agent_id=?")?;
-                let ids: Vec<String> = q.query_map([&a.id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-                for id in ids {
-                    crate::memory::erase(tx, &id)?;
-                }
-                tx.execute("UPDATE tasks SET agent_id=NULL WHERE agent_id=?", [&a.id])?;
-                tx.execute("DELETE FROM agents WHERE id=?", [&a.id])?;
-                tx.emit(NewEvent::new(&ws, "agents", "deleted", &a.id, json!({"name": a.name})))?;
-                Ok(DONE)
-            })
-        },
-    );
+    super::removal::register(s);
 }

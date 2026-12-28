@@ -1,12 +1,11 @@
 //! What deleting an agent or a conversation takes away, as the owner reads it before saying yes
 //! (docs/design/what-a-yes-covers.md, safety finding 56): its name, when it was last used, what
-//! stops with it, what is gone for good and what stays. The delete is held to exactly what was
-//! named, in the transaction that deletes (`shown::hold_to_all`).
+//! stops with it, what is gone for good and what stays. The delete transaction rechecks the review.
 
-use crate::memory::service::cleanup_targets;
+use crate::{agent::Agent, memory::service::cleanup_targets};
 use chausar_kernel::rusqlite::{Connection, OptionalExtension};
 use chausar_kernel::shown::{self, Item, Shown};
-use chausar_kernel::{Ctx, Error, Ms, Result};
+use chausar_kernel::{Ctx, Error, Ms, Result, rusqlite::params};
 use sha2::{Digest, Sha256};
 
 /// The label the question and the hold share.
@@ -19,11 +18,6 @@ fn day(ms: Ms) -> String {
     chrono::DateTime::from_timestamp_millis(ms)
         .map(|d| d.format("%-d %B %Y, %H:%M UTC").to_string())
         .unwrap_or_default()
-}
-
-fn all(c: &Connection, sql: &str, id: &str) -> Result<Vec<String>> {
-    let mut q = c.prepare(sql)?;
-    Ok(q.query_map([id], |r| r.get(0))?.collect::<chausar_kernel::rusqlite::Result<_>>()?)
 }
 
 /// One conversation and everything said in it, as one item: a message more, less or changed is a
@@ -60,19 +54,50 @@ fn conversation(c: &Connection, id: &str) -> Result<Item> {
     })
 }
 
-pub(super) fn agent_chats(c: &Connection, id: &str) -> Result<Vec<String>> {
-    all(
-        c,
-        "SELECT c.id FROM conversations c JOIN conversation_agents x ON x.conversation_id=c.id
-         WHERE x.agent_id=?1 AND c.kind IN ('direct','side','work') AND c.channel_id IS NULL
-         AND NOT EXISTS(SELECT 1 FROM conversation_agents a WHERE a.conversation_id=c.id AND a.agent_id<>?1)
-         AND NOT EXISTS(SELECT 1 FROM json_each(c.agent_access_history) a WHERE a.value<>?1)
-         AND NOT EXISTS(SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.agent_id<>?1)
-         AND NOT EXISTS(SELECT 1 FROM runs r WHERE r.conversation_id=c.id AND r.agent_id<>?1)
-         AND NOT EXISTS(SELECT 1 FROM agent_session_history s WHERE s.conversation_id=c.id AND s.agent_id<>?1)
-         ORDER BY c.created_at, c.id",
-        id,
-    )
+struct AgentChat {
+    id: String,
+    title: String,
+    delete: bool,
+}
+
+fn agent_chats(c: &Connection, a: &Agent) -> Result<Vec<AgentChat>> {
+    let mut q = c.prepare_cached(
+        "SELECT c.id,c.title,
+            c.kind='direct' AND c.channel_id IS NULL AND c.parent_id IS NULL AND c.about IS NULL
+            AND c.origin NOT GLOB 'person:*' AND c.origin NOT GLOB 'model-client:*'
+            AND NOT EXISTS(SELECT 1 FROM conversations child
+                           WHERE child.parent_id=c.id OR child.channel_id=c.id)
+            AND NOT EXISTS(SELECT 1 FROM conversation_agents a WHERE a.conversation_id=c.id AND a.agent_id<>?1)
+            AND NOT EXISTS(SELECT 1 FROM json_each(c.agent_access_history) a WHERE a.value<>?1)
+            AND NOT EXISTS(SELECT 1 FROM messages m WHERE m.conversation_id=c.id
+                           AND (m.agent_id<>?1 OR m.device_id IS NOT NULL))
+            AND NOT EXISTS(SELECT 1 FROM agent_session_history s WHERE s.conversation_id=c.id AND s.agent_id<>?1)
+            AND NOT EXISTS(SELECT 1 FROM tasks t WHERE t.conversation_id=c.id)
+            AND NOT EXISTS(
+               SELECT 1 FROM tasks t, json_each(t.evidence) e WHERE t.workspace_id=c.workspace_id
+                 AND (e.value->>'$.ref'=c.id
+                      OR e.value->>'$.ref' IN (SELECT id FROM messages WHERE conversation_id=c.id)
+                      OR e.value->>'$.ref' IN (SELECT id FROM runs WHERE conversation_id=c.id)))
+            AND NOT EXISTS(
+               SELECT 1 FROM runs r WHERE r.conversation_id=c.id
+                 AND (r.agent_id<>?1 OR r.task_id IS NOT NULL OR r.parent_run_id IS NOT NULL OR r.turn_open=1
+                      OR EXISTS(SELECT 1 FROM runs child WHERE child.parent_run_id=r.id)
+                      OR EXISTS(SELECT 1 FROM tasks t WHERE t.run_id=r.id OR t.parent_run_id=r.id)
+                      OR EXISTS(SELECT 1 FROM agent_calls a WHERE a.run_id=r.id)
+                      OR EXISTS(SELECT 1 FROM run_calls l WHERE l.run_id=r.id)
+                      OR EXISTS(SELECT 1 FROM receipts e WHERE e.run_id=r.id)
+                      OR r.id IN (SELECT e.run_id FROM receipt_calls e WHERE e.workspace_id=?2)))
+         FROM conversations c
+         WHERE c.workspace_id=?2 AND (
+             EXISTS(SELECT 1 FROM conversation_agents x WHERE x.conversation_id=c.id AND x.agent_id=?1)
+             OR EXISTS(SELECT 1 FROM json_each(c.agent_access_history) a WHERE a.value=?1)
+             OR EXISTS(SELECT 1 FROM runs r WHERE r.conversation_id=c.id AND r.agent_id=?1))
+         ORDER BY c.created_at,c.id",
+    )?;
+    let rows = q.query_map(params![a.id, a.workspace_id], |r| {
+        Ok(AgentChat { id: r.get(0)?, title: r.get(1)?, delete: r.get(2)? })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// What deleting a conversation takes away.
@@ -81,11 +106,8 @@ pub fn conversation_gone(c: &Connection, id: &str) -> Result<Vec<Item>> {
 }
 
 /// What deleting an agent takes away: its own conversations, and what only it remembered.
-pub fn agent_gone(c: &Connection, id: &str) -> Result<Vec<Item>> {
-    let mut out = vec![];
-    for cid in agent_chats(c, id)? {
-        out.push(conversation(c, &cid)?);
-    }
+fn agent_gone(c: &Connection, id: &str, chats: &[String]) -> Result<Vec<Item>> {
+    let mut out = chats.iter().map(|id| conversation(c, id)).collect::<Result<Vec<_>>>()?;
     let copies = cleanup_targets(c, id, true)?;
     if !copies.is_empty() {
         out.push(Item {
@@ -142,7 +164,8 @@ fn working(c: &Connection, sql: &str, id: &str) -> Result<i64> {
 /// not there, there are none.
 fn routines(c: &Connection, ws: &str, id: &str) -> Vec<String> {
     let Ok(mut q) = c.prepare(
-        "SELECT title FROM routines WHERE workspace_id=? AND state NOT IN ('removed','finished') AND instr(body, ?) > 0",
+        "SELECT title FROM routines WHERE workspace_id=? AND state NOT IN ('removed','finished')
+         AND instr(body, ?) > 0 ORDER BY title,id",
     ) else {
         return vec![];
     };
@@ -185,36 +208,76 @@ pub fn conversation_shown(c: &Ctx, id: &str) -> Result<Vec<Shown>> {
     })
 }
 
-/// `agents.remove`.
-pub fn agent_shown(c: &Ctx, id: &str) -> Result<Vec<Shown>> {
-    let ws = c.workspace()?.to_string();
-    c.read(|db| {
-        let found: Option<String> = db
-            .query_row("SELECT name FROM agents WHERE id=? AND workspace_id=?", [id, &ws], |r| r.get(0))
-            .optional()?;
-        let Some(name) = found else { return Err(Error::not_found("agent", id)) };
-        let last: Option<i64> =
-            db.query_row("SELECT MAX(created_at) FROM runs WHERE agent_id=?", [id], |r| r.get(0))?;
-        let mut out =
-            vec![Shown::new("Agent", name), Shown::new("Last worked", last.map_or_else(|| "Never".to_string(), day))];
-        let runs = working(
-            db,
-            "SELECT COUNT(*) FROM runs WHERE agent_id=? AND state IN ('queued','working','waiting','checking')",
-            id,
-        )?;
-        if runs > 0 {
-            out.push(Shown::new("Stops with it", format!("{runs} pieces of work it is doing now")));
-        }
-        for r in routines(db, &ws, id) {
-            out.push(Shown::new("Stops with it", format!("The routine \"{r}\" asks it to work and will fail from now on")));
-        }
-        let tasks = working(db, "SELECT COUNT(*) FROM tasks WHERE agent_id=?", id).unwrap_or(0);
-        if tasks > 0 {
-            out.push(Shown::new("Stops with it", format!("{tasks} tasks given to it are left without anyone")));
-        }
-        out.extend(shown::all_of(GONE, &agent_gone(db, id)?, None)?);
-        out.push(Shown::new("Provider history", PROVIDER_HISTORY));
-        out.push(Shown::new("Stays", "Its folder of files, and conversations it shares with people or other agents."));
-        Ok(out)
-    })
+pub(crate) struct AgentRemoval {
+    pub chats: Vec<String>,
+    pub shown: Vec<Shown>,
+    pub revision: String,
+}
+
+fn affected(db: &Connection, sql: &str, a: &Agent) -> Result<Vec<(String, String)>> {
+    let mut q = db.prepare_cached(sql)?;
+    let rows = q.query_map(params![a.id, a.workspace_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub(crate) fn agent_removal(db: &Connection, a: &Agent) -> Result<AgentRemoval> {
+    let id = &a.id;
+    let chats = agent_chats(db, a)?;
+    let (gone, kept): (Vec<_>, Vec<_>) = chats.into_iter().partition(|chat| chat.delete);
+    let chats: Vec<_> = gone.into_iter().map(|chat| chat.id).collect();
+    let items = agent_gone(db, id, &chats)?;
+    let last: Option<i64> =
+        db.query_row("SELECT MAX(created_at) FROM runs WHERE agent_id=?", [id], |r| r.get(0))?;
+    let mut out = vec![
+        Shown::new("Agent", &a.name),
+        Shown::new("Last worked", last.map_or_else(|| "Never".to_string(), day)),
+        Shown::new("Removed", "The agent’s profile and settings, including its instructions."),
+    ];
+    let runs = affected(
+        db,
+        &format!(
+            "SELECT id,title FROM runs WHERE agent_id=? AND workspace_id=? AND state IN {} ORDER BY id",
+            crate::run::OPEN
+        ),
+        a,
+    )?;
+    for (_, title) in &runs {
+        out.push(Shown::new("Work stopped", title));
+    }
+    for r in routines(db, &a.workspace_id, id) {
+        out.push(Shown::new(
+            "Stops with it",
+            format!("The routine \"{r}\" asks it to work and will fail from now on"),
+        ));
+    }
+    let tasks =
+        affected(db, "SELECT id,title FROM tasks WHERE agent_id=? AND workspace_id=? ORDER BY id", a)?;
+    for (_, title) in &tasks {
+        out.push(Shown::new("Task left unassigned", title));
+    }
+    out.extend(shown::all_of(GONE, &items, None)?);
+    out.push(Shown::new(
+        "Provider history",
+        "Chausar may ask providers to delete copies of removed chats and sessions it stops. Shared copies stay. Some providers archive or keep copies.",
+    ));
+    out.push(Shown::new(
+        "Stays",
+        "Its folder of files, linked folders, shared memories, tasks, receipts and activity records.",
+    ));
+    // Bind the identities as well as the reviewed titles, which can be identical.
+    let kept_ids: Vec<_> = kept.iter().map(|chat| &chat.id).collect();
+    for chat in &kept {
+        let title = if chat.title.trim().is_empty() { "A conversation without a title" } else { &chat.title };
+        out.push(Shown::new("Chat kept", title));
+    }
+    #[cfg(unix)]
+    out.push(Shown::new(
+        "Temporary folders",
+        "Chausar retries cleanup of its own empty temporary folders. Folders with files are kept.",
+    ));
+    let mut seal = Shown::new("Review", "Chausar checks this list again before deleting the agent.");
+    let revision = hex::encode(Sha256::digest(serde_json::to_vec(&(a, kept_ids, runs, tasks, &out))?));
+    seal.digest = Some(revision.clone());
+    out.push(seal);
+    Ok(AgentRemoval { chats, shown: out, revision })
 }
