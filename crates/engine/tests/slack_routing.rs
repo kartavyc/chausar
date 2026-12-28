@@ -365,3 +365,6 @@ async fn direct_permission_allows_one_broad_start_only_for_that_slack_sender() {
     assert_eq!(number(&c, "SELECT count(*) FROM inbox_slack_reviews"), 0);
     c.k.shutdown().await;
 }
+
+#[path = "slack_routing/channel.rs"]
+mod channel;

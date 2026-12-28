@@ -716,6 +716,8 @@ export const hi: Words = {
   "Cannot tell who it goes to yet": "अभी यह नहीं पता कि यह किसके पास जाएगा",
   "Change a connection's settings": "किसी कनेक्शन की सेटिंग बदलें",
   "Change an event that was not found": "ऐसा कार्यक्रम बदलें जो मिला नहीं",
+  "Change Slack channel settings": "Slack चैनल की सेटिंग बदलें",
+  "Keep Slack channel guidance to 4,000 characters or fewer.": "Slack चैनल के लिए सुझाव 4,000 अक्षरों तक रखें।",
   "Change quiet hours": "शांत घंटे बदलें",
   "Change the message or the recipient. Do not look for another way to send it.":
     "संदेश या पाने वाले को बदलें। इसे भेजने का कोई और तरीका न खोजें।",

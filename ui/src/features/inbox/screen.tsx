@@ -38,6 +38,7 @@ import { LarkReply } from "./lark-reply";
 import { MovedList } from "@/features/connections/moved";
 import { useQueryValue } from "@/shell/router";
 import { Assign, CustomerName, PersonTools } from "./people";
+import { SlackChannelSettings } from "./slack-channel";
 import { SenderPairing } from "./sender-pairing";
 import { TelegramGroupsEntry } from "./telegram-groups";
 import { Follow } from "./follow";
@@ -419,6 +420,7 @@ function Conversation({
               </p>
               <div className="mt-2">
                 <Assign thread={v.thread} revision={v.reply_revision} slackReview={v.slack_review} />
+                <SlackChannelSettings key={v.thread.id} view={v} />
                 <SenderPairing
                   key={v.thread.id}
                   thread={v.thread}

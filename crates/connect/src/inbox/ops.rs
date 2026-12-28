@@ -64,6 +64,8 @@ pub struct ThreadRow {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ThreadView {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub slack_channel: Option<slack::channel::SlackChannel>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub slack_review: Option<bool>,
     #[serde(default)]
     pub reply_watches: Vec<watch::ReplyWatch>,
@@ -390,6 +392,7 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         reply_watches,
         watch_offer,
         slack_review,
+        slack_channel,
     ) = ctx.read(|c| {
         let t = super::thread(c, &ws, id)?;
         if t.channel == "telegram"
@@ -421,11 +424,13 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         };
         let (history, offer) = watch::view(c, &t, matches!(ctx.actor, Actor::Owner))?;
         let review = if t.channel == "slack" && ctx.is_host_owner() && t.assigned_agent.is_some() {
-            Some(slack::grant(c, &t)?.is_some())
+            let enabled = slack::grant(c, &t)?.is_some();
+            (enabled || slack::channel::guidance(c, &t)?.is_some()).then_some(enabled)
         } else {
             None
         };
-        Ok((t, p, msgs, fu, reply, route, revision, block, sent_checks, history, offer, review))
+        let channel = if ctx.is_host_owner() { slack::channel::view(c, &t)? } else { None };
+        Ok((t, p, msgs, fu, reply, route, revision, block, sent_checks, history, offer, review, channel))
     })?;
     let mut customer = None;
     if let Some(oid) = person.as_ref().and_then(|p| p.object_id.clone())
@@ -435,6 +440,7 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         customer = sys.call("objects.get", json!({ "id": oid, "links": true })).await.ok();
     }
     Ok(ThreadView {
+        slack_channel,
         slack_review,
         reply_watches,
         watch_offer,

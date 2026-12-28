@@ -439,6 +439,29 @@ export const hi = {
   "Write something first": "पहले कुछ लिखें",
   "Save as draft": "मसौदे में रखें",
   "Handled by": "सँभालने वाला",
+  "Slack channel settings": "Slack चैनल की सेटिंग",
+  "Slack channel {id}": "Slack चैनल {id}",
+  "Every message": "हर संदेश",
+  "Mentions only": "सिर्फ़ बॉट का ज़िक्र होने पर",
+  "Assign this thread to the channel bot before turning on drafts.":
+    "मसौदे चालू करने से पहले यह बातचीत चैनल के बॉट को सौंपें।",
+  "The conversation changed. Reopen channel settings to review it.":
+    "बातचीत बदल गई है। फिर से जाँचने के लिए चैनल की सेटिंग दोबारा खोलें।",
+  "Choose an active bot or turn off listening.": "कोई सक्रिय बॉट चुनें या संदेश सुनना बंद करें।",
+  "Default bot for this Slack account": "इस Slack खाते का डिफ़ॉल्ट बॉट",
+  "Changing the default moves only channels set to follow it. Channels with a specific bot keep it.":
+    "डिफ़ॉल्ट बदलने पर सिर्फ़ उसे अपनाने वाले चैनलों का बॉट बदलेगा। जिन चैनलों का बॉट अलग से चुना गया है, वह वही रहेगा।",
+  "No default bot": "कोई डिफ़ॉल्ट बॉट नहीं",
+  "Bot for this channel": "इस चैनल का बॉट",
+  "Follow the account default": "खाते का डिफ़ॉल्ट बॉट अपनाएँ",
+  "Listen to": "किन संदेशों को सुनें",
+  "This Slack account has group listening turned off.": "इस Slack खाते पर समूह के संदेश सुनना बंद है।",
+  "Account default ({mode})": "खाते की डिफ़ॉल्ट सेटिंग ({mode})",
+  "Channel guidance": "चैनल के लिए सुझाव",
+  "Give background for draft replies. Leave this blank to remove it. Guidance cannot grant permission.":
+    "जवाब का मसौदा बनाने के लिए संदर्भ दें। इसे हटाने के लिए खाली छोड़ें। सुझाव देने से कोई अनुमति नहीं मिलती।",
+  "The bot handles all threads in this channel. After a bot or listening change, turn on drafts separately for each thread. Nothing is sent automatically.":
+    "बॉट इस चैनल की सभी बातचीत सँभालता है। बॉट या सुनने की सेटिंग बदलने के बाद हर बातचीत के लिए मसौदे अलग से चालू करें। अपने आप कुछ नहीं भेजा जाएगा।",
   "Prepare Slack replies for review": "जाँच के लिए Slack के जवाब तैयार करें",
   "For new messages addressed to the bot in this thread, a matching workflow goes first. Otherwise the assigned agent can propose a reply without sending it.":
     "इस बातचीत में बॉट को आए नए संदेश पर पहले उससे मेल खाने वाला वर्कफ़्लो चलेगा। नहीं तो ज़िम्मेदार एजेंट बिना भेजे जवाब सुझा सकता है।",

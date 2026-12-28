@@ -130,6 +130,12 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
             Some(id) => id,
             None => thread_for(tx, c, it, (!it.group).then_some(person_id.as_str()))?,
         };
+        let account_addressed = rules::addressed(it.group, it.mentioned, &mode);
+        let addressed = if polled && c.connector == "slack" && it.group {
+            super::slack::channel::arriving(tx, c, &it.thread, &thread_id, it.mentioned, account_addressed)?
+        } else {
+            account_addressed
+        };
         let id = new_id("msg");
         let author = identity_id.clone();
         let mut meta = it.meta.clone();
@@ -176,7 +182,6 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
         }
         let opted_out =
             !it.group && rules::is_opt_out(&it.text) && record_opt_out(tx, c, it, &person_id, &id)?;
-        let addressed = rules::addressed(it.group, it.mentioned, &mode);
         // Personal routes are the only automatic destination for Telegram groups. Keep one
         // human inbox copy even when there is no proof or nobody has accepted an invitation.
         if telegram_group
@@ -234,7 +239,8 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
                 }),
             ))?;
             if polled && c.connector == "slack" && !opted_out {
-                super::slack::enqueue(tx, c, &thread, &id, &person_id, seq)?;
+                // Listening to extra messages for review cannot expand a workflow trigger.
+                super::slack::enqueue(tx, c, &thread, &id, &person_id, seq, !account_addressed)?;
             }
         }
         out.new_messages.push(id);

@@ -172,6 +172,16 @@ fn snapshot(db: &rusqlite::Connection, t: &Thread, dispatching: Option<&str>) ->
         ids,
         recent
     ]));
+    if t.channel == "slack"
+        && t.group_chat
+        && let Some(c) = &connection
+    {
+        let stamp = slack::channel::stamp(db, c, t)?;
+        let mode = &c.config["group_mode"];
+        if stamp.is_some() || !mode.is_null() {
+            revision = crate::content_hash(&json!([revision, stamp, mode]));
+        }
+    }
     if let Some(grant) = slack::grant(db, t)? {
         revision = crate::content_hash(&json!([revision, grant]));
     }
