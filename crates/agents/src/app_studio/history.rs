@@ -190,7 +190,7 @@ impl Guard {
                 label,
                 format!("App Studio/{}", self.slug),
                 serde_json::to_string(&files)?,
-                bytes,
+                i64::try_from(bytes).map_err(|_| bad_project())?,
                 self.context.actor.to_string(),
                 at
             ],
