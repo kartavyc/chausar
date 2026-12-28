@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Desk's own mailbox for consented enquiries
+    tools: []
+    optional: true
+    why: Prepare one scope response to the buyer at the address agreed for their request.
+    manual: Keep the prospect routine paused and reply to the existing permissioned enquiry yourself in its original channel. Keep all masters and cues out of enquiry correspondence.

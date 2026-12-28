@@ -1,0 +1,83 @@
+channels:
+  - id: inbound-creator
+    title: Creator and course publisher enquiries
+    why: A publisher asking about an announced language or launch can describe the audience and affected cut.
+    steps:
+      - Record the incoming request and the address the buyer asked you to use. Cite the launch or audience request in the enquiry.
+      - The daily intake run checks pending enquiries and prepares a first response in Outreach for individual review.
+    limits:
+      - Work only from incoming requests or documented permission to introduce. Queue at most five eligible enquiries per run.
+      - Use the address supplied for the enquiry and respect withdrawal or a stop request before release.
+    needs: [mail]
+    messages: [first-response]
+  - id: post-production-partners
+    title: Consented introductions from editors and course studios
+    why: A partner with a locked edit can tell the producer what runtime, source stems and target languages are ready.
+    steps:
+      - Ask the partner to introduce the producer after the producer agrees. Add a unique enquiry and note who permitted the introduction.
+      - Scope a paid batch after reviewing a representative passage and the available reviewer with the producer.
+    limits:
+      - Handle introductions in the agreed thread. Keep files and contact lists out of partner or community groups.
+    messages: [first-response, intake]
+research:
+  - {id: route, step: Identify the studio and its consented response route., source: Incoming enquiry or dated permission from the buyer through an editor., fills: [ils_enquiry.studio, ils_enquiry.email, ils_enquiry.route_ref, ils_enquiry.requested_reply], rule: Cite the communication and leave permission off if the route was not confirmed.}
+  - {id: demand, step: State the target audience and the deadline trigger., source: A producer's launch plan or audience requests they brought to the enquiry., fills: [ils_enquiry.signal], rule: Describe the specific locale and launch without treating speculative reach as measured demand.}
+  - {id: rights-fit, step: "Verify the rights holder, native reviewer and request category.", source: A scoping call followed by written answers from the producer., fills: [ils_enquiry.authority_confirmed, ils_enquiry.reviewer_available, ils_enquiry.prohibited_request], rule: "Record the stated evidence and decline if impersonation, political persuasion or certification is requested."}
+qualification:
+  type: ils_enquiry
+  rules:
+    - {id: authority, when: "fields.authority_confirmed == true", points: 3, reason: The producer can obtain and confirm source and distribution authority.}
+    - {id: reviewer, when: "fields.reviewer_available == true", points: 3, reason: A named native reviewer can review this locale before the launch.}
+    - {id: demand, when: "not empty(fields.signal)", points: 2, reason: The buyer has a concrete release moment.}
+  disqualify:
+    - {id: prohibited, when: "fields.prohibited_request == true", reason: "The brief needs impersonation, a prohibited use, or expertise outside this desk."}
+    - {id: permission, when: "fields.requested_reply == false", reason: The buyer has not agreed to a response or has withdrawn permission.}
+  tiers:
+    - {id: ready, min: 6, action: Agree target formats and a paid batch after a representative pilot.}
+    - {id: clarify, min: 3, action: Ask for missing qualification evidence in the agreed thread.}
+    - {id: hold, min: 0, action: Leave the enquiry unworked until the producer confirms fit.}
+process:
+  - id: enquiry
+    state: ils_enquiry.new
+    goal: Check the request and available route before preparing a response.
+    owner: owner
+    actions: [Verify the enquiry evidence and any do-not-contact instruction.]
+    messages: [first-response]
+    exit: Review the queued response or decline the enquiry.
+  - id: scoping
+    state: ils_enquiry.contacted
+    goal: Find the rights holder, target destinations, script choices and reviewers.
+    owner: intake-reader
+    actions: [List missing scoping evidence for the owner to check with the buyer.]
+    messages: [intake]
+    exit: The owner records adequate written answers and moves the enquiry to scoped.
+  - id: agreement
+    state: ils_enquiry.scoped
+    goal: Approve the ordered languages, formats, handoff date, quote and recipient.
+    owner: owner
+    actions: [Compare the pilot with the producer's expected player and agree how a recut will be treated.]
+    messages: [intake]
+    exit: Record the accepted quote and open one locked source record for the batch.
+onboarding:
+  type: ils_source
+  message: intake
+  form:
+    - {field: asset, label: What title should identify the cut?, sample: Monsoon seed trays, missing: Give the clip a title.}
+    - {field: cut, label: Which locked revision is in scope?, sample: cut-02, missing: Give the cut label.}
+    - {field: master_ref, label: Where is the exact private master revision?, sample: MASTER-LOCK-02, missing: Cite the private master revision., sensitive: true}
+    - {field: source_locale, label: Which languages and dialects are heard?, sample: English with Hinglish, missing: Name the spoken languages.}
+    - {field: runtime_ms, label: What is the exact runtime in milliseconds?, sample: 14000, valid: "value > 0", missing: Measure the locked master runtime.}
+    - {field: rights_ref, label: Where is written permission for adaptation and distribution?, sample: RIGHTS-02, missing: Obtain written source clearance., sensitive: true}
+    - {field: rights_until, label: Through which calendar day is the agreed use authorized?, sample: "2027-03-31", missing: Give the end of the approved scope.}
+    - {field: scope, label: Which destinations and territories did the producer approve?, sample: India course player, missing: Name the permitted distribution scope.}
+    - {field: quote_ref, label: Where are the signed price and language-by-format order?, sample: QUOTE-02, missing: Cite the accepted quote., sensitive: true}
+    - {field: receiver, label: "Who may approve and receive this batch, and through which approved transfer route?", sample: Producer via course workspace drop, missing: Name the delivery recipient and destination., sensitive: true}
+    - {field: due_on, label: When is the agreed handoff due?, sample: "2026-12-17", missing: Agree a date before accepting the rollout.}
+  required:
+    - {id: rights, what: "Locked master, written adaptation and distribution authority, and scope of included third-party material.", why: A different cut or use may change the rights and cue timing., how: Verify the private evidence and record the specific master version and allowed languages., until: Leave the cut in intake or decline it.}
+    - {id: glossary, what: "Approved spellings, numerals, units, script, register and do-not-translate terms.", why: A language tag alone cannot specify dialogue style or preserve names and amounts., how: Check the pilot with the producer and native reviewer and record the choices by locale., until: Keep the translation draft in review.}
+    - {id: narration, what: Written human narrator consent and approved script with recording and reuse scope., why: A recording contract for a different production does not cover the requested release., how: Check the signed terms for the exact cut and locale before any recording., until: Pause the dubbing track.}
+retention:
+  - {id: next-episode, type: ils_source, when: "state == 'closed'", every: month, action: Ask the producer which cut and locale should be next. Reuse only the agreed glossary where suitable and confirm rights and reviewer capacity for the new batch.}
+upsell:
+  - {id: add-dub, type: ils_track, when: "state == 'delivered' and fields.output_kind != 'dub'", action: Use client-reported viewing data or language requests to scope narration as a new quote with a casting and consent check.}

@@ -1,0 +1,315 @@
+{
+  "id": "review-localization-enquiries",
+  "title": "Review permissioned localization enquiries",
+  "summary": "Read the local enquiry register and prepare one response per consented buyer for exact approval in Outreach.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "enquiries",
+        "kind": "tool",
+        "title": "Read up to five permitted enquiries",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "ils_enquiry",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "new"
+              },
+              {
+                "field": "requested_reply",
+                "op": "eq",
+                "value": true
+              },
+              {
+                "field": "prohibited_request",
+                "op": "eq",
+                "value": false
+              }
+            ],
+            "sort": [
+              {
+                "field": "created_at",
+                "dir": "asc"
+              }
+            ],
+            "limit": 5
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 135
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Check each local enquiry",
+        "config": {
+          "items": "{{ nodes.enquiries.output.rows }}",
+          "on_item_error": "continue"
+        },
+        "position": {
+          "x": 0,
+          "y": 270
+        }
+      },
+      {
+        "id": "permitted",
+        "kind": "condition",
+        "title": "Is the authorized reply route recorded?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ item.fields.email }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ item.fields.route_ref }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 405
+        }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Render the first response to the confirmed enquiry",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "first-response",
+            "record": "{{ item.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 540
+        }
+      },
+      {
+        "id": "prepare",
+        "kind": "tool",
+        "title": "Queue the exact scope reply for approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "channel": "email",
+              "address": "{{ item.fields.email }}"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "ils_enquiry",
+              "id": "{{ item.id }}"
+            },
+            "purpose": "sales",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.note.output.subject }}",
+                "text": "{{ nodes.note.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "requested_reply",
+                    "words": "The producer still permits a reply.",
+                    "is": true
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "prohibited_request",
+                    "words": "The brief remains within the desk scope.",
+                    "is": false
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "email",
+                    "words": "The approved enquiry address is unchanged.",
+                    "is": "{{ item.fields.email }}"
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "route_ref",
+                    "words": "The documented route permission is unchanged.",
+                    "is": "{{ item.fields.route_ref }}"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 675
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "first",
+        "kind": "condition",
+        "title": "Was a new sequence prepared?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.prepare.output.existing }}",
+              "op": "eq",
+              "to": false
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        }
+      },
+      {
+        "id": "log",
+        "kind": "tool",
+        "title": "Record the consented prospect and queued response reference",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "ils_followup",
+            "fields": {
+              "buyer_label": "{{ item.fields.studio }}",
+              "enquiry": "{{ item.id }}",
+              "outreach_ref": "{{ nodes.prepare.output.id }}"
+            }
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 135
+        }
+      },
+      {
+        "id": "mark",
+        "kind": "tool",
+        "title": "Move the enquiry to the scoping queue",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "prepare"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 270
+        }
+      },
+      {
+        "id": "skip",
+        "kind": "end",
+        "title": "Continue to the next enquiry",
+        "config": {
+          "result": {
+            "status": "reviewed"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 405
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The enquiry batch has been checked",
+        "config": {
+          "result": {
+            "status": "completed"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 540
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "enquiries"
+      },
+      {
+        "from": "enquiries",
+        "to": "each"
+      },
+      {
+        "from": "each",
+        "to": "permitted",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "permitted",
+        "to": "note",
+        "port": "yes"
+      },
+      {
+        "from": "permitted",
+        "to": "skip",
+        "port": "no"
+      },
+      {
+        "from": "note",
+        "to": "prepare"
+      },
+      {
+        "from": "prepare",
+        "to": "first"
+      },
+      {
+        "from": "prepare",
+        "to": "skip",
+        "port": "error"
+      },
+      {
+        "from": "first",
+        "to": "log",
+        "port": "yes"
+      },
+      {
+        "from": "first",
+        "to": "mark",
+        "port": "no"
+      },
+      {
+        "from": "log",
+        "to": "mark"
+      },
+      {
+        "from": "mark",
+        "to": "skip"
+      }
+    ]
+  }
+}

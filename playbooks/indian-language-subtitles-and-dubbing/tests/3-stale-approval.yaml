@@ -1,0 +1,49 @@
+id: stale-approval
+title: Repeats preserve exact bytes and stale approvals or withdrawn rights cannot deliver
+kind: duplicate
+fixtures: [fixtures/revisions.yaml]
+steps:
+  - workflow:
+      id: process-language-track
+      input: {track_id: "$fixture:revision-hi", action: stage}
+      expect: {output: {output: {status: staged, sha256: &sha 0682dabac29653280c1678c3311dd9739a76ce6dfe6b485b43effd95849eec67}}}
+  - workflow:
+      id: process-language-track
+      input: {track_id: "$fixture:revision-hi", action: stage}
+      expect: {output: {output: {status: blocked}}}
+  - workflow:
+      id: process-language-track
+      input: {track_id: "$fixture:revision-hi", action: authorize, evidence: WRONG-FILE, text_sha: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee}
+      expect: {output: {output: {status: blocked, reason: "Read the staged file and the approval. Changed bytes, clearance or review require a newly checked revision."}}}
+  - workflow:
+      id: process-language-track
+      input: {track_id: "$fixture:revision-hi", action: authorize, evidence: REVISION-APPROVED, text_sha: *sha}
+      choices: {owner_release: record}
+      expect: {output: {output: {status: authorized}}}
+  - workflow:
+      id: process-language-track
+      input: {track_id: "$fixture:revision-ta", action: stage}
+      expect: {output: {output: {status: staged, sha256: &dub_sha b48994d8d8cbbb7d1b4e94fa82625de339c3d68733f9e2bce0f2bb5bbefd1484}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:revision-ta"
+        fields:
+          voice_permission: {status: withdrawn, method: human, cut: cut-02, locale: ta-IN, scope: India course player, narrator: Test narrator Tamil, ref: VOICE-WITHDRAW-01, until: "2027-03-31"}
+      expect: {output: {state: staged}}
+  - workflow:
+      id: process-language-track
+      input: {track_id: "$fixture:revision-ta", action: authorize, evidence: TA-APPROVAL, text_sha: *dub_sha, wav_sha: dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd}
+      expect: {output: {output: {status: blocked, reason: "Check written human narrator permission for the current cut, locale and destination."}}}
+  - call: {op: objects.update, input: {id: "$fixture:revision-cut", fields: {receiver: Changed producer destination}}, expect: {output: {state: cleared}}}
+  - workflow:
+      id: process-language-track
+      input: {track_id: "$fixture:revision-hi", action: receipt, evidence: WRONG-DESTINATION, text_sha: *sha, receipt_on: "2027-01-01"}
+      expect: {output: {output: {status: blocked, reason: "Read the staged file and the approval. Changed bytes, clearance or review require a newly checked revision."}}}
+  - call: {op: objects.move, input: {id: "$fixture:revision-cut", event: stop}, expect: {output: {state: held}}}
+  - workflow:
+      id: process-language-track
+      input: {track_id: "$fixture:revision-hi", action: receipt, evidence: REVOKED, text_sha: *sha, receipt_on: "2027-01-01"}
+      expect: {output: {output: {status: blocked, check: rights_current}}}
+  - call: {op: objects.get, input: {id: "$fixture:revision-hi"}, expect: {output: {state: authorized, fields: {file_sha: *sha, approval_ref: REVISION-APPROVED}}}}
+  - sent: {expect: 0}

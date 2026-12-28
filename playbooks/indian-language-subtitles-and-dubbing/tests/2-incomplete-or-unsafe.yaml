@@ -1,0 +1,25 @@
+id: incomplete-or-unsafe
+title: Missing source rights, native review and narration permission block the affected track
+kind: missing_information
+fixtures: [fixtures/holds.yaml]
+steps:
+  - qualify: {record: decline, expect: {disqualified: prohibited}}
+  - workflow: {id: review-localization-enquiries, expect: {output: {output: {status: completed}}}}
+  - check: {id: rights_current, record: not-permitted, expect: fail}
+  - workflow: {id: process-language-track, input: {track_id: "$fixture:not-permitted", action: stage}, expect: {output: {output: {status: blocked, check: rights_current}}}}
+  - check: {id: review_current, record: needs-review, expect: fail}
+  - workflow: {id: process-language-track, input: {track_id: "$fixture:needs-review", action: stage}, expect: {output: {output: {status: blocked, check: review_current}}}}
+  - check: {id: narrator_clear, record: no-voice, expect: fail}
+  - workflow: {id: process-language-track, input: {track_id: "$fixture:no-voice", action: stage}, expect: {output: {output: {status: blocked, check: narrator_clear}}}}
+  - workflow: {id: process-language-track, input: {track_id: "$fixture:overlap", action: stage}, expect: {output: {output: {status: blocked, reason: "Cue row 2 has an ID mismatch, overlap or invalid time range."}}}}
+  - workflow: {id: process-language-track, input: {track_id: "$fixture:fast", action: stage}, expect: {output: {output: {status: blocked, reason: "Cue 1 exceeds the agreed subtitle line or reading-speed limits."}}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:overrun"
+        fields:
+          audio_qc: {revision: r1, name: seed-tray-ta-r1.wav, sha256: dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd, duration_ms: 14500, peak_dbfs: -2, lufs: -16, clipped_samples: 0, listen_ref: LISTEN-TA-01}
+      expect: {output: {state: draft}}
+  - workflow: {id: process-language-track, input: {track_id: "$fixture:overrun", action: stage}, expect: {output: {output: {status: blocked, reason: "Check the WAV revision, fingerprint, duration, unclipped peak, agreed loudness and listening notes."}}}}
+  - workflow: {id: process-language-track, input: {track_id: "$fixture:valid-vtt", action: stage}, expect: {output: {output: {status: staged, file_name: hi-IN-vtt-r1.vtt, sha256: 0c688bf40bf9a0748c2b031e16f2b868cbf7915483de38fceffd4133a721dfef}}}}
+  - sent: {expect: 0}

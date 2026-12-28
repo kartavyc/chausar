@@ -1,0 +1,124 @@
+types:
+  - name: ils_enquiry
+    title: Permissioned localization enquiry
+    plural: Permissioned localization enquiries
+    description: An inbound request or a partner introduction with the buyer's permission to reply.
+    title_field: studio
+    fields:
+      - {name: studio, title: Publisher or studio, kind: text, required: true}
+      - {name: email, title: Agreed enquiry address, kind: email, sensitive: true}
+      - {name: route_ref, title: Evidence of request or agreed introduction, kind: text, sensitive: true}
+      - {name: requested_reply, title: Permission to reply, kind: boolean}
+      - {name: signal, title: Audience request or launch, kind: text}
+      - {name: authority_confirmed, title: Buyer can confirm rights, kind: boolean}
+      - {name: reviewer_available, title: Native reviewer available, kind: boolean}
+      - {name: prohibited_request, title: Out of scope or deceptive request, kind: boolean}
+    states:
+      states:
+        - {name: new, explain: The enquiry is waiting for permission and fit review.}
+        - {name: contacted, explain: A scope note was prepared in Outreach.}
+        - {name: scoped, explain: The producer and reviewer can support the quoted scope.}
+        - {name: accepted, explain: The quote was accepted and a source record can open., final: true}
+        - {name: declined, explain: The enquiry was declined or withdrawn., final: true}
+      transitions:
+        - {from: new, event: prepare, to: contacted, guard: "fields.requested_reply == true and fields.prohibited_request == false and not empty(fields.route_ref)", by: [owner, system]}
+        - {from: contacted, event: scope, to: scoped, guard: "fields.authority_confirmed == true and fields.reviewer_available == true and fields.prohibited_request == false", by: [owner]}
+        - {from: scoped, event: accept, to: accepted, by: [owner]}
+        - {from: new, event: decline, to: declined, by: [owner]}
+        - {from: contacted, event: decline, to: declined, by: [owner]}
+        - {from: scoped, event: decline, to: declined, by: [owner]}
+  - name: ils_followup
+    title: Localization prospect follow-up
+    plural: Localization prospect follow-ups
+    description: A record of the first permissioned scope response queued in Outreach.
+    title_field: buyer_label
+    fields:
+      - {name: buyer_label, title: Publisher or studio, kind: text, required: true}
+      - {name: enquiry, title: Source enquiry, kind: relation, to: ils_enquiry, required: true}
+      - {name: outreach_ref, title: Outreach sequence ID, kind: text, required: true}
+  - name: ils_source
+    title: Locked video cut
+    plural: Locked video cuts
+    description: One authorized master and quote batch. A source revision or scope change starts a new record.
+    title_field: asset
+    fields:
+      - {name: asset, title: Programme or clip name, kind: text, required: true}
+      - {name: cut, title: Locked cut revision, kind: text, required: true}
+      - {name: master_ref, title: Private master file version reference, kind: text, sensitive: true}
+      - {name: runtime_ms, title: Source runtime in milliseconds, kind: integer}
+      - {name: source_locale, title: Source language and mixed speech, kind: text}
+      - {name: allowed_locales, title: Authorized target locales, kind: multi_select, options: [hi-IN, ta-IN, te-IN, bn-IN, mr-IN, gu-IN, kn-IN, ml-IN, pa-IN, or-IN, as-IN, ur-IN]}
+      - {name: allow_dub, title: Written scope includes human narration, kind: boolean}
+      - {name: rights_ref, title: Signed source and underlying rights evidence reference, kind: text, sensitive: true}
+      - {name: rights_until, title: Last authorized calendar day, kind: date}
+      - {name: scope, title: Authorized destinations and territories, kind: text}
+      - {name: quote_ref, title: Accepted quote and ordered output matrix reference, kind: text, sensitive: true}
+      - {name: receiver, title: Named approver and secure delivery destination reference, kind: text, sensitive: true}
+      - {name: due_on, title: Agreed handoff date, kind: date}
+      - {name: expert_required, title: Qualified subject review required, kind: boolean}
+      - {name: source_cues, title: Approved source cue table, kind: json, sensitive: true}
+      - {name: buyer, title: Bill to organization, kind: relation, to: organisation}
+      - {name: close_ref, title: Reconciled output matrix and invoice decision reference, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: intake, explain: Source authority and delivery parameters remain to be checked.}
+        - {name: cleared, explain: The owner checked the current source version and permitted uses.}
+        - {name: held, explain: A source change or authorization issue blocks processing.}
+        - {name: closed, explain: The owner reconciled the batch for billing., final: true}
+        - {name: declined, explain: The production request was declined., final: true}
+      transitions:
+        - {from: intake, event: clear, to: cleared, guard: "not empty(fields.master_ref) and not empty(fields.rights_ref) and not empty(fields.rights_until) and days_until(fields.rights_until) >= 0 and fields.runtime_ms > 0 and len(fields.allowed_locales) > 0 and not empty(fields.scope) and not empty(fields.quote_ref) and not empty(fields.receiver) and not empty(fields.due_on)", by: [owner]}
+        - {from: cleared, event: stop, to: held, by: [owner]}
+        - {from: cleared, event: close, to: closed, guard: "not empty(fields.close_ref) and not empty(fields.buyer)", by: [owner]}
+        - {from: intake, event: decline, to: declined, by: [owner]}
+        - {from: held, event: decline, to: declined, by: [owner]}
+  - name: ils_track
+    title: Localized track revision
+    plural: Localized track revisions
+    description: A target language, output and exact revision, with stage, sign-off and receipt.
+    title_field: track_label
+    fields:
+      - {name: track_label, title: Track label, kind: text, required: true}
+      - {name: source, title: Locked source and quote batch, kind: relation, to: ils_source, required: true}
+      - {name: locale, title: Target locale, kind: text, required: true}
+      - {name: revision, title: Export revision label, kind: text, required: true}
+      - {name: output_kind, title: Output kind, kind: select, options: [srt, vtt, dub], required: true}
+      - {name: script_style, title: Script and register approved by the client, kind: text}
+      - {name: target_cues, title: Reviewed timed translations, kind: json, sensitive: true}
+      - {name: review_ref, title: Signed review reference for this revision, kind: text, sensitive: true}
+      - {name: reviewer, title: Named native reviewer, kind: text, sensitive: true}
+      - {name: review_revision, title: Track revision the native reviewer signed, kind: text}
+      - {name: correction_count, title: Distinct cues corrected by native reviewer, kind: integer}
+      - {name: back_checks, title: Back translations citing exact target cue IDs, kind: json, sensitive: true}
+      - {name: expert_ref, title: Qualified subject reviewer and decision, kind: text, sensitive: true}
+      - {name: voice_permission, title: Dated human narrator consent and allowed use, kind: json, sensitive: true}
+      - {name: audio_qc, title: Audio file fingerprint and measured QC from editor, kind: json, sensitive: true}
+      - {name: file_name, title: Versioned subtitle or spotting file name, kind: text}
+      - {name: file_sha, title: SHA-256 of staged timed text, kind: text}
+      - {name: qc_snapshot, title: Exact source revision and track evidence verified during staging, kind: long_text, sensitive: true}
+      - {name: cue_count, title: Reviewed cues, kind: integer}
+      - {name: approval_ref, title: Written approval of these files and this recipient, kind: text, sensitive: true}
+      - {name: authorized_on, title: Date owner recorded release approval, kind: date}
+      - {name: receipt_ref, title: Verified client acknowledgement or accepted transfer reference, kind: text, sensitive: true}
+      - {name: delivered_on, title: Date of verified receipt, kind: date}
+      - {name: on_time, title: Receipt by the agreed handoff day, kind: boolean}
+      - {name: billable_minutes, title: Agreed started source minutes, kind: integer}
+      - {name: chargeable, title: This is the single chargeable fulfillment of the ordered track, kind: boolean}
+      - {name: stop_reason, title: "Complaint, rework or withdrawal reference", kind: text, sensitive: true}
+    states:
+      states:
+        - {name: draft, explain: Cues and human review evidence are being prepared.}
+        - {name: staged, explain: The checked timed text is available privately for preview.}
+        - {name: authorized, explain: The owner verified the client's written approval of the current files and destination.}
+        - {name: delivered, explain: The owner verified that the client received these exact files.}
+        - {name: held, explain: "Work or release is paused while rights, evidence or technical defects are resolved."}
+        - {name: superseded, explain: This revision was retired. Retain the link in the private case record., final: true}
+      transitions:
+        - {from: draft, event: stage, to: staged, guard: "not empty(fields.file_sha) and not empty(fields.qc_snapshot) and fields.cue_count > 0", by: [owner, system]}
+        - {from: staged, event: authorize, to: authorized, guard: "not empty(fields.approval_ref) and not empty(fields.authorized_on) and not empty(fields.file_sha)", by: [owner, system]}
+        - {from: authorized, event: deliver, to: delivered, guard: "not empty(fields.receipt_ref) and not empty(fields.delivered_on) and not empty(fields.approval_ref)", by: [owner, system]}
+        - {from: draft, event: hold, to: held, guard: "not empty(fields.stop_reason)", by: [owner]}
+        - {from: staged, event: hold, to: held, guard: "not empty(fields.stop_reason)", by: [owner]}
+        - {from: authorized, event: hold, to: held, guard: "not empty(fields.stop_reason)", by: [owner]}
+        - {from: delivered, event: hold, to: held, guard: "not empty(fields.stop_reason)", by: [owner]}
+        - {from: held, event: retire, to: superseded, by: [owner]}

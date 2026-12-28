@@ -1,0 +1,1014 @@
+{
+  "id": "process-language-track",
+  "title": "Process language track",
+  "summary": "Validate one track against its source, stage timed text, record exact approval and reconcile verified receipt.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "track",
+        "kind": "tool",
+        "title": "Read language track",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.track_id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 135
+        }
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Is this an active localized track?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.track.output.type }}",
+              "op": "eq",
+              "to": "ils_track"
+            },
+            {
+              "value": "{{ nodes.track.output.archived }}",
+              "op": "eq",
+              "to": false
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 270
+        }
+      },
+      {
+        "id": "source",
+        "kind": "tool",
+        "title": "Read related locked master",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.track.output.fields.source }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 405
+        }
+      },
+      {
+        "id": "rights_current",
+        "kind": "tool",
+        "title": "Check current source scope and rights",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.track_id }}",
+            "check": "rights_current"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 540
+        }
+      },
+      {
+        "id": "rights_current_gate",
+        "kind": "condition",
+        "title": "Check current source scope and rights",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.rights_current.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 675
+        }
+      },
+      {
+        "id": "rights_current_stop",
+        "kind": "end",
+        "title": "Check current source scope and rights requires attention",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "check": "rights_current"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        }
+      },
+      {
+        "id": "review_current",
+        "kind": "tool",
+        "title": "Check the language review revision",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.track_id }}",
+            "check": "review_current"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 135
+        }
+      },
+      {
+        "id": "review_current_gate",
+        "kind": "condition",
+        "title": "Check the language review revision",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.review_current.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 270
+        }
+      },
+      {
+        "id": "review_current_stop",
+        "kind": "end",
+        "title": "Check the language review revision requires attention",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "check": "review_current"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 405
+        }
+      },
+      {
+        "id": "narrator_clear",
+        "kind": "tool",
+        "title": "Check required narration evidence",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.track_id }}",
+            "check": "narrator_clear"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 540
+        }
+      },
+      {
+        "id": "narrator_clear_gate",
+        "kind": "condition",
+        "title": "Check required narration evidence",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.narrator_clear.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 675
+        }
+      },
+      {
+        "id": "narrator_clear_stop",
+        "kind": "end",
+        "title": "Check required narration evidence requires attention",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "check": "narrator_clear"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "screen",
+        "kind": "code",
+        "title": "Check cue alignment, reading speed, glossary and audio measurements",
+        "config": {
+          "code": "const {track, source, action, day, limits, evidence, textSha, wavSha, receiptOn} = input;\nconst t = track.fields;\nconst s = source.fields;\nconst clean = value => typeof value === 'string' && value.trim().length > 0;\nconst integer = Number.isSafeInteger;\nconst reject = reason => ({ok: false, reason});\nconst isDay = value => /^\\d{4}-\\d{2}-\\d{2}$/.test(value) &&\n  new Date(value + 'T00:00:00Z').toJSON()?.slice(0, 10) === value;\nconst needed = {stage: 'draft', authorize: 'staged', receipt: 'authorized'};\nif (!Object.hasOwn(needed, action) || track.state !== needed[action]) {\n  return reject('Choose stage for a draft, authorize for a staged track, or receipt after authorization.');\n}\nif (source.type !== 'ils_source' || source.archived || source.state !== 'cleared' ||\n    !clean(s.master_ref) || !clean(s.scope) || !clean(s.receiver) || !clean(s.quote_ref)) {\n  return reject('Use a current cleared master with a written scope, order and named recipient.');\n}\nif (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$/.test(t.revision) || !/^[a-z]{2}-IN$/.test(t.locale) ||\n    !['srt', 'vtt', 'dub'].includes(t.output_kind) || !clean(t.script_style) ||\n    typeof t.chargeable !== 'boolean') {\n  return reject('Check the revision label, language, format, script and billing status.');\n}\nconst {maxLine, maxCps, drift, dubTolerance, lufsMin, lufsMax} = limits;\nif (!integer(s.runtime_ms) || s.runtime_ms < 1 || s.runtime_ms > 7200000 ||\n    !integer(maxLine) || maxLine < 1 || maxLine > 100 || !integer(maxCps) || maxCps < 1 ||\n    !integer(drift) || drift < 0 || !integer(dubTolerance) || dubTolerance < 0 ||\n    !Number.isFinite(lufsMin) || !Number.isFinite(lufsMax) || lufsMin > lufsMax) {\n  return reject('Verify the locked runtime and desk timing, text and audio limits.');\n}\nconst cueSource = s.source_cues;\nconst cueTarget = t.target_cues;\nif (!Array.isArray(cueSource) || !Array.isArray(cueTarget) || cueSource.length < 1 ||\n    cueSource.length > 500 || cueSource.length !== cueTarget.length) {\n  return reject('Match every source and target cue, with 1 to 500 cues in a track.');\n}\nif (!integer(t.correction_count) || t.correction_count < 0 || t.correction_count > cueSource.length) {\n  return reject('Record the number of distinct cues corrected by the reviewer.');\n}\nconst dub = t.output_kind === 'dub';\nconst ext = t.output_kind === 'srt' ? 'srt' : 'vtt';\nconst timestamp = ms => {\n  const pad = (n, count) => String(n).padStart(count, '0');\n  return pad(Math.floor(ms / 3600000), 2) + ':' + pad(Math.floor(ms / 60000) % 60, 2) +\n    ':' + pad(Math.floor(ms / 1000) % 60, 2) + (ext === 'srt' ? ',' : '.') + pad(ms % 1000, 3);\n};\nconst output = ext === 'vtt' ? ['WEBVTT', ''] : [];\nconst interval = (cue, previousEnd) => integer(cue.start_ms) && integer(cue.end_ms) &&\n  cue.start_ms >= previousEnd && cue.end_ms > cue.start_ms && cue.end_ms <= s.runtime_ms;\nlet previousId = 0;\nlet sourceEnd = 0;\nlet targetEnd = 0;\nfor (let index = 0; index < cueSource.length; index++) {\n  const a = cueSource[index];\n  const b = cueTarget[index];\n  if (!a || !b || !integer(a.id) || a.id <= previousId || b.id !== a.id ||\n      !interval(a, sourceEnd) || !interval(b, targetEnd)) {\n    return reject('Cue row ' + (index + 1) + ' has an ID mismatch, overlap or invalid time range.');\n  }\n  if (Math.abs(a.start_ms - b.start_ms) > drift || Math.abs(a.end_ms - b.end_ms) > drift) {\n    return reject('Cue ' + a.id + ' moves beyond the agreed timing tolerance.');\n  }\n  if (!clean(b.text) || b.text.includes('-->') || /[<>\\x00-\\x09\\x0B-\\x1F\\x7F-\\x9F\\u2028\\u2029]/u.test(b.text)) {\n    return reject('Cue ' + a.id + ' needs plain text without markup, control characters or a timing arrow.');\n  }\n  const lines = b.text.normalize('NFC').split('\\n');\n  if (lines.some(line => !line.trim() || line !== line.trim())) {\n    return reject('Cue ' + a.id + ' has an empty line or extra line whitespace.');\n  }\n  const lengths = lines.map(line => Array.from(line).length);\n  const count = lengths.reduce((sum, length) => sum + length, 0);\n  if (!dub && (lines.length > 2 || lengths.some(size => size > maxLine) ||\n      count * 1000 > maxCps * (b.end_ms - b.start_ms))) {\n    return reject('Cue ' + a.id + ' exceeds the agreed subtitle line or reading-speed limits.');\n  }\n  if (!Array.isArray(a.terms) || a.terms.some(term => !clean(term) ||\n      !lines.join(' ').includes(term.normalize('NFC')))) {\n    return reject('Cue ' + a.id + ' is missing an agreed protected term.');\n  }\n  const payload = ext === 'vtt' ? lines.map(line => line.replace(/&/g, '&amp;')) : lines;\n  output.push(String(ext === 'srt' ? index + 1 : a.id),\n    timestamp(b.start_ms) + ' --> ' + timestamp(b.end_ms), ...payload, '');\n  previousId = a.id;\n  sourceEnd = a.end_ms;\n  targetEnd = b.end_ms;\n}\nconst samples = t.back_checks;\nconst ids = new Set(cueSource.map(cue => cue.id));\nif (!Array.isArray(samples) || samples.length !== Math.min(3, cueSource.length) ||\n    samples.some(row => !row || !ids.has(row.id) || !clean(row.meaning)) ||\n    new Set(samples.map(row => row.id)).size !== samples.length) {\n  return reject('Give three distinct back translations for actual cues, or one for every cue on a shorter cut.');\n}\nlet audio = null;\nif (dub) {\n  const p = t.voice_permission;\n  audio = t.audio_qc;\n  if (!p || p.status !== 'granted' || p.method !== 'human' || p.cut !== s.cut ||\n      p.locale !== t.locale || p.scope !== s.scope || !clean(p.narrator) || !clean(p.ref) ||\n      !isDay(p.until) || p.until < day) {\n    return reject('Check written human narrator permission for the current cut, locale and destination.');\n  }\n  if (!audio || audio.revision !== t.revision || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}\\.wav$/.test(audio.name) ||\n      !/^[0-9a-f]{64}$/.test(audio.sha256) || !integer(audio.duration_ms) || audio.duration_ms < 1 ||\n      Math.abs(audio.duration_ms - s.runtime_ms) > dubTolerance || !clean(audio.listen_ref) ||\n      !Number.isFinite(audio.peak_dbfs) || audio.peak_dbfs >= 0 ||\n      !Number.isFinite(audio.lufs) || audio.lufs < lufsMin || audio.lufs > lufsMax ||\n      audio.clipped_samples !== 0) {\n    return reject('Check the WAV revision, fingerprint, duration, unclipped peak, agreed loudness and listening notes.');\n  }\n}\nif (action !== 'stage' && (!clean(evidence) || !/^[0-9a-f]{64}$/.test(textSha) ||\n    (dub && wavSha !== audio.sha256))) {\n  return reject('Give the written evidence and approved timed text fingerprint, and the matching WAV fingerprint for dubbing.');\n}\nif (action === 'receipt' && (!isDay(receiptOn) || receiptOn > day || !isDay(s.due_on) ||\n    !clean(t.approval_ref) || !isDay(t.authorized_on) || receiptOn < t.authorized_on)) {\n  return reject('Confirm prior authorization, an agreed due date and an actual non-future receipt date.');\n}\nconst basename = t.locale + '-' + t.output_kind + '-' + t.revision + '.' + ext;\nreturn {\n  ok: true, day, fileName: basename, path: 'language-tracks/' + source.id + '/' + basename,\n  text: output.join('\\n') + '\\n', cueCount: cueSource.length, minutes: Math.ceil(s.runtime_ms / 60000),\n  onTime: action === 'receipt' && receiptOn <= s.due_on,\n  audioSummary: dub ? audio.name + ' (SHA-256 ' + audio.sha256 + ')' : 'Subtitle file only',\n  snapshot: JSON.stringify({sourceVersion: source.version, limits, revision: t.revision,\n    script: t.script_style, reviewer: t.reviewer, review: t.review_ref, correctionCount: t.correction_count,\n    chargeable: t.chargeable, samples, expert: t.expert_ref, voice: t.voice_permission, audio})\n};\n",
+          "input": {
+            "track": "{{ nodes.track.output }}",
+            "source": "{{ nodes.source.output }}",
+            "action": "{{ trigger.action }}",
+            "day": "{{ now[:10] }}",
+            "limits": {
+              "maxLine": "{{ settings.params.max_line }}",
+              "maxCps": "{{ settings.params.max_cps }}",
+              "drift": "{{ settings.params.drift_ms }}",
+              "dubTolerance": "{{ settings.params.dub_tolerance }}",
+              "lufsMin": "{{ settings.params.lufs_min }}",
+              "lufsMax": "{{ settings.params.lufs_max }}"
+            },
+            "evidence": "{{ trigger.evidence | default('') }}",
+            "textSha": "{{ trigger.text_sha | default('') }}",
+            "wavSha": "{{ trigger.wav_sha | default('') }}",
+            "receiptOn": "{{ trigger.receipt_on | default('') }}"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 135
+        }
+      },
+      {
+        "id": "passing",
+        "kind": "condition",
+        "title": "Did the cue and audio checks pass?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.screen.output.result.ok }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 270
+        }
+      },
+      {
+        "id": "cue_issue",
+        "kind": "end",
+        "title": "Resolve the cue or evidence problem",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "{{ nodes.screen.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 405
+        }
+      },
+      {
+        "id": "staging",
+        "kind": "condition",
+        "title": "Is this a private staging run?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ trigger.action }}",
+              "op": "eq",
+              "to": "stage"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 540
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Write a private timed text version without overwriting a file",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "{{ nodes.screen.output.result.path }}",
+            "text": "{{ nodes.screen.output.result.text }}",
+            "expect_version": 0,
+            "note": "Reviewed timed text. Verify approval and current rights before transfer."
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 675
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "read_file",
+        "kind": "tool",
+        "title": "Read staged timed text and fingerprint",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "path": "{{ nodes.screen.output.result.path }}",
+            "encoding": "text"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "verify",
+        "kind": "code",
+        "title": "Compare saved bytes and the approval against the current evidence",
+        "config": {
+          "code": "const {artifact, packet, track, action, textSha} = input;\nconst f = artifact.file;\nconst sameFile = artifact.text === packet.text && f.version === 1 && f.state === 'live';\nconst matches = action === 'stage' || (track.fields.file_sha === f.sha256 &&\n  track.fields.qc_snapshot === packet.snapshot && f.sha256 === textSha && track.fields.file_name === packet.fileName);\nreturn {ok: sameFile && matches, sha: f.sha256};\n",
+          "input": {
+            "artifact": "{{ nodes.read_file.output }}",
+            "packet": "{{ nodes.screen.output.result }}",
+            "track": "{{ nodes.track.output }}",
+            "action": "{{ trigger.action }}",
+            "textSha": "{{ trigger.text_sha | default('') }}"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 135
+        }
+      },
+      {
+        "id": "matches",
+        "kind": "condition",
+        "title": "Does this file still match the checked version?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.verify.output.result.ok }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 960,
+          "y": 270
+        }
+      },
+      {
+        "id": "after_read",
+        "kind": "condition",
+        "title": "Save private staging evidence or review release?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ trigger.action }}",
+              "op": "eq",
+              "to": "stage"
+            }
+          ]
+        },
+        "position": {
+          "x": 960,
+          "y": 405
+        }
+      },
+      {
+        "id": "stage_evidence",
+        "kind": "tool",
+        "title": "Bind the checked file and review to the draft version",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ trigger.track_id }}",
+            "version": "{{ nodes.track.output.version }}",
+            "fields": {
+              "file_name": "{{ nodes.screen.output.result.fileName }}",
+              "file_sha": "{{ nodes.verify.output.result.sha }}",
+              "qc_snapshot": "{{ nodes.screen.output.result.snapshot }}",
+              "cue_count": "{{ nodes.screen.output.result.cueCount }}"
+            }
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 540
+        }
+      },
+      {
+        "id": "stage",
+        "kind": "tool",
+        "title": "Mark the checked private preview as staged",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.track_id }}",
+            "event": "stage"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 675
+        }
+      },
+      {
+        "id": "preview",
+        "kind": "tool",
+        "title": "Render the preview request from the staged revision",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "preview",
+            "record": "{{ trigger.track_id }}"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        }
+      },
+      {
+        "id": "staged",
+        "kind": "end",
+        "title": "Private track ready for owner preview",
+        "config": {
+          "result": {
+            "status": "staged",
+            "file_name": "{{ nodes.screen.output.result.fileName }}",
+            "sha256": "{{ nodes.verify.output.result.sha }}",
+            "cues": "{{ nodes.screen.output.result.cueCount }}",
+            "preview": "{{ nodes.preview.output.body }}"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 135
+        }
+      },
+      {
+        "id": "owner_release",
+        "kind": "human",
+        "title": "Review exact approval or receipt",
+        "config": {
+          "question": "Record {{ trigger.action }} for {{ nodes.track.output.title }} and locked cut {{ nodes.source.output.fields.cut }}?",
+          "details": "Check {{ nodes.screen.output.result.fileName }} (SHA-256 {{ nodes.verify.output.result.sha }}) and {{ nodes.screen.output.result.audioSummary }}. Match {{ trigger.evidence }} against the exact files and approved recipient or transfer route: {{ nodes.source.output.fields.receiver }}. Nothing is sent by this run.",
+          "choices": [
+            {
+              "id": "record",
+              "label": "Confirm the written evidence"
+            },
+            {
+              "id": "defer",
+              "label": "Keep the current stage"
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 270
+        }
+      },
+      {
+        "id": "latest_source",
+        "kind": "tool",
+        "title": "Read the master again after owner review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.track.output.fields.source }}"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 405
+        }
+      },
+      {
+        "id": "latest_file",
+        "kind": "tool",
+        "title": "Read the staged file again after owner review",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "path": "{{ nodes.screen.output.result.path }}",
+            "encoding": "text"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 540
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "still_current",
+        "kind": "condition",
+        "title": "Is the approved cut and file still current?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.latest_source.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.source.output.version }}"
+            },
+            {
+              "value": "{{ nodes.latest_source.output.state }}",
+              "op": "eq",
+              "to": "cleared"
+            },
+            {
+              "value": "{{ now[:10] }}",
+              "op": "eq",
+              "to": "{{ nodes.screen.output.result.day }}"
+            },
+            {
+              "value": "{{ nodes.latest_source.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.latest_file.output.file.version }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.latest_file.output.file.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.verify.output.result.sha }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 675
+        }
+      },
+      {
+        "id": "activating",
+        "kind": "condition",
+        "title": "Record approval or receipt?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ trigger.action }}",
+              "op": "eq",
+              "to": "authorize"
+            }
+          ]
+        },
+        "position": {
+          "x": 1600,
+          "y": 0
+        }
+      },
+      {
+        "id": "approval",
+        "kind": "tool",
+        "title": "Bind written approval to the reviewed track version",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ trigger.track_id }}",
+            "version": "{{ nodes.track.output.version }}",
+            "fields": {
+              "approval_ref": "{{ trigger.evidence }}",
+              "authorized_on": "{{ now[:10] }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1600,
+          "y": 135
+        }
+      },
+      {
+        "id": "authorize",
+        "kind": "tool",
+        "title": "Mark approved for owner handoff",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.track_id }}",
+            "event": "authorize"
+          }
+        },
+        "position": {
+          "x": 1600,
+          "y": 270
+        }
+      },
+      {
+        "id": "receipt",
+        "kind": "tool",
+        "title": "Record verified handoff date, reference and billable unit count",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ trigger.track_id }}",
+            "version": "{{ nodes.track.output.version }}",
+            "fields": {
+              "receipt_ref": "{{ trigger.evidence }}",
+              "delivered_on": "{{ trigger.receipt_on }}",
+              "billable_minutes": "{{ nodes.screen.output.result.minutes }}",
+              "on_time": "{{ nodes.screen.output.result.onTime }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1600,
+          "y": 405
+        }
+      },
+      {
+        "id": "deliver",
+        "kind": "tool",
+        "title": "Mark the exact revision delivered",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.track_id }}",
+            "event": "deliver"
+          }
+        },
+        "position": {
+          "x": 1600,
+          "y": 540
+        }
+      },
+      {
+        "id": "handoff",
+        "kind": "tool",
+        "title": "Render the verified delivery record",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "handoff",
+            "record": "{{ trigger.track_id }}"
+          }
+        },
+        "position": {
+          "x": 1600,
+          "y": 675
+        }
+      },
+      {
+        "id": "authorized",
+        "kind": "end",
+        "title": "Approved for manual handoff",
+        "config": {
+          "result": {
+            "status": "authorized",
+            "sha256": "{{ nodes.verify.output.result.sha }}"
+          }
+        },
+        "position": {
+          "x": 1920,
+          "y": 0
+        }
+      },
+      {
+        "id": "delivered",
+        "kind": "end",
+        "title": "Delivery verified and manifest rendered",
+        "config": {
+          "result": {
+            "status": "delivered",
+            "manifest": "{{ nodes.handoff.output.body }}"
+          }
+        },
+        "position": {
+          "x": 1920,
+          "y": 135
+        }
+      },
+      {
+        "id": "mismatch",
+        "kind": "end",
+        "title": "File or scope mismatch needs a fresh revision",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "Read the staged file and the approval. Changed bytes, clearance or review require a newly checked revision."
+          }
+        },
+        "position": {
+          "x": 1920,
+          "y": 270
+        }
+      },
+      {
+        "id": "unavailable",
+        "kind": "end",
+        "title": "No file could be verified",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "Verify that the stated workspace file exists and can be read."
+          }
+        },
+        "position": {
+          "x": 1920,
+          "y": 405
+        }
+      },
+      {
+        "id": "deferred",
+        "kind": "end",
+        "title": "Keep release on hold for the owner",
+        "config": {
+          "result": {
+            "status": "deferred"
+          }
+        },
+        "position": {
+          "x": 1920,
+          "y": 540
+        }
+      },
+      {
+        "id": "wrong_type",
+        "kind": "end",
+        "title": "Choose an active language track",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "This record is not an active localization track."
+          }
+        },
+        "position": {
+          "x": 1920,
+          "y": 675
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "rights_current",
+        "to": "rights_current_gate"
+      },
+      {
+        "from": "rights_current_gate",
+        "to": "review_current",
+        "port": "yes"
+      },
+      {
+        "from": "rights_current_gate",
+        "to": "rights_current_stop",
+        "port": "no"
+      },
+      {
+        "from": "review_current",
+        "to": "review_current_gate"
+      },
+      {
+        "from": "review_current_gate",
+        "to": "narrator_clear",
+        "port": "yes"
+      },
+      {
+        "from": "review_current_gate",
+        "to": "review_current_stop",
+        "port": "no"
+      },
+      {
+        "from": "narrator_clear",
+        "to": "narrator_clear_gate"
+      },
+      {
+        "from": "narrator_clear_gate",
+        "to": "screen",
+        "port": "yes"
+      },
+      {
+        "from": "narrator_clear_gate",
+        "to": "narrator_clear_stop",
+        "port": "no"
+      },
+      {
+        "from": "start",
+        "to": "track"
+      },
+      {
+        "from": "track",
+        "to": "eligible"
+      },
+      {
+        "from": "eligible",
+        "to": "source",
+        "port": "yes"
+      },
+      {
+        "from": "eligible",
+        "to": "wrong_type",
+        "port": "no"
+      },
+      {
+        "from": "source",
+        "to": "rights_current"
+      },
+      {
+        "from": "screen",
+        "to": "passing"
+      },
+      {
+        "from": "passing",
+        "to": "staging",
+        "port": "yes"
+      },
+      {
+        "from": "passing",
+        "to": "cue_issue",
+        "port": "no"
+      },
+      {
+        "from": "staging",
+        "to": "save",
+        "port": "yes"
+      },
+      {
+        "from": "staging",
+        "to": "read_file",
+        "port": "no"
+      },
+      {
+        "from": "save",
+        "to": "read_file"
+      },
+      {
+        "from": "read_file",
+        "to": "verify"
+      },
+      {
+        "from": "verify",
+        "to": "matches"
+      },
+      {
+        "from": "save",
+        "to": "read_file",
+        "port": "error"
+      },
+      {
+        "from": "read_file",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "matches",
+        "to": "after_read",
+        "port": "yes"
+      },
+      {
+        "from": "matches",
+        "to": "mismatch",
+        "port": "no"
+      },
+      {
+        "from": "after_read",
+        "to": "stage_evidence",
+        "port": "yes"
+      },
+      {
+        "from": "after_read",
+        "to": "owner_release",
+        "port": "no"
+      },
+      {
+        "from": "stage_evidence",
+        "to": "stage"
+      },
+      {
+        "from": "stage",
+        "to": "preview"
+      },
+      {
+        "from": "preview",
+        "to": "staged"
+      },
+      {
+        "from": "owner_release",
+        "to": "latest_source",
+        "port": "record"
+      },
+      {
+        "from": "owner_release",
+        "to": "deferred",
+        "port": "defer"
+      },
+      {
+        "from": "latest_source",
+        "to": "latest_file"
+      },
+      {
+        "from": "latest_file",
+        "to": "still_current"
+      },
+      {
+        "from": "latest_file",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "still_current",
+        "to": "activating",
+        "port": "yes"
+      },
+      {
+        "from": "still_current",
+        "to": "mismatch",
+        "port": "no"
+      },
+      {
+        "from": "activating",
+        "to": "approval",
+        "port": "yes"
+      },
+      {
+        "from": "activating",
+        "to": "receipt",
+        "port": "no"
+      },
+      {
+        "from": "approval",
+        "to": "authorize"
+      },
+      {
+        "from": "authorize",
+        "to": "authorized"
+      },
+      {
+        "from": "receipt",
+        "to": "deliver"
+      },
+      {
+        "from": "deliver",
+        "to": "handoff"
+      },
+      {
+        "from": "handoff",
+        "to": "delivered"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "track_id",
+        "label": "Localized track record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "action",
+        "label": "Action (stage, authorize or receipt)",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "evidence",
+        "label": "Written approval or actual handoff receipt reference",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "text_sha",
+        "label": "Exact approved timed text SHA-256",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "wav_sha",
+        "label": "Exact approved WAV SHA-256 for dubbing",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "receipt_on",
+        "label": "Confirmed receipt date (YYYY-MM-DD)",
+        "kind": "text",
+        "required": false
+      }
+    ]
+  },
+  "main": true
+}

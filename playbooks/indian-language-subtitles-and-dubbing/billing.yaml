@@ -1,0 +1,26 @@
+due_days: terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: subtitle-fee
+    title: Delivered subtitle language minutes
+    every: once
+    for: {type: ils_source, bill_to: buyer, if: "state == 'closed' and not empty(fields.close_ref)"}
+    components: [subtitles]
+    quantity: subtitle_minutes
+    message: invoice-cover
+  - id: dub-fee
+    title: Delivered narrated language minutes
+    every: once
+    for: {type: ils_source, bill_to: buyer, if: "state == 'closed' and not empty(fields.close_ref)"}
+    components: [dubbing]
+    quantity: dubbed_minutes
+    message: invoice-cover
+terms: Draft after the owner reconciles the completed order. Count the ceiling of source runtime in minutes once per chargeable delivered track, and check the price against the accepted quote before issue.
+late:
+  - The owner checks whether the approved recipient received the issued invoice and records any payment reference in Money.
+  - Discuss payment in the original client thread. Keep delivery proof and paid correction commitments separate from payment chasing.
+disputes: Reconcile the locked runtime and accepted language matrix with the dated receipts. Investigate duplicate or superseded revisions and correct the account in Money after resolving the difference.
+tax: The owner enters the accountant's treatment and reconciles the draft against the accepted quote and buyer's billing details before issue.

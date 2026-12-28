@@ -1,0 +1,162 @@
+id: locked-cut
+title: Permissioned enquiry, verified Hindi subtitles and checked Tamil narration
+kind: normal
+today: "2026-12-16"
+fixtures: [fixtures/pilot.yaml]
+steps:
+  - economics: {expect: {subtitle_direct: 190, subtitle_margin: 130, dub_margin: 290}}
+  - qualify: {record: enquiry, expect: {tier: ready, points: 8}}
+  - call: {op: sandbox.connect, input: {ids: [con_locale_desk]}, expect: {}}
+  - workflow: {id: review-localization-enquiries, expect: {output: {output: {status: completed}}}}
+  - approve: {expect: 1}
+  - call: {op: objects.query, input: {type: ils_followup}, expect: {output: {total: 1}}}
+  - render: {message: intake, record: cut, expect: {contains: ["cut-02", "written authority", "named narrator"]}}
+  - check: {id: rights_current, record: hi, expect: pass}
+  - check: {id: review_current, record: hi, expect: pass}
+  - check: {id: narrator_clear, record: ta, expect: pass}
+  - workflow:
+      id: process-language-track
+      input: {track_id: "$fixture:hi", action: stage}
+      expect: {output: {output: {status: staged, file_name: hi-IN-srt-r1.srt, sha256: &hi_sha 0682dabac29653280c1678c3311dd9739a76ce6dfe6b485b43effd95849eec67, cues: 3}}}
+  - workflow:
+      id: process-language-track
+      input: {track_id: "$fixture:ta", action: stage}
+      expect: {output: {output: {status: staged, file_name: ta-IN-dub-r1.vtt, sha256: &ta_sha b48994d8d8cbbb7d1b4e94fa82625de339c3d68733f9e2bce0f2bb5bbefd1484, cues: 3}}}
+  - workflow: {id: process-language-track, input: {track_id: "$fixture:hi", action: stage}, expect: {output: {output: {status: blocked}}}}
+  - call:
+      op: playbooks.render
+      input: {installation: "$installation", message: preview, record: "$fixture:hi"}
+      expect:
+        output:
+          subject: "Preview of Seed tray Hindi subtitles r1"
+          body: |
+            Please review the hi-IN version of Monsoon seed trays against cut-02 in your agreed preview player.
+
+            - Timed text file: hi-IN-srt-r1.srt
+            - Revision: r1
+            - Timed text fingerprint (SHA-256): 0682dabac29653280c1678c3311dd9739a76ce6dfe6b485b43effd95849eec67
+            Reviewed cues: 3
+
+            The native reviewer checked meaning and timing against the locked cut. Their back-translation samples:
+
+            - Cue 1: Set down the Neem tray.
+            - Cue 2: Put two seeds in each cell.
+            - Cue 3: Keep the tray in shade.
+
+            Please load the subtitle file against the locked picture and check script display, wording and cue timing.
+
+            To request a correction, point us to the cue number or playback time and the wording you want reviewed. When the version is ready, reply with written approval of the listed files for the agreed destination.
+  - call:
+      op: playbooks.render
+      input: {installation: "$installation", message: preview, record: "$fixture:ta"}
+      expect:
+        output:
+          subject: "Preview of Seed tray Tamil narration r1"
+          body: |
+            Please review the ta-IN version of Monsoon seed trays against cut-02 in your agreed preview player.
+
+            - Timed text file: ta-IN-dub-r1.vtt
+            - Revision: r1
+            - Timed text fingerprint (SHA-256): b48994d8d8cbbb7d1b4e94fa82625de339c3d68733f9e2bce0f2bb5bbefd1484
+            Reviewed cues: 3
+
+            The native reviewer checked meaning and timing against the locked cut. Their back-translation samples:
+
+            - Cue 1: Set down the Neem tray.
+            - Cue 2: Put two seeds in each cell.
+            - Cue 3: Keep the tray in shade.
+
+            For this dubbed version, the timed text is the spotting guide. Please review seed-tray-ta-r1.wav (SHA-256 dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd) against picture.
+
+            To request a correction, point us to the cue number or playback time and the wording you want reviewed. When the version is ready, reply with written approval of the listed files for the agreed destination.
+  - workflow:
+      id: process-language-track
+      input: {track_id: "$fixture:hi", action: receipt, evidence: UNSENT-01, text_sha: *hi_sha, receipt_on: "2026-12-16"}
+      expect: {output: {output: {status: blocked}}}
+  - workflow:
+      id: process-language-track
+      input: {track_id: "$fixture:hi", action: authorize, evidence: HI-PREVIEW-OK-01, text_sha: *hi_sha}
+      choices: {owner_release: defer}
+      expect: {output: {output: {status: deferred}}}
+  - call: {op: objects.get, input: {id: "$fixture:hi"}, expect: {output: {state: staged}}}
+  - workflow:
+      id: process-language-track
+      input: {track_id: "$fixture:hi", action: authorize, evidence: HI-PREVIEW-OK-01, text_sha: *hi_sha}
+      choices: {owner_release: record}
+      expect: {output: {output: {status: authorized, sha256: *hi_sha}}}
+  - workflow:
+      id: process-language-track
+      input: {track_id: "$fixture:ta", action: authorize, evidence: TA-PREVIEW-OK-01, text_sha: *ta_sha, wav_sha: &wav_sha dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd}
+      choices: {owner_release: record}
+      expect: {output: {output: {status: authorized, sha256: *ta_sha}}}
+  - next_day: {days: 1}
+  - workflow:
+      id: process-language-track
+      input: {track_id: "$fixture:hi", action: receipt, evidence: HI-RECEIPT-01, text_sha: *hi_sha, receipt_on: "2026-12-17"}
+      choices: {owner_release: record}
+      expect: {output: {output: {status: delivered}}}
+  - call: {op: objects.get, input: {id: "$fixture:hi"}, expect: {output: {state: delivered, fields: {file_sha: *hi_sha, receipt_ref: HI-RECEIPT-01, billable_minutes: 1, on_time: true}}}}
+  - next_day: {days: 1}
+  - workflow:
+      id: process-language-track
+      input: {track_id: "$fixture:ta", action: receipt, evidence: TA-RECEIPT-01, text_sha: *ta_sha, wav_sha: *wav_sha, receipt_on: "2026-12-18"}
+      choices: {owner_release: record}
+      expect: {output: {output: {status: delivered}}}
+  - call: {op: objects.get, input: {id: "$fixture:ta"}, expect: {output: {state: delivered, fields: {file_sha: *ta_sha, receipt_ref: TA-RECEIPT-01, billable_minutes: 1, on_time: false}}}}
+  - call:
+      op: playbooks.render
+      input: {installation: "$installation", message: handoff, record: "$fixture:ta"}
+      expect:
+        output:
+          subject: "Delivery record for Seed tray Tamil narration r1"
+          body: |
+            # Localization delivery record
+
+            - Programme: Monsoon seed trays
+            - Locked cut: cut-02
+            - Language: ta-IN
+            - Track revision: r1
+            - Reviewed cues: 3
+            Confirmed receipt date: 18 December 2026
+
+            Files
+
+            - ta-IN-dub-r1.vtt (SHA-256 b48994d8d8cbbb7d1b4e94fa82625de339c3d68733f9e2bce0f2bb5bbefd1484)
+            - seed-tray-ta-r1.wav (SHA-256 dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd)
+
+            The names and fingerprints identify the reviewed versions associated with your delivery. For a question about wording or sync, please give the revision and cue number or playback time. If you plan to use the track with a different cut or on a different destination, please contact us to review that use first.
+  - call:
+      op: playbooks.render
+      input: {installation: "$installation", message: handoff, record: "$fixture:hi"}
+      expect:
+        output:
+          subject: "Delivery record for Seed tray Hindi subtitles r1"
+          body: |
+            # Localization delivery record
+
+            - Programme: Monsoon seed trays
+            - Locked cut: cut-02
+            - Language: hi-IN
+            - Track revision: r1
+            - Reviewed cues: 3
+            Confirmed receipt date: 17 December 2026
+
+            Files
+
+            - hi-IN-srt-r1.srt (SHA-256 0682dabac29653280c1678c3311dd9739a76ce6dfe6b485b43effd95849eec67)
+
+            The names and fingerprints identify the reviewed versions associated with your delivery. For a question about wording or sync, please give the revision and cue number or playback time. If you plan to use the track with a different cut or on a different destination, please contact us to review that use first.
+  - render: {message: invoice-cover, record: cut, expect: {contains: ["cut-02", "locked source runtime", "chargeable delivered language track"]}}
+  - call: {op: playbooks.metric, input: {installation: "$installation", metric: correction_rate}, expect: {output: {value: 33.3}}}
+  - call: {op: objects.create, input: {type: organisation, fields: {name: Fable Sprout Learning, address: "12 Fictional Lane, Pune 411001"}}, expect: {output: {title: Fable Sprout Learning}}}
+  - call: {op: objects.update, input: {id: "$fixture:cut", fields: {close_ref: BATCH-RECONCILED-01, buyer: "$record:organisation:Fable Sprout Learning"}}, expect: {output: {state: cleared}}}
+  - call: {op: objects.move, input: {id: "$fixture:cut", event: close}, expect: {output: {state: closed}}}
+  - next_day: {days: 14}
+  - workflow: {id: draft-localization-invoices, input: {source_id: "$fixture:cut", month: "2026-12"}, choices: {owner: defer}, expect: {output: {output: {status: deferred}}}}
+  - workflow: {id: draft-localization-invoices, input: {source_id: "$fixture:cut", month: "2026-12"}, choices: {owner: draft}, expect: {output: {output: {status: drafted}, steps: [{node_id: bill, output: {installations: [{drafts: [{rule: subtitle-fee, amount_minor: 32000}, {rule: dub-fee, amount_minor: 72000}]}]}}]}}}
+  - workflow: {id: draft-localization-invoices, input: {source_id: "$fixture:cut", month: "2026-12"}, choices: {owner: draft}, expect: {output: {output: {status: drafted}}}}
+  - call: {op: objects.query, input: {type: invoice}, expect: {output: {total: 2}}}
+  - workflow: {id: process-language-track, input: {track_id: "$fixture:hi", action: stage}, expect: {output: {output: {status: blocked}}}}
+  - workflow: {id: review-localization-enquiries, expect: {output: {output: {status: completed}}}}
+  - call: {op: objects.query, input: {type: ils_followup}, expect: {output: {total: 1}}}
+  - sent: {expect: 1}

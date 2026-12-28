@@ -1,0 +1,189 @@
+{
+  "note": "Invented text, names, references and evidence for the isolated playbook check.",
+  "records": [
+    {
+      "ref": "enquiry",
+      "type": "ils_enquiry",
+      "fields": {
+        "studio": "Fable Sprout Learning",
+        "email": "producer@fable-sprout.example",
+        "route_ref": "ENQ-01",
+        "requested_reply": true,
+        "signal": "Hindi and Tamil versions for a seed-tray lesson",
+        "authority_confirmed": true,
+        "reviewer_available": true,
+        "prohibited_request": false
+      }
+    },
+    {
+      "ref": "cut",
+      "type": "ils_source",
+      "fields": {
+        "asset": "Monsoon seed trays",
+        "cut": "cut-02",
+        "master_ref": "MASTER-LOCK-02",
+        "runtime_ms": 14000,
+        "source_locale": "English with Hinglish",
+        "allowed_locales": [
+          "hi-IN",
+          "ta-IN"
+        ],
+        "allow_dub": true,
+        "rights_ref": "RIGHTS-02",
+        "rights_until": "2027-03-31",
+        "scope": "India course player",
+        "quote_ref": "QUOTE-02",
+        "receiver": "Producer via course workspace drop",
+        "due_on": "2026-12-17",
+        "expert_required": false,
+        "source_cues": [
+          {
+            "id": 1,
+            "start_ms": 0,
+            "end_ms": 3300,
+            "terms": [
+              "Neem"
+            ]
+          },
+          {
+            "id": 2,
+            "start_ms": 4000,
+            "end_ms": 7600,
+            "terms": [
+              "2"
+            ]
+          },
+          {
+            "id": 3,
+            "start_ms": 8000,
+            "end_ms": 12500,
+            "terms": []
+          }
+        ]
+      },
+      "state": "cleared"
+    },
+    {
+      "ref": "hi",
+      "type": "ils_track",
+      "fields": {
+        "track_label": "Seed tray Hindi subtitles",
+        "source": "cut",
+        "locale": "hi-IN",
+        "revision": "r1",
+        "output_kind": "srt",
+        "script_style": "Devanagari with approved Neem spelling",
+        "target_cues": [
+          {
+            "id": 1,
+            "start_ms": 200,
+            "end_ms": 3400,
+            "text": "Neem की ट्रे रखें।"
+          },
+          {
+            "id": 2,
+            "start_ms": 4100,
+            "end_ms": 7600,
+            "text": "हर खाने में 2 बीज डालें।"
+          },
+          {
+            "id": 3,
+            "start_ms": 8100,
+            "end_ms": 12400,
+            "text": "ट्रे को छाँव में रखें।"
+          }
+        ],
+        "review_ref": "NATIVE-HI-01",
+        "reviewer": "Native reviewer Hindi",
+        "review_revision": "r1",
+        "correction_count": 1,
+        "back_checks": [
+          {
+            "id": 1,
+            "meaning": "Set down the Neem tray."
+          },
+          {
+            "id": 2,
+            "meaning": "Put two seeds in each cell."
+          },
+          {
+            "id": 3,
+            "meaning": "Keep the tray in shade."
+          }
+        ],
+        "chargeable": true
+      }
+    },
+    {
+      "ref": "ta",
+      "type": "ils_track",
+      "fields": {
+        "track_label": "Seed tray Tamil narration",
+        "source": "cut",
+        "locale": "ta-IN",
+        "revision": "r1",
+        "output_kind": "dub",
+        "script_style": "Colloquial Tamil",
+        "target_cues": [
+          {
+            "id": 1,
+            "start_ms": 200,
+            "end_ms": 3400,
+            "text": "Neem தட்டை வையுங்கள்."
+          },
+          {
+            "id": 2,
+            "start_ms": 4100,
+            "end_ms": 7600,
+            "text": "ஒவ்வொரு குழியிலும் 2 விதைகள்."
+          },
+          {
+            "id": 3,
+            "start_ms": 8100,
+            "end_ms": 12400,
+            "text": "தட்டை நிழலில் வையுங்கள்."
+          }
+        ],
+        "review_ref": "NATIVE-TA-01",
+        "reviewer": "Native reviewer Tamil",
+        "review_revision": "r1",
+        "correction_count": 1,
+        "back_checks": [
+          {
+            "id": 1,
+            "meaning": "Set down the Neem tray."
+          },
+          {
+            "id": 2,
+            "meaning": "Put two seeds in each cell."
+          },
+          {
+            "id": 3,
+            "meaning": "Keep the tray in shade."
+          }
+        ],
+        "chargeable": true,
+        "voice_permission": {
+          "status": "granted",
+          "method": "human",
+          "cut": "cut-02",
+          "locale": "ta-IN",
+          "scope": "India course player",
+          "narrator": "Test narrator Tamil",
+          "ref": "VOICE-TA-01",
+          "until": "2027-03-31"
+        },
+        "audio_qc": {
+          "revision": "r1",
+          "name": "seed-tray-ta-r1.wav",
+          "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "duration_ms": 14050,
+          "peak_dbfs": -2,
+          "lufs": -16,
+          "clipped_samples": 0,
+          "listen_ref": "LISTEN-TA-01"
+        }
+      }
+    }
+  ]
+}

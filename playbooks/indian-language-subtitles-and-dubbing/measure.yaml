@@ -1,0 +1,48 @@
+metrics:
+  - {id: delivered, title: Delivered tracks, definition: Track revisions with verified receipt and current delivered state., query: {type: ils_track, where: [{field: state, op: eq, value: delivered}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+  - {id: on_time, title: On-time tracks, definition: Verified receipts dated on or before the promised handoff day., query: {type: ils_track, where: [{field: state, op: eq, value: delivered}, {field: on_time, op: eq, value: true}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+  - {id: held, title: Tracks on hold, definition: Current revisions the owner paused with an exception reference., query: {type: ils_track, where: [{field: state, op: eq, value: held}], measures: [{fn: count, as: count}]}, unit: count, good: down}
+  - {id: reviewed_cues, title: Reviewed cues in delivered tracks, definition: Source-matched cue count for currently delivered track revisions., query: {type: ils_track, where: [{field: state, op: eq, value: delivered}], measures: [{fn: sum, field: cue_count, as: total}]}, unit: count, good: up}
+  - {id: corrected_cues, title: Corrected cues in delivered tracks, definition: Distinct cues that the native reviewer corrected for currently delivered revisions., query: {type: ils_track, where: [{field: state, op: eq, value: delivered}], measures: [{fn: sum, field: correction_count, as: total}]}, unit: count, good: down}
+  - {id: correction_rate, title: Native corrections per 100 cues, definition: Share of delivered cues that the native reviewer corrected before final approval., expr: "round(m.corrected_cues / max(1, m.reviewed_cues) * 100, 1)", unit: percent, good: down}
+  - id: subtitle_minutes
+    title: Billable subtitle minutes
+    definition: Started source minutes summed once for each chargeable subtitle track with a verified current receipt.
+    query: {type: ils_track, where: [{field: state, op: eq, value: delivered}, {field: chargeable, op: eq, value: true}, {field: output_kind, op: in, value: [srt, vtt]}], measures: [{fn: sum, field: billable_minutes, as: total}]}
+    per: source
+    period: delivered_on
+    unit: count
+    good: up
+  - id: dubbed_minutes
+    title: Billable dubbed minutes
+    definition: Started source minutes summed once for each chargeable narrated track with a verified current receipt.
+    query: {type: ils_track, where: [{field: state, op: eq, value: delivered}, {field: chargeable, op: eq, value: true}, {field: output_kind, op: eq, value: dub}], measures: [{fn: sum, field: billable_minutes, as: total}]}
+    per: source
+    period: delivered_on
+    unit: count
+    good: up
+dashboards:
+  - id: language-desk
+    title: Localization production
+    pages:
+      - id: handoffs
+        title: Handoffs and review
+        widgets:
+          - {id: delivered, kind: stat, title: Delivered tracks, metric: delivered, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: on-time, kind: stat, title: On-time tracks, metric: on_time, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: corrections, kind: stat, title: Corrected cues, metric: corrected_cues, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: reviewed, kind: stat, title: Reviewed cues, metric: reviewed_cues, layout: {x: 9, y: 0, w: 3, h: 2}}
+          - {id: queue, kind: queue, title: Tracks awaiting the next owner decision, query: {type: ils_track, where: [{field: state, op: in, value: [draft, staged, authorized, held]}]}, layout: {x: 0, y: 2, w: 12, h: 5}}
+improvement:
+  - id: glossary-review
+    cadence: After each batch
+    reads: [corrected_cues, reviewed_cues]
+    question: Which terms, scripts or speed problems repeat across episodes?
+    who: owner
+    may_change: [Track corrected cues per 100 cues, revise the private glossary with the reviewer and get the producer to confirm disputed terms.]
+  - id: planning-review
+    cadence: Monthly
+    reads: [on_time, delivered, held, subtitle_minutes, dubbed_minutes]
+    question: Did clearance, translation review, narration or handoff cause delays and margin loss?
+    who: owner
+    may_change: [Update review capacity and quotes from actual cost per language minute. If the client opts in, compare their matched video retention windows as context for the next locale.]

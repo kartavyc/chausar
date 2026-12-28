@@ -1,0 +1,330 @@
+{
+  "id": "draft-localization-invoices",
+  "title": "Draft earned localization fees",
+  "summary": "Confirm the delivered batch and draft subtitle and dubbing fees in Money.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "source",
+        "kind": "tool",
+        "title": "Read the closed cut and accepted order",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.source_id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 135
+        }
+      },
+      {
+        "id": "closed",
+        "kind": "condition",
+        "title": "Has the owner reconciled the completed scope?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.source.output.type }}",
+              "op": "eq",
+              "to": "ils_source"
+            },
+            {
+              "value": "{{ nodes.source.output.state }}",
+              "op": "eq",
+              "to": "closed"
+            },
+            {
+              "value": "{{ nodes.source.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.source.output.fields.close_ref }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.source.output.fields.buyer }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 270
+        }
+      },
+      {
+        "id": "tracks",
+        "kind": "tool",
+        "title": "Read all chargeable delivered revisions in the batch",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "ils_track",
+            "where": [
+              {
+                "field": "source",
+                "op": "eq",
+                "value": "{{ trigger.source_id }}"
+              },
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "delivered"
+              },
+              {
+                "field": "chargeable",
+                "op": "eq",
+                "value": true
+              }
+            ],
+            "limit": 100
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 405
+        }
+      },
+      {
+        "id": "reconcile",
+        "kind": "code",
+        "title": "Detect repeated fees and missing receipt evidence",
+        "config": {
+          "code": "const {tracks} = input;\nif (tracks.rows.length !== tracks.total || tracks.total < 1) {\n  return {ok: false, why: 'No chargeable receipt was found, or the batch exceeds the reconciliation limit.'};\n}\nconst seen = new Set();\nfor (const row of tracks.rows) {\n  const f = row.fields;\n  const key = f.locale + ':' + f.output_kind;\n  if (seen.has(key) || !f.approval_ref || !f.receipt_ref || !f.delivered_on || !(f.billable_minutes > 0)) {\n    return {ok: false, why: 'Reconcile duplicated language outputs or missing approvals, receipts and minutes before drafting.'};\n  }\n  seen.add(key);\n}\nreturn {ok: true, tracks: tracks.total};\n",
+          "input": {
+            "tracks": "{{ nodes.tracks.output }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 540
+        }
+      },
+      {
+        "id": "clean",
+        "kind": "condition",
+        "title": "Does each ordered format have one chargeable receipt?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.reconcile.output.result.ok }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 675
+        }
+      },
+      {
+        "id": "owner",
+        "kind": "human",
+        "title": "Review chargeable work",
+        "config": {
+          "question": "Draft fees for {{ nodes.source.output.title }} using {{ nodes.reconcile.output.result.tracks }} delivered tracks?",
+          "details": "Compare the chargeable language and format list to the accepted quote and the reconciliation reference {{ nodes.source.output.fields.close_ref }}. Review the Money drafts before issue.",
+          "choices": [
+            {
+              "id": "draft",
+              "label": "Draft earned fees"
+            },
+            {
+              "id": "defer",
+              "label": "Leave fees unbilled"
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Draft the applicable one-time fee rules",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.source_id }}",
+            "period": "{{ trigger.month }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 135
+        }
+      },
+      {
+        "id": "bill_ok",
+        "kind": "condition",
+        "title": "Were billing details and units accepted?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.bill.output.installations[0].problems }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 270
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Review Money drafts before issuing",
+        "config": {
+          "result": {
+            "status": "drafted",
+            "billing": "{{ nodes.bill.output }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 405
+        }
+      },
+      {
+        "id": "bill_problem",
+        "kind": "end",
+        "title": "Resolve the Money draft issues shown here",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "billing": "{{ nodes.bill.output }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 540
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Owner has not requested a draft for this cut",
+        "config": {
+          "result": {
+            "status": "deferred"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 675
+        }
+      },
+      {
+        "id": "fix",
+        "kind": "end",
+        "title": "Reconcile billing evidence",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "{{ nodes.reconcile.output.result.why }}"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "source"
+      },
+      {
+        "from": "source",
+        "to": "closed"
+      },
+      {
+        "from": "closed",
+        "to": "tracks",
+        "port": "yes"
+      },
+      {
+        "from": "closed",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "tracks",
+        "to": "reconcile"
+      },
+      {
+        "from": "reconcile",
+        "to": "clean"
+      },
+      {
+        "from": "clean",
+        "to": "owner",
+        "port": "yes"
+      },
+      {
+        "from": "clean",
+        "to": "fix",
+        "port": "no"
+      },
+      {
+        "from": "owner",
+        "to": "bill",
+        "port": "draft"
+      },
+      {
+        "from": "owner",
+        "to": "held",
+        "port": "defer"
+      },
+      {
+        "from": "bill",
+        "to": "bill_ok"
+      },
+      {
+        "from": "bill_ok",
+        "to": "done",
+        "port": "yes"
+      },
+      {
+        "from": "bill_ok",
+        "to": "bill_problem",
+        "port": "no"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "source_id",
+        "label": "Closed cut record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "month",
+        "label": "Most recently completed billing month (YYYY-MM)",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

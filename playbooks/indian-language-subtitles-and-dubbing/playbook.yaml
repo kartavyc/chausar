@@ -1,0 +1,60 @@
+format: 1
+id: indian-language-subtitles-and-dubbing
+version: 1.0.0
+title: Indian-language subtitles and dubbing
+summary: Prepare cue-checked subtitles and review separately recorded narration for authorized video cuts. Bind approval and delivery evidence to the exact language revision.
+category: content
+tags: [subtitles, dubbing, localization, video]
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+requires: {engine: ">=0.1", modules: [business, workflows, agents, outreach, dashboards, files]}
+parameters:
+  - {id: studio_name, question: What name signs your localization correspondence?, kind: text, sample: Lantern Locale Desk}
+  - {id: desk_mailbox, question: Which mailbox owned by the desk handles permissioned enquiries?, kind: connection, sample: con_locale_desk, shareable: false}
+  - {id: subtitle_rate, question: What do you charge per started source minute per subtitle language track?, kind: money, sample: "320"}
+  - {id: dub_rate, question: What do you charge per started source minute per narrated language track?, kind: money, sample: "720"}
+  - {id: terms_days, question: How many days from issue are invoice payments due?, kind: integer, default: 14}
+  - {id: tax_treatment, question: Which tax treatment has your accountant approved?, kind: select, options: [none, igst, cgst_sgst], sample: none}
+  - {id: tax_rate, question: What rate applies when tax is added?, kind: percent, required: false, sample: "18"}
+  - {id: service_code, question: What service code did your accountant confirm?, kind: text, required: false}
+  - {id: reverse_charge, question: Does your accountant say reverse charge applies?, kind: boolean, default: false}
+  - {id: max_line, question: What is your agreed maximum Unicode characters per subtitle line?, kind: integer, default: 42}
+  - {id: max_cps, question: What is your agreed maximum subtitle characters per second?, kind: integer, default: 20}
+  - {id: drift_ms, question: What start or end movement from source cues may reviewers submit in milliseconds?, kind: integer, default: 250}
+  - {id: dub_tolerance, question: What maximum WAV duration difference from the master is allowed in milliseconds?, kind: integer, default: 100}
+  - {id: lufs_min, question: What lower integrated loudness bound did you agree for the mix in LUFS?, kind: number, default: -18}
+  - {id: lufs_max, question: What upper integrated loudness bound did you agree for the mix in LUFS?, kind: number, default: -14}
+permissions:
+  - id: no-agent-contact
+    title: Agents draft locally
+    why: The owner handles consent, correspondence and delivery.
+    rule: deny
+    tools: [inbox.send, outreach.start, money.invoice_issue]
+    agents: [intake-reader, cue-reader]
+  - id: owner-invoice
+    title: Review invoice issue
+    why: The owner reconciles approved delivered minutes and terms before issuing the invoice.
+    rule: ask
+    tools: [money.invoice_issue]
+sources:
+  - id: youtube-captions
+    title: Use automatic captioning
+    publisher: YouTube Help
+    url: https://support.google.com/youtube/answer/6373554
+    review_by: "2027-06-30"
+    supports: The accompanying research records YouTube's advice to review automatic captions for accuracy.
+  - id: rev
+    title: Subtitle translation service
+    publisher: Rev
+    url: https://www.rev.com/subtitle/translator
+    review_by: "2027-06-30"
+    supports: The December note records professionally translated subtitles as a paid alternative; language-specific pricing needs confirmation before comparison.
+  - id: sarvam-editor
+    title: Creative Dubbing documentation
+    publisher: Sarvam AI
+    url: https://docs.sarvam.ai/creative-dubbing
+    review_by: "2027-06-30"
+    supports: The December research describes a paid dubbing editor with per-minute usage. Verify terms and rates independently before considering a vendor.
+changes: ["1.0.0. Add the locked-cut subtitle and human narration production desk."]

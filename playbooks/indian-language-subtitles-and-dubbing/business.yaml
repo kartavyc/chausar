@@ -1,0 +1,83 @@
+customer:
+  who: Independent video creators, course publishers and brand video teams localizing English or Hindi masters for Indian-language audiences.
+  size: A named producer with a repeatable video catalogue or a dated launch and a single person who can approve release.
+  where: India-first distribution through a creator channel, course player or brand site.
+  buyer: The producer or catalogue owner controls the locked cut, budget, rights and destination account.
+  signals:
+    - Viewers repeatedly ask for a specific language on a video the producer controls.
+    - A dated course or product launch requires a new language on an existing cut.
+    - The team is already spending editor time fixing automatic captions or timing multiple local exports.
+  not_for:
+    - An uploader unable to document adaptation and distribution authority for the source cut and its included material.
+    - A request for impersonation, cloned voices, political persuasion or deceptive endorsements.
+    - A target locale without a native reviewer, or regulated material without a qualified subject reviewer.
+    - A buyer who needs certified translation, guaranteed audience growth or immediate delivery without review.
+problem:
+  statement: Mixed-language speech, transliterated names and fast delivery make first-pass captions unreliable. A literal script can also exceed the spoken window when dubbed.
+  cost: Producers rewatch and re-export the same cut, reviewers repeat corrections across episodes, and unsupported versions are held back from release.
+  alternatives:
+    - YouTube automatic captions give a starting transcript, which the uploader must inspect and correct. See the youtube-captions source.
+    - Human subtitle vendors and dubbing editors quote by version or source minute. See the rev and sarvam-editor sources for their different scopes.
+outcome:
+  statement: One traceable language version per locked cut and agreed output, with reviewed cues and a record of which files the client received.
+  measured_by: [delivered, on_time, correction_rate, held]
+offer:
+  name: Indian-language subtitles and dubbing
+  summary: Localize an authorized locked cut into a reviewed subtitle file or a narrated mix, with cue, review and delivery records.
+  deliverables:
+    - {what: A UTF-8 SRT or WebVTT file for each agreed subtitle track., by: [export-track]}
+    - {what: A separately recorded WAV mix and a timed script reference for each agreed dubbing track., by: [record-narration, export-track]}
+    - {what: A delivery manifest tying the agreed language and cut to the files and receipt., by: [release-track]}
+  includes:
+    - {what: An approved glossary and native review with back-translated cue samples., by: [prepare-cues, native-review]}
+    - {what: One correction round on the locked cut before final release., by: [native-review, release-track]}
+  excludes:
+    - Publishing or accessing the client's platform account, voice cloning, certified translation and new edits of source footage.
+    - Burned-in video, voice talent buyouts or a new cut unless separately contracted out of this playbook.
+  cycle: One accepted cut and rollout batch, from source clearance through verified receipt, with schedule agreed after the pilot.
+  pilot: Start with up to one minute containing a fast passage, a name and mixed-language speech. Check the chosen player before quoting the full batch.
+pricing:
+  model: Set a separate price per started source minute per target track for subtitles and a full dubbing track. Confirm totals and vendor commitments before a paid batch.
+  components:
+    - {id: subtitles, label: Reviewed subtitles, kind: per_unit, price: subtitle_rate, unit: started source minute per subtitle language track}
+    - {id: dubbing, label: Reviewed narrated mix, kind: per_unit, price: dub_rate, unit: started source minute per dubbing language track}
+  guidance:
+    - The dubbing price includes script adaptation and the mix. Only count a subtitle price as well when a separate public subtitle file was explicitly ordered.
+    - Quote a paid round beyond the included corrections only after written agreement. A replacement for a desk error inherits the original charge.
+    - Reconcile measured runtime, target tracks and Money draft quantities against the agreed offer before issue.
+economics:
+  assumptions:
+    - {id: prep_cost, label: Transcript cleanup and timing per source minute, value: 35, unit: INR, source: estimate, note: Log prep and timing minutes on the first three locked cuts and apply the owner's hourly cost.}
+    - {id: translation_cost, label: Adaptation per source minute and locale, value: 65, unit: INR, source: estimate, note: Measure paid drafting time per accepted locale on the pilot.}
+    - {id: native_cost, label: Native review and rework per source minute, value: 90, unit: INR, source: estimate, note: Divide reviewer bills and desk correction time by source minutes for each locale.}
+    - {id: recording_cost, label: Human narrator and mix per source minute, value: 240, unit: INR, source: estimate, note: Obtain the scoped talent quote and time retakes and mix review before accepting work.}
+  formulas:
+    - {id: subtitle_direct, label: Subtitle direct cost per minute, expr: "a.prep_cost + a.translation_cost + a.native_cost", unit: INR}
+    - {id: subtitle_margin, label: Subtitle contribution per billed minute before overhead, expr: "params.subtitle_rate - f.subtitle_direct", unit: INR}
+    - {id: dub_margin, label: Dubbing contribution per billed minute before overhead, expr: "params.dub_rate - f.subtitle_direct - a.recording_cost", unit: INR}
+  sensitivity:
+    - A new cut can invalidate timing and review across every language. Track rework by cause and renegotiate a new cut as a separate batch.
+    - Narrator minimums and repeat takes can dominate short clips. Compare actual invoices with the assumed recording cost before committing a series.
+limits:
+  - id: source-authority
+    kind: ethics
+    rule: Work only on the named cut and target uses authorized in writing by the producer or rights holder, including underlying material where applicable.
+    handling: Keep an evidence reference, allowed locales and expiry. Hold the source or refuse an unsupported output and recheck before release.
+    sources: [youtube-captions]
+    enforced_by: [rights_current]
+  - id: narrator-scope
+    kind: privacy
+    rule: Use a human narrator with written consent specific to this job, locale and intended distribution. Decline cloning and deceptive imitation.
+    handling: Record a scoped release, expiry and withdrawal status before recording or release. Stop and inform the client if permission changes.
+    sources: [sarvam-editor]
+    enforced_by: [narrator_clear]
+  - id: linguistic-review
+    kind: professional
+    rule: Require a native reviewer for each locale and a qualified subject reviewer for sensitive medical, legal or financial material.
+    handling: Reconcile the versioned review and final playback notes before release, and refer certification out.
+    sources: [youtube-captions]
+    enforced_by: [language_review, review_current]
+check_before_relying:
+  - Confirm the client's distribution rights, underlying clearances, narrator contract and permitted storage for this specific cut with the client's responsible reviewer.
+  - Verify destination caption format, script display and any voice disclosure rules against the platform's current official policy before quoting a new target.
+  - Confirm applicable GST, code and tax treatment with the desk accountant. Competitor rates and promo end dates in the December research are unverified for quoting.

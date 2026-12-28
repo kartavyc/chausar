@@ -1,0 +1,6 @@
+routines:
+  - id: open-enquiries
+    title: Prepare first responses to permissioned enquiries
+    schedule: {cron: "0 10 * * 1-5"}
+    do: {workflow: review-localization-enquiries}
+    why: The morning pass gives the owner time to check the buyer and exact wording during working hours.

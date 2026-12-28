@@ -1,0 +1,129 @@
+steps:
+  - id: clear-source
+    title: Confirm exact source authority and order
+    owner: owner
+    consumes: [locked master, permitted delivery scope, accepted quote]
+    produces: [ils_source.allowed_locales, ils_source.allow_dub, ils_source.expert_required, cleared source]
+    approval: true
+    how: Compare the private master reference and runtime against the producer's written scope. Check adaptation rights for the included material, the allowed destinations and the exact target locales and formats. Mark expert review where the content calls for it and clear the source only with written authority.
+    if_fails: Leave the cut in intake or hold it and ask the rights holder for a written clarification. Decline if the uploader cannot authorize the use.
+  - id: prepare-cues
+    title: Prepare the source cue map and localized text
+    owner: cue-reader
+    consumes: [cleared source, approved glossary, locked master]
+    produces: [ils_source.source_cues, ils_track.track_label, ils_track.locale, ils_track.revision, ils_track.output_kind, ils_track.script_style, ils_track.target_cues, ils_track.chargeable]
+    how: Edit the private transcript against the locked cut. Assign increasing integer cue IDs and millisecond ranges. List approved protected terms per cue and preserve the IDs in each target sheet. Scope exactly one chargeable revision per ordered track with the owner.
+    if_fails: Mark unclear speech at its cue ID for producer confirmation. Stop when a recut changes the timings or the pilot exposes unsupported script rendering.
+  - id: native-review
+    title: Review translation against source and intended audience
+    owner: owner
+    consumes: [source transcript, localized cues, qualified reviewer where needed]
+    produces: [ils_track.reviewer, ils_track.review_ref, ils_track.review_revision, ils_track.correction_count, ils_track.back_checks, ils_track.expert_ref]
+    checks: [language_review, review_current]
+    how: Give the native reviewer the cut and glossary through the approved private route. Record the reviewer and dated sign-off against the exact cue sheet revision. Collect source-to-target notes on changed cues and three distinct cue-level back translations, or all cues for a shorter sheet.
+    if_fails: Leave affected wording in draft. Ask the reviewer to cite disputed cues and obtain the client's language or qualified subject decision before re-export.
+  - id: record-narration
+    title: Confirm permission and review studio narration
+    owner: owner
+    consumes: [dated narrator release, reviewed timed script, client mix spec]
+    produces: [ils_track.voice_permission, ils_track.audio_qc]
+    checks: [narrator_clear]
+    approval: true
+    how: Verify the human narrator's signed permission for this cut, track, territory and use before any recording. Have the studio record and mix privately. Listen to the complete WAV against picture for sync, pronunciation, speaker continuity and intelligibility. Record the WAV filename, SHA-256, duration, peak, integrated loudness, clipped samples and listening evidence.
+    if_fails: Stop any recording or proposed release if consent is missing, expires or is withdrawn. Return an overrun, clip or wrong pronunciation to the studio for an authorized retake and a new revision.
+  - id: export-track
+    title: Check cues and stage the timed text privately
+    owner: owner
+    consumes: [current source clearance, exact versioned review, timed cues, mix checks for dubbing]
+    produces: [ils_track.file_name, ils_track.file_sha, ils_track.qc_snapshot, ils_track.cue_count]
+    workflow: process-language-track#screen
+    checks: [rights_current, review_current, narrator_clear]
+    how: Run Process language track with action stage and the track record ID. Read any cue error before export. Open the private output from Files and play it with the locked cut in the agreed player. Send a preview manually only after the recipient and preview scope are verified.
+    if_fails: Correct cue coverage, overlap, timing drift, overflow, terms or audio evidence, then repeat review. If the saved bytes already belong to other content, give the corrected work a new revision.
+  - id: release-track
+    title: Record release approval and verify client receipt
+    owner: owner
+    consumes: [private checked file, written client preview approval, delivery acknowledgment]
+    produces: [ils_track.approval_ref, ils_track.authorized_on, ils_track.receipt_ref, ils_track.delivered_on, ils_track.on_time, ils_track.billable_minutes, ils_track.stop_reason]
+    workflow: process-language-track#owner_release
+    checks: [rights_current, review_current, narrator_clear]
+    approval: true
+    how: "Run authorize with the client approval reference and the approved text SHA, plus the exact WAV SHA for a dub. Compare the displayed package and destination to the written approval. Immediately before the manual transfer, recheck rights and identity. Use receipt with the same file fingerprints and the actual acknowledgment reference/date. Render the handoff record and retain the minimum evidence permitted by the agreement."
+    if_fails: Keep authorization and delivery separate. If a transfer is uncertain, check with the named recipient before repeating it. If an approved file or scope changed, hold the track, open a new revision and obtain fresh sign-off.
+  - id: reconcile
+    title: Reconcile the accepted quote and delivery ledger
+    owner: owner
+    consumes: [accepted quote, track receipts, permitted retention plan]
+    produces: [ils_source.close_ref]
+    workflow: draft-localization-invoices#bill
+    approval: true
+    how: Compare each ordered output with its unique delivered chargeable revision and agree any late or disputed line before marking the batch closed. Draft the earned fees in Money. Archive only what the written agreement permits and record the private cleanup separately.
+    if_fails: Ask the producer to resolve any duplicate track, disputed scope or receipt gap before issuing. Check account details and compare the Money draft with the accepted quote.
+checks:
+  - id: rights_current
+    title: Current source rights allow the requested locale and output
+    applies_to: ils_track
+    kind: rule
+    rule: "source.state == 'cleared' and not empty(source.rights_ref) and not empty(source.rights_until) and days_until(source.rights_until) >= 0 and in(fields.locale, source.allowed_locales) and (fields.output_kind != 'dub' or source.allow_dub == true)"
+    severity: block
+    fail: Verify the written source clearance, expiry, target locale and permission for narration.
+  - id: review_current
+    title: Written language review covers this exact revision
+    applies_to: ils_track
+    kind: rule
+    rule: "not empty(fields.reviewer) and not empty(fields.review_ref) and fields.review_revision == fields.revision and not empty(fields.back_checks) and (source.expert_required == false or not empty(fields.expert_ref))"
+    severity: block
+    fail: Obtain current native review, back translations and qualified subject review where required.
+  - id: narrator_clear
+    title: Dub has scoped narrator consent and measured audio QC evidence
+    applies_to: ils_track
+    kind: rule
+    rule: "fields.output_kind != 'dub' or (not empty(fields.voice_permission) and not empty(fields.audio_qc))"
+    severity: block
+    fail: Record narrator consent and a measured, privately reviewed WAV before staging this version.
+  - id: language_review
+    title: Native review of meaning, language and sync
+    applies_to: ils_track
+    kind: judge
+    rubric:
+      - Confirm faithful meaning, including negation, quantities, units, claims and protected terms.
+      - Verify the selected script and register, natural phrasing, honorifics and pronunciation with a native speaker.
+      - Compare cue start and end to the picture and speaker. Cite the exact cue requiring another pass.
+    severity: block
+    fail: Return disputed cues to the reviewer with their source and target wording before authorizing release.
+evidence:
+  - {id: source-scope, what: "Locked master version, allowed destinations and locales, signed rights and quote references.", proves: "Which cut and uses the owner cleared.", kind: record, required_for: [clear-source, release-track]}
+  - {id: cue-proof, what: "Exact cue maps, scoped reviewer sign-off, sampled back translations and timed file fingerprint.", proves: "Which language version passed timing and received a native review.", kind: file, required_for: [export-track, release-track]}
+  - {id: voice-proof, what: "Signed narrator evidence, permitted scope, complete playback review and WAV fingerprint with measured QC.", proves: "Who authorized the human performance and which mix was heard.", kind: record, required_for: [record-narration, release-track]}
+  - {id: receipt-proof, what: "Written approval, exact filename and hash, authorized destination, verified receipt reference and date.", proves: "Which files the client acknowledged receiving.", kind: record, required_for: [release-track, reconcile]}
+exceptions:
+  - id: source-rights
+    when: Source is recut, authority is uncertain, or language and destination exceed the documented scope.
+    handled_by: owner
+    action: Put the cut on hold and keep the first clearance reference. Open a separate cut record and repeat the affected review only after renewed written permission.
+    raise_after_hours: 1
+    detect: {type: ils_source, state: held}
+  - id: review-gap
+    when: Native review is stale, a numeral changed, a term is disputed or no qualified subject reviewer is available.
+    handled_by: owner
+    action: List affected cue IDs and ask the producer to confirm the glossary and review route. Keep the draft private or decline the affected locale.
+  - id: unfit-timing
+    when: A cue overlaps, reads too fast or the narration exceeds the time window.
+    handled_by: cue-reader
+    action: Flag the exact cue. Propose a faithful shorter variant or a checked retime and return it to the human reviewer for approval.
+  - id: narrator-stop
+    when: Voice permission is withdrawn, mismatched or expired, or the mix clips or fails sync review.
+    handled_by: owner
+    action: Stop work and potential release, restrict access under the contract and discuss removal if it was already delivered. If an alternative voice is agreed, obtain fresh written consent and review as a new revision.
+  - id: delivery-gap
+    when: The player rejects the format, fingerprints disagree, or a transfer has no reliable acknowledgment.
+    handled_by: owner
+    action: Record the reason and hold the track. Verify the receipt from the agreed destination before attempting another handoff. Reformat and get new approval if file bytes change.
+    raise_after_hours: 24
+    detect: {type: ils_track, state: held}
+first_delivery:
+  - Reconcile one locked cut, its written rights scope and the ordered language matrix with the producer.
+  - Select a pilot covering code-switching, a protected name and a quick passage. Check the exact exported file against picture in the agreed player.
+  - Review the pilot and native back translations with the producer. For a narrated pilot, confirm the signed scope first and listen through the complete mix against picture.
+  - Ask for written approval naming the version and fingerprint, transfer via the agreed route and ask the recipient to verify the exact files.
+  - Reconcile charged minutes after receipt and log review and recording time to replace the first quote assumptions.
