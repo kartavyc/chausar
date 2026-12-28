@@ -46,14 +46,10 @@ impl Project {
         let folder = disk.dir("sample-root-canary").unwrap().canonicalize().unwrap();
         fs::write(folder.join(FILE), CONTENT).unwrap();
         let before = d.ok("conversations.channel_folders", json!({"id":channel})).await;
-        let folder = d
-            .ok(
-                "conversations.set_channel_folders",
-                json!({
-                    "id":channel, "revision":before["revision"], "paths":[folder]
-                }),
-            )
-            .await;
+        let mut input = json!({"id":channel, "revision":before["revision"], "paths":[folder]});
+        let reviewed = d.ok("conversations.review_channel_folders", input.clone()).await;
+        input["review"] = reviewed["review"].clone();
+        let folder = d.ok("conversations.set_channel_folders", input).await;
         Self { channel, disk, folder }
     }
 

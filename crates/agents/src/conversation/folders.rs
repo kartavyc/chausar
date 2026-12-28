@@ -6,9 +6,14 @@ use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::VecDeque;
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, UNIX_EPOCH};
 
 const LIMIT: usize = 8;
+const REVIEW_LIMIT: usize = 128;
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Root {
@@ -17,6 +22,10 @@ pub(super) struct Root {
     pub(super) path: PathBuf,
     pub(super) dev: u64,
     pub(super) ino: u64,
+    // Older grants may have only the device and inode. Where supported,
+    // creation time also distinguishes a directory created with a reused inode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    created: Option<Duration>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -33,13 +42,39 @@ struct ChannelFolders {
     folders: Vec<OwnerFolder>,
 }
 
+#[derive(Serialize, JsonSchema)]
+struct ChannelFolderReview {
+    review: String,
+    folders: Vec<OwnerFolder>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ReviewChannelFolders {
+    id: String,
+    revision: String,
+    paths: Vec<String>,
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SetChannelFolders {
     id: String,
     revision: String,
     paths: Vec<String>,
+    /// Required for a nonempty list. Use the token from conversations.review_channel_folders.
+    review: Option<String>,
 }
+
+struct PendingReview {
+    token: String,
+    fingerprint: [u8; 32],
+    ids: Vec<String>,
+}
+
+// The token is local to one engine. Keep only fingerprints and grant IDs in memory.
+#[derive(Default)]
+struct Reviews(Mutex<VecDeque<PendingReview>>);
 
 fn owner(c: &Ctx) -> Result<()> {
     if !c.is_host_owner() || c.approval().is_some() || c.model_request().is_some() {
@@ -68,18 +103,21 @@ fn saved(db: &Connection, ws: &str, id: &str) -> Result<Option<(String, Vec<Root
 }
 
 #[cfg(unix)]
-fn identity(path: &Path) -> Option<(u64, u64)> {
+fn directory_identity(meta: &Metadata) -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
-    let meta = path.metadata().ok()?;
     meta.is_dir().then(|| (meta.dev(), meta.ino()))
 }
 
 #[cfg(not(unix))]
-fn identity(_: &Path) -> Option<(u64, u64)> {
+fn directory_identity(_: &Metadata) -> Option<(u64, u64)> {
     None
 }
 
-fn project(db: &Connection, path: &str) -> Option<(PathBuf, u64, u64)> {
+fn identity(path: &Path) -> Option<(u64, u64)> {
+    directory_identity(&path.metadata().ok()?)
+}
+
+fn project(db: &Connection, path: &str) -> Option<Root> {
     if path.chars().any(char::is_control) {
         return None;
     }
@@ -91,11 +129,17 @@ fn project(db: &Connection, path: &str) -> Option<(PathBuf, u64, u64)> {
         return None;
     }
     let real = PathBuf::from(real);
-    if !real.symlink_metadata().ok()?.is_dir() {
-        return None;
-    }
-    let (dev, ino) = identity(&real)?;
-    Some((real, dev, ino))
+    let meta = real.symlink_metadata().ok()?;
+    let (dev, ino) = directory_identity(&meta)?;
+    let created = meta.created().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok());
+    let name = real.file_name()?.to_str()?.to_owned();
+    Some(Root { id: String::new(), name, path: real, dev, ino, created })
+}
+
+fn same_directory(saved: &Root, current: &Root) -> bool {
+    saved.path == current.path
+        && (saved.dev, saved.ino) == (current.dev, current.ino)
+        && saved.created.is_none_or(|created| current.created == Some(created))
 }
 
 fn overlaps(a: &Path, b: &Path) -> bool {
@@ -123,11 +167,8 @@ fn linked(db: &Connection) -> Result<Vec<PathBuf>> {
 }
 
 fn available(db: &Connection, root: &Root, links: &[PathBuf]) -> bool {
-    root.path.to_str().and_then(|p| project(db, p)).is_some_and(|(path, dev, ino)| {
-        root.path == path
-            && root.dev == dev
-            && root.ino == ino
-            && !links.iter().any(|link| overlaps(&path, link))
+    root.path.to_str().and_then(|p| project(db, p)).is_some_and(|current| {
+        same_directory(root, &current) && !links.iter().any(|link| overlaps(&current.path, link))
     })
 }
 
@@ -155,13 +196,12 @@ fn revision(id: &str, saved_revision: &str, roots: &[Root], availability: &[bool
     Ok(hex::encode(Sha256::digest(key)))
 }
 
-fn response(revision: String, roots: Vec<Root>, availability: Vec<bool>) -> ChannelFolders {
-    let folders = roots
+fn owner_folders(roots: Vec<Root>, availability: Vec<bool>) -> Vec<OwnerFolder> {
+    roots
         .into_iter()
         .zip(availability)
         .map(|(r, available)| OwnerFolder { id: r.id, name: r.name, path: r.path, available })
-        .collect();
-    ChannelFolders { revision, folders }
+        .collect()
 }
 
 fn channel(db: &Connection, ws: &str, id: &str) -> Result<(String, Vec<Root>)> {
@@ -176,43 +216,115 @@ fn invalid_folder() -> Error {
     Error::invalid("Choose an existing project folder outside private settings and workspace links.")
 }
 
-fn save(c: &Ctx, i: SetChannelFolders) -> Result<ChannelFolders> {
-    owner(c)?;
-    let ws = c.workspace()?;
-    if i.paths.len() > LIMIT {
+fn check_limit(paths: &[String]) -> Result<()> {
+    if paths.len() > LIMIT {
         return Err(Error::invalid("Choose up to eight folders for this team chat."));
     }
-    c.write(|tx| {
-        let Some((previous, saved)) = saved(tx, ws, &i.id)? else { return Err(changed()) };
-        let links = if saved.is_empty() && i.paths.is_empty() { Vec::new() } else { linked(tx)? };
-        let availability: Vec<_> = saved.iter().map(|root| available(tx, root, &links)).collect();
-        if i.revision != revision(&i.id, &previous, &saved, &availability)? {
-            return Err(changed());
+    Ok(())
+}
+
+fn current(
+    db: &Connection,
+    ws: &str,
+    id: &str,
+    expected: &str,
+    paths: &[String],
+) -> Result<(Vec<Root>, Vec<bool>, Vec<PathBuf>)> {
+    let Some((previous, saved)) = saved(db, ws, id)? else { return Err(changed()) };
+    let links = if saved.is_empty() && paths.is_empty() { Vec::new() } else { linked(db)? };
+    let availability: Vec<_> = saved.iter().map(|root| available(db, root, &links)).collect();
+    if expected != revision(id, &previous, &saved, &availability)? {
+        return Err(changed());
+    }
+    Ok((saved, availability, links))
+}
+
+fn proposal(
+    db: &Connection,
+    paths: &[String],
+    saved: &[Root],
+    availability: &[bool],
+    links: &[PathBuf],
+) -> Result<Vec<Root>> {
+    let unavailable = || Error::invalid("Remove unavailable folders before saving.");
+    let mut picked: Vec<Root> = Vec::with_capacity(paths.len());
+    for requested in paths {
+        if saved.iter().zip(availability).any(|(root, valid)| root.path == Path::new(requested) && !valid) {
+            return Err(unavailable());
         }
-        let mut picked: Vec<Root> = Vec::new();
-        for requested in &i.paths {
-            let requested_path = Path::new(requested);
-            let old = saved.iter().zip(&availability).find(|(root, _)| root.path.as_path() == requested_path);
-            if old.is_some_and(|(_, valid)| !*valid) {
-                return Err(Error::invalid("Remove unavailable folders before saving."));
+        let mut root = project(db, requested).ok_or_else(invalid_folder)?;
+        if let Some((old, valid)) = saved.iter().zip(availability).find(|(old, _)| old.path == root.path) {
+            if !valid {
+                return Err(unavailable());
             }
-            let (path, dev, ino) = project(tx, requested).ok_or_else(invalid_folder)?;
-            if path.as_path() != requested_path || links.iter().any(|link| overlaps(&path, link)) {
-                return Err(invalid_folder());
+            if !same_directory(old, &root) {
+                return Err(changed());
             }
-            if picked.iter().any(|root| overlaps(&path, &root.path)) {
-                return Err(Error::invalid("Choose folders that do not overlap."));
+            root.id = old.id.clone();
+        }
+        if links.iter().any(|link| overlaps(&root.path, link)) {
+            return Err(invalid_folder());
+        }
+        if picked.iter().any(|other| overlaps(&root.path, &other.path)) {
+            return Err(Error::invalid("Choose folders that do not overlap."));
+        }
+        picked.push(root);
+    }
+    Ok(picked)
+}
+
+fn fingerprint(ws: &str, id: &str, revision: &str, picked: &[Root]) -> Result<[u8; 32]> {
+    Ok(Sha256::digest(serde_json::to_vec(&(ws, id, revision, picked))?).into())
+}
+
+fn review(c: &Ctx, reviews: &Reviews, i: ReviewChannelFolders) -> Result<ChannelFolderReview> {
+    owner(c)?;
+    let ws = c.workspace()?;
+    check_limit(&i.paths)?;
+    let mut picked = c.read(|db| {
+        let snapshot = db.unchecked_transaction()?;
+        let (saved, availability, links) = current(&snapshot, ws, &i.id, &i.revision, &i.paths)?;
+        proposal(&snapshot, &i.paths, &saved, &availability, &links)
+    })?;
+    let fingerprint = fingerprint(ws, &i.id, &i.revision, &picked)?;
+    for root in &mut picked {
+        if root.id.is_empty() {
+            root.id = uuid::Uuid::new_v4().simple().to_string();
+        }
+    }
+    let token = uuid::Uuid::new_v4().simple().to_string();
+    let ids = picked.iter().map(|root| root.id.clone()).collect();
+    let availability = vec![true; picked.len()];
+    let mut pending = reviews.0.lock().unwrap_or_else(|e| e.into_inner());
+    if pending.len() == REVIEW_LIMIT {
+        pending.pop_front();
+    }
+    pending.push_back(PendingReview { token: token.clone(), fingerprint, ids });
+    Ok(ChannelFolderReview { review: token, folders: owner_folders(picked, availability) })
+}
+
+fn save(c: &Ctx, reviews: &Reviews, i: SetChannelFolders) -> Result<ChannelFolders> {
+    owner(c)?;
+    let ws = c.workspace()?;
+    check_limit(&i.paths)?;
+    c.write(|tx| {
+        let (saved, availability, links) = current(tx, ws, &i.id, &i.revision, &i.paths)?;
+        let mut picked = Vec::new();
+        if !i.paths.is_empty() || i.review.is_some() {
+            let token = i.review.as_deref().ok_or_else(changed)?;
+            picked = proposal(tx, &i.paths, &saved, &availability, &links).map_err(|_| changed())?;
+            if !picked.iter().zip(&i.paths).all(|(root, path)| root.path.to_str() == Some(path)) {
+                return Err(changed());
             }
-            let name = path.file_name().and_then(|name| name.to_str()).ok_or_else(invalid_folder)?.to_owned();
-            let id = if let Some((old, _)) = old {
-                if (old.dev, old.ino) != (dev, ino) {
-                    return Err(changed());
-                }
-                old.id.clone()
-            } else {
-                uuid::Uuid::new_v4().simple().to_string()
-            };
-            picked.push(Root { id, name, path, dev, ino });
+            let fingerprint = fingerprint(ws, &i.id, &i.revision, &picked)?;
+            let pending = reviews.0.lock().unwrap_or_else(|e| e.into_inner());
+            let review = pending
+                .iter()
+                .find(|review| review.token == token && review.fingerprint == fingerprint)
+                .ok_or_else(changed)?;
+            for (root, id) in picked.iter_mut().zip(&review.ids) {
+                root.id.clone_from(id);
+            }
         }
         let generation = uuid::Uuid::new_v4().simple().to_string();
         let availability = vec![true; picked.len()];
@@ -222,7 +334,7 @@ fn save(c: &Ctx, i: SetChannelFolders) -> Result<ChannelFolders> {
              ON CONFLICT(conversation_id) DO UPDATE SET revision=excluded.revision, folders=excluded.folders",
             params![i.id, generation, serde_json::to_string(&picked)?],
         )?;
-        Ok(response(revision, picked, availability))
+        Ok(ChannelFolders { revision, folders: owner_folders(picked, availability) })
     })
 }
 
@@ -239,15 +351,27 @@ pub(super) fn register(s: &mut Setup) {
                 let availability: Vec<_> =
                     saved.iter().map(|root| available(&snapshot, root, &links)).collect();
                 let revision = revision(&i.id, &generation, &saved, &availability)?;
-                Ok(response(revision, saved, availability))
+                Ok(ChannelFolders { revision, folders: owner_folders(saved, availability) })
             })
+        },
+    );
+    let reviews = Arc::new(Reviews::default());
+    let pending = reviews.clone();
+    s.ops.add(
+        Op::read("conversations.review_channel_folders", "Review team chat folders").ui_only().owner_only(),
+        move |c: Ctx, i: ReviewChannelFolders| {
+            let pending = pending.clone();
+            async move { review(&c, &pending, i) }
         },
     );
     s.ops.add(
         Op::new(Effect::Admin, "conversations.set_channel_folders", "Change team chat folders")
             .ui_only()
             .owner_only(),
-        |c: Ctx, i: SetChannelFolders| async move { save(&c, i) },
+        move |c: Ctx, i: SetChannelFolders| {
+            let reviews = reviews.clone();
+            async move { save(&c, &reviews, i) }
+        },
     );
 }
 

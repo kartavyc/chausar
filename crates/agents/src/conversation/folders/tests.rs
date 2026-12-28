@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
 const GET: &str = "conversations.channel_folders";
+const REVIEW: &str = "conversations.review_channel_folders";
 const SET: &str = "conversations.set_channel_folders";
 
 fn modules() -> Vec<Box<dyn Module>> {
@@ -37,6 +38,17 @@ async fn call(c: &Ctx, op: &str, input: Value) -> Value {
     c.call(op, input).await.unwrap_or_else(|e| panic!("{op}: {e:?}"))
 }
 
+fn edit(id: &Value, revision: &Value, paths: Value) -> Value {
+    json!({"id":id,"revision":revision,"paths":paths})
+}
+
+async fn reviewed_edit(c: &Ctx, id: &Value, revision: &Value, paths: Value) -> Value {
+    let review = call(c, REVIEW, edit(id, revision, paths)).await;
+    let canonical: Vec<_> =
+        review["folders"].as_array().unwrap().iter().map(|folder| &folder["path"]).collect();
+    json!({"id":id,"revision":revision,"paths":canonical,"review":review["review"]})
+}
+
 async fn team(owner: &Ctx) -> (Value, Value, Value) {
     let a = call(owner, "agents.create", json!({"name":"Mira"})).await["id"].clone();
     let b = call(owner, "agents.create", json!({"name":"Ravi"})).await["id"].clone();
@@ -53,7 +65,8 @@ async fn only_the_direct_host_owner_can_see_or_change_grants() {
     let project = Projects::new();
     let path = project.dir("sample-private-project");
     let before = call(&owner, GET, json!({"id":id})).await;
-    let saved = call(&owner, SET, json!({"id":id,"revision":before["revision"],"paths":[path]})).await;
+    let pending = reviewed_edit(&owner, &id, &before["revision"], json!([path])).await;
+    let saved = call(&owner, SET, pending).await;
     assert_eq!(saved["folders"][0]["path"], json!(path));
     assert_eq!(saved["folders"][0]["available"], true);
     assert!(saved["folders"][0].get("dev").is_none());
@@ -77,9 +90,9 @@ async fn only_the_direct_host_owner_can_see_or_change_grants() {
         ),
     ];
     for c in non_host {
-        for (op, input) in
-            [(GET, json!({"id":id})), (SET, json!({"id":id,"revision":saved["revision"],"paths":[]}))]
-        {
+        let review = edit(&id, &saved["revision"], json!([path]));
+        let revoke = edit(&id, &saved["revision"], json!([]));
+        for (op, input) in [(GET, json!({"id":id})), (REVIEW, review), (SET, revoke)] {
             let err = c.call(op, input).await.unwrap_err();
             assert!(!serde_json::to_string(&err).unwrap().contains(path));
         }
@@ -88,8 +101,10 @@ async fn only_the_direct_host_owner_can_see_or_change_grants() {
         call(&owner, "agents.update", json!({"id":a,"autonomy":autonomy})).await;
         let c = testkit::agent(&k, a.as_str().unwrap());
         assert_eq!(c.call(GET, json!({"id":id})).await.unwrap_err().code, Code::Denied);
-        let edit = json!({"id":id,"revision":saved["revision"],"paths":[]});
-        assert_eq!(c.call(SET, edit).await.unwrap_err().code, Code::Denied);
+        let review = edit(&id, &saved["revision"], json!([path]));
+        assert_eq!(c.call(REVIEW, review).await.unwrap_err().code, Code::Denied);
+        let revoke = edit(&id, &saved["revision"], json!([]));
+        assert_eq!(c.call(SET, revoke).await.unwrap_err().code, Code::Denied);
     }
     assert_eq!(call(&owner, GET, json!({"id":id})).await, saved);
     assert!(k.db().read(|db| roots(db, "another-workspace", id.as_str().unwrap())).unwrap().is_empty());
@@ -114,11 +129,21 @@ async fn grants_persist_but_roster_change_and_archival_revoke_them() {
     let path = projects.dir("survey");
     let read = json!({"id":id});
     let before = call(&owner, GET, read.clone()).await;
+    assert_eq!(before["folders"], json!([]));
+    let first = reviewed_edit(&owner, &id, &before["revision"], json!([path])).await;
     call(&owner, "conversations.update", json!({"id":id,"agent_ids":[b,a]})).await;
-    let edit = |revision: &Value| json!({"id":id,"revision":revision,"paths":[path]});
-    assert_eq!(owner.call(SET, edit(&before["revision"])).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(owner.call(SET, first.clone()).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(
+        owner.call(REVIEW, edit(&id, &before["revision"], json!([path]))).await.unwrap_err().code,
+        Code::Conflict
+    );
     let fresh = call(&owner, GET, read.clone()).await;
-    let saved = call(&owner, SET, edit(&fresh["revision"])).await;
+    assert_eq!(fresh["folders"], json!([]));
+    assert_ne!(fresh["revision"], before["revision"]);
+    let mut replay = first;
+    replay["revision"] = fresh["revision"].clone();
+    assert_eq!(owner.call(SET, replay).await.unwrap_err().code, Code::Conflict);
+    let saved = call(&owner, SET, reviewed_edit(&owner, &id, &fresh["revision"], json!([path])).await).await;
     call(&owner, "conversations.update", json!({"id":id,"title":"Updated","agent_ids":[b,a]})).await;
     assert_eq!(call(&owner, GET, read.clone()).await, saved);
 
@@ -133,25 +158,29 @@ async fn grants_persist_but_roster_change_and_archival_revoke_them() {
     let reordered = call(&owner, GET, read.clone()).await;
     assert_eq!(reordered["folders"], json!([]));
     assert_ne!(reordered["revision"], saved["revision"]);
-    let saved = call(&owner, SET, edit(&reordered["revision"])).await;
+    let saved =
+        call(&owner, SET, reviewed_edit(&owner, &id, &reordered["revision"], json!([path])).await).await;
+    let pending = reviewed_edit(&owner, &id, &saved["revision"], json!([path])).await;
     call(&owner, "agents.archive", json!({"id":b})).await;
     let after = call(&owner, GET, read.clone()).await;
     assert_eq!(after["folders"], json!([]));
     assert_ne!(after["revision"], saved["revision"]);
-    assert_eq!(owner.call(SET, edit(&saved["revision"])).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(owner.call(SET, pending).await.unwrap_err().code, Code::Conflict);
     call(&owner, "agents.restore", json!({"id":b})).await;
     let restored = call(&owner, GET, read.clone()).await;
     assert_eq!(restored["folders"], json!([]));
     assert_ne!(restored["revision"], after["revision"]);
 
-    let saved = call(&owner, SET, edit(&restored["revision"])).await;
+    let saved =
+        call(&owner, SET, reviewed_edit(&owner, &id, &restored["revision"], json!([path])).await).await;
+    let pending = reviewed_edit(&owner, &id, &saved["revision"], json!([path])).await;
     call(&owner, "conversations.archive", read.clone()).await;
     assert!(owner.call(GET, read.clone()).await.is_err());
     call(&owner, "conversations.restore", read.clone()).await;
     let after = call(&owner, GET, read).await;
     assert_eq!(after["folders"], json!([]));
     assert_ne!(after["revision"], saved["revision"]);
-    assert_eq!(owner.call(SET, edit(&saved["revision"])).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(owner.call(SET, pending).await.unwrap_err().code, Code::Conflict);
     k.shutdown().await;
 }
 
@@ -169,7 +198,6 @@ async fn invalid_roots_cannot_be_saved_and_replaced_roots_require_fresh_consent(
     let missing = projects.0.root().join("missing");
     let read = json!({"id":id});
     let before = call(&owner, GET, read.clone()).await;
-    let edit = |revision: &Value, paths: Value| json!({"id":id,"revision":revision,"paths":paths});
     for paths in [
         json!([path, path]),
         json!([path, sub]),
@@ -182,7 +210,7 @@ async fn invalid_roots_cannot_be_saved_and_replaced_roots_require_fresh_consent(
         json!([k.home().root()]),
     ] {
         assert_eq!(
-            owner.call(SET, edit(&before["revision"], paths)).await.unwrap_err().code,
+            owner.call(REVIEW, edit(&id, &before["revision"], paths)).await.unwrap_err().code,
             Code::InvalidInput
         );
     }
@@ -198,8 +226,8 @@ async fn invalid_roots_cannot_be_saved_and_replaced_roots_require_fresh_consent(
             Ok(())
         })
         .unwrap();
-    let blocked = edit(&before["revision"], json!([path]));
-    assert_eq!(owner.call(SET, blocked).await.unwrap_err().code, Code::InvalidInput);
+    let blocked = edit(&id, &before["revision"], json!([path]));
+    assert_eq!(owner.call(REVIEW, blocked).await.unwrap_err().code, Code::InvalidInput);
     k.db()
         .write(|tx| {
             tx.execute("DELETE FROM file_links WHERE name='fixture'", [])?;
@@ -207,11 +235,12 @@ async fn invalid_roots_cannot_be_saved_and_replaced_roots_require_fresh_consent(
         })
         .unwrap();
 
-    let saved = call(&owner, SET, edit(&before["revision"], json!([path]))).await;
+    let saved = call(&owner, SET, reviewed_edit(&owner, &id, &before["revision"], json!([path])).await).await;
     let original_id = &saved["folders"][0]["id"];
     let open = k.db().read(|db| roots(db, ws, channel)).unwrap();
     assert_eq!(open[0].id, original_id.as_str().unwrap());
     assert_eq!(open[0].path, path);
+    let pending = reviewed_edit(&owner, &id, &saved["revision"], json!([path])).await;
 
     k.db()
         .write(|tx| {
@@ -246,13 +275,90 @@ async fn invalid_roots_cannot_be_saved_and_replaced_roots_require_fresh_consent(
     assert_eq!(unavailable["folders"][0]["path"], json!(path));
     assert_eq!(unavailable["folders"][0]["available"], false);
 
-    for (revision, code) in
-        [(&saved["revision"], Code::Conflict), (&unavailable["revision"], Code::InvalidInput)]
-    {
-        assert_eq!(owner.call(SET, edit(revision, json!([path]))).await.unwrap_err().code, code);
-    }
-    let cleared = call(&owner, SET, edit(&unavailable["revision"], json!([]))).await;
-    let new = call(&owner, SET, edit(&cleared["revision"], json!([path]))).await;
+    assert_eq!(owner.call(SET, pending).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(
+        owner.call(REVIEW, edit(&id, &unavailable["revision"], json!([path]))).await.unwrap_err().code,
+        Code::InvalidInput
+    );
+    let cleared = call(&owner, SET, edit(&id, &unavailable["revision"], json!([]))).await;
+    let new = call(&owner, SET, reviewed_edit(&owner, &id, &cleared["revision"], json!([path])).await).await;
     assert_ne!(new["folders"][0]["id"], *original_id);
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn swapping_any_proposed_directory_requires_another_review() {
+    let k = testkit::kernel(modules()).await;
+    let owner = testkit::owner(&k);
+    let (id, _, _) = team(&owner).await;
+    let projects = Projects::new();
+    let retained = projects.dir("retained");
+    let added = projects.dir("proposed");
+    let read = json!({"id":id});
+    let before = call(&owner, GET, read.clone()).await;
+    let initial = reviewed_edit(&owner, &id, &before["revision"], json!([retained])).await;
+    let saved = call(&owner, SET, initial).await;
+    let pending = reviewed_edit(&owner, &id, &saved["revision"], json!([retained, added])).await;
+
+    fs::rename(&added, projects.0.root().join("original")).unwrap();
+    fs::create_dir(&added).unwrap();
+    // The conflict must come from the proposed list, since the stored grant is still current.
+    assert_eq!(call(&owner, GET, read.clone()).await, saved);
+    let error = owner.call(SET, pending).await.unwrap_err();
+    assert_eq!(error.code, Code::Conflict);
+    assert_eq!(error.message, "The team or its folders changed. Review them and try again.");
+    assert_eq!(call(&owner, GET, read).await, saved);
+
+    let fresh = reviewed_edit(&owner, &id, &saved["revision"], json!([retained, added])).await;
+    let changed = call(&owner, SET, fresh).await;
+    assert_eq!(changed["folders"][0], saved["folders"][0]);
+    assert_eq!(changed["folders"][1]["path"], json!(added));
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn review_is_bound_to_the_chat_revision_and_ordered_canonical_list() {
+    let k = testkit::kernel(modules()).await;
+    let owner = testkit::owner(&k);
+    let (id, _, _) = team(&owner).await;
+    let (other, _, _) = team(&owner).await;
+    let projects = Projects::new();
+    let first = projects.dir("first");
+    let second = projects.dir("second");
+    let alias = format!("{}/.", first.display());
+    let before = call(&owner, GET, json!({"id":id})).await;
+    let other_before = call(&owner, GET, json!({"id":other})).await;
+    let revision = &before["revision"];
+    let review = call(&owner, REVIEW, edit(&id, revision, json!([alias, second]))).await;
+    assert_eq!(review["folders"][0]["path"], json!(first));
+    assert_eq!(review["folders"][0]["name"], "first");
+    assert_eq!(review["folders"][0]["available"], true);
+    assert!(review["folders"][0].get("dev").is_none());
+    assert!(review["folders"][0].get("ino").is_none());
+    assert!(review["folders"][0].get("created").is_none());
+    let token = &review["review"];
+    assert!(token.as_str().is_some_and(|token| !token.is_empty()));
+    let empty = call(&owner, REVIEW, edit(&id, revision, json!([]))).await;
+    assert_eq!(empty["folders"], json!([]));
+    assert!(empty["review"].as_str().is_some_and(|token| !token.is_empty()));
+    assert_eq!(call(&owner, GET, json!({"id":id})).await, before);
+
+    for invalid in [
+        edit(&id, revision, json!([first, second])),
+        json!({"id":id,"revision":revision,"paths":[first,second],"review":"unknown"}),
+        json!({"id":id,"revision":revision,"paths":[first,second],"review":empty["review"]}),
+        json!({"id":id,"revision":revision,"paths":[second,first],"review":token}),
+        json!({"id":id,"revision":revision,"paths":[first],"review":token}),
+        json!({"id":id,"revision":revision,"paths":[alias,second],"review":token}),
+        json!({"id":other,"revision":other_before["revision"],"paths":[first,second],"review":token}),
+    ] {
+        assert_eq!(owner.call(SET, invalid).await.unwrap_err().code, Code::Conflict);
+    }
+    let mut input = json!({"id":id,"revision":revision,"paths":[first,second],"review":token});
+    let saved = call(&owner, SET, input.clone()).await;
+    assert_eq!(saved["folders"], review["folders"]);
+    input["revision"] = saved["revision"].clone();
+    assert_eq!(owner.call(SET, input).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(call(&owner, GET, json!({"id":other})).await, other_before);
     k.shutdown().await;
 }

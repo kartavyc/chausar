@@ -57,7 +57,10 @@ async fn channel(d: &Desk, agent: &str, title: &str) -> String {
 
 async fn share(d: &Desk, channel: &str, paths: &[&Path]) -> Value {
     let before = d.ok(ROOTS, json!({"id":channel})).await;
-    d.ok(SAVE, json!({"id":channel,"revision":before["revision"],"paths":paths})).await
+    let mut input = json!({"id":channel,"revision":before["revision"],"paths":paths});
+    let reviewed = d.ok("conversations.review_channel_folders", input.clone()).await;
+    input["review"] = reviewed["review"].clone();
+    d.ok(SAVE, input).await
 }
 
 async fn active(d: &Desk, chat: &str, agent: &str) -> (String, Ctx) {
