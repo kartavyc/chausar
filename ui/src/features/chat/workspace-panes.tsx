@@ -1,6 +1,6 @@
-import { FolderOpen, Settings2, SquareTerminal } from "lucide-react";
+import { FolderOpen, MessagesSquare, Settings2, SquareTerminal } from "lucide-react";
 import { useState } from "react";
-import { useOp, useWorkspace } from "@/engine";
+import { useHas, useOp, useWorkspace } from "@/engine";
 import { useAgents } from "@/features/agents/use-agents";
 import { BrowserBeside } from "@/features/browser/beside";
 import { agentRoot, directAgent, useAgentTerminal } from "@/features/files/agent-scope";
@@ -12,6 +12,7 @@ import { useCan, useOwner } from "@/shell/role";
 import { usePath } from "@/shell/router";
 import { ResultsPicker } from "./results-picker";
 import { SideChats } from "./side-chats";
+import { threadChannel } from "./thread-list";
 
 export default function WorkspacePanes({ id }: PanelProps) {
   const current = usePath("/chat/:id")?.id === id;
@@ -22,6 +23,8 @@ export default function WorkspacePanes({ id }: PanelProps) {
   const owner = useOwner();
   const terminal = useAgentTerminal();
   const ws = useWorkspace().id;
+  const files = useHas("files.list") && can("files.list");
+  const threads = useHas("conversations.list") && can("conversations.list");
   const [results, showResults] = useState(false);
   return (
     <Panel title={t("Add a side tab")}>
@@ -31,6 +34,16 @@ export default function WorkspacePanes({ id }: PanelProps) {
             const agent = chat.agent_ids.length === 1 ? byId.get(chat.agent_ids[0]!) : undefined;
             return (
               <div className="flex flex-col items-start gap-3">
+                {files && (
+                  <Button icon={FolderOpen} onClick={() => openPanel("workspace-files", ws)}>
+                    {t("Workspace files")}
+                  </Button>
+                )}
+                {threads && (
+                  <Button icon={MessagesSquare} onClick={() => openPanel("chat-threads", id)}>
+                    {threadChannel(chat) ? t("Discussions") : t("Threads")}
+                  </Button>
+                )}
                 {can("messages.list") && (
                   <Button icon={FolderOpen} onClick={() => showResults(true)}>
                     {t("Files and results")}

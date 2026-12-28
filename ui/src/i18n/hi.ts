@@ -133,6 +133,7 @@ export const hi: Words = {
   "Skip to content": "सीधे सामग्री पर जाएँ",
   "Sidebar width": "साइडबार की चौड़ाई",
   "Panel width": "पैनल की चौड़ाई",
+  "Resize groups {first} and {second}": "समूह {first} और {second} की ऊँचाई बदलें",
   "Show sidebar": "साइडबार दिखाएँ",
   "Hide sidebar": "साइडबार छिपाएँ",
   "Show or hide the sidebar": "साइडबार दिखाएँ या छिपाएँ",

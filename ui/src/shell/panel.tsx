@@ -16,6 +16,7 @@ import {
 } from "react";
 import { KeepButton, PanelStrip, PanelTools, tabKind } from "./panel-tabs";
 import { type Drop, type PanelMemory, type PanelTab, usePanelLayout } from "./panel-layout";
+import { PanelSplitGrid } from "./panel-split-grid";
 import { may } from "./role";
 import { t } from "@/i18n";
 import type { Me } from "@/contracts";
@@ -169,7 +170,10 @@ export function WindowPanels({
       key={tab.key}
       hidden={hidden}
       inert={hidden}
-      className="relative min-h-0 min-w-0 flex-1"
+      className={cx(
+        "relative min-h-0 min-w-0 flex-1",
+        row !== undefined && layout.groups.length > 1 && "overflow-clip",
+      )}
       style={row ? { gridRow: row, gridColumn: 1 } : undefined}
       role={name ? "tabpanel" : undefined}
       id={name || undefined}
@@ -230,39 +234,42 @@ export function WindowPanels({
     const groups = layout.groups;
     const showTabs = (tabs: PanelTab[]) => groups.length > 1 || tabs.length > 1 || !!tabs[0]?.title;
     body = (
-      <div
-        className="grid min-h-0 flex-1"
-        style={{ gridTemplateRows: groups.map(() => "auto minmax(0, 1fr)").join(" ") }}
-      >
-        {groups.map(
-          ({ id, tabs, active }, i) =>
-            showTabs(tabs) && (
-              <PanelStrip
-                key={id}
-                body={prefix + id}
-                group={id}
-                order={groups.length > 1 ? i + 1 : undefined}
-                desktop={{
-                  mark,
-                  markDrop,
-                  maximized,
-                  maximize: () => setMaximize((v) => !v),
-                  collapse,
-                }}
-                {...{ tabs, active, layout, focus, close, add, announce }}
-              />
-            ),
+      <PanelSplitGrid groups={groups} prefix={prefix}>
+        {(divider) => (
+          <>
+            {/* Bodies stay keyed siblings so a move leaves the active form mounted. */}
+            {groups.flatMap(({ id, tabs, active }, i) => {
+              const named = showTabs(tabs);
+              return [
+                named && (
+                  <PanelStrip
+                    key={id}
+                    body={prefix + id}
+                    group={id}
+                    order={groups.length > 1 ? i + 1 : undefined}
+                    desktop={{
+                      row: i * 3 + 1,
+                      mark,
+                      markDrop,
+                      maximized,
+                      maximize: () => setMaximize((v) => !v),
+                      collapse,
+                    }}
+                    {...{ tabs, active, layout, focus, close, add, announce }}
+                  />
+                ),
+                ...tabs.map((tab, index) =>
+                  tab.key === active
+                    ? panel(tab, named ? prefix + id : "", id, index, i * 3 + 2)
+                    : retain(tab) && panel(tab, "", id, index, undefined, true),
+                ),
+                divider(i),
+              ];
+            })}
+            {status}
+          </>
         )}
-        {/* Keep the active bodies as keyed siblings. Moving one between rows leaves its form mounted. */}
-        {groups.flatMap(({ id, tabs, active }, i) =>
-          tabs.map((tab, index) =>
-            tab.key === active
-              ? panel(tab, showTabs(tabs) ? prefix + id : "", id, index, (i + 1) * 2)
-              : retain(tab) && panel(tab, "", id, index, undefined, true),
-          ),
-        )}
-        {status}
-      </div>
+      </PanelSplitGrid>
     );
   } else if (eligible) {
     // The phone sheet shows one body and lets the person switch between all open tabs.

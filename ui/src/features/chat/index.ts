@@ -20,6 +20,7 @@ export default defineFeature({
     conversation: () => import("./conversation-panel"),
     helpers: () => import("./helpers").then((m) => ({ default: m.HelperPanel })),
     "chat-panes": () => import("./workspace-panes"),
+    "chat-threads": () => import("./threads-panel"),
     run: () => import("./run-panel"),
   },
   Always: RecentSwitcher,

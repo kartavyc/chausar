@@ -38,7 +38,7 @@ export default defineFeature({
     },
   ],
   routes: { "/files": () => import("./screen") },
-  panels: { file: () => import("./file-panel") },
+  panels: { file: () => import("./file-panel"), "workspace-files": () => import("./workspace-files-panel") },
   find: [
     finder({
       title: "Files",

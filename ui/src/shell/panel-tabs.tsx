@@ -8,10 +8,12 @@ import {
   ClipboardList,
   Ellipsis,
   FileText,
+  FolderOpen,
   Globe,
   Maximize2,
   MessageSquare,
   MessageSquareDashed,
+  MessagesSquare,
   Minimize2,
   PanelRightClose,
   Pin,
@@ -37,10 +39,12 @@ import { go } from "./router";
 // setup link, approval, secret input or an arbitrary query string in a tab.
 const kinds = new Map<string, { icon: typeof FileText; read: OpName; owner?: boolean }>([
   ["file", { icon: FileText, read: "files.preview" }],
+  ["workspace-files", { icon: FolderOpen, read: "files.list" }],
   ["task", { icon: ClipboardList, read: "tasks.get" }],
   ["run", { icon: Route, read: "runs.get" }],
   ["agent", { icon: Bot, read: "agents.list" }],
   ["conversation", { icon: MessageSquare, read: "conversations.get" }],
+  ["chat-threads", { icon: MessagesSquare, read: "conversations.list" }],
   ["browser-tab", { icon: Globe, read: "browser.tab" }],
   ["agent-terminal", { icon: SquareTerminal, read: "terminals.get" }],
   ["agent-settings", { icon: Settings2, read: "agents.get", owner: true }],
@@ -122,6 +126,7 @@ type StripProps = {
   order?: number;
   layout: ReturnType<typeof usePanelLayout>;
   desktop?: {
+    row: number;
     mark: Drop | undefined;
     markDrop: (mark?: Drop) => void;
     maximized: boolean;
@@ -237,11 +242,11 @@ export function PanelStrip({
     <div
       className={cx(
         "flex min-w-0 shrink-0 items-center gap-1 border-b border-line bg-inner px-2 py-1",
-        (order ?? 1) > 1 && "border-t",
         desktop?.mark?.group === group && !desktop.mark.tab && !desktop.mark.edge && "bg-accent-soft",
       )}
       data-panel-group={group}
-      style={desktop ? { gridRow: (order ?? 1) * 2 - 1, gridColumn: 1 } : undefined}
+      data-panel-strip={desktop ? "" : undefined}
+      style={desktop ? { gridRow: desktop.row, gridColumn: 1 } : undefined}
     >
       <div
         className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
