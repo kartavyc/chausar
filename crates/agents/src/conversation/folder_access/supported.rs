@@ -157,7 +157,7 @@ fn requester_is_current(tx: &Tx, run: &run::Run) -> Result<bool> {
            AND i.id=(SELECT min(first.id) FROM run_inputs first WHERE first.run_id=i.run_id AND first.kind='message')",
     )?
     .exists(params![run.id, run.workspace_id, run.conversation_id, sender, device])?;
-    if !original {
+    if !original || !crate::queue::owner_origin::inputs_are_current(tx, run)? {
         return Ok(false);
     }
     let people = access::of_run(tx, &run.id)?;

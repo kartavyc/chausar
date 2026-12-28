@@ -177,10 +177,15 @@ pub(crate) fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             let text = needed(&i.text, "A message needs some words.")?;
             c.write(|tx| {
-                let m = item(tx, &ws, &i.id)?;
+                let mut m = item(tx, &ws, &i.id)?;
                 require_author(&c, &m.sender)?;
                 if let Some(seen) = &i.seen {
                     seen.check(&m)?;
+                }
+                if text != m.text && c.actor == Actor::Owner {
+                    super::owner_origin::include(&mut m.owner_devices, &c);
+                    tx.execute("DELETE FROM channel_owner_origins WHERE queue_id=?", [&m.id])?;
+                    super::owner_origin::save_queue(tx, &m.id, m.owner_devices.as_deref())?;
                 }
                 tx.execute(
                     "UPDATE queued_messages SET text=?, updated_at=? WHERE id=?",

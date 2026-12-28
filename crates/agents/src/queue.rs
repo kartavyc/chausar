@@ -22,6 +22,7 @@ pub(crate) mod computer;
 mod handoff;
 pub(crate) mod openai;
 mod ops;
+pub(crate) mod owner_origin;
 pub(crate) mod request;
 mod route;
 mod skills;
@@ -129,6 +130,8 @@ pub struct QueuedMessage {
     #[serde(skip)]
     actor: Option<Actor>,
     #[serde(skip)]
+    owner_devices: Option<Vec<String>>,
+    #[serde(skip)]
     to: Vec<String>,
     #[serde(skip)]
     follow_up: Option<String>,
@@ -161,19 +164,26 @@ fn load(r: &Row) -> rusqlite::Result<QueuedMessage> {
         created_at: r.get("created_at")?,
         sender: Sender::of(&actor),
         actor: Some(actor),
+        owner_devices: json_col(r, "owner_devices")?,
         to,
         follow_up,
     })
 }
 fn list(c: &Connection, conversation: &str) -> Result<Vec<QueuedMessage>> {
     let mut q = c.prepare_cached(
-        "SELECT * FROM queued_messages WHERE conversation_id=? AND state IN ('waiting','held','after_stop') ORDER BY position, created_at",
+        "SELECT q.*, coalesce(o.devices,'null') AS owner_devices FROM queued_messages q
+         LEFT JOIN channel_owner_origins o ON o.queue_id=q.id
+         WHERE q.conversation_id=? AND q.state IN ('waiting','held','after_stop') ORDER BY q.position, q.created_at",
     )?;
     Ok(q.query_map([conversation], load)?.collect::<rusqlite::Result<_>>()?)
 }
 fn item(c: &Connection, ws: &str, id: &str) -> Result<QueuedMessage> {
     let q = c
-        .query_row("SELECT * FROM queued_messages WHERE id=? AND workspace_id=?", [id, ws], load)
+        .query_row(
+            "SELECT q.*, coalesce(o.devices,'null') AS owner_devices FROM queued_messages q
+             LEFT JOIN channel_owner_origins o ON o.queue_id=q.id WHERE q.id=? AND q.workspace_id=?",
+            [id, ws], load,
+        )
         .optional()?
         .ok_or_else(|| Error::not_found("queued message", id))?;
     if matches!(q.state, QueueState::Sent | QueueState::Cancelled) {
@@ -394,6 +404,7 @@ fn put_request(tx: &Tx, c: &Conversation, m: &QueuedMessage, sender: &Sender) ->
             ..NewMessage::new(&c.workspace_id, &c.id, sender, parts)
         },
     )?;
+    owner_origin::save_message(tx, &m.id, m.owner_devices.as_deref())?;
     if let Some(pin) = &m.requested_tool {
         request::remember(tx, &m.id, pin)?;
     }
@@ -582,6 +593,7 @@ async fn prepare(c: &Ctx, i: MessageSend) -> Result<QueuedMessage> {
         created_at: c.k.now(),
         sender: Sender::of(&c.actor),
         actor: Some(c.actor.clone()),
+        owner_devices: owner_origin::authenticated(c),
         to: i.to,
         follow_up: None,
     })
@@ -787,6 +799,7 @@ fn enqueue(tx: &Tx, ws: &str, m: &QueuedMessage, recipients: &[String], reason: 
          VALUES(?1,?2,?3,(SELECT coalesce(max(position),0)+1 FROM queued_messages WHERE conversation_id=?3),?4,?5,?6,?7,?8,?9,'waiting',?10,?10)",
         params![m.id, ws, m.conversation_id, m.text, serde_json::to_string(&m.files)?, serde_json::to_string(&skills::Saved::for_queue(m))?, m.reply_to, serde_json::to_string(&QueuedSender(m.actor.clone(), recipients.to_vec(), m.follow_up.clone()))?, reason, tx.now],
     )?;
+    owner_origin::save_queue(tx, &m.id, m.owner_devices.as_deref())?;
     changed(tx, ws, &m.conversation_id)
 }
 fn changed(tx: &Tx, ws: &str, conversation: &str) -> Result<()> {

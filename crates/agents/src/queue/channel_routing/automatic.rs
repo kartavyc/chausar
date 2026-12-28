@@ -231,11 +231,7 @@ fn current_actor(tx: &Tx, ws: &str, request: &Request) -> Result<bool> {
         Actor::Person { device_id, role: chausar_kernel::Role::Member } => tx.member_can_write(device_id, ws),
         Actor::Owner => match &request.device {
             None => Ok(true),
-            Some(id) => Ok(tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM devices WHERE id=? AND role='owner' AND revoked_at IS NULL)",
-                [id],
-                |r| r.get(0),
-            )?),
+            Some(id) => owner_origin::device_is_current(tx, id),
         },
         _ => Ok(false),
     }

@@ -175,6 +175,7 @@ pub(crate) fn pass_floor(tx: &Tx, run: &Run) -> Result<()> {
             reason: LIMIT.into(),
             created_at: tx.now,
             actor: Some(actor),
+            owner_devices: None,
             to: held,
             follow_up: None,
         };

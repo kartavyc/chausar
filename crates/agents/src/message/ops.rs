@@ -144,6 +144,9 @@ pub(crate) fn register(s: &mut Setup) {
                 {
                     return Err(Error::conflict("Stop the replies before changing this request."));
                 }
+                if before != text || i.rerun {
+                    crate::queue::owner_origin::message_edited(tx, &c, &i.id)?;
+                }
                 if before != text {
                     crate::memory::service::clear_message(tx, &ws, &i.id)?;
                     tx.execute(

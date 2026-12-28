@@ -88,6 +88,7 @@ pub(super) fn prepare(tx: &Tx, m: &QueuedMessage, r: &Run, actor: &Actor) -> Res
             )
         },
     )?;
+    owner_origin::save_message(tx, &m.id, m.owner_devices.as_deref())?;
     hand::join(tx, r, actor)?;
     waits::tell(tx, &r.id, kind::MESSAGE, Some(&m.id), &m.text)?;
     let push = Push {
@@ -153,7 +154,7 @@ fn reviewed_reply(
 fn steer(c: Ctx, i: QueueSteer) -> Result<MessageSent> {
     let live = c.k.ext::<Live>().ok_or_else(|| Error::internal("agents module is not registered"))?;
     let (mut sent, push) = c.write(|tx| {
-        let (m, conv) = waiting(tx, &c, &i.id, &i.expected_text)?;
+        let (mut m, conv) = waiting(tx, &c, &i.id, &i.expected_text)?;
         if super::openai::private_chat(tx, &conv.id)? {
             return Err(chausar_kernel::people::nothing_here());
         }
@@ -166,6 +167,7 @@ fn steer(c: Ctx, i: QueueSteer) -> Result<MessageSent> {
         }
         let r = reviewed_reply(tx, &c, &i, &m, &conv, Some(&live))?;
         tx.advance::<QueueMachine>(&m.id, QueueEvent::Deliver, None)?;
+        owner_origin::include(&mut m.owner_devices, &c);
         let result = prepare(tx, &m, &r, &c.actor)?;
         changed(tx, &conv.workspace_id, &conv.id)?;
         Ok(result)
@@ -277,6 +279,7 @@ fn guide(c: Ctx, i: GuideHelper) -> Result<MessageSent> {
             text,
             sender: Sender::of(&c.actor),
             actor: Some(c.actor.clone()),
+            owner_devices: owner_origin::authenticated(&c),
             to: vec![r.agent_id.clone()],
             follow_up: None,
             files: vec![],

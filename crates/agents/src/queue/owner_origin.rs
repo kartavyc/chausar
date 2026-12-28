@@ -1,0 +1,92 @@
+//! The owner role is shared by the host and paired owners. Keep that distinction
+//! with the instruction, separately from the sender shown in the transcript.
+
+use chausar_kernel::{Actor, Ctx, Result, Tx};
+use rusqlite::{OptionalExtension, params};
+
+pub(crate) const MIGRATION: &str = include_str!("owner_origin.sql");
+
+pub(super) fn authenticated(c: &Ctx) -> Option<Vec<String>> {
+    if c.actor != Actor::Owner {
+        return None;
+    }
+    match c.authenticated_device() {
+        Some(id) => Some(vec![id.to_owned()]),
+        None if !c.is_paired() => Some(vec![]),
+        None => None,
+    }
+}
+
+pub(super) fn include(devices: &mut Option<Vec<String>>, c: &Ctx) {
+    if c.actor == Actor::Owner {
+        *devices = devices.take().zip(authenticated(c)).map(|(a, b)| crate::hand::both(a, &b));
+    }
+}
+
+pub(super) fn save_message(tx: &Tx, id: &str, devices: Option<&[String]>) -> Result<()> {
+    if let Some(devices) = devices {
+        tx.execute(
+            "INSERT INTO channel_owner_origins(message_id,devices) SELECT m.id, ?2 FROM messages m
+             JOIN conversations c ON c.id=m.conversation_id AND c.kind='group' WHERE m.id=?1",
+            params![id, serde_json::to_string(devices)?],
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn save_queue(tx: &Tx, id: &str, devices: Option<&[String]>) -> Result<()> {
+    if let Some(devices) = devices {
+        tx.execute(
+            "INSERT INTO channel_owner_origins(queue_id,devices) SELECT q.id, ?2 FROM queued_messages q
+             JOIN conversations c ON c.id=q.conversation_id AND c.kind='group' WHERE q.id=?1",
+            params![id, serde_json::to_string(devices)?],
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn message_edited(tx: &Tx, c: &Ctx, id: &str) -> Result<()> {
+    if c.actor != Actor::Owner {
+        return Ok(());
+    }
+    let mut devices: Option<Vec<String>> = tx
+        .prepare_cached("SELECT devices FROM channel_owner_origins WHERE message_id=?")?
+        .query_row([id], |row| chausar_kernel::json_col(row, "devices"))
+        .optional()?;
+    if devices.is_none() {
+        return Ok(());
+    }
+    include(&mut devices, c);
+    tx.execute("DELETE FROM channel_owner_origins WHERE message_id=?", [id])?;
+    save_message(tx, id, devices.as_deref())
+}
+
+pub(crate) fn device_is_current(tx: &Tx, id: &str) -> Result<bool> {
+    Ok(tx
+        .prepare_cached("SELECT 1 FROM devices WHERE id=? AND role='owner' AND revoked_at IS NULL")?
+        .exists([id])?)
+}
+
+pub(crate) fn inputs_are_current(tx: &Tx, run: &crate::run::Run) -> Result<bool> {
+    let mut q = tx.prepare_cached(
+        "SELECT o.devices FROM run_inputs i LEFT JOIN messages m
+           ON m.id=i.ref AND m.conversation_id=?2 AND m.workspace_id=?3
+         LEFT JOIN channel_owner_origins o ON o.message_id=m.id
+         WHERE i.run_id=?1 AND i.kind='message' AND i.ref IS NOT NULL
+           AND (m.sender='owner' OR m.id IS NULL)",
+    )?;
+    // Steering is persisted before the push is acknowledged. Check those inputs
+    // too, and fail closed if an input's message or authenticated origin is gone.
+    let origins = q.query_map(params![run.id, run.conversation_id, run.workspace_id], |row| {
+        row.get::<_, Option<String>>(0)
+    })?;
+    for origin in origins {
+        let Some(origin) = origin? else { return Ok(false) };
+        for device in serde_json::from_str::<Vec<String>>(&origin)? {
+            if !device_is_current(tx, &device)? {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
