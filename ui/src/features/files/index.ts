@@ -37,7 +37,7 @@ export default defineFeature({
       run: ({ go }) => go("/files?terminal=open"),
     },
   ],
-  routes: { "/files": () => import("./screen"), "/files/results": () => import("./agent-results") },
+  routes: { "/files": () => import("./screen"), "/files/agent/results": () => import("./agent-results") },
   panels: { file: () => import("./file-panel"), "workspace-files": () => import("./workspace-files-panel") },
   find: [
     finder({

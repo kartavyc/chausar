@@ -139,7 +139,7 @@ export default function FilesScreen() {
           />
           {hasResults && mayReadResults && (
             <Button asChild size="sm" kind="ghost">
-              <Link to="/files/results">{t("Agent results")}</Link>
+              <Link to="/files/agent/results">{t("Agent results")}</Link>
             </Button>
           )}
           {!trash && !history && folder && <Crumbs path={folder} go={(p) => setPath(p || null, true)} />}

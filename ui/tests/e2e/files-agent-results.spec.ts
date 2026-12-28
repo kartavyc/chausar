@@ -128,6 +128,9 @@ test("Files finds results across chats and opens the saved outputs for a filtere
   const results = page.getByRole("list", { name: "Agent results", exact: true });
   const rows = results.getByRole("listitem");
   await expect(rows).toHaveCount(4);
+  // The engine reserves /files/{id} for byte downloads. Direct navigation must still serve the UI.
+  expect((await page.reload())?.ok()).toBe(true);
+  await expect(rows).toHaveCount(4);
   await expect(rows).toContainText(["Next day tally", "Batch tally", path, "Previous day tally"]);
   await expect(results).not.toContainText(/Owner's own tally|Unattached owner notes/);
   await expect(rows.filter({ hasText: path })).toContainText("Tavi Proofreader");
