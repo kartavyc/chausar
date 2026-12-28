@@ -130,6 +130,9 @@ test("Hindi slider fits a phone and an explicit result link wins over catch-up",
   await expect(plan(page, 9)).toBeInViewport();
   await expect(slider).toHaveValue("9");
   await expect(slider).toHaveAttribute("aria-valuetext", /Mina/);
+  // Wait for the owner controls, which arrive after the slider's first render.
+  await expect(page.getByRole("button", { name: "टीम की बातचीत की सेटिंग खोलें" })).toBeInViewport();
+  await expect(page.getByRole("button", { name: "चर्चाएँ", exact: true })).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   expect(await read()).toBe(22);
   await page.screenshot({ path: info.outputPath("catch-up-hi.png"), animations: "disabled" });

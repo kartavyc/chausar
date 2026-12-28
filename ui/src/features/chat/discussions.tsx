@@ -57,7 +57,7 @@ function Channel({ chat }: { chat: Conversation }) {
   };
   const folder = settings?.folder;
   return (
-    <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-line py-1 px-3 text-sm text-fg2">
+    <div className="@container flex min-w-0 shrink-0 items-center gap-2 border-b border-line py-1 px-3 text-sm text-fg2">
       <ChannelPicture pixels={settings?.picture} />
       {chat.channel_id && main && (
         <button
@@ -73,7 +73,7 @@ function Channel({ chat }: { chat: Conversation }) {
       {settings?.automatic_routing && settings.handoff_limit !== 0 && (
         <span className="min-w-0 truncate px-1 text-xs">{t("Automatic routing on")}</span>
       )}
-      <div className="ml-auto flex shrink-0 items-center">
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end">
         <RoomDigestButton chat={chat} />
         {available && <ChannelAlerts id={id} />}
         {main?.state === "open" && chat.state === "open" && <ChannelFolderControl id={id} />}
@@ -86,8 +86,14 @@ function Channel({ chat }: { chat: Conversation }) {
         )}
         {available && settings && <ChannelSettingsButton chat={chat} />}
         {can("conversations.list") && (
-          <Button kind="ghost" size="sm" icon={MessagesSquare} onClick={() => setOpen(true)}>
-            {t("Discussions")}
+          <Button
+            kind="ghost"
+            size="sm"
+            icon={MessagesSquare}
+            title={t("Discussions")}
+            onClick={() => setOpen(true)}
+          >
+            <span className="sr-only @[26rem]:not-sr-only">{t("Discussions")}</span>
           </Button>
         )}
       </div>
