@@ -142,6 +142,15 @@ function PortraitReview({
   useLayoutEffect(() => () => reading.current?.abort(), [call]);
   useLayoutEffect(() => () => choice?.bitmap.close(), [choice]);
 
+  function changedAgent() {
+    return new EngineError({
+      code: "conflict",
+      message: profileTarget
+        ? t("The agent or portrait changed. Close this review and open it again.")
+        : t("The agent or portrait changed. Choose the agent again."),
+    });
+  }
+
   async function check(target: { id: string; previous: string }, signal: AbortSignal) {
     // The library item is immutable, but its availability and the agent's
     // portrait can change while the picker or crop is open.
@@ -153,22 +162,28 @@ function PortraitReview({
     if (!samePicture(asset, current))
       throw new EngineError({ code: "conflict", message: t("This Content picture is no longer available.") });
     if (agent.id !== target.id || !eligible(agent) || (agent.portrait ?? "") !== target.previous)
-      throw new EngineError({
-        code: "conflict",
-        message: profileTarget
-          ? t("The agent or portrait changed. Close this review and open it again.")
-          : t("The agent or portrait changed. Choose the agent again."),
-      });
+      throw changedAgent();
   }
 
   async function load() {
     if (!selected || reading.current) return;
-    const target = { id: selected.id, previous: selected.portrait ?? "" };
     const attempt = new AbortController();
     reading.current = attempt;
     loading(true);
     fail(undefined);
     try {
+      // The workspace picker shows names, and its cached portrait can predate
+      // a completed save. Refresh the list that also supplies live crop updates.
+      let recipient = selected;
+      if (!profileTarget) {
+        const { data, error } = await agents.refetch();
+        attempt.signal.throwIfAborted();
+        if (error) return;
+        const current = data?.find((a) => a.id === selected.id && eligible(a));
+        if (!current) throw changedAgent();
+        recipient = current;
+      }
+      const target = { id: recipient.id, previous: recipient.portrait ?? "" };
       await check(target, attempt.signal);
       const preview = await call("content.thumbnail", { id: asset.id }, attempt.signal);
       attempt.signal.throwIfAborted();
