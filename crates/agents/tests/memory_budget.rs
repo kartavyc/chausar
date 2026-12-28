@@ -10,6 +10,14 @@ const SEE: &str = "memory.budget";
 const ADD: &str = "memory.add_private";
 const LIST: &str = "memory.budget_notes";
 
+fn lengths(note_chars: u32, recall_chars: u32) -> serde_json::Value {
+    json!({"note_chars":note_chars,"recall_chars":recall_chars})
+}
+
+fn change_lengths(agent: &str, previous: serde_json::Value, limits: serde_json::Value) -> serde_json::Value {
+    json!({"agent_id":agent,"lengths":{"previous":previous,"limits":limits}})
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn only_the_owner_controls_counts_and_each_agent_keeps_its_own_limit() {
     let d = Desk::new(Scripted::echo()).await;
@@ -59,8 +67,14 @@ async fn only_the_owner_controls_counts_and_each_agent_keeps_its_own_limit() {
     );
     d.ok("memory.copy_private", json!({"agent_id":b,"text":"Evening classes","label":"External"})).await;
     let d = d.restart().await;
-    assert_eq!(d.ok(SEE, query.clone()).await, json!({"private":1,"retained":1,"limit":1}));
-    assert_eq!(d.ok(SEE, json!({"agent_id":b})).await, json!({"private":1,"retained":1,"limit":null}));
+    assert_eq!(
+        d.ok(SEE, query.clone()).await,
+        json!({"private":1,"retained":1,"limit":1,"lengths":lengths(2000,4000)})
+    );
+    assert_eq!(
+        d.ok(SEE, json!({"agent_id":b})).await,
+        json!({"private":1,"retained":1,"limit":null,"lengths":lengths(2000,4000)})
+    );
     d.ok(LIMIT, json!({"agent_id":a,"limit":0,"previous":1})).await;
     d.ok("memory.update", json!({"id":first["id"],"text":"Amber rooms face west."})).await;
     assert_eq!(d.ok(LIST, page).await[0]["text"], "Amber rooms face west.");
@@ -100,7 +114,10 @@ async fn one_remaining_slot_cannot_be_taken_twice_or_bypassed_through_a_workflow
     assert!(shared["agent_id"].is_null());
     d.ok("memory.update", json!({"id":shared["id"],"text":"Follow up on Thursday"})).await;
     d.ok("memory.save", json!({"text":"A note from the owner"})).await;
-    assert_eq!(d.ok(SEE, json!({"agent_id":a})).await, json!({"limit":1,"private":0,"retained":1}));
+    assert_eq!(
+        d.ok(SEE, json!({"agent_id":a})).await,
+        json!({"limit":1,"private":0,"retained":1,"lengths":lengths(2000,4000)})
+    );
     assert_eq!(d.ok(LIST, json!({"agent_id":a,"offset":0})).await[0]["id"], shared["id"]);
 }
 
@@ -142,7 +159,102 @@ async fn automatic_learning_keeps_its_first_note_and_finishes_when_the_limit_is_
     let notes = d.ok(LIST, json!({"agent_id":a,"offset":0})).await;
     assert_eq!(notes[0]["text"], "The class meets on Monday");
     assert_eq!(notes[0]["state"], "active");
-    assert_eq!(d.ok(SEE, json!({"agent_id":a})).await, json!({"limit":1,"private":0,"retained":1}));
+    assert_eq!(
+        d.ok(SEE, json!({"agent_id":a})).await,
+        json!({"limit":1,"private":0,"retained":1,"lengths":lengths(2000,4000)})
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shorter_note_limits_preserve_existing_notes_and_allow_corrections_without_growth() {
+    let d = Desk::new(Scripted::echo()).await;
+    let a = d.agent("Reva").await;
+    let b = d.agent("Neel").await;
+    let original = d.ok(ADD, json!({"agent_id":a,"text":"An existing violet note"})).await;
+    let default = lengths(2000, 4000);
+    let short = lengths(9, 4000);
+    let change = change_lengths(&a, default.clone(), short.clone());
+    let member = d.owner().with_actor(Actor::Person { role: Role::Member, device_id: "test".into() });
+    assert!(member.call(LIMIT, change.clone()).await.is_err());
+    let other = id(&d.ok("workspaces.create", json!({"kind":"business","name":"Other studio"})).await);
+    let other_owner = d.k.ctx(Actor::Owner, Some(&other));
+    assert!(other_owner.call(LIMIT, change.clone()).await.is_err());
+    let other_agent = other_owner.call("agents.create", json!({"name":"Ira"})).await.unwrap();
+    assert_eq!(d.ok(LIMIT, change.clone()).await["lengths"], short);
+    assert_eq!(d.call(LIMIT, change).await.unwrap_err().code, Code::Conflict);
+    assert!(d.call(LIMIT, change_lengths(&a, short.clone(), lengths(0, 4000))).await.is_err());
+    assert!(d.call(LIMIT, change_lengths(&a, short.clone(), lengths(9, 6001))).await.is_err());
+
+    let d = d.restart().await;
+    assert_eq!(d.ok(SEE, json!({"agent_id":b})).await["lengths"], short);
+    let other_owner = d.k.ctx(Actor::Owner, Some(&other));
+    assert_eq!(
+        other_owner.call(SEE, json!({"agent_id":other_agent["id"]})).await.unwrap()["lengths"],
+        default
+    );
+    assert_eq!(d.ok(LIST, json!({"agent_id":a,"offset":0})).await[0], original);
+    let boundary = "नदी💠".repeat(2) + "💠";
+    assert_eq!(boundary.chars().count(), 9);
+    d.ok(ADD, json!({"agent_id":b,"text":boundary})).await;
+    let too_long = format!("{boundary}💠");
+    assert!(
+        d.call("memory.copy_private", json!({"agent_id":b,"label":"Index","text":too_long})).await.is_err()
+    );
+    assert!(d.call("memory.save", json!({"text":too_long})).await.is_err());
+    assert!(
+        d.call("memory.update", json!({"id":original["id"],"text":"An existing violet note grows"}))
+            .await
+            .is_err()
+    );
+    let corrected =
+        d.ok("memory.update", json!({"id":original["id"],"text":"An existing purple note"})).await;
+    assert_eq!(corrected["text"], "An existing purple note");
+    d.ok("memory.update", json!({"id":original["id"],"text":"Violet"})).await;
+    assert_eq!(d.ok(SEE, json!({"agent_id":a})).await["retained"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn automatic_recall_budgets_ranked_complete_entries_without_changing_search_access() {
+    let d = Desk::new(Scripted::echo()).await;
+    let a = d.agent("Reva").await;
+    let b = d.agent("Neel").await;
+    let best = "Filing index uses violet 💠";
+    d.ok("memory.save", json!({"text":best})).await;
+    let other = "Filing index uses orange 💠";
+    d.ok("memory.save", json!({"text":other,"source":"record"})).await;
+    let private = "Filing index uses purple 💠";
+    d.ok(ADD, json!({"agent_id":b,"text":private})).await;
+    let owner = d.owner();
+    let ws = owner.workspace().unwrap();
+    let read = |agent| {
+        owner
+            .read(|db| chausar_agents::memory::recall(db, ws, agent, "filing index", false, d.k.now()))
+            .unwrap()
+    };
+    assert_eq!(read(None).len(), 2);
+    assert_eq!(read(Some(b.as_str())).len(), 3);
+
+    // Both notes fit on their own, including provenance on the second one.
+    // Only the best-ranked note fits when they compete for the same space.
+    let capped = lengths(2000, (other.chars().count() + "-  (from records)".len()) as u32);
+    d.ok(LIMIT, change_lengths(&a, lengths(2000, 4000), capped.clone())).await;
+    let recalled = read(None);
+    assert_eq!(recalled.len(), 1);
+    assert_eq!(recalled[0].text, best);
+    assert_eq!(d.ok(SEE, json!({"agent_id":b})).await["lengths"], capped);
+
+    let short = lengths(2000, (best.chars().count() + 1) as u32);
+    d.ok(LIMIT, change_lengths(&b, capped, short.clone())).await;
+    assert!(read(None).is_empty());
+    d.ok(LIMIT, change_lengths(&b, short, lengths(2000, 0))).await;
+    assert!(read(Some(b.as_str())).is_empty());
+    let search = |agent: &str| testkit::agent(&d.k, agent);
+    let query = json!({"query":"filing index"});
+    for (agent, count) in [(&a, 2), (&b, 3)] {
+        let hits = search(agent).call("memory.search", query.clone()).await.unwrap();
+        assert_eq!(hits.as_array().unwrap().len(), count);
+        assert_eq!(hits.to_string().contains(private), agent == &b);
+    }
 }
 
 #[test]

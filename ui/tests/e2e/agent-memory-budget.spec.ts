@@ -65,9 +65,38 @@ for (const width of [1280, 390]) {
     await modal.getByRole("checkbox").click();
     await save.click();
     await expect(add).toBeEnabled();
+
+    await page
+      .getByRole("button", { name: w("Edit workspace character limits", "वर्कस्पेस में अक्षरों की सीमाएँ बदलें") })
+      .click();
+    const savedChars = modal.getByRole("textbox", {
+      name: w("Characters per saved note", "हर सहेजे गए नोट में अक्षर"),
+    });
+    const recallChars = modal.getByRole("textbox", {
+      name: w("Characters automatically recalled per reply", "हर जवाब में अपने आप याद किए गए अक्षर"),
+    });
+    await expect(savedChars).toHaveValue("2000");
+    await expect(recallChars).toHaveValue("4000");
+    const saveLengths = modal.getByRole("button", { name: w("Save limits", "सीमाएँ सहेजें") });
+    await savedChars.fill("0");
+    await expect(saveLengths).toBeDisabled();
+    await savedChars.fill("6");
+    await recallChars.fill("0");
+    await saveLengths.click();
+    const recallOff = page.getByText(w("Automatic recall is off", "नोट अपने आप याद करने की सुविधा बंद है"));
+    await expect(recallOff).toBeVisible();
+    await expect(page.getByText(note, { exact: true })).toBeVisible();
+    await add.click();
+    await modal.getByRole("textbox").fill("💠💠💠💠💠💠💠");
+    const saveNote = modal.getByRole("button", { name: w("Save private note", "निजी नोट सहेजें") });
+    await expect(saveNote).toBeDisabled();
+    await modal.getByRole("textbox").fill("💠💠💠💠💠💠");
+    await expect(saveNote).toBeEnabled();
+    await page.keyboard.press("Escape");
     expect(await summary(second.id)).toMatchObject({ retained: 0, limit: null });
     await page.goto(app.url + "/agents/" + second.id + "?tab=knows");
     await expect(add).toBeVisible();
+    await expect(recallOff).toBeVisible();
     await expect(page.getByText(note, { exact: true })).toHaveCount(0);
   });
 }

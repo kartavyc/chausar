@@ -156,6 +156,7 @@ pub(crate) fn register(s: &mut Setup) {
             }
             if let Some(t) = i.text.as_deref() {
                 let t = needed(t, "Say what to remember.")?;
+                super::budget::check_text(tx, &ws, &t, Some(&m.text))?;
                 if secret(&t) {
                     return Err(Error::invalid("Passwords, codes and keys are not kept in memory."));
                 }

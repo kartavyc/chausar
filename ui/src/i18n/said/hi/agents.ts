@@ -529,6 +529,8 @@ export const hi: Words = {
   "Ask the owner to review saved notes or raise the limit. Do not try to save this note again.":
     "मालिक से सहेजे गए नोट देखने या सीमा बढ़ाने के लिए कहें। इस नोट को फिर से सहेजने की कोशिश न करें।",
   "Choose a memory limit from zero to one million.": "मेमोरी की सीमा शून्य से दस लाख के बीच रखें।",
+  "Choose 1 to 16,000 characters per note and 0 to 6,000 per reply.":
+    "हर नोट के लिए 1 से 16,000 और हर जवाब के लिए 0 से 6,000 अक्षर चुनें।",
   "Only the owner can manage an agent’s memory limit.": "सिर्फ़ मालिक एजेंट की मेमोरी की सीमा तय कर सकते हैं।",
   "Review notes counted toward an agent’s limit": "एजेंट की सीमा में गिने गए नोट देखें",
   "See an agent’s memory limit": "एजेंट की मेमोरी की सीमा देखें",

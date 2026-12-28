@@ -235,7 +235,7 @@ fn mostly_in(text: &str, quote: &str) -> bool {
     says.iter().filter(|w| said.contains(w)).count() * 3 >= says.len() * 2
 }
 /// Looks like something that must never be remembered.
-fn secret(text: &str) -> bool {
+pub(crate) fn secret(text: &str) -> bool {
     let lower = text.to_lowercase();
     let named = [
         "password",
@@ -282,10 +282,7 @@ enum Target<'a> {
 // outside information, even after the owner has reviewed and edited it.
 fn store(tx: &Tx, ws: &str, i: MemorySave, by: &Saver, target: Target<'_>) -> Result<Memory> {
     let text = needed(&i.text, "Say what to remember.")?;
-    if text.chars().count() > 2000 {
-        return Err(Error::invalid("That is too long to remember.")
-            .recovery("Save it as a file, and remember where it is."));
-    }
+    budget::check_text(tx, ws, &text, None)?;
     if secret(&text) {
         return Err(Error::invalid("Passwords, codes and keys are not kept in memory.")
             .recovery("Connect the account in Settings, Connections."));
@@ -510,6 +507,10 @@ pub fn recall(
     starting: bool,
     now: Ms,
 ) -> Result<Vec<Memory>> {
+    let recall_chars = budget::lengths(c, ws)?.recall_chars as usize;
+    if recall_chars == 0 {
+        return Ok(vec![]);
+    }
     let mut out = find(
         c,
         ws,
@@ -528,45 +529,67 @@ pub fn recall(
             }
         }
     }
-    let mut room = 1500;
+    let mut tokens = 1500;
+    let mut chars = recall_chars;
+    // Keep whole ranked notes. Charge their rendered lines, including provenance and escaping,
+    // before returning IDs that the caller will record as used.
+    let mark_overhead = mark::note("memory", "").len();
     out.retain(|m| {
         let n = crate::context::tokens(&m.text);
-        let fits = n <= room;
-        room -= if fits { n } else { 0 };
-        fits
+        if n > tokens {
+            return false;
+        }
+        let line = memory_line(c, m);
+        let size = if owner_note(m) {
+            line.chars().count()
+        } else {
+            mark::note("memory", &line).chars().count() - mark_overhead
+        } + usize::from(chars != recall_chars);
+        if size > chars {
+            return false;
+        }
+        tokens -= n;
+        chars -= size;
+        true
     });
     Ok(out)
 }
+
+fn owner_note(m: &Memory) -> bool {
+    m.source == MemorySource::Owner && m.origin.by == "owner"
+}
+
+fn memory_line(c: &Connection, m: &Memory) -> String {
+    if owner_note(m) {
+        return format!("- {}", m.text);
+    }
+    let who = match m.origin.by.strip_prefix("agent:") {
+        Some(a) => mark::name_of(c, &Sender::Agent { agent_id: a.into() }),
+        None => "Chausar".into(),
+    };
+    let why = match (m.source, &m.origin.quote) {
+        _ if m.origin.by.starts_with("copy:") => "copied from an outside source".into(),
+        (MemorySource::Owner, Some(q)) => format!("kept by {who} when the owner said: \"{q}\""),
+        (MemorySource::Record, _) => "from records".into(),
+        _ => format!("noticed by {who}"),
+    };
+    format!("- {} ({why})", m.text)
+}
+
 /// How they read to an agent. Only what the owner wrote or corrected stands as the owner's word.
 /// What an agent kept is its note, even with the owner's words to show for it.
 pub fn told(c: &Connection, all: &[Memory]) -> Vec<String> {
-    let (owners, others): (Vec<&Memory>, Vec<&Memory>) =
-        all.iter().partition(|m| m.source == MemorySource::Owner && m.origin.by == "owner");
+    let (owners, others): (Vec<&Memory>, Vec<&Memory>) = all.iter().partition(|m| owner_note(m));
     let mut out = vec![];
     if !owners.is_empty() {
-        let list: Vec<String> = owners.iter().map(|m| format!("- {}", m.text)).collect();
+        let list: Vec<String> = owners.iter().map(|m| memory_line(c, m)).collect();
         out.push(format!(
             "[From Chausar] What the owner told you before, that may matter here:\n{}",
             list.join("\n")
         ));
     }
     if !others.is_empty() {
-        let list: Vec<String> = others
-            .iter()
-            .map(|m| {
-                let who = match m.origin.by.strip_prefix("agent:") {
-                    Some(a) => mark::name_of(c, &Sender::Agent { agent_id: a.into() }),
-                    None => "Chausar".into(),
-                };
-                let why = match (m.source, &m.origin.quote) {
-                    _ if m.origin.by.starts_with("copy:") => "copied from an outside source".into(),
-                    (MemorySource::Owner, Some(q)) => format!("kept by {who} when the owner said: \"{q}\""),
-                    (MemorySource::Record, _) => "from records".into(),
-                    _ => format!("noticed by {who}"),
-                };
-                format!("- {} ({why})", m.text)
-            })
-            .collect();
+        let list: Vec<String> = others.iter().map(|m| memory_line(c, m)).collect();
         out.push(format!(
             "[From Chausar] What agents noted before, that may matter here. Something only noticed is a guess.\n{}",
             mark::note("memory", &list.join("\n"))

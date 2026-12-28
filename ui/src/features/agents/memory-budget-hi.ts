@@ -18,6 +18,21 @@ export const memoryBudgetHi = {
   "Memory limit updated": "मेमोरी की सीमा बदल गई",
   "Memory limit for {name}": "{name} की मेमोरी की सीमा",
   "Save limit": "सीमा सहेजें",
+  "Saved note length · {n} characters per note": "सहेजे गए नोट की लंबाई · हर नोट में {n} अक्षर",
+  "Automatic recall is off": "नोट अपने आप याद करने की सुविधा बंद है",
+  "Automatic recall · {n} characters per reply": "अपने आप याद किए गए नोट · हर जवाब में {n} अक्षर",
+  "Edit workspace character limits": "वर्कस्पेस में अक्षरों की सीमाएँ बदलें",
+  "Memory character limits": "मेमोरी में अक्षरों की सीमाएँ",
+  "Save limits": "सीमाएँ सहेजें",
+  "These limits apply to all agents in this workspace. Saved notes stay available when you lower either limit.":
+    "ये सीमाएँ इस वर्कस्पेस के सभी एजेंटों पर लागू होती हैं। किसी भी सीमा को घटाने पर सहेजे गए नोट उपलब्ध रहते हैं।",
+  "Characters per saved note": "हर सहेजे गए नोट में अक्षर",
+  "Enter 1 to 16,000. Longer existing notes can still be corrected without making them longer.":
+    "1 से 16,000 तक की संख्या डालें। पहले से सहेजे गए लंबे नोट सुधार सकते हैं, बशर्ते उनकी लंबाई न बढ़े।",
+  "Characters automatically recalled per reply": "हर जवाब में अपने आप याद किए गए अक्षर",
+  "Enter 0 to 6,000. Zero turns off automatic recall. Agents can still search notes they can access.":
+    "0 से 6,000 तक की संख्या डालें। शून्य डालने पर नोट अपने आप याद नहीं किए जाएँगे। एजेंट अपनी पहुँच वाले नोट अब भी खोज सकते हैं।",
+  "Use up to {n} characters for this note.": "इस नोट में ज़्यादा से ज़्यादा {n} अक्षर लिखें।",
   "Count private notes and shared notes saved by this agent, including older versions. Lowering the limit never deletes a note.":
     "इस एजेंट के निजी और साझा किए गए नोट के पुराने संस्करण भी गिने जाते हैं। सीमा घटाने पर कोई नोट नहीं हटता।",
   "No limit on saved notes": "सहेजे गए नोट की कोई सीमा नहीं",
