@@ -53,6 +53,7 @@ test("each bundled native command remains registered behind the same guard", () 
     "enter_connection_key",
     "finish_voice_model",
     "keep_awake",
+    "local_engines",
     "notice_preferences",
     "open_privacy",
     "pick_element",
