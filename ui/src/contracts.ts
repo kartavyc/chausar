@@ -11814,6 +11814,10 @@ export type Preview = {
   truncated?: boolean;
   pages?: number | null;
   note?: string | null;
+  /** Whether this engine can render page images for the PDF. */
+  pdf_layout?: boolean | null;
+  /** PNG of the requested page, encoded as base64. Absent when rendering is unavailable. */
+  pdf_png?: string | null;
 };
 
 export type Preview2 = {
@@ -11842,6 +11846,10 @@ export type PreviewIn = {
   id?: string | null;
   path?: string | null;
   version?: number | null;
+  /** Render one PDF page, starting at one. Requires a file id and an explicit revision. */
+  pdf_page?: number | null;
+  /** Check the hash recorded with the file when it was added to chat. */
+  reviewed_sha256?: string | null;
 };
 
 export type PreviewInput = {
@@ -20832,7 +20840,7 @@ export interface Ops {
   "meetings.review": { input: MeetingRequest; output: MeetingReview };
   /** Review which AI would draft from this meeting (fetch) */
   "meetings.review_ai": { input: MeetingAiRequest; output: MeetingAi };
-  /** Review one reply to the meeting (read) */
+  /** Review one reply to the meeting (fetch) */
   "meetings.review_reply": { input: MeetingDraft; output: string };
   /** Check a meeting participant (fetch) */
   "meetings.status": { input: ById; output: MeetingStatus };
