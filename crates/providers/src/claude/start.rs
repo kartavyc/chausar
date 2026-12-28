@@ -16,7 +16,10 @@ use std::path::Path;
 /// programs. The rest of the owner's home stays shut, and so does this computer's network, where
 /// Chausar's own address is.
 fn settings(req: &TurnRequest, attached: &Path, private: &Path) -> Value {
-    let mut allow = vec![format!("mcp__{SERVER}")];
+    let mut allow = Vec::new();
+    if req.mcp.is_some() {
+        allow.push(format!("mcp__{SERVER}"));
+    }
     if req.network && req.own_tools {
         allow.extend(["WebFetch".to_string(), "WebSearch".into()]);
     }
@@ -24,7 +27,7 @@ fn settings(req: &TurnRequest, attached: &Path, private: &Path) -> Value {
     let mut deny: Vec<String> = here.iter().map(|h| format!("WebFetch(domain:{h})")).collect();
     if !req.own_tools {
         // `--tools ""` already takes them away. This holds should a release bring one back.
-        deny = tools(true, true).split(',').map(Into::into).collect();
+        deny.extend(tools(true, true).split(',').map(String::from));
     }
     let mut s = json!({
         "permissions": {
@@ -49,7 +52,7 @@ fn settings(req: &TurnRequest, attached: &Path, private: &Path) -> Value {
             "enabled": true,
             "failIfUnavailable": true,
             "allowUnsandboxedCommands": false,
-            "autoAllowBashIfSandboxed": true,
+            "autoAllowBashIfSandboxed": req.own_tools && may_run_commands(&req.cwd),
             "filesystem": {
                 "allowWrite": if req.own_tools { json!(req.extra_dirs) } else { json!([]) },
                 "denyRead": shut,
@@ -96,6 +99,7 @@ pub fn launch(
     arg(&["-p", "--input-format", "stream-json", "--output-format", "stream-json"]);
     arg(&["--verbose", "--include-partial-messages"]);
     arg(&["--setting-sources", "", "--strict-mcp-config"]);
+    // Permissions come from this turn even when Claude is given an earlier session ID.
     let mode = if req.own_tools { "acceptEdits" } else { "default" };
     arg(&["--permission-mode", mode, "--permission-prompts", "none"]);
     arg(&[

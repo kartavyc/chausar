@@ -40,6 +40,10 @@ async fn answer_permission(d: &Desk, approval: &Value, approve: bool, place: &Pr
         json!({"id":approval["id"],"seen":testkit::seen(&approval["id"]),"approve":approve}),
     )
     .await;
+    expect_permission(place, option).await;
+}
+
+async fn expect_permission(place: &PrivateDir, option: &str) {
     testkit::eventually("ACP received the permission response", || {
         std::fs::read_to_string(place.path().join("outcome")).is_ok_and(|value| value == option)
     })
@@ -58,6 +62,108 @@ fn run_events(d: &Desk, run: &str, kind: &str) -> Vec<Value> {
 
 fn receipts(d: &Desk, run: &str) -> Vec<Value> {
     run_events(d, run, "native_action_dispatching")
+}
+
+async fn parallel_permissions(place: &PrivateDir, role: &str) -> (Desk, String, [Value; 2]) {
+    let hub = ProviderHub::empty();
+    hub.add(PROVIDER, "Fixture ACP", acp_permission::runtime(role, place));
+    let d = Desk::on(hub, Scripted::new([])).await;
+    let lead = d.lead().await;
+    d.ok("agents.update", json!({"id":lead["id"],"autonomy":"suggest"})).await;
+    let chat = d.chat().await;
+    let run = text(&d.say(&chat, REQUEST).await, "run_id");
+    let approvals = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let pending = d.ok("approvals.list", json!({"state":"pending"})).await;
+            if let [first, second] = pending.as_array().unwrap().as_slice() {
+                break [first.clone(), second.clone()];
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{role} should produce two approvals for the same command"));
+    (d, run, approvals)
+}
+
+async fn permission_reply(place: &PrivateDir, file: &str) -> Value {
+    let path = place.path().join(file);
+    let mut reply = Value::Null;
+    testkit::eventually("the permission response", || {
+        std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).is_some_and(|value| {
+            reply = value;
+            true
+        })
+    })
+    .await;
+    reply
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn simultaneous_identical_acp_actions_need_separate_decisions() {
+    for role in ["parallel-distinct", "parallel-repeated", "parallel-missing"] {
+        let place = PrivateDir::new().unwrap();
+        let (d, run, [first, second]) = parallel_permissions(&place, role).await;
+        assert_ne!(first["id"], second["id"]);
+        assert_ne!(first["facts"]["bound"], second["facts"]["bound"]);
+        assert_eq!(first["facts"]["shown"], second["facts"]["shown"]);
+        assert_eq!(first["summary"], second["summary"]);
+        assert!(text(&first, "summary").contains("echo sample"));
+        for approval in [&first, &second] {
+            let act = &approval["input"]["act"];
+            let request_id = act["request_id"].as_str().expect("local permission request ID");
+            assert!(act["request"].get("toolCallId").is_none());
+            assert!(!approval["facts"]["shown"].to_string().contains(request_id));
+        }
+        assert_ne!(first["input"]["act"]["request_id"], second["input"]["act"]["request_id"]);
+
+        let answer = |approval: &Value, seen: &Value, approve| json!({"id":approval["id"],"seen":seen,"approve":approve});
+        assert_eq!(
+            d.call("approvals.answer", answer(&second, &first["facts"]["bound"], true))
+                .await
+                .unwrap_err()
+                .code,
+            Code::Conflict
+        );
+        d.ok("approvals.answer", answer(&first, &first["facts"]["bound"], true)).await;
+        let allowed = permission_reply(&place, "outcome").await;
+        assert_eq!(allowed["result"]["outcome"], json!({"outcome":"selected","optionId":"yes"}));
+        let pending = d.ok("approvals.list", json!({"state":"pending"})).await;
+        let [pending] = pending.as_array().unwrap().as_slice() else { panic!("one decision still pending") };
+        assert_eq!(pending["id"], second["id"]);
+        assert_eq!(receipts(&d, &run).len(), 1);
+
+        d.ok("approvals.answer", answer(&second, &second["facts"]["bound"], false)).await;
+        let refused = permission_reply(&place, "outcome-second").await;
+        assert_ne!(refused["id"], allowed["id"]);
+        assert_eq!(refused["result"]["outcome"], json!({"outcome":"selected","optionId":"no"}));
+        d.until(&run, "done").await;
+        assert_eq!(receipts(&d, &run).len(), 1);
+        d.k.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_an_acp_turn_withdraws_both_unanswered_parallel_permissions() {
+    let place = PrivateDir::new().unwrap();
+    let (d, run, approvals) = parallel_permissions(&place, "parallel-repeated").await;
+    assert_eq!(d.ok("runs.stop", json!({"id":run})).await["stopped"], 1);
+    let first = permission_reply(&place, "outcome").await;
+    let second = permission_reply(&place, "outcome-second").await;
+    assert_ne!(first["id"], second["id"]);
+    for reply in [first, second] {
+        assert_eq!(reply["result"]["outcome"], json!({"outcome":"cancelled"}));
+    }
+    d.until(&run, "stopped").await;
+    assert!(receipts(&d, &run).is_empty());
+
+    let d = d.restart().await;
+    for approval in approvals {
+        let id = &approval["id"];
+        assert_eq!(d.ok("approvals.get", json!({"id":id})).await["state"], "withdrawn");
+        assert!(d.call("approvals.answer", json!({"id":id,"approve":true})).await.is_err());
+    }
+    d.k.shutdown().await;
 }
 
 fn assert_reviewed_continuation(seen: &Seen, note: &str) {
@@ -160,6 +266,75 @@ async fn crash_after_acp_permission_retries_only_the_denied_request() {
         }
         d.k.shutdown().await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deny_saved_before_the_acp_card_is_answered_refuses_the_approval() {
+    let place = PrivateDir::new().unwrap();
+    let (d, run, approval) = permission(&place).await;
+    deny_native_action(&d, &approval, true).await;
+    let answer = json!({"id":approval["id"],"seen":approval["facts"]["bound"],"approve":true});
+    assert_eq!(d.call("approvals.answer", answer).await.unwrap_err().code, Code::Denied);
+    expect_permission(&place, "no").await;
+    assert_eq!(d.ok("approvals.get", json!({"id":approval["id"]})).await["state"], "withdrawn");
+    assert!(receipts(&d, &run).is_empty());
+    d.ok("runs.stop", json!({"id":run})).await;
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deny_saved_after_the_acp_card_is_answered_blocks_the_approved_job() {
+    let place = PrivateDir::new().unwrap();
+    let (d, run, approval) = permission(&place).await;
+    deny_native_action(&d, &approval, false).await;
+    d.k.db().write(|tx| {
+        tx.execute_batch(
+            "CREATE TRIGGER deny_before_validation AFTER UPDATE OF state ON approvals
+             WHEN NEW.tool='runs.own_tool' AND NEW.state='approved'
+             BEGIN UPDATE policies SET enabled=1 WHERE workspace_id=NEW.workspace_id AND title='Block native tools'; END;",
+        )?;
+        Ok(())
+    }).unwrap();
+    answer_permission(&d, &approval, true, &place, "no").await;
+    let checked = d.ok("approvals.get", json!({"id":approval["id"]})).await;
+    assert_eq!(checked["state"], "failed");
+    assert_eq!(checked["result"]["code"], "denied");
+    assert!(receipts(&d, &run).is_empty());
+    d.ok("runs.stop", json!({"id":run})).await;
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_acp_writer_refuses_a_deny_committed_after_its_dispatch_record() {
+    let place = PrivateDir::new().unwrap();
+    let (d, run, approval) = permission(&place).await;
+    deny_native_action(&d, &approval, false).await;
+    d.k.db().write(|tx| {
+        tx.execute_batch(
+            "CREATE TRIGGER deny_before_write AFTER INSERT ON events
+             WHEN NEW.topic='runs' AND NEW.kind='native_action_dispatching'
+             BEGIN UPDATE policies SET enabled=1 WHERE workspace_id=NEW.workspace_id AND title='Block native tools'; END;",
+        )?;
+        Ok(())
+    }).unwrap();
+    answer_permission(&d, &approval, true, &place, "cancelled").await;
+    let checked = d.ok("approvals.get", json!({"id":approval["id"]})).await;
+    assert_eq!(checked["state"], "done");
+    assert_eq!(checked["result"]["allowed"], true);
+    assert_eq!(receipts(&d, &run), [json!({"provider_id":PROVIDER,"turn":1})]);
+    d.ok("runs.stop", json!({"id":run})).await;
+    d.k.shutdown().await;
+}
+
+async fn deny_native_action(d: &Desk, approval: &Value, enabled: bool) {
+    d.ok(
+        "permissions.save",
+        json!({"policy": {
+            "title":"Block native tools", "rule":"deny", "enabled":enabled,
+            "scope":{"tools":["runs.own_tool"],"effects":[approval["effect"]]}
+        }}),
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

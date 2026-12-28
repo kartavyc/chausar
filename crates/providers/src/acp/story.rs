@@ -644,6 +644,7 @@ impl Story {
                 }
             }
             Verdict::Ask(OwnAct {
+                request_id: None,
                 program: self.program.clone(),
                 kind,
                 what,

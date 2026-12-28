@@ -152,10 +152,10 @@ pub trait ToolHost: Send + Sync {
     async fn permit(&self, _act: &OwnAct) -> Result<Permit> {
         Ok(Permit::No)
     }
-    /// Commit a record that an already authorized native action may run and return the guard for
-    /// writing its approval. A runtime must use the guard to release an action it cannot track
-    /// through `call`.
-    async fn before_native_action(&self) -> Result<DispatchGuard> {
+    /// Commit a record that a native action may run and return the guard for writing its approval.
+    /// Pass the exact action sent to `permit`, or `None` for an automatic fetch. A runtime must
+    /// use the guard to release a native action it cannot track through `call`.
+    async fn before_native_action(&self, _act: Option<&OwnAct>) -> Result<DispatchGuard> {
         Err(Error::new(Code::Cancelled, "This work was stopped."))
     }
 }
@@ -164,6 +164,10 @@ pub trait ToolHost: Send + Sync {
 /// what really bounds it is whether Chausar holds it (`confined`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct OwnAct {
+    /// Chausar's identity for one live request, independent of the program's IDs. Old saved
+    /// actions can still be read without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
     /// The program, by the name the owner knows it by.
     pub program: String,
     pub kind: OwnKind,
@@ -171,7 +175,7 @@ pub struct OwnAct {
     pub what: String,
     /// The files it names. Always inside the work folder: anything else is refused before asking.
     pub paths: Vec<PathBuf>,
-    /// The whole request as it came, without its id and status, so a yes can be tied to it alone.
+    /// The action details for the approval card, with the provider's tracking fields removed.
     pub request: Value,
     /// Whether Chausar's confinement holds the program in this run, whatever it asks.
     pub confined: bool,

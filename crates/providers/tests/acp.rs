@@ -550,7 +550,7 @@ struct Owner {
 }
 impl Owner {
     fn new(decide: impl Fn(OwnAct) -> BoxFuture<'static, Permit> + Send + Sync + 'static) -> Arc<Self> {
-        Self::with_activity(decide, || Box::pin(async { Ok(permission_guard(true)) }))
+        Self::with_activity(decide, || Box::pin(async { Ok(permission_guard(None)) }))
     }
     fn with_activity(
         decide: impl Fn(OwnAct) -> BoxFuture<'static, Permit> + Send + Sync + 'static,
@@ -591,14 +591,14 @@ impl ToolHost for Owner {
         guard.1 = true;
         Ok(p)
     }
-    async fn before_native_action(&self) -> chausar_kernel::Result<DispatchGuard> {
+    async fn before_native_action(&self, _act: Option<&OwnAct>) -> chausar_kernel::Result<DispatchGuard> {
         (self.activity)().await
     }
 }
-fn permission_guard(allowed: bool) -> DispatchGuard {
+fn permission_guard(blocked: Option<Code>) -> DispatchGuard {
     Arc::new(move |dispatch| {
-        if !allowed {
-            return Err(chausar_kernel::Error::new(Code::Cancelled, "Synthetic access was revoked."));
+        if let Some(code) = blocked {
+            return Err(chausar_kernel::Error::new(code, DENIED_PAYLOAD));
         }
         dispatch();
         Ok(())
@@ -646,7 +646,8 @@ async fn the_owner_decides_what_a_program_changes_or_runs_and_nothing_outside_is
         (first.program.as_str(), first.paths.clone()),
         ("Thing", vec![p.work().canonicalize().unwrap().join("new/file.md")])
     );
-    assert!(first.request.get("toolCallId").is_none(), "a yes belongs to what was asked, not to an id");
+    assert!(first.request_id.is_some(), "each approval needs a local request ID");
+    assert!(first.request.get("toolCallId").is_none(), "provider IDs stay out of the shown action");
     let told = notices(&seen.lock().unwrap());
     assert_eq!(told.iter().filter(|t| t.contains("not allowed")).count(), 6, "{told:?}");
 
@@ -726,7 +727,14 @@ async fn denied_tool_payloads_cannot_be_published_after_a_successful_turn() {
 
 #[tokio::test]
 async fn native_grants_wait_for_activity_acknowledgement_and_fail_closed() {
-    for (recorded, allowed) in [(true, true), (false, false), (true, false)] {
+    for (before_write, during_write) in [
+        (None, None),
+        (Some(Code::Unavailable), None),
+        (None, Some(Code::Cancelled)),
+        (Some(Code::Denied), None),
+        (None, Some(Code::Denied)),
+    ] {
+        let allowed = before_write.is_none() && during_write.is_none();
         let p = Place::new();
         let entered = Arc::new(tokio::sync::Notify::new());
         let release = Arc::new(tokio::sync::Notify::new());
@@ -737,10 +745,9 @@ async fn native_grants_wait_for_activity_acknowledgement_and_fail_closed() {
                 Box::pin(async move {
                     entered.notify_one();
                     release.notified().await;
-                    if recorded {
-                        Ok(permission_guard(allowed))
-                    } else {
-                        Err(chausar_kernel::Error::new(Code::Unavailable, "Synthetic activity write failed."))
+                    match before_write {
+                        Some(code) => Err(chausar_kernel::Error::new(code, DENIED_PAYLOAD)),
+                        None => Ok(permission_guard(during_write)),
                     }
                 })
             }
@@ -762,15 +769,24 @@ async fn native_grants_wait_for_activity_acknowledgement_and_fail_closed() {
         assert_eq!(p.log("permission_reply"), expected);
         let mut activity = false;
         let mut tool_started = false;
+        let mut notices = Vec::new();
         while let Some(event) = rx.recv().await {
             activity |= matches!(event, TurnEvent::ToolActivity);
             tool_started |= matches!(&event, TurnEvent::ToolStarted { call, .. } if call == "native");
             if !allowed {
                 assert!(!format!("{event:?}").contains(DENIED_PAYLOAD));
             }
+            if let TurnEvent::Notice { text } = event {
+                notices.push(text);
+            }
         }
         assert!(activity);
         assert_eq!(tool_started, allowed);
+        if before_write == Some(Code::Denied) || during_write == Some(Code::Denied) {
+            assert_eq!(notices, ["The current permissions do not allow this tool request."]);
+        } else {
+            assert!(notices.is_empty());
+        }
     }
 }
 

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 fn command(what: &str, confined: bool) -> OwnAct {
     OwnAct {
+        request_id: None,
         program: "Hermes".into(),
         kind: OwnKind::Command,
         what: what.into(),
@@ -115,6 +116,7 @@ async fn the_program_waits_for_validation_and_a_changed_file_refuses_the_yes() {
         let path = d.home.root().join("sample.txt");
         std::fs::write(&path, "Original sample").unwrap();
         let act = OwnAct {
+            request_id: None,
             program: "Hermes".into(),
             kind: OwnKind::Change,
             what: "Edit the sample".into(),
@@ -142,10 +144,16 @@ async fn the_program_waits_for_validation_and_a_changed_file_refuses_the_yes() {
         let original = pending(&d, 1).await.remove(0);
         let approval = id(&original);
         d.ok(
-            "approvals.answer",
-            json!({ "id": approval, "approve": true, "seen": original["facts"]["bound"] }),
+            "permissions.save",
+            json!({"policy":{"title":"Allow sample changes","rule":"allow",
+                "scope":{"tools":["runs.own_tool"],"effects":["write"],"agent_ids":[lead["id"]]}}}),
         )
         .await;
+        assert_eq!(state(&d, &approval).await, "pending");
+        assert!(results(&d).is_empty(), "a new grant leaves the already-waiting request with the owner");
+        let yes = json!({ "id": approval, "approve": true, "seen": original["facts"]["bound"] });
+        d.ok("approvals.answer", yes.clone()).await;
+        assert!(d.call("approvals.answer", yes).await.is_err(), "the same card can only be answered once");
         // Let the program poll the card while the job is still paused.
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert_eq!(state(&d, &approval).await, "approved");

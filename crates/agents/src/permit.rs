@@ -49,11 +49,15 @@ fn facts(v: &Value) -> Facts {
     let Ok(act) = serde_json::from_value::<OwnAct>(v["act"].clone()) else {
         return Facts { effect: Some(Effect::Admin), ..Facts::default() };
     };
-    let whole = serde_json::to_vec(&act).unwrap_or_default();
+    act_facts(&act)
+}
+
+pub(crate) fn act_facts(act: &OwnAct) -> Facts {
+    let whole = serde_json::to_vec(act).unwrap_or_default();
     Facts {
-        effect: Some(act.effect()),
+        effect: Some(act.effect().max(Effect::Write)),
         content: Some(hex::encode(Sha256::digest(&whole))),
-        summary: Some(summary(&act)),
+        summary: Some(summary(act)),
         ..Facts::default()
     }
 }

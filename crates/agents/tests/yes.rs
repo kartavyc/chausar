@@ -81,6 +81,7 @@ async fn forgetting_shows_the_memory_whole_and_a_changed_one_is_asked_again() {
 
 fn change() -> OwnAct {
     OwnAct {
+        request_id: None,
         program: "Hermes".into(),
         kind: OwnKind::Change,
         what: "Edit notes.txt".into(),
@@ -94,6 +95,7 @@ fn change() -> OwnAct {
 }
 fn command(what: &str) -> OwnAct {
     OwnAct {
+        request_id: None,
         program: "Hermes".into(),
         kind: OwnKind::Command,
         what: what.into(),

@@ -429,23 +429,31 @@ async fn it_is_started_with_nothing_of_the_owners_and_no_way_around_us() {
 #[tokio::test]
 async fn without_its_own_tools_only_ours_are_left() {
     let p = Place::new();
-    let (url, _server) = mcp().await;
-    let (mut req, _steer) = request("Weather?", &p.work(), weather());
-    req.mcp = Some(McpAddress { url, token: "t".into() });
-    (req.own_tools, req.network) = (false, true);
-    req.extra_dirs = vec![p.work().join("more")];
-    p.claude("works").turn(req, collect().0).await.unwrap();
-    let log = p.log(0);
-    let args: Vec<&str> = log["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
-    let after = |k: &str| args[args.iter().position(|a| *a == k).unwrap_or_else(|| panic!("no {k}")) + 1];
-    assert_eq!(after("--tools"), "", "none of its own");
-    assert_eq!(after("--permission-mode"), "default", "and edits are not waved through");
-    let s: Value = serde_json::from_str(log["settings"].as_str().unwrap()).unwrap();
-    assert_eq!(s["permissions"]["allow"], json!(["mcp__chausar"]));
-    for t in ["Bash", "Read", "Edit", "Write", "WebFetch", "WebSearch"] {
-        assert!(s["permissions"]["deny"].as_array().unwrap().contains(&json!(t)), "{t}");
+    let extra = p.work().join("more");
+    std::fs::create_dir(&extra).unwrap();
+    for (n, lend) in [true, false].into_iter().enumerate() {
+        let (mut req, _steer) = request("Weather?", &p.work(), weather());
+        req.mcp = lend.then(|| McpAddress { url: "http://127.0.0.1:1/mcp".into(), token: "t".into() });
+        (req.own_tools, req.network) = (false, true);
+        req.extra_dirs = vec![extra.clone()];
+        p.claude("shaped").turn(req, collect().0).await.unwrap();
+        let log = p.log(n);
+        let args: Vec<&str> = log["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
+        let after = |k: &str| args[args.iter().position(|a| *a == k).unwrap_or_else(|| panic!("no {k}")) + 1];
+        assert_eq!(after("--tools"), "", "none of its own");
+        assert_eq!(after("--permission-mode"), "default");
+        assert_eq!(after("--permission-prompts"), "none");
+        assert!(args.contains(&"--strict-mcp-config"));
+        assert_eq!(args.contains(&"--mcp-config"), lend);
+        let s: Value = serde_json::from_str(log["settings"].as_str().unwrap()).unwrap();
+        let allow = if lend { json!(["mcp__chausar"]) } else { json!([]) };
+        assert_eq!(s["permissions"]["allow"], allow);
+        for t in ["Bash", "Read", "Edit", "Write", "WebFetch", "WebSearch", "WebFetch(domain:localhost)"] {
+            assert!(s["permissions"]["deny"].as_array().unwrap().contains(&json!(t)), "{t}");
+        }
+        assert_eq!(s["sandbox"]["autoAllowBashIfSandboxed"], false);
+        assert_eq!(s["sandbox"]["filesystem"]["allowWrite"], json!([]));
     }
-    assert_eq!(s["sandbox"]["filesystem"]["allowWrite"], json!([]));
 }
 
 #[tokio::test]

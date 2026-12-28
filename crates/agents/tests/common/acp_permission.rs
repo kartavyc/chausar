@@ -134,6 +134,36 @@ fn fixture() {
                     "content":{"type":"text","text":DECLINED_REPLY}}));
                 reply(id, json!({"stopReason":"end_turn"}));
             }
+            "session/prompt" if role.starts_with("parallel-") => {
+                let tool_ids = match role.as_str() {
+                    "parallel-distinct" => [Some("call-a"), Some("call-b")],
+                    "parallel-repeated" => [Some("call-a"), Some("call-a")],
+                    "parallel-missing" => [None, None],
+                    _ => panic!("unknown parallel fixture role"),
+                };
+                let request_ids = ["permission-a", "permission-b"];
+                for (request_id, tool_id) in request_ids.into_iter().zip(tool_ids) {
+                    let mut tool = json!({"kind":"execute","title":"Run sample",
+                        "rawInput":{"command":"echo sample"}});
+                    if let Some(tool_id) = tool_id {
+                        tool["toolCallId"] = tool_id.into();
+                    }
+                    ask(request_id, tool);
+                }
+                let mut cancelled = false;
+                for name in ["outcome", "outcome-second"] {
+                    let answer: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+                    let request_id = answer["id"].as_str().unwrap();
+                    assert!(request_ids.contains(&request_id));
+                    cancelled |= answer["result"]["outcome"]["outcome"] == "cancelled";
+                    std::fs::write(outcome.with_file_name(name), answer.to_string()).unwrap();
+                }
+                if !cancelled {
+                    update(json!({"sessionUpdate":"agent_message_chunk",
+                        "content":{"type":"text","text":"The sample requests were answered."}}));
+                }
+                reply(id, json!({"stopReason":"end_turn"}));
+            }
             "session/prompt" => {
                 if role == "command-stall" {
                     update(json!({"sessionUpdate":"agent_message_chunk",

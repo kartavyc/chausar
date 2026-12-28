@@ -9,7 +9,7 @@ use crate::private::Private;
 use crate::rpc::{CallError, Incoming, Peer};
 use crate::runtime::*;
 use crate::{attach, bridge, fault, schema};
-use chausar_kernel::{Error, Result};
+use chausar_kernel::{Code, Error, Result, new_id};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -266,8 +266,10 @@ impl Acp {
                         peer.reply(id, reply).await;
                     }
                     Verdict::Fetch => {
-                        allow_native(peer, id, &options, events, req, || story.deny_tool(tool_call, call))
-                            .await;
+                        allow_native(peer, id, &options, events, req, None, || {
+                            story.deny_tool(tool_call, call);
+                        })
+                        .await;
                     }
                     Verdict::No(text) => {
                         story.deny_tool(tool_call, call);
@@ -278,7 +280,12 @@ impl Acp {
                         story.deny_tool(tool_call, call);
                         peer.reply(id, choose(&options, false)).await;
                     }
-                    Verdict::Ask(act) => return Some(Ask { id, tool_call: tool_call.into(), options, act }),
+                    Verdict::Ask(mut act) => {
+                        // The program's tool ID is for matching its updates. Each permission
+                        // question needs its own identity, even when the action is identical.
+                        act.request_id = Some(new_id("req"));
+                        return Some(Ask { id, tool_call: tool_call.into(), options, act });
+                    }
                 }
                 None
             }
@@ -456,9 +463,11 @@ async fn allow_native(
     options: &Value,
     events: &mpsc::Sender<TurnEvent>,
     req: &TurnRequest,
+    act: Option<&OwnAct>,
     deny: impl FnOnce(),
 ) {
     let reply = choose(options, true);
+    let mut denied_by_policy = false;
     if reply["outcome"]["outcome"] == "selected" {
         // After an allow reply the provider can act without sending any further tool updates.
         let guard = tokio::select! {
@@ -468,9 +477,10 @@ async fn allow_native(
                 if events.send(TurnEvent::ToolActivity).await.is_err() || req.cancel.is_cancelled() {
                     return None;
                 }
-                match req.tools.before_native_action().await {
+                match req.tools.before_native_action(act).await {
                     Ok(guard) => Some(guard),
                     Err(e) => {
+                        denied_by_policy = e.code == Code::Denied;
                         tracing::warn!(code = ?e.code, "native tool activity could not be recorded");
                         None
                     }
@@ -493,7 +503,10 @@ async fn allow_native(
             };
             match sent {
                 Some(Ok(true)) => return,
-                Some(Err(e)) => tracing::warn!(code = ?e.code, "native tool reply was blocked"),
+                Some(Err(e)) => {
+                    denied_by_policy = e.code == Code::Denied;
+                    tracing::warn!(code = ?e.code, "native tool reply was blocked");
+                }
                 Some(Ok(false)) | None => {
                     deny();
                     peer.stop();
@@ -504,6 +517,10 @@ async fn allow_native(
     }
     deny();
     peer.reply(id, cancelled()).await;
+    if denied_by_policy && !req.cancel.is_cancelled() {
+        let permission_notice = "The current permissions do not allow this tool request.";
+        let _ = events.send(TurnEvent::Notice { text: permission_notice.into() }).await;
+    }
 }
 
 /// A request the owner decides.
@@ -558,7 +575,7 @@ impl Asks {
         self.ids.retain(|(id, _)| *id != ask.id);
         let permission_notice = match got {
             Some(Permit::Yes) => {
-                allow_native(peer, ask.id, &ask.options, events, req, || {
+                allow_native(peer, ask.id, &ask.options, events, req, Some(&ask.act), || {
                     story.deny_tool(&ask.tool_call, &ask.act.request);
                 })
                 .await;

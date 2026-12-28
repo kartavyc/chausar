@@ -34,6 +34,7 @@ export const hi: Words = {
   "Wait for replies and queued messages before shortening this chat.":
     "इस चैट का संदर्भ संक्षिप्त करने से पहले जवाबों और कतार में लगे संदेशों का इंतज़ार करें।",
   "There is no more history to shorten.": "संक्षिप्त करने के लिए कोई और पुरानी बातचीत नहीं है।",
+  "The summary was too long to use.": "सार इस्तेमाल करने के लिए बहुत लंबा था।",
   "The chat changed while it was being shortened. Try again.": "संदर्भ संक्षिप्त करते समय चैट बदल गई। फिर कोशिश करें।",
   "Review agent profile changes": "एजेंट की प्रोफ़ाइल के बदलाव देखें",
   "Ask for profile changes from an owner chat.": "प्रोफ़ाइल में बदलाव के लिए मालिक की चैट से कहें।",

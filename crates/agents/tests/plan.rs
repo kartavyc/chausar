@@ -88,6 +88,7 @@ async fn without_the_switch_there_is_no_gate() {
 async fn a_program_uses_nothing_of_its_own_before_the_yes() {
     let build = || Step::Ask {
         acts: vec![OwnAct {
+            request_id: None,
             program: "Hermes".into(),
             kind: OwnKind::Command,
             what: "make".into(),

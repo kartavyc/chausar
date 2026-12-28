@@ -8,7 +8,7 @@ use crate::event::NewEvent;
 use crate::job::{JobCtx, JobHandler, NewJob, Outcome};
 use crate::kernel::{Actor, Ctx, Kernel};
 use crate::op::{Effect, Facts};
-use crate::policy::{self, Decision, Limits, PolicyInput, Rule, Scope};
+use crate::policy::{self, Decision, Limits, PolicyInput, Question, Rule, Scope};
 use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -248,6 +248,38 @@ pub async fn now(ctx: &Ctx, req: &Approval, input: &Value) -> Result<Facts> {
     Ok(f)
 }
 
+/// An exact yes answers an ask. A current refusal still applies to the requester and their work.
+pub fn policy_denial(
+    requester: &Ctx,
+    tx: &Tx,
+    tool: &str,
+    facts: &Facts,
+    original_authors: &[String],
+) -> Result<Option<Error>> {
+    let mut authors = requester.hands(tx)?;
+    for agent in original_authors {
+        if !authors.contains(agent) {
+            authors.push(agent.clone());
+        }
+    }
+    let usual = requester.k.ops().get(tool).map_or(Effect::Read, |op| op.spec.effect);
+    let q = Question {
+        workspace_id: requester.workspace()?,
+        agent_id: requester.actor.agent_id(),
+        workflow_id: requester.actor.workflow_id(),
+        authors: &authors,
+        tool,
+        usual,
+        effect: facts.effect.unwrap_or(usual),
+        facts,
+        // Only a refusal applies here. Autonomy and time windows on allowances cannot refuse a yes.
+        autonomy: crate::policy::Autonomy::Suggest,
+        timezone: "UTC",
+    };
+    let decision = policy::recheck(tx, tx.now, &q)?;
+    Ok((decision.rule == Rule::Deny).then(|| Error::new(Code::Denied, decision.because)))
+}
+
 pub async fn answer(ctx: &Ctx, a: Answer) -> Result<Approval> {
     // A yes is to what would run now, as the person read it. An edited call is a different call:
     // look again at who it reaches, what it costs and what it says.
@@ -306,6 +338,14 @@ pub async fn answer(ctx: &Ctx, a: Answer) -> Result<Approval> {
             }
             let fresh = serde_json::to_value(get(tx, &a.id)?)?;
             return Ok(Err(crate::shown::changed_since(&changes, Some(&fresh))));
+        }
+        if let Some(facts) = current.as_ref().filter(|_| req.state == ApprovalState::Pending) {
+            let requester = ctx.k.ctx(req.actor.clone(), Some(&req.workspace_id));
+            if let Some(refusal) = policy_denial(&requester, tx, &req.tool, facts, &req.agents)? {
+                tx.advance::<ApprovalMachine>(&a.id, ApprovalEvent::Withdraw, Some(&refusal.message))?;
+                tx.wake_jobs(&format!("approval:{}", a.id))?;
+                return Ok(Err(refusal));
+            }
         }
         tx.execute("UPDATE approvals SET answer_note=? WHERE id=?", params![a.note, a.id])?;
         if !a.approve {
@@ -477,6 +517,9 @@ async fn run_approved(ctx: &Ctx, req: &Approval) -> Result<Value> {
         )
         .recovery("Ask again, and the owner will see it as it is now.")
         .data(json!({"changed": "since_yes", "changes": changes})));
+    }
+    if let Some(refusal) = ctx.k.db().write(|tx| policy_denial(ctx, tx, &req.tool, &now, &req.agents))? {
+        return Err(refusal);
     }
     ctx.call_unchecked(&req.tool, req.input.clone()).await
 }

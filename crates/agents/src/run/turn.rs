@@ -21,7 +21,7 @@ use chausar_providers::{PrivateDir, ProviderHub, Resolved, RunUsage};
 use rusqlite::params;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{Semaphore, mpsc};
 use tokio::time::Instant;
@@ -98,6 +98,7 @@ struct Opened {
 struct TurnTools {
     host: Arc<dyn ToolHost>,
     calls: Semaphore,
+    native_replies: Mutex<HashSet<String>>,
     ctx: Ctx,
     run: Run,
     provider: Resolved,
@@ -120,11 +121,16 @@ impl ToolHost for TurnTools {
         self.host.permit(act).await
     }
 
-    async fn before_native_action(&self) -> Result<DispatchGuard> {
+    async fn before_native_action(&self, act: Option<&OwnAct>) -> Result<DispatchGuard> {
         let stopped = || Error::new(Code::Cancelled, "This work was stopped.");
         let k = self.ctx.k.clone();
         let hub = k.ext::<ProviderHub>().ok_or_else(stopped)?;
         let actor = self.ctx.actor.to_string();
+        let ctx = self.ctx.clone();
+        let request_id = act
+            .map(|act| act.request_id.as_deref().filter(|id| !id.is_empty()).ok_or_else(stopped))
+            .transpose()?;
+        let facts = act.map(crate::permit::act_facts);
         let (run, provider, cancel) = (self.run.clone(), self.provider.clone(), self.cancel.clone());
         let authorize = move |tx: &Tx| {
             if cancel.is_cancelled()
@@ -137,13 +143,24 @@ impl ToolHost for TurnTools {
             {
                 return Err(stopped());
             }
+            if let Some(facts) = &facts
+                && let Some(refusal) =
+                    chausar_kernel::approval::policy_denial(&ctx, tx, crate::permit::OP, facts, &[])?
+            {
+                return Err(refusal);
+            }
             Ok(())
         };
-        // Commit the record before the first byte is queued. Each writer poll gets a fresh
-        // transaction, so a role or run change can commit while the pipe is backpressured.
+        // Commit the record before the first byte is queued. Each writer poll checks current
+        // authority, including policies saved while the pipe is backpressured.
         let db = self.ctx.k.db().clone();
         db.write_as(&actor, |tx| {
             authorize(tx)?;
+            if let Some(id) = request_id
+                && !self.native_replies.lock().map_err(|_| stopped())?.insert(id.to_string())
+            {
+                return Err(stopped());
+            }
             native::dispatching(tx, &self.run, &self.provider.provider_id)
         })?;
         Ok(Arc::new(move |dispatch: &mut dyn FnMut()| {
@@ -291,6 +308,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         Arc::new(TurnTools {
             host: tools.clone(),
             calls: Semaphore::new(Semaphore::MAX_PERMITS),
+            native_replies: Mutex::default(),
             ctx: ctx.clone(),
             run: run.clone(),
             provider: r.clone(),
@@ -311,11 +329,11 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     }
     live.open(&run, turn_cancel.clone(), r.runtime.capabilities().steer.then_some(steer), writer.clone());
     let (reopen, binding) = attempt.unzip();
-    // A native Codex approval can release a sandbox restriction. In Suggest, keep its own
-    // tools read-only and ask through the same policy-bound MCP calls as a model by key.
-    // Both the run's inherited ceiling and a more recent reduction on the agent hold.
-    let reviewed = hub.is_codex(&r.provider_id)
-        && run.autonomy.min(a.profile.autonomy) == chausar_kernel::Autonomy::Suggest;
+    // Codex and Claude Code can otherwise change files without a Chausar approval.
+    // Apply the inherited ceiling and the current profile to every launch, including backups.
+    let suggest = run.autonomy.min(a.profile.autonomy) == chausar_kernel::Autonomy::Suggest;
+    let reviewed =
+        suggest && (hub.is_codex(&r.provider_id) || r.provider_id == chausar_providers::claude::ID);
     let mut req = TurnRequest {
         reopen,
         run_id: run.id.clone(),
@@ -332,10 +350,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         tools,
         output_schema: run.output_schema.clone().filter(|_| r.runtime.capabilities().structured),
         // Commands it runs by itself are not seen by policy, so one that may only look stays offline.
-        network: !answer_only
-            && !scoped
-            && a.profile.network
-            && run.autonomy > chausar_kernel::Autonomy::Suggest,
+        network: !answer_only && !scoped && a.profile.network && !suggest,
         own_tools: run.tools.is_none() && free.is_some() && !reviewed,
         cancel: turn_cancel.clone(),
         steer: steered,
