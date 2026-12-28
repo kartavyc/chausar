@@ -29,6 +29,7 @@ import {
   Time,
   toast,
 } from "@/kit";
+import { McpTaskCallbacks, useMcpCallbackAccess } from "./mcp-task-callbacks";
 import { SettingTarget } from "./target";
 
 const client = {
@@ -64,13 +65,14 @@ type Reader = Settings["readers"][number];
 export function ClientKeys() {
   const workspace = useWorkspace();
   const canLimit = useHasAll(["devices.set_client_request_limit"]);
+  const canManageCallbacks = useMcpCallbackAccess();
   const spaces = useOp("workspaces.list", {});
   const agents = useOp("agents.list", { include_archived: true });
   const settings = useOp(
     "devices.client_key_settings",
     {},
     {
-      topics: ["model_client_keys", "workspaces", "holds"],
+      topics: ["model_client_keys", "workspaces", "devices", "holds"],
     },
   );
   const name = workspaceName(workspace, spaces.data);
@@ -103,6 +105,15 @@ export function ClientKeys() {
                   readers={data.readers}
                   agents={agents.data}
                   workspace={name}
+                  callbacks={
+                    audience === "mcp" && canManageCallbacks
+                      ? {
+                          workspaceId: workspace.id,
+                          enabled: !settings.isFetching && !settings.error,
+                          refresh: () => void settings.refetch(),
+                        }
+                      : undefined
+                  }
                 />
               </SettingTarget>
             ))}
@@ -165,6 +176,7 @@ export function KeyGroup({
   workspace,
   agent,
   enabled = true,
+  callbacks,
 }: {
   audience: Audience;
   group: Settings[Audience];
@@ -173,6 +185,7 @@ export function KeyGroup({
   workspace: string;
   agent?: Agent;
   enabled?: boolean;
+  callbacks?: { workspaceId: string; enabled: boolean; refresh: () => void };
 }) {
   const spec = client[audience];
   const [creating, setCreating] = useState(false);
@@ -250,6 +263,18 @@ export function KeyGroup({
                     {" · "}
                     <Time at={key.revoked_at ?? key.created_at} />
                   </p>
+                  {callbacks?.workspaceId === key.workspace_id &&
+                    key.revoked_at == null &&
+                    key.reader_grant_active &&
+                    typeof key.callback_enabled === "boolean" && (
+                      <McpTaskCallbacks
+                        keyId={key.id}
+                        name={key.name}
+                        active={key.callback_enabled}
+                        enabled={callbacks.enabled}
+                        refresh={callbacks.refresh}
+                      />
+                    )}
                 </div>
                 {revocable(key) && (
                   <Button size="sm" disabled={!enabled} onClick={() => setRevoking(key)}>

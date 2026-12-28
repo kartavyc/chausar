@@ -309,3 +309,70 @@ test("desktop explains disabled endpoints in Hindi and only the host owner can m
     expect(reply.status).toBe(403);
   }
 });
+
+test("desktop reviews and clears a callback address while the MCP endpoint is off", async ({
+  fresh,
+  page,
+}) => {
+  const { here, allowed, reader } = await seed(fresh);
+  const name = "Fictional callback client";
+  const input = { name, device_id: reader.device_id, workspace_id: here, bot_ids: [allowed.id] };
+  await fresh.call("devices.mcp_key_issue", input, here);
+  await fresh.call("devices.model_key_issue", { ...input, name: "Fictional model client" }, here);
+  const readKeys = async () =>
+    (await fresh.call(
+      "devices.client_key_settings",
+      {},
+      here,
+    )) as Ops["devices.client_key_settings"]["output"];
+  await desktop(fresh, page, here);
+  const mcp = page.getByRole("region", { name: "MCP client keys", exact: true });
+  const model = page.getByRole("region", { name: "Model API keys", exact: true });
+  const row = mcp.getByRole("listitem").filter({ hasText: name });
+  await expect(mcp.getByText("Endpoint off", { exact: true })).toBeVisible();
+  await expect(model.getByText("Fictional model client", { exact: true })).toBeVisible();
+  await expect(model.getByRole("button", { name: "Set up callbacks" })).toHaveCount(0);
+  await expect(row.getByText("Task callbacks off", { exact: true })).toBeVisible();
+
+  await row.getByRole("button", { name: "Set up callbacks" }).click();
+  const dialog = page.getByRole("dialog", { name: `Task callbacks for ${name}` });
+  const address = dialog.getByRole("textbox", { name: "Callback address", exact: true });
+  const review = dialog.getByRole("button", { name: "Review callback address" });
+  const confirm = dialog.getByRole("button", { name: "Enable callbacks" });
+  await expect(dialog.getByText(/opts in for each task.*callback_url/)).toBeVisible();
+  await expect(dialog.getByText(/recent output, questions, answer options and errors/)).toBeVisible();
+  await expect(review).toBeDisabled();
+  await address.fill("http://receiver.example.test/updates");
+  await expect(review).toBeDisabled();
+
+  // This is rejected in the engine's address parser, before any lookup or task delivery.
+  await address.fill("https://127.0.0.1/updates");
+  await review.click();
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toContainText("Use a public HTTPS address on port 443");
+  await expect((await readKeys()).mcp.keys).toEqual([expect.objectContaining({ callback_enabled: false })]);
+
+  await dialog.getByRole("button", { name: "Edit callback address" }).click();
+  const receiver = "https://receiver.example.test/updates";
+  await address.fill("https://RECEIVER.example.test:443/updates");
+  await expect(confirm).toHaveCount(0);
+  await review.click();
+  await expect(dialog.getByText(receiver, { exact: true })).toBeFocused();
+  await expect((await readKeys()).mcp.keys).toEqual([expect.objectContaining({ callback_enabled: false })]);
+
+  // Enrollment only stores the reviewed address. The endpoint is off and no task is started.
+  await confirm.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row.getByText("Task callbacks on", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(row.getByText("Task callbacks on", { exact: true })).toBeVisible();
+  await expect(page.getByText(receiver, { exact: true })).toHaveCount(0);
+
+  await row.getByRole("button", { name: "Turn off callbacks" }).click();
+  const turnOff = page.getByRole("dialog", { name: `Turn off callbacks for ${name}?` });
+  await expect(turnOff.getByText(/client key can still run tasks/)).toBeVisible();
+  await expect((await readKeys()).mcp.keys).toEqual([expect.objectContaining({ callback_enabled: true })]);
+  await turnOff.getByRole("button", { name: "Turn off callbacks" }).click();
+  await expect(row.getByText("Task callbacks off", { exact: true })).toBeVisible();
+  await expect((await readKeys()).mcp.keys).toEqual([expect.objectContaining({ callback_enabled: false })]);
+});

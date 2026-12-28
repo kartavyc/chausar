@@ -45,4 +45,29 @@ export const clientKeysHi = {
   "Agents this key can use": "इस कुंजी से इस्तेमाल किए जा सकने वाले एजेंट",
   "Revoke {name}?": "{name} रद्द करें?",
   "Revoking this key ends the client’s access.": "कुंजी रद्द करने से क्लाइंट का एक्सेस समाप्त हो जाएगा।",
+  "Task callbacks on": "काम के कॉलबैक चालू हैं",
+  "Task callbacks off": "काम के कॉलबैक बंद हैं",
+  "Turn off callbacks": "कॉलबैक बंद करें",
+  "Set up callbacks": "कॉलबैक सेट करें",
+  "Use a public HTTPS address on port 443 without credentials, a query or a fragment.":
+    "पोर्ट 443 वाला सार्वजनिक HTTPS पता इस्तेमाल करें। उसमें लॉगिन जानकारी, क्वेरी या फ़्रैगमेंट न डालें।",
+  "Turn off callbacks for {name}?": "{name} के कॉलबैक बंद करें?",
+  "Task callbacks for {name}": "{name} के कामों के कॉलबैक",
+  "Chausar will stop sending task updates to this key’s receiver. The client key can still run tasks.":
+    "Chausar इस कुंजी के प्राप्तकर्ता को काम के अपडेट भेजना बंद कर देगा। क्लाइंट कुंजी से काम अब भी चलाए जा सकते हैं।",
+  "The client opts in for each task by including the approved address as {parameter} when it starts the task. The client receives the signing secret in that response and can use it to verify updates.":
+    "क्लाइंट हर काम शुरू करते समय मंज़ूर किया गया पता {parameter} में डालकर कॉलबैक माँगता है। उसी जवाब में क्लाइंट को हस्ताक्षर की गुप्त कुंजी मिलती है, जिससे वह अपडेट की पुष्टि कर सकता है।",
+  "Edit callback address": "कॉलबैक पता बदलें",
+  "Enable callbacks": "कॉलबैक चालू करें",
+  "Review callback address": "कॉलबैक पता जाँचें",
+  "Confirm the callback address": "कॉलबैक पते की पुष्टि करें",
+  "Callback address": "कॉलबैक का पता",
+  "The receiver gets signed updates when the task or a follow-up finishes, fails, is cancelled or needs input. Updates can include task and agent IDs, status, recent output, questions, answer options and errors.":
+    "काम या उससे जुड़ा अगला काम पूरा होने, विफल होने, रद्द होने, या जवाब की ज़रूरत पड़ने पर प्राप्तकर्ता को हस्ताक्षर वाले अपडेट मिलते हैं। अपडेट में काम और एजेंट की आईडी, स्थिति, हाल का नतीजा, सवाल, जवाब के विकल्प और गड़बड़ियों की जानकारी हो सकती है।",
+  "Turn off task callbacks for this key before choosing a new address.":
+    "नया पता चुनने से पहले इस कुंजी के कामों के कॉलबैक बंद करें।",
+  "Only the owner on this computer can change task callbacks.":
+    "इस कंप्यूटर पर सिर्फ़ मालिक ही कामों के कॉलबैक बदल सकता है।",
+  "Chausar could not confirm the change. Check the key’s callback status before trying again.":
+    "Chausar बदलाव की पुष्टि नहीं कर सका। दोबारा कोशिश करने से पहले कुंजी की कॉलबैक स्थिति देखें।",
 };
