@@ -88,7 +88,7 @@ const COPY = {
     skippedByCheck: "जाँच के बाद छोड़ा गया",
     checkFailedBeforeStart: "नियमित काम शुरू होने से पहले जाँच विफल हो गई।",
     changedSinceApproved: "मंज़ूरी के बाद जाँच वाली स्क्रिप्ट बदल गई है।",
-    changedRecovery: "नियमित काम खोलें, स्क्रिप्ट फिर से पढ़ें और उसे मंज़ूरी दें।",
+    changedRecovery: "नियमित काम खोलें, स्क्रिप्ट फिर से पढ़ें और उसे मंज़ूर करें।",
     history: "इतिहास",
   },
 } as const;
@@ -182,7 +182,7 @@ for (const hi of [false, true]) {
     });
 
     // 2. Unreviewed check script cannot be activated or approved until its exact source is opened.
-    const section = page.getByRole("region", { name: copy.section });
+    const section = page.getByRole("region", { name: copy.section, exact: true });
     const status = section.getByRole("status");
     const sourceRegion = section.getByRole("region", { name: copy.exactSource });
     const approveBtn = section.getByRole("button", { name: copy.approveScript, exact: true });
