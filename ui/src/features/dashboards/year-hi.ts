@@ -27,4 +27,19 @@ export const yearHi = {
   "Include workspace name": "कार्यस्थान का नाम शामिल करें",
   "Download PNG": "PNG डाउनलोड करें",
   "Select text to copy": "कॉपी करने के लिए टेक्स्ट चुनें",
+  "Make video": "वीडियो बनाएँ",
+  "Making video": "वीडियो बन रहा है",
+  "Download video": "वीडियो डाउनलोड करें",
+  "Remove preview": "पूर्वावलोकन हटाएँ",
+  "Creating silent video on this device": "इस डिवाइस पर बिना आवाज़ वाला वीडियो बन रहा है",
+  "Video export progress": "वीडियो निर्यात की प्रगति",
+  "Private video preview ready. Silent video stays on this device until you download it.":
+    "निजी वीडियो पूर्वावलोकन तैयार है। डाउनलोड करने तक यह बिना आवाज़ वाला वीडियो इसी डिवाइस पर रहता है।",
+  "Animated year in review video for {year}": "{year} का एनिमेटेड साल की झलक वीडियो",
+  "Video creation cancelled. The PNG image and text summary are still available.":
+    "वीडियो बनाना रद्द किया गया। PNG तस्वीर और टेक्स्ट सारांश अब भी उपलब्ध हैं।",
+  "Could not create the video. Try again, or download the PNG image instead.":
+    "वीडियो नहीं बन सका। फिर कोशिश करें, या इसके बजाय PNG तस्वीर डाउनलोड करें।",
+  "Animated video export is not available in this browser. Download the PNG image or copy the text summary instead.":
+    "इस ब्राउज़र में एनिमेटेड वीडियो निर्यात उपलब्ध नहीं है। इसके बजाय PNG तस्वीर डाउनलोड करें या टेक्स्ट सारांश कॉपी करें।",
 };

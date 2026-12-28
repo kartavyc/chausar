@@ -1,10 +1,11 @@
-import { CalendarDays, Download } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { CalendarDays } from "lucide-react";
+import { useState } from "react";
 import type { WorkspaceYear } from "@/contracts";
 import { useHas, useOp, useWorkspace } from "@/engine";
 import { locale, t } from "@/i18n";
-import { Button, Checkbox, Dialog, Load, Select } from "@/kit";
+import { Button, Dialog, Load, Select } from "@/kit";
 import { count } from "@/kit/format";
+import { YearShare } from "./year-share";
 
 export function YearReview() {
   const [open, setOpen] = useState(false);
@@ -116,7 +117,7 @@ function Story({ y, choose, name }: { y: WorkspaceYear; choose: (n: number) => v
             ))}
           </div>
           {step === 3 ? (
-            <Share y={y} name={name} through={through} />
+            <YearShare y={y} name={name} through={through} formatDay={day} />
           ) : (
             <section
               aria-live="polite"
@@ -192,95 +193,6 @@ function Story({ y, choose, name }: { y: WorkspaceYear; choose: (n: number) => v
           )}
         </>
       )}
-    </div>
-  );
-}
-
-function Share({ y, name, through }: { y: WorkspaceYear; name: string; through: string }) {
-  const [named, include] = useState(false);
-  const ref = useRef<HTMLCanvasElement>(null);
-  const metrics: Stat[] = [
-    [t("Messages from people"), y.messages],
-    [t("Days with messages"), y.active_days],
-    [t("Tasks completed"), y.tasks_done],
-    [t("Agent runs finished"), y.runs_done],
-  ];
-  const title = named ? name : t("Year in review");
-  const text = [
-    "Chausar · " + y.year,
-    title,
-    through,
-    ...metrics.map(([label, n]) => label + " · " + count(n)),
-  ].join("\n");
-  useLayoutEffect(() => {
-    const c = ref.current?.getContext("2d");
-    if (!c) return;
-    c.fillStyle = "#10352e";
-    c.fillRect(0, 0, 1200, 660);
-    c.strokeStyle = "#286757";
-    c.lineWidth = 2;
-    for (let i = 0; i < 8; i++) {
-      c.beginPath();
-      c.arc(1110, 40, 66 + i * 27, 0, 2 * Math.PI);
-      c.stroke();
-    }
-    function line(s: string, x: number, b: number, max: number, size: number, green = false) {
-      if (!c) return;
-      c.fillStyle = green ? "#87f1ca" : "white";
-      c.font = "600 " + size + "px system-ui";
-      c.fillText(s, x, b, max);
-    }
-    line("Chausar · " + y.year, 64, 80, 700, 34, true);
-    line(title, 64, 169, 1050, 64);
-    line(through, 64, 218, 1000, 25);
-    metrics.forEach(([label, n], i) => {
-      const x = 64 + (i % 2) * 550,
-        b = 374 + Math.floor(i / 2) * 174;
-      line(count(n), x, b, 516, 83, true);
-      line(label, x, b + 46, 516, 30);
-    });
-  });
-  return (
-    <div className="grid gap-3">
-      <canvas
-        className="w-full rounded-xl"
-        role="img"
-        aria-label={text}
-        ref={ref}
-        width={1200}
-        height={660}
-      />
-      <Checkbox label={t("Include workspace name")} checked={named} onChange={include} />
-      <div className="flex flex-wrap gap-2">
-        <Button
-          kind="primary"
-          icon={Download}
-          onClick={() => {
-            ref.current?.toBlob((image) => {
-              if (!image) return;
-              const href = URL.createObjectURL(image);
-              Object.assign(document.createElement("a"), {
-                href,
-                download: "chausar-" + y.year + ".png",
-              }).click();
-              setTimeout(() => URL.revokeObjectURL(href), 60_000);
-            }, "image/png");
-          }}
-        >
-          {t("Download PNG")}
-        </Button>
-      </div>
-      <details>
-        <summary className="cursor-pointer text-sm">{t("Select text to copy")}</summary>
-        <textarea
-          className="mt-2 w-full p-2"
-          readOnly
-          rows={7}
-          value={text}
-          onFocus={(e) => e.target.select()}
-          aria-label={t("Share card")}
-        />
-      </details>
     </div>
   );
 }
