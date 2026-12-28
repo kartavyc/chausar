@@ -139,6 +139,22 @@ async fn drive(k: &Kernel, live: &Arc<Live>, id: &str, cancel: &CancellationToke
                         conversation::limits::schedule(tx, &run.workspace_id, &channel)?;
                         return Ok(None);
                     }
+                    // A grant can wake an untimed wait, and the plan can also
+                    // change between the timer and this run getting the floor.
+                    if let Some((provider, at)) = waits::quota_wait(k, tx, &run)?
+                        && !super::required_ai::moved(&run, &agent::get(tx, &run.agent_id)?)
+                    {
+                        let title = "The AI has reached its limit. Chausar will check again automatically.";
+                        waits::on(
+                            tx,
+                            &run,
+                            waits::WaitKind::Provider,
+                            &format!("provider:{provider}"),
+                            title,
+                            Some(at),
+                        )?;
+                        return Ok(None);
+                    }
                     tx.advance::<RunMachine>(id, RunEvent::Resume, None)?;
                     tx.execute("UPDATE runs SET stuck=NULL, ended_at=NULL WHERE id=?", [id])?;
                     crate::task::run_resumed(tx, &run)?;

@@ -234,6 +234,36 @@ impl ProviderHub {
             && !p.limits.iter().any(|l| l.used_percent >= 100.0 && l.resets_at.is_none_or(|end| end > now)))
     }
 
+    /// A saved plan reading can delay a due retry, never authorize one. Leave
+    /// sign-in, removal and grant changes to the ordinary turn checks. Revisit
+    /// long or undated windows locally without probing the account.
+    pub fn quota_recheck_at(
+        &self,
+        db: &Connection,
+        workspace: &str,
+        id: &str,
+        client: &str,
+        now: chausar_kernel::Ms,
+    ) -> Result<Option<chausar_kernel::Ms>> {
+        if !self.managed || !recent_plan(db, id, now)? {
+            return Ok(None);
+        }
+        let p = match store::get(db, id) {
+            Err(e) if e.code == Code::NotFound => return Ok(None),
+            p => p?,
+        };
+        if !p.connected || p.reach.client_id != client || !self.may_work(db, &p, workspace)? {
+            return Ok(None);
+        }
+        let next = now.saturating_add(5 * chausar_kernel::MINUTE);
+        Ok(p.limits
+            .iter()
+            .filter(|l| l.used_percent >= 100.0)
+            .map(|l| l.resets_at.unwrap_or(next).min(next))
+            .filter(|&at| at > now)
+            .max())
+    }
+
     /// Use only current plan windows reported for the selected client. An expired,
     /// incomplete or missing reading cannot establish headroom for background work.
     pub fn review_plan_remaining(
@@ -249,9 +279,7 @@ impl ProviderHub {
         if !p.connected
             || p.state != ProviderState::Ready
             || p.reach.client_id != r.client_id
-            || !store::review_plan_checked(db, &r.provider_id)?
-                .and_then(|at| now.checked_sub(at))
-                .is_some_and(|age| (0..chausar_kernel::HOUR).contains(&age))
+            || !recent_plan(db, &r.provider_id, now)?
         {
             return Ok(None);
         }
@@ -598,6 +626,13 @@ fn nothing_chosen(all: &[Provider]) -> Error {
     };
     Error::missing("provider", "Choose which AI does the work first.").recovery(next)
 }
+
+fn recent_plan(db: &Connection, id: &str, now: chausar_kernel::Ms) -> Result<bool> {
+    Ok(store::review_plan_checked(db, id)?
+        .and_then(|at| now.checked_sub(at))
+        .is_some_and(|age| (0..chausar_kernel::HOUR).contains(&age)))
+}
+
 /// Whether it may be used, and is worth trying. One that failed lately is: the next turn tells.
 pub(crate) fn usable(p: &Provider) -> Result<()> {
     let name = &p.name;

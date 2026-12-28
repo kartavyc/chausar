@@ -10,7 +10,8 @@ use crate::mark::{inline, word};
 use chausar_kernel::approval::{ApprovalEvent, ApprovalMachine};
 use chausar_kernel::clock::{MINUTE, SECOND};
 use chausar_kernel::{
-    Ctx, JobCtx, JobHandler, Ms, NewJob, Outcome, Result, Setup, Tx, enum_col, enum_str, new_id,
+    Ctx, JobCtx, JobHandler, Kernel, Ms, NewEvent, NewJob, Outcome, Result, Setup, Tx, enum_col, enum_str,
+    new_id,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -272,6 +273,13 @@ pub(super) fn heard(c: &Connection, run: &str, key: &str) -> Result<bool> {
     )?)
 }
 
+/// Only a real limit, on the account that reported it, can extend a wait.
+pub(super) fn quota_wait<'a>(k: &Kernel, tx: &Tx, run: &'a Run) -> Result<Option<(&'a str, Ms)>> {
+    let (Some(client), Some(id)) = (&run.limited, &run.choice.provider_id) else { return Ok(None) };
+    let Some(hub) = k.ext::<chausar_providers::ProviderHub>() else { return Ok(None) };
+    Ok(hub.quota_recheck_at(tx, &run.workspace_id, id, client, tx.now)?.map(|at| (id.as_str(), at)))
+}
+
 #[derive(Deserialize)]
 struct TimerOf {
     id: String,
@@ -315,6 +323,30 @@ impl JobHandler for Timer {
                 }
                 if hub.verified_client(tx, &r.workspace_id, &r.choice, Some(previous), tx.now)?.is_none() {
                     return Ok(Outcome::Wait { key: format!("provider-limit:{provider}"), until: Some(at) });
+                }
+            } else if kind == "provider" {
+                let r = get(tx, &run)?;
+                if r.workspace_id == job.workspace()?
+                    && let Some((provider, next)) = quota_wait(&job.k, tx, &r)?
+                    && key == format!("provider:{provider}")
+                {
+                    // Keep the same timer and wait. No resume input or failed turn
+                    // is warranted while another plan window is still full.
+                    tx.execute(
+                        "UPDATE run_waits SET until=?, updated_at=? WHERE id=?",
+                        params![next, tx.now, id],
+                    )?;
+                    tx.emit(NewEvent::new(
+                        &r.workspace_id,
+                        "runs",
+                        "waiting",
+                        &run,
+                        json!({ "until": next }),
+                    ))?;
+                    return Ok(Outcome::Wait {
+                        key: format!("provider-limit:{provider}"),
+                        until: Some(next),
+                    });
                 }
             }
             if local_file {

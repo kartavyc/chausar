@@ -137,6 +137,11 @@ pub(super) fn failed(
             // A replacement gets just this retry. A second limit belongs to the
             // new client, and an outage must return to ordinary timed backoff.
             now.choice.provider_id = Some(client.provider_id.clone());
+            // The default may supply a model and effort that change during the wait.
+            if e.code == Code::RateLimited && a.required_ai.is_none() {
+                now.choice.model.clone_from(&client.model);
+                now.choice.effort = client.effort;
+            }
             now.limited = (e.code == Code::RateLimited).then(|| client.client_id.clone());
             let saved = Saved {
                 choice: now.choice.clone(),
