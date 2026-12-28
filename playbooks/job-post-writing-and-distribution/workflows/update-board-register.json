@@ -1,0 +1,305 @@
+{
+  "id": "update-board-register",
+  "title": "Approve a board plan or record listing evidence",
+  "summary": "Show the exact posting scope or evidence, record the owner's decision against that version and return the updated ledger.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "role",
+        "kind": "tool",
+        "title": "Read the job register",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.vacancy_id }}"
+          }
+        },
+        "position": {"x": 270, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "employer",
+        "kind": "tool",
+        "title": "Read the hiring employer",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.role.output.fields.employer }}"
+          }
+        },
+        "position": {"x": 540, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "prepare",
+        "kind": "code",
+        "title": "Validate the proposed board decision",
+        "config": {
+          "code": "const indiaDay = (now) => new Date(Date.parse(now) + 19800000).toISOString().slice(0, 10);\n\nfunction revisionScope(role, employer) {\n  const f = role.fields, e = employer.fields;\n  return {\n    employer_id: role.fields.employer, employer_name: e.employer_name, contact: e.contact_name,\n    address: e.employer_address, identity_ref: e.identity_ref, vacancy_ref: e.vacancy_ref, terms_ref: e.terms_ref,\n    customer: f.customer, replaces: f.replaces || null, role: f.role_name, closes: f.closes_on,\n    pay_min: f.pay_min, pay_max: f.pay_max, period: f.pay_period, pay_ref: f.pay_ref, brief: f.brief\n  };\n}\n\nconst iso = (s) => typeof s === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(s)\n  && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0,10) === s;\nconst line = (s, max = 240) => typeof s === 'string' && s.trim() === s\n  && s.length >= 3 && s.length <= max && !/[\\x00-\\x1f\\x7f<>]/.test(s);\nconst hostName = (s) => typeof s === 'string' && s.length <= 120\n  && /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,63}$/.test(s);\nfunction link(s) {\n  if (typeof s !== 'string' || s.length > 500 || /[\\s<>\\[\\]()#\\\\]/.test(s)) return null;\n  const match = s.match(/^https:\\/\\/([^\\/:@?]+)(\\/[^?]*)?(?:\\?([^#]+))?$/);\n  if (!match || !hostName(match[1]) || /(?:^|&)(?:token|access_token|key|password|secret|sig|signature)=/i.test(match[3] || '')) return null;\n  return {host: match[1], isListing: Boolean(match[2] && match[2] !== '/' || match[3])};\n}\n\nconst {role, employer, now, payload} = input;\nconst today = indiaDay(now);\nconst f = role.fields;\nconst hold = (reason) => ({status:'held', reason});\nif (role.type !== 'jp_vacancy' || role.archived) return hold('Open the current vacancy register before making a decision.');\nlet p;\nif (typeof payload !== 'string' || payload.length > 12000) return hold('Enter a board decision as JSON.');\ntry { p = JSON.parse(payload); } catch { return hold('The board decision must be valid JSON.'); }\nif (!p || !['approve_channels','observe','check_in','begin_close','close_channel','show_report'].includes(p.action)) return hold('Choose a supported board decision.');\n\nconst reportOnly = p.action === 'show_report';\nif (!reportOnly && role.state !== 'open') return hold('This vacancy register is closed. Open its report to review the evidence.');\nconst ad = f.approved_ad;\nconst original = f.board_register;\nconst patch = {};\nconst openForRelease = !f.close_reason && f.closes_on > today;\nconst currentAd = f.risk === 'cleared' && employer.type === 'jp_employer' && employer.state === 'active'\n  && !employer.archived && employer.fields.scope === 'accepted' && employer.fields.customer === f.customer\n  && ad?.scope === JSON.stringify(revisionScope(role, employer)) && typeof ad.body === 'string';\nconst milestoneText = (m) => m ? m.applicants + ' applicants, ' + m.qualified + ' qualified, '\n  + (m.applicants ? Math.round(m.qualified * 100 / m.applicants) + '% met all must-haves' : 'qualification share unavailable')\n  + ', ' + Math.round(m.applicants * 100 / m.elapsed) / 100 + ' applicants per elapsed day'\n  + '. Checked ' + m.on + ' (' + m.ref + ').' : 'Awaiting employer counts.';\nlet detail;\nlet rows = original?.rows || [];\nif (reportOnly) {\n  detail = '';\n} else if (p.action === 'approve_channels') {\n  if (!currentAd || !openForRelease) return hold('The current ad must have an owner approval and still be open for applications.');\n  if (original) return hold('A destination plan already exists. Record its status or close it before replacing the ad.');\n  if (!line(p.approval_ref) || !Array.isArray(p.channels) || p.channels.length < 3 || p.channels.length > 5\n      || !p.channels.every(c => c && line(c.label,80) && hostName(c.host) && line(c.account_ref) && line(c.terms_ref) && c.fee_minor === 0)\n      || new Set(p.channels.map(c => c.host.replace(/^www\\./,''))).size !== p.channels.length\n      || new Set(p.channels.map(c => c.label.toLowerCase())).size !== p.channels.length) {\n    return hold('Provide the employer approval and three to five distinct destinations with approved account, current free terms, and zero fee.');\n  }\n  rows = p.channels.map(({label,host,account_ref,terms_ref,fee_minor}) => ({label,host,account_ref,terms_ref,fee_minor,status:'approved'}));\n  patch.board_register = {revision:ad.revision, approval_ref:p.approval_ref, approved_on:today, rows};\n  detail = 'Employer distribution approval: ' + p.approval_ref + '\\n'\n    + rows.map(r => r.label + ' (' + r.host + '), account ' + r.account_ref + ', free terms ' + r.terms_ref).join('\\n')\n    + '\\n\\nExact ad approved for these destinations:\\n\\n' + ad.body;\n} else if (p.action === 'begin_close') {\n  if (f.close_reason) return hold('Closeout has already started. Record the remaining destination outcomes.');\n  if (!['filled','withdrawn','expired','superseded'].includes(p.reason) || !line(p.close_ref)\n      || (p.reason === 'expired' && (!iso(f.closes_on) || f.closes_on > today))) return hold('Give the employer closeout evidence and an applicable reason.');\n  patch.close_reason = p.reason;\n  patch.close_ref = p.close_ref;\n  detail = 'Reason: ' + p.reason + '\\nEmployer reference: ' + p.close_ref + '\\nDestinations to reconcile: '\n    + (rows.map(r => r.label + (r.url ? ' ' + r.url : '')).join(', ') || 'none approved');\n} else if (!original) {\n  return hold('This operation needs a matching approved ad and destination register.');\n} else if (p.action === 'check_in') {\n  if (![3,7].includes(p.day) || !iso(f.first_live_on) || !iso(p.on) || p.on > today || !line(p.ref)\n      || ![p.applicants,p.qualified].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 1000000) || p.qualified > p.applicants) {\n    return hold('Give the actual check-in date, reporting reference and valid cumulative applicant and qualified counts.');\n  }\n  const elapsed = (Date.parse(p.on) - Date.parse(f.first_live_on)) / 86400000;\n  if (elapsed < p.day) return hold('The check-in date is earlier than this milestone from the first verified listing.');\n  const other = p.day === 3 ? f.day7 : f.day3;\n  if (other) {\n    const current = {on:p.on, applicants:p.applicants, qualified:p.qualified};\n    const [earlier, later] = p.day === 3 ? [current,other] : [other,current];\n    if (earlier.on > later.on || earlier.applicants > later.applicants || earlier.qualified > later.qualified) {\n      return hold('The day-three and day-seven totals or dates disagree. Reconcile the employer summaries first.');\n    }\n  }\n  const milestone = {on:p.on, ref:p.ref, applicants:p.applicants, qualified:p.qualified, elapsed};\n  const key = p.day === 3 ? 'day3' : 'day7';\n  if (JSON.stringify(f[key] ? [f[key].on,f[key].ref,f[key].applicants,f[key].qualified] : []) === JSON.stringify([p.on,p.ref,p.applicants,p.qualified])) {\n    return hold('That employer check-in is already recorded.');\n  }\n  patch[key] = milestone;\n  detail = 'Employer day-' + p.day + ' counts. ' + milestoneText(milestone);\n} else {\n  const index = rows.findIndex(r => r.host === p.host);\n  const row = rows[index];\n  if (!row || row.status === 'closed') return hold('Choose an approved destination still awaiting evidence.');\n  if (!iso(p.on) || p.on < original.approved_on || p.on > today || !line(p.evidence_ref)) {\n    return hold('Give a dated evidence reference from on or after plan approval and on or before today.');\n  }\n  if (row.checked_on && p.on < row.checked_on) return hold('The observation predates the last recorded check for this destination.');\n  const matchesHost = (url) => {\n    const parsed = link(url);\n    return parsed?.host === row.host && parsed.isListing;\n  };\n  let updated;\n  if (p.action === 'close_channel') {\n    if (!f.close_reason) return hold('Record an employer closeout decision before closing a destination.');\n    if (!['public_closed','never_published'].includes(p.result)\n        || (p.result === 'never_published' && (row.url || p.url || p.account_checked !== true\n          || (row.status === 'pending' && p.submission_cancelled !== true)))\n        || (p.result === 'public_closed' && (!matchesHost(p.url) || (row.url && p.url !== row.url)\n          || p.signed_out !== true || p.application_closed !== true))) {\n      return hold('Confirm the original approved-host URL and closed application route, or confirm the employer account never published it and any pending submission was cancelled.');\n    }\n    updated = {...row,status:'closed',url:row.url || p.url || null,checked_on:p.on,evidence_ref:p.evidence_ref,close_result:p.result};\n  } else {\n    const known = ['pending','rejected','live','unavailable'];\n    if (!known.includes(p.result)) return hold('Choose pending, rejected, live or unavailable.');\n    if (p.result === 'live') {\n      if (!currentAd || original.revision !== ad.revision || !openForRelease || p.on < ad.approved_on || p.on >= f.closes_on || !matchesHost(p.url)\n          || (row.url && row.url !== p.url) || p.signed_out !== true || p.ad_matches !== true || !line(p.apply_test_ref)) {\n        return hold('Verify a signed-out job link on the approved host, confirm it matches the current ad, and provide an employer application-route test.');\n      }\n      updated = {...row,status:'live',url:p.url,checked_on:p.on,evidence_ref:p.evidence_ref,apply_test_ref:p.apply_test_ref,\n        first_live_on:row.first_live_on || p.on};\n    } else {\n      if (!line(p.reason) || (p.result === 'unavailable' && !row.url)\n          || (p.result !== 'unavailable' && (row.url || !currentAd || !openForRelease))) {\n        return hold('Give a moderation reason for an unverified listing, or record why the previously verified URL is unavailable.');\n      }\n      updated = {...row,status:p.result,checked_on:p.on,evidence_ref:p.evidence_ref,reason:p.reason};\n    }\n  }\n  if (JSON.stringify(Object.entries(updated).sort()) === JSON.stringify(Object.entries(row).sort())) {\n    return hold('That destination receipt is already recorded.');\n  }\n  rows = rows.map((entry, i) => i === index ? updated : entry);\n  patch.board_register = {...original, rows};\n  detail = row.label + ' (' + row.host + ')\\nEmployer account: ' + row.account_ref\n    + '\\nOutcome: ' + p.result + '\\nEvidence: ' + p.evidence_ref + ' on ' + p.on\n    + (updated.url ? '\\nPublic listing: ' + updated.url : '')\n    + (p.apply_test_ref ? '\\nApplication test: ' + p.apply_test_ref : '')\n    + (p.reason ? '\\nReason: ' + p.reason : '');\n}\n\nconst first = rows.map(r => r.first_live_on).filter(Boolean).sort()[0];\npatch.planned_count = rows.length;\npatch.open_count = rows.filter(r => r.status !== 'closed').length;\npatch.live_count = rows.filter(r => r.status === 'live').length;\npatch.verified_count = rows.filter(r => r.first_live_on).length;\nif (first) patch.first_live_on = first;\nconst view = {...f,...patch};\nconst labels = {approved:'Approved, verification pending',pending:'Awaiting moderation',rejected:'Rejected',live:'Last checked live',unavailable:'Needs attention',closed:'Closure recorded'};\nconst report = {\n  role:f.role_name, employer:employer.fields.employer_name, revision:original?.revision || ad?.revision || 'none', deadline:f.closes_on,\n  planned:patch.planned_count, open:patch.open_count, verified:patch.verified_count,\n  destinations:rows.map(r => ({\n    label:r.label, host:r.host, status:labels[r.status],\n    public_note:r.url ? 'Listing URL: ' + r.url + '.' : 'No verified public link recorded.',\n    detail:r.checked_on ? 'Checked ' + r.checked_on + ' (' + r.evidence_ref + ').'\n      + (r.reason && ['unavailable','pending','rejected'].includes(r.status) ? ' ' + r.reason : '')\n      + (r.status === 'closed' ? (r.close_result === 'public_closed' ? ' Public closure checked.' : ' Employer checked there was no published listing.') : '') : 'Awaiting a public check.'\n  })),\n  day3:milestoneText(view.day3),day7:milestoneText(view.day7),\n  closeout:role.state === 'closed' ? 'The register is closed. Reason: ' + view.close_reason + '.'\n    : view.close_reason ? 'Reason: ' + view.close_reason + '. '\n    + (patch.open_count ? 'Confirm closure or cancellation for the outstanding destinations.' : 'Evidence is on file for every approved destination. The desk can close the register.')\n    : 'The employer should close the listings when the vacancy is filled, withdrawn or reaches its closing date.'\n};\nreturn {status:reportOnly?'report_only':'ready',outcome:reportOnly?'report_only':'recorded',detail,patch,report,plan:p.action === 'approve_channels',release: p.action === 'approve_channels' || (p.action === 'observe' && p.result === 'live')};\n",
+          "input": {
+            "role": "{{ nodes.role.output }}",
+            "employer": "{{ nodes.employer.output }}",
+            "payload": "{{ trigger.decision }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {"x": 810, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "ready",
+        "kind": "condition",
+        "title": "Can this decision be recorded?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.prepare.output.result.status }}",
+              "op": "eq",
+              "to": "ready"
+            }
+          ]
+        },
+        "position": {"x": 1080, "y": 0}
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Confirm this board decision",
+        "config": {
+          "question": "Does this evidence or publication scope match the employer's decision?",
+          "details": "{{ nodes.prepare.output.result.detail }}",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Record this decision"
+            },
+            {
+              "id": "hold",
+              "label": "Hold for review"
+            }
+          ]
+        },
+        "position": {"x": 1350, "y": 0}
+      },
+      {
+        "id": "employer_now",
+        "kind": "tool",
+        "title": "Check the employer after review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.employer.output.id }}"
+          }
+        },
+        "position": {"x": 0, "y": 170},
+        "on_error": "branch"
+      },
+      {
+        "id": "same_employer",
+        "kind": "condition",
+        "title": "Is this the same employer record?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.employer_now.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.employer.output.version }}"
+            }
+          ]
+        },
+        "position": {"x": 270, "y": 170}
+      },
+      {
+        "id": "confirm_window",
+        "kind": "code",
+        "title": "Recheck the India date and prepare the saved fields",
+        "config": {
+          "code": "const indiaDay = (now) => new Date(Date.parse(now) + 19800000).toISOString().slice(0, 10);\nconst today = indiaDay(input.now);\nconst patch = input.decision.patch;\nif (input.decision.plan) patch.board_register.approved_on = today;\nreturn {ready: !input.decision.release || input.closes > today, patch};",
+          "input": {
+            "decision": "{{ nodes.prepare.output.result }}",
+            "closes": "{{ nodes.role.output.fields.closes_on }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {"x": 810, "y": 510}
+      },
+      {
+        "id": "within_window",
+        "kind": "condition",
+        "title": "Is the vacancy still open for a new publication decision?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.confirm_window.output.result.ready }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {"x": 810, "y": 170}
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save the decision against the register version shown",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.role.output.id }}",
+            "version": "{{ nodes.role.output.version }}",
+            "fields": "{{ nodes.confirm_window.output.result.patch }}"
+          }
+        },
+        "position": {"x": 1080, "y": 170},
+        "on_error": "branch"
+      },
+      {
+        "id": "report",
+        "kind": "tool",
+        "title": "Render the private board register",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "board-report",
+            "record": "{{ nodes.role.output.id }}",
+            "with": {
+              "ledger": "{{ nodes.prepare.output.result.report }}"
+            }
+          }
+        },
+        "position": {"x": 1350, "y": 170},
+        "on_error": "branch"
+      },
+      {
+        "id": "saved",
+        "kind": "end",
+        "title": "Board register ready",
+        "config": {
+          "result": {
+            "status": "{{ nodes.prepare.output.result.outcome }}",
+            "report": "{{ nodes.report.output.body }}",
+            "live": "{{ nodes.prepare.output.result.patch.live_count }}",
+            "verified": "{{ nodes.prepare.output.result.patch.verified_count }}",
+            "open": "{{ nodes.prepare.output.result.patch.open_count }}"
+          }
+        },
+        "position": {"x": 0, "y": 340}
+      },
+      {
+        "id": "refused",
+        "kind": "end",
+        "title": "Evidence held",
+        "config": {
+          "result": {
+            "status": "held",
+            "message": "{{ nodes.prepare.output.result.reason }}"
+          }
+        },
+        "position": {"x": 270, "y": 340}
+      },
+      {
+        "id": "withheld",
+        "kind": "end",
+        "title": "Decision kept on hold",
+        "config": {
+          "result": {
+            "status": "withheld",
+            "message": "Resolve the employer evidence or copy before recording this decision."
+          }
+        },
+        "position": {"x": 540, "y": 340}
+      },
+      {
+        "id": "changed",
+        "kind": "end",
+        "title": "The register changed during review",
+        "config": {
+          "result": {
+            "status": "changed",
+            "message": "Reread the latest owner evidence and rerun the decision against the current register."
+          }
+        },
+        "position": {"x": 810, "y": 340}
+      },
+      {
+        "id": "invalid",
+        "kind": "end",
+        "title": "Cannot read the vacancy or decision",
+        "config": {
+          "result": {
+            "status": "invalid",
+            "message": "Choose a vacancy with a readable employer record and enter the relevant decision JSON."
+          }
+        },
+        "position": {"x": 1080, "y": 340}
+      },
+      {
+        "id": "report_hold",
+        "kind": "end",
+        "title": "The board register failed to render",
+        "config": {
+          "result": {
+            "status": "report_held",
+            "message": "Open the vacancy to review the latest saved evidence."
+          }
+        },
+        "position": {"x": 1350, "y": 340}
+      },
+      {
+        "id": "read_only",
+        "kind": "condition",
+        "title": "Open the current register without changes?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.prepare.output.result.status }}",
+              "op": "eq",
+              "to": "report_only"
+            }
+          ]
+        },
+        "position": {"x": 270, "y": 510}
+      }
+    ],
+    "edges": [
+      {"from": "role", "to": "invalid", "port": "error"},
+      {"from": "employer", "to": "invalid", "port": "error"},
+      {"from": "prepare", "to": "invalid", "port": "error"},
+      {"from": "ready", "to": "review", "port": "yes"},
+      {"from": "ready", "to": "read_only", "port": "no"},
+      {"from": "review", "to": "employer_now", "port": "confirm"},
+      {"from": "review", "to": "withheld", "port": "hold"},
+      {"from": "employer_now", "to": "changed", "port": "error"},
+      {"from": "same_employer", "to": "confirm_window", "port": "yes"},
+      {"from": "same_employer", "to": "changed", "port": "no"},
+      {"from": "within_window", "to": "save", "port": "yes"},
+      {"from": "within_window", "to": "changed", "port": "no"},
+      {"from": "save", "to": "changed", "port": "error"},
+      {"from": "report", "to": "report_hold", "port": "error"},
+      {"from": "start", "to": "role"},
+      {"from": "role", "to": "employer"},
+      {"from": "employer", "to": "prepare"},
+      {"from": "prepare", "to": "ready"},
+      {"from": "employer_now", "to": "same_employer"},
+      {"from": "save", "to": "report"},
+      {"from": "report", "to": "saved"},
+      {"from": "read_only", "port": "yes", "to": "report"},
+      {"from": "read_only", "port": "no", "to": "refused"},
+      {"from": "confirm_window", "to": "within_window"}
+    ],
+    "inputs": [
+      {"id": "vacancy_id", "label": "Job ad and board register record ID", "kind": "text", "required": true},
+      {"id": "decision", "label": "Board decision JSON", "kind": "long_text", "required": true}
+    ]
+  }
+}

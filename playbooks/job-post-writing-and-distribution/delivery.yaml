@@ -1,0 +1,126 @@
+steps:
+  - id: intake
+    title: Confirm the employer and job terms
+    owner: owner
+    consumes: [funded vacancy confirmation, employer identity evidence, written employment terms]
+    produces: [jp_vacancy.role_name, jp_vacancy.employer, jp_vacancy.customer, jp_vacancy.replaces, jp_vacancy.closes_on, jp_vacancy.risk, jp_vacancy.pay_min, jp_vacancy.pay_max, jp_vacancy.pay_period, jp_vacancy.pay_ref, jp_vacancy.brief]
+    how: Check who commissions the vacancy, where the work occurs and who will receive applications. Copy the approved gross INR band and pay period. Ask why each mandatory requirement is needed and record the employer's evidence and applicant data wording.
+    if_fails: Keep the vacancy pending for missing evidence. For a correctable exclusion, ask for a job-related rewrite. Mark it declined if the owner insists on a fee, discriminatory wording or misleading terms.
+    checks: [allowed_role, confirmed_pay]
+  - id: ad
+    title: Review the exact ad and screening questions
+    owner: owner
+    workflow: review-vacancy#review
+    approval: true
+    consumes: [jp_employer.identity_ref, jp_vacancy.brief, confirmed pay band]
+    produces: [jp_vacancy.approved_ad]
+    how: Review every line in the decision prompt against the source brief and the agreed pay. Read the questions as an applicant and check each tests a real requirement. Get the employer's written confirmation before selecting Approve.
+    if_fails: Return the exact line and reason to the hiring manager. Correct the intake and obtain a fresh confirmation before rerunning. After board approval use a linked replacement and close the prior register first.
+    checks: [ad_boundary, ad_judgement]
+  - id: channels
+    title: Approve each proposed board and employer account
+    owner: owner
+    workflow: update-board-register#review
+    approval: true
+    consumes: [approved job ad, board eligibility and account evidence]
+    produces: [jp_vacancy.board_register, jp_vacancy.planned_count]
+    how: Propose three to five distinct free board hosts with the account reference and current terms for each. Review the exact ad with the list before approving. The employer signs in independently and publishes only the approved copy where the destination allows it.
+    if_fails: Hold when the board needs a fee, identity verification or a change in wording. If a policy change makes the agreed destinations impractical, resolve scope with the employer before incurring any cost.
+  - id: evidence
+    title: Record the public evidence or moderation outcome
+    owner: owner
+    workflow: update-board-register#save
+    consumes: [dated public screenshot, published URL, employer application route test or moderation receipt]
+    produces: [jp_vacancy.live_count, jp_vacancy.verified_count, jp_vacancy.first_live_on]
+    how: Open the public job link while signed out. Compare it with the approved ad and confirm the employer has tested the application path as a dummy applicant. Keep the dated screenshot and a test reference. For a pending or refused listing record the moderation reason.
+    if_fails: Keep the link unverified or record it as unavailable when it no longer works. Inspect the employer's existing submission before trying anything again.
+  - id: review
+    title: Compare applicant counts on day three and day seven
+    owner: owner
+    workflow: watch-listings#queue
+    consumes: [employer-deduplicated applicant counts and aggregate must-have decisions]
+    produces: [jp_vacancy.day3, jp_vacancy.day7, employer board report]
+    how: Ask for cumulative unique applicant and qualified counts at each milestone from the first verified date. Ask how the employer judged all must-haves and log the reference. Discuss title, shift, pay or application friction where the counts are low.
+    if_fails: Mark the counts outstanding. Use zero only when the employer confirms zero and give the owner the source needed before acting on a low response.
+  - id: closeout
+    title: Reconcile every stale, filled or withdrawn listing
+    owner: owner
+    workflow: update-board-register#review
+    approval: true
+    consumes: [employer close decision, board removal or public-closure evidence]
+    produces: [jp_vacancy.close_reason, jp_vacancy.close_ref, jp_vacancy.open_count]
+    how: Open closeout when the employer fills or withdraws the role or the deadline arrives. Have it close every published listing and cancel every pending submission in its own account. Record a signed-out result and screenshot or a confirmation that nothing was published on each board, then move the vacancy to Closed.
+    if_fails: Keep the destination on the closeout queue and escalate access or moderation problems to the board account owner. Direct job-site or structured-data cleanup back to the employer.
+    checks: [closeout_complete]
+checks:
+  - id: allowed_role
+    title: The employer has cleared the proposed role
+    applies_to: jp_vacancy
+    kind: rule
+    rule: "fields.risk == 'cleared'"
+    severity: block
+    fail: Confirm the employer's decision, rewrite any unfair condition or decline the job before review.
+  - id: confirmed_pay
+    title: Gross INR pay is confirmed and ordered
+    applies_to: jp_vacancy
+    kind: rule
+    rule: "not empty(fields.pay_ref) and not empty(fields.pay_period) and coalesce(fields.pay_min, 0) > 0 and coalesce(fields.pay_max, 0) >= coalesce(fields.pay_min, 0)"
+    severity: block
+    fail: Ask the employer for the written gross pay band and period. Confirm the local pay requirements with the employer's adviser.
+  - id: ad_boundary
+    title: The ad includes application, privacy and screening sections
+    applies_to: message
+    kind: rule
+    rule: "contains(text, 'How to apply') and contains(text, 'Screening questions') and contains(text, 'How your application is used') and not any_of(lower(text), ['boys only', 'girls only', 'only male', 'only female', 'men only', 'women only', 'uniform fee', 'security deposit', 'registration fee', 'unpaid trial'])"
+    severity: block
+    fail: Restore the application and screening sections or remove the flagged terms after obtaining corrected employer confirmation.
+  - id: ad_judgement
+    title: Pay and screening match the work as the employer described it
+    applies_to: message
+    kind: judge
+    severity: block
+    rubric:
+      - Check each mandatory requirement against its stated duty and confirm each question assesses that duty or a necessary work condition.
+      - Compare the public pay, paid hours, work arrangement, benefits and application instructions with the employer's current written evidence.
+      - Look for indirect personal exclusions, hidden charges or incentives presented as fixed pay. Confirm the privacy wording and route with the employer.
+    fail: Keep the review on hold until the employer corrects the exact draft and confirms the replacement in writing.
+  - id: closeout_complete
+    title: Closure covers every approved destination
+    applies_to: jp_vacancy
+    kind: rule
+    rule: "not empty(fields.close_reason) and not empty(fields.close_ref) and fields.open_count == 0"
+    severity: block
+    fail: Ask the employer to close or cancel each unresolved destination and record the dated proof.
+evidence:
+  - {id: confirmed-brief, kind: record, what: Dated employer identity and authority reference plus current brief and gross pay decision., proves: The authorised employer confirms the funded opening and its terms., required_for: [intake, ad]}
+  - {id: revision-signoff, kind: receipt, what: Full rendered ad and screening questions shown for approval with the matching source and separate board plan., proves: The approval and destinations bind to a specific wording and account., required_for: [ad, channels]}
+  - {id: public-proof, kind: file, what: Dated signed-out screenshots with references for application tests or moderation or takedown outcomes., proves: The owner inspected the named public URL and application route or recorded why the board could not confirm it., required_for: [evidence, closeout]}
+  - {id: count-source, kind: record, what: Dated employer summary with deduplicated applicant counts and its stated qualification criteria., proves: Which numbers came from the employer at each review., required_for: [review]}
+exceptions:
+  - id: missing-pay
+    when: Pay, working terms or hiring authority is missing or unclear.
+    handled_by: owner
+    action: Ask the hiring manager for a written decision. Leave the ad unapproved until the current facts are confirmed.
+  - id: discriminatory-or-fee
+    when: The brief filters on personal characteristics or charges applicants for access, uniforms or trials.
+    handled_by: owner
+    action: Stop the ad and request a corrected paid, duty-based role. Record a decline when the employer insists on the condition.
+  - id: board-refusal
+    when: A board rejects, holds, requests payment or silently changes the listing.
+    handled_by: owner
+    action: Keep the moderation or comparison evidence and mark the specific outcome. Seek employer confirmation before changing any ad terms.
+  - id: thin-response
+    when: The employer reports few applicants or few who meet the role's requirements.
+    handled_by: owner
+    action: Review the title, pay and application route with the hiring manager. Scope a replacement ad only after agreeing the revised brief.
+  - id: stale-listing
+    when: The role closes, its deadline passes or a previously verified application path stops working.
+    handled_by: owner
+    action: Use the employer's account and verify the actual public state or closed form. Leave unconfirmed channels on the queue until there is proof.
+    detect: {type: jp_vacancy, state: open, if: "days_since(fields.closes_on) >= 0 or not empty(fields.close_reason)"}
+first_delivery:
+  - Confirm one funded job with an employer who can show its authority and check three board accounts.
+  - Compare the proposed ad, pay and questions with the underlying brief before approving the exact text.
+  - Check each public listing and application route as an applicant and keep dated redacted evidence.
+  - Record the first-week review and confirm closure separately on each board.
+  - Time the review, moderation and takedown handling to replace the pilot estimates.

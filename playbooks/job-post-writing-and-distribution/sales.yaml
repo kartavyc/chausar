@@ -1,0 +1,101 @@
+channels:
+  - id: trader-association
+    title: Local trader association hiring clinics
+    why: Owners can bring a real vacancy and ask for help writing their next ad.
+    steps:
+      - Ask the association to collect requests for an individual follow-up at its hiring clinic.
+      - Enter each request and permission reference in Hiring desk introductions for the weekly review.
+    limits: [Review at most five opted-in introductions per run. Use only the employer-supplied reply address.]
+    messages: [requested-reply]
+  - id: adviser-referral
+    title: Bookkeeper and business adviser introductions
+    why: Advisers hear from owners who have funding to hire but no dedicated hiring team.
+    steps:
+      - Take a warm introduction after the employer asks the adviser for help with a specific vacancy.
+      - Record the referring source and the employer's permission before preparing a reply.
+    limits: [Keep one open introduction per address. Skip ambiguous duplicates and respect a request to stop.]
+    messages: [requested-reply]
+research:
+  - id: consent
+    step: Locate the employer's request and confirmed reply address.
+    source: The employer's private reply or the association's opt-in entry.
+    fills: [jp_referral.employer_name, jp_referral.contact_name, jp_referral.reply_email, jp_referral.introduction_source, jp_referral.permission_ref]
+    rule: A public contact address or referral without the employer's permission does not qualify.
+  - id: real-employer
+    step: Confirm the employer identity, work site and the authority of the person commissioning the ad.
+    source: Employer-provided business address, registration or other account verification, and named hiring authority.
+    fills: [jp_employer.employer_address, jp_employer.identity_ref, jp_employer.contact_name]
+    rule: Store a short dated evidence locator and omit credential or registration documents from the landing copy.
+  - id: funded-scope
+    step: Confirm the funded vacancy and whether the employer will remove unsafe screening terms or applicant charges.
+    source: The hiring manager's written brief and scope decision.
+    fills: [jp_employer.vacancy_ref, jp_employer.scope, jp_employer.terms_ref, jp_employer.customer]
+    rule: Stop when the vacancy needs a specialist decision or the employer keeps an unfair exclusion, a fee or misleading compensation.
+qualification:
+  type: jp_employer
+  rules:
+    - {id: authorised, when: "not empty(fields.identity_ref)", points: 3, reason: The employer supplied identity and hiring authority evidence.}
+    - {id: funded, when: "not empty(fields.vacancy_ref)", points: 2, reason: A funded opening has a clear reference.}
+    - {id: named, when: "not empty(fields.contact_name)", points: 2, reason: The decision maker and review contact are named.}
+  disqualify:
+    - {id: rejected, when: "fields.scope == 'declined'", reason: The vacancy or hiring terms violate the desk's service boundary.}
+    - {id: referred, when: "fields.scope == 'refer'", reason: The employer needs a specialist decision before ordinary job-post writing.}
+  tiers:
+    - {id: ready, min: 7, action: Confirm the writing and distribution scope with the employer.}
+    - {id: clarify, min: 0, action: Ask for the funded opening and hiring authority before quoting.}
+process:
+  - id: enquire
+    state: jp_employer.enquiry
+    goal: Establish who is hiring and what paid vacancy is open.
+    actions: [Review the referral evidence and collect the facts before preparing an offer.]
+    owner: owner
+    messages: [employer-intake]
+    wait_days: 5
+    exit: Offer scope and terms once the buyer and vacancy are clear, or close the enquiry.
+  - id: agree
+    state: jp_employer.proposed
+    goal: Confirm the written scope, fee and owner duties on each board.
+    actions: [Link the billing customer and file the employer's written acceptance.]
+    owner: owner
+    messages: [role-offer]
+    wait_days: 7
+    exit: Engage only after the employer confirms authority, account feasibility and written terms.
+  - id: deliver
+    state: jp_employer.active
+    goal: Review the ad, verify links and account for each last public listing.
+    actions: [Review week-one counts and make an explicit closeout decision before ending the engagement.]
+    owner: owner
+    messages: [board-report]
+    wait_days: 30
+    exit: Finish when the per-board closeout register is reconciled, or refer unresolved items back to the employer.
+onboarding:
+  type: jp_employer
+  message: employer-intake
+  form:
+    - {field: contact_name, label: Who has authority to approve the vacancy and copy?, sample: Ina Holt, missing: Name the hiring decision maker., sensitive: true}
+    - {field: employer_address, label: Where is the employer based?, sample: 8 Model Market Lane, missing: Provide the business address privately., sensitive: true}
+    - {field: identity_ref, label: What confirms the employer and authority?, sample: EMP-FIXTURE-01, missing: Give a dated evidence reference for the employer and the named approver., sensitive: true}
+    - {field: vacancy_ref, label: Which funded vacancy is covered?, sample: CAFE-VAC-04, missing: Identify one written funded opening before work begins.}
+  required:
+    - id: approved-role
+      what: Vacancy brief with an approved gross pay band, location, shifts, duties, job-related requirements, benefits and closing date.
+      why: Applicants need the actual terms to decide whether they can do the work.
+      how: Save the written brief privately and enter the confirmed numbers in the vacancy record.
+      until: No ad review or distribution can proceed.
+    - id: application-route
+      what: A functioning employer application route and employer-provided data handling wording.
+      why: Applicants should reach the employer and know why their data is collected.
+      how: The employer supplies its public route and checks a dummy submission in a way the board permits.
+      until: Keep the publication unverified until the owner has checked the actual public route.
+retention:
+  - id: wording-reuse
+    type: jp_employer
+    when: "state == 'active'"
+    every: month
+    action: Review application friction and reuse only the sections confirmed for the next vacancy.
+upsell:
+  - id: recurring-jobs
+    type: jp_employer
+    when: "state == 'active'"
+    every: month
+    action: Offer a separately scoped role library or hiring shortlist service when there is repeat demand and a clear applicant data process.

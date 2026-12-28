@@ -1,0 +1,17 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: role-delivery
+    title: Fixed fee for one delivered job-post engagement
+    every: once
+    for: {type: jp_vacancy, bill_to: customer, if: "empty(fields.replaces) and fields.planned_count >= 3 and fields.verified_count == fields.planned_count"}
+    components: [distribution]
+    message: service-invoice
+terms: The issued service invoice states the agreed fixed fee, tax and due date. The owner checks any change to the written scope before issuing it.
+late:
+  - Check the issued document and payment records before contacting the billing contact through the agreed channel.
+disputes: Reconcile the written terms and destination receipts. Hold issue when the agreed destinations never reached verified live status and resolve the scope with the employer. A linked replacement does not draft a fee. If it completes an undelivered original, check both registers and existing invoices before drafting the agreed original fee manually.
+tax: The accountant confirms the service tax treatment and service code. Salary and applicant activity never contribute to desk revenue.

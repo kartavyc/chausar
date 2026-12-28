@@ -1,0 +1,311 @@
+{
+  "id": "review-introductions",
+  "title": "Review requested hiring introductions",
+  "summary": "Prepare one consented reply and an employer enquiry from the local introduction queue.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Read introductions that permit a reply",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "jp_referral",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "queued"
+              },
+              {
+                "field": "permission_ref",
+                "op": "not_empty"
+              }
+            ],
+            "sort": [
+              {
+                "field": "created_at",
+                "dir": "asc"
+              }
+            ],
+            "limit": 5
+          }
+        },
+        "position": {"x": 270, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Review each introduction",
+        "config": {
+          "items": "{{ nodes.queue.output.rows }}"
+        },
+        "position": {"x": 540, "y": 0}
+      },
+      {
+        "id": "same_address",
+        "kind": "tool",
+        "title": "Check for a repeated address",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "jp_referral",
+            "where": [
+              {
+                "field": "reply_email",
+                "op": "eq",
+                "value": "{{ item.fields.reply_email }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {"x": 810, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "one_address",
+        "kind": "condition",
+        "title": "Is this the only introduction at this address?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.same_address.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {"x": 1080, "y": 0}
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Write the requested reply",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "requested-reply",
+            "record": "{{ item.id }}"
+          }
+        },
+        "position": {"x": 1350, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "prepare",
+        "kind": "tool",
+        "title": "Prepare one reply for the owner's approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "name": "{{ item.fields.contact_name }}",
+              "address": "{{ item.fields.reply_email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "jp_referral",
+              "id": "{{ item.id }}"
+            },
+            "purpose": "outreach",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.render.output.subject }}",
+                "text": "{{ nodes.render.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "permission_ref",
+                    "is": "{{ item.fields.permission_ref }}",
+                    "words": "The employer still permits this reply."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "reply_email",
+                    "is": "{{ item.fields.reply_email }}",
+                    "words": "The employer's supplied address has not changed."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "state",
+                    "is": "prepared",
+                    "words": "The introduction remains approved for preparation."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {"x": 0, "y": 170},
+        "on_error": "branch"
+      },
+      {
+        "id": "mark",
+        "kind": "tool",
+        "title": "Claim the consented introduction once",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "prepare"
+          }
+        },
+        "position": {"x": 270, "y": 170},
+        "on_error": "branch"
+      },
+      {
+        "id": "existing",
+        "kind": "tool",
+        "title": "Check for an existing linked enquiry",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "jp_employer",
+            "where": [
+              {
+                "field": "introduction",
+                "op": "eq",
+                "value": "{{ item.id }}"
+              }
+            ],
+            "limit": 1
+          }
+        },
+        "position": {"x": 540, "y": 170},
+        "on_error": "branch"
+      },
+      {
+        "id": "new",
+        "kind": "condition",
+        "title": "Does this introduction need an enquiry?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.existing.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {"x": 810, "y": 170}
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Open the employer enquiry",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "jp_employer",
+            "fields": {
+              "employer_name": "{{ item.fields.employer_name }}",
+              "contact_name": "{{ item.fields.contact_name }}",
+              "introduction": "{{ item.id }}",
+              "scope": "pending"
+            }
+          }
+        },
+        "position": {"x": 1080, "y": 170},
+        "on_error": "branch"
+      },
+      {
+        "id": "recorded",
+        "kind": "end",
+        "title": "The introduction has an enquiry",
+        "config": {
+          "result": {
+            "status": "enquiry_recorded"
+          }
+        },
+        "position": {"x": 1350, "y": 170}
+      },
+      {
+        "id": "duplicate",
+        "kind": "end",
+        "title": "Address has multiple introductions",
+        "config": {
+          "result": {
+            "status": "duplicate_address",
+            "message": "Confirm the valid permission and combine the records before preparing a reply."
+          }
+        },
+        "position": {"x": 0, "y": 340}
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "Introduction needs review",
+        "config": {
+          "result": {
+            "status": "reply_held",
+            "message": "Check the mailbox, consent and whether another run already prepared the reply. If a prepared introduction has no enquiry, link it manually."
+          }
+        },
+        "position": {"x": 270, "y": 340}
+      },
+      {
+        "id": "queue_held",
+        "kind": "end",
+        "title": "Introduction queue unavailable",
+        "config": {
+          "result": {
+            "status": "queue_held"
+          }
+        },
+        "position": {"x": 0, "y": 510}
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Review complete",
+        "config": {
+          "result": {
+            "status": "reviewed"
+          }
+        },
+        "position": {"x": 540, "y": 340}
+      }
+    ],
+    "edges": [
+      {"from": "queue", "to": "queue_held", "port": "error"},
+      {"from": "same_address", "to": "blocked", "port": "error"},
+      {"from": "one_address", "to": "render", "port": "yes"},
+      {"from": "one_address", "to": "duplicate", "port": "no"},
+      {"from": "render", "to": "blocked", "port": "error"},
+      {"from": "prepare", "to": "blocked", "port": "error"},
+      {"from": "mark", "to": "blocked", "port": "error"},
+      {"from": "existing", "to": "blocked", "port": "error"},
+      {"from": "new", "to": "create", "port": "yes"},
+      {"from": "new", "to": "recorded", "port": "no"},
+      {"from": "create", "to": "blocked", "port": "error"},
+      {"from": "start", "to": "queue"},
+      {"from": "queue", "to": "each"},
+      {"from": "each", "to": "same_address", "port": "item"},
+      {"from": "each", "to": "done", "port": "done"},
+      {"from": "same_address", "to": "one_address"},
+      {"from": "render", "to": "mark"},
+      {"from": "mark", "to": "prepare"},
+      {"from": "prepare", "to": "existing"},
+      {"from": "existing", "to": "new"},
+      {"from": "create", "to": "recorded"}
+    ]
+  }
+}

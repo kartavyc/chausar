@@ -1,0 +1,8 @@
+note: Two fictional introductions share the same reserved address.
+records:
+  - ref: repeat-one
+    type: jp_referral
+    fields: {employer_name: Patchwork Lantern Cafe, contact_name: Mei Dell, reply_email: mei@patchwork-lantern.example, introduction_source: the Annex hiring clinic, permission_ref: CLINIC-DEMO-81}
+  - ref: repeat-two
+    type: jp_referral
+    fields: {employer_name: Patchwork Lantern Cafe, contact_name: Mei Dell, reply_email: mei@patchwork-lantern.example, introduction_source: an opt-in adviser referral, permission_ref: CLINIC-DEMO-82}

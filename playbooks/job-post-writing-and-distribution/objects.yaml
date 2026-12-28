@@ -1,0 +1,85 @@
+types:
+  - name: jp_referral
+    title: Hiring desk introduction
+    plural: Hiring desk introductions
+    description: One employer request for a reply, recorded with the source of permission.
+    title_field: employer_name
+    fields:
+      - {name: employer_name, title: Employer name as introduced, kind: text, required: true}
+      - {name: contact_name, title: Contact name, kind: text, required: true, sensitive: true}
+      - {name: reply_email, title: Employer-supplied reply address, kind: email, required: true, sensitive: true}
+      - {name: introduction_source, title: Where they asked for a reply, kind: text, required: true}
+      - {name: permission_ref, title: Reference for permission to reply, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: queued, explain: A requested introduction is waiting for screening.}
+        - {name: prepared, explain: The desk selected this introduction for a reply that requires owner approval.}
+        - {name: withdrawn, explain: The employer withdrew the request or the desk set it aside., final: true}
+      transitions:
+        - {from: queued, event: prepare, to: prepared, guard: "not empty(fields.permission_ref)", by: [owner, system]}
+        - {from: queued, event: withdraw, to: withdrawn, by: [owner]}
+        - {from: prepared, event: withdraw, to: withdrawn, by: [owner]}
+        - {from: prepared, event: retry, to: queued, by: [owner]}
+  - name: jp_employer
+    title: Hiring employer engagement
+    plural: Hiring employer engagements
+    description: The actual employer, billing customer and manager authorised to approve hiring material.
+    title_field: employer_name
+    fields:
+      - {name: employer_name, title: Legal or trading name, kind: text, required: true}
+      - {name: introduction, title: Requested introduction, kind: relation, to: jp_referral}
+      - {name: contact_name, title: Authorised hiring contact, kind: text, sensitive: true}
+      - {name: employer_address, title: Business address confirmed privately, kind: text, sensitive: true}
+      - {name: identity_ref, title: Dated evidence of company identity and hiring authority, kind: text, sensitive: true}
+      - {name: vacancy_ref, title: Reference for the funded vacancy, kind: text}
+      - {name: scope, title: Desk scope decision, kind: select, options: [pending, accepted, refer, declined]}
+      - {name: customer, title: Service billing customer, kind: relation, to: customer}
+      - {name: terms_ref, title: Written scope and fixed fee acceptance, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: enquiry, explain: Confirm the employer and its authority for one paid opening.}
+        - {name: proposed, explain: The employer has received scope and terms to review.}
+        - {name: active, explain: The confirmed employer has accepted the terms for one funded vacancy.}
+        - {name: closed, explain: The engagement ended or did not go ahead., final: true}
+      transitions:
+        - {from: enquiry, event: offer, to: proposed, guard: "fields.scope == 'accepted' and not empty(fields.vacancy_ref)", by: [owner]}
+        - {from: proposed, event: engage, to: active, guard: "fields.scope == 'accepted' and not empty(fields.identity_ref) and not empty(fields.contact_name) and not empty(fields.employer_address) and not empty(fields.customer) and not empty(fields.terms_ref)", by: [owner]}
+        - {from: enquiry, event: close, to: closed, by: [owner]}
+        - {from: proposed, event: close, to: closed, by: [owner]}
+        - {from: active, event: close, to: closed, by: [owner]}
+  - name: jp_vacancy
+    title: Job ad and board register
+    plural: Job ads and board registers
+    description: One vacancy revision with exact approved ad, per-board decisions, dated receipts, check-ins and closure evidence.
+    title_field: role_name
+    fields:
+      - {name: role_name, title: Public role title, kind: text, required: true}
+      - {name: employer, title: Hiring employer, kind: relation, to: jp_employer, required: true}
+      - {name: customer, title: Desk billing customer, kind: relation, to: customer, required: true}
+      - {name: replaces, title: Earlier register for this vacancy, kind: relation, to: jp_vacancy}
+      - {name: closes_on, title: Closing date (first day applications are closed), kind: date, required: true}
+      - {name: risk, title: Intake decision, kind: select, options: [pending, cleared, rewrite_required, decline], required: true}
+      - {name: pay_min, title: Confirmed gross lower pay band, kind: money}
+      - {name: pay_max, title: Confirmed gross upper pay band, kind: money}
+      - {name: pay_period, title: Gross pay period, kind: select, options: [hour, month, year]}
+      - {name: pay_ref, title: Dated owner pay and local review reference, kind: text, sensitive: true}
+      - {name: brief, title: Confirmed job brief JSON, kind: long_text, sensitive: true}
+      - {name: approved_ad, title: Exact approved ad and review snapshot, kind: json, sensitive: true}
+      - {name: board_register, title: Approved destinations and their evidence, kind: json, sensitive: true}
+      - {name: planned_count, title: Approved destination count, kind: integer}
+      - {name: open_count, title: Destinations without closure evidence, kind: integer}
+      - {name: live_count, title: Destinations whose last evidence reports live, kind: integer}
+      - {name: verified_count, title: Distinct destinations ever verified live, kind: integer}
+      - {name: first_live_on, title: First owner-verified live date, kind: date}
+      - {name: day3, title: Employer day-three counts and reference, kind: json, sensitive: true}
+      - {name: day7, title: Employer day-seven counts and reference, kind: json, sensitive: true}
+      - {name: close_reason, title: Confirmed reason to stop taking applications, kind: text}
+      - {name: close_ref, title: Employer closeout authority, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: open, explain: Prepare or distribute the approved vacancy and monitor its destinations.}
+        - {name: closed, explain: The employer supplied closure evidence for every approved destination., final: true}
+        - {name: declined, explain: The desk declined this vacancy before any destination was approved., final: true}
+      transitions:
+        - {from: open, event: close, to: closed, guard: "not empty(fields.close_reason) and not empty(fields.close_ref) and fields.open_count == 0", by: [owner]}
+        - {from: open, event: decline, to: declined, guard: "fields.risk == 'decline' and coalesce(fields.planned_count, 0) == 0", by: [owner]}

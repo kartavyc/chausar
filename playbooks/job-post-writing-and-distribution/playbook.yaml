@@ -1,0 +1,72 @@
+format: 1
+id: job-post-writing-and-distribution
+version: 1.0.0
+title: Job post writing and distribution
+summary: Write a checked job ad for one vacancy, record approvals and public links for each job board, and verify that listings close when the vacancy ends.
+category: recruitment
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+icon: briefcase
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+parameters:
+  - {id: desk_name, question: What name should we sign requested introductions with?, kind: text, sample: Copper Kettle Hiring Desk}
+  - {id: desk_mailbox, question: Which of your mailboxes should prepare replies to employers who ask to hear from you?, kind: connection, required: false, sample: con_hiring_desk}
+  - {id: role_fee, question: What fixed preparation and distribution fee do you quote per delivered role?, kind: money, sample: "3200"}
+  - {id: due_days, question: How many days after issue is the service fee due?, kind: integer, default: 14}
+  - {id: tax_treatment, question: What tax treatment has your accountant approved for the service fee?, kind: select, options: [none, igst, cgst_sgst], sample: none}
+  - {id: tax_rate, question: What GST rate applies when tax is added?, kind: percent, required: false, sample: "18"}
+  - {id: service_code, question: What service code should appear when GST is added?, kind: text, required: false, sample: "998599"}
+  - {id: reverse_charge, question: Does the accountant say reverse charge applies?, kind: boolean, default: false}
+permissions:
+  - id: ask-before-invoicing
+    title: Ask before issuing a service invoice
+    why: The desk owner checks the client, agreed fee and tax details before issuing a draft in Money.
+    rule: ask
+    tools: [money.invoice_issue]
+  - id: no-agent-mail
+    title: Keep writing agents away from direct mail
+    why: The referral workflow prepares a requested reply for approval and all board activity stays with the employer.
+    rule: deny
+    tools: [inbox.send]
+    agents: [ad-editor, listing-reviewer]
+sources:
+  - id: indeed-hiring
+    title: Top hiring challenges
+    publisher: Indeed for Employers
+    url: https://au.indeed.com/hire/c/info/top-3-hiring-challenges
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: The research note reports that unqualified applicants topped the challenges for 43 percent of 250 surveyed employers. The survey is an Australian signal and does not establish demand in India.
+  - id: jobscore-screening
+    title: Handling too many applicants
+    publisher: JobScore
+    url: https://www.jobscore.com/articles/too-many-applicants/
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: The note cites short, job-related screening questions and a specific ad as ways to make the requirements easier for applicants to understand.
+  - id: internshala-free
+    title: Where employers can post jobs for free
+    publisher: Internshala
+    url: https://internshala.com/blog/employer-where-can-i-post-jobs-for-free/
+    checked: "2026-12-16"
+    review_by: "2027-03-31"
+    supports: A vendor describes posting and applicant-access limits for free listings. It is a lead for the owner's account check, with no assurance of access or availability.
+  - id: google-expired
+    title: Job posting structured data and expired listings
+    publisher: Google Search Central
+    url: https://developers.google.com/search/docs/appearance/structured-data/job-posting
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: The note identifies expired job pages and their structured data as a source of stale listings on employer sites. Confirm current publisher instructions before use.
+  - id: employment-boundaries
+    title: Employment discrimination reporting
+    publisher: LiveLaw
+    url: https://www.livelaw.in/articles/beyond-binary-employment-rights-transgender-persons-india-552149
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: Secondary reporting flagged litigation and employment discrimination risks. It informs the desk's acceptance boundary, with applicable legal questions reserved for the employer's adviser.
+changes: ["1.0.0: first release."]

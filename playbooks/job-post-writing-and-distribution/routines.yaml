@@ -1,0 +1,11 @@
+routines:
+  - id: requested-hiring-introductions
+    title: Prepare replies to requested hiring introductions
+    schedule: {weekly: monday, at: "10:00"}
+    do: {workflow: review-introductions}
+    why: Check the local opt-in queue for new enquiries and prepare first replies for the owner to approve in Outreach.
+  - id: job-board-check-ins
+    title: Watch vacancy reviews and stale listings
+    schedule: {cron: "30 9 * * *"}
+    do: {workflow: watch-listings}
+    why: Surface day-three and day-seven applicant reviews, expired roles and each board still awaiting closure. The workflow reads local records only.

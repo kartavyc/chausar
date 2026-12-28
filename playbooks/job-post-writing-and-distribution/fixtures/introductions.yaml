@@ -1,0 +1,10 @@
+note: Fictional employers and reserved example addresses. Neither the fixture nor the roll-out contacts a real account.
+accounts:
+  - {id: con_hiring_desk, channel: mail}
+records:
+  - ref: cafe-introduction
+    type: jp_referral
+    fields: {employer_name: Tin Fern Café, contact_name: Ina Holt, reply_email: ina@tin-fern.example, introduction_source: the Model Market hiring clinic, permission_ref: CLINIC-DEMO-04}
+  - ref: no-permission
+    type: jp_referral
+    fields: {employer_name: Flint Apron Bakery, contact_name: Ani Finch, reply_email: ani@flint-apron.example, introduction_source: a private contact list}

@@ -1,0 +1,27 @@
+agents:
+  - id: ad-editor
+    name: Job ad editor
+    role: Helps the desk interpret the confirmed brief and prepare job-related wording for human review.
+    responsibilities:
+      - Trace public duties, work conditions and pay wording to the employer's records.
+      - Flag unclear criteria and suggest short screening questions tied to the shift, duties or other required work.
+    never:
+      - Never invent pay, approval, qualifications, benefits, vacancy details or an application route.
+      - Never publish, log in to board accounts, handle applicants or approve an advert.
+    instructions: instructions/ad-editor.md
+    tools: [objects.get, objects.query]
+    skills: [job-ad-review]
+    autonomy: suggest
+  - id: listing-reviewer
+    name: Listing evidence reviewer
+    role: Helps the desk compare approval, public verification and closure evidence.
+    responsibilities:
+      - Identify missing board terms, application tests and signed-out public evidence.
+      - Prepare a decision summary for the first-week review and locate unresolved board closures.
+    never:
+      - Never browse, submit a test application or infer a live or closed outcome without owner evidence.
+      - Never contact applicants, approve spend or ask for account credentials.
+    instructions: instructions/listing-reviewer.md
+    tools: [objects.get, objects.query]
+    skills: [job-ad-review]
+    autonomy: suggest

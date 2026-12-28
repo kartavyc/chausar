@@ -1,0 +1,463 @@
+{
+  "id": "review-vacancy",
+  "title": "Review the exact job ad",
+  "summary": "Check the confirmed hiring brief and gross pay, show the exact ad to the owner and save the signed revision.",
+  "main": true,
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "role",
+        "kind": "tool",
+        "title": "Read the vacancy",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.vacancy_id }}"
+          }
+        },
+        "position": {"x": 270, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "employer",
+        "kind": "tool",
+        "title": "Read the hiring engagement",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.role.output.fields.employer }}"
+          }
+        },
+        "position": {"x": 540, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "intake",
+        "kind": "tool",
+        "title": "Check the service boundary",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "allowed_role",
+            "record": "{{ nodes.role.output.id }}"
+          }
+        },
+        "position": {"x": 810, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "in_scope",
+        "kind": "condition",
+        "title": "Is the vacancy cleared?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.intake.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {"x": 1080, "y": 0}
+      },
+      {
+        "id": "pay",
+        "kind": "tool",
+        "title": "Check the confirmed pay fields",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "confirmed_pay",
+            "record": "{{ nodes.role.output.id }}"
+          }
+        },
+        "position": {"x": 1350, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "pay_ok",
+        "kind": "condition",
+        "title": "Is the pay band complete?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.pay.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {"x": 0, "y": 170}
+      },
+      {
+        "id": "brief",
+        "kind": "code",
+        "title": "Validate terms and prepare the candidate copy",
+        "config": {
+          "code": "const indiaDay = (now) => new Date(Date.parse(now) + 19800000).toISOString().slice(0, 10);\n\nfunction revisionScope(role, employer) {\n  const f = role.fields, e = employer.fields;\n  return {\n    employer_id: role.fields.employer, employer_name: e.employer_name, contact: e.contact_name,\n    address: e.employer_address, identity_ref: e.identity_ref, vacancy_ref: e.vacancy_ref, terms_ref: e.terms_ref,\n    customer: f.customer, replaces: f.replaces || null, role: f.role_name, closes: f.closes_on,\n    pay_min: f.pay_min, pay_max: f.pay_max, period: f.pay_period, pay_ref: f.pay_ref, brief: f.brief\n  };\n}\n\nconst iso = (s) => typeof s === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(s)\n  && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0,10) === s;\nconst line = (s, max = 240) => typeof s === 'string' && s.trim() === s\n  && s.length >= 3 && s.length <= max && !/[\\x00-\\x1f\\x7f<>]/.test(s);\nconst hostName = (s) => typeof s === 'string' && s.length <= 120\n  && /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,63}$/.test(s);\nfunction link(s) {\n  if (typeof s !== 'string' || s.length > 500 || /[\\s<>\\[\\]()#\\\\]/.test(s)) return null;\n  const match = s.match(/^https:\\/\\/([^\\/:@?]+)(\\/[^?]*)?(?:\\?([^#]+))?$/);\n  if (!match || !hostName(match[1]) || /(?:^|&)(?:token|access_token|key|password|secret|sig|signature)=/i.test(match[3] || '')) return null;\n  return {host: match[1], isListing: Boolean(match[2] && match[2] !== '/' || match[3])};\n}\n\nconst {role, employer, now, review_ref} = input;\nconst today = indiaDay(now);\nconst f = role.fields, e = employer.fields;\nconst hold = (status, reason) => ({status, reason});\nif (role.type !== 'jp_vacancy' || role.state !== 'open' || role.archived || employer.archived\n    || employer.type !== 'jp_employer' || employer.state !== 'active' || e.scope !== 'accepted'\n    || f.customer !== e.customer || ![e.employer_name, e.employer_address, e.identity_ref, e.contact_name, e.vacancy_ref, e.terms_ref].every(v => line(v))) {\n  return hold('employer_hold','Confirm the active employer, authority, vacancy, service terms and matching billing customer.');\n}\nif (!iso(f.closes_on) || f.closes_on <= today || f.close_reason) {\n  return hold('expired','Confirm a future closing date for this open vacancy, or finish closeout.');\n}\nconst scope = JSON.stringify(revisionScope(role, employer));\nif (f.approved_ad?.scope === scope && f.approved_ad?.body) return hold('already_approved','This exact brief already has an approved ad.');\nif (f.board_register) return hold('needs_replacement','Close the earlier destinations and open a linked replacement before changing approved wording.');\nif (!line(review_ref) || !line(f.pay_ref) || !line(f.role_name, 100)\n    || ![f.pay_min,f.pay_max].every(p => p?.currency === 'INR' && Number.isSafeInteger(p.minor) && p.minor > 0)\n    || f.pay_min.minor > f.pay_max.minor) {\n  return hold('pay_or_signoff_hold','Give the employer review reference, public role title and confirmed INR gross amounts.');\n}\nif (typeof f.brief !== 'string' || f.brief.length > 12000) return hold('brief_hold','Enter the confirmed job brief JSON.');\nlet b;\ntry { b = JSON.parse(f.brief); } catch { return hold('brief_hold','The brief must be valid JSON.'); }\nif (!b || [b.paid_role, b.no_candidate_charges, b.fair_requirements].some(v => v !== true)) {\n  return hold('brief_hold','Confirm that this is paid work with job-related requirements and no candidate charges.');\n}\nif (!line(b.source_ref) || !['full-time','part-time','fixed-term'].includes(b.employment)\n    || !['on-site','hybrid','remote'].includes(b.arrangement)\n    || !line(b.location,120) || !line(b.hours) || !line(b.benefits) || !link(b.apply_url) || !line(b.data_note, 350)) {\n  return hold('brief_hold','Record the source, employment type, work arrangement, location, shifts, benefits, public application link and privacy wording.');\n}\nconst validList = (rows, max, valid) => Array.isArray(rows) && rows.length > 0 && rows.length <= max && rows.every(valid);\nif (!validList(b.duties, 6, v => line(v)) || !validList(b.requirements, 5, r => r && line(r.need) && line(r.reason))\n    || !Array.isArray(b.questions) || b.questions.length !== 3\n    || !b.questions.every(q => q && line(q.text, 180) && q.text.endsWith('?') && Number.isSafeInteger(q.requirement)\n      && q.requirement >= 1 && q.requirement <= b.requirements.length)\n    || new Set(b.questions.map(q => q.text.toLowerCase())).size !== 3\n    || new Set(b.requirements.map(r => r.need.toLowerCase())).size !== b.requirements.length) {\n  return hold('brief_hold','Supply duties, distinct must-haves with a reason for each, and three distinct questions mapped to those requirements.');\n}\nconst publicCopy = [f.role_name, e.employer_name, b.location, b.hours, b.benefits, b.data_note, ...b.duties,\n  ...b.requirements.map(r => r.need), ...b.questions.map(q => q.text)].join(' ').toLowerCase().replace(/[^a-z0-9]+/g,' ');\nif (/\\b(?:boys only|girls only|men only|women only|male only|female only|only men|only women|only male|only female|uniform fee|security deposit|registration fee|application fee|unpaid trial|caste only)\\b/.test(publicCopy)) {\n  return hold('wording_hold','The copy contains exclusion or fee language. Ask the employer to correct the proposed terms and review again.');\n}\n// Keep the published amounts exact in major units for the template formatter.\nconst rupees = (money) => {\n  const minor = String(money.minor).padStart(3,'0');\n  return minor.slice(0,-2) + '.' + minor.slice(-2);\n};\nreturn {\n  status:'ready', scope,\n  post: {\n    role:f.role_name, employer:e.employer_name, employment:b.employment, arrangement:b.arrangement,\n    location:b.location, hours:b.hours, benefits:b.benefits, duties:b.duties,\n    pay_min:rupees(f.pay_min), pay_max:rupees(f.pay_max), period:f.pay_period,\n    requirements:b.requirements, apply_url:b.apply_url, deadline:f.closes_on, questions:b.questions, data_note:b.data_note\n  },\n  review: 'Employer evidence: ' + e.identity_ref + '\\nVacancy brief: ' + b.source_ref + '\\nPay decision: ' + f.pay_ref\n    + '\\nWritten ad review: ' + review_ref + '\\n\\nJob requirements and their reasons:\\n'\n    + b.requirements.map((r, index) => (index + 1) + '. ' + r.need + ' — ' + r.reason).join('\\n')\n    + '\\nScreening questions map to requirements ' + b.questions.map(q => q.requirement).join(', ') + '.'\n};\n",
+          "input": {
+            "role": "{{ nodes.role.output }}",
+            "employer": "{{ nodes.employer.output }}",
+            "review_ref": "{{ trigger.review_ref }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {"x": 270, "y": 170},
+        "on_error": "branch"
+      },
+      {
+        "id": "ready",
+        "kind": "condition",
+        "title": "Can we render the ad?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.brief.output.result.status }}",
+              "op": "eq",
+              "to": "ready"
+            }
+          ]
+        },
+        "position": {"x": 540, "y": 170}
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Render the exact job ad",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "candidate-ad",
+            "record": "{{ nodes.role.output.id }}",
+            "with": {
+              "post": "{{ nodes.brief.output.result.post }}"
+            }
+          }
+        },
+        "position": {"x": 810, "y": 170},
+        "on_error": "branch"
+      },
+      {
+        "id": "length",
+        "kind": "code",
+        "title": "Count the words and prepare the approval snapshot",
+        "config": {
+          "code": "\nconst {body, scope, review_ref, version} = input;\nconst words = body.trim().split(/\\s+/).filter(word => /[\\p{L}\\p{N}]/u.test(word)).length;\nreturn {words, approved:{scope, body, review_ref, revision:version}};\n",
+          "input": {
+            "body": "{{ nodes.render.output.body }}",
+            "scope": "{{ nodes.brief.output.result.scope }}",
+            "review_ref": "{{ trigger.review_ref }}",
+            "version": "{{ nodes.role.output.version }}"
+          }
+        },
+        "position": {"x": 1080, "y": 170}
+      },
+      {
+        "id": "short",
+        "kind": "condition",
+        "title": "Is the ad under 450 words?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.length.output.result.words }}",
+              "op": "lt",
+              "to": 450
+            }
+          ]
+        },
+        "position": {"x": 1350, "y": 170}
+      },
+      {
+        "id": "ad_check",
+        "kind": "tool",
+        "title": "Check the rendered ad",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "ad_boundary",
+            "record": "{{ nodes.role.output.id }}",
+            "text": "{{ nodes.render.output.body }}"
+          }
+        },
+        "position": {"x": 0, "y": 340},
+        "on_error": "branch"
+      },
+      {
+        "id": "ad_pass",
+        "kind": "condition",
+        "title": "Does the draft pass the copy checks?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.ad_check.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {"x": 270, "y": 340}
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Read and approve the exact ad",
+        "config": {
+          "question": "Does the authorised employer approve this exact ad, including its pay and screening questions?",
+          "details": "{{ nodes.brief.output.result.review }}\n\n{{ nodes.render.output.body }}",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Approve exact ad"
+            },
+            {
+              "id": "hold",
+              "label": "Hold for review"
+            }
+          ]
+        },
+        "position": {"x": 540, "y": 340}
+      },
+      {
+        "id": "employer_now",
+        "kind": "tool",
+        "title": "Recheck the employer after the answer",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.employer.output.id }}"
+          }
+        },
+        "position": {"x": 810, "y": 340},
+        "on_error": "branch"
+      },
+      {
+        "id": "same_employer",
+        "kind": "condition",
+        "title": "Is the employer unchanged?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.employer_now.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.employer.output.version }}"
+            }
+          ]
+        },
+        "position": {"x": 1080, "y": 340}
+      },
+      {
+        "id": "confirm_window",
+        "kind": "code",
+        "title": "Check the written approval and the current India date",
+        "config": {
+          "code": "const indiaDay = (now) => new Date(Date.parse(now) + 19800000).toISOString().slice(0, 10);\nconst ready = input.closes > indiaDay(input.now) && input.approved.review_ref.toLowerCase() !== 'awaiting review';\nreturn {ready, approved:{...input.approved,approved_on:indiaDay(input.now)}};",
+          "input": {
+            "approved": "{{ nodes.length.output.result.approved }}",
+            "closes": "{{ nodes.role.output.fields.closes_on }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {"x": 810, "y": 680}
+      },
+      {
+        "id": "still_open",
+        "kind": "condition",
+        "title": "Is the written signoff ready and the vacancy still open?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.confirm_window.output.result.ready }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {"x": 1350, "y": 340}
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save only against the vacancy version shown",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.role.output.id }}",
+            "version": "{{ nodes.role.output.version }}",
+            "fields": {
+              "approved_ad": "{{ nodes.confirm_window.output.result.approved }}"
+            }
+          }
+        },
+        "position": {"x": 0, "y": 510},
+        "on_error": "branch"
+      },
+      {
+        "id": "saved",
+        "kind": "end",
+        "title": "Ad approved",
+        "config": {
+          "result": {
+            "status": "approved",
+            "body": "{{ nodes.render.output.body }}",
+            "words": "{{ nodes.length.output.result.words }}"
+          }
+        },
+        "position": {"x": 270, "y": 510}
+      },
+      {
+        "id": "draft_only",
+        "kind": "end",
+        "title": "Draft held for correction",
+        "config": {
+          "result": {
+            "status": "held",
+            "body": "{{ nodes.render.output.body }}",
+            "message": "Keep the ad private until the employer approves this exact wording."
+          }
+        },
+        "position": {"x": 540, "y": 510}
+      },
+      {
+        "id": "changed",
+        "kind": "end",
+        "title": "A record changed during review",
+        "config": {
+          "result": {
+            "status": "changed",
+            "message": "The vacancy, its date or employer changed during review, or the written employer signoff is missing. Start again from the current records."
+          }
+        },
+        "position": {"x": 810, "y": 510}
+      },
+      {
+        "id": "invalid",
+        "kind": "end",
+        "title": "Could not read the vacancy and its evidence",
+        "config": {
+          "result": {
+            "status": "invalid",
+            "message": "Open the vacancy and its linked employer. Confirm the source records and try again."
+          }
+        },
+        "position": {"x": 1080, "y": 510}
+      },
+      {
+        "id": "pay_hold",
+        "kind": "end",
+        "title": "Pay is unconfirmed",
+        "config": {
+          "result": {
+            "status": "pay_hold",
+            "message": "Confirm the ordered gross INR pay range, period and dated employer reference."
+          }
+        },
+        "position": {"x": 1350, "y": 510}
+      },
+      {
+        "id": "risk_hold",
+        "kind": "end",
+        "title": "Intake has not cleared the role",
+        "config": {
+          "result": {
+            "status": "risk_hold",
+            "message": "Clear the intake with the employer, request a rewrite or decline the vacancy."
+          }
+        },
+        "position": {"x": 0, "y": 680}
+      },
+      {
+        "id": "wording_hold",
+        "kind": "end",
+        "title": "The ad needs correction",
+        "config": {
+          "result": {
+            "status": "wording_hold",
+            "message": "Review the applicant instructions and flagged wording before approving."
+          }
+        },
+        "position": {"x": 270, "y": 680}
+      },
+      {
+        "id": "length_hold",
+        "kind": "end",
+        "title": "The ad is too long",
+        "config": {
+          "result": {
+            "status": "length_hold",
+            "words": "{{ nodes.length.output.result.words }}",
+            "message": "Shorten the draft to fewer than 450 words and confirm the revised source."
+          }
+        },
+        "position": {"x": 540, "y": 680}
+      },
+      {
+        "id": "brief_hold",
+        "kind": "end",
+        "title": "The brief needs attention",
+        "config": {
+          "result": {
+            "status": "{{ nodes.brief.output.result.status }}",
+            "message": "{{ nodes.brief.output.result.reason }}"
+          }
+        },
+        "position": {"x": 810, "y": 680}
+      }
+    ],
+    "edges": [
+      {"from": "role", "to": "invalid", "port": "error"},
+      {"from": "employer", "to": "invalid", "port": "error"},
+      {"from": "intake", "to": "invalid", "port": "error"},
+      {"from": "in_scope", "to": "pay", "port": "yes"},
+      {"from": "in_scope", "to": "risk_hold", "port": "no"},
+      {"from": "pay", "to": "invalid", "port": "error"},
+      {"from": "pay_ok", "to": "brief", "port": "yes"},
+      {"from": "pay_ok", "to": "pay_hold", "port": "no"},
+      {"from": "brief", "to": "invalid", "port": "error"},
+      {"from": "ready", "to": "render", "port": "yes"},
+      {"from": "ready", "to": "brief_hold", "port": "no"},
+      {"from": "render", "to": "invalid", "port": "error"},
+      {"from": "short", "to": "ad_check", "port": "yes"},
+      {"from": "short", "to": "length_hold", "port": "no"},
+      {"from": "ad_check", "to": "invalid", "port": "error"},
+      {"from": "ad_pass", "to": "review", "port": "yes"},
+      {"from": "ad_pass", "to": "wording_hold", "port": "no"},
+      {"from": "review", "to": "employer_now", "port": "confirm"},
+      {"from": "review", "to": "draft_only", "port": "hold"},
+      {"from": "employer_now", "to": "changed", "port": "error"},
+      {"from": "same_employer", "to": "confirm_window", "port": "yes"},
+      {"from": "same_employer", "to": "changed", "port": "no"},
+      {"from": "still_open", "to": "save", "port": "yes"},
+      {"from": "still_open", "to": "changed", "port": "no"},
+      {"from": "save", "to": "changed", "port": "error"},
+      {"from": "start", "to": "role"},
+      {"from": "role", "to": "employer"},
+      {"from": "employer", "to": "intake"},
+      {"from": "intake", "to": "in_scope"},
+      {"from": "pay", "to": "pay_ok"},
+      {"from": "brief", "to": "ready"},
+      {"from": "render", "to": "length"},
+      {"from": "length", "to": "short"},
+      {"from": "ad_check", "to": "ad_pass"},
+      {"from": "employer_now", "to": "same_employer"},
+      {"from": "save", "to": "saved"},
+      {"from": "confirm_window", "to": "still_open"}
+    ],
+    "inputs": [
+      {"id": "vacancy_id", "label": "Job ad and board register record ID", "kind": "text", "required": true},
+      {"id": "review_ref", "label": "Written employer ad review reference, or enter awaiting review to preview", "kind": "text", "required": true}
+    ]
+  }
+}

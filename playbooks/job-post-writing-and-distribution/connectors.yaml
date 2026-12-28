@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: The desk's mailbox for requested introductions
+    why: The referral workflow prepares one opted-in reply from the desk mailbox for each requested introduction.
+    optional: true
+    tools: []
+    manual: If the desk has no connected mailbox, leave the routine paused and answer the employer manually in the channel where it asked. An applicant never hears from the desk mailbox.

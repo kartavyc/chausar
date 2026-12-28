@@ -1,0 +1,92 @@
+{
+  "id": "watch-listings",
+  "title": "Check reviews and stale listings",
+  "summary": "List employer check-ins and unresolved destination closures from local vacancy records.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "vacancies",
+        "kind": "tool",
+        "title": "Read open job registers",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "jp_vacancy",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "open"
+              }
+            ],
+            "sort": [
+              {
+                "field": "closes_on",
+                "dir": "asc"
+              }
+            ],
+            "limit": 250
+          }
+        },
+        "position": {"x": 270, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "queue",
+        "kind": "code",
+        "title": "Find stale listings and missing review counts",
+        "config": {
+          "code": "const indiaDay = (now) => new Date(Date.parse(now) + 19800000).toISOString().slice(0, 10);\n\nconst {result, now} = input;\nconst today = indiaDay(now);\nconst day = (s) => Date.parse(s + 'T00:00:00Z') / 86400000;\nconst queue = [];\nfor (const role of result.rows) {\n  const f = role.fields;\n  const destinations = f.board_register?.rows || [];\n  if (f.close_reason || f.closes_on <= today) {\n    queue.push({id:role.id,role:f.role_name,action:f.close_reason ? 'complete_closeout' : 'open_closeout',deadline:f.closes_on,\n      destinations:destinations.filter(r => r.status !== 'closed').map(r => ({label:r.label,host:r.host,url:r.url || null,status:r.status}))});\n    continue;\n  }\n  if (f.first_live_on) {\n    const age = day(today) - day(f.first_live_on);\n    const due = [age >= 3 && !f.day3 ? 3 : null, age >= 7 && !f.day7 ? 7 : null].filter(Boolean);\n    if (due.length) queue.push({id:role.id,role:f.role_name,action:'employer_check_in',days:due});\n  }\n  const recheck = destinations.filter(r => r.status === 'unavailable' || r.status === 'rejected'\n    || (r.status === 'live' && day(today) - day(r.checked_on) >= 3));\n  if (recheck.length) queue.push({id:role.id,role:f.role_name,action:'recheck_destinations',\n    destinations:recheck.map(r => ({host:r.host,status:r.status,url:r.url || null}))});\n}\nreturn {queue, truncated:result.total > result.rows.length, examined:result.rows.length};\n",
+          "input": {
+            "result": "{{ nodes.vacancies.output }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {"x": 540, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Review and closeout queue",
+        "config": {
+          "result": {
+            "status": "reviewed",
+            "items": "{{ nodes.queue.output.result.queue }}",
+            "examined": "{{ nodes.queue.output.result.examined }}",
+            "truncated": "{{ nodes.queue.output.result.truncated }}"
+          }
+        },
+        "position": {"x": 810, "y": 0}
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Cannot read the watch queue",
+        "config": {
+          "result": {
+            "status": "held",
+            "message": "Open the vacancy dashboard and review current due dates manually until the local watch can run."
+          }
+        },
+        "position": {"x": 1080, "y": 0}
+      }
+    ],
+    "edges": [
+      {"from": "vacancies", "to": "held", "port": "error"},
+      {"from": "queue", "to": "held", "port": "error"},
+      {"from": "start", "to": "vacancies"},
+      {"from": "vacancies", "to": "queue"},
+      {"from": "queue", "to": "done"}
+    ]
+  }
+}

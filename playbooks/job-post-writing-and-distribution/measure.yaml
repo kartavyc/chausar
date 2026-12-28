@@ -1,0 +1,56 @@
+metrics:
+  - id: reviewed_ads
+    title: Ads with an owner review on file
+    definition: Counts vacancy records with a saved approval snapshot, including historical revisions.
+    query: {type: jp_vacancy, where: [{field: approved_ad, op: not_empty}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: verified_links
+    title: Placements last verified live
+    definition: Sum of placements whose last owner evidence said live on open vacancies. Check the daily queue for expired and unavailable listings.
+    query: {type: jp_vacancy, where: [{field: state, op: eq, value: open}], measures: [{fn: sum, field: live_count, as: count}]}
+    unit: count
+    good: up
+  - id: week_one_reviews
+    title: Roles with a day-seven count
+    definition: Counts recorded employer summaries, including a confirmed zero.
+    query: {type: jp_vacancy, where: [{field: day7, op: not_empty}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: closed_roles
+    title: Roles with completed closeout
+    definition: Counts vacancy registers explicitly closed after every approved destination was accounted for.
+    query: {type: jp_vacancy, where: [{field: state, op: eq, value: closed}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: roles_in_closeout
+    title: Open roles with a close decision
+    definition: Counts open vacancy registers with a confirmed close reason. The daily queue also lists due dates and unverified destinations.
+    query: {type: jp_vacancy, where: [{field: state, op: eq, value: open}, {field: close_reason, op: not_empty}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+dashboards:
+  - id: vacancy-desk
+    title: Job ad and board desk
+    pages:
+      - id: work
+        title: Vacancies
+        widgets:
+          - {id: ads, kind: stat, title: Reviewed ads, metric: reviewed_ads, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: verified, kind: stat, title: Placements last verified live, metric: verified_links, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: reviewed, kind: stat, title: Day-seven reviews, metric: week_one_reviews, layout: {x: 8, y: 0, w: 4, h: 2}}
+          - {id: closing, kind: stat, title: Roles in closeout, metric: roles_in_closeout, layout: {x: 0, y: 2, w: 4, h: 2}}
+          - {id: closed, kind: stat, title: Closed role registers, metric: closed_roles, layout: {x: 4, y: 2, w: 4, h: 2}}
+improvement:
+  - id: applications
+    cadence: weekly
+    reads: [verified_links, week_one_reviews]
+    question: Which ads brought applicants who met the employer's essential requirements, and which application routes caused friction?
+    who: owner
+    may_change: [Review the title and requirement wording with the employer before preparing a replacement.]
+  - id: closure
+    cadence: monthly
+    reads: [reviewed_ads, closed_roles, roles_in_closeout]
+    question: Which boards repeatedly need help with moderation or closure, and how many owner minutes did the last five roles take?
+    who: owner
+    may_change: [Update the account checklist and replace the desk's handling and revision estimates with measured minutes.]

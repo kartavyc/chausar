@@ -1,0 +1,71 @@
+customer:
+  who: Small Indian businesses hiring for a named local vacancy, with an owner or manager who controls the ad and reads applications.
+  size: One hiring manager and one funded vacancy per engagement.
+  where: Local trader associations, small-business adviser referrals and direct requests from employers.
+  buyer: The employer who confirms the vacancy, pay range and board accounts.
+  signals:
+    - A previous posting produced applications from people who could not work the required shift.
+    - The hiring manager has an open rota or a dated start in mind and needs consistent wording across several outlets.
+  not_for:
+    - Roles with deposits, applicant-paid charges, recruitment schemes or unpaid trials.
+    - Employers insisting on exclusions based on personal characteristics, misleading pay or an overseas placement the desk cannot review.
+problem:
+  statement: An employer can copy one short ad to several boards while leaving applicants unsure about the work, pay, location or shift. Duplicates and old ads keep taking applications after a hiring decision.
+  cost: The owner spends time triaging avoidable applications and answering the same questions, and must revisit each board to close an old vacancy.
+  alternatives:
+    - Write the job description in an existing employer account and track updates by hand.
+    - Use a board's copy generator or hire a job-description writer, then verify board access and manage the individual listings separately.
+outcome:
+  statement: The employer gets an approved ad, three job-related screening questions and a board register showing approvals, latest verified links, weekly results and takedown evidence.
+  measured_by: [reviewed_ads, verified_links, week_one_reviews, closed_roles, roles_in_closeout]
+offer:
+  name: One vacancy, one checked ad and board register
+  summary: We prepare one vacancy for up to five free destinations, review the ad with you and keep an evidence register for the links, outcome and closure.
+  deliverables:
+    - {what: A candidate-facing ad with a confirmed employer and pay range plus three screening questions traceable to the duties., by: [intake, ad]}
+    - {what: An approval and verification register for three to five free destinations, with a visible reason when a destination is held., by: [channels, evidence]}
+    - {what: A first-week count and per-destination closeout receipts as the employer supplies them., by: [review, closeout]}
+  includes:
+    - {what: A once-only draft of the agreed service fee after all destinations in the approved scope have been verified live., by: [role-delivery]}
+  excludes:
+    - Paid boosts, candidate contact, applicant records, shortlisting, account creation, employment advice, and promises of publication, visibility or hiring.
+    - Employer-site changes, structured-data installation or translation signoff.
+  cycle: One vacancy from brief to removal. Check applicants on days three and seven from the first verified listing and close channels as soon as the vacancy ends.
+  pilot: Start with one ordinary frontline role whose employer can test its application route and access three eligible boards.
+pricing:
+  model: An agreed fixed desk fee for one checked ad and its approved, fully verified destination scope. No board spend is supported in this playbook.
+  components:
+    - {id: distribution, label: One checked vacancy and delivery register, kind: fixed, price: role_fee, when: After every approved destination has had a verified live listing.}
+  guidance:
+    - Quote after the employer checks which of its accounts can take the post for free. Agree any incomplete placement or rewrite separately in writing.
+    - Employer compensation is separate from the service fee and comes from the employer's written pay decision.
+economics:
+  assumptions:
+    - {id: editor_minutes, label: Desk handling minutes per vacancy, value: 75, unit: minutes, source: estimate, note: Time drafting and board evidence checks separately from closeout on the first five jobs.}
+    - {id: hourly_cost, label: Desk labour cost per hour, value: 700, unit: rupees, source: estimate, note: Replace with the owner's internal hourly handling cost for the pilot.}
+    - {id: tools_cost, label: Allocated local tools and processing, value: 120, unit: rupees, source: estimate, note: Divide measured processing and tool expenses by the number of pilot vacancies.}
+    - {id: revision_minutes, label: Follow-up revision minutes per original vacancy, value: 25, unit: minutes, source: estimate, note: Log revision minutes by cause and average them across pilot vacancies.}
+  formulas:
+    - {id: staff, label: Staff time per vacancy, expr: "(a.editor_minutes + a.revision_minutes) * a.hourly_cost / 60", unit: rupees}
+    - {id: direct, label: Expected direct cost of a free-board vacancy, expr: "f.staff + a.tools_cost", unit: rupees}
+    - {id: margin, label: Contribution per delivered vacancy before tax and overhead, expr: "params.role_fee - f.direct", unit: rupees}
+  sensitivity:
+    - Compare review time for an existing verified account with a first-time employer account before setting the desk fee.
+    - Measure delivery and closeout together, including unsuccessful destinations and time spent waiting on replacement copy.
+limits:
+  - id: truthful-role
+    kind: ethics
+    rule: Use the employer's real, paid vacancy, public compensation band and evidence-backed job requirements. Turn away candidate charges and personal exclusions.
+    handling: Stop unsafe requests. Ask the employer for corrected wording and a new confirmation when a requirement or compensation field changes.
+    sources: [jobscore-screening, employment-boundaries]
+    enforced_by: [allowed_role, confirmed_pay, ad_judgement]
+  - id: free-destinations
+    kind: platform
+    rule: Use only a verified employer account and an available free path approved for the exact ad.
+    handling: Hold a channel that needs a paid boost, verification or a materially different ad. Keep the approved list and later public evidence distinct.
+    sources: [internshala-free, google-expired]
+    enforced_by: [ad_boundary, closeout_complete]
+check_before_relying:
+  - Check employer-account eligibility, live fees, destination policies and applicant access in the account. The cited vendor pages are dated and do not establish current allowances or pricing.
+  - Have the employer check the applicable pay, hiring, privacy and accessibility rules with its adviser. The research supplied secondary summaries rather than official legal text.
+  - Check current site publisher rules if the employer uses JobPosting markup or indexing. That work is outside the board workflow.
