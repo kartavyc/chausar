@@ -71,6 +71,29 @@ pub fn drop_all(tx: &Tx, conversation: &str, agent: Option<&str>, provider: Opti
     release(tx, conversation, agent, provider, &runs, false)
 }
 
+/// The provider already has private arguments, even if it never reaches the tool host.
+pub(super) fn release_private(tx: &Tx, run: &Run, provider: &str, session: Option<&str>) -> Result<()> {
+    if !crate::run::holds(tx, &run.id, run.turn)? {
+        // A late event can still affect the session this turn used. Leave a replacement alone.
+        let bound: Option<String> = tx
+            .query_row(
+                "SELECT session FROM agent_sessions WHERE conversation_id=? AND agent_id=? AND provider_id=?",
+                [&run.conversation_id, &run.agent_id, provider],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        if !bound.as_deref().zip(session).is_some_and(|(bound, used)| key(bound) == key(used)) {
+            return session.map_or(Ok(()), |id| leave_from_turn(tx, run, provider, id));
+        }
+    }
+    let mut runs = open_turns(tx, &run.conversation_id, Some(&run.agent_id))?;
+    if !runs.contains(&run.id) {
+        runs.push(run.id.clone());
+    }
+    release(tx, &run.conversation_id, Some(&run.agent_id), Some(provider), &runs, false)
+}
+
 pub(super) fn open_turns(
     tx: &rusqlite::Connection,
     conversation: &str,

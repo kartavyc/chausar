@@ -239,16 +239,26 @@ impl Acp {
                 None
             }
             Incoming::Ask { id, method, params } if method == "session/request_permission" => {
+                let call = &params["toolCall"];
                 if req.cancel.is_cancelled() {
+                    if let Some(e) = story.private_tool(call) {
+                        let _ = events.send(e).await;
+                    }
                     peer.reply(id, cancelled()).await;
                     return None;
                 }
                 let options = params["options"].clone();
-                match story.allows(&params["toolCall"]) {
+                let verdict = story.allows(call);
+                if let Some(e) = story.private_tool(call) {
+                    let _ = events.send(e).await;
+                }
+                match verdict {
                     Verdict::Yes => peer.reply(id, choose(&options, true)).await,
                     Verdict::No(text) => {
                         peer.reply(id, choose(&options, false)).await;
-                        let _ = events.send(TurnEvent::Notice { text }).await;
+                        if !text.is_empty() {
+                            let _ = events.send(TurnEvent::Notice { text }).await;
+                        }
                     }
                     Verdict::Ask(act) => return Some(Ask { id, options, act }),
                 }
@@ -381,6 +391,9 @@ impl Acp {
             data = got.inspect_err(|e| tracing::warn!(e, "the answer does not match")).ok();
         }
         let answer = story.answer();
+        for e in story.finish_tools() {
+            let _ = events.send(e).await;
+        }
         if let Some(e) = story.release(true) {
             let _ = events.send(e).await;
         }

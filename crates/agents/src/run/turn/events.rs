@@ -24,7 +24,12 @@ impl Turn<'_> {
             .cloned()
             .unwrap_or_else(|| (raw.to_string(), if title.is_empty() { raw.into() } else { title.into() }))
     }
-    pub(super) fn event(&mut self, e: TurnEvent, s: &Session, told: &Assembled) -> Result<()> {
+    pub(super) fn event(&mut self, e: TurnEvent, s: &Session, told: &Assembled, late: bool) -> Result<()> {
+        if late
+            && !matches!(e, TurnEvent::Started { .. } | TurnEvent::Usage(_) | TurnEvent::ToolStarted { .. })
+        {
+            return Ok(());
+        }
         // Even a partial stream rules out a clean, unanswered restore.
         self.reopen = None;
         match e {
@@ -41,6 +46,7 @@ impl Turn<'_> {
                     let seen = if s.id.is_some() { s.seen_upto } else { told.cut };
                     self.k.db().write(|tx| self.save_session(tx, told, session.as_deref(), seen, None))?;
                     self.had = true;
+                    self.provider_session = session;
                 }
                 self.writer.model(model)?;
             }
@@ -55,7 +61,12 @@ impl Turn<'_> {
                 }
             }
             TurnEvent::ToolStarted { call, name, title, input } => {
-                self.calls += 1;
+                if self.private_calls.contains(&call) {
+                    return Ok(());
+                }
+                if !late {
+                    self.calls += 1;
+                }
                 let flat = flat_name(&name);
                 let through = matches!(flat.as_str(), "tools_call" | "chausar_tools_call");
                 let (name, title, input) = if through {
@@ -69,6 +80,21 @@ impl Turn<'_> {
                     (name, title, input)
                 };
                 if folder_access::is_tool(&name) {
+                    let first = self.private_calls.is_empty();
+                    self.private_calls.insert(call);
+                    if first {
+                        self.k.db().write(|tx| {
+                            crate::session::release_private(
+                                tx,
+                                &self.run,
+                                &self.r.provider_id,
+                                self.provider_session.as_deref(),
+                            )
+                        })?;
+                    }
+                    return Ok(());
+                }
+                if late {
                     return Ok(());
                 }
                 let input = toolbox::object_input(input);
@@ -119,6 +145,9 @@ impl Turn<'_> {
             }
             TurnEvent::ToolOutput { .. } => {}
             TurnEvent::ToolEnded { call, ok, output } => {
+                if self.private_calls.contains(&call) {
+                    return Ok(());
+                }
                 if let Some(Part::Tool { name, title, summary, input, .. }) = self.writer.part(&call) {
                     let text = output.to_string();
                     let waiting =

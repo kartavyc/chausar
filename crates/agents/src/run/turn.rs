@@ -18,7 +18,7 @@ use chausar_providers::runtime::{Ended, Input, ToolHost, TurnEvent, TurnRequest,
 use chausar_providers::{PrivateDir, ProviderHub, Resolved, RunUsage};
 use rusqlite::params;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -69,6 +69,8 @@ struct Turn<'a> {
     accepted: bool,
     /// Names as runtimes write them, back to ours.
     names: HashMap<String, (String, String)>,
+    private_calls: HashSet<String>,
+    provider_session: Option<String>,
     last_words: Option<String>,
     /// A session is on record for this turn.
     had: bool,
@@ -268,6 +270,8 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         changed: false,
         accepted: false,
         names,
+        private_calls: HashSet::new(),
+        provider_session: s.id.clone(),
         last_words: None,
         had: s.id.is_some(),
         codex,
@@ -349,11 +353,8 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                 Some(e) = seen.recv() => {
                     heard = Instant::now();
                     let late = turn_cancel.is_cancelled() && !t.holds()?;
-                    if late && !matches!(e, TurnEvent::Started { .. } | TurnEvent::Usage(_)) {
-                        continue;
-                    }
                     let money = matches!(e, TurnEvent::Usage(_));
-                    match t.event(e, &s, &told) {
+                    match t.event(e, &s, &told, late) {
                         // No longer its turn. The runtime is told, and may still hand in its session.
                         Err(e) if e.code == Code::Cancelled => turn_cancel.cancel(),
                         Err(e) => break Err(e),
@@ -365,7 +366,8 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                 }
                 r = &mut work => {
                     while let Ok(e) = seen.try_recv() {
-                        t.event(e, &s, &told).or_else(|e| if e.code == Code::Cancelled { Ok(()) } else { Err(e) })?;
+                        let late = turn_cancel.is_cancelled() && !t.holds()?;
+                        t.event(e, &s, &told, late).or_else(|e| if e.code == Code::Cancelled { Ok(()) } else { Err(e) })?;
                     }
                     break r;
                 }
@@ -410,7 +412,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if let Some(e) = removed.as_ref().filter(|_| result.is_err()) {
         result = Err(e.clone());
     } else if let Err(e) = &result
-        && k.db().read(|db| project_called(db, &t.run.id, t.run.turn))?
+        && k.db().read(|db| t.private_project(db))?
     {
         // Provider errors can include snippets of the tool exchange.
         let message =
@@ -573,6 +575,9 @@ impl Turn<'_> {
     fn holds(&self) -> Result<bool> {
         self.k.db().read(|c| super::holds(c, &self.run.id, self.run.turn))
     }
+    fn private_project(&self, db: &rusqlite::Connection) -> Result<bool> {
+        Ok(!self.private_calls.is_empty() || project_called(db, &self.run.id, self.run.turn)?)
+    }
     fn used(&self) -> Used {
         Used {
             input_tokens: self.usage.input_tokens,
@@ -607,7 +612,9 @@ impl Turn<'_> {
                 Err(e) if e.code == Code::NotFound => None,
                 Err(e) => return Err(e),
             };
-            if let Some(s) = session.filter(|_| run.as_ref().is_none_or(|r| r.turn != self.run.turn)) {
+            if let Some(s) = session
+                && (run.as_ref().is_none_or(|r| r.turn != self.run.turn) || self.private_project(tx)?)
+            {
                 session::leave_from_turn(tx, &self.run, &self.r.provider_id, s)?;
             }
             if run.is_some() {
@@ -624,7 +631,7 @@ impl Turn<'_> {
         seen: i64,
         usage: Option<&Usage>,
     ) -> Result<()> {
-        if self.supervised_excerpt || project_called(tx, &self.run.id, self.run.turn)? {
+        if self.supervised_excerpt || self.private_project(tx)? {
             return id.map_or(Ok(()), |id| session::leave_from_turn(tx, &self.run, &self.r.provider_id, id));
         }
         let chat = &self.run.conversation_id;

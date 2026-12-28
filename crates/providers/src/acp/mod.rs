@@ -17,6 +17,7 @@ pub mod catalog;
 mod cell;
 mod health;
 mod options;
+mod private_tools;
 mod story;
 mod turn;
 
