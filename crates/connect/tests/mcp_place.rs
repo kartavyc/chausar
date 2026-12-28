@@ -263,13 +263,15 @@ async fn a_server_saved_before_the_rule_asks_once_if_it_holds_a_secret() {
     let ctx = testkit::owner(&k);
     let a = add(&ctx, "kept", stdio("python3", &[&kept])).await;
     let b = add(&ctx, "plain", json!({ "kind": "stdio", "command": "python3", "args": [plain] })).await;
-    // Back to step 12: the columns of step 13 and its record are taken out.
+    // Reapply step 13 as for a pre-agreement server. Step 23's trigger
+    // references asking, so its epoch and trigger must be rebuilt as well.
     k.db()
         .write(|tx| {
-            for c in ["agreed", "marks", "asking"] {
+            tx.execute("DROP TRIGGER mcp_event_revoke", [])?;
+            for c in ["event_epoch", "agreed", "marks", "asking"] {
                 tx.execute(&format!("ALTER TABLE mcp_servers DROP COLUMN {c}"), [])?;
             }
-            tx.execute("DELETE FROM schema_migrations WHERE module='connect' AND version=13", [])?;
+            tx.execute("DELETE FROM schema_migrations WHERE module='connect' AND version IN (13, 23)", [])?;
             Ok(())
         })
         .unwrap();
