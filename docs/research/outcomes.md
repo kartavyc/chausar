@@ -236,6 +236,9 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Inbox → Organize mail | Check the original account and folder before creating, renaming, moving or marking mail. Keep a lost response unconfirmed. | inbox-mail-organization | 3 | |
 | Workflows → Edit tool input | Navigate to the nested input with the wrong type and correct it in the editor. | workflow-typed-tool-input | 1 | |
 | Marketplace → Import skills | Review installed versions and proposed replacements. Keep agent access intact across selective pack imports, conflicts and recovery. | market-import-skill | 10 | |
+| Workflows → Retry a failed step | Review changed inputs, block another attempt while a tool is active, and keep completed work when resuming a loop after restart. | workflow-current-retry | 5 | |
+| Sidebar → Copy an agent | Copy the selected ID from the keyboard menu. Review a duplicate in place and discard the review if the original was archived. | sidebar-agent-identity | 3 | |
+| Chat → Discussion tabs | Reopen channel settings from a discussion, restore reports in the right tab and keep owner controls out of a member's copied link. | chat-detail-tabs | 4 | |
 
 ## Repeat locally
 
