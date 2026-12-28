@@ -1,11 +1,10 @@
 import { createHmac } from "node:crypto";
-import { createServer } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Locator, Page } from "@playwright/test";
 import { standIn } from "../look/connect-seed";
 import { expect, test, type Stage } from "./fixtures";
-import { closeLocal, listenLocal } from "./loopback";
+import { telegramStandIn } from "./telegram-stand-in";
 import { mailbox } from "./mock-gmail";
 import { pairMember } from "./pair-member";
 import { standInPhone } from "./phone-stand-in";
@@ -160,54 +159,6 @@ async function pairViewer(app: Stage, workspace: string) {
   const result = (await response.json()) as { ok?: { token: string } };
   if (!result.ok) throw new Error("Could not pair the fictional viewer");
   return { token: result.ok.token, call: caller(app.url, result.ok.token) };
-}
-
-/** Local loopback Telegram Bot API stand-in supporting both direct and group chats dynamically. */
-async function telegramStandIn() {
-  const updates: { update_id: number; message: Record<string, unknown> }[] = [];
-  const sent: unknown[] = [];
-  let nextId = 0;
-  const server = createServer((req, res) => {
-    let body = "";
-    req.on("data", (chunk: Buffer) => (body += chunk.toString("utf8")));
-    req.on("end", () => {
-      const method = (req.url ?? "").split("/").pop() ?? "";
-      const ok = (result: unknown) => {
-        res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify({ ok: true, result }));
-      };
-      const input = body ? (JSON.parse(body) as { offset?: number }) : {};
-      if (method === "getMe")
-        return ok({ id: 42, is_bot: true, first_name: "Studio bot", username: "studio_bot" });
-      if (method === "getUpdates") return ok(updates.filter((u) => u.update_id >= (input.offset ?? 0)));
-      if (method === "sendMessage") {
-        sent.push(input);
-        return ok({ message_id: 9000 + sent.length, chat: { id: 1 }, date: Math.floor(Date.now() / 1000) });
-      }
-      ok(true);
-    });
-  });
-  const port = await listenLocal(server, 0);
-  return {
-    url: `http://127.0.0.1:${port}`,
-    sent,
-    push(entry: { chat: number; from: number; name: string; text: string; group?: boolean; title?: string }) {
-      const id = ++nextId;
-      updates.push({
-        update_id: id,
-        message: {
-          message_id: id,
-          date: Math.floor(Date.now() / 1000),
-          text: entry.text,
-          chat: entry.group
-            ? { id: entry.chat, type: "group", title: entry.title ?? "Neighbours" }
-            : { id: entry.chat, type: "private" },
-          from: { id: entry.from, first_name: entry.name },
-        },
-      });
-    },
-    stop: () => closeLocal(server),
-  };
 }
 
 test("owner pairs a direct WhatsApp sender once, cancels pending codes, and keeps codes private in English and Hindi", async ({
