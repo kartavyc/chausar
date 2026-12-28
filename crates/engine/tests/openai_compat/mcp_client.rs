@@ -513,3 +513,87 @@ async fn a_local_routine_script_still_needs_the_agents_tool_approval() {
     assert_eq!(c.call("approvals.get", json!({"id":id})).await.unwrap()["state"], "declined");
     desk.k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn standard_mcp_client_discovers_starts_and_follows_until_its_key_is_revoked() {
+    // Exercise the production rmcp client, including its initialize handshake and
+    // initialized notification, against the actual loopback HTTP endpoint.
+    let brain = Scripted::replying(|turn| {
+        if turn.text().contains("Hold the fictional task") {
+            vec![Step::Hang]
+        } else {
+            vec![answer("Fictional task complete")]
+        }
+    });
+    let desk = Desk::start_clients(brain.clone(), false, true).await;
+    let ws = testkit::first_workspace(&desk.k);
+    let owner = desk.ctx(&ws);
+    let agent = bot(&owner, "Fictional protocol agent").await;
+    let (_, device) = desk.pair(&ws, "member").await;
+    let (key, key_id) = issue(&desk, &device, &ws, &[&agent]).await;
+    let server = owner
+        .call(
+            "mcp.add",
+            json!({
+                "name":"Task peer",
+                "transport":{"kind":"http","url":format!("{}/mcp/client", desk.url),
+                    "headers":{"Authorization":format!("Bearer {key}")}}
+            }),
+        )
+        .await
+        .unwrap();
+    let id = &server["id"];
+    let connected = owner.call("mcp.test", json!({"id":id})).await.unwrap();
+    assert_eq!(connected["state"], "ready");
+    let names: Vec<_> =
+        connected["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["list_agents", "submit_task", "get_task"]);
+    for (tool, effect) in [("list_agents", "read"), ("submit_task", "act"), ("get_task", "read")] {
+        owner.call("mcp.classify", json!({"id":id,"tool":tool,"effect":effect})).await.unwrap();
+    }
+    let listed = owner.call("mcp.task_peer.list_agents", json!({})).await.unwrap();
+    assert_eq!(listed["structured"]["agents"][0]["id"], agent);
+    let started = owner
+        .call(
+            "mcp.task_peer.submit_task",
+            json!({
+                "agent_id":agent,"message":"Complete the fictional task"
+            }),
+        )
+        .await
+        .unwrap();
+    let run = started["structured"]["run_id"].as_str().unwrap().to_owned();
+    testkit::eventually("protocol client task completes", || {
+        run_state(&desk, &run).as_deref() == Some("done")
+    })
+    .await;
+    let followed = owner.call("mcp.task_peer.get_task", json!({"run_id":run})).await.unwrap();
+    assert_eq!(followed["structured"]["state"], "done");
+    assert_eq!(followed["structured"]["result"], "Fictional task complete");
+
+    let pending = owner
+        .call(
+            "mcp.task_peer.submit_task",
+            json!({
+                "agent_id":agent,"message":"Hold the fictional task"
+            }),
+        )
+        .await
+        .unwrap();
+    let pending_run = pending["structured"]["run_id"].as_str().unwrap().to_owned();
+    testkit::eventually("protocol client task is working", || {
+        brain.seen().iter().any(|turn| turn.run_id == pending_run)
+    })
+    .await;
+    let working = owner.call("mcp.task_peer.get_task", json!({"run_id":pending_run})).await.unwrap();
+    assert_eq!(working["structured"]["state"], "working");
+    assert!(working["structured"]["result"].is_null());
+    good(desk.op(&desk.owner, "devices.mcp_key_revoke", json!({"id":key_id})).await).await;
+    assert_eq!(run_state(&desk, &pending_run).as_deref(), Some("stopped"));
+    assert_eq!(
+        request(&desk, &key).json(&rpc("ping", json!({}))).send().await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert!(owner.call("mcp.task_peer.get_task", json!({"run_id":pending_run})).await.is_err());
+    desk.k.shutdown().await;
+}
