@@ -34,7 +34,14 @@ it("binds the Team request to the displayed revisions in order, even without tex
     { key: "two", name: "notes", pin: second },
   ];
   const input = teamPostInput(reply, files);
-  expect(input).toEqual({ ...reply, files: ["file", "other"], expect_files: [file, second] });
+  expect(input).toEqual({
+    ...reply,
+    files: ["file", "other"],
+    expect_files: [
+      { ...file, name: "plan" },
+      { ...second, name: "notes" },
+    ],
+  });
   expect(teamPostInput(reply, files)).toEqual(input);
   expect(teamPostInput(reply, [...files, { key: "three", name: "unfinished" }])).toBeUndefined();
   expect(teamPostInput({ ...reply, text: "Team words" }, [])).toEqual({ ...reply, text: "Team words" });

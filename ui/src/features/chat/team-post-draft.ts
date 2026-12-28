@@ -101,10 +101,10 @@ export function teamPostInput(draft: TeamDraft, files: TeamFile[]): TeamPost | u
   const { reply_to, expected_reply_updated_at, ...body } = draft;
   if (reply_to && expected_reply_updated_at == null) return;
   const request = reply_to ? { ...body, reply_to, expected_reply_updated_at } : body;
-  const expect_files: AttachmentRevision[] = [];
-  for (const { pin } of files) {
+  const expect_files: NonNullable<TeamPost["expect_files"]> = [];
+  for (const { pin, name } of files) {
     if (!pin) return;
-    expect_files.push(pin);
+    expect_files.push({ ...pin, name });
   }
   return expect_files.length
     ? { ...request, files: expect_files.map((pin) => pin.id), expect_files }

@@ -286,7 +286,7 @@ test("Team replies and prepared files stay out of the agent draft and reject sta
     .toMatchObject({
       text: "",
       files: [file.id],
-      expect_files: [{ id: file.id, version: 1, sha256: file.sha256 }],
+      expect_files: [{ id: file.id, version: 1, sha256: file.sha256, name: "drop.txt" }],
       reply_to: original!.id,
       expected_reply_updated_at: original!.updated_at,
     });

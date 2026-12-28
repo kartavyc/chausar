@@ -101,7 +101,7 @@ fn attach(draft: &mut Value, files: &[&Value]) {
     draft["expect_files"] = json!(
         files
             .iter()
-            .map(|f| { json!({"id":f["id"],"version":f["version"],"sha256":f["sha256"]}) })
+            .map(|f| { json!({"id":f["id"],"version":f["version"],"sha256":f["sha256"],"name":f["name"]}) })
             .collect::<Vec<_>>()
     );
 }
@@ -236,7 +236,7 @@ async fn each_attachment_needs_an_exact_current_workspace_revision() {
     attach(&mut bad, &[&before; 21]);
     assert!(t.member().call(POST, bad).await.is_err());
 
-    let outside = t.desk.ok("workspaces.create", json!({"name":"Synthetic outside"})).await;
+    let outside = t.desk.ok("workspaces.create", json!({"name":"Synthetic outside","kind":"business"})).await;
     let outside = t.desk.k.ctx(Actor::Owner, outside["id"].as_str());
     let outside =
         outside.call("files.write", json!({"path":PATH,"text":"Original swatches."})).await.unwrap();
@@ -346,4 +346,24 @@ async fn author_and_reader_access_are_checked_again_before_saving_or_returning_a
     assert!(member.call(POST, plain.clone()).await.is_err());
     assert!(paired_owner.call(POST, plain).await.is_err());
     assert_eq!(t.messages().await.as_array().unwrap().len(), 4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rename_before_post_requires_review_but_does_not_change_an_existing_receipt() {
+    let t = Team::start().await;
+    let file = t.file(PATH, "A swatch").await;
+    let mut first = t.draft("").await;
+    attach(&mut first, &[&file]);
+    let published = t.member().call(POST, first.clone()).await.unwrap();
+    t.desk.ok("files.move", json!({"from": PATH, "to":"renamed.txt"})).await;
+    assert_eq!(t.member().call(POST, first.clone()).await.unwrap(), published);
+    let mut stale = first.clone();
+    stale["request_id"] = json!(uuid::Uuid::new_v4().to_string());
+    assert_eq!(t.member().call(POST, stale.clone()).await.unwrap_err().code, chausar_kernel::Code::Conflict);
+    first["expect_files"][0]["name"] = json!("renamed.txt");
+    assert!(t.member().call(POST, first).await.is_err());
+    stale["expect_files"][0]["name"] = json!("renamed.txt");
+    let posted = t.member().call(POST, stale).await.unwrap();
+    assert_eq!(posted["parts"][0]["attachments"][0]["name"], "renamed.txt");
+    assert_eq!(t.messages().await.as_array().unwrap().len(), 2);
 }

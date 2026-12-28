@@ -2,7 +2,7 @@
 //! person types an @name or posts while an agent is waiting for an answer.
 use super::{Message, NewMessage, get, insert, parts, shareable};
 use crate::conversation::{self, Conversation, ConversationKind, ConversationState};
-use crate::types::{AttachmentRevision, ForwardAttachment, Part, Sender};
+use crate::types::{ForwardAttachment, Part, Sender};
 use chausar_files::Store;
 use chausar_kernel::base::{self, WorkspaceKind, WorkspaceState};
 use chausar_kernel::people::agents::AgentLevel;
@@ -12,6 +12,16 @@ use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TeamAttachmentRevision {
+    id: String,
+    version: u32,
+    sha256: String,
+    /// A rename does not change the file version or digest.
+    name: String,
+}
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -29,7 +39,7 @@ struct TeamPost {
     files: Vec<String>,
     /// Required when attaching files, in the same order as files.
     #[serde(skip_serializing_if = "Option::is_none")]
-    expect_files: Option<Vec<AttachmentRevision>>,
+    expect_files: Option<Vec<TeamAttachmentRevision>>,
     /// A message to reply to in this same chat.
     #[serde(skip_serializing_if = "Option::is_none")]
     reply_to: Option<String>,
@@ -102,7 +112,7 @@ fn attachments(
     tx: &Tx,
     chat: &Conversation,
     team: &[WorkspacePerson],
-    revisions: &[AttachmentRevision],
+    revisions: &[TeamAttachmentRevision],
 ) -> Result<Vec<ForwardAttachment>> {
     if revisions.is_empty() {
         return Ok(vec![]);
@@ -191,8 +201,10 @@ fn post(c: Ctx, i: TeamPost) -> Result<Message> {
         let attachments = attachments(&c, tx, &chat, &team.readers, revisions)?;
         // The UUID identifies the post, while this marker binds the receipt to
         // the original review. Keep the marker outside the visible message parts.
-        let review = serde_json::to_vec(&(&agents, &i.expected_access, &i.reply_to, reply, &attachments))?;
-        let review = format!("team-post:{}", hex::encode(Sha256::digest(review)));
+        let receipt = |files: &[ForwardAttachment]| -> Result<String> {
+            let review = serde_json::to_vec(&(&agents, &i.expected_access, &i.reply_to, reply, files))?;
+            Ok(format!("team-post:{}", hex::encode(Sha256::digest(review))))
+        };
         let prior: Option<Option<String>> = tx
             .query_row(
                 "SELECT p.item FROM messages m LEFT JOIN message_parts p ON p.message_id=m.id AND p.idx=0 WHERE m.id=?",
@@ -202,18 +214,27 @@ fn post(c: Ctx, i: TeamPost) -> Result<Message> {
             .optional()?;
         if let Some(prior_review) = prior {
             let prior = get(tx, &id)?;
-            if prior_review.as_deref() == Some(review.as_str())
+            // Current access and the bytes were checked above. Use the original
+            // display metadata for a lost receipt even if Files now has another name.
+            if let [Part::TeamPost { text: body, attachments: files }] = prior.parts.as_slice()
                 && prior.workspace_id == ws
                 && prior.conversation_id == chat.id
                 && prior.sender == sender
                 && prior.reply_to == i.reply_to
-                && matches!(prior.parts.as_slice(), [Part::TeamPost { text: body, attachments: files }]
-                    if body == &text && files == &attachments)
+                && body == &text
+                && files.len() == revisions.len()
+                && files.iter().zip(revisions).all(|(f, r)| f.file_id == r.id
+                    && f.version == r.version && f.sha256 == r.sha256 && f.name == r.name)
+                && prior_review.as_deref() == Some(receipt(files)?.as_str())
             {
                 return Ok(prior);
             }
             return Err(changed());
         }
+        if attachments.iter().zip(revisions).any(|(f, r)| f.name != r.name) {
+            return Err(Error::conflict("An attachment changed. Check the file and attach it again."));
+        }
+        let review = receipt(&attachments)?;
         // Creation is journaled in this same transaction. Erasing a post must
         // never make a retry publish it again.
         if tx.prepare_cached("SELECT 1 FROM events WHERE workspace_id=? AND topic='messages' AND kind='created' AND entity_id=?")?
