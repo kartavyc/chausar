@@ -26,6 +26,7 @@ mod list;
 pub(crate) mod message_sides;
 pub(crate) mod products;
 mod reads;
+pub(crate) mod reply_preview;
 pub(crate) mod room_digest;
 mod routine;
 
@@ -193,9 +194,9 @@ fn load(c: &Connection, r: &Row, human: bool) -> Result<Conversation> {
         let waiting_for = q.query_map([&run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         active.push(ActiveRun { id: run, agent_id, state, turn, requested_by, waiting_for });
     }
-    let (preview, preview_sender) = c
+    let (preview, preview_sender, complete, preview_id) = c
         .prepare_cached(&format!(
-            "SELECT text,sender,agent_id,device_id FROM messages WHERE conversation_id=?1 AND text<>''
+            "SELECT text,sender,agent_id,device_id,state='complete',id FROM messages WHERE conversation_id=?1 AND text<>''
              AND (?2 OR (NOT {} AND NOT EXISTS (
                  SELECT 1 FROM message_parts p WHERE p.message_id=messages.id AND p.idx=0
                    AND p.body->>'$.type' IN ('automated_update','room_digest')))) ORDER BY seq DESC LIMIT 1",
@@ -203,10 +204,19 @@ fn load(c: &Connection, r: &Row, human: bool) -> Result<Conversation> {
         ))?
         .query_row(params![id, human], |r| {
             let from = message::sender(&r.get::<_, String>(1)?, r.get(2)?, r.get(3)?);
-            Ok((r.get::<_, String>(0)?, Some(from)))
+            Ok((r.get::<_, String>(0)?, Some(from), r.get::<_, bool>(4)?, r.get::<_, String>(5)?))
         })
         .optional()?
         .unwrap_or_default();
+    let title = if human
+        && complete
+        && matches!(preview_sender, Some(Sender::Agent { .. }))
+        && (preview.contains("```") || preview.contains("~~~") || preview.contains("[chart: "))
+    {
+        reply_preview::message_title(c, &preview_id)?
+    } else {
+        None
+    };
     let (choice, ai_backups) = crate::chat_ai::decode(r.get("effective_ai")?)?;
     Ok(Conversation {
         channel_state: if channel_id.is_some() { Some(enum_col(r, "channel_state")?) } else { None },
@@ -216,7 +226,7 @@ fn load(c: &Connection, r: &Row, human: bool) -> Result<Conversation> {
         agent_ids,
         agent_access: None,
         active,
-        preview: brief(&preview, 140),
+        preview: title.unwrap_or_else(|| brief(&preview, 140)),
         preview_sender,
         workspace_id: r.get("workspace_id")?,
         title: r.get("title")?,

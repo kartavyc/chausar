@@ -6,6 +6,10 @@ export function destination(n: Pick<NoticeLine, "path" | "kind" | "key">): strin
     const id = /^\/settings\/ai\?provider=([a-zA-Z0-9_-]+)$/.exec(n.path)?.[1];
     return id && n.key === "ai-sign-in:" + id ? n.path : undefined;
   }
+  if (n.kind === "routine_failed") {
+    const id = /^\/workflows\/runs\/(wfr_[a-zA-Z0-9_-]+)$/.exec(n.path)?.[1];
+    return id && n.key === "routine-failure:" + id ? n.path : undefined;
+  }
   if (n.path === "/") return "/";
   if (n.kind === "watch" && n.path === "/settings/watching") return n.path;
   if (n.kind === "assigned") return "/work?focus=mine";

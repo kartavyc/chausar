@@ -157,11 +157,19 @@ const hidden = new Set([
   "video",
   "audio",
 ]);
-/** Parse in an inert template. Render only our own elements, with no source attributes or styles. */
-export function PageReader({ html }: { html: string }) {
+/** Template contents stay detached and inert, including their resource URLs. */
+export function inertPage(html: string) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  return template.content;
+}
+
+/** Render only our own elements, with no source attributes or styles. */
+export function PageReader({
+  html,
+  page,
+}: { html: string; page?: never } | { html?: never; page: DocumentFragment }) {
   const body = useMemo(() => {
-    const tpl = document.createElement("template");
-    tpl.innerHTML = html;
     let count = 0;
     const read = (n: Node, depth = 0): ReactNode => {
       if (++count > 8000 || depth > 32) return null;
@@ -174,8 +182,8 @@ export function PageReader({ html }: { html: string }) {
       const children = Array.from(n.childNodes, (c) => read(c, depth + 1));
       return allowed.has(tag) ? createElement(tag, { key }, children) : children;
     };
-    return Array.from(tpl.content.childNodes, (n) => read(n));
-  }, [html]);
+    return Array.from((page ?? inertPage(html ?? "")).childNodes, (n) => read(n));
+  }, [html, page]);
   return (
     <>
       <p className="mb-3 text-sm text-fg2">{t("Reading mode hides scripts, forms and outside content.")}</p>

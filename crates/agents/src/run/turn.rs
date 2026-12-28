@@ -82,6 +82,8 @@ struct Turn<'a> {
     unclassified_tool_stream: bool,
     provider_session: Option<String>,
     last_words: Option<String>,
+    // A possible no-update marker stays out of chat until it becomes ordinary text.
+    routine_text: HashMap<String, Option<String>>,
     /// A session is on record for this turn.
     had: bool,
     codex: Option<super::codex::Origin>,
@@ -395,6 +397,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         unclassified_tool_stream: false,
         provider_session: s.id.clone(),
         last_words: None,
+        routine_text: HashMap::new(),
         had: s.id.is_some(),
         codex,
         reopen: binding,
@@ -915,6 +918,8 @@ impl Turn<'_> {
         } else {
             e.text.clone()
         };
+        let silent = super::routine_report::applies(&self.run) && super::routine_report::no_update(&text);
+        let text = if silent { String::new() } else { text };
         if self.last_words.is_none() && !text.is_empty() {
             self.writer.add(None, Part::text(text.clone()))?;
         }
@@ -950,7 +955,7 @@ impl Turn<'_> {
                     [&run.id],
                 )?;
             }
-            let decided = self.decide(tx, &get(tx, &run.id)?, e, &text)?;
+            let decided = self.decide(tx, &get(tx, &run.id)?, e, &text, silent)?;
             if decided.state == RunState::Done && !self.r.runtime.capabilities().sessions
                 && !crate::queue::openai::private_chat(tx, &run.conversation_id)?
             {
@@ -962,7 +967,7 @@ impl Turn<'_> {
         live::signal(self.k, &run, None);
         Ok(())
     }
-    fn decide(&self, tx: &Tx, run: &Run, e: &Ended, text: &str) -> Result<Run> {
+    fn decide(&self, tx: &Tx, run: &Run, e: &Ended, text: &str, silent: bool) -> Result<Run> {
         if let Some(why) = &run.stuck {
             return flow::end(tx, &run.id, RunEvent::Block, Some(why));
         }
@@ -977,6 +982,31 @@ impl Turn<'_> {
             )?;
             flow::next(tx, &run.conversation_id)?;
             return get(tx, &run.id);
+        }
+        use super::routine_report::Reported;
+        let report = match super::routine_report::reported(tx, run)? {
+            Some(Reported::Failure(reason)) => Some(json!({"routine_outcome": "failed", "reason": reason})),
+            reported if silent || matches!(reported, Some(Reported::Quiet)) && text.trim().is_empty() => {
+                tx.execute("UPDATE runs SET result=NULL WHERE id=?", [&run.id])?;
+                Some(json!({"routine_outcome": "quiet"}))
+            }
+            _ => None,
+        };
+        if let Some(report) = report {
+            flow::set_json(tx, &run.id, "data", &report)?;
+            if report["routine_outcome"] == "quiet"
+                && run.goal.as_ref().is_some_and(|g| !g.outcome.is_empty() || !g.criteria.is_empty())
+            {
+                tx.advance::<RunMachine>(&run.id, RunEvent::Check, None)?;
+                return get(tx, &run.id);
+            }
+            return flow::end(tx, &run.id, RunEvent::Finish, None);
+        }
+        if super::routine_report::applies(run)
+            && run.data.as_ref().is_some_and(|data| data["routine_outcome"] == "quiet")
+        {
+            // A goal check can ask for a new turn. Only the final turn can settle the occurrence.
+            tx.execute("UPDATE runs SET data=NULL WHERE id=?", [&run.id])?;
         }
         let form = if run.kind == RunKind::Ask
             && matches!(run.actor, Actor::Workflow { .. })

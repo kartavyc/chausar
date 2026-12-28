@@ -378,7 +378,12 @@ fn tell(app: &AppHandle, e: &Engine, told: &mut HashSet<String>, first: bool) {
     let several = spaces.len() > 1;
     for w in spaces.iter().filter(|w| w["state"] == "active") {
         let Some(ws) = w["id"].as_str() else { continue };
-        let Some(now) = e.call_in("notices.list", json!({}), Some(ws)) else { continue };
+        let input = if preferences.allows_reply_titles(notify::now()) {
+            json!({"reply_titles": true})
+        } else {
+            json!({})
+        };
+        let Some(now) = e.call_in("notices.list", input, Some(ws)) else { continue };
         let quiet = now["quiet"] == true;
         for n in now["list"].as_array().into_iter().flatten() {
             if now["workspace_id"] != ws {

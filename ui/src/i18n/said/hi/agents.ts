@@ -878,11 +878,13 @@ export const hi: Words = {
   "Remember something": "कुछ याद रखें",
   "Remove one of the links.": "जोड़ों में से कोई एक हटा दें।",
   "Reorder queued messages": "कतार के संदेशों का क्रम बदलें",
+  "Report a routine outcome": "नियमित काम का नतीजा बताएँ",
   "Save a skill": "स्किल सहेजें",
   "Save it as a file, and remember where it is.": "इसे फ़ाइल के रूप में सहेजें, और याद रखें कि वह कहाँ है।",
   "Say for how long: minutes or until.": "बताएँ कि कितनी देर के लिए: मिनट, या कब तक।",
   "Say how much more it may use.": "बताएँ कि यह और कितना इस्तेमाल कर सकता है।",
   "Say how much of an answer was heard": "बताएँ कि जवाब का कितना हिस्सा सुना गया",
+  "Say what is in the way.": "बताएँ कि काम किस वजह से रुका है।",
   "Say what to stop.": "बताएँ कि क्या रोकना है।",
   "Say which conversation this sits beside.": "बताएँ कि यह किस बातचीत के साथ रखा है।",
   "Say which run.": "बताएँ कि कौन सा काम।",
@@ -956,6 +958,7 @@ export const hi: Words = {
   "This key already belongs to a request that cannot be matched.":
     "इस कुंजी से पहले अनुरोध किया गया था। उसके साथ इस अनुरोध का मिलान नहीं हो सका।",
   "This piece of work has started too many others.": "इस काम ने बहुत सारे दूसरे काम शुरू कर दिए हैं।",
+  "The agent could not finish this.": "एजेंट यह काम पूरा नहीं कर सका।",
   "This piece of work may not use that tool.": "यह काम उस टूल का इस्तेमाल नहीं कर सकता।",
   "This agent’s tools do not allow it to check computer control.":
     "इस एजेंट को कंप्यूटर नियंत्रण की स्थिति जाँचने की अनुमति नहीं है।",

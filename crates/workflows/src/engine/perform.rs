@@ -648,6 +648,29 @@ async fn think(k: &Kernel, w: &Work, input: &Value) -> Report {
         };
     }
     let mut output = json!({"text": run["result"].as_str().unwrap_or_default(), "run_id": id});
+    if let Some(routine) = &w.run.routine_id
+        && w.node.id == "work"
+        && run["actor"]["kind"] == "workflow"
+        && run["actor"]["workflow_id"] == *routine
+        && run["actor"]["run_id"] == w.run.id
+        && run["actor"]["step"] == w.node.id
+    {
+        match run["data"]["routine_outcome"].as_str() {
+            Some("quiet") => {
+                output["nothing_new"] = json!(true);
+                return report(Verdict::out(output));
+            }
+            Some("failed") if w.node.kind == Kind::Agent => {
+                if let Some(reason) = run["data"]["reason"].as_str() {
+                    return report(Verdict::Fail(Error::conflict(reason).data(json!({
+                        "agent_run_id": id,
+                        "agent_id": run["agent_id"],
+                    }))));
+                }
+            }
+            _ => {}
+        }
+    }
     if !cfg.answer.is_empty() {
         // The agent has already had its chance to correct the answer. Check
         // and normalize it here too, but never start another agent run for it.

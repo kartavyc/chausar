@@ -176,4 +176,5 @@ pub(crate) fn register(s: &mut Setup) {
     question::register(o);
     local_file::register(o);
     teammate::register(o);
+    run::routine_report::register(o);
 }

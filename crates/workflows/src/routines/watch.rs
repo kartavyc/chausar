@@ -60,6 +60,9 @@ fn follow(
 /// What an occurrence came to say: the report of a routine with an end, or else its plain words.
 pub(super) fn report(run: &Run) -> Option<&str> {
     let out = run.output.as_ref()?;
+    if out["nothing_new"] == true {
+        return None;
+    }
     if run.input.get("routine_hash").is_some()
         && let Some(report) = out.pointer("/data/report").and_then(Value::as_str)
     {

@@ -59,6 +59,7 @@ const CORE: &[&str] = &[
     "runs.plan",
     "runs.goal",
     "runs.report",
+    run::routine_report::TOOL,
     "runs.wait",
     "runs.output",
     "view.show",
@@ -430,7 +431,9 @@ impl Toolbox {
             }
             let id = new_id("call");
             // An opaque selection belongs only to this request and its approval.
-            let saved = if matches!(spec.name.as_str(), CHANGE_FOLLOW_UP | crate::agent::profile_proposal::OP) {
+            let saved = if matches!(spec.name.as_str(),
+                CHANGE_FOLLOW_UP | crate::agent::profile_proposal::OP | run::routine_report::TOOL
+            ) {
                 json!({})
             } else {
                 redact::value(input)
@@ -649,6 +652,9 @@ impl ToolHost for Toolbox {
                 .recovery("Finish with what you have been given, and say what is missing."));
         }
         input = crate::own::private_input::safe_input(&name, input);
+        if name == run::routine_report::TOOL {
+            run::routine_report::clean_input(&mut input);
+        }
         if name == "tools.search" {
             let limit = input["limit"].as_u64().unwrap_or(12).clamp(1, 30) as usize;
             let hits = rank_tools(self.all().await?, input["query"].as_str().unwrap_or_default(), limit);

@@ -31,6 +31,7 @@ mod sign_in_notices;
 pub use review::FinishReview;
 mod routine_follow;
 pub use routine_follow::{RoutineFollow, RoutineFollowed};
+pub(crate) mod routine_report;
 mod routine_wake;
 pub(crate) use routine_wake::wait as wait_for_routine;
 pub use routine_wake::{RoutineCard, RoutineCardStatus};

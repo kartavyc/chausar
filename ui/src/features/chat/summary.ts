@@ -10,6 +10,7 @@ export function conversationPreview(preview: string): string {
   if (!type) return preview;
   if (type === "mmd" || type === "mermaid") return t("Flow diagram");
   if (type === "html") return t("Page preview");
+  if (type === "poster") return t("Post designs");
   if (!isChartLanguage(type)) return preview;
   const title =
     /\btitle\s*:\s*([^\n\r]+?)(?=\s+(?:type|unit|stacked|horizontal)\s*:|\s+[^\s,]+,|[\r\n]|$)/i.exec(

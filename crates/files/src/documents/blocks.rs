@@ -1,6 +1,6 @@
 //! Markdown read into a small block model that every output format renders from.
 
-use pulldown_cmark::{Alignment, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Span {
@@ -30,6 +30,33 @@ pub enum Align {
 
 pub fn plain(spans: &[Span]) -> String {
     spans.iter().map(|s| s.text.as_str()).collect()
+}
+
+/// Find a complete, top-level fenced block without treating quoted examples as replies.
+pub fn find_fenced_code<T>(md: &str, mut read: impl FnMut(&str, &str) -> Option<T>) -> Option<T> {
+    let mut depth = 0;
+    Parser::new(md).into_offset_iter().find_map(|(event, range)| match event {
+        Event::Start(tag) => {
+            depth += 1;
+            let Tag::CodeBlock(CodeBlockKind::Fenced(language)) = tag else { return None };
+            if depth != 1 {
+                return None;
+            }
+            let (opening, body) = md[range].split_once('\n')?;
+            let (body, closing) = body.rsplit_once('\n')?;
+            let marker = opening.as_bytes().first().copied()?;
+            let length = opening.bytes().take_while(|b| *b == marker).count();
+            let closing = closing.trim();
+            (closing.len() >= length && closing.bytes().all(|b| b == marker))
+                .then(|| read(&language, body))
+                .flatten()
+        }
+        Event::End(_) => {
+            depth -= 1;
+            None
+        }
+        _ => None,
+    })
 }
 
 pub fn parse(md: &str) -> Vec<Block> {

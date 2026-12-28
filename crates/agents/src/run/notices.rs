@@ -1,14 +1,19 @@
-//! What changed for this reader. Notices never contain prompts, agent names,
-//! task titles, reply previews or sign-in details.
+//! What changed for this reader. An opted-in device may ask for a finished visual reply's title.
 mod agent_preferences;
 pub(crate) use agent_preferences::apply_reader_levels;
 mod preferences;
 
 use chausar_kernel::people::agents::AgentLevel;
-use chausar_kernel::{Actor, Code, Ctx, Empty, Ms, Op, Result, Setup};
+use chausar_kernel::{Actor, Code, Ctx, Ms, Op, Result, Setup};
 use rusqlite::params;
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize, JsonSchema)]
+struct WorkNoticeAsk {
+    #[serde(default)]
+    reply_titles: bool,
+}
 
 #[derive(Serialize, JsonSchema)]
 struct WorkNotice {
@@ -16,9 +21,11 @@ struct WorkNotice {
     revision: String,
     conversation_id: Option<String>,
     at: Ms,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_title: Option<String>,
 }
 
-fn list(c: &Ctx) -> Result<Vec<WorkNotice>> {
+fn list(c: &Ctx, ask: WorkNoticeAsk) -> Result<Vec<WorkNotice>> {
     if !matches!(c.actor, Actor::Owner | Actor::Person { .. }) {
         return Err(chausar_kernel::people::nothing_here());
     }
@@ -34,16 +41,20 @@ fn list(c: &Ctx) -> Result<Vec<WorkNotice>> {
             false
         };
         let member = agent_preferences::member_key(c, device.as_deref());
+        let reply_titles = ask.reply_titles && !chausar_kernel::hold::is_held(&snapshot, ws)?;
         let sql = include_str!("notices/list.sql").replace("{open}", super::OPEN);
         let mut q = snapshot.prepare_cached(&sql)?;
-        let mut rows = q.query(params![ws, device, since, now, member])?;
+        let mut rows = q.query(params![ws, device, since, now, member, reply_titles])?;
         let mut out = Vec::new();
+        let mut finished = 0;
+        let mut candidate = None;
         'notice: while let Some(row) = rows.next()? {
             let mut notice = WorkNotice {
                 kind: row.get(0)?,
                 revision: row.get(1)?,
                 conversation_id: row.get(2)?,
                 at: row.get(3)?,
+                reply_title: None,
             };
             if let Some(id) = &notice.conversation_id {
                 // Model-client chats and any old branches belong to their own delivery path.
@@ -70,11 +81,23 @@ fn list(c: &Ctx) -> Result<Vec<WorkNotice>> {
             }
             let skip_finished: bool = row.get(5)?;
             if !skip_finished || notice.kind != "finished" {
+                if notice.kind == "finished" {
+                    finished += 1;
+                    if reply_titles && finished == 1 {
+                        candidate = row.get::<_, Option<String>>(7)?.map(|id| (out.len(), id));
+                    }
+                }
                 out.push(notice);
                 if out.len() == 100 {
                     break;
                 }
             }
+        }
+        if finished == 1
+            && let Some((index, id)) = candidate
+        {
+            out[index].reply_title = crate::conversation::reply_preview::message_title(&snapshot, &id)?
+                .filter(|title| crate::redact::safe_to_share(title));
         }
         Ok(out)
     })
@@ -94,6 +117,6 @@ pub(super) fn register(s: &mut Setup) {
     s.provide(std::sync::Arc::new(super::sign_in_notices::NOTICES));
     s.ops.add(
         Op::read("runs.notices", "Check for agent work updates").ui_only(),
-        |c: Ctx, _: Empty| async move { list(&c) },
+        |c: Ctx, ask: WorkNoticeAsk| async move { list(&c, ask) },
     );
 }

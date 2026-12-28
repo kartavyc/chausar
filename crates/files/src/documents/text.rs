@@ -219,7 +219,7 @@ pub fn html_text(html: &str) -> String {
     let mut skip: Option<String> = None;
     while let Some(i) = rest.find('<') {
         if skip.is_none() {
-            out.push_str(&entities(&rest[..i]));
+            out.push_str(&decode_html_entities(&rest[..i]));
         }
         let Some(j) = rest[i..].find('>') else { break };
         let tag = &rest[i + 1..i + j];
@@ -260,14 +260,14 @@ pub fn html_text(html: &str) -> String {
         }
     }
     if skip.is_none() {
-        out.push_str(&entities(rest));
+        out.push_str(&decode_html_entities(rest));
     }
     let collapsed: Vec<String> =
         out.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
     tidy(&collapsed.join("\n"))
 }
 
-fn entities(s: &str) -> String {
+pub fn decode_html_entities(s: &str) -> String {
     if !s.contains('&') {
         return s.to_string();
     }
@@ -276,7 +276,7 @@ fn entities(s: &str) -> String {
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);
         rest = &rest[i..];
-        let end = rest[..rest.len().min(12)].find(';');
+        let end = rest[..rest.floor_char_boundary(12)].find(';');
         let Some(end) = end else {
             out.push('&');
             rest = &rest[1..];

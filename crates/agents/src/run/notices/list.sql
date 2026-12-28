@@ -44,17 +44,31 @@ WITH RECURSIVE visible AS (
   SELECT chat,request,max(at) AS at,json_group_array(id) AS work
   FROM grouped_work GROUP BY chat,request
   HAVING max(busy)=0 AND max(at)>=?3
-), alerts(kind,revision,conversation_id,at,review_run,skip_finished,work) AS (
+), channel_replies AS (
+  SELECT s.chat,s.request,
+    CASE WHEN ?6 AND count(*)=1 THEN max(CASE WHEN m.turn=r.turn THEN m.id END) END AS reply
+  FROM settled s JOIN recent_groups g ON g.chat=s.chat AND g.request=s.request
+  JOIN family f ON f.chat=s.chat AND f.request=s.request
+  JOIN runs r ON r.id=f.id AND r.conversation_id=s.chat AND r.kind='chat' AND r.state='done'
+  JOIN visible a ON a.id=r.agent_id
+  JOIN conversations c ON c.id=s.chat
+  JOIN messages m ON m.run_id=r.id AND m.agent_id=r.agent_id
+  LEFT JOIN conversation_reads p ON p.conversation_id=c.id AND p.device_id=?2
+  WHERE (a.level='everything' OR (g.personal_finished AND a.level='needs_you'))
+    AND m.workspace_id=?1 AND m.conversation_id=s.chat AND m.state='complete' AND m.sender='agent'
+    AND m.seq>CASE WHEN ?2 IS NULL THEN c.read_upto ELSE coalesce(p.read_upto,0) END
+  GROUP BY s.chat,s.request
+), alerts(kind,revision,conversation_id,at,review_run,skip_finished,work,reply) AS (
   -- Work needing attention stays current until resolved. Ignore timed retries and approvals.
   SELECT CASE WHEN w.kind='owner' THEN 'question' ELSE 'connection' END,
-    w.id, r.conversation_id, w.created_at, NULL, 0, '[]'
+    w.id, r.conversation_id, w.created_at, NULL, 0, '[]', NULL
   FROM run_waits w JOIN runs r ON r.id=w.run_id
   JOIN visible a ON r.agent_id=a.id JOIN conversations c ON c.id=r.conversation_id
   WHERE w.workspace_id=?1 AND r.workspace_id=?1 AND c.workspace_id=?1 AND c.state<>'archived'
     AND a.level<>'nothing' AND w.state='open' AND r.state='waiting'
     AND (w.kind IN ('owner','connection') OR (w.kind='provider' AND w.until IS NULL))
   UNION ALL
-  SELECT 'stuck', t.id||':'||t.attempts, NULL, t.updated_at, NULL, 0, json_array(t.id)
+  SELECT 'stuck', t.id||':'||t.attempts, NULL, t.updated_at, NULL, 0, json_array(t.id), NULL
   FROM tasks t JOIN visible a ON a.id=t.agent_id
   WHERE t.workspace_id=?1 AND t.state IN ('stuck','failed') AND a.level<>'nothing'
     AND NOT EXISTS (SELECT 1 FROM paused WHERE conversation_id=t.conversation_id)
@@ -62,7 +76,13 @@ WITH RECURSIVE visible AS (
   SELECT CASE WHEN r.state='done' THEN 'finished' ELSE 'stopped' END,
     r.id||':'||r.updated_at, r.conversation_id, r.updated_at,
     CASE WHEN a.review AND c.kind='direct' AND r.kind='chat' AND r.state='done' THEN r.id END,
-    r.kind='chat' AND (channel.channel_quiet OR a.level<>'everything'), '[]'
+    r.kind='chat' AND (channel.channel_quiet OR a.level<>'everything'), '[]',
+    CASE WHEN ?6 AND r.kind='chat' AND r.state='done' THEN (
+      SELECT m.id FROM messages m WHERE m.run_id=r.id AND m.turn=r.turn AND m.agent_id=r.agent_id
+        AND m.workspace_id=?1 AND m.conversation_id=c.id AND m.state='complete' AND m.sender='agent'
+        AND m.seq>CASE WHEN ?2 IS NULL THEN c.read_upto ELSE coalesce(p.read_upto,0) END
+      ORDER BY m.seq DESC LIMIT 1
+    ) END
   FROM runs r JOIN visible a ON r.agent_id=a.id JOIN conversations c ON c.id=r.conversation_id
   JOIN conversations channel ON channel.id=coalesce(c.channel_id,c.id) AND channel.workspace_id=c.workspace_id
   LEFT JOIN conversation_reads p ON p.conversation_id=c.id AND p.device_id=?2
@@ -77,23 +97,13 @@ WITH RECURSIVE visible AS (
             AND m.run_id=r.id AND m.state='complete' AND m.sender='agent'
             AND m.seq>CASE WHEN ?2 IS NULL THEN c.read_upto ELSE coalesce(p.read_upto,0) END))))
   UNION ALL
-  SELECT 'finished', 'channel:'||s.chat||':'||s.request, s.chat, s.at, NULL, 0, s.work
-  FROM settled s JOIN conversations c ON c.id=s.chat
-  JOIN recent_groups g ON g.chat=s.chat AND g.request=s.request
-  LEFT JOIN conversation_reads p ON p.conversation_id=c.id AND p.device_id=?2
+  SELECT 'finished', 'channel:'||s.chat||':'||s.request, s.chat, s.at, NULL, 0, s.work, m.reply
+  FROM settled s JOIN channel_replies m ON m.chat=s.chat AND m.request=s.request
   WHERE NOT EXISTS (
     SELECT 1 FROM channel_route_requests pending
     WHERE pending.id=s.request AND pending.conversation_id=s.chat AND pending.workspace_id=?1 AND pending.state='pending'
-  ) AND EXISTS (
-    SELECT 1 FROM family f JOIN runs r ON r.id=f.id JOIN visible a ON a.id=r.agent_id
-    JOIN messages m ON m.run_id=r.id AND m.agent_id=r.agent_id
-    WHERE f.chat=s.chat AND f.request=s.request AND r.conversation_id=s.chat
-      AND r.kind='chat' AND r.state='done'
-      AND (a.level='everything' OR (g.personal_finished AND a.level='needs_you'))
-      AND m.workspace_id=?1 AND m.conversation_id=s.chat AND m.state='complete' AND m.sender='agent'
-      AND m.seq>CASE WHEN ?2 IS NULL THEN c.read_upto ELSE coalesce(p.read_upto,0) END
   )
 )
-SELECT kind,revision,conversation_id,at,review_run,skip_finished,work FROM alerts
+SELECT kind,revision,conversation_id,at,review_run,skip_finished,work,reply FROM alerts
 WHERE NOT EXISTS (SELECT 1 FROM paused WHERE paused.conversation_id=alerts.conversation_id)
 ORDER BY kind='finished',at DESC,revision DESC

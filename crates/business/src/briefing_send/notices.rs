@@ -3,7 +3,7 @@
 //! tagged with it so a second look replaces it rather than adds one; several requests at once are
 //! one notice; a thing that is settled is no longer listed, and the screens take its notice away.
 //! In the workspace's language (or the one asked for), because a notice from the system has no
-//! screen to translate it. Nothing here is written by a model.
+//! screen to translate it. An opted-in reader can include a plain title from a finished reply.
 
 use super::{quiet_until, settings, waiting, workspace_words};
 use crate::util;
@@ -24,13 +24,16 @@ pub struct NoticesAsk {
     /// `en` or `hi`. The workspace's language when left out.
     #[serde(default)]
     pub language: Option<String>,
+    /// The device permits notification previews. Off when omitted.
+    #[serde(default)]
+    pub reply_titles: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct NoticeLine {
     /// What it is about, stable while it is open: the notice is tagged with it.
     pub key: String,
-    /// `needs_you`, `assigned`, `briefing`, `enquiries`, `watch`, `agent_help`, `agent_done` or `ai_sign_in`.
+    /// `needs_you`, `assigned`, `briefing`, `enquiries`, `watch`, `agent_help`, `agent_done`, `routine_failed` or `ai_sign_in`.
     pub kind: String,
     pub title: String,
     pub body: String,
@@ -68,7 +71,7 @@ pub async fn now(c: &Ctx, ask: NoticesAsk) -> Result<NoticesNow> {
         })?;
         let lang = ask.language.filter(|l| l == "en" || l == "hi").unwrap_or(lang);
         let mut list = Vec::new();
-        add_work_updates(c, &mut list, hi(&lang)).await;
+        add_work_updates(c, &mut list, hi(&lang), ask.reply_titles && !quiet).await;
         return Ok(NoticesNow { workspace_id: ws, workspace: name, quiet, list });
     }
     let (name, lang, quiet, briefings, floods, watches) = c.read(|db| {
@@ -187,7 +190,7 @@ pub async fn now(c: &Ctx, ask: NoticesAsk) -> Result<NoticesNow> {
         });
     }
 
-    add_work_updates(c, &mut list, hi).await;
+    add_work_updates(c, &mut list, hi, ask.reply_titles && !quiet).await;
 
     for b in briefings {
         list.push(NoticeLine {
@@ -255,6 +258,9 @@ pub async fn now(c: &Ctx, ask: NoticesAsk) -> Result<NoticesNow> {
             at,
         });
     }
+    if matches!(c.actor, Actor::Owner) {
+        list.extend(reported_routine_failures(c, &ws, now - DAY, hi)?);
+    }
     if matches!(c.actor, Actor::Owner)
         && let Some(source) = c.k.ext::<ModelSignInNotices>()
     {
@@ -286,6 +292,39 @@ pub async fn now(c: &Ctx, ask: NoticesAsk) -> Result<NoticesNow> {
     Ok(NoticesNow { workspace_id: ws, workspace: name, quiet, list })
 }
 
+fn reported_routine_failures(c: &Ctx, ws: &str, since: Ms, hi: bool) -> Result<Vec<NoticeLine>> {
+    c.read(|db| {
+        let mut q = db.prepare_cached(
+            "SELECT e.data->>'$.reported_run', e.at FROM events e
+             WHERE e.workspace_id=?1 AND e.topic='routines' AND e.kind='trouble' AND e.at>?2
+               AND e.data->>'$.reported_run' IS NOT NULL
+               AND NOT EXISTS(SELECT 1 FROM events gone WHERE gone.entity_id=e.entity_id AND gone.seq>e.seq
+                 AND gone.workspace_id=e.workspace_id AND gone.topic=e.topic
+                 AND (gone.kind IN ('trouble','finished') OR (gone.kind='state'
+                   AND gone.data->>'$.event' IN ('pause','remove','resume','recover'))))
+             ORDER BY e.seq DESC LIMIT 20",
+        )?;
+        let rows = q.query_map(params![ws, since], |r| {
+            let id: String = r.get(0)?;
+            let (title, body) = if hi {
+                ("नियमित काम पूरा नहीं हुआ", "कारण देखने के लिए इस बार का काम खोलें।")
+            } else {
+                ("A routine could not finish", "Open the run to see why.")
+            };
+            Ok(NoticeLine {
+                key: format!("routine-failure:{id}"),
+                kind: "routine_failed".into(),
+                title: title.into(),
+                body: body.into(),
+                path: format!("/workflows/runs/{id}"),
+                things: vec![id],
+                at: r.get(1)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    })
+}
+
 pub(super) fn claim(c: &Ctx, revision: &str) -> Result<Option<bool>> {
     let ws = c.workspace()?;
     if !matches!(c.actor, Actor::Owner) {
@@ -300,17 +339,18 @@ pub(super) fn claim(c: &Ctx, revision: &str) -> Result<Option<bool>> {
     })
 }
 
-async fn add_work_updates(c: &Ctx, list: &mut Vec<NoticeLine>, hi: bool) {
-    if c.k.ops().get("runs.notices").is_some()
-        && let Ok(Value::Array(work)) = Box::pin(c.call("runs.notices", json!({}))).await
-    {
-        work_updates(list, &work, hi);
+async fn add_work_updates(c: &Ctx, list: &mut Vec<NoticeLine>, hi: bool, reply_titles: bool) {
+    if c.k.ops().get("runs.notices").is_some() {
+        let input = if reply_titles { json!({"reply_titles": true}) } else { json!({}) };
+        if let Ok(Value::Array(work)) = Box::pin(c.call("runs.notices", input)).await {
+            work_updates(list, &work, hi, reply_titles);
+        }
     }
 }
 
 // Keep a burst to two notices at most, one for work which needs help and
-// one for finished work. Never echo a run title, a question or a sign-in.
-fn work_updates(list: &mut Vec<NoticeLine>, work: &[Value], hi: bool) {
+// one for finished work. Only a single finished reply can have a visual title.
+fn work_updates(list: &mut Vec<NoticeLine>, work: &[Value], hi: bool, reply_titles: bool) {
     for done in [false, true] {
         let mut rows = work.iter().filter(|row| (row["kind"] == "finished") == done).peekable();
         let Some(first) = rows.peek().copied() else { continue };
@@ -352,6 +392,8 @@ fn work_updates(list: &mut Vec<NoticeLine>, work: &[Value], hi: bool) {
                     (_, false) => "Open the chat to see the result.",
                     (_, true) => "नतीजा देखने के लिए चैट खोलें।",
                 };
+                let words =
+                    if done && reply_titles { first["reply_title"].as_str().unwrap_or(words) } else { words };
                 (words, format!("/chat/{id}"))
             }
             _ => (

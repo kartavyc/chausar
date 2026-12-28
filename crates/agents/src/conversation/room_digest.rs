@@ -26,7 +26,11 @@ macro_rules! unread {
            AND (u.due_at IS NOT NULL OR u.digest_id IS NOT NULL))
          AND NOT EXISTS (SELECT 1 FROM message_parts p WHERE p.message_id=m.id AND p.idx=0
            AND ((p.body->>'$.type'='room_digest' AND p.body->>'$.count_unread'=0)
-             OR (p.body->>'$.type'='automated_update' AND p.body->>'$.attention'='silent')))"
+             OR (p.body->>'$.type'='automated_update' AND p.body->>'$.attention'='silent')))
+         AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.id=m.run_id AND r.workspace_id=m.workspace_id
+           AND r.turn=m.turn AND r.state='done' AND r.kind='ask'
+           AND r.actor->>'$.kind'='workflow' AND r.actor->>'$.workflow_id' GLOB 'rtn_*'
+           AND r.actor->>'$.step'='work' AND r.data->>'$.routine_outcome'='quiet')"
     };
 }
 pub(super) use unread;

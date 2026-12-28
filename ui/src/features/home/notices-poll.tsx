@@ -29,12 +29,14 @@ export function NoticesPoll() {
   const here = useWorkspace().id;
   const spaces = useOp("workspaces.list", {}, { enabled: has });
   const lang = language();
+  const replyTitles = on && previews && !muted;
+  const request = { language: lang, ...(replyTitles ? { reply_titles: true } : {}) };
   const lists = useQueries({
     queries: (spaces.data ?? [])
       .filter((w) => w.state === "active")
       .map((w) => ({
-        queryKey: ["notices.list", w.id, lang],
-        queryFn: () => engine.call("notices.list", { language: lang }, { workspace: w.id }),
+        queryKey: ["notices.list", w.id, lang, replyTitles],
+        queryFn: () => engine.call("notices.list", request, { workspace: w.id }),
         refetchInterval: EVERY,
         refetchIntervalInBackground: on,
         enabled: has,
@@ -145,7 +147,7 @@ function tell(
   open: () => void,
 ) {
   // The engine writes a request's summary in English; a Hindi screen reads it in Hindi where it can.
-  const body = said(n.body);
+  const body = n.kind === "agent_done" ? n.body : said(n.body);
   if (document.hasFocus()) {
     if (!["needs_you", "agent_done", "agent_help"].includes(n.kind))
       toast({ title, about: body, action: { label: said("Open it"), run: open } });

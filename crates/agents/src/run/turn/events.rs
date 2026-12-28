@@ -5,7 +5,7 @@ use crate::agent;
 use crate::context::{Assembled, Session};
 use crate::conversation::folder_access;
 use crate::redact;
-use crate::run::{flow, holds, live};
+use crate::run::{flow, holds, live, routine_report};
 use crate::toolbox;
 use crate::types::*;
 use chausar_kernel::{Code, Error, Result};
@@ -77,14 +77,17 @@ impl Turn<'_> {
                 }
                 self.writer.model(model)?;
             }
-            TurnEvent::TextDelta { item, text } => self.writer.delta(&item, &text, false)?,
+            TurnEvent::TextDelta { item, text } => self.text_delta(&item, &text)?,
             TurnEvent::Thinking { item, text } => self.writer.delta(&item, &text, true)?,
             TurnEvent::Text { item, text, last } => {
+                self.routine_text.remove(&item);
                 if !text.trim().is_empty() {
                     if last || self.last_words.is_none() {
                         self.last_words = Some(text.clone());
                     }
-                    self.writer.item(&item, Part::Text { text })?;
+                    if !routine_report::applies(&self.run) || !routine_report::no_update(&text) {
+                        self.writer.item(&item, Part::Text { text })?;
+                    }
                 }
             }
             TurnEvent::ToolStarted { call, name, title, input } => {
@@ -122,7 +125,9 @@ impl Turn<'_> {
                     self.observe_private_tool(call)?;
                     return Ok(());
                 }
-                if name == "messages.ask" && crate::own::private_input::sensitive(&input) {
+                if name == routine_report::TOOL
+                    || name == "messages.ask" && crate::own::private_input::sensitive(&input)
+                {
                     return Ok(());
                 }
                 self.tool_step(ToolStep::Started { call, name, title, input })?;
@@ -177,6 +182,20 @@ impl Turn<'_> {
             TurnEvent::Notice { text } => self.writer.add(None, Part::Note { text })?,
         }
         Ok(())
+    }
+
+    fn text_delta(&mut self, item: &str, text: &str) -> Result<()> {
+        if routine_report::applies(&self.run) {
+            let pending = self.routine_text.entry(item.into()).or_insert_with(|| Some(String::new()));
+            if let Some(prefix) = pending {
+                prefix.push_str(text);
+                if routine_report::possible_marker(prefix) {
+                    return Ok(());
+                }
+                return self.writer.delta(item, &pending.take().unwrap_or_default(), false);
+            }
+        }
+        self.writer.delta(item, text, false)
     }
 
     fn tool_step(&mut self, step: ToolStep) -> Result<()> {

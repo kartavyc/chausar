@@ -6,7 +6,7 @@ import { offer, posters, selectedPoster, type PosterLink } from "./business-data
 import { t } from "@/i18n";
 import { Code } from "@/kit/code";
 import { ChatApp } from "./apps";
-import { PageReader } from "./file-preview";
+import { inertPage, PageReader } from "./file-preview";
 import { FlowPreview } from "./flow-preview";
 import { nativeChart, readChart, isNativeChart } from "./chart-data";
 import { SpecialPlot } from "./special-plot";
@@ -102,7 +102,7 @@ export function VisualReply({ language, source, line }: { language: string; sour
       </>
     );
   const pin = chart && origin && line ? { ...origin, fence: { line, chart } } : undefined;
-  const title = chart?.title || chart?.header.slice(1).join(", ");
+  const title = (chart && titleText(chart.title)) || chart?.header.slice(1).join(", ");
   return (
     <div className="my-3 min-w-0 text-base">
       {formBlock ? (
@@ -138,15 +138,46 @@ export function VisualReply({ language, source, line }: { language: string; sour
           <FlowPreview source={source} />
         </ChatApp>
       ) : (
-        <ChatApp title={t("Page preview")}>
-          <PageReader html={source} />
-        </ChatApp>
+        <HtmlReply source={source} titled={line !== undefined} />
       )}
       <details className="text-sm">
         <summary className="w-fit cursor-pointer text-mute hover:text-fg">{t("Source")}</summary>
         <Code className="mt-2" value={source} />
       </details>
     </div>
+  );
+}
+
+const headElements = new Set(["base", "link", "meta", "script", "style"]);
+
+function titleText(text: string) {
+  const words = text.replace(/\s+/gu, " ").trim();
+  if (/[\p{Cc}\p{Cs}\u061c\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(words)) return;
+  const characters = Array.from(words);
+  return characters.length <= 140 ? words : characters.slice(0, 139).join("") + "…";
+}
+
+function pageTitle(page: DocumentFragment) {
+  // The template parser flattens document wrappers. Only look at leading HTML metadata.
+  for (const node of page.childNodes) {
+    if (
+      node.nodeType === Node.COMMENT_NODE ||
+      (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim())
+    )
+      continue;
+    if (!(node instanceof Element) || node.namespaceURI !== "http://www.w3.org/1999/xhtml") break;
+    if (node.localName === "title") return titleText(node.textContent ?? "");
+    if (!headElements.has(node.localName)) break;
+  }
+}
+
+function HtmlReply({ source, titled }: { source: string; titled: boolean }) {
+  const page = useMemo(() => inertPage(source), [source]);
+  const title = titled ? pageTitle(page) : undefined;
+  return (
+    <ChatApp title={title || t("Page preview")}>
+      <PageReader page={page} />
+    </ChatApp>
   );
 }
 
@@ -173,7 +204,7 @@ function Designs({
       </ul>
     );
   return (
-    <ChatApp title={t("Post designs")}>
+    <ChatApp title={(ideas.length === 1 && titleText(ideas[0]!.headline)) || t("Post designs")}>
       <Suspense fallback={<Waiting />}>
         <PosterBoard key={link.source} options={ideas} link={link} review={review} />
       </Suspense>

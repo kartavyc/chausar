@@ -43,3 +43,15 @@ it("opens the current AI account in Settings from a desktop sign-in notice", () 
     expect(destination({ ...signIn, path })).toBeUndefined();
   }
 });
+
+it("opens only the occurrence named by a routine failure notice", () => {
+  const failure = {
+    kind: "routine_failed",
+    key: "routine-failure:wfr_17",
+    path: "/workflows/runs/wfr_17",
+  };
+  expect(destination(failure)).toBe(failure.path);
+  for (const path of ["/", "/workflows/runs/wfr_18", "/workflows/runs/wfr_17?open=more", "//other.test"]) {
+    expect(destination({ ...failure, path })).toBeUndefined();
+  }
+});

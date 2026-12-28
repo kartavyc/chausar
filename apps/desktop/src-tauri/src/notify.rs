@@ -41,6 +41,10 @@ impl Preferences {
         self.enabled && self.muted_until <= now
     }
 
+    pub(super) fn allows_reply_titles(&self, now: u64) -> bool {
+        self.previews && self.allows(now)
+    }
+
     pub(super) fn text<'a>(&self, title: &'a str, body: &'a str) -> (&'a str, &'a str) {
         if self.previews {
             (title, body)
@@ -277,12 +281,14 @@ mod tests {
         let path = dir.join("device.json");
         let mut prefs = Preferences::read(&path).unwrap();
         assert!(prefs.enabled);
+        assert!(!prefs.allows_reply_titles(0));
         assert_eq!(
             prefs.text("Request · Team", "Private name"),
             ("Chausar", "Open Chausar to see the update.")
         );
         assert_eq!(prefs.text("अपडेट · Team", "Private name"), ("Chausar", "अपडेट देखने के लिए Chausar खोलें।"));
         prefs.change(Change::Previews { on: true }, 0).unwrap();
+        assert!(prefs.allows_reply_titles(0));
         prefs.save(&path).unwrap();
         assert_eq!(
             Preferences::read(&path).unwrap().text("Request · Team", "Private name"),
@@ -303,9 +309,10 @@ mod tests {
 
     #[test]
     fn mute_has_a_deadline_and_can_end_early() {
-        let mut prefs = Preferences { enabled: true, previews: false, muted_until: 0 };
+        let mut prefs = Preferences { enabled: true, previews: true, muted_until: 0 };
         prefs.change(Change::Mute { minutes: 60 }, 12).unwrap();
         assert!(!prefs.allows(3_600_011));
+        assert!(!prefs.allows_reply_titles(3_600_011));
         assert!(prefs.allows(3_600_012));
         assert!(prefs.change(Change::Mute { minutes: 61 }, 20).is_err());
         prefs.change(Change::Mute { minutes: 0 }, 20).unwrap();
