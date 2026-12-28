@@ -2,6 +2,17 @@ import type { Words } from "../../said-match";
 
 /** What the computer crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Request a window control handoff": "विंडो का नियंत्रण माँगें",
+  "Review one window for control": "नियंत्रण देने के लिए एक विंडो की जाँच करें",
+  "Allow attended window control": "निगरानी में विंडो के नियंत्रण की अनुमति दें",
+  "Confirm the window handoff is attended": "पुष्टि करें कि विंडो का नियंत्रण निगरानी में है",
+  "End the window control handoff": "विंडो का नियंत्रण वापस लें",
+  "Scroll the approved window": "मंज़ूर की गई विंडो स्क्रॉल करें",
+  "The window handoff changed or ended. Ask again on the paired device.":
+    "विंडो का नियंत्रण बदल गया या समाप्त हो गया। जोड़े गए डिवाइस से दोबारा अनुमति माँगें।",
+  "This host cannot hand off window control.": "यह कंप्यूटर विंडो का नियंत्रण दूसरे डिवाइस को नहीं दे सकता।",
+  "Window input could not be confirmed. The handoff ended.":
+    "विंडो में की गई क्रिया की पुष्टि नहीं हुई। विंडो का नियंत्रण वापस ले लिया गया।",
   "A disk still exists for this computer. Restoring it would overwrite files.":
     "इस कंप्यूटर की एक डिस्क अभी मौजूद है। बहाली से उसकी फ़ाइलें मिट जाएँगी।",
   "Assign an agent before repairing this remote computer.":

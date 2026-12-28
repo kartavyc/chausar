@@ -763,6 +763,7 @@ impl Kernel {
             model_request: None,
             desktop_question: None,
             direct_saved_signins: None,
+            client_connection: None,
             actor,
             workspace: workspace.map(str::to_string),
             cancel: self.0.stop.child_token(),
@@ -813,6 +814,24 @@ enum OptionalFetch {
     Running,
 }
 
+/// The transport's connection identity for operations that must end on disconnect.
+#[derive(Clone)]
+pub struct ClientConnection(Arc<CancellationToken>);
+
+impl ClientConnection {
+    pub fn new(closed: CancellationToken) -> Self {
+        Self(Arc::new(closed))
+    }
+
+    pub fn is_open(&self) -> bool {
+        !self.0.is_cancelled()
+    }
+
+    pub fn matches(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// Authority, workspace and cancellation for one line of work.
 #[derive(Clone)]
 pub struct Ctx {
@@ -828,6 +847,7 @@ pub struct Ctx {
     desktop_question: Option<String>,
     /// Only set in the context passed to a single saved sign-in handler.
     direct_saved_signins: Option<crate::saved_signins::Direct>,
+    client_connection: Option<ClientConnection>,
     workspace: Option<String>,
     pub cancel: CancellationToken,
     yes: Option<String>,
@@ -844,6 +864,15 @@ pub struct Ctx {
     held: Arc<std::sync::atomic::AtomicBool>,
 }
 impl Ctx {
+    pub fn with_client_connection(mut self, connection: ClientConnection) -> Self {
+        self.client_connection.get_or_insert(connection);
+        self
+    }
+
+    pub fn client_connection(&self) -> Option<&ClientConnection> {
+        self.client_connection.as_ref().filter(|connection| connection.is_open())
+    }
+
     pub fn with_desktop_question(mut self, key: String) -> Self {
         self.desktop_question = Some(key);
         self

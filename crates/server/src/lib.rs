@@ -537,9 +537,14 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
         _ => None,
     };
     let revoked = session.as_ref().map(|(_, t)| t.clone()).unwrap_or_default();
+    let closed = app.k.stopping().child_token();
+    let _reader_life = closed.clone().drop_guard();
+    let writer_life = closed.clone().drop_guard();
+    let client = chausar_kernel::kernel::ClientConnection::new(closed.clone());
     // From that moment nothing more goes out but the goodbye: no news, no answer still under way.
     let cut = revoked.clone();
     let mut writer = tokio::spawn(async move {
+        let _writer_life = writer_life;
         loop {
             let v = tokio::select! {
                 biased;
@@ -564,6 +569,7 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
         let msg = tokio::select! {
             m = stream.next() => m,
             _ = revoked.cancelled() => {
+                closed.cancel();
                 // The feed and every call still under way stop first; the writer says goodbye.
                 if let Some(f) = feed.take() {
                     f.abort();
@@ -579,6 +585,9 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
             }
         };
         let Some(Ok(msg)) = msg else { break };
+        if matches!(&msg, Message::Close(_)) {
+            closed.cancel();
+        }
         let Message::Text(text) = msg else { continue };
         match serde_json::from_str::<Incoming>(&text) {
             Ok(Incoming::Call { id, op, input, workspace }) => {
@@ -590,7 +599,8 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
                     .k
                     .ctx(actor.clone(), workspace.as_deref())
                     .with_device(device.as_deref(), !remote || tls)
-                    .with_remote_origin(remote);
+                    .with_remote_origin(remote)
+                    .with_client_connection(client.clone());
                 let (tx, done) = (tx.clone(), calls.clone());
                 let task = tokio::spawn(async move {
                     let reply = match ctx.call(&op, input).await {
@@ -635,6 +645,7 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
             }
         }
     }
+    closed.cancel();
     if let Some(f) = feed {
         f.abort();
     }

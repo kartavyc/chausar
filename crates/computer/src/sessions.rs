@@ -24,6 +24,7 @@ struct ComputerUse {
 #[derive(Serialize, JsonSchema)]
 struct ComputerSessions {
     active: Vec<ComputerUse>,
+    handoff: crate::handoff::HandoffStatus,
     view_role: crate::view::ViewRole,
     view: Option<crate::view::WindowView>,
     view_starts: u64,
@@ -127,7 +128,8 @@ pub(crate) fn touch(c: &Ctx, ws: &str, key: &str, app: &str, pid: Option<i32>) -
     let (start, revision) = c.write(|tx| {
         automatic(c, tx, ws)?;
         available(c, tx, ws)?;
-        if !allowed(tx, ws, key)? || crate::task::selected(c, tx, ws)?.is_some_and(|p| !p.matches(key, pid)) {
+        let selected = crate::task::selected(c, tx, ws)?;
+        if !allowed(tx, ws, key)? || selected.as_ref().is_some_and(|p| !p.matches(key, pid)) {
             return Err(Error::new(Code::Denied, "The owner has not allowed that app."));
         }
         let (state, was): (String, Option<String>) =
@@ -153,6 +155,7 @@ pub(crate) fn touch(c: &Ctx, ws: &str, key: &str, app: &str, pid: Option<i32>) -
             ))?;
         }
         let revision = tx.query_row("SELECT revision FROM computer_control WHERE id=?", [&id], |r| r.get(0))?;
+        crate::handoff::observe(c, tx, ws, revision, selected.is_some())?;
         Ok((start, revision))
     })?;
     if start {
@@ -200,6 +203,7 @@ pub(crate) fn clear(tx: &Tx, id: &str) -> Result<()> {
 /// A previous screen must review the handover again before resuming.
 pub(crate) fn restart(k: &Kernel) -> Result<()> {
     k.db().write(|tx| {
+        crate::handoff::end(k, tx, None)?;
         crate::view::stop(k, tx, None, "restart")?;
         let rows = tx
             .prepare("SELECT id,workspace_id FROM computer_control WHERE state='agent'")?
@@ -217,6 +221,7 @@ pub(crate) fn restart(k: &Kernel) -> Result<()> {
 
 fn stop_all(c: &Ctx) -> Result<()> {
     let stopped = c.write(|tx| {
+        crate::handoff::end(&c.k, tx, None)?;
         crate::view::stop(&c.k, tx, None, "stopped")?;
         let ids = tx
             .prepare("SELECT id FROM workspaces")?
@@ -259,6 +264,7 @@ pub(crate) fn emergency(k: &Kernel) -> Result<()> {
 /// transaction, so an intervening real action always extends the session.
 fn expire(k: &Kernel) -> Result<()> {
     crate::view::expire(k)?;
+    crate::handoff::expire(k)?;
     let now = k.now();
     let due: bool = k.db().read(|db| {
         Ok(db.query_row(
@@ -355,6 +361,7 @@ pub(crate) fn register(s: &mut Setup) {
             }
             Ok(ComputerSessions {
                 active,
+                handoff: crate::handoff::status(&c)?,
                 starts,
                 view_role,
                 view,

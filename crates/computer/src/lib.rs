@@ -8,6 +8,7 @@ mod capability;
 pub mod checked;
 mod desktop;
 pub mod forget;
+mod handoff;
 pub mod judge;
 pub mod keys;
 pub mod listing;
@@ -77,6 +78,7 @@ impl Module for ComputerModule {
         ops::register(s);
         sessions::register(s);
         task::register(s);
+        handoff::register(s);
         view::register(s);
         activity::register(s);
         sandbox::register(s);

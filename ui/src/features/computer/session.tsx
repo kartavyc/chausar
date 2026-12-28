@@ -1,13 +1,26 @@
 import { Monitor, OctagonX } from "lucide-react";
-import { useAction, useHas, useOp, useWorkspace, useChosenWorkspace } from "@/engine";
+import type { UseQueryResult } from "@tanstack/react-query";
+import {
+  useAction,
+  useHas,
+  useOp,
+  useWorkspace,
+  useChosenWorkspace,
+  type EngineError,
+  type Output,
+} from "@/engine";
 import { t } from "@/i18n";
 import { Button, IconButton } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { go, usePlace } from "@/shell/router";
 import { viewLabel } from "./live";
+import type { Handoff } from "./handoff";
 
 /** Only session state is needed to draw the bar, never a picture or a window list. */
-export function useComputerSessions() {
+export function useComputerSessions(): UseQueryResult<
+  Output<"computer.sessions"> & { handoff?: Handoff },
+  EngineError
+> {
   const owner = useOwner();
   return useOp(
     "computer.sessions",
@@ -35,18 +48,28 @@ export function ComputerSession({ separate = false }: { separate?: boolean }) {
   const end = useAction("computer.view_end");
   const [, choose] = useChosenWorkspace();
   const view = sessions.data?.view;
+  const handoff = sessions.data?.handoff?.request;
   const active = sessions.data?.active[0];
-  const elsewhere = view ? view.workspace_id !== ws : active && active.workspace_id !== ws;
+  const current = handoff ?? view ?? active;
+  const elsewhere = current && current.workspace_id !== ws;
   const state = global ? active?.state : status.data?.state;
-  if (!owner || path === "/settings/computer" || (!view && state !== "agent" && state !== "person"))
+  if (
+    !owner ||
+    path === "/settings/computer" ||
+    (!handoff && !view && state !== "agent" && state !== "person")
+  )
     return null;
-  const label = view
-    ? viewLabel(view.state)
-    : active && elsewhere
-      ? t("Computer in use in {workspace}", { workspace: active.workspace })
-      : state === "person"
-        ? t("Handed to you")
-        : t("An agent is in control");
+  const label = handoff
+    ? handoff.active
+      ? t("Window control is active")
+      : t("Window control requested")
+    : view
+      ? viewLabel(view.state)
+      : active && elsewhere
+        ? t("Computer in use in {workspace}", { workspace: active.workspace })
+        : state === "person"
+          ? t("Handed to you")
+          : t("An agent is in control");
   return (
     <div
       className={
@@ -61,7 +84,7 @@ export function ComputerSession({ separate = false }: { separate?: boolean }) {
         aria-label={label}
         className="min-w-0 shrink! bg-accent-soft text-accent-text"
         onClick={() => {
-          if (view && elsewhere) choose(view.workspace_id);
+          if (current && elsewhere) choose(current.workspace_id);
           go("/settings/computer");
         }}
       >

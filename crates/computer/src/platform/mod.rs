@@ -156,8 +156,9 @@ pub enum WindowScroll {
 /// native dispatch can prove the same window, its current visibility, the OS
 /// permission and an attended host indicator with a working Stop control.
 pub trait WindowControl: Send + Sync {
-    /// Nonblocking. A replacement, permission loss or visibility interruption
-    /// permanently retires the generation, even if the window ID is reused.
+    /// Nonblocking. A process or window replacement, permission loss, visibility
+    /// interruption or loss of the active indicator permanently retires the
+    /// generation, even if the PID and window ID are both reused.
     fn generation(&self, app: &App, window: &Window, attended: bool) -> Option<u64>;
 
     /// Dispatch one bounded scroll. Check the attended generation and

@@ -272,6 +272,7 @@ fn advance(c: &Ctx, ws: &str, ev: ControlEvent, reason: Option<&str>, expected: 
         // The handover message belongs only to the active request, never to the transition log.
         let note = if ev == ControlEvent::HandOver { None } else { reason };
         let next = tx.advance::<ControlMachine>(&id, ev, note)?;
+        crate::handoff::end(&c.k, tx, Some(ws))?;
         if next == ControlState::Stopped {
             task::revoke(&c.k, ws, None);
             crate::view::stop(&c.k, tx, Some(ws), "stopped")?;
@@ -857,6 +858,7 @@ pub fn register(s: &mut Setup) {
             )?;
             let event = if i.allowed { "allowed" } else { "forbidden" };
             if !i.allowed {
+                crate::handoff::end(&c.k, tx, Some(&ws))?;
                 task::revoke(&c.k, &ws, Some(&i.app));
                 crate::view::stop(&c.k, tx, Some(&ws), "revoked")?;
             }
@@ -1293,13 +1295,14 @@ fn inside(r: [f64; 4], b: [f64; 4]) -> bool {
 }
 
 pub fn stop(c: &Ctx, ws: &str) -> Result<()> {
-    if let Ok(n) = native(c) {
-        n.0.put_back();
-    }
+    let n = native(c).ok();
     let (s, ..) = state(c, ws)?;
     if s != ControlState::Stopped {
         advance(c, ws, ControlEvent::Stop, Some("emergency stop"), None)?;
         history(c, ws, None, &json!({"do": "stop"}), "done");
+    }
+    if let Some(n) = n {
+        n.0.put_back();
     }
     Ok(())
 }

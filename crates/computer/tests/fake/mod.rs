@@ -5,7 +5,9 @@
 use chausar_computer::ComputerModule;
 use chausar_computer::ops::Native;
 use chausar_computer::platform::windows::Session;
-use chausar_computer::platform::{App, Capture, Computer, LiveView, MenuCmd, Node, Permissions, Window};
+use chausar_computer::platform::{
+    App, Capture, Computer, LiveView, MenuCmd, Node, Permissions, Window, WindowControl, WindowScroll,
+};
 use chausar_kernel::{Autonomy, Ctx, Error, Kernel, Module, Result, Setup, testkit};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
@@ -33,6 +35,8 @@ pub struct World {
     pub focus_unreadable: bool,
     pub generation: Option<u64>,
     pub indicator: bool,
+    pub window_control: bool,
+    pub process_start: Option<u64>,
     pub session: Option<Session>,
     pub permissions: Option<Permissions>,
     pub during_windows: Option<Box<dyn FnOnce() + Send>>,
@@ -69,6 +73,8 @@ impl Default for World {
             focus_unreadable: false,
             generation: None,
             indicator: false,
+            window_control: false,
+            process_start: None,
             session: None,
             permissions: None,
             during_windows: None,
@@ -130,10 +136,49 @@ impl LiveView for Fake {
     }
 
     fn capture_window(&self, app: &App, window: &Window, generation: u64, sharing: bool) -> Result<Vec<u8>> {
-        if self.generation(app, window, sharing) != Some(generation) {
+        if LiveView::generation(self, app, window, sharing) != Some(generation) {
             return Err(Error::unavailable("fixture window changed"));
         }
         self.screenshot(Capture::Window(app, window))
+    }
+}
+
+fn control_generation(world: &World, app: &App, window: &Window, attended: bool) -> Option<u64> {
+    if !world.window_control
+        || (attended && !world.indicator)
+        || world.permissions.as_ref().is_some_and(|p| !p.control)
+        || world.session.is_some_and(|s| s != Session::Unlocked)
+        || &world.app != app
+        || !world.windows.contains(window)
+    {
+        return None;
+    }
+    world.generation
+}
+
+impl WindowControl for Fake {
+    fn generation(&self, app: &App, window: &Window, attended: bool) -> Option<u64> {
+        control_generation(&self.0.lock().unwrap(), app, window, attended)
+    }
+
+    fn scroll_window(
+        &self,
+        app: &App,
+        window: &Window,
+        generation: u64,
+        direction: WindowScroll,
+        authorized: &dyn Fn() -> bool,
+    ) -> Result<()> {
+        let mut w = self.0.lock().unwrap();
+        if control_generation(&w, app, window, true) != Some(generation) || !authorized() {
+            return Err(Error::unavailable("fixture control interrupted"));
+        }
+        let direction = match direction {
+            WindowScroll::Up => "up",
+            WindowScroll::Down => "down",
+        };
+        w.did.push(format!("window {} scroll {direction}", window.id));
+        Ok(())
     }
 }
 
@@ -143,6 +188,13 @@ impl Computer for Fake {
     }
     fn live_view(&self) -> Option<&dyn LiveView> {
         self.0.lock().unwrap().generation.map(|_| self as &dyn LiveView)
+    }
+    fn window_control(&self) -> Option<&dyn WindowControl> {
+        self.0.lock().unwrap().window_control.then_some(self as &dyn WindowControl)
+    }
+    fn process_start(&self, pid: i32) -> Option<u64> {
+        let w = self.0.lock().unwrap();
+        (w.app.pid == pid).then_some(w.process_start).flatten()
     }
     fn permissions(&self) -> Permissions {
         if let Some(p) = self.0.lock().unwrap().permissions.clone() {

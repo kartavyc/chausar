@@ -144,6 +144,11 @@ impl Access {
         c: &Ctx,
         f: impl FnOnce() -> Result<T> + Send + 'static,
     ) -> Result<T> {
+        let handoff_lease = crate::handoff::ordinary_input(c)?;
+        let f = move || {
+            let _handoff_lease = handoff_lease;
+            f()
+        };
         let Some((desktop, _)) = &self.0 else { return blocking(f).await };
         let lease = Arc::new(self.lease()?);
         self.check(c)?;

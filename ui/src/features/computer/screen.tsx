@@ -8,6 +8,7 @@ import { Activity, LastAction } from "./activity";
 import { useAccess, useOpenApps } from "./access";
 import { ComputerHost, useComputerSessions } from "./session";
 import { WindowSharing } from "./view";
+import { WindowHandoff } from "./handoff";
 import { StopShortcut } from "./shortcut";
 import { RemoteMachines } from "./remote-machines";
 import { useNarrow } from "@/shell/layout";
@@ -44,7 +45,16 @@ export default function ComputerSettings() {
     <>
       {sharing ? (
         <Load query={sessions}>
-          {(s) => (s.view_role === "host" ? <LocalSettings /> : <WindowSharing />)}
+          {(s) =>
+            s.view_role === "host" ? (
+              <LocalSettings />
+            ) : (
+              <>
+                <WindowHandoff />
+                <WindowSharing />
+              </>
+            )
+          }
         </Load>
       ) : (
         <LocalSettings />
@@ -90,6 +100,7 @@ function LocalSettings() {
             </Button>
           ))}
       </div>
+      <WindowHandoff />
       <WindowSharing />
       {elsewhere && <ComputerHost />}
       <Load query={status}>

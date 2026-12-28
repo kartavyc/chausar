@@ -90,11 +90,15 @@ pub(crate) fn current(c: &Ctx) -> Result<Option<Pick>> {
 }
 
 impl Pick {
+    pub(crate) fn app(&self) -> &App {
+        &self.app
+    }
+
     pub(crate) fn matches(&self, key: &str, pid: Option<i32>) -> bool {
         pid == Some(self.app.pid) && key == safety::key(&self.app)
     }
 
-    fn verify(&self, c: &Ctx, n: &dyn Computer) -> Result<()> {
+    pub(crate) fn verify(&self, c: &Ctx, n: &dyn Computer) -> Result<()> {
         let pid = self.app.pid;
         if n.open_app(pid)?.as_ref() != Some(&self.app)
             || n.process_start(pid) != Some(self.started)

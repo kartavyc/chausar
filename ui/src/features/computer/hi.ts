@@ -1,4 +1,27 @@
 export const hi = {
+  "Window control handoff": "विंडो का नियंत्रण सौंपें",
+  "Review in the task workspace": "काम के कार्यक्षेत्र में जाँचें",
+  "Window control is active": "विंडो का नियंत्रण सक्रिय है",
+  "Window control requested": "विंडो का नियंत्रण माँगा गया है",
+  "Starting window control": "विंडो का नियंत्रण शुरू हो रहा है",
+  "Give up control": "नियंत्रण छोड़ें",
+  "The agent is paused. Choose Hand back when you want it to continue.":
+    "एजेंट रुका हुआ है। उसे आगे बढ़ाने के लिए नियंत्रण वापस दें चुनें।",
+  "Scroll up": "ऊपर स्क्रॉल करें",
+  "Scroll down": "नीचे स्क्रॉल करें",
+  "The person at the computer needs to allow control.": "कंप्यूटर पर मौजूद व्यक्ति को नियंत्रण की अनुमति देनी होगी।",
+  "Ask to scroll one window during a private computer task.":
+    "निजी कंप्यूटर कार्य के दौरान एक विंडो को स्क्रॉल करने की अनुमति माँगें।",
+  "Request window control": "विंडो का नियंत्रण माँगें",
+  "A paired owner can ask to scroll one window during a private computer task.":
+    "जोड़े गए डिवाइस का मालिक निजी कंप्यूटर कार्य के दौरान एक विंडो स्क्रॉल करने की अनुमति माँग सकता है।",
+  "Window to control": "जिस विंडो का नियंत्रण देना है",
+  "Review window": "विंडो की जाँच करें",
+  "Allow this device to scroll this window for up to 15 seconds. The agent pauses until you hand back.":
+    "इस डिवाइस को 15 सेकंड तक इस विंडो को स्क्रॉल करने दें। आपका नियंत्रण वापस देने तक एजेंट रुका रहेगा।",
+  "Picture sharing needs its own approval. Leaving this screen ends the handoff.":
+    "तस्वीर साझा करने के लिए अलग अनुमति चाहिए। इस स्क्रीन से जाने पर नियंत्रण वापस ले लिया जाएगा।",
+  "Allow window control": "विंडो के नियंत्रण की अनुमति दें",
   Recover: "कंप्यूटर वापस पाएँ",
   "Recovery needs attention": "कंप्यूटर की रिकवरी पर ध्यान दें",
   "Recovering computer": "कंप्यूटर की रिकवरी हो रही है",

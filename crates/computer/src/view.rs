@@ -140,13 +140,13 @@ fn pending(live: bool) -> ViewState {
     if live { ViewState::LiveWaiting } else { ViewState::Waiting }
 }
 
-fn viewer(c: &Ctx) -> Result<&str> {
+pub(crate) fn viewer(c: &Ctx) -> Result<&str> {
     c.protected_device().filter(|_| c.actor == Actor::Owner).ok_or_else(|| {
         Error::new(Code::Denied, "Only a paired owner can request a window over a secure connection.")
     })
 }
 
-fn device(k: &Kernel, db: &Connection, id: &str) -> Result<Option<OwnerDevice>> {
+pub(crate) fn device(k: &Kernel, db: &Connection, id: &str) -> Result<Option<OwnerDevice>> {
     k.ext::<OwnerDevices>().map_or(Ok(None), |f| (f.0)(db, id))
 }
 
