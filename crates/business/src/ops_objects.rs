@@ -11,6 +11,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+const CREATE: &str = "objects.create";
+
 /// Reserved for the transaction that binds the reviewed fee letter to a billing customer.
 pub const JOB_SEARCH_FEE_REVIEW_SOURCE: &str = "playbooks.job_search_fee_bind:price_reviewed";
 
@@ -186,14 +188,14 @@ pub fn register(s: &mut Setup) {
         },
     );
     o.add(
-        Op::write("objects.create", "Create a record").facts_in(crate::says::of("objects.create"))
+        Op::write(CREATE, "Create a record").facts_in(crate::says::of(CREATE))
             .ready(general_create)
             .describe("Create a record. Agents use objects.customer_create for customers and leads. Fields are checked against the type; relation fields take the other record's id.")
             .facts(|v| Facts { summary: Some(format!("Create a {}", id_of(v, "type"))), ..Default::default() }),
         |c: Ctx, i: Create| async move {
             check_source(i.source.as_deref())?;
             let ws = c.workspace()?.to_string();
-            c.write(|tx| {
+            c.write_with_approval_result(CREATE, |tx| {
                 let t = types::get(tx, &ws, &i.type_)?;
                 crm_guard::create(&c, tx, &ws, &t, &i)?;
                 crate::writers::check(&c.actor, &t, &i.fields, true)?;
