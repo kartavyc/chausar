@@ -81,7 +81,7 @@ test("one customer's sources, agreements and payments open the exact records", a
   for (const [button, target, detail] of [
     [leads.getByRole("button", { name }), "entry:" + lead.id, "Blue ink samples"],
     [contracts.getByRole("button", { name: "Binding agreement" }), "entry:" + contract.id, "₹7,300"],
-    [plans.getByRole("button", { name: "Ink subscription" }), "doc:" + plan.id, "Ink refill"],
+    [plans.getByRole("button", { name: /^Ink subscription(?: |$)/ }), "doc:" + plan.id, "Ink refill"],
     [payments.getByRole("button", { name: "Receipt P-42" }), "doc:" + paid.id, "Reference"],
     [
       panel.getByRole("button", { name: "Customer record and sources" }),
@@ -253,18 +253,21 @@ test("edit a customer's repeating bill without changing its currency or other li
 
   const saved = (await app.call("objects.get", { id: plan.id }, ws)) as Obj;
   expect(saved.version).toBeGreaterThan(plan.version);
+  const { ends_on, ...continuing } = original;
+  expect(plan.fields.ends_on).toBe(ends_on);
+  expect(saved.fields).not.toHaveProperty("ends_on");
   expect(saved.fields).toMatchObject({
-    ...original,
+    ...continuing,
     title: "Quarterly paper delivery",
     every: "quarter",
     day: 15,
     starts_on: "2099-02-15",
-    ends_on: null,
     lines: [{ ...original.lines[0], unit_minor: 10529 }],
   });
   await page.reload();
   await plans.getByRole("button", { name: "Edit terms for Quarterly paper delivery" }).click();
   await expect(price).toHaveValue("105.29");
+  await expect(dialog.getByLabel("End date")).toHaveValue("");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(plans.getByRole("button", { name: "Edit terms for Quarterly paper delivery" })).toBeFocused();
 });
