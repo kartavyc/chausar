@@ -5,6 +5,7 @@ import { t } from "@/i18n";
 import { Button, Time, confirm, useNow } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { ChangeWorkspaces } from "./device-workspaces";
+import { TeamOwnerAccess } from "./team-owner-access";
 import { TeamRemoval, type TeamRemovalTarget } from "./team-removal";
 import { sameAccess } from "./team-setup";
 
@@ -25,6 +26,8 @@ export function TeamAccess({ teams, workspaces, devices, pending, add }: Props) 
   const { data: operations } = useOperations();
   const removalSupported =
     operations?.has("devices.preview_remove_team_member") && operations.has("devices.remove_team_member");
+  const ownerAccessSupported =
+    operations?.has("devices.review_owner_access") && operations.has("devices.end_owner_access");
   const [editing, set] = useState<Device>();
   const [removing, setRemoving] = useState<TeamRemovalTarget>();
   const approve = useAction("devices.confirm_team_device");
@@ -41,6 +44,7 @@ export function TeamAccess({ teams, workspaces, devices, pending, add }: Props) 
           "Owners can read all chats. Give an extra device only to the same person. It can read their earlier work.",
         )}
       </p>
+      {owner && ownerAccessSupported && <TeamOwnerAccess />}
       {teams.flatMap((team) =>
         (
           [

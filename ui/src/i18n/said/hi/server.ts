@@ -180,6 +180,11 @@ export const hi: Words = {
     "टीम की पहुँच बदल गई है। मौजूदा डिवाइस और निमंत्रण की फिर से समीक्षा करें।",
   "Review removing a teammate": "टीम सदस्य को हटाने की समीक्षा करें",
   "Remove a teammate from this workspace": "टीम सदस्य को इस कार्यक्षेत्र से हटाएँ",
+  "Review who has owner access": "मालिक की पहुँच किसके पास है, इसकी समीक्षा करें",
+  "End owner access on other devices": "दूसरे डिवाइस पर मालिक की पहुँच समाप्त करें",
+  "Only the owner on this computer can end owner access.":
+    "मालिक की पहुँच सिर्फ़ इस कंप्यूटर पर मौजूद मालिक समाप्त कर सकते हैं।",
+  "Choose a device that should lose owner access.": "वह डिवाइस चुनें जिसकी मालिक वाली पहुँच हटानी है।",
   "Give the custom role a name of up to 80 characters.": "कस्टम भूमिका को 80 अक्षरों तक का नाम दें।",
   "A custom role in this workspace already has that name.": "इस कार्यक्षेत्र में उस नाम की कस्टम भूमिका पहले से है।",
   "Choose a linked member device for this custom role.": "इस कस्टम भूमिका के लिए सदस्य का कोई जुड़ा डिवाइस चुनें।",

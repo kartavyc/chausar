@@ -16,6 +16,7 @@ mod integration_policy;
 pub(crate) mod invites;
 pub(crate) mod key_requests;
 pub(crate) mod model_keys;
+mod owner_access;
 pub(crate) use agent_access::MIGRATION as AGENT_ACCESS;
 pub use audience::{check_upload, team_access};
 pub use chat_colours::own_reader as workspace_reader;
@@ -393,6 +394,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
     integration_policy::register(s);
     team_access::register(s);
     team_removal::register(s, sessions.clone());
+    owner_access::register(s, sessions.clone());
     audience::register(s);
     chat_colours::register(s);
     direct::register(s);

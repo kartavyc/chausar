@@ -1,5 +1,6 @@
 import { workspacePauseHi } from "./workspace-pause-hi";
 import { teamAuditHi } from "./team-audit-hi";
+import { teamOwnerAccessHi } from "./team-owner-access-hi";
 import { deviceCustomRolesHi } from "./device-custom-roles-hi";
 import { learningHi } from "./learning-hi";
 import { usageHi } from "./usage-hi";
@@ -12,6 +13,7 @@ export const hi = {
   ...serverProvisioningHi,
   ...workspacePauseHi,
   ...teamAuditHi,
+  ...teamOwnerAccessHi,
   ...instanceTransferHi,
   "Workspace name": "कार्यक्षेत्र का नाम",
   "Server storage": "सर्वर स्टोरेज",
