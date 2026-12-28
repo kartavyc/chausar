@@ -91,6 +91,23 @@ impl Acp {
         }
         let mut current = found.iter().find(|m| m.is_default).map(|m| m.id.clone());
         let mut options = about["configOptions"].clone();
+        // Some programs acknowledge the change but return their previous (possibly paid)
+        // model. Never send a prompt when the reply contradicts an explicit choice.
+        let confirm = |reply: &Value| -> Result<()> {
+            if let Some(want) = req.model.as_deref().filter(|m| *m != "default") {
+                let mut reported = reply["configOptions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|o| o["category"] == "model")
+                    .filter_map(|o| o["currentValue"].as_str())
+                    .chain(reply["models"]["currentModelId"].as_str());
+                if reported.any(|model| model != want) {
+                    return Err(fault::no_model(&self.about.id, &self.about.name, Some(want)));
+                }
+            }
+            Ok(())
+        };
         if let Some(want) = req.model.as_deref().filter(|m| *m != "default" && current.as_deref() != Some(*m))
         {
             if !found.iter().any(|m| m.id == want) {
@@ -111,6 +128,7 @@ impl Acp {
                     .await?
                 }
             };
+            confirm(&set)?;
             if set["configOptions"].is_array() {
                 options = set["configOptions"].clone(); // each model has its own thinking levels
             }
@@ -121,8 +139,9 @@ impl Acp {
             && o["currentValue"] != value
         {
             let p = json!({ "sessionId": session, "configId": o["id"], "value": value });
-            if let Err(e) = Self::call(live, "session/set_config_option", p, QUICK).await {
-                tracing::debug!(provider = self.about.id, %e, "kept its own thinking level");
+            match Self::call(live, "session/set_config_option", p, QUICK).await {
+                Ok(set) => confirm(&set)?,
+                Err(e) => tracing::debug!(provider = self.about.id, %e, "kept its own thinking level"),
             }
         }
         Ok(current)

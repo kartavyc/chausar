@@ -43,7 +43,7 @@ fn fixture() {
                 "session/new" => {
                     assert_eq!(p["mcpServers"], json!([]));
                     let ids = [PAID, FIRST_FREE, CHOSEN_FREE];
-                    if role == "grouped" {
+                    if role != "legacy" {
                         json!({ "sessionId": "fixture", "configOptions": [{
                             "category": "model", "id": "model", "type": "select", "currentValue": PAID,
                             "options": [{ "group": "fixture", "name": "Fixture", "options": ids.map(|id| json!({ "value": id, "name": id })) }]
@@ -56,10 +56,14 @@ fn fixture() {
                 }
                 "session/delete" => json!({}),
                 "session/set_model" | "session/set_config_option" => {
-                    let selected = if role == "grouped" { &p["value"] } else { &p["modelId"] };
+                    let selected = if role != "legacy" { &p["value"] } else { &p["modelId"] };
                     assert_eq!(selected, CHOSEN_FREE);
-                    model = CHOSEN_FREE;
-                    json!({})
+                    if role == "unchanged" {
+                        json!({ "configOptions": [{ "category": "model", "currentValue": PAID }] })
+                    } else {
+                        model = CHOSEN_FREE;
+                        json!({})
+                    }
                 }
                 "session/prompt" => {
                     assert_eq!(model, CHOSEN_FREE);
@@ -94,7 +98,7 @@ fn methods(path: &Path) -> Vec<String> {
 
 #[tokio::test]
 async fn opencode_discovers_and_tests_the_selected_model_only_after_consent() {
-    for role in ["legacy", "grouped"] {
+    for role in ["legacy", "grouped", "unchanged"] {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path();
         let acp = backend(role, path);
@@ -145,6 +149,13 @@ async fn opencode_discovers_and_tests_the_selected_model_only_after_consent() {
 
         let tested =
             owner.call("providers.test", json!({ "id": "opencode", "model": CHOSEN_FREE })).await.unwrap();
+        if role == "unchanged" {
+            assert_eq!(tested["ok"], false);
+            assert!(methods(path).iter().any(|m| m == "session/set_config_option"));
+            assert!(!methods(path).iter().any(|m| m == "session/prompt"));
+            k.shutdown().await;
+            continue;
+        }
         assert_eq!(tested["ok"], true);
         assert_eq!(tested["provider"]["works_here"], false);
         assert_eq!(methods(path).iter().filter(|m| *m == "session/prompt").count(), 1);
