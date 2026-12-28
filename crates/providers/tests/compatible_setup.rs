@@ -5,7 +5,7 @@ use axum::{
     Json, Router,
     routing::{get, post},
 };
-use chausar_kernel::{Actor, Code, Kernel, testkit};
+use chausar_kernel::{Actor, Clock, Code, Kernel, testkit};
 use chausar_providers::{Choice, ProviderHub, manage::Providers, models::Kind};
 use serde_json::{Value, json};
 use std::{
@@ -17,8 +17,8 @@ use std::{
     time::Duration,
 };
 use support::{
-    api::{Say, Server, says, speak, sse},
-    desk::op,
+    api::{Say, Seen, Server, says, speak, sse},
+    desk::{one, op},
 };
 use tokio::sync::Notify;
 use tracing::{
@@ -314,6 +314,163 @@ async fn saving_and_refreshing_a_catalogue_never_load_a_model() {
             path => panic!("unexpected catalogue path {path}"),
         }
     }
+    assert_no_echo_in_diagnostics(&k);
+    k.shutdown().await;
+}
+
+fn assert_protocol_auth(request: &Seen, protocol: &str, key: &str) {
+    if protocol == "messages" {
+        assert_eq!(request.headers["x-api-key"], key);
+        assert!(!request.headers["anthropic-version"].is_empty());
+        assert!(!request.headers.contains_key("authorization"));
+    } else {
+        assert_eq!(request.headers["authorization"], format!("Bearer {key}"));
+        assert!(!request.headers.contains_key("x-api-key"));
+        assert!(!request.headers.contains_key("anthropic-version"));
+    }
+}
+
+#[tokio::test]
+async fn each_custom_protocol_uses_its_saved_wire_after_restart() {
+    let home = testkit::temp_home();
+    let start =
+        || testkit::open(home.clone(), Clock::manual(testkit::START), vec![Box::new(Providers::known(&[]))]);
+    let k = start();
+    k.start().await.unwrap();
+    let mut connections = Vec::new();
+    let model = "gateway-model";
+    for (protocol, kind, root, endpoint, input_field) in [
+        ("chat_completions", Kind::Compatible, "/v1", "/chat/completions", "messages"),
+        ("responses", Kind::OpenAi, "/gateway/v2", "/responses", "input"),
+        ("messages", Kind::Anthropic, "/v1", "/messages", "messages"),
+    ] {
+        let discovery = format!("{root}/models");
+        let server = Server::start(vec![]).await.always(Say::Stream(speak(kind, &says("ready")))).page(
+            &discovery,
+            200,
+            json!({"data":[{"id":model, "name":A_KEY}, {"id":A_KEY}]}),
+        );
+        let mut add = json!({"name":protocol, "base_url":format!("{}{root}/", server.url), "key":A_KEY});
+        if protocol != "chat_completions" {
+            add["protocol"] = json!(protocol);
+        }
+        let p = op(&k, "providers.add", add).await.unwrap();
+        assert_eq!(p["protocol"], protocol);
+        assert_eq!(p["models"].as_array().unwrap().len(), 1);
+        assert_eq!(p["models"][0]["id"], model);
+        assert_eq!(p["models"][0]["name"], model);
+        let id = p["id"].as_str().unwrap().to_owned();
+        if protocol == "messages" {
+            let change = op(&k, "providers.connect", json!({"id":id, "protocol":"responses"})).await;
+            match change {
+                Ok(p) => assert_eq!(p["protocol"], protocol),
+                Err(e) => assert_eq!(e.code, Code::InvalidInput),
+            }
+        }
+        assert_eq!(server.count(), 0);
+        let asked = server.asked.lock().unwrap().clone();
+        assert!(!asked.is_empty());
+        for request in asked {
+            assert_eq!(request.path, discovery);
+            assert_protocol_auth(&request, protocol, A_KEY);
+        }
+        connections.push((id, protocol, format!("{root}{endpoint}"), input_field, server));
+    }
+    k.shutdown().await;
+
+    let k = start();
+    k.start().await.unwrap();
+    for (id, protocol, path, input_field, server) in connections {
+        assert_eq!(one(&k, &id).await["protocol"], protocol);
+        let tested = op(&k, "providers.test", json!({"id":id, "model":model})).await.unwrap();
+        assert_eq!(tested["ok"], true);
+        {
+            let seen = server.seen.lock().unwrap();
+            assert_eq!(seen.len(), 1);
+            let request = &seen[0];
+            assert_eq!(request.path, path);
+            assert_protocol_auth(request, protocol, A_KEY);
+            assert_eq!(request.body["model"], model);
+            assert_eq!(request.body["stream"], true);
+            assert!(request.body[input_field].is_array());
+        }
+        if protocol == "messages" {
+            let asked = server.asked.lock().unwrap().len();
+            let reconnected = op(
+                &k,
+                "providers.connect",
+                json!({"id":id, "key":B_KEY, "manual_model":"manual-gateway-model"}),
+            )
+            .await
+            .unwrap();
+            assert_eq!(reconnected["state"], "ready");
+            assert_eq!(reconnected["protocol"], protocol);
+            assert_eq!(reconnected["manual_model"], "manual-gateway-model");
+            assert_eq!(server.asked.lock().unwrap().len(), asked);
+            let seen = server.seen.lock().unwrap();
+            assert_eq!(seen.len(), 2);
+            assert_eq!(seen[1].path, path);
+            assert_eq!(seen[1].body["model"], "manual-gateway-model");
+            assert_protocol_auth(&seen[1], protocol, B_KEY);
+        }
+    }
+    assert_no_echo_in_diagnostics(&k);
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn custom_protocol_failures_bound_discovery_and_never_switch_wires() {
+    let server = Server::start(vec![Say::Fail(
+        404,
+        vec![],
+        json!({"type":"error", "error":{"type":"not_found_error", "message":format!("model: {ECHO}: {A_KEY}")}}),
+    )])
+    .await
+    .always(ready("gateway-model"))
+    .page("/v1/models", 200, json!({"data":[{"id":"gateway-model"}]}))
+    .page(
+        "/oversized/v1/models",
+        200,
+        json!({"data":[{"id":"gateway-model"}], "metadata":"x".repeat(1024 * 1024)}),
+    );
+    let k = testkit::kernel(vec![Box::new(Providers::known(&[]))]).await;
+    let add = |root| {
+        json!({"name":"Gateway", "base_url":format!("{}{root}", server.url),
+               "protocol":"messages", "key":A_KEY, "test_model":"gateway-model"})
+    };
+    let oversized = op(&k, "providers.add", add("/oversized/v1")).await.unwrap_err();
+    assert_eq!(oversized.code, Code::Conflict);
+    assert_eq!(server.count(), 0);
+    {
+        let asked = server.asked.lock().unwrap();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].path, "/oversized/v1/models");
+        assert_protocol_auth(&asked[0], "messages", A_KEY);
+    }
+
+    let error = op(&k, "providers.add", add("/v1")).await.unwrap_err();
+    assert_eq!(error.code, Code::NotFound);
+    let diagnostic = format!("{error:?}");
+    assert!(diagnostic.contains("custom server response omitted"));
+    assert!(!diagnostic.contains(A_KEY) && !diagnostic.contains(ECHO));
+    {
+        let seen = server.seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].path, "/v1/messages");
+        assert_protocol_auth(&seen[0], "messages", A_KEY);
+    }
+
+    // Leave the key out so both forms are safe to submit even if validation regresses.
+    let mut native = json!({"name":"Named fixture", "service":"openai"});
+    let missing_key = op(&k, "providers.add", native.clone()).await.unwrap_err();
+    native["protocol"] = json!("chat_completions");
+    let invalid = op(&k, "providers.add", native).await.unwrap_err();
+    assert_eq!(invalid.code, Code::InvalidInput);
+    assert_ne!(invalid.message, missing_key.message);
+    let command =
+        json!({"name":"Program fixture", "command":"unused-fixture-command", "protocol":"chat_completions"});
+    assert_eq!(op(&k, "providers.add", command).await.unwrap_err().code, Code::InvalidInput);
+    assert_eq!(op(&k, "providers.list", json!({})).await.unwrap(), json!([]));
     assert_no_echo_in_diagnostics(&k);
     k.shutdown().await;
 }
