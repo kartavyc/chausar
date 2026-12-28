@@ -39,7 +39,7 @@ async fn owner_choices_are_shared_across_workspaces_and_reject_stale_edits() {
 
     let override_off = set(&owner, Some(&here), "off").await;
     assert_eq!(override_off["choice"], "off");
-    let member = owner.with_actor(Actor::Person { device_id: "fixture".into(), role: Role::Member });
+    let member = d.owner().with_actor(Actor::Person { device_id: "fixture".into(), role: Role::Member });
     assert!(member.call(READ, json!({})).await.is_err());
     assert!(member.call(WRITE, json!({ "previous": on, "choice": "off" })).await.is_err());
     for op in ["settings.get", "settings.set"] {
