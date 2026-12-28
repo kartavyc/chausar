@@ -93,7 +93,7 @@ CREATE TABLE market_report_drafts (
     ]
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Installation {
     pub id: String,
     pub kind: String,
@@ -140,6 +140,16 @@ pub fn get(c: &Connection, ws: &str, id: &str) -> Result<Installation> {
         &format!("SELECT {COLS} FROM market_installations WHERE id=?1 AND workspace_id=?2"),
         params![id, ws],
         row,
+    )
+    .optional()?
+    .ok_or_else(|| Error::not_found("installation", id))
+}
+
+pub(crate) fn with_previous(c: &Connection, ws: &str, id: &str) -> Result<(Installation, Option<String>)> {
+    c.query_row(
+        &format!("SELECT {COLS}, previous FROM market_installations WHERE id=?1 AND workspace_id=?2"),
+        params![id, ws],
+        |r| Ok((row(r)?, r.get("previous")?)),
     )
     .optional()?
     .ok_or_else(|| Error::not_found("installation", id))

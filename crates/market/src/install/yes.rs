@@ -7,7 +7,7 @@
 
 use super::plan::{self, ItemKind, Plan};
 use super::run::{self, ItemStatus, Source};
-use super::{grants, keep, update};
+use super::{grants, keep, lease, update};
 use crate::format::{PermissionRule, Playbook};
 use chausar_kernel::shown::Shown;
 use chausar_kernel::{Ctx, Error, Result};
@@ -198,9 +198,10 @@ pub async fn install(c: Ctx, v: Value) -> Result<Vec<Shown>> {
 pub async fn update(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     let mut i: update::UpdateInput = serde_json::from_value(v.clone())
         .map_err(|_| Error::invalid("Name the installation and the new version."))?;
-    i.dry_run = true;
+    let _lease = lease::existing(&c, &i.installation, false)?;
     let (files, how) = i.source.files()?;
-    let dry = update::update(&c, i.clone()).await?;
+    i.source = Source { path: None, files: Some(files.clone()) };
+    let dry = update::review(&c, i.clone()).await?;
     if !dry.conflicts.is_empty() {
         return Err(Error::invalid(format!(
             "Your changes and the new version differ in {}; settle them first.",
@@ -233,13 +234,15 @@ pub async fn update(c: Ctx, v: Value) -> Result<Vec<Shown>> {
 /// `playbooks.rollback`: the version it goes back to, and what that changes, as for an update.
 pub async fn rollback(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     let id = v["installation"].as_str().unwrap_or_default().to_string();
-    let ws = c.workspace()?.to_string();
-    let inst = c.read(|db| crate::store::get(db, &ws, &id))?;
-    let back = update::back(&c, &inst).await?;
-    let pb = run::parse(&back.files)?;
+    let _lease = lease::existing(&c, &id, false)?;
+    let (inst, back) = update::rollback_review(&c, &id).await?;
+    let pb = run::parse(&back.previous.files)?;
     let mut out = vec![
         Shown::new("Playbook", inst.title.clone()),
-        Shown::change("Version", inst.version.clone(), back.version.clone()),
+        Shown {
+            digest: Some(back.fingerprint),
+            ..Shown::change("Version", inst.version.clone(), back.previous.version)
+        },
     ];
     if back.parts.is_empty() {
         out.push(Shown::new("Changes", "Nothing changes in what it made."));

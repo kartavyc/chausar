@@ -1,7 +1,7 @@
 //! The install, resume, activate, pause and remove operations.
 
 use super::plan::{self, Item, ItemKind, Plan};
-use super::{InstallEvent, InstallMachine};
+use super::{InstallEvent, InstallMachine, lease};
 use crate::format::Playbook;
 use crate::{load, report::Report, store};
 use chausar_kernel::{Ctx, Effect, Error, Op, Result, Setup, new_id};
@@ -166,7 +166,7 @@ fn save_items(c: &Ctx, id: &str, items: &[Placed], error: Option<&str>) -> Resul
     let j = serde_json::to_string(items).map_err(Error::internal)?;
     c.write(|tx| {
         tx.execute(
-            "UPDATE market_installations SET items=?1, error=?2, updated_at=?3 WHERE id=?4",
+            "UPDATE market_installations SET items=?1, error=?2, updated_at=max(?3, updated_at+1) WHERE id=?4",
             params![j, error, tx.now, id],
         )?;
         Ok(())
@@ -174,7 +174,17 @@ fn save_items(c: &Ctx, id: &str, items: &[Placed], error: Option<&str>) -> Resul
 }
 
 fn advance(c: &Ctx, id: &str, e: InstallEvent, why: Option<&str>) -> Result<()> {
-    c.write(|tx| tx.advance::<InstallMachine>(id, e, why).map(|_| ()))
+    c.write(|tx| {
+        // Reviews use the timestamp as a revision, including when two writes share a clock tick.
+        let updated_at: i64 =
+            tx.query_row("SELECT updated_at FROM market_installations WHERE id=?1", [id], |r| r.get(0))?;
+        tx.advance::<InstallMachine>(id, e, why)?;
+        tx.execute(
+            "UPDATE market_installations SET updated_at=max(updated_at, ?2) WHERE id=?1",
+            params![id, updated_at.saturating_add(1)],
+        )?;
+        Ok(())
+    })
 }
 
 fn created(items: &[Placed]) -> BTreeMap<String, String> {
@@ -562,6 +572,7 @@ pub fn register(s: &mut Setup) {
                 })
                 .collect();
             let id = new_id("ins");
+            let _lease = lease::acquire(&c, &id, true)?;
             let files_j = serde_json::to_string(&files).map_err(Error::internal)?;
             let answers: Map<String, Value> = i.answers.into_iter().collect();
             c.write(|tx| {
@@ -588,6 +599,7 @@ pub fn register(s: &mut Setup) {
             .shows_or(super::yes::resume)
             .timeout(300),
         |c: Ctx, i: ById| async move {
+            let _lease = lease::existing(&c, &i.installation, true)?;
             advance(&c, &i.installation, InstallEvent::Resume, None)?;
             run_install(&c, &i.installation).await
         },
@@ -598,6 +610,7 @@ pub fn register(s: &mut Setup) {
             .shows_or(super::yes::activate),
         |c: Ctx, i: ById| async move {
             let c = crate::catalog::hands(&c);
+            let _lease = lease::existing(&c, &i.installation, true)?;
             // Looked at before anything is switched: one that is on already is left as it is.
             let ws = c.workspace()?.to_string();
             let inst = c.read(|db| store::get(db, &ws, &i.installation))?;
@@ -621,6 +634,7 @@ pub fn register(s: &mut Setup) {
             "Pause its workflows and routines and turn its permissions off. Records are untouched.",
         ),
         |c: Ctx, i: ById| async move {
+            let _lease = lease::existing(&c, &i.installation, true)?;
             let problems = switch(&c, &i.installation, false).await?;
             advance(&c, &i.installation, InstallEvent::Pause, None)?;
             let mut v = view(&c, &i.installation)?;
@@ -636,6 +650,7 @@ pub fn register(s: &mut Setup) {
             .timeout(300)
             .shows_or(super::yes::remove),
         |c: Ctx, i: ById| async move {
+            let _lease = lease::existing(&c, &i.installation, true)?;
             let ws = c.workspace()?.to_string();
             // Exactly the parts the yes named, as they were then, or nothing goes.
             let was = c.read(|db| store::get(db, &ws, &i.installation))?;

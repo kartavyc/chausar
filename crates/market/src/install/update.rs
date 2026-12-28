@@ -9,6 +9,7 @@
 
 mod switchkar;
 
+use super::lease;
 use super::plan::{self, ItemKind};
 use super::run::{self, ItemStatus, Placed, Source};
 use crate::{merge, store};
@@ -69,13 +70,38 @@ pub struct UpdateView {
 
 /// What an installation was, kept for rollback.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Snapshot {
-    version: String,
+pub(super) struct Snapshot {
+    pub(super) version: String,
     title: String,
-    files: BTreeMap<String, String>,
+    pub(super) files: BTreeMap<String, String>,
     base_files: BTreeMap<String, String>,
     answers: Map<String, Value>,
     items: Vec<Value>,
+}
+
+#[derive(PartialEq)]
+struct Head {
+    inst: store::Installation,
+    previous: Option<String>,
+}
+
+impl Head {
+    fn read(db: &rusqlite::Connection, ws: &str, id: &str) -> Result<Self> {
+        let (inst, previous) = store::with_previous(db, ws, id)?;
+        Ok(Self { inst, previous })
+    }
+
+    fn check(&self, db: &rusqlite::Connection, ws: &str) -> Result<()> {
+        if self != &Self::read(db, ws, &self.inst.id)? {
+            return Err(lease::stale());
+        }
+        Ok(())
+    }
+
+    fn fingerprint(&self, review: impl Serialize) -> Result<String> {
+        let bytes = serde_json::to_string(&(&self.inst, &self.inst.base_files, &self.previous, review))?;
+        Ok(crate::catalog::package::sha256(&bytes))
+    }
 }
 
 fn snapshot(i: &store::Installation) -> Snapshot {
@@ -103,7 +129,7 @@ pub struct PartChange {
     pub says: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 enum Do {
     Nothing,
     Save { revision: Option<u32> },
@@ -279,19 +305,18 @@ async fn decide(c: &Ctx, old: &[Placed], next: &[plan::Item]) -> (BTreeMap<Strin
     (out, said)
 }
 
-/// Make `next` from what `old` made, keeping what a person changed since: changed parts stay as
+/// Apply the reviewed plan, keeping what a person changed since: changed parts stay as
 /// they are (the new version is offered beside them), removed ones stay removed, paused ones stay
 /// paused, new ones that can act start switched off. Returns the items as they now stand, or the
 /// first failure.
 async fn reconcile(
     c: &Ctx,
-    inst: &str,
+    inst: &store::Installation,
     old: &[Placed],
     next: Vec<plan::Item>,
+    plan_of: &BTreeMap<String, Do>,
 ) -> (Vec<Placed>, Option<String>) {
-    let ws = c.workspace().map(str::to_string).unwrap_or_default();
-    let active = c.read(|db| store::get(db, &ws, inst)).is_ok_and(|i| i.state == "active");
-    let (plan_of, _) = decide(c, old, &next).await;
+    let active = inst.state == "active";
     let mut out: Vec<Placed> = Vec::new();
     let mut made: BTreeMap<String, String> = old
         .iter()
@@ -359,7 +384,7 @@ async fn reconcile(
             out.push(placed);
             continue;
         }
-        let input = match plan::resolve_refs(&item.input, &made, inst) {
+        let input = match plan::resolve_refs(&item.input, &made, &inst.id) {
             Ok(v) => crate::check::probe::no_nulls(v),
             Err(why) => {
                 placed.status = ItemStatus::Waiting;
@@ -520,23 +545,25 @@ async fn reconcile(
 
 fn save(
     c: &Ctx,
-    id: &str,
+    head: &Head,
     s: &Snapshot,
     items: &[Placed],
     previous: Option<&Snapshot>,
     error: Option<&str>,
     finish: impl FnOnce(&Tx) -> Result<()>,
 ) -> Result<()> {
+    let ws = c.workspace()?;
     let files = serde_json::to_string(&s.files).map_err(Error::internal)?;
     let base = serde_json::to_string(&s.base_files).map_err(Error::internal)?;
     let items = serde_json::to_string(items).map_err(Error::internal)?;
     let prev = previous.map(serde_json::to_string).transpose().map_err(Error::internal)?;
     c.write(|tx| {
+        head.check(tx, ws)?;
         finish(tx)?;
         tx.execute(
             "UPDATE market_installations SET version=?1, title=?2, files=?3, base_files=?4, answers=?5, items=?6,
-             previous=coalesce(?7, previous), error=?8, updated_at=?9 WHERE id=?10",
-            params![s.version, s.title, files, base, Value::Object(s.answers.clone()).to_string(), items, prev, error, tx.now, id],
+             previous=coalesce(?7, previous), error=?8, updated_at=max(?9, updated_at+1) WHERE id=?10 AND workspace_id=?11",
+            params![s.version, s.title, files, base, Value::Object(s.answers.clone()).to_string(), items, prev, error, tx.now, head.inst.id, ws],
         )?;
         Ok(())
     })
@@ -546,14 +573,16 @@ fn save(
 #[doc(hidden)]
 pub static PUT_BACK_FAILS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub(crate) async fn update(c: &Ctx, i: UpdateInput) -> Result<UpdateView> {
+pub(super) async fn review(c: &Ctx, mut i: UpdateInput) -> Result<UpdateView> {
+    i.dry_run = true;
     update_held(c, i, None).await
 }
 
 /// The update, held under a yes to exactly the files read here, once.
 async fn update_held(c: &Ctx, i: UpdateInput, agreed: Option<&chausar_kernel::Facts>) -> Result<UpdateView> {
     let ws = c.workspace()?.to_string();
-    let inst = c.read(|db| store::get(db, &ws, &i.installation))?;
+    let head = c.read(|db| Head::read(db, &ws, &i.installation))?;
+    let inst = &head.inst;
     if !matches!(inst.state.as_str(), "installed" | "active" | "paused") {
         return Err(Error::invalid("Only a finished install can be updated. Resume or remove it first."));
     }
@@ -586,6 +615,9 @@ async fn update_held(c: &Ctx, i: UpdateInput, agreed: Option<&chausar_kernel::Fa
         fingerprint: String::new(),
     };
     if !merged.conflicts.is_empty() {
+        if !i.dry_run && i.fingerprint.is_some() {
+            return Err(lease::stale());
+        }
         return Ok(view);
     }
     if !run::compatible(&pb) {
@@ -605,14 +637,15 @@ async fn update_held(c: &Ctx, i: UpdateInput, agreed: Option<&chausar_kernel::Fa
         return Err(Error::invalid(format!("These answers need fixing: {}.", invalid.join("; "))));
     }
     let next_items = plan::plan(&c.k, &pb, &answers).items;
-    let old = run::items_of(&inst);
-    let (_, mut parts) = decide(c, &old, &next_items).await;
-    let retire = switchkar::on_update(&inst, &pb, &old);
+    let old = run::items_of(inst);
+    let (plan_of, mut parts) = decide(c, &old, &next_items).await;
+    let retire = switchkar::on_update(inst, &pb, &old);
     parts.extend(retire.review());
     view.grant_changes = parts.iter().map(|p| p.says.clone()).collect();
-    // The yes covers the files, the answers and what happens to each part as they are now.
-    view.fingerprint = super::grants::fingerprint(&merged.files, &answers)
-        + &crate::catalog::package::sha256(&serde_json::to_string(&parts).unwrap_or_default())[..16];
+    // Bind the reviewed change to the installation it was calculated from, even when the
+    // same new files and part descriptions would result from a different starting point.
+    view.fingerprint =
+        head.fingerprint(("update", &theirs, &merged.files, &answers, &next_items, &plan_of, &parts))?;
     view.parts = parts;
     view.refusals =
         super::grants::problems(&c.k, &pb).into_iter().map(|(f, _, m)| format!("{f}: {m}")).collect();
@@ -642,7 +675,7 @@ async fn update_held(c: &Ctx, i: UpdateInput, agreed: Option<&chausar_kernel::Fa
         .recovery("Run the dry run again and agree to what it shows now."));
     }
     run::tied(agreed, &content, "Version", &view.fingerprint)?;
-    let before = snapshot(&inst);
+    let before = snapshot(inst);
     let after = Snapshot {
         version: pb.manifest.version.clone(),
         title: pb.manifest.title.clone(),
@@ -651,9 +684,10 @@ async fn update_held(c: &Ctx, i: UpdateInput, agreed: Option<&chausar_kernel::Fa
         answers: answers.into_iter().collect(),
         items: vec![],
     };
-    let (items, failure) = reconcile(c, &inst.id, &old, next).await;
+    c.read(|db| head.check(db, &ws))?;
+    let (items, failure) = reconcile(c, inst, &old, next, &plan_of).await;
     let failure = failure.or_else(|| {
-        save(c, &inst.id, &after, &items, Some(&before), None, |tx| {
+        save(c, &head, &after, &items, Some(&before), None, |tx| {
             retire.apply(tx, &ws)?;
             tx.emit(NewEvent::new(&ws, "playbooks", "updated", &inst.id, json!({"version": after.version})))?;
             Ok(())
@@ -666,8 +700,7 @@ async fn update_held(c: &Ctx, i: UpdateInput, agreed: Option<&chausar_kernel::Fa
             view.outcome = "updated".into();
         }
         Some(e) => {
-            let (restored, note) = put_back(c, &inst.id, &old, &items, &e).await;
-            save(c, &inst.id, &before, &restored, None, Some(&note), |_| Ok(()))?;
+            let note = restore(c, &head, &old, &items, &e).await?;
             view.outcome = "failed".into();
             view.error = Some(note);
         }
@@ -678,7 +711,10 @@ async fn update_held(c: &Ctx, i: UpdateInput, agreed: Option<&chausar_kernel::Fa
 
 /// Put back what was there before something failed half way, through the same operations. What is
 /// said of it, for the owner, comes with it.
-async fn put_back(c: &Ctx, inst: &str, old: &[Placed], items: &[Placed], e: &str) -> (Vec<Placed>, String) {
+async fn restore(c: &Ctx, head: &Head, old: &[Placed], items: &[Placed], e: &str) -> Result<String> {
+    // A failed save must not start undoing anything if it lost its installation in the meantime.
+    let ws = c.workspace()?;
+    c.read(|db| head.check(db, ws))?;
     let back: Vec<plan::Item> =
         old.iter().filter(|p| p.status == ItemStatus::Done).map(|p| p.item.clone()).collect();
     // What the update did not reach is still as it was, and still the playbook's: its old
@@ -692,7 +728,8 @@ async fn put_back(c: &Ctx, inst: &str, old: &[Placed], items: &[Placed], e: &str
         })
         .chain(old.iter().filter(|o| !items.iter().any(|p| p.item.key == o.item.key)).cloned())
         .collect();
-    let (restored, again) = reconcile(c, inst, &now, back).await;
+    let (plan_of, _) = decide(c, &now, &back).await;
+    let (restored, again) = reconcile(c, &head.inst, &now, back, &plan_of).await;
     let again = match PUT_BACK_FAILS.load(std::sync::atomic::Ordering::SeqCst) {
         true => again.or(Some("a test made it fail".into())),
         false => again,
@@ -735,61 +772,74 @@ async fn put_back(c: &Ctx, inst: &str, old: &[Placed], items: &[Placed], e: &str
             format!("{e}. Putting it back also failed: {a}.{off}")
         }
     };
-    (restored, note)
+    save(c, head, &snapshot(&head.inst), &restored, None, Some(&note), |_| Ok(()))?;
+    Ok(note)
 }
 
 /// What going back would do: the version, its files, its parts, and what happens to each.
 pub(super) struct Back {
-    pub version: String,
-    pub files: BTreeMap<String, String>,
+    pub previous: Snapshot,
     pub items: Vec<plan::Item>,
     pub parts: Vec<PartChange>,
+    pub fingerprint: String,
+    plan_of: BTreeMap<String, Do>,
 }
-pub(super) async fn back(c: &Ctx, inst: &store::Installation) -> Result<Back> {
-    let prev: Option<String> = c.read(|db| {
-        Ok(db.query_row("SELECT previous FROM market_installations WHERE id=?1", [&inst.id], |r| r.get(0))?)
-    })?;
-    let prev = prev
-        .and_then(|p| serde_json::from_str::<Snapshot>(&p).ok())
+
+pub(super) async fn rollback_review(c: &Ctx, id: &str) -> Result<(store::Installation, Back)> {
+    let ws = c.workspace()?;
+    let head = c.read(|db| Head::read(db, ws, id))?;
+    let back = back(c, &head, &run::items_of(&head.inst)).await?;
+    Ok((head.inst, back))
+}
+
+async fn back(c: &Ctx, head: &Head, here: &[Placed]) -> Result<Back> {
+    if !matches!(head.inst.state.as_str(), "installed" | "active" | "paused") {
+        return Err(Error::invalid("Only a finished install can be updated. Resume or remove it first."));
+    }
+    let previous = head
+        .previous
+        .as_deref()
+        .and_then(|p| serde_json::from_str::<Snapshot>(p).ok())
         .ok_or_else(|| Error::invalid("There is no earlier version to go back to."))?;
-    let items: Vec<plan::Item> = prev
+    let items: Vec<plan::Item> = previous
         .items
         .iter()
         .filter_map(|v| serde_json::from_value::<Placed>(v.clone()).ok())
         .filter(|p| p.status == ItemStatus::Done)
         .map(|p| p.item)
         .collect();
-    let (_, parts) = decide(c, &run::items_of(inst), &items).await;
-    Ok(Back { version: prev.version, files: prev.files, items, parts })
+    let (plan_of, parts) = decide(c, here, &items).await;
+    let fingerprint = head.fingerprint(("rollback", &items, &plan_of, &parts))?;
+    Ok(Back { previous, items, parts, fingerprint, plan_of })
 }
 
-async fn rollback(c: &Ctx, id: &str) -> Result<UpdateView> {
+async fn rollback(c: &Ctx, id: &str, agreed: Option<&chausar_kernel::Facts>) -> Result<UpdateView> {
     let ws = c.workspace()?.to_string();
-    let inst = c.read(|db| store::get(db, &ws, id))?;
-    let prev: Option<String> = c.read(|db| {
-        Ok(db.query_row("SELECT previous FROM market_installations WHERE id=?1", [id], |r| r.get(0))?)
-    })?;
-    let Some(prev) = prev.and_then(|p| serde_json::from_str::<Snapshot>(&p).ok()) else {
-        return Err(Error::invalid("There is no earlier version to go back to."));
-    };
-    let old: Vec<Placed> = prev.items.iter().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect();
-    let want: Vec<plan::Item> =
-        old.iter().filter(|p| p.status == ItemStatus::Done).map(|p| p.item.clone()).collect();
-    let (_, parts) = decide(c, &run::items_of(&inst), &want).await;
-    let here = run::items_of(&inst);
-    let (items, failure) = reconcile(c, id, &here, want).await;
-    if let Some(e) = &failure {
+    let head = c.read(|db| Head::read(db, &ws, id))?;
+    let inst = &head.inst;
+    let here = run::items_of(inst);
+    let Back { previous, items, parts, fingerprint, plan_of } = back(c, &head, &here).await?;
+    if let Some(facts) = agreed
+        && facts.shown.iter().find(|s| s.label == "Version").and_then(|s| s.digest.as_deref())
+            != Some(fingerprint.as_str())
+    {
+        return Err(lease::stale());
+    }
+    c.read(|db| head.check(db, &ws))?;
+    let (items, failure) = reconcile(c, inst, &here, items, &plan_of).await;
+    let current = snapshot(inst);
+    let failure = failure.or_else(|| {
+        save(c, &head, &previous, &items, Some(&current), None, |_| Ok(())).err().map(|e| e.message)
+    });
+    if let Some(e) = failure {
         // Not left half way: what the playbook is now comes back, and it stays the playbook's.
-        let (restored, note) = put_back(c, id, &here, &items, e).await;
-        save(c, id, &snapshot(&inst), &restored, None, Some(&note), |_| Ok(()))?;
+        let note = restore(c, &head, &here, &items, &e).await?;
         return Err(Error::invalid(format!("Going back did not finish: {note}")));
     }
-    let current = snapshot(&inst);
-    save(c, id, &prev, &items, Some(&current), None, |_| Ok(()))?;
     Ok(UpdateView {
         outcome: "rolled_back".into(),
-        from_version: inst.version,
-        to_version: prev.version,
+        from_version: inst.version.clone(),
+        to_version: previous.version,
         conflicts: vec![],
         updated: vec![],
         combined: vec![],
@@ -824,6 +874,7 @@ pub fn register(s: &mut Setup) {
             .shows_or(super::yes::update),
         // Under the owner's yes to what was shown, the parts are saved as the owner.
         |c: Ctx, i: UpdateInput| async move {
+            let _lease = lease::existing(&c, &i.installation, !i.dry_run)?;
             let agreed = c.agreed()?;
             update_held(&crate::catalog::hands(&c), i, agreed.as_ref()).await
         },
@@ -834,6 +885,10 @@ pub fn register(s: &mut Setup) {
             .shows_or(super::yes::rollback)
             .timeout(300),
         // Under the owner's yes to what was shown, the parts are saved as the owner, as in an update.
-        |c: Ctx, i: run::ById| async move { rollback(&crate::catalog::hands(&c), &i.installation).await },
+        |c: Ctx, i: run::ById| async move {
+            let _lease = lease::existing(&c, &i.installation, true)?;
+            let agreed = c.agreed()?;
+            rollback(&crate::catalog::hands(&c), &i.installation, agreed.as_ref()).await
+        },
     );
 }
