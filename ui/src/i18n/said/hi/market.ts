@@ -2,6 +2,33 @@ import type { Words } from "../../said-match";
 
 /** What the market crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Add your business details": "अपने कारोबार की जानकारी जोड़ें",
+  "Bill again": "फिर से बिल बनाएँ",
+  "Bring the bill up to date": "बिल में हाल के बदलाव शामिल करें",
+  "Connected and working.": "कनेक्शन जुड़ गया है और काम कर रहा है।",
+  "Creating its items one by one.": "इसके हिस्से एक-एक करके बनाए जा रहे हैं।",
+  "Everything that could be made is made and paused. Nothing runs until you activate it.":
+    "जो हिस्से बन सकते थे, वे बन गए हैं और अभी बंद हैं। आपके चालू करने पर ही काम शुरू होगा।",
+  "Finish connecting": "कनेक्शन जोड़ना पूरा करें",
+  "Installed and paused until you switch it on.": "इंस्टॉल हो गया है। आपके चालू करने पर ही चलेगा।",
+  "Its workflows and routines are paused and its permissions are off.":
+    "इसके वर्कफ़्लो और नियमित काम रुके हुए हैं और इसकी अनुमतियाँ बंद हैं।",
+  "On this computer, checked against its published checksum.":
+    "इस कंप्यूटर पर मौजूद फ़ाइल का चेकसम प्रकाशित चेकसम से मेल खाता है।",
+  Repair: "ठीक करें",
+  "Running.": "चल रहा है।",
+  "Signing in is not finished.": "साइन इन अभी पूरा नहीं हुआ है।",
+  "Stopped part way.": "बीच में रुक गया।",
+  "Stopped part way. Resume to carry on, or remove to undo what was made.":
+    "बीच में रुक गया। आगे बढ़ने के लिए फिर से शुरू करें या अब तक बने हिस्सों को हटाएँ।",
+  "Taken away. Record types and their records were kept.":
+    "हटा दिया गया है। रिकॉर्ड के प्रकार और उनके रिकॉर्ड रखे गए हैं।",
+  "Taking away what it made. Record types and records are kept.":
+    "इसके बनाए हिस्से हटाए जा रहे हैं। रिकॉर्ड के प्रकार और रिकॉर्ड रखे जाएँगे।",
+  "The connection needs repair.": "कनेक्शन ठीक करना होगा।",
+  "Your details are needed before the first bill": "पहला बिल बनाने से पहले आपकी जानकारी चाहिए",
+  "{title} was not billed for {value}": "{title} का बिल {value} के लिए नहीं बना",
+  "{title}: {value} changed after it was billed": "{title}: बिल बनने के बाद {value} में बदलाव हुआ",
   "The draft invoice does not match the playbook bill.":
     "बिल का मसौदा प्लेबुक के हिसाब से तैयार बिल से मेल नहीं खाता।",
   "Check its customer, lines, currency and tax before billing again.":
@@ -533,7 +560,6 @@ export const hi: Words = {
   "dashboard.json needs a title and pages.": "dashboard.json में शीर्षक और पेज होने चाहिए।",
   "workflow.json is not a Chausar workflow file.": "workflow.json Chausar की वर्कफ़्लो फ़ाइल नहीं है।",
   "Beside yours": "आपकी स्किल के साथ",
-  "Going back did not finish: {note}": "पिछले संस्करण पर लौटना पूरा नहीं हुआ: {note}",
   "A version change is in progress or needs recovery. Some parts may still be on.":
     "संस्करण बदलाव जारी है या उसकी समीक्षा ज़रूरी है। कुछ हिस्से अब भी चालू हो सकते हैं।",
   "A version change needs review.": "संस्करण बदलाव की समीक्षा ज़रूरी है।",

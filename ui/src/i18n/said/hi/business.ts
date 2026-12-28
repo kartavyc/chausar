@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the business crate says to the owner, in Hindi. */
 export const hi: Words = {
+  About: "किसके बारे में",
   "an address": "एक पता",
   "a published {type_}": "एक प्रकाशित {type_}",
   "The document changed. Open it again to make a new preview.":

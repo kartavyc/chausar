@@ -184,7 +184,6 @@ export const hi: Words = {
   "This has changed since you opened it, so nothing was done.":
     "आपके खोलने के बाद यह बदल गया है, इसलिए कुछ नहीं किया गया।",
   "What it would do": "यह क्या करेगा",
-  About: "किसके बारे में",
   "Allow without asking": "बिना पूछे अनुमति दें",
   "Always ask first": "हमेशा पहले पूछें",
   For: "किसके लिए",

@@ -133,6 +133,21 @@ export const SCOPED = [
   },
   // "3 items, 4 MB": how much an "all of it" call takes away.
   { file: "kernel/src/shown.rs", calls: {}, lets: ["count"] },
+  // The owner reviews changes on the original engine and follows up on undelivered invoices.
+  { file: "market/src/install/mod.rs", calls: {}, lets: [], states: ["InstallState"] },
+  { file: "market/src/install/update/journal.rs", calls: {}, lets: ["error"] },
+  {
+    file: "market/src/catalog/preview.rs",
+    calls: { "kinds::needs": [0, 1], "kinds::working": [0], "kinds::broken": [0, 1] },
+    lets: [],
+  },
+  { file: "market/src/engine/billing.rs", calls: {}, lets: [], fields: ["title"] },
+  {
+    file: "market/src/engine/billing/delivery/letters.rs",
+    calls: {},
+    lets: [],
+    constants: ["REVIEW_RECIPIENT", "REVIEW_DELIVERY", "REVIEW_DRAFT", "RETIRED"],
+  },
   // The labels of a playbook's parts and steps, chosen by a `match`, and its author's own texts.
   {
     file: "market/src/install/yes.rs",
@@ -308,9 +323,10 @@ export function scan(src, file = "") {
         else dynamic++;
         continue;
       }
-      if (key && CALLS[key]) {
+      const indexes = key && (CALLS[key] ?? scoped?.calls[key]);
+      if (indexes) {
         const ps = args(tk, m, i + 1);
-        for (const idx of CALLS[key])
+        for (const idx of indexes)
           if (ps[idx]) take(ps[idx][0], ps[idx][1], key);
         continue;
       }

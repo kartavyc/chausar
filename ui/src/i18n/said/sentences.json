@@ -873,6 +873,10 @@
       "crate": "agents"
     },
     {
+      "text": "A tool may have acted before the agent’s autonomy was lowered.",
+      "crate": "agents"
+    },
+    {
       "text": "A tool may have run. Check the steps before trying again. Chausar did not retry or switch accounts.",
       "crate": "agents"
     },
@@ -881,8 +885,20 @@
       "crate": "workflows"
     },
     {
+      "text": "A two-way call or review is already open on this computer.",
+      "crate": "connect"
+    },
+    {
       "text": "A type name uses lower case letters, digits and underscores, starting with a letter.",
       "crate": "business"
+    },
+    {
+      "text": "A version change is in progress or needs recovery. Some parts may still be on.",
+      "crate": "market"
+    },
+    {
+      "text": "A version change needs review.",
+      "crate": "market"
     },
     {
       "text": "A version is waiting for review. Withdraw it before submitting another.",
@@ -986,7 +1002,7 @@
     },
     {
       "text": "About",
-      "crate": "kernel"
+      "crate": "business"
     },
     {
       "text": "About $0.03 to $0.24 a picture by model and size (Google pricing, 2026-12-16).",
@@ -1173,6 +1189,10 @@
       "crate": "careers"
     },
     {
+      "text": "Add your business details",
+      "crate": "market"
+    },
+    {
       "text": "Add your own AI provider",
       "crate": "providers"
     },
@@ -1289,6 +1309,10 @@
       "crate": "files"
     },
     {
+      "text": "Allow attended window control",
+      "crate": "computer"
+    },
+    {
       "text": "Allow computer control again",
       "crate": "computer"
     },
@@ -1363,6 +1387,14 @@
     {
       "text": "Always ask first",
       "crate": "kernel"
+    },
+    {
+      "text": "Amount received",
+      "crate": "business"
+    },
+    {
+      "text": "Amount spent",
+      "crate": "business"
     },
     {
       "text": "An MCP event must be the routine's only check.",
@@ -1645,6 +1677,10 @@
       "crate": "careers"
     },
     {
+      "text": "Approve and start one two-way phone test",
+      "crate": "connect"
+    },
+    {
       "text": "Approve between 1 and 200 messages at a time.",
       "crate": "outreach"
     },
@@ -1687,6 +1723,10 @@
     {
       "text": "Approve the walkthrough before publishing it as a page.",
       "crate": "content"
+    },
+    {
+      "text": "Approve this call and its private transcript first.",
+      "crate": "connect"
     },
     {
       "text": "Approve this exact reply to everyone in the meeting.",
@@ -2125,6 +2165,14 @@
       "crate": "cli"
     },
     {
+      "text": "Bank reference",
+      "crate": "business"
+    },
+    {
+      "text": "Bank statement line",
+      "crate": "business"
+    },
+    {
       "text": "Bank statement lines",
       "crate": "business"
     },
@@ -2165,8 +2213,16 @@
       "crate": "market"
     },
     {
+      "text": "Bill again",
+      "crate": "market"
+    },
+    {
       "text": "Bill to",
       "crate": "business"
+    },
+    {
+      "text": "Billing stopped this unsent invoice letter because its attachment or recipient was out of date.",
+      "crate": "market"
     },
     {
       "text": "Book time",
@@ -2231,6 +2287,10 @@
     {
       "text": "Bring the agent back first, or ask another one.",
       "crate": "agents"
+    },
+    {
+      "text": "Bring the bill up to date",
+      "crate": "market"
     },
     {
       "text": "Browser downloads",
@@ -2837,6 +2897,10 @@
       "crate": "browser"
     },
     {
+      "text": "Chausar could not match the WAHA session to this pairing attempt.",
+      "crate": "connect"
+    },
+    {
       "text": "Chausar could not reach this computer's secure storage.",
       "crate": "cli"
     },
@@ -3165,6 +3229,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check that the program is set up as an MCP server using standard input and output.",
+      "crate": "connect"
+    },
+    {
       "text": "Check that the right workspace is open, or ask the owner.",
       "crate": "kernel"
     },
@@ -3183,6 +3251,10 @@
     {
       "text": "Check that you copied all of it and that it has not been revoked.",
       "crate": "providers"
+    },
+    {
+      "text": "Check the Sent folder and review this invoice letter in Outreach before preparing another one.",
+      "crate": "market"
     },
     {
       "text": "Check the Turnstile response",
@@ -3313,6 +3385,10 @@
       "crate": "outreach"
     },
     {
+      "text": "Check the installation, program permissions and working folder.",
+      "crate": "connect"
+    },
+    {
       "text": "Check the internet connection, then try again.",
       "crate": "connect"
     },
@@ -3343,6 +3419,10 @@
     {
       "text": "Check the limit in Content under Generations.",
       "crate": "content"
+    },
+    {
+      "text": "Check the mail server sign-in details.",
+      "crate": "connect"
     },
     {
       "text": "Check the memory service and try again.",
@@ -3377,6 +3457,10 @@
       "crate": "market"
     },
     {
+      "text": "Check the original mailbox and look up the attachments again.",
+      "crate": "connect"
+    },
+    {
       "text": "Check the original mailbox and the receipt in Activity.",
       "crate": "connect"
     },
@@ -3398,6 +3482,10 @@
     },
     {
       "text": "Check the participant again before replying.",
+      "crate": "connect"
+    },
+    {
+      "text": "Check the participant again before viewing live captions.",
       "crate": "connect"
     },
     {
@@ -3485,6 +3573,10 @@
       "crate": "agents"
     },
     {
+      "text": "Check the tool server's setup and try again in Connections.",
+      "crate": "connect"
+    },
+    {
       "text": "Check the web secret for this address.",
       "crate": "workflows"
     },
@@ -3499,6 +3591,10 @@
     {
       "text": "Check them again, then import.",
       "crate": "careers"
+    },
+    {
+      "text": "Check two-way phone test availability",
+      "crate": "connect"
     },
     {
       "text": "Check what is being sent.",
@@ -4149,12 +4245,20 @@
       "crate": "server"
     },
     {
+      "text": "Choose customer or lead as the record type.",
+      "crate": "business"
+    },
+    {
       "text": "Choose each AI account only once.",
       "crate": "agents"
     },
     {
       "text": "Choose each custom role only once.",
       "crate": "server"
+    },
+    {
+      "text": "Choose either a bank statement line or other payment evidence.",
+      "crate": "business"
     },
     {
       "text": "Choose either no skills or a list of skills.",
@@ -4497,6 +4601,10 @@
       "crate": "agents"
     },
     {
+      "text": "Clear an interrupted WhatsApp pairing",
+      "crate": "connect"
+    },
+    {
       "text": "Clear data for one site",
       "crate": "browser"
     },
@@ -4709,12 +4817,20 @@
       "crate": "server"
     },
     {
+      "text": "Confirm the candidate's private service email in the Candidate file before preparing an invoice letter.",
+      "crate": "market"
+    },
+    {
       "text": "Confirm the member using this device",
       "crate": "server"
     },
     {
       "text": "Confirm the recording notice, everyone’s consent, the exact invitation and Recall.ai charges.",
       "crate": "connect"
+    },
+    {
+      "text": "Confirm the window handoff is attended",
+      "crate": "computer"
     },
     {
       "text": "Confirm whose a moved record is",
@@ -4809,6 +4925,10 @@
       "crate": "market"
     },
     {
+      "text": "Connected and working.",
+      "crate": "market"
+    },
+    {
       "text": "Connection type",
       "crate": "connect"
     },
@@ -4825,6 +4945,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Continue an interrupted playbook change",
+      "crate": "market"
+    },
+    {
       "text": "Continue it without new limits, or ask the owner.",
       "crate": "agents"
     },
@@ -4837,12 +4961,20 @@
       "crate": "workflows"
     },
     {
+      "text": "Continue the interrupted WhatsApp setup in Connections to clear its WAHA session first.",
+      "crate": "connect"
+    },
+    {
       "text": "Continue the run to be asked again.",
       "crate": "workflows"
     },
     {
       "text": "Continue the run to wait again, or draw a path for when nothing comes.",
       "crate": "workflows"
+    },
+    {
+      "text": "Continue the run when you are ready.",
+      "crate": "agents"
     },
     {
       "text": "Control",
@@ -5065,10 +5197,6 @@
       "crate": "computer"
     },
     {
-      "text": "Could not start \"{command}\".",
-      "crate": "connect"
-    },
-    {
       "text": "Could not start the app.",
       "crate": "computer"
     },
@@ -5083,6 +5211,10 @@
     {
       "text": "Could not verify stock for this variant.",
       "crate": "business"
+    },
+    {
+      "text": "Could not verify that the interrupted WhatsApp session was removed from WAHA.",
+      "crate": "connect"
     },
     {
       "text": "Could not verify the latest WhatsApp messages. Nothing was sent.",
@@ -5107,6 +5239,10 @@
     {
       "text": "Create a browser profile on a company network",
       "crate": "browser"
+    },
+    {
+      "text": "Create a customer or lead",
+      "crate": "business"
     },
     {
       "text": "Create a record",
@@ -5157,11 +5293,19 @@
       "crate": "market"
     },
     {
+      "text": "Creating its items one by one.",
+      "crate": "market"
+    },
+    {
       "text": "Credit before tax",
       "crate": "business"
     },
     {
       "text": "Credit between 1 and {value} before tax.",
+      "crate": "business"
+    },
+    {
+      "text": "Credit note",
       "crate": "business"
     },
     {
@@ -5321,6 +5465,10 @@
       "crate": "connect"
     },
     {
+      "text": "Direct computer control is available only on the computer running Chausar.",
+      "crate": "computer"
+    },
+    {
       "text": "Directory devices can only use their assigned workspace as members.",
       "crate": "server"
     },
@@ -5471,6 +5619,10 @@
     {
       "text": "Download one file, checked against its published checksum",
       "crate": "market"
+    },
+    {
+      "text": "Download one mail attachment",
+      "crate": "connect"
     },
     {
       "text": "Download the Chrome side panel",
@@ -5729,6 +5881,10 @@
       "crate": "careers"
     },
     {
+      "text": "End the window control handoff",
+      "crate": "computer"
+    },
+    {
       "text": "End this phone call",
       "crate": "connect"
     },
@@ -5985,6 +6141,10 @@
       "crate": "business"
     },
     {
+      "text": "Everything that could be made is made and paused. Nothing runs until you activate it.",
+      "crate": "market"
+    },
+    {
       "text": "Everything these sites keep is deleted: {sites}",
       "crate": "browser"
     },
@@ -5993,8 +6153,16 @@
       "crate": "files"
     },
     {
+      "text": "Evidence file",
+      "crate": "business"
+    },
+    {
       "text": "Exchange audio during a live turn",
       "crate": "content"
+    },
+    {
+      "text": "Exchange one turn of test audio",
+      "crate": "connect"
     },
     {
       "text": "Exclude an image from future AI replies",
@@ -6003,6 +6171,14 @@
     {
       "text": "Expect a workspace from another engine",
       "crate": "server"
+    },
+    {
+      "text": "Expense category",
+      "crate": "business"
+    },
+    {
+      "text": "Expense date",
+      "crate": "business"
     },
     {
       "text": "Experimental features changed. Check the latest settings and try again.",
@@ -6201,6 +6377,10 @@
       "crate": "connect"
     },
     {
+      "text": "Find attachments in the original email",
+      "crate": "connect"
+    },
+    {
       "text": "Find chat turns eligible for memory sharing",
       "crate": "agents"
     },
@@ -6267,6 +6447,10 @@
     {
       "text": "Finish by giving your answer; it is checked and the task follows.",
       "crate": "agents"
+    },
+    {
+      "text": "Finish connecting",
+      "crate": "market"
     },
     {
       "text": "Finish connecting an account",
@@ -7061,10 +7245,6 @@
       "crate": "careers"
     },
     {
-      "text": "Going back did not finish: {note}",
-      "crate": "market"
-    },
-    {
       "text": "Going back. Next: load the exported sends, replies and blocks into the old system.",
       "crate": "careers"
     },
@@ -7305,6 +7485,10 @@
       "crate": "outreach"
     },
     {
+      "text": "Incoming payment message",
+      "crate": "business"
+    },
+    {
       "text": "Input",
       "crate": "kernel"
     },
@@ -7351,6 +7535,10 @@
     {
       "text": "Install {name}, then press Check again in Settings, AI.",
       "crate": "providers"
+    },
+    {
+      "text": "Installed and paused until you switch it on.",
+      "crate": "market"
     },
     {
       "text": "Installed first, from the same place.",
@@ -7895,6 +8083,10 @@
     {
       "text": "Its time has passed.",
       "crate": "workflows"
+    },
+    {
+      "text": "Its workflows and routines are paused and its permissions are off.",
+      "crate": "market"
     },
     {
       "text": "Its {runs} runs stay in the history.",
@@ -9161,6 +9353,10 @@
       "crate": "connect"
     },
     {
+      "text": "Message from a person",
+      "crate": "business"
+    },
+    {
       "text": "Messages between the business and other people that mention you",
       "crate": "connect"
     },
@@ -9941,6 +10137,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "On this computer, checked against its published checksum.",
+      "crate": "market"
+    },
+    {
       "text": "Onboarding answers are stored only after the owner has confirmed them.",
       "crate": "market"
     },
@@ -10473,6 +10673,10 @@
       "crate": "files"
     },
     {
+      "text": "Only the owner can download mail attachments.",
+      "crate": "connect"
+    },
+    {
       "text": "Only the owner can edit shared replies and signatures.",
       "crate": "connect"
     },
@@ -10579,6 +10783,10 @@
     {
       "text": "Only the owner can pick a page element.",
       "crate": "browser"
+    },
+    {
+      "text": "Only the owner can read tool server output.",
+      "crate": "connect"
     },
     {
       "text": "Only the owner can record an employer approval from outside the inbox.",
@@ -10774,6 +10982,10 @@
     },
     {
       "text": "Only the owner on this computer can use the Mac key field.",
+      "crate": "connect"
+    },
+    {
+      "text": "Only the owner on this computer can use two-way call tests.",
       "crate": "connect"
     },
     {
@@ -11045,6 +11257,10 @@
       "crate": "content"
     },
     {
+      "text": "Open the interrupted run to review what happened.",
+      "crate": "agents"
+    },
+    {
       "text": "Open the invoice",
       "crate": "business"
     },
@@ -11097,6 +11313,10 @@
       "crate": "computer"
     },
     {
+      "text": "Open the playbook and review the interrupted change.",
+      "crate": "market"
+    },
+    {
       "text": "Open the posts again, then say yes.",
       "crate": "social"
     },
@@ -11107,6 +11327,10 @@
     {
       "text": "Open the record and save it again.",
       "crate": "business"
+    },
+    {
+      "text": "Open the recovery review and check the listed operations before changing those parts.",
+      "crate": "market"
     },
     {
       "text": "Open the recurring plan again and use its current version.",
@@ -11370,6 +11594,10 @@
     },
     {
       "text": "Payment",
+      "crate": "business"
+    },
+    {
+      "text": "Payment method",
       "crate": "business"
     },
     {
@@ -12369,7 +12597,15 @@
       "crate": "careers"
     },
     {
+      "text": "Record a payment and apply it to the invoices shown.",
+      "crate": "business"
+    },
+    {
       "text": "Record a payment received",
+      "crate": "business"
+    },
+    {
+      "text": "Record a payment without an invoice.",
       "crate": "business"
     },
     {
@@ -12382,6 +12618,10 @@
     },
     {
       "text": "Record an expense",
+      "crate": "business"
+    },
+    {
+      "text": "Record an expense and mark the bank statement line as matched.",
       "crate": "business"
     },
     {
@@ -12573,6 +12813,10 @@
       "crate": "business"
     },
     {
+      "text": "Reference",
+      "crate": "business"
+    },
+    {
       "text": "Refresh a connected calendar with an accepted online meeting.",
       "crate": "connect"
     },
@@ -12595,6 +12839,14 @@
     {
       "text": "Refresh the calendars on one account",
       "crate": "connect"
+    },
+    {
+      "text": "Refund method",
+      "crate": "business"
+    },
+    {
+      "text": "Refunded",
+      "crate": "business"
     },
     {
       "text": "Refused",
@@ -12833,6 +13085,10 @@
       "crate": "agents"
     },
     {
+      "text": "Repair",
+      "crate": "market"
+    },
+    {
       "text": "Repair the Slack connection with a new token.",
       "crate": "connect"
     },
@@ -12887,6 +13143,10 @@
     {
       "text": "Request a call from the owner’s active one-to-one chat.",
       "crate": "agents"
+    },
+    {
+      "text": "Request a window control handoff",
+      "crate": "computer"
     },
     {
       "text": "Request an in-app voice call",
@@ -12963,6 +13223,10 @@
     {
       "text": "Restore this agent before editing its workspace instructions.",
       "crate": "agents"
+    },
+    {
+      "text": "Restore this workspace before using phone calls.",
+      "crate": "connect"
     },
     {
       "text": "Resume a sequence",
@@ -13065,6 +13329,14 @@
       "crate": "connect"
     },
     {
+      "text": "Review an interrupted playbook change",
+      "crate": "market"
+    },
+    {
+      "text": "Review an issued invoice",
+      "crate": "market"
+    },
+    {
       "text": "Review and change who does a task",
       "crate": "agents"
     },
@@ -13153,6 +13425,14 @@
       "crate": "connect"
     },
     {
+      "text": "Review one two-way phone test",
+      "crate": "connect"
+    },
+    {
+      "text": "Review one window for control",
+      "crate": "computer"
+    },
+    {
       "text": "Review past candidate erasures",
       "crate": "market"
     },
@@ -13201,7 +13481,15 @@
       "crate": "workflows"
     },
     {
+      "text": "Review the open invoice letter in Outreach. Stop it if it is out of date, then run billing again.",
+      "crate": "market"
+    },
+    {
       "text": "Review the original erasure approval and the issued invoice in this workspace. If the records still disagree, review the remaining data with the workspace owner before removing it.",
+      "crate": "market"
+    },
+    {
+      "text": "Review the original fee letter, the reply and the issued invoice in Money before sending this invoice.",
       "crate": "market"
     },
     {
@@ -13387,6 +13675,10 @@
     {
       "text": "Running side by side comes before it.",
       "crate": "careers"
+    },
+    {
+      "text": "Running.",
+      "crate": "market"
     },
     {
       "text": "Runs",
@@ -14006,6 +14298,10 @@
     },
     {
       "text": "Screen capture is unavailable on the machine running Chausar.",
+      "crate": "computer"
+    },
+    {
+      "text": "Scroll the approved window",
       "crate": "computer"
     },
     {
@@ -14873,6 +15169,10 @@
       "crate": "providers"
     },
     {
+      "text": "Signing in is not finished.",
+      "crate": "market"
+    },
+    {
       "text": "Signs in through",
       "crate": "connect"
     },
@@ -15413,6 +15713,10 @@
       "crate": "agents"
     },
     {
+      "text": "Stop this two-way phone test",
+      "crate": "connect"
+    },
+    {
       "text": "Stop watching",
       "crate": "business"
     },
@@ -15435,6 +15739,14 @@
     {
       "text": "Stop writing",
       "crate": "workflows"
+    },
+    {
+      "text": "Stopped part way.",
+      "crate": "market"
+    },
+    {
+      "text": "Stopped part way. Resume to carry on, or remove to undo what was made.",
+      "crate": "market"
     },
     {
       "text": "Stopped while sending.",
@@ -15721,12 +16033,24 @@
       "crate": "market"
     },
     {
+      "text": "Taken away. Record types and their records were kept.",
+      "crate": "market"
+    },
+    {
+      "text": "Taking away what it made. Record types and records are kept.",
+      "crate": "market"
+    },
+    {
       "text": "Tax",
       "crate": "business"
     },
     {
       "text": "Tax cannot be added: {why}.",
       "crate": "market"
+    },
+    {
+      "text": "Tax deducted at source",
+      "crate": "business"
     },
     {
       "text": "Tax is to be added, but no answer gives its rate.",
@@ -16510,6 +16834,10 @@
     },
     {
       "text": "That payment did not go to that invoice.",
+      "crate": "business"
+    },
+    {
+      "text": "That payment evidence no longer exists.",
       "crate": "business"
     },
     {
@@ -17297,6 +17625,10 @@
       "crate": "browser"
     },
     {
+      "text": "The agent settings were saved. A program is still stopping.",
+      "crate": "agents"
+    },
+    {
       "text": "The agent {name}",
       "crate": "files"
     },
@@ -17415,6 +17747,10 @@
     {
       "text": "The backup list changed. Reopen it before saving.",
       "crate": "providers"
+    },
+    {
+      "text": "The bank statement line must show the same amount received, currency and date.",
+      "crate": "business"
     },
     {
       "text": "The base64 content is not valid.",
@@ -17623,6 +17959,10 @@
     {
       "text": "The computer or its saved disk changed since the review.",
       "crate": "computer"
+    },
+    {
+      "text": "The connection needs repair.",
+      "crate": "market"
     },
     {
       "text": "The connection to the {what} server dropped.",
@@ -18117,7 +18457,15 @@
       "crate": "computer"
     },
     {
+      "text": "The mail account is missing its app password.",
+      "crate": "connect"
+    },
+    {
       "text": "The mail account or the selected email changed. Check them and try again.",
+      "crate": "connect"
+    },
+    {
+      "text": "The mail attachment request took too long.",
       "crate": "connect"
     },
     {
@@ -18154,6 +18502,10 @@
     },
     {
       "text": "The mail server listed this folder more than once.",
+      "crate": "connect"
+    },
+    {
+      "text": "The mail server refused the request.",
       "crate": "connect"
     },
     {
@@ -18273,6 +18625,10 @@
       "crate": "careers"
     },
     {
+      "text": "The new record changed. Ask for approval again.",
+      "crate": "business"
+    },
+    {
       "text": "The new version changed since you looked at it.",
       "crate": "market"
     },
@@ -18345,6 +18701,10 @@
       "crate": "connect"
     },
     {
+      "text": "The original email or attachment could not be verified.",
+      "crate": "connect"
+    },
+    {
       "text": "The original email, recipient or account is unavailable. Review the conversation again.",
       "crate": "connect"
     },
@@ -18355,6 +18715,10 @@
     {
       "text": "The original provider receipt is missing or does not match. Check with the provider.",
       "crate": "content"
+    },
+    {
+      "text": "The original review is available only on the engine where this change started.",
+      "crate": "market"
     },
     {
       "text": "The original settings could not be verified. Start a new request.",
@@ -18505,6 +18869,14 @@
       "crate": "business"
     },
     {
+      "text": "The owner reviews each new customer or lead.",
+      "crate": "business"
+    },
+    {
+      "text": "The owner reviews each payment change.",
+      "crate": "business"
+    },
+    {
       "text": "The owner reviews each profile change before saving it.",
       "crate": "agents"
     },
@@ -18637,12 +19009,24 @@
       "crate": "market"
     },
     {
+      "text": "The payment amount is too large.",
+      "crate": "business"
+    },
+    {
       "text": "The payment customer must match every invoice it pays.",
+      "crate": "business"
+    },
+    {
+      "text": "The payment details changed after approval.",
       "crate": "business"
     },
     {
       "text": "The payment provider confirmed this payment.",
       "crate": "careers"
+    },
+    {
+      "text": "The payment waits for the cheque to clear.",
+      "crate": "business"
     },
     {
       "text": "The person at {company} was the wrong one. Ask who the right person is.",
@@ -19029,6 +19413,10 @@
       "crate": "market"
     },
     {
+      "text": "The saved playbook change names an unexpected operation.",
+      "crate": "market"
+    },
+    {
       "text": "The saved wording for \"{kind}\" cannot be used. {value}",
       "crate": "careers"
     },
@@ -19269,6 +19657,38 @@
       "crate": "connect"
     },
     {
+      "text": "The tool server closed its connection before answering.",
+      "crate": "connect"
+    },
+    {
+      "text": "The tool server connected but could not list its tools.",
+      "crate": "connect"
+    },
+    {
+      "text": "The tool server connected but did not list its tools in time.",
+      "crate": "connect"
+    },
+    {
+      "text": "The tool server did not answer the MCP startup request within 30 seconds.",
+      "crate": "connect"
+    },
+    {
+      "text": "The tool server did not complete the MCP startup exchange.",
+      "crate": "connect"
+    },
+    {
+      "text": "The tool server failed its last check.",
+      "crate": "connect"
+    },
+    {
+      "text": "The tool server program could not be found.",
+      "crate": "connect"
+    },
+    {
+      "text": "The tool server program could not be started.",
+      "crate": "connect"
+    },
+    {
       "text": "The tool's routing changed after it was agreed.",
       "crate": "connect"
     },
@@ -19283,6 +19703,10 @@
     {
       "text": "The trim would leave nothing of the clip.",
       "crate": "content"
+    },
+    {
+      "text": "The two-way test audio was interrupted.",
+      "crate": "connect"
     },
     {
       "text": "The update or the answers changed since the dry run the owner agreed to.",
@@ -19327,6 +19751,10 @@
     {
       "text": "The website or its link changed. Review the version again.",
       "crate": "content"
+    },
+    {
+      "text": "The window handoff changed or ended. Ask again on the paired device.",
+      "crate": "computer"
     },
     {
       "text": "The work has moved on since this was asked.",
@@ -20129,6 +20557,10 @@
       "crate": "agents"
     },
     {
+      "text": "This audio exchange is out of order.",
+      "crate": "connect"
+    },
+    {
       "text": "This background suggestion is unavailable.",
       "crate": "agents"
     },
@@ -20417,6 +20849,10 @@
       "crate": "server"
     },
     {
+      "text": "This evidence has already been used to record a payment.",
+      "crate": "business"
+    },
+    {
       "text": "This exact application, {value}",
       "crate": "careers"
     },
@@ -20539,6 +20975,10 @@
     {
       "text": "This has waited {value} for your answer. When it runs out, it does not happen.",
       "crate": "business"
+    },
+    {
+      "text": "This host cannot hand off window control.",
+      "crate": "computer"
     },
     {
       "text": "This host cannot share window pictures on Windows or Linux.",
@@ -20673,6 +21113,10 @@
       "crate": "agents"
     },
     {
+      "text": "This mail attachment exceeds the download limit or cannot be decoded.",
+      "crate": "connect"
+    },
+    {
       "text": "This mail server cannot move emails safely.",
       "crate": "connect"
     },
@@ -20801,6 +21245,10 @@
       "crate": "connect"
     },
     {
+      "text": "This payment change needs its own approval.",
+      "crate": "business"
+    },
+    {
       "text": "This person asked to be forgotten, so Chausar does not contact them.",
       "crate": "kernel"
     },
@@ -20854,6 +21302,10 @@
     },
     {
       "text": "This playbook changed after it was reviewed.",
+      "crate": "market"
+    },
+    {
+      "text": "This playbook has an unfinished version change.",
       "crate": "market"
     },
     {
@@ -21205,6 +21657,14 @@
       "crate": "kernel"
     },
     {
+      "text": "This turn stopped because the agent’s autonomy was lowered.",
+      "crate": "agents"
+    },
+    {
+      "text": "This two-way call needs a fresh review.",
+      "crate": "connect"
+    },
+    {
       "text": "This update is not from {text}, who made the version you have.",
       "crate": "market"
     },
@@ -21230,6 +21690,10 @@
     },
     {
       "text": "This version cannot be installed: {blocked}",
+      "crate": "market"
+    },
+    {
+      "text": "This version change needs you to check its parts.",
       "crate": "market"
     },
     {
@@ -21693,6 +22157,10 @@
       "crate": "connect"
     },
     {
+      "text": "Twilio has not proved which call belongs to this receipt.",
+      "crate": "connect"
+    },
+    {
       "text": "Twilio refused the request. Check the number and account in Twilio.",
       "crate": "connect"
     },
@@ -21711,6 +22179,10 @@
     {
       "text": "Two widgets share the id \"{id}\".",
       "crate": "dashboards"
+    },
+    {
+      "text": "Two-way audio is unavailable for this phone transport.",
+      "crate": "connect"
     },
     {
       "text": "Type instead.",
@@ -22993,6 +23465,10 @@
       "crate": "computer"
     },
     {
+      "text": "Window input could not be confirmed. The handoff ended.",
+      "crate": "computer"
+    },
+    {
       "text": "Window sharing is unavailable in this workspace.",
       "crate": "computer"
     },
@@ -23443,6 +23919,10 @@
     {
       "text": "Your channel alert settings changed. Review them and try again.",
       "crate": "agents"
+    },
+    {
+      "text": "Your details are needed before the first bill",
+      "crate": "market"
     },
     {
       "text": "Your figures and your sending limits go by these. Nothing in them says who the messages were for.",
@@ -24533,12 +25013,12 @@
       "crate": "market"
     },
     {
-      "text": "{title} started but did not speak MCP.",
+      "text": "{title} starts without {secrets}",
       "crate": "connect"
     },
     {
-      "text": "{title} starts without {secrets}",
-      "crate": "connect"
+      "text": "{title} was not billed for {value}",
+      "crate": "market"
     },
     {
       "text": "{title} was not started: {sentence}",
@@ -24558,6 +25038,10 @@
     },
     {
       "text": "{title}: works at \"{level}\"; may use {may}; the commands it runs have no internet",
+      "crate": "market"
+    },
+    {
+      "text": "{title}: {value} changed after it was billed",
       "crate": "market"
     },
     {
@@ -25320,6 +25804,11 @@
       "why": "names an operation or shows code: written for an agent"
     },
     {
+      "text": "Use objects.customer_create to ask the owner to review the new record.",
+      "crate": "business",
+      "why": "names an operation or shows code: written for an agent"
+    },
+    {
       "text": "Use objects.types to see what exists, or objects.type_save to make a new type.",
       "crate": "business",
       "why": "names an operation or shows code: written for an agent"
@@ -25500,6 +25989,16 @@
       "why": "too little fixed text"
     },
     {
+      "text": "{id} · {description}",
+      "crate": "agents",
+      "why": "too little fixed text"
+    },
+    {
+      "text": "{id} · {value} from {value2}",
+      "crate": "business",
+      "why": "too little fixed text"
+    },
+    {
       "text": "{id}/{path}",
       "crate": "market",
       "why": "too little fixed text"
@@ -25555,11 +26054,6 @@
       "why": "too little fixed text"
     },
     {
-      "text": "{provider_name} · {model}",
-      "crate": "agents",
-      "why": "too little fixed text"
-    },
-    {
       "text": "{title} ({k}) {why}",
       "crate": "business",
       "why": "too little fixed text"
@@ -25577,6 +26071,11 @@
     {
       "text": "{title} {version}",
       "crate": "browser",
+      "why": "too little fixed text"
+    },
+    {
+      "text": "{title} · {value} · {value2}",
+      "crate": "business",
       "why": "too little fixed text"
     },
     {
