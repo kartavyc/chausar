@@ -47,6 +47,7 @@ import { go, match, usePlace } from "./router";
 import { RailAgentRow, SidebarRows } from "./sidebar-agent-rows";
 import { useSidebarAgentChatActions } from "./sidebar-agent-chat-actions";
 import { useSidebarAgentIdentity } from "./sidebar-agent-identity";
+import { useSidebarAgentNotifications } from "./sidebar-agent-notifications";
 import { useSidebarFolders } from "./sidebar-folders";
 import type { AgentEntry, Entry, SidebarTree } from "./sidebar-tree";
 
@@ -128,7 +129,13 @@ function CollapsedAgentsMenu({
     for (const row of rows)
       items.push({
         label: row.label,
-        hint: row.unread > 0 ? t("{n} unread", { n: row.unread }) : undefined,
+        hint:
+          [
+            row.kind === "agents" && row.agent.notify === "nothing" && t("Agent notifications muted"),
+            row.unread > 0 && t("{n} unread", { n: row.unread }),
+          ]
+            .filter(Boolean)
+            .join(" · ") || undefined,
         ...(row.kind === "agents"
           ? {
               items: [
@@ -256,6 +263,7 @@ function WorkspaceAgents({
   const visible = agentEntries.map((e) => e.agent);
   const chatActions = useSidebarAgentChatActions({ agents: visible, canStartChat, asleep });
   const identity = useSidebarAgentIdentity(workspaceId, reader, agents);
+  const notificationItem = useSidebarAgentNotifications(workspaceId, reader);
   if (!tree.entries.length && !tree.folders.length) return null;
 
   const navigate = (to: string) => {
@@ -342,6 +350,7 @@ function WorkspaceAgents({
         onSelect: () => navigate(`/chat/new?with=${encodeURIComponent(agent.id)}`),
       },
       ...chatActions.items(agent, ref),
+      notificationItem(agent),
       canReadChats && {
         label: t("Show chats"),
         icon: ListFilter,

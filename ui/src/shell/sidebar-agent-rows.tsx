@@ -1,4 +1,14 @@
-import { ChevronRight, Ellipsis, Folder, FolderOpen, Hash, Pin, Plus, UserRound } from "lucide-react";
+import {
+  BellOff,
+  ChevronRight,
+  Ellipsis,
+  Folder,
+  FolderOpen,
+  Hash,
+  Pin,
+  Plus,
+  UserRound,
+} from "lucide-react";
 import { useId, useRef, useState, type RefObject } from "react";
 import type { Agent } from "@/contracts";
 import { Face } from "@/features/agents/use-agents";
@@ -282,7 +292,9 @@ function SidebarRow({ actions, entry, siblings }: { actions: Actions; entry: Ent
   const openLook =
     "flex h-full min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:outline-2 focus-visible:outline-focus";
   const pinStatus = useId();
+  const muteStatus = useId();
   const pinned = org.tree.pin(entry.id);
+  const muted = agent?.notify === "nothing";
   const badge = pinned && <Pin size={12} className="shrink-0 text-mute" aria-hidden />;
   return (
     <ContextMenu items={menu}>
@@ -300,7 +312,9 @@ function SidebarRow({ actions, entry, siblings }: { actions: Actions; entry: Ent
           <button
             type="button"
             aria-busy={busy || undefined}
-            aria-describedby={pinned ? pinStatus : undefined}
+            aria-describedby={
+              [pinned && pinStatus, muted && muteStatus].filter(Boolean).join(" ") || undefined
+            }
             onClick={() => onOpen(entry)}
             data-sidebar-row={entry.id}
             className={openLook}
@@ -316,6 +330,7 @@ function SidebarRow({ actions, entry, siblings }: { actions: Actions; entry: Ent
               )}
             </span>
             <bdi className="min-w-0 flex-1 truncate">{name}</bdi>
+            {muted && <BellOff size={12} className="shrink-0 text-mute" aria-hidden />}
             {badge}
             {paused && <span className="sr-only">{", " + t("Paused")}</span>}
             {working && <span className="sr-only">{", " + t("Working")}</span>}
@@ -359,6 +374,11 @@ function SidebarRow({ actions, entry, siblings }: { actions: Actions; entry: Ent
         {pinned && (
           <span id={pinStatus} className="sr-only">
             {t("Pinned")}
+          </span>
+        )}
+        {muted && (
+          <span id={muteStatus} className="sr-only">
+            {t("Agent notifications muted")}
           </span>
         )}
         {busy ? (
@@ -420,16 +440,20 @@ export function RailAgentRow({
   const row = useRowMenu();
   const { agent, label, unread } = entry;
   const items = menuFor(entry, row.ref);
+  const muteStatus = useId();
+  const muted = agent.notify === "nothing";
   const working = !asleep && agent.state === "active" && agent.activity === "working";
   const waiting = !asleep && agent.state === "active" && agent.activity === "waiting";
   return (
     <ContextMenu items={items}>
       <li className="group/rail relative" onKeyDown={row.key}>
-        <Tip text={label} side="right">
+        <Tip text={muted ? t("{name} · Notifications muted", { name: label }) : label} side="right">
           <button
             type="button"
             aria-label={label}
-            aria-describedby={unread > 0 ? row.description : undefined}
+            aria-describedby={
+              [unread > 0 && row.description, muted && muteStatus].filter(Boolean).join(" ") || undefined
+            }
             aria-busy={busy || undefined}
             onClick={onOpen}
             data-sidebar-row={entry.id}
@@ -447,12 +471,18 @@ export function RailAgentRow({
                 />
               )}
             </span>
+            {muted && <BellOff size={11} className="absolute bottom-0.5 left-0.5 text-mute" aria-hidden />}
             {(unread > 0 || waiting) && <Dot className="absolute right-0.5 top-0.5" />}
           </button>
         </Tip>
         {unread > 0 && (
           <span id={row.description} className="sr-only">
             {tn(unread, "1 unread message", "{n} unread messages")}
+          </span>
+        )}
+        {muted && (
+          <span id={muteStatus} className="sr-only">
+            {t("Agent notifications muted")}
           </span>
         )}
         <div
