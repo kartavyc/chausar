@@ -22,6 +22,7 @@ import { isAgentEmailPermission } from "@/features/agents/agent-email-policy";
 import { RemoveEmailPermission } from "@/features/agents/email-permission";
 import { useAgents } from "@/features/agents/use-agents";
 import { useOwner } from "@/shell/role";
+import { ApprovalDefaultsSection } from "./approval-defaults";
 import { Grant, useWide } from "./grant";
 import { actorName, limitsOf, scopeOf } from "./words";
 
@@ -52,6 +53,7 @@ export default function Permissions() {
   }, [decisions.data]);
   return (
     <Page title={t("Permissions")}>
+      <ApprovalDefaultsSection />
       <Load
         query={policies}
         empty={

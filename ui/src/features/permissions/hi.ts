@@ -1,4 +1,17 @@
 export const hi = {
+  "Approval defaults": "मंज़ूरी की डिफ़ॉल्ट सेटिंग्स",
+  "Saved permission rules apply first. A matching rule can allow sending, publishing or changes without asking. Standard mode uses each agent’s existing autonomy. Agent limits still apply in every mode.":
+    "सेव किए गए अनुमति नियम पहले लागू होते हैं। मेल खाने वाला नियम बिना पूछे भेजने, प्रकाशित करने या बदलाव करने की अनुमति दे सकता है। सामान्य मोड में हर एजेंट की मौजूदा स्वायत्तता लागू होती है। एजेंट की सीमाएँ हर मोड में लागू रहती हैं।",
+  "Account approval default": "खाते की डिफ़ॉल्ट मंज़ूरी सेटिंग",
+  "Workspaces that follow this default pick up changes automatically.":
+    "इस डिफ़ॉल्ट का इस्तेमाल करने वाले कार्यक्षेत्रों में बदलाव अपने आप लागू होते हैं।",
+  "Workspace approval mode": "कार्यक्षेत्र की मंज़ूरी सेटिंग",
+  "Following the account default.": "खाते की डिफ़ॉल्ट सेटिंग लागू है।",
+  "Customized for this workspace.": "इस कार्यक्षेत्र की अपनी सेटिंग लागू है।",
+  "Customize this workspace": "इस कार्यक्षेत्र के लिए अलग सेटिंग रखें",
+  "Use account default": "खाते की डिफ़ॉल्ट सेटिंग इस्तेमाल करें",
+  "Ask before sending or publishing": "भेजने या प्रकाशित करने से पहले पूछें",
+  "Ask before changes too": "बदलाव करने से पहले भी पूछें",
   Unavailable: "उपलब्ध नहीं",
   "Invalid decision": "अमान्य फ़ैसला",
   "{reviewer} · {decision}": "{reviewer} · {decision}",
