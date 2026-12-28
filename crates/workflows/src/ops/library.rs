@@ -81,7 +81,7 @@ pub struct WorkflowGet {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WorkflowVersions {
     pub id: String,
-    /// To read older versions, pass the last version number from the previous page.
+    /// Only versions below this number within the latest 50.
     #[serde(default)]
     pub before: Option<u32>,
 }
@@ -614,16 +614,17 @@ pub fn register(s: &mut Setup) {
     o.add(Op::read("workflows.validate", "Check a workflow").describe("Everything wrong with a definition or a saved workflow, per step, in plain words with a fix. `assume` adds things that will exist by the time it runs."), check);
     o.add(
         Op::read("workflows.versions", "List the versions of a workflow").describe(
-            "Returns up to 50 versions, newest first. Pass before with the last version to see older versions.",
+            "Returns the latest 50 versions, newest first. The before filter only narrows that list.",
         ),
         |c: Ctx, i: WorkflowVersions| async move {
             let ws = c.workspace()?.to_string();
-            c.read(|db| library::versions(db, &library::get(db, &ws, &i.id)?, i.before)) as Result<Vec<Version>>
+            c.read(|db| library::versions(db, &library::get(db, &ws, &i.id)?, i.before))
+                as Result<Vec<Version>>
         },
     );
     o.add(
         Op::write("workflows.restore", "Go back to an earlier version").describe(
-            "Puts an earlier version back as a new one. What runs does not change until you publish.",
+            "Restores one of the latest 50 versions as a new draft. What runs does not change until you publish.",
         ),
         |c: Ctx, i: WorkflowAt| async move {
             let ws = c.workspace()?.to_string();

@@ -115,6 +115,7 @@ beforeEach(() => {
   engine = new FakeEngine();
   workspace.id = "test-" + ++nextWorkspace;
   status.state = "online";
+  me.data.role = "owner";
   storage = new Memory();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("localStorage", storage);
@@ -484,6 +485,33 @@ describe("somebody else changed it", () => {
 });
 
 describe("going back to a version", () => {
+  it.each(["workspace", "role", "disconnect", "close"])(
+    "drops a pending restore when the review ends during autosave (%s)",
+    async (change) => {
+      engine.write(def("Second"), "Named");
+      const screen = await open();
+      await screen.type("Pending draft");
+      const pending = Promise.withResolvers<void>();
+      engine.beforeWrite = () => pending.promise;
+      let restoring!: Promise<boolean>;
+      await act(() => {
+        restoring = screen.get().restore(1, { hash: "reviewed", draft: screen.get().def });
+      });
+      expect(saves()).toBe(1);
+      if (change === "workspace") workspace.id = "another-workspace";
+      if (change === "role") me.data.role = "viewer";
+      if (change === "disconnect") status.state = "connecting";
+      if (change === "close") await screen.close();
+      else await screen.render();
+      await act(async () => {
+        pending.resolve();
+        expect(await restoring).toBe(false);
+      });
+      expect(engine.asked).not.toContain("workflows.restore");
+      expect(titleOf(engine.def)).toBe("Pending draft");
+    },
+  );
+
   it("sends the reviewed hash with the flushed revision and requires a fresh review after a race", async () => {
     engine.write(def("Second"), "Named");
     const screen = await open();

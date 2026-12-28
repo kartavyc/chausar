@@ -3,13 +3,14 @@ import type { WorkflowView } from "@/contracts";
 import { asError, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Dialog, Load, Segmented, toast, toastError } from "@/kit";
+import { Button, Dialog, ErrorNote, Load, Segmented, toast, toastError } from "@/kit";
 import { useNarrow } from "@/shell/layout";
 import { Canvas } from "./canvas";
 import { type Def, defOf } from "./model";
 import type { Names } from "./names";
 import { Outline } from "./outline";
 import type { Editing } from "./use-editing";
+import { useVersionHistory } from "./versions-side";
 import type { View } from "./view";
 
 /** Inspect a historical graph with the same drawing as the editor and no editing callbacks. */
@@ -32,11 +33,14 @@ export function VersionPreview({
   view: View;
   onClose: () => void;
 }) {
-  const query = useOp("workflows.get", { id, version });
+  const history = useVersionHistory(id);
+  const listed = history.error ? undefined : history.data?.some((v) => v.version === version);
+  const query = useOp("workflows.get", { id, version }, { enabled: listed === true });
   const [busy, setBusy] = useState(false);
   const [rejected, setRejected] = useState(false);
   const [blocked, setBlocked] = useState(false);
-  const current = query.data;
+  const current = query.error ? undefined : query.data;
+  const restorable = canRestore && listed && current && current.version !== version;
   const changed = rejected || editing.def !== draft || editing.saving === "clash";
   const alreadyCurrent = editing.saving === "saved" && current?.hash === editing.hash();
   const restore = async (target: WorkflowView) => {
@@ -60,18 +64,16 @@ export function VersionPreview({
       onOpenChange={(open) => !open && onClose()}
       title={t("Preview version {n}", { n: version })}
       about={
-        canRestore
+        restorable
           ? t("Bring this version back as a draft. Publish it separately to make it live.")
           : undefined
       }
       width="lg"
       actions={
-        canRestore &&
-        current &&
-        current.version !== version && (
+        restorable && (
           <Button
             kind="primary"
-            disabled={changed || query.isFetching || query.isError}
+            disabled={changed || history.isFetching || query.isFetching}
             busy={busy}
             onClick={() => void restore(current)}
           >
@@ -80,7 +82,13 @@ export function VersionPreview({
         )
       }
     >
-      {changed ? (
+      {history.error ? (
+        <ErrorNote error={history.error} onRetry={() => void history.refetch()} />
+      ) : listed === false ? (
+        <p role="alert" className="mb-3 text-mute">
+          {t("This version is no longer among the latest 50. Choose a newer version.")}
+        </p>
+      ) : changed ? (
         <p role="alert" className="mb-3 text-mute">
           {t("The workflow changed during review. Close this preview and open it again before restoring.")}
         </p>
@@ -91,9 +99,15 @@ export function VersionPreview({
       ) : alreadyCurrent && current.version !== version ? (
         <p className="mb-3 text-mute">{t("This version matches the saved draft.")}</p>
       ) : null}
-      <Load query={query}>
-        {(v) => <VersionGraph key={v.hash} workflow={v} names={names} initialView={view} />}
-      </Load>
+      {!history.error && !history.data && <Load query={history}>{() => null}</Load>}
+      {listed &&
+        (query.error ? (
+          <ErrorNote error={query.error} onRetry={() => void query.refetch()} />
+        ) : (
+          <Load query={query}>
+            {(v) => <VersionGraph key={v.hash} workflow={v} names={names} initialView={view} />}
+          </Load>
+        ))}
     </Dialog>
   );
 }

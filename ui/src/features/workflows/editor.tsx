@@ -2,7 +2,7 @@
 import { Ellipsis, History, Play, Redo2, Undo2, Keyboard } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import type { WorkflowProblem, WorkflowView } from "@/contracts";
-import { useAction, useCall, useOp } from "@/engine";
+import { useAction, useCall, useOp, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import {
   Button,
@@ -89,6 +89,8 @@ function Editor({ view: w }: { view: WorkflowView }) {
   const selected = useMemo(() => picked.filter((id) => find(def, id)), [picked, def]);
   const [side, setSide] = useState<SideName | null>(null);
   const [preview, setPreview] = useState<{ version: number; draft: Def } | null>(null);
+  const workspace = useWorkspace();
+  const canBrowse = useMay("workflows.versions") && w.workspace_id === workspace.id;
   const canRestore = useMay("workflows.restore") && w.state !== "archived";
   const [palette, setPalette] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -192,7 +194,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
   };
 
   // --- keyboard ---
-  const editable = mayEdit && !route && !help && !preview;
+  const editable = mayEdit && !route && !help && !(preview && canBrowse);
   const only = editable && (as === "canvas" || selected.length > 0);
   useShortcut("mod+z", (ev) => (typing(ev.target) ? document.execCommand("undo") : e.undo()), editable);
   useShortcut("mod+shift+z", (ev) => (typing(ev.target) ? document.execCommand("redo") : e.redo()), editable);
@@ -263,7 +265,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
       onShow={(r) => setRun(r, r !== null)}
       onClose={() => setSide(null)}
     />
-  ) : side === "versions" ? (
+  ) : side === "versions" && canBrowse ? (
     <VersionsSide
       workflow={w}
       editing={e}
@@ -337,7 +339,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
               { label: t("Run it now"), icon: Play, onSelect: () => void begin({ dry: false }) },
               "separator",
               { label: t("Runs"), icon: History, onSelect: () => open("runs") },
-              { label: t("Versions"), onSelect: () => open("versions") },
+              canBrowse && { label: t("Versions"), onSelect: () => open("versions") },
               { label: t("Tests"), onSelect: () => open("tests") },
               { label: t("Settings"), onSelect: () => open("settings") },
               mayEdit && { label: t("Editing shortcuts"), icon: Keyboard, onSelect: () => showHelp(true) },
@@ -473,7 +475,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
           if (adding?.def === def) add(s, place);
         }}
       />
-      {preview && (
+      {preview && canBrowse && (
         <VersionPreview
           id={w.id}
           version={preview.version}

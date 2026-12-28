@@ -1,5 +1,5 @@
 /** The workflow on screen, with undo and private recovery until the engine confirms its save. */
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { WorkflowProblem, WorkflowView } from "@/contracts";
 import { said } from "@/i18n/said";
 import { asError, useCall, useCurrentServer, useOp, useStatus, useWorkspace } from "@/engine";
@@ -450,21 +450,34 @@ export function useEditing(view: WorkflowView): Editing {
     [own, refreshCopies, scope],
   );
 
+  // A restore can be waiting for an autosave when the editor closes, the device
+  // reconnects or its workspace or role changes. The original review ends there.
+  const restoreSession = useRef(0);
+  useLayoutEffect(
+    () => () => {
+      restoreSession.current++;
+    },
+    [scope, online],
+  );
   const restore = useCallback(
     async (version: number, reviewed?: RestoreReview) => {
+      const session = restoreSession.current;
+      const currentSession = () => session === restoreSession.current;
       const draft = reviewed?.draft ?? history.current.now;
-      if (history.current.now !== draft || !(await flush())) return false;
+      if (!scope || !online || history.current.now !== draft || !(await flush()) || !currentSession())
+        return false;
       return choose(async () => {
         if (dirty() || history.current.now !== draft) return false;
         const hash = reviewed?.hash ?? (await call("workflows.get", { id, version })).hash;
-        if (dirty() || history.current.now !== draft) return false;
+        if (!currentSession() || dirty() || history.current.now !== draft) return false;
         const request = { id, version, revision: kept.current.revision, hash };
         // The engine compares both the draft revision and the version's reviewed content before writing.
         try {
           await call("workflows.restore", request);
         } catch (error) {
-          if (asError(error).code === "conflict") {
+          if (currentSession() && asError(error).code === "conflict") {
             const v = await call("workflows.get", { id });
+            if (!currentSession()) throw error;
             const current = baseOf(v);
             if (sameValue(current.def, kept.current.def)) {
               kept.current = { ...current, def: kept.current.def };
@@ -478,13 +491,15 @@ export function useEditing(view: WorkflowView): Editing {
           }
           throw error;
         }
+        if (!currentSession()) return true;
         const v = await call("workflows.get", { id });
+        if (!currentSession()) return true;
         if (!dirty()) show(v);
         else if (!sameValue(baseOf(v).def, kept.current.def)) markClash(v);
         return true;
       });
     },
-    [call, choose, dirty, flush, id, markClash, show],
+    [call, choose, dirty, flush, id, markClash, online, scope, show],
   );
 
   const comparedWith = other ? defOf(other.definition) : saved;

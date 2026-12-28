@@ -98,15 +98,31 @@ pub fn hands_of(c: &Connection, id: &str, version: u32) -> Result<Hands> {
 pub fn definition(c: &Connection, id: &str, version: u32) -> Result<Definition> {
     store::definition(c, &hash_of(c, id, version)?)
 }
-const VERSION_PAGE_SIZE: u32 = 50;
+
+// Only the editor history is bounded. Runs, published workflows and exports can
+// still resolve their exact versions. Count rows, even if version numbers skip.
+const HISTORY_LIMIT: u32 = 50;
+
+fn history_start(c: &Connection, w: &Workflow) -> Result<u32> {
+    Ok(c.query_row(
+        "SELECT version FROM workflow_versions WHERE workflow_id=?1 AND version<=?2
+         ORDER BY version DESC LIMIT 1 OFFSET ?3",
+        params![w.id, w.version, HISTORY_LIMIT - 1],
+        |r| r.get(0),
+    )
+    .optional()?
+    .unwrap_or(1))
+}
 
 pub fn versions(c: &Connection, w: &Workflow, before: Option<u32>) -> Result<Vec<Version>> {
+    // A cursor can narrow the latest 50, never move the window back.
+    let first = history_start(c, w)?;
+    let last = before.map_or(w.version, |n| w.version.min(n.saturating_sub(1)));
     let mut q = c.prepare_cached(
-        "SELECT * FROM workflow_versions WHERE workflow_id=?1 AND version<?2
-         ORDER BY version DESC LIMIT ?3",
+        "SELECT * FROM workflow_versions WHERE workflow_id=?1 AND version BETWEEN ?2 AND ?3
+         ORDER BY version DESC",
     )?;
-    let before = before.map_or(i64::from(u32::MAX) + 1, i64::from);
-    let rows = q.query_map(params![w.id, before, VERSION_PAGE_SIZE], |r| {
+    let rows = q.query_map(params![w.id, first, last], |r| {
         let version = r.get("version")?;
         Ok(Version {
             workflow_id: r.get("workflow_id")?,
@@ -312,6 +328,10 @@ pub(crate) fn restore_reviewed(
     by: Hands,
 ) -> Result<Workflow> {
     let w = get(tx, ws, id)?;
+    if version < history_start(tx, &w)? {
+        return Err(Error::conflict("Choose one of the latest 50 workflow versions to restore.")
+            .data(serde_json::json!({"revision": w.revision})));
+    }
     if let Some(expected) = hash
         && hash_of(tx, id, version)? != expected
     {

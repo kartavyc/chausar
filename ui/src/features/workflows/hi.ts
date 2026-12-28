@@ -869,8 +869,11 @@ export const hi = {
   "Save or sort out your changes before bringing back a version.":
     "कोई संस्करण वापस लाने से पहले अपने बदलाव सहेजें या सुलझाएँ।",
   "Unsaved changes are still in this window.": "बिना सहेजे बदलाव अभी इस विंडो में हैं।",
-  "Newer versions": "नए संस्करण",
-  "Older versions": "पुराने संस्करण",
+  "Version {n} is still live.": "संस्करण {n} अब भी चालू है।",
+  "Showing the latest 50 versions.": "सबसे नए 50 संस्करण दिख रहे हैं।",
+  "The previous version is outside this history.": "पिछला संस्करण इस सूची में नहीं है।",
+  "This version is no longer among the latest 50. Choose a newer version.":
+    "यह संस्करण अब सबसे नए 50 संस्करणों में नहीं है। कोई नया संस्करण चुनें।",
   "Preview version": "संस्करण की झलक देखें",
   "Preview version {n}": "संस्करण {n} की झलक",
   "Preview view": "झलक दिखाने का तरीका",

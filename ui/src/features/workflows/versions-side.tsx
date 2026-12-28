@@ -4,7 +4,8 @@ import type { WorkflowView } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, IconButton, List, Load, Menu, Row, Tag, Time, toast, toastError } from "@/kit";
+import { ErrorNote, IconButton, List, Load, Menu, Row, Tag, Time, toast, toastError } from "@/kit";
+import { useMay } from "@/shell/role";
 import { Changes } from "./changes";
 import { handsLine, notOwners, sentences } from "./hands";
 import { useNames } from "./names";
@@ -12,7 +13,18 @@ import { ReadWorkflow } from "./read-first";
 import { Side } from "./side";
 import type { Editing } from "./use-editing";
 
-const VERSIONS_PER_PAGE = 50;
+const HISTORY_LIMIT = 50;
+
+export function useVersionHistory(id: string) {
+  return useOp(
+    "workflows.versions",
+    { id },
+    {
+      // Older engines can return the complete history.
+      select: (list) => list.slice(0, HISTORY_LIMIT),
+    },
+  );
+}
 
 /** What changed in each version, and a way back. */
 export function VersionsSide({
@@ -32,15 +44,8 @@ export function VersionsSide({
 }) {
   const names = useNames();
   const [shown, setShown] = useState<number | null>(null);
-  const [pages, setPages] = useState<number[]>([]);
-  const before = pages.at(-1);
-  const input = { id: w.id, before };
-  const versions = useOp("workflows.versions", input, {
-    // Older engines return the whole list and ignore the cursor.
-    select: (list) =>
-      (before === undefined ? list : list.filter((v) => v.version < before)).slice(0, VERSIONS_PER_PAGE),
-  });
-  const oldest = versions.data?.at(-1)?.version ?? 1;
+  const versions = useVersionHistory(w.id);
+  const canPublish = useMay("workflows.publish") && w.state !== "archived";
   const restore = (n: number, hash: string) =>
     void editing
       .restore(n, { hash, draft: editing.def })
@@ -57,13 +62,29 @@ export function VersionsSide({
     onSuccess: (_, i) => toast(t("Version {n} is live.", { n: i.version ?? "" })),
   });
   const [reading, setReading] = useState<number | null>(null);
+  if (versions.error)
+    return (
+      <Side title={t("Versions")} onClose={onClose}>
+        <ErrorNote error={versions.error} onRetry={() => void versions.refetch()} />
+      </Side>
+    );
   return (
     <Side title={t("Versions")} onClose={onClose}>
       <Load query={versions} empty={<p className="text-mute">{t("Nothing is saved yet.")}</p>}>
         {(list) => (
           <>
+            {list.length === HISTORY_LIMIT && (
+              <p className="mb-2 text-sm text-mute">
+                {t("Showing the latest 50 versions.")}
+                {w.state === "live" &&
+                  w.live_version != null &&
+                  w.live_version < list[list.length - 1]!.version && (
+                    <> {t("Version {n} is still live.", { n: w.live_version })}</>
+                  )}
+              </p>
+            )}
             <List aria-label={t("Versions")}>
-              {list.map((v) => (
+              {list.map((v, index) => (
                 <Row
                   key={v.version}
                   title={t("Version {n}", { n: v.version })}
@@ -83,7 +104,7 @@ export function VersionsSide({
                   onOpen={() => setShown(shown === v.version ? null : v.version)}
                   meta={
                     <>
-                      {v.live && <Tag>{t("Live")}</Tag>}
+                      {w.state === "live" && v.live && <Tag>{t("Live")}</Tag>}
                       <Time at={v.updated_at} />
                     </>
                   }
@@ -105,37 +126,37 @@ export function VersionsSide({
                             label: t("Bring this one back"),
                             onSelect: () => restore(v.version, v.hash),
                           },
-                        !v.live && {
-                          label: notOwners(v.hands)
-                            ? t("Make this one live and yours")
-                            : t("Make this one live"),
-                          onSelect: () =>
-                            notOwners(v.hands)
-                              ? setReading(v.version)
-                              : publish.mutate({ id: w.id, version: v.version, hash: v.hash }),
-                        },
+                        canPublish &&
+                          !v.live && {
+                            label: notOwners(v.hands)
+                              ? t("Make this one live and yours")
+                              : t("Make this one live"),
+                            onSelect: () =>
+                              notOwners(v.hands)
+                                ? setReading(v.version)
+                                : publish.mutate({ id: w.id, version: v.version, hash: v.hash }),
+                          },
                       ]}
                     />
                   }
                 >
-                  {shown === v.version && <Difference id={w.id} version={v.version} onPick={onPick} />}
+                  {shown === v.version && (
+                    <Difference
+                      id={w.id}
+                      version={v.version}
+                      previous={list[index + 1]?.version}
+                      onPick={onPick}
+                    />
+                  )}
                 </Row>
               ))}
             </List>
-            {(oldest > 1 || pages.length > 0) && (
-              <nav aria-label={t("Versions")} className="flex justify-between gap-2 pt-3">
-                <Button size="sm" disabled={pages.length === 0} onClick={() => setPages(pages.slice(0, -1))}>
-                  {t("Newer versions")}
-                </Button>
-                <Button size="sm" disabled={oldest <= 1} onClick={() => setPages([...pages, oldest])}>
-                  {t("Older versions")}
-                </Button>
-              </nav>
-            )}
           </>
         )}
       </Load>
-      {reading !== null && <ReadWorkflow id={w.id} version={reading} onClose={() => setReading(null)} />}
+      {canPublish && reading !== null && versions.data?.some((v) => v.version === reading) && (
+        <ReadWorkflow id={w.id} version={reading} onClose={() => setReading(null)} />
+      )}
     </Side>
   );
 }
@@ -150,14 +171,25 @@ const madeBy = (by: string) =>
 function Difference({
   id,
   version,
+  previous,
   onPick,
 }: {
   id: string;
   version: number;
+  previous?: number;
   onPick: (node: string) => void;
 }) {
-  const diff = useOp("workflows.diff", { id, from: version - 1, to: version }, { enabled: version > 1 });
-  if (version === 1) return <p className="pb-3 text-mute">{t("The first one.")}</p>;
+  const diff = useOp(
+    "workflows.diff",
+    { id, from: previous, to: version },
+    { enabled: previous !== undefined },
+  );
+  if (previous === undefined)
+    return (
+      <p className="pb-3 text-mute">
+        {version === 1 ? t("The first one.") : t("The previous version is outside this history.")}
+      </p>
+    );
   return (
     <div className="mb-2 rounded-md border border-line bg-inner px-3 py-1">
       <Load query={diff} rows={2}>

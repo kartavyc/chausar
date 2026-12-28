@@ -230,47 +230,65 @@ test("going back to a version saves what was just typed first and removes nothin
   await quiet();
 });
 
-test("the versions panel pages history in groups of 50 and can still restore the first version", async ({
-  app,
-  page,
-}) => {
+test("only the latest 50 versions can be browsed or restored, even during review", async ({ app, page }) => {
   const { ws, w, get, title, quiet } = await setup(app);
-  for (let version = 2; version <= 51; version++) {
-    await app.call(
+  const save = (version: number) =>
+    app.call(
       "workflows.save",
-      {
-        id: w.id,
-        definition: steps("Proof " + version),
-        note: "Proof " + version,
-      },
+      { id: w.id, definition: steps("Proof " + version), note: "Proof " + version },
       ws,
     );
-  }
-  const recent = (await app.call("workflows.versions", { id: w.id }, ws)) as { version: number }[];
-  expect(recent.map((v) => v.version)).toEqual(Array.from({ length: 50 }, (_, index) => 51 - index));
+  // Versions 2 and 4 have the same graph, separated by a different edit.
+  await save(2);
+  await save(3);
+  await save(2);
+  for (let version = 5; version <= 50; version++) await save(version);
+  const gate = await between(page);
   await app.open(page, "/workflows/" + w.id, ws);
   await page.getByRole("button", { name: "More", exact: true }).last().click();
   await page.getByRole("menuitem", { name: "Versions" }).click();
   const list = page.getByRole("list", { name: "Versions", exact: true });
-  await expect(list.getByRole("button", { name: /^Version \d+$/ })).toHaveCount(50);
-  await page.getByRole("button", { name: "Older versions" }).click();
-  await expect(list.getByRole("button", { name: /^Version \d+$/ })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Older versions" })).toBeDisabled();
-  await page.getByRole("button", { name: "Newer versions" }).click();
-  await expect(list.getByRole("button", { name: "Version 51", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Older versions" }).click();
-  await list.getByRole("button", { name: "Version 1", exact: true }).hover();
-  await list.getByRole("button", { name: "More for version 1" }).click();
-  await page.getByRole("menuitem", { name: "Bring this one back" }).click();
-  await expect(page.getByText("Version 1 is back as the newest one.", { exact: true })).toBeVisible();
-  await expect.poll(() => title()).toBe("Show proof");
-  expect(await title(51)).toBe("Proof 51");
-  await list.getByRole("button", { name: "Version 1", exact: true }).hover();
-  await list.getByRole("button", { name: "More for version 1" }).click();
+  const rows = list.getByRole("button", { name: /^Version \d+$/ });
+  const row = (n: number) => list.getByRole("button", { name: "Version " + n, exact: true });
+  const menu = async (n: number) => {
+    await row(n).hover();
+    await list.getByRole("button", { name: "More for version " + n, exact: true }).click();
+  };
+  await expect(rows).toHaveCount(50);
+  await expect(page.getByText("Showing the latest 50 versions.")).toBeVisible();
+  await menu(1);
   await page.getByRole("menuitem", { name: "Preview version" }).click();
   const preview = page.getByRole("dialog", { name: "Preview version 1" });
-  await expect(preview.getByText("This version matches the saved draft.")).toBeVisible();
-  await preview.getByRole("button", { name: "Bring this one back" }).click();
+  await expect(preview.getByText("Show proof", { exact: true })).toBeVisible();
+  await save(51);
+  await expect(preview.getByRole("alert")).toContainText("no longer among the latest 50");
+  await expect(preview.getByRole("button", { name: "Bring this one back" })).toHaveCount(0);
+  await preview.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(row(1)).toHaveCount(0);
+  await expect(row(51)).toBeVisible();
+  await expect(rows).toHaveCount(50);
+  await expect(page.getByRole("button", { name: "Older versions" })).toHaveCount(0);
+  expect(await app.call("workflows.versions", { id: w.id, before: 2 }, ws)).toEqual([]);
+  await row(2).click();
+  await expect(list.getByText("The previous version is outside this history.")).toBeVisible();
+  expect(gate.operations).not.toContain("workflows.diff");
+  expect(gate.operations).not.toContain("workflows.restore");
+  await menu(2);
+  await page.getByRole("menuitem", { name: "Bring this one back" }).click();
+  await expect(page.getByText("Version 2 is back as the newest one.", { exact: true })).toBeVisible();
+  await expect.poll(() => title()).toBe("Proof 2");
+  expect((await get()).version).toBe(52);
+  expect(await title(51)).toBe("Proof 51");
+  await expect(row(2)).toHaveCount(0);
+  await expect(row(52)).toBeVisible();
+  await expect(rows).toHaveCount(50);
+
+  // The draft can match an earlier graph. Restoring that graph still records a new version.
+  await menu(4);
+  await page.getByRole("menuitem", { name: "Preview version" }).click();
+  const matching = page.getByRole("dialog", { name: "Preview version 4" });
+  await expect(matching.getByText("This version matches the saved draft.")).toBeVisible();
+  await matching.getByRole("button", { name: "Bring this one back" }).click();
   await expect.poll(async () => (await get()).version).toBe(53);
   await quiet();
 });

@@ -42,6 +42,8 @@ export const hi: Words = {
   "The original agent run is unavailable.": "एजेंट का मूल काम उपलब्ध नहीं है।",
   "Check what the agent did.": "देखें कि एजेंट ने क्या किया।",
   "The agent's result could not be checked.": "एजेंट के नतीजे की जाँच नहीं हो सकी।",
+  "Choose one of the latest 50 workflow versions to restore.":
+    "वापस लाने के लिए वर्कफ़्लो के सबसे नए 50 संस्करणों में से कोई एक चुनें।",
   "The selected workflow version has changed. Review it again.":
     "वर्कफ़्लो का चुना हुआ संस्करण बदल गया है। इसे फिर से जाँचें।",
   "Move reviewed schedules to another time zone": "समीक्षा किए गए कामों का समय क्षेत्र बदलें",
