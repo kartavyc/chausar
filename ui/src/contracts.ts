@@ -24130,7 +24130,7 @@ export interface Ops {
   /** Remove a routine (write) */
   "routines.remove": { input: RoutineChange; output: Routine };
   /** Check a reply destination (read) */
-  "routines.reply_target": { input: ById; output: [RoutineReplyTarget, number] };
+  "routines.reply_target": { input: ById; output: RoutineReplyTarget };
   /** Switch a routine on (admin) */
   "routines.resume": { input: RoutineSwitchOn; output: Routine };
   /** Review a final routine reply (read) */
