@@ -185,6 +185,8 @@ function ConfirmAccess({
         live && connectionAllowance(review, { workspace: workspace.id, server: live, agent, chat });
       if (
         !policy ||
+        !tool.definition ||
+        !tool.access_id ||
         me.role !== "owner" ||
         (me.workspaces && !me.workspaces.includes(workspace.id)) ||
         !agentAccess(me, [agent.id], "manage") ||
@@ -200,7 +202,7 @@ function ConfirmAccess({
             agent_id: recipient.agent.id,
             server_id: review.server.id,
             tool: tool.tool,
-            access_id: tool.access_id!,
+            access_id: tool.access_id,
             effect: tool.effect,
           },
           agent_updated_at: recipient.agent.updated_at,

@@ -51,6 +51,7 @@ pub(super) fn check_grant(
     if s.updated_at != updated_at
         || s.reconnect_epoch.is_some()
         || pin.access_id.is_empty()
+        || definition.is_empty()
         || !s.tools.iter().any(|t| t.classified && t.definition == definition && matches(pin, &s, t))
     {
         return Err(changed());
