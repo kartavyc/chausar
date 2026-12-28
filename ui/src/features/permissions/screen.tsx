@@ -1,7 +1,7 @@
 import { CircleSlash } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { DecisionRow, Policy, Rule } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import { useAction, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said as engine } from "@/i18n/said";
 import {
@@ -24,6 +24,8 @@ import { useAgents } from "@/features/agents/use-agents";
 import { useOwner } from "@/shell/role";
 import { ApprovalDefaultsSection } from "./approval-defaults";
 import { Grant, useWide } from "./grant";
+import { MemberMailSection, useMemberMailAccess } from "./member-mail";
+import { confirmMail, mailScope } from "./member-mail-policy";
 import { SpendingLimitSection } from "./spending-limit";
 import { actorName, limitsOf, scopeOf } from "./words";
 
@@ -41,6 +43,8 @@ const kinds: [Rule, string][] = [
 
 /** Every standing yes and no, when each was last used, and what was decided lately. */
 export default function Permissions() {
+  const workspace = useWorkspace();
+  const memberMail = useMemberMailAccess();
   const policies = useOp("permissions.list", {});
   const decisions = useOp("permissions.decisions", {}, { topics: ["automatic_reviews"] });
   const { byId } = useAgents();
@@ -56,6 +60,7 @@ export default function Permissions() {
     <Page title={t("Permissions")}>
       <ApprovalDefaultsSection />
       <SpendingLimitSection />
+      {memberMail && <MemberMailSection key={workspace.id} />}
       <Load
         query={policies}
         empty={
@@ -68,7 +73,7 @@ export default function Permissions() {
       >
         {(list) =>
           kinds.map(([rule, title]) => {
-            const here = list.filter((p) => p.rule === rule);
+            const here = list.filter((p) => p.rule === rule && !(memberMail && mailScope(p)));
             return here.length ? (
               <Section key={rule} title={t(title)}>
                 <List>
@@ -122,13 +127,22 @@ function Standing({
     onSuccess: () =>
       toast({
         title: p.rule === "allow" ? t("Removed. It will ask you again.") : t("Rule removed"),
-        action: {
-          label: t("Undo"),
-          run: () =>
-            save.mutate({
-              policy: { title: p.title, rule: p.rule, scope: p.scope, limits: p.limits, enabled: p.enabled },
-            }),
-        },
+        // Undo would recreate a non-owner proposal as an owner grant.
+        action: p.scope.tools?.includes(confirmMail)
+          ? undefined
+          : {
+              label: t("Undo"),
+              run: () =>
+                save.mutate({
+                  policy: {
+                    title: p.title,
+                    rule: p.rule,
+                    scope: p.scope,
+                    limits: p.limits,
+                    enabled: p.enabled,
+                  },
+                }),
+            },
       }),
   });
   const [open, setOpen] = useState(false);
@@ -162,7 +176,8 @@ function Standing({
       showActions
       actions={
         // Taking a permission away is the owner's (`permissions.remove`).
-        owner && (
+        owner &&
+        !mailScope(p) && (
           <Button
             size="sm"
             busy={remove.isPending}

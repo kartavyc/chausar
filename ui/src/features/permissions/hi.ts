@@ -1,4 +1,28 @@
 export const hi = {
+  "Member email review": "सदस्य से ईमेल की मंज़ूरी",
+  "Let a member approve individual emails that agents ask to send from one mailbox. Each email still needs review.":
+    "जब एजेंट किसी एक मेल खाते से ईमेल भेजने की मंज़ूरी माँगें, तो सदस्य उसे मंज़ूर कर सकता है। हर ईमेल को अलग से जाँचना होगा।",
+  "Pair a member device with this workspace first.": "पहले किसी सदस्य का डिवाइस इस कार्यक्षेत्र से जोड़ें।",
+  "Connect an IMAP and SMTP mailbox that is ready and unassigned.":
+    "ऐसा IMAP और SMTP मेल खाता जोड़ें जो तैयार हो और किसी को सौंपा न गया हो।",
+  "Sending mailbox": "ईमेल भेजने का खाता",
+  "Sender address": "भेजने वाले का ईमेल पता",
+  "This device already has permission for this mailbox.": "इस डिवाइस को इस मेल खाते के लिए पहले से अनुमति है।",
+  "The device or mailbox is unavailable. The rule is still saved.":
+    "डिवाइस या मेल खाता उपलब्ध नहीं है। नियम अब भी सहेजा हुआ है।",
+  "Review email access": "ईमेल की अनुमति जाँचें",
+  "Allow this device to approve emails?": "इस डिवाइस को ईमेल मंज़ूर करने की अनुमति दें?",
+  "The member can approve emails to anyone, one at a time, with no daily limit. They must be able to see each request and chat with the agent. This permission never allows automatic sending or other approvals.":
+    "सदस्य किसी को भी भेजे जाने वाले ईमेल एक-एक करके मंज़ूर कर सकता है। इसकी कोई दैनिक सीमा नहीं है। सदस्य को हर अनुरोध दिखना चाहिए और उसे उस एजेंट से चैट करने की अनुमति होनी चाहिए। इससे अपने आप ईमेल भेजने या दूसरे काम मंज़ूर करने की अनुमति नहीं मिलती।",
+  "Allow email approvals": "ईमेल मंज़ूर करने की अनुमति दें",
+  "Revoke email approvals": "ईमेल मंज़ूर करने की अनुमति हटाएँ",
+  "Revoke email approvals?": "ईमेल मंज़ूर करने की अनुमति हटाएँ?",
+  "This removes only the permission shown here. Other permissions still apply.":
+    "सिर्फ़ यहाँ दिखाई गई अनुमति हटेगी। बाकी अनुमतियाँ लागू रहेंगी।",
+  "Email review permission saved": "ईमेल मंज़ूर करने की अनुमति सहेजी गई",
+  "Email review permission removed": "ईमेल मंज़ूर करने की अनुमति हटा दी गई",
+  "Access changed. Close this review and check the device, mailbox and permissions again.":
+    "पहुँच बदल गई है। यह विंडो बंद करके डिवाइस, मेल खाता और अनुमतियाँ फिर से जाँचें।",
   "Approval defaults": "मंज़ूरी की डिफ़ॉल्ट सेटिंग्स",
   "Saved permission rules apply first. A matching rule can allow sending, publishing or changes without asking. Standard mode uses each agent’s existing autonomy. Agent limits still apply in every mode.":
     "सेव किए गए अनुमति नियम पहले लागू होते हैं। मेल खाने वाला नियम बिना पूछे भेजने, प्रकाशित करने या बदलाव करने की अनुमति दे सकता है। सामान्य मोड में हर एजेंट की मौजूदा स्वायत्तता लागू होती है। एजेंट की सीमाएँ हर मोड में लागू रहती हैं।",
