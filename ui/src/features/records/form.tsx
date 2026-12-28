@@ -5,6 +5,7 @@ import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Input, MoneyInput, Select, Textarea } from "@/kit";
 import { openPanel } from "@/shell/panel";
+import { LeadSourceSelect } from "../customers/lead-source";
 import { useCurrency } from "../money/parts";
 import { addWords, placeOf, typed } from "./kinds";
 import { label } from "./value";
@@ -39,11 +40,13 @@ function Control({
   draft,
   set,
   currency,
+  leadSourceField = false,
 }: {
   f: FieldDef;
   draft: Draft;
   set: (v: unknown) => void;
   currency: string;
+  leadSourceField?: boolean;
 }) {
   const v = draft[f.key];
   const text = typeof v === "string" ? v : typeof v === "number" ? String(v) : "";
@@ -53,6 +56,10 @@ function Control({
     case "boolean":
       return <Checkbox label={f.title} checked={v === true} onChange={set} />;
     case "select":
+      if (leadSourceField) {
+        if (!f.options?.length) return <Input value={text} onChange={(e) => set(e.target.value)} />;
+        return <LeadSourceSelect value={text || null} sources={f.options} onChange={set} />;
+      }
       return (
         <Select
           value={text || null}
@@ -126,7 +133,8 @@ const missing = (fields: FieldDef[], values: Draft) =>
 export function RecordDialog({ kind, record, close }: { kind: TypeDef; record?: Obj; close: () => void }) {
   const currency = useCurrency();
   const fields = kind.fields.filter(typed);
-  const [draft, setDraft] = useState<Draft>(() => ({ ...record?.fields }));
+  const [opened] = useState(() => record);
+  const [draft, setDraft] = useState<Draft>(() => ({ ...opened?.fields }));
   const done = (o: Obj) => {
     close();
     if (!record) openPanel(placeOf(o), o.id);
@@ -139,23 +147,29 @@ export function RecordDialog({ kind, record, close }: { kind: TypeDef; record?: 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (lacking) return;
-    if (record) {
+    if (opened) {
       // Only what changed, so someone else's edit to another field is not overwritten.
       const changed = Object.fromEntries(
         fields
           .filter(
-            (f) => JSON.stringify(values[f.key] ?? null) !== JSON.stringify(record.fields[f.key] ?? null),
+            (f) => JSON.stringify(values[f.key] ?? null) !== JSON.stringify(opened.fields[f.key] ?? null),
           )
           .map((f) => [f.key, values[f.key] ?? null]),
       );
-      change.mutate({ id: record.id, fields: changed, version: record.version });
+      change.mutate({ id: opened.id, fields: changed, version: opened.version });
     } else add.mutate({ type: kind.name, fields: values });
   };
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && close()}
-      title={record ? t("Change this {kind}", { kind: kind.title.toLowerCase() }) : addWords(kind)}
+      title={
+        record
+          ? kind.name === "lead"
+            ? t("Edit lead")
+            : t("Change this {kind}", { kind: kind.title.toLowerCase() })
+          : addWords(kind)
+      }
       width="lg"
       actions={
         <>
@@ -183,11 +197,17 @@ export function RecordDialog({ kind, record, close }: { kind: TypeDef; record?: 
               set={(v) => setDraft({ ...draft, [f.key]: v })}
             />
           ) : (
-            <Field key={f.key} label={f.title} optional={!f.required} hint={f.help}>
+            <Field
+              key={f.key}
+              label={kind.name === "lead" ? t(f.title) : f.title}
+              optional={!f.required}
+              hint={f.help}
+            >
               <Control
                 f={f}
                 draft={draft}
                 currency={currency}
+                leadSourceField={kind.name === "lead" && f.key === "source"}
                 set={(v) => setDraft({ ...draft, [f.key]: v })}
               />
             </Field>

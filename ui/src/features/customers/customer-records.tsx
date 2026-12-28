@@ -7,42 +7,18 @@ import { openPanel } from "@/shell/panel";
 import { amountOf } from "../money/parts";
 import { WORDS as MONEY } from "../money/words";
 import { placeOf } from "../records/kinds";
+import { LEAD_STATES, leadSource } from "./words";
 
 const states: StateWords = {
   ...MONEY,
-  new: ["quiet", "New"],
-  contacted: ["quiet", "Contacted"],
-  qualified: ["quiet", "Qualified"],
-  converted: ["done", "Converted"],
-  lost: ["quiet", "Lost"],
+  ...LEAD_STATES,
   signed: ["done", "Signed"],
   cancelled: ["quiet", "Cancelled"],
 };
 
-function source(value: unknown) {
-  switch (value) {
-    case "website":
-      return t("Website");
-    case "referral":
-      return t("Referral");
-    case "social":
-      return t("Social media");
-    case "event":
-      return t("Event");
-    case "outreach":
-      return t("Outreach");
-    case "marketplace":
-      return t("Marketplace");
-    case "other":
-      return t("Other");
-    default:
-      return typeof value === "string" && value ? value : t("Source not recorded");
-  }
-}
-
 function detail(o: Obj) {
   const f = o.fields;
-  if (o.type === "lead") return [source(f.source), f.company].filter(Boolean).join(" · ");
+  if (o.type === "lead") return [leadSource(f.source), f.company].filter(Boolean).join(" · ");
   if (o.type === "recurring_plan") {
     if (f.every === "year") return t("Every year");
     if (f.every === "quarter") return t("Every three months");

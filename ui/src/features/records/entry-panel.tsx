@@ -9,6 +9,7 @@ import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
 import { useMay } from "@/shell/role";
 import { RecordActions } from "../customers/record-actions";
+import { LEAD_STATES, leadSource } from "../customers/words";
 import { RecordDialog } from "./form";
 import { stateName, stateWords, typed } from "./kinds";
 import { Related, Value, label } from "./value";
@@ -58,7 +59,7 @@ export default function EntryPanel({ id }: PanelProps) {
   return (
     <Panel title={o.data?.title || t("Record")}>
       <Load query={o}>
-        {(r) => (kind.data ? <Entry o={r} kind={kind.data} /> : <p className="text-mute">…</p>)}
+        {(r) => (kind.data ? <Entry key={r.id} o={r} kind={kind.data} /> : <p className="text-mute">…</p>)}
       </Load>
     </Panel>
   );
@@ -74,8 +75,13 @@ function Entry({ o, kind }: { o: Obj; kind: TypeDef }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-mute">{kind.title}</span>
-        {o.state && <StateLabel state={o.state} words={stateWords(kind)} />}
+        <span className="text-mute">{o.type === "lead" ? t(kind.title) : kind.title}</span>
+        {o.state && (
+          <StateLabel
+            state={o.state}
+            words={o.type === "lead" ? { ...stateWords(kind), ...LEAD_STATES } : stateWords(kind)}
+          />
+        )}
         {o.archived && <span className="text-mute">{t("Put away")}</span>}
         <span className="ml-auto" />
         {!owned && (
@@ -105,7 +111,13 @@ function Entry({ o, kind }: { o: Obj; kind: TypeDef }) {
       <Next o={o} kind={kind} />
       <RecordActions o={o} />
       <section aria-label={t("Details")} className="flex flex-col gap-3">
-        <Facts rows={fields.map((f) => [f.title, <Value key={f.key} f={f} v={o.fields[f.key]} />])} />
+        <Facts
+          rows={fields.map((f) =>
+            o.type === "lead" && f.key === "source"
+              ? [t("Source"), leadSource(o.fields.source)]
+              : [o.type === "lead" ? t(f.title) : f.title, <Value key={f.key} f={f} v={o.fields[f.key]} />],
+          )}
+        />
         {!owned && (
           <Button
             size="sm"
@@ -133,33 +145,44 @@ function Next({ o, kind }: { o: Obj; kind: TypeDef }) {
   const may = useMay("objects.move");
   const terminal = new Set((kind.states?.states ?? []).filter((s) => s.terminal).map((s) => s.name));
   const words = Object.fromEntries((kind.states?.states ?? []).map((s) => [s.name, stateName(s)]));
+  const lead = o.type === "lead";
+  const states: Record<string, readonly [string, string]> = LEAD_STATES;
   const steps = (kind.states?.transitions ?? []).filter((x) => x.from === o.state);
   if (!steps.length || kind.managed || kind.managed_by || o.archived) return null;
   return (
     <section aria-label={t("What may be done next")} className="flex flex-col gap-2">
       <h3 className="font-semibold">{t("What may be done next")}</h3>
       <div className="flex flex-wrap gap-2">
-        {steps.map((x) => (
-          <Button
-            key={x.event}
-            busy={move.isPending && move.variables?.event === x.event}
-            why={!may && t("Only people who can change records can do this")}
-            onClick={async () => {
-              if (
-                terminal.has(x.to) &&
-                !(await confirm({
-                  title: t("Move to {state}?", { state: words[x.to] ?? x.to }),
-                  about: t("This is the end of its steps. It cannot go on from there."),
-                  action: x.title ?? x.event,
-                }))
-              )
-                return;
-              move.mutate({ id: o.id, event: x.event });
-            }}
-          >
-            {x.title ?? label(x.event)}
-          </Button>
-        ))}
+        {steps.map((x) => {
+          const action =
+            lead && x.event === "convert" && x.to === "converted"
+              ? t("Mark as converted")
+              : lead
+                ? t(x.title ?? label(x.event))
+                : (x.title ?? label(x.event));
+          const to = lead ? t(states[x.to]?.[1] ?? words[x.to] ?? x.to) : (words[x.to] ?? x.to);
+          return (
+            <Button
+              key={x.event}
+              busy={move.isPending && move.variables?.event === x.event}
+              why={!may && t("Only people who can change records can do this")}
+              onClick={async () => {
+                if (
+                  terminal.has(x.to) &&
+                  !(await confirm({
+                    title: t("Move to {state}?", { state: to }),
+                    about: t("This is the end of its steps. It cannot go on from there."),
+                    action,
+                  }))
+                )
+                  return;
+                move.mutate({ id: o.id, event: x.event, version: o.version });
+              }}
+            >
+              {action}
+            </Button>
+          );
+        })}
       </div>
     </section>
   );

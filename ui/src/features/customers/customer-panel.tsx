@@ -9,11 +9,12 @@ import { Panel, openPanel } from "@/shell/panel";
 import { amountOf } from "../money/parts";
 import { WORDS as MONEY } from "../money/words";
 import { CustomerRecords } from "./customer-records";
+import { CustomerEdit } from "./customer-edit";
 import { Brief } from "./brief";
 import { ForgetDialog } from "./forget-dialog";
 import { ExportDialog, exportLabel } from "@/features/privacy/export-dialog";
 import { RecordActions } from "./record-actions";
-import { WORDS, phone } from "./words";
+import { WORDS, phone, tagNames } from "./words";
 import { useMay, useOwner } from "@/shell/role";
 
 const text = (o: Obj, k: string) => (typeof o.fields[k] === "string" ? (o.fields[k] as string) : null);
@@ -66,9 +67,12 @@ export default function CustomerPanel({ id }: PanelProps) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 {o.state && <StateLabel state={o.state} words={WORDS} />}
                 {owner && (
-                  <Button size="sm" onClick={() => openPanel("entry", o.id)}>
-                    {t("Customer record and sources")}
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <CustomerEdit key={o.id} customer={o} />
+                    <Button size="sm" onClick={() => openPanel("entry", o.id)}>
+                      {t("Customer record and sources")}
+                    </Button>
+                  </div>
                 )}
               </div>
               <Brief key={o.id + o.version} customer={o} />
@@ -84,7 +88,7 @@ export default function CustomerPanel({ id }: PanelProps) {
                     t("Since"),
                     text(o, "since") && date(Date.parse(`${text(o, "since")}T00:00:00`), { year: true }),
                   ],
-                  [t("Tags"), owner && Array.isArray(o.fields.tags) && o.fields.tags.join(", ")],
+                  [t("Tags"), owner && tagNames(o.fields.tags).join(", ")],
                   [t("Notes"), text(o, "notes")],
                 ]}
               />

@@ -20,7 +20,8 @@ struct CustomerEdit {
     id: String,
     /// The version returned by objects.get or objects.query.
     version: u32,
-    /// Customer or lead fields to change. Tags replace the previous list.
+    /// Fields to change. For a lead, set source to a choice from objects.type_get or null to clear it.
+    /// For a customer, tags replace the previous list; [] clears it.
     #[serde(default)]
     fields: Fields,
     /// A lifecycle event listed by objects.type_get.
@@ -34,7 +35,7 @@ pub fn register(s: &mut Setup) {
     create::register(s);
     s.ops.add(
         Op::write(EDIT, "Edit a customer or lead")
-            .describe("Propose changes to customer or lead fields, tags or lifecycle. Read the current version with objects.get before asking for an edit.")
+            .describe("Propose changes to a lead's source, a customer's tags, other fields or lifecycle. Read the record and its version with objects.get, and choices and events with objects.type_get. Built-in customers use churn to become former customers and win_back to become active again.")
             .owners_yes("The owner reviews each change to a customer or lead.")
             .fixed_approval()
             .owner_only()

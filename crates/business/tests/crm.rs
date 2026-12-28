@@ -132,16 +132,55 @@ async fn customer_and_lead_edits_require_one_exact_owner_approval_at_every_level
         assert_ne!(e.data.unwrap()["approval_id"], req.id);
         assert_eq!(get(&me, id).await["version"], after["version"]);
 
+        let former = json!({"type":"customer","where":[
+            {"field":"state","op":"eq","value":"churned"},
+            {"field":"tags","op":"contains","value":"REPEAT"}
+        ]});
+        let req = request(&bot, EDIT, json!({"id":id,"version":after["version"],"event":"churn"})).await;
+        assert_eq!(ok(&bot, "objects.query", former.clone()).await["total"], 0);
+        approve(&me, &req).await;
+        let found = ok(&bot, "objects.query", former.clone()).await;
+        assert_eq!(&found["rows"][0]["id"], id);
+        // An owner can reopen the customer and clear all tags from the UI's operations.
+        let current = &found["rows"][0];
+        ok(&me, "objects.move", json!({"id":id,"version":current["version"],"event":"win_back"})).await;
+        let reopened = get(&me, id).await;
+        assert_eq!(reopened["state"], "active");
+        ok(&me, "objects.update", json!({"id":id,"version":reopened["version"],"fields":{"tags":[]}})).await;
+        assert_eq!(get(&bot, id).await["fields"]["tags"], json!([]));
+        assert_eq!(ok(&bot, "objects.query", former).await["total"], 0);
+
         let lead = ok(
             &me,
             "objects.create",
             json!({"type":"lead","fields":{"name":"Fern enquiry","source":"referral"}}),
         )
         .await;
-        let req =
-            request(&bot, EDIT, json!({"id":lead["id"],"version":lead["version"],"event":"contact"})).await;
+        let find = json!({"type":"lead","where":[{"field":"source","op":"eq","value":"website"}]});
+        fails(&bot, "objects.update", json!({"id":lead["id"],"fields":{"source":"website"}}), Code::Denied)
+            .await;
+        let req = request(
+            &bot,
+            EDIT,
+            json!({"id":lead["id"],"version":lead["version"],"event":"contact",
+            "fields":{"source":"website"}}),
+        )
+        .await;
+        let preview = json!(req.facts.shown).to_string();
+        assert!(preview.contains("referral") && preview.contains("website"), "{preview}");
+        assert_eq!(ok(&bot, "objects.query", find.clone()).await["total"], 0);
         approve(&me, &req).await;
-        assert_eq!(get(&bot, &lead["id"]).await["state"], "contacted");
+        let found = ok(&bot, "objects.query", find.clone()).await;
+        let changed = &found["rows"][0];
+        assert_eq!(changed["id"], lead["id"]);
+        assert_eq!(changed["state"], "contacted");
+        ok(
+            &me,
+            "objects.update",
+            json!({"id":lead["id"],"version":changed["version"],"fields":{"source":null}}),
+        )
+        .await;
+        assert_eq!(ok(&bot, "objects.query", find).await["total"], 0);
         k.shutdown().await;
     }
 }

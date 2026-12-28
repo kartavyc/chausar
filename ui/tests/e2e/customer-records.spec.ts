@@ -165,7 +165,8 @@ test("an older payment stays reachable and a reversed entry keeps its state", as
   await expect(payments).not.toContainText("Cleared");
   await payments.getByRole("button", { name: "Previous" }).click();
   await expect(payments).toContainText("P-6");
-  await page.getByRole("link", { name: "Leads", exact: true }).click();
+  await page.getByRole("radio", { name: "Leads", exact: true }).click();
+  await page.getByRole("link", { name: "Lead records" }).click();
   await expect(page).toHaveURL(/records\?type=lead/);
 });
 
@@ -193,7 +194,8 @@ test("a paired viewer keeps the existing customer panel without the owner’s re
   const panel = page.getByRole("complementary", { name: "Details" });
   await expect(panel).toContainText("Leaf Village");
   await expect(panel).not.toContainText(
-    /Payment records|Receipt T-9|Customer record and sources|Linked leads|local/,
+    /Payment records|Receipt T-9|Customer record and sources|Linked leads|Edit tags|Change status|local/,
   );
-  await expect(page.getByRole("link", { name: "Leads", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: "Leads", exact: true })).toHaveCount(0);
+  await expect(page.getByPlaceholder("Filter by tag")).toHaveCount(0);
 });

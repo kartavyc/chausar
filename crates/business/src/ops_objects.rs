@@ -388,7 +388,7 @@ pub fn register(s: &mut Setup) {
     );
     o.add(
         Op::read("objects.query", "Find, count and add up records").facts_in(crate::says::of("objects.query"))
-            .describe("Filter (eq ne gt gte lt lte in contains empty not_empty within_days, and `link.field` through one relation), search words, sort, page, or group_by fields (dates by day, week, month, quarter or year in the workspace time zone) with measures count, sum, avg, min, max. Money is summed per currency. with_ids returns the records behind each figure. For customers and leads, filter by state or search by name. Query contract, recurring_plan or payment with a customer ID in the customer field."),
+            .describe("Filter (eq ne gt gte lt lte in contains empty not_empty within_days, and `link.field` through one relation), search words, sort, page, or group_by fields (dates by day, week, month, quarter or year in the workspace time zone) with measures count, sum, avg, min, max. Money is summed per currency. with_ids returns the records behind each figure. Find customers and leads by name or state. Built-in former customers have state churned. Use source with eq on leads, or tags with contains on customers to match a whole tag ignoring case. Query contract, recurring_plan or payment with a customer ID in the customer field."),
         |c: Ctx, i: Query| async move {
             let ws = c.workspace()?.to_string();
             let now = c.k.now();
