@@ -173,3 +173,20 @@ async fn an_agent_preview_escapes_its_summary_and_ends_at_withdrawal() {
     assert!(d.c.call(REVIEW, handle(&link)).await.is_err());
     d.k.shutdown().await;
 }
+
+#[tokio::test]
+async fn shipped_agent_links_are_bound_to_the_whole_plan_without_sharing_its_files() {
+    let d = Desk::new().await;
+    let detail = d.get("agent", "weekly-reporter", Some("chausar")).await;
+    let target =
+        json!({"source":"chausar","kind":"agent","id":"weekly-reporter","content":detail["content"]});
+    let mut wrong = target.clone();
+    wrong["content"] = d.get("skill", "weekly-summary", Some("chausar")).await["content"].clone();
+    assert!(d.c.call(CREATE, wrong).await.is_err());
+    let created = d.ok(CREATE, target.clone()).await;
+    let html = page(&d.k, token(&created)).unwrap();
+    assert!(html.contains("Weekly reporter"));
+    assert!(!html.contains("weekly-summary") && !html.contains("You write the owner's weekly report"));
+    assert_eq!(d.ok(REVIEW, handle(&created)).await, target);
+    assert_eq!(d.ok("market.installed", json!({"source":"chausar"})).await["items"], json!([]));
+}

@@ -264,11 +264,14 @@ async fn tools(c: &Ctx) -> Vec<Entry> {
         .collect()
 }
 
+pub(super) fn built_in() -> Vec<Entry> {
+    shipped::packages().into_iter().map(|p| Entry::from_package(p, SourceRef::built_in())).collect()
+}
+
 /// Every package from every source, newest version per source.
 pub async fn all(c: &Ctx) -> Result<(Vec<Entry>, Vec<String>)> {
     let ws = c.workspace()?.to_string();
-    let mut out: Vec<Entry> =
-        shipped::packages().into_iter().map(|p| Entry::from_package(p, SourceRef::built_in())).collect();
+    let mut out = built_in();
     let mut problems = vec![];
     let (sources, kept) = c.read(|db| Ok((store::sources(db, &ws)?, store::kept(db, &ws)?)))?;
     for s in &sources {

@@ -2,9 +2,9 @@
 //! or a shipped package into a preview. No package files or credentials travel.
 use super::{changed, edition, owner};
 use crate::catalog::{
+    life,
     package::{self, Package, PackageKind},
-    shipped,
-    sources::BUILT_IN,
+    sources::{self, BUILT_IN},
 };
 use chausar_kernel::{ById, Ctx, DONE, Dispatch, Effect, Error, Facts, HOUR, Kernel, Op, Result, Setup};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -99,14 +99,16 @@ async fn snapshot(c: &Ctx, target: &MarketPreviewTarget) -> Result<(Package, Opt
     let ws = owner(c, true)?;
     let (p, revision) = match target.kind {
         PackageKind::Agent | PackageKind::Skill | PackageKind::Mcp if target.source == BUILT_IN => {
-            let p = shipped::packages()
-                .into_iter()
-                .find(|p| {
-                    p.manifest.kind == target.kind
-                        && p.manifest.id == target.id
-                        && p.manifest.publisher.id == BUILT_IN
-                })
-                .ok_or_else(changed)?;
+            // Match the signed-in review's digest, including every required skill.
+            // Never fall back to a package from the owner's folders or other sources.
+            let entries = sources::built_in();
+            let entry =
+                sources::pick(&entries, target.kind, &target.id, Some(BUILT_IN)).map_err(|_| changed())?;
+            let plan = life::order(&entries, entry, &[]).map_err(|_| changed())?;
+            if plan.iter().any(|x| x.publisher.id != BUILT_IN) || life::plan_hash(&plan) != target.content {
+                return Err(changed());
+            }
+            let p = entry.package().ok_or_else(changed)?.clone();
             (p, None)
         }
         PackageKind::Agent | PackageKind::Skill if target.source.starts_with("shared-") => {
@@ -121,14 +123,16 @@ async fn snapshot(c: &Ctx, target: &MarketPreviewTarget) -> Result<(Package, Opt
                 .ok_or_else(changed)
             })?;
             let p = edition::parse(&raw, &fingerprint)?;
+            if !p.manifest.needs.packages.is_empty() || p.hash != target.content {
+                return Err(changed());
+            }
             edition::inspect(c, p.clone(), target.source.clone()).await?;
             (p, Some((id, fingerprint)))
         }
         _ => return Err(changed()),
     };
     let m = &p.manifest;
-    if m.kind != target.kind || m.id != target.id || !m.needs.packages.is_empty() || p.hash != target.content
-    {
+    if m.kind != target.kind || m.id != target.id {
         return Err(changed());
     }
     // The public card has no use for addresses, even when the full package

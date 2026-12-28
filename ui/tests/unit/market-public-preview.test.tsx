@@ -89,6 +89,11 @@ it("offers only exact shipped apps or approved packages in the publishing worksp
     kind: "skill" as const,
     source: { ...app.source, id: "shared-" + "c".repeat(32), kind: "shared" },
   };
+  const needs = [
+    { kind: "package", id: "skill/weekly-summary", title: "Weekly summary", ready: false, words: "" },
+  ];
+  expect(previewTarget({ ...app, kind: "agent", needs })).toBeDefined();
+  expect(previewTarget({ ...shared, kind: "agent", needs })).toBeUndefined();
   expect(previewTarget(shared)).toBeDefined();
   expect(previewTarget({ ...shared, kind: "agent" })).toBeDefined();
   expect(previewTarget({ ...shared, kind: "mcp" })).toBeUndefined();

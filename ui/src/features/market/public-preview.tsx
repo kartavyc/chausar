@@ -20,18 +20,13 @@ import { useOwner } from "@/shell/role";
 import { kindName, type Detail } from "./words";
 
 export function previewTarget(d: Detail): MarketPreviewTarget | undefined {
-  if (
-    !d.content ||
-    d.blocked.length ||
-    d.needs.some((n) => n.kind === "package") ||
-    d.install_via !== "market"
-  )
-    return;
+  if (!d.content || d.blocked.length || d.install_via !== "market") return;
   const builtin =
     d.source.kind === "chausar" &&
     d.source.id === "chausar" &&
     d.identity.kind === "built_in" &&
     d.publisher.id === "chausar";
+  if (!builtin && d.needs.some((n) => n.kind === "package")) return;
   const shared = d.source.kind === "shared" && /^shared-[0-9a-f]{32}$/.test(d.source.id);
   if (d.kind === "mcp" ? !builtin : !["agent", "skill"].includes(d.kind) || !(builtin || shared)) return;
   return { kind: d.kind, id: d.id, source: d.source.id, content: d.content };
