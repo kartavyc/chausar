@@ -150,6 +150,7 @@ export function ProfileField({ a, field, label, hint, className, inherited }: Pr
           key={a.workspace_id + "-" + a.id}
           agent={current}
           disabled={pending || !!conflict || !!error || (!!draft && draft.text !== draft.before)}
+          onRestored={change.reset}
           apply={(text, before) => {
             const proposed = { text, before };
             edit(proposed);

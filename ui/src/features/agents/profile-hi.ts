@@ -14,6 +14,18 @@ export const profileHi = {
   "The saved instructions changed. Copy your edits before reopening this file.":
     "सहेजे गए निर्देश बदल गए हैं। फ़ाइल फिर से खोलने से पहले अपने बदलाव कॉपी करें।",
   "These instructions are already saved.": "ये निर्देश पहले ही सहेजे जा चुके हैं।",
+  "Instruction history": "निर्देशों का इतिहास",
+  "Restore instructions": "निर्देश वापस लाएँ",
+  "Instructions restored": "निर्देश वापस लाए गए",
+  "No earlier instructions yet.": "अब तक कोई पुराने निर्देश नहीं हैं।",
+  "Earlier version": "पुराना संस्करण",
+  "Version {number}, changed on {date}": "संस्करण {number}, {date} को बदला गया",
+  "Version {number}, replaced by a restore on {date}":
+    "संस्करण {number}, {date} को पुराने निर्देश वापस लाने पर बदला गया",
+  "Current instructions": "मौजूदा निर्देश",
+  "Earlier instructions": "पुराने निर्देश",
+  "Instructions changed elsewhere. Choose a version again to review it.":
+    "निर्देश कहीं और से बदले गए हैं। जाँचने के लिए कोई संस्करण फिर से चुनें।",
   "Update Chausar on the computer hosting this workspace before saving this edit.":
     "यह बदलाव सहेजने से पहले उस कंप्यूटर पर Chausar अपडेट करें जहाँ यह कार्यस्थान चल रहा है।",
   "This field changed elsewhere. Your edit is still above.":

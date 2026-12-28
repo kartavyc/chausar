@@ -6,6 +6,7 @@ import { t } from "@/i18n";
 import { Button, Dialog, Field, Menu, Textarea } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { checkText } from "./exchange";
+import { InstructionHistory } from "./instruction-history";
 import { WorkspaceRules } from "./workspace-rules";
 
 type Review = { file: string; original: string; text: string };
@@ -23,10 +24,12 @@ export function InstructionFile({
   agent,
   disabled,
   apply,
+  onRestored,
 }: {
   agent: Agent;
   disabled: boolean;
   apply: (text: string, original: string) => void;
+  onRestored: () => void;
 }) {
   const ws = useWorkspace();
   const owner = useOwner();
@@ -108,6 +111,7 @@ export function InstructionFile({
         {t("Read from file")}
       </Button>
       <WorkspaceRules agent={agent} disabled={busy || !!review} />
+      <InstructionHistory agent={agent} disabled={busy || !!review} onRestored={onRestored} />
       {!!saved && (
         <Menu
           label={t("Download instructions")}
