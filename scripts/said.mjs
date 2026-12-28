@@ -53,6 +53,7 @@ export const CALLS = {
   // What a person reads before a yes: the label, and a fixed text (docs/design/what-a-yes-covers.md).
   "Shown::new": [0, 1],
   "Shown::change": [0],
+  "Shown::money": [0],
   "shown::all_of": [0],
   "chausar_kernel::shown::all_of": [0],
   ".external": [2],
