@@ -35,22 +35,39 @@ pub fn source(c: &Connection) -> String {
 }
 
 pub fn file(tx: &Tx, c: &Connection, items: &[Inbound]) -> Result<Filed> {
-    file_items(tx, c, items, false)
+    file_items(tx, c, items, Source { polled: false, verified: false })
+}
+
+/// Messages the service signed for this account. They prove who wrote, and nothing about folders.
+pub(crate) fn file_signed(tx: &Tx, c: &Connection, items: &[Inbound]) -> Result<Filed> {
+    file_items(tx, c, items, Source { polled: false, verified: true })
 }
 
 // Only the polling transaction rechecks the connection and cursor after a
 // provider read. Metadata carried by a generic import is never proof of that.
 pub(crate) fn file_poll(tx: &Tx, c: &Connection, items: &[Inbound]) -> Result<Filed> {
-    file_items(tx, c, items, true)
+    file_items(tx, c, items, Source { polled: true, verified: true })
 }
 
-fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Result<Filed> {
+/// How the items came to us. An import is neither.
+#[derive(Clone, Copy)]
+struct Source {
+    polled: bool,
+    /// Came straight from the service, so it vouches for the sender.
+    verified: bool,
+}
+
+fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], from: Source) -> Result<Filed> {
+    let Source { polled, verified } = from;
     let ws = c.workspace_id.as_str();
     let src = source(c);
     let mailbox = polled.then(|| super::direct_email::mailbox_hash(c)).flatten();
     let mode = c.config.get("group_mode").and_then(Value::as_str).unwrap_or("mentions").to_string();
     let mut out = Filed::default();
     for it in items {
+        // First of all, so a pairing code reaches no message, name, event or address memory.
+        let (it, pairing) = super::pairing::take_out(it);
+        let it = &*it;
         if it.external_id.is_empty() || (!polled && c.connector == crate::adapters::teams::ID) {
             continue;
         }
@@ -63,6 +80,7 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Resul
             params![ws, src, it.external_id, tx.now],
         )?;
         if first == 0 {
+            pairing.revoke();
             if !polled
                 || c.connector != crate::adapters::teams::ID
                 || !super::teams::file_edit(tx, c, &src, it)?
@@ -72,8 +90,16 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Resul
             continue;
         }
         if it.ours {
+            pairing.revoke();
             continue;
         }
+        if verified && pairing.is_attempt(c, it) {
+            // Used up or refused, it is never a message, and the sender is told nothing.
+            pairing.redeem(tx, c, it)?;
+            continue;
+        }
+        // Said anywhere else, a code has been seen by others and stops working.
+        pairing.revoke();
         if let Some(previous) =
             mailbox.as_deref().map(|key| mail_copies::previous(tx, c, it, key)).transpose()?.flatten()
         {

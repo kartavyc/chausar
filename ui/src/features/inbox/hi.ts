@@ -1,11 +1,13 @@
 import { phoneAbandonHi } from "./phone-abandon-hi";
 import { phoneConversationHi } from "./phone-conversation-hi";
 import { phoneMediaHi } from "./phone-media-hi";
+import { senderPairingHi } from "./sender-pairing-hi";
 
 export const hi = {
   ...phoneAbandonHi,
   ...phoneMediaHi,
   ...phoneConversationHi,
+  ...senderPairingHi,
   "Agent email": "एजेंट का ईमेल",
   Recipient: "प्राप्तकर्ता",
   "Email queued": "ईमेल कतार में है",

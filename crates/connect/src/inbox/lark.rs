@@ -104,6 +104,7 @@ fn review(ctx: &Ctx, i: LarkReplyDraft) -> Result<LarkReview> {
     if !lark::valid_text(&i.text) {
         return Err(Error::invalid("Write a Feishu or Lark reply of up to 4,000 characters."));
     }
+    pairing::leave_out(&i.text)?;
     let ws = ctx.workspace()?;
     ctx.read(|db| {
         let t = thread(db, ws, &i.thread_id)?;

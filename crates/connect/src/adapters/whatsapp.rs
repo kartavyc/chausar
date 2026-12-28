@@ -300,7 +300,7 @@ async fn receive(
     }
     let Ok(v) = serde_json::from_slice::<Value>(&body) else { return StatusCode::BAD_REQUEST };
     let items = parse_webhook(&v);
-    match crate::poll::receive(&ctx, &row, &items, None) {
+    match ctx.write(|tx| crate::inbox::ingest::file_signed(tx, &row, &items)) {
         Ok(_) => StatusCode::OK,
         // Meta retries on errors; the inbox table keeps retries from being filed twice.
         Err(_) => StatusCode::SERVICE_UNAVAILABLE,

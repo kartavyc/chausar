@@ -490,6 +490,8 @@ pub fn draft(ctx: &Ctx, i: &SendInput) -> Result<Message> {
     if text.trim().is_empty() && i.template.is_none() {
         return Err(Error::invalid("Write something to send."));
     }
+    super::pairing::leave_out(&text)?;
+    super::pairing::leave_out(i.subject.as_deref().unwrap_or_default())?;
     super::outgoing::check_names(i)?;
     for a in &i.attachments {
         use base64::Engine;

@@ -19,6 +19,7 @@ mod library;
 mod mail_output;
 pub mod ops;
 pub(crate) mod outgoing;
+mod pairing;
 mod reminders;
 mod routing;
 pub mod rules;
@@ -334,6 +335,7 @@ pub fn register(s: &mut Setup) {
     s.subscribe("inbox.owner_decisions", &["receipts"], sent::OwnerDecision);
     ops::register(s);
     imported::register(s);
+    pairing::register(s);
     whatsapp::register(s);
     teams::register(s);
     lark::register(s);

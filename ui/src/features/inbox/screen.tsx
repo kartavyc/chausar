@@ -38,6 +38,7 @@ import { LarkReply } from "./lark-reply";
 import { MovedList } from "@/features/connections/moved";
 import { useQueryValue } from "@/shell/router";
 import { Assign, CustomerName, PersonTools } from "./people";
+import { SenderPairing } from "./sender-pairing";
 import { Follow } from "./follow";
 import { CheckSent, mailChannel, repeatsPendingEmail } from "./check-sent";
 import { SavedDraft } from "./saved-draft";
@@ -415,6 +416,12 @@ function Conversation({
               </p>
               <div className="mt-2">
                 <Assign thread={v.thread} revision={v.reply_revision} />
+                <SenderPairing
+                  key={v.thread.id}
+                  thread={v.thread}
+                  revision={v.reply_revision}
+                  name={v.person?.name}
+                />
               </div>
             </div>
             {v.thread.state === "closed"

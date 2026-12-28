@@ -374,6 +374,7 @@ pub(super) fn register(s: &mut Setup) {
             if i.text.trim().is_empty() || i.text.chars().count() > 4000 || i.text.contains('\0') {
                 return Err(Error::invalid("Write a WhatsApp reply of up to 4,000 characters."));
             }
+            pairing::leave_out(&i.text)?;
             ctx.read(|db| {
                 grant::owner(&ctx, db)?;
                 let t = thread(db, ws, &i.thread_id)?;

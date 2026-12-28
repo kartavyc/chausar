@@ -149,6 +149,7 @@ fn review(ctx: &Ctx, i: TeamsReply) -> Result<TeamsReview> {
     if i.text.trim().is_empty() || i.text.chars().count() > 4000 || i.text.contains('\0') {
         return Err(Error::invalid("Write a Teams reply of up to 4,000 characters."));
     }
+    pairing::leave_out(&i.text)?;
     let ws = ctx.workspace()?;
     ctx.read(|db| {
         let owner = owner_grant(ctx, db)?;

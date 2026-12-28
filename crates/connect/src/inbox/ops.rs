@@ -442,6 +442,7 @@ pub fn follow_up(ctx: &Ctx, i: FollowUpInput) -> Result<FollowUp> {
     if i.text.trim().is_empty() {
         return Err(Error::invalid("Write the follow-up message."));
     }
+    super::pairing::leave_out(&i.text)?;
     let due = match (i.at, i.after_hours) {
         (Some(t), _) => t,
         (None, Some(h)) => ctx.k.now() + h as i64 * 60 * MINUTE,

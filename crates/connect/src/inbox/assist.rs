@@ -237,6 +237,7 @@ async fn suggest(c: Ctx, i: SuggestReply) -> Result<ReplySuggestion> {
     if i.guidance.chars().count() > 1500 {
         return Err(Error::invalid("Keep the instructions under 1,500 characters."));
     }
+    pairing::leave_out(&i.guidance)?;
     agent(&c, &i.agent_id).await?;
     let (data, who) = context(&c, &i)?;
     let instructions = format!(
