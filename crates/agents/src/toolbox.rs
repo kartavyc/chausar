@@ -281,7 +281,8 @@ impl Toolbox {
         self.check_tool(name)?;
         let (spec, facts) = self.ctx.facts(name, &input).await?;
         if self.ctx.k.ops().get(name).is_none() || !reviewable(&spec) || facts.effect != Some(Effect::Read) {
-            return Err(Error::invalid(format!("\"{name}\" cannot be used as a check.")));
+            let op = name;
+            return Err(Error::invalid(format!("\"{op}\" cannot be used as a check.")));
         }
         self.check_tool(name)?;
         let result = self.scope.guarded(&self.ctx, name).without_optional_fetches().call(name, input).await;

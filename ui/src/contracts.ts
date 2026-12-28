@@ -2492,6 +2492,8 @@ export type CheckInput2 = {
   with?: Record<string, unknown> | null;
 };
 
+export type CheckOutcome = "never" | "checking" | "succeeded" | "failed" | "interrupted";
+
 export type CheckReport = {
   playbook?: string | null;
   version?: string | null;
@@ -2526,6 +2528,13 @@ export type CheckSent = {
   message_id: string;
   /** The account and send attempt the owner saw in inbox.thread. */
   version?: string | null;
+};
+
+export type CheckStatus = {
+  hourly: boolean;
+  last_checked_at?: number | null;
+  next_check_at?: number | null;
+  outcome: CheckOutcome;
 };
 
 export type CheckoutReview = {
@@ -2763,6 +2772,7 @@ export type CodeTry = {
 
 export type CodexAction = {
   action: "check";
+  hourly?: boolean | null;
 } | {
   action: "download";
   version: string;
@@ -2796,6 +2806,7 @@ export type CodexProgram = {
   copies: CodexRelease[];
   available?: CodexRelease | null;
   download?: CodexDownload | null;
+  release_check: CheckStatus;
   system_found: boolean;
 };
 
@@ -14668,6 +14679,10 @@ export type RunsList = {
   state?: RunState | null;
   /** Only runs still in progress or waiting. */
   open?: boolean;
+  /** Include runs last updated at or after this instant, in Unix milliseconds. */
+  updated_from?: number | null;
+  /** Include runs last updated strictly before this instant, in Unix milliseconds. */
+  updated_before?: number | null;
   /** Continue after this run in newest-first order, including timestamp ties. */
   before_id?: string | null;
   limit?: number | null;
@@ -17187,6 +17202,14 @@ export type TeamAccess = {
   readers: WorkspacePerson[];
 };
 
+export type TeamAttachmentRevision = {
+  id: string;
+  version: number;
+  sha256: string;
+  /** A rename does not change the file version or digest. */
+  name: string;
+};
+
 export type TeamChat = {
   id?: string | null;
   archived: boolean;
@@ -17254,7 +17277,7 @@ export type TeamPost = {
   /** Workspace file ids in the order to show them. */
   files?: string[];
   /** Required when attaching files, in the same order as files. */
-  expect_files?: AttachmentRevision[] | null;
+  expect_files?: TeamAttachmentRevision[] | null;
   /** A message to reply to in this same chat. */
   reply_to?: string | null;
   /** The revision shown when choosing the reply, required exactly for replies. */

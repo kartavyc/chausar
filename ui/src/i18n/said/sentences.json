@@ -901,6 +901,10 @@
       "crate": "agents"
     },
     {
+      "text": "A tool may have acted before the agent’s tool access changed.",
+      "crate": "agents"
+    },
+    {
       "text": "A tool may have run. Check the steps before trying again. Chausar did not retry or switch accounts.",
       "crate": "agents"
     },
@@ -22137,6 +22141,10 @@
       "crate": "agents"
     },
     {
+      "text": "This turn stopped because the agent’s tool access changed.",
+      "crate": "agents"
+    },
+    {
       "text": "This two-way call needs a fresh review.",
       "crate": "connect"
     },
@@ -22755,6 +22763,10 @@
     {
       "text": "Unpack a zip",
       "crate": "files"
+    },
+    {
+      "text": "Unpin a message before adding another.",
+      "crate": "agents"
     },
     {
       "text": "Unsupported MCP version.",

@@ -173,23 +173,21 @@ fn cut(
 ) -> Result<()> {
     let error = if uncertain {
         crate::queue::after_stop(tx, &run.workspace_id, &run.conversation_id)?;
-        let message = if autonomy {
-            "A tool may have acted before the agent’s autonomy was lowered."
+        let error = if autonomy {
+            Error::new(Code::Uncertain, "A tool may have acted before the agent’s autonomy was lowered.")
         } else {
-            "This work was stopped."
+            Error::new(Code::Uncertain, "A tool may have acted before the agent’s tool access changed.")
         };
-        Error::new(Code::Uncertain, message)
-            .recovery(
+        error.recovery(
             "Check what the tool did, then add a note explaining what still needs to be done before continuing.",
         )
     } else {
-        let message = if autonomy {
-            "This turn stopped because the agent’s autonomy was lowered."
+        let error = if autonomy {
+            Error::new(Code::Cancelled, "This turn stopped because the agent’s autonomy was lowered.")
         } else {
-            "This work was stopped."
+            Error::new(Code::Cancelled, "This turn stopped because the agent’s tool access changed.")
         };
-        Error::new(Code::Cancelled, message)
-            .recovery("Continue the run when you are ready.")
+        error.recovery("Continue the run when you are ready.")
     }.data(json!({"review_run": run.id}));
     crate::session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), provider)?;
     let active_turn = run.turn_open || run.state == RunState::Checking;

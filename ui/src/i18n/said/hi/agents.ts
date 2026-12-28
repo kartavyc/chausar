@@ -43,6 +43,10 @@ export const hi: Words = {
   "Chausar may ask providers to delete copies of removed chats and sessions it stops. Shared copies stay. Some providers archive or keep copies.":
     "Chausar हटाई गई चैट और रोके गए सत्रों की कॉपियाँ मिटाने के लिए प्रदाताओं से कह सकता है। साझा कॉपियाँ बनी रहती हैं। कुछ प्रदाता कॉपियाँ संग्रह में रखते हैं या सहेजते हैं।",
   "An approved tool may have run.": "हो सकता है कि मंज़ूर किया गया टूल चल चुका हो।",
+  "This turn stopped because the agent’s tool access changed.":
+    "एजेंट की टूल इस्तेमाल करने की अनुमति बदल गई, इसलिए यह बारी रुक गई।",
+  "A tool may have acted before the agent’s tool access changed.":
+    "हो सकता है कि एजेंट की अनुमति बदलने से पहले कोई टूल चल चुका हो।",
   "This turn stopped because the agent’s autonomy was lowered.":
     "एजेंट को अपने आप काम करने की कम छूट दी गई, इसलिए यह बारी रुक गई।",
   "A tool may have acted before the agent’s autonomy was lowered.":
