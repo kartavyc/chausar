@@ -87,4 +87,23 @@ export const exchangeHi = {
   "Tools · {names}": "टूल · {names}",
   "Skills · {names}": "कौशल · {names}",
   "Review every setting and skill file": "हर सेटिंग और कौशल फ़ाइल की जाँच करें",
+  "Choose several agents": "कई एजेंट चुनें",
+  "Each agent gets its own file in one Rakazo ZIP. The files do not record groups.":
+    "Rakazo की एक ZIP में हर एजेंट की अपनी फ़ाइल होगी। इन फ़ाइलों में समूह दर्ज नहीं होते।",
+  "Tick the agents in a group chat": "किसी समूह चैट के एजेंट चुनें",
+  "Choose a group chat": "समूह चैट चुनें",
+  "Group chats could not be loaded. Choose agents from the list.": "समूह चैट लोड नहीं हो सकीं। सूची से एजेंट चुनें।",
+  "One member of that chat is not in your agent list.": "उस चैट का एक सदस्य आपकी एजेंट सूची में नहीं है।",
+  "{n} members of that chat are not in your agent list.": "उस चैट के {n} सदस्य आपकी एजेंट सूची में नहीं हैं।",
+  "Choose up to 100 agents.": "अधिकतम 100 एजेंट चुनें।",
+  "Review group setup": "समूह के सेटअप की जाँच करें",
+  "These agents are too large for one ZIP. Choose fewer agents.": "ये एजेंट एक ZIP के लिए बहुत बड़े हैं। कम एजेंट चुनें।",
+  "Only the names, descriptions and instructions below go into this ZIP, one file for each agent. Remove personal details before downloading. Groups, accounts, permissions, skills, routines and files stay here.":
+    "इस ZIP में सिर्फ़ नीचे दिए गए नाम, विवरण और निर्देश जाएँगे, हर एजेंट की एक फ़ाइल में। डाउनलोड करने से पहले निजी जानकारी हटा दें। समूह, खाते, अनुमतियाँ, कौशल, रूटीन और फ़ाइलें यहीं रहेंगी।",
+  "Already used here": "यहाँ पहले से इस्तेमाल में",
+  "Repeated in this file": "इस फ़ाइल में दोहराया गया",
+  "One name is already used or repeated. Check the new name before adding.":
+    "एक नाम पहले से इस्तेमाल में है या दोहराया गया है। जोड़ने से पहले नया नाम जाँचें।",
+  "{n} names are already used or repeated. Check the new names before adding.":
+    "{n} नाम पहले से इस्तेमाल में हैं या दोहराए गए हैं। जोड़ने से पहले नए नाम जाँचें।",
 };

@@ -1,6 +1,6 @@
 import type { AgentBundle } from "@/contracts";
 import { t } from "@/i18n";
-import { largeBotFile, maxBotFile, readBotZip } from "./bot-zip";
+import { largeBotFile, maxBotFile, readBotZip, writeBotZip } from "./bot-zip";
 import {
   checkText,
   invalidAgentFile,
@@ -104,6 +104,58 @@ export function rakazoManifest(bundle: AgentBundle) {
     files: [],
     history: [],
   };
+}
+
+export const maxGroupAgents = 100;
+
+// Errors in a group say which agent to fix.
+function named<T>(name: string | null | undefined, act: () => T): T {
+  try {
+    return act();
+  } catch (error) {
+    const who = name?.trim() || t("Unnamed agent");
+    throw new Error(`${who} · ${error instanceof Error ? error.message : t("The file could not be read.")}`, {
+      cause: error,
+    });
+  }
+}
+
+/** The portable fields of each exported agent. */
+export function rakazoProfiles(bundle: AgentBundle) {
+  return bundle.agents.map((entry) => {
+    const one = () => rakazoProfile({ format: bundle.format, agents: [entry] });
+    return bundle.agents.length > 1 ? named(entry.agent.name, one) : one();
+  });
+}
+
+/** Rakazo keeps one v1 export per bot, so several bots travel as one ZIP of them. */
+export function rakazoArchive(bundle: AgentBundle) {
+  if (!bundle.agents.length || bundle.agents.length > maxGroupAgents)
+    throw new Error(t("Choose up to 100 agents."));
+  // The import checks the profiles together too. Never write a ZIP it would refuse.
+  if (new Blob([JSON.stringify(transferCopy(bundle, false), null, 2)]).size > maxSize)
+    throw new Error(t("These agents are too large for one ZIP. Choose fewer agents."));
+  const used = new Set<string>();
+  return writeBotZip(
+    bundle.agents.map((entry) =>
+      named(entry.agent.name, () => {
+        const manifest = rakazoManifest({ format: bundle.format, agents: [entry] });
+        const text = JSON.stringify(manifest, null, 2);
+        checkText(text);
+        const stem =
+          manifest.bot.name
+            .toLowerCase()
+            .normalize("NFC")
+            .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
+            .replace(/^-+|-+$/g, "") || "bot";
+        // Different names can make the same file name. Never replace one with another.
+        let name = `${stem}-export.json`;
+        for (let copy = 2; used.has(name); copy++) name = `${stem}-${copy}-export.json`;
+        used.add(name);
+        return { name, text };
+      }),
+    ),
+  );
 }
 
 function rakazo(document: Row): Setup {

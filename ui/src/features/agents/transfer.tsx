@@ -4,14 +4,22 @@ import type { Agent, AgentBundle, Output } from "@/contracts";
 import { EngineError, useCall, useCurrentServer, useHas, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Checkbox, Dialog, Field, Input, Select, Textarea } from "@/kit";
+import { Button, Checkbox, Dialog, Field, Select } from "@/kit";
 import { go } from "@/shell/router";
-import { rakazoManifest, rakazoProfile, reviewAgentFile, type AgentFileReview } from "./bot-exchange";
-import { BotAppRequirements, BotSetupReview } from "./bot-review";
+import {
+  rakazoArchive,
+  rakazoManifest,
+  rakazoProfiles,
+  reviewAgentFile,
+  type AgentFileReview,
+} from "./bot-exchange";
+import { BotSetupReview } from "./bot-review";
 import { checkText, transferCopy } from "./exchange";
 import { agentName } from "./names";
 import { checkOpenBotProfile } from "./openbot";
-import { importNameErrors, suggestImportNames } from "./transfer-names";
+import { AgentDraft } from "./transfer-agent";
+import { GroupPicker } from "./transfer-group";
+import { importNameConflicts, importNameErrors, suggestImportNames } from "./transfer-names";
 
 export function Transfer({ team, existing }: { team: Agent[]; existing: Agent[] }) {
   const ws = useWorkspace();
@@ -37,18 +45,24 @@ export function Transfer({ team, existing }: { team: Agent[]; existing: Agent[] 
   );
 }
 
+// The team can be rearranged between two reads without any agent changing.
+const unordered = (profiles: ReturnType<typeof rakazoProfiles>) =>
+  JSON.stringify(profiles.map((profile) => JSON.stringify(profile)).toSorted());
+
 type Preview =
-  | (AgentFileReview & { originalNames: string[] })
+  | (AgentFileReview & { originalNames: string[]; selected?: boolean[] })
   | {
       kind: "download";
       bundle: AgentBundle;
-      rakazo?: { id: string; original: ReturnType<typeof rakazoProfile> };
+      rakazo?: { ids: string[]; group: boolean; original: ReturnType<typeof rakazoProfiles> };
     };
 function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Agent[]; close: () => void }) {
   const call = useCall();
   const ws = useWorkspace();
   const file = useRef<HTMLInputElement>(null);
   const [id, choose] = useState("");
+  const [picking, setPicking] = useState(false);
+  const [ticked, tick] = useState<string[]>([]);
   const [review, set] = useState<Preview>();
   const [include, toggle] = useState(false);
   const [result, done] = useState<Output<"agents.import">>();
@@ -84,35 +98,45 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
         set({
           ...source,
           originalNames: source.bundle.agents.map(({ agent }) => agent.name?.trim() ?? ""),
+          // Several bots start ticked. Any of them can be left out.
+          ...(source.kind === "bots" && { selected: source.bundle.agents.map(() => true) }),
           bundle: suggestImportNames(source.bundle, existing),
         });
     });
   const selected = team.find((a) => a.id === id);
-  const preview = (format: "native" | "rakazo") =>
+  // An empty list would export everyone, so ids are only ever the ones chosen.
+  const exported = async (ids: string[]) => {
+    if (!ids.length) throw new Error(t("The team changed. Select the agent again."));
+    const bundle = await call("agents.export", { ids });
+    if (bundle.agents.length !== ids.length) throw new Error(t("The team changed. Select the agent again."));
+    return bundle;
+  };
+  const preview = (format: "native" | "rakazo" | "group", ids: string[]) =>
     attempt(async () => {
-      if (!selected?.id) return;
-      const bundle = await call("agents.export", { ids: [selected.id] });
+      const bundle = await exported(ids);
       if (!mounted.current) return;
-      if (format === "rakazo") {
-        const original = rakazoProfile(bundle);
-        set({
-          kind: "download",
-          rakazo: { id: selected.id, original },
-          bundle: { format: "chausar.agents/2", agents: [{ agent: original }] },
-        });
+      if (format === "native") {
+        checkText(JSON.stringify(bundle));
+        set({ bundle, kind: "download" });
         return;
       }
-      if (bundle.agents.length !== 1) throw new Error(t("The team changed. Select the agent again."));
-      checkText(JSON.stringify(bundle));
-      set({ bundle, kind: "download" });
+      const original = rakazoProfiles(bundle);
+      set({
+        kind: "download",
+        rakazo: { ids, group: format === "group", original },
+        bundle: { format: "chausar.agents/2", agents: original.map((agent) => ({ agent })) },
+      });
     });
   const download = review?.kind === "download";
   const rakazo = download ? review.rakazo : undefined;
   const showSettings = review?.kind === "native" || (download && !rakazo);
   const openBot = review?.kind === "openbot" ? review : undefined;
   const draft = review && transferCopy(review.bundle, showSettings && include);
-  const target =
-    openBot && draft ? { ...draft, agents: draft.agents.filter((_, i) => openBot.selected[i]) } : draft;
+  const picks = review && review.kind !== "download" ? review.selected : undefined;
+  const target = picks && draft ? { ...draft, agents: draft.agents.filter((_, i) => picks[i]) } : draft;
+  const conflicts =
+    review && review.kind !== "download" ? importNameConflicts(review.originalNames, existing) : [];
+  const renamed = conflicts.filter((reason, i) => reason && (picks?.[i] ?? true)).length;
   const errors = target && (!download || rakazo) ? importNameErrors(target, download ? [] : existing) : [];
   const names = new Map(target?.agents.map((entry, i) => [entry, errors[i]]));
   const ready =
@@ -132,24 +156,31 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
           if (agent.instructions?.trim()) checkText(agent.instructions);
         }
       }
-      const text = JSON.stringify(rakazo ? rakazoManifest(target) : target, null, 2);
-      checkText(text);
+      const zip = rakazo?.group ? rakazoArchive(target) : undefined;
+      const text = zip ? "" : JSON.stringify(rakazo ? rakazoManifest(target) : target, null, 2);
+      if (!zip) checkText(text);
       if (download) {
         if (rakazo) {
           // Recheck access and the source, without replacing the reviewed edits.
-          const current = await call("agents.export", { ids: [rakazo.id] });
+          const current = await exported(rakazo.ids);
           if (!mounted.current) return;
-          if (JSON.stringify(rakazoProfile(current)) !== JSON.stringify(rakazo.original))
+          if (unordered(rakazoProfiles(current)) !== unordered(rakazo.original))
             throw new Error(t("The agent changed. Go back and review the setup again."));
         }
-        const href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+        const href = URL.createObjectURL(
+          zip ? new Blob([zip], { type: "application/zip" }) : new Blob([text], { type: "application/json" }),
+        );
         const name = (target.agents[0]?.agent.name ?? "")
           .replace(/[^\p{L}\p{N} -]+/gu, "")
           .trim()
           .slice(0, 60);
         Object.assign(document.createElement("a"), {
           href,
-          download: rakazo ? "bot-export.json" : (name || "Chausar") + ".agent.json",
+          download: zip
+            ? "bot-exports.zip"
+            : rakazo
+              ? "bot-export.json"
+              : (name || "Chausar") + ".agent.json",
         }).click();
         window.setTimeout(() => URL.revokeObjectURL(href), 10000);
         close();
@@ -208,7 +239,7 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
                 ? rakazo
                   ? t("Download Rakazo setup")
                   : t("Download agent")
-                : openBot && !target?.agents.length
+                : picks && !target?.agents.length
                   ? t("Select agents to add")
                   : tn(target?.agents.length ?? 0, "Add one agent", "Add {n} agents")}
             </Button>
@@ -287,13 +318,37 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
                   </Field>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button icon={Download} busy={busy} disabled={!selected} onClick={() => preview("native")}>
+                  <Button
+                    icon={Download}
+                    busy={busy}
+                    disabled={!selected}
+                    onClick={() => selected && preview("native", [selected.id])}
+                  >
                     {t("Review download")}
                   </Button>
-                  <Button icon={Download} busy={busy} disabled={!selected} onClick={() => preview("rakazo")}>
+                  <Button
+                    icon={Download}
+                    busy={busy}
+                    disabled={!selected}
+                    onClick={() => selected && preview("rakazo", [selected.id])}
+                  >
                     {t("Review Rakazo setup")}
                   </Button>
                 </div>
+                {team.length > 1 && !picking && (
+                  <Button kind="ghost" disabled={busy} onClick={() => setPicking(true)}>
+                    {t("Choose several agents")}
+                  </Button>
+                )}
+                {team.length > 1 && picking && (
+                  <GroupPicker
+                    team={team}
+                    ticked={ticked}
+                    change={tick}
+                    busy={busy}
+                    review={(ids) => preview("group", ids)}
+                  />
+                )}
               </section>
             )}
           </>
@@ -317,9 +372,13 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
             )}
             <div className="rounded-lg bg-inner p-3 text-sm text-fg2">
               {rakazo
-                ? t(
-                    "Only the name, description and instructions below go into this JSON file. Remove personal details before downloading. Accounts, permissions, skills, routines and files stay here.",
-                  )
+                ? rakazo.group
+                  ? t(
+                      "Only the names, descriptions and instructions below go into this ZIP, one file for each agent. Remove personal details before downloading. Groups, accounts, permissions, skills, routines and files stay here.",
+                    )
+                  : t(
+                      "Only the name, description and instructions below go into this JSON file. Remove personal details before downloading. Accounts, permissions, skills, routines and files stay here.",
+                    )
                 : include
                   ? t(
                       "Empty tool or skill lists use workspace defaults. Imported skills wait for review. Import removes browser access, network access and extra folders.",
@@ -328,7 +387,16 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
                       "Profile only. The new agent uses the workspace AI and core tools, starts by suggesting changes and has no assigned skills. No folders or browser profiles come with it.",
                     )}
             </div>
-            {review.kind === "bots" && target && <BotSetupReview setup={review.setup} bundle={target} />}
+            {review.kind === "bots" && draft && <BotSetupReview setup={review.setup} bundle={draft} />}
+            {renamed > 0 && (
+              <p role="status" className="text-sm">
+                {tn(
+                  renamed,
+                  "One name is already used or repeated. Check the new name before adding.",
+                  "{n} names are already used or repeated. Check the new names before adding.",
+                )}
+              </p>
+            )}
             {openBot && (
               <p className="text-sm">
                 {t(
@@ -336,113 +404,37 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
                 )}
               </p>
             )}
-            {draft?.agents.map((entry, i) => {
-              const { agent, skills } = entry;
-              const disabled = busy || uncertain || Boolean(openBot && !openBot.selected[i]);
-              const original = review.kind === "download" ? undefined : review.originalNames[i];
-              const patch = (fields: Partial<typeof agent>) =>
-                set({
-                  ...review,
-                  bundle: {
-                    ...review.bundle,
-                    agents: review.bundle.agents.map((a, n) =>
-                      i === n ? { ...a, agent: { ...a.agent, ...fields } } : a,
-                    ),
-                  },
-                });
-              return (
-                <section key={i} className="flex flex-col gap-3 border-t pt-3">
-                  {openBot && openBot.selected.length > 1 && (
-                    <Checkbox
-                      label={t("Include {name}", {
-                        name: agent.name?.trim() || original || t("Unnamed agent"),
-                      })}
-                      checked={openBot.selected[i]!}
-                      disabled={busy || uncertain}
-                      onChange={(checked) => set({ ...openBot, selected: openBot.selected.with(i, checked) })}
-                    />
-                  )}
-                  <Field
-                    label={t("Name")}
-                    error={names.get(entry)}
-                    hint={
-                      original && original !== agent.name?.trim()
-                        ? t("Name in the export · {name}", { name: original })
-                        : undefined
-                    }
-                  >
-                    <Input
-                      disabled={disabled}
-                      value={agent.name ?? ""}
-                      onChange={(e) => patch({ name: e.target.value })}
-                    />
-                  </Field>
-                  {openBot ? (
-                    <Field label={t("Agent role")}>
-                      <Input
-                        disabled={disabled}
-                        value={agent.role ?? ""}
-                        onChange={(e) => patch({ role: e.target.value })}
-                      />
-                    </Field>
-                  ) : (
-                    agent.role && <p className="text-sm wrap-anywhere">{agent.role}</p>
-                  )}
-                  {rakazo ? (
-                    <Field label={t("Description")}>
-                      <Textarea
-                        disabled={busy}
-                        value={agent.description ?? ""}
-                        onChange={(e) => patch({ description: e.target.value })}
-                      />
-                    </Field>
-                  ) : (
-                    agent.description && <p className="text-sm wrap-anywhere">{agent.description}</p>
-                  )}
-                  <Field label={t("Instructions")}>
-                    <Textarea
-                      disabled={disabled}
-                      rows={6}
-                      value={agent.instructions ?? ""}
-                      onChange={(e) => patch({ instructions: e.target.value })}
-                    />
-                  </Field>
-                  {agent.personality && (
-                    <p className="text-sm wrap-anywhere whitespace-pre-wrap">{agent.personality}</p>
-                  )}
-                  {review.kind === "bots" && <BotAppRequirements apps={review.setup.apps[i] ?? []} />}
-                  {agent.wait_for_ai && (
-                    <p className="text-sm text-fg2">
-                      {t("{name} will not switch accounts automatically.", {
-                        name: agent.name || t("Agent"),
-                      })}
-                    </p>
-                  )}
-                  {include && (
-                    <div className="rounded-md border p-3 text-sm wrap-anywhere">
-                      <p>
-                        {t("AI · {name}", {
-                          name:
-                            [agent.provider_id, agent.model].filter(Boolean).join(" · ") ||
-                            t("Workspace default"),
-                        })}
-                      </p>
-                      <p>
-                        {t("Tools · {names}", { names: agent.tools?.join(", ") || t("Workspace default") })}
-                      </p>
-                      <p>
-                        {t("Skills · {names}", {
-                          names:
-                            skills?.[0] === "@none"
-                              ? t("None")
-                              : skills?.join(", ") || t("Workspace default"),
-                        })}
-                      </p>
-                    </div>
-                  )}
-                </section>
-              );
-            })}
+            {draft?.agents.map((entry, i) => (
+              <AgentDraft
+                key={i}
+                entry={entry}
+                original={review.kind === "download" ? undefined : review.originalNames[i]}
+                conflict={conflicts[i]}
+                error={names.get(entry)}
+                busy={busy || uncertain}
+                included={picks?.[i] ?? true}
+                include={
+                  review.kind !== "download" && picks && picks.length > 1
+                    ? (on) => set({ ...review, selected: picks.with(i, on) })
+                    : undefined
+                }
+                editRole={Boolean(openBot)}
+                editDescription={Boolean(rakazo)}
+                settings={include}
+                apps={review.kind === "bots" ? (review.setup.apps[i] ?? []) : undefined}
+                patch={(fields) =>
+                  set({
+                    ...review,
+                    bundle: {
+                      ...review.bundle,
+                      agents: review.bundle.agents.map((a, n) =>
+                        i === n ? { ...a, agent: { ...a.agent, ...fields } } : a,
+                      ),
+                    },
+                  })
+                }
+              />
+            ))}
             {include && (
               <details>
                 <summary className="cursor-pointer text-sm">

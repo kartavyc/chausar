@@ -33,6 +33,17 @@ export function suggestImportNames(bundle: AgentBundle, existing: Agent[]): Agen
   };
 }
 
+/** Why a name in the file could not be used as it was: an agent here has it, or the file repeats it. */
+export function importNameConflicts(originals: string[], existing: Agent[]): (string | undefined)[] {
+  const taken = activeNames(existing);
+  const keys = originals.map(nameKey);
+  return keys.map((key, i) => {
+    if (!key) return;
+    if (taken.has(key)) return t("Already used here");
+    if (keys.indexOf(key) < i) return t("Repeated in this file");
+  });
+}
+
 export function importNameErrors(bundle: AgentBundle, existing: Agent[]): (string | undefined)[] {
   const taken = activeNames(existing);
   const keys = bundle.agents.map(({ agent }) => nameKey(agent.name ?? ""));

@@ -168,6 +168,65 @@ test("exports one reviewed Rakazo setup and reimports it as a restricted agent",
   expect(await app.call("runs.list", {}, ws)).toEqual([]);
 });
 
+test("exports the agents of a group chat as one Rakazo ZIP and reviews the clashes on the way back", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Rakazo group");
+  const create = async (name: string, instructions: string) =>
+    (await app.call("agents.create", { name, instructions }, ws)) as Agent;
+  const guide = await create("Paper guide", "Compare paper samples.");
+  const proof = await create("Proof reader", "Check the proof.");
+  await create("Outside agent", "outside-group-marker");
+  await app.call(
+    "conversations.create",
+    { title: "Print team", kind: "group", agent_ids: [guide.id, proof.id] },
+    ws,
+  );
+  const agents = async () => (await app.call("agents.list", {}, ws)) as Agent[];
+  await app.open(page, "/agents", ws);
+  await expect.poll(async () => (await agents()).some((agent) => agent.lead)).toBe(true);
+  const before = await agents();
+  await page.getByRole("button", { name: "Import or export agents" }).click();
+  const popup = page.getByRole("dialog", { name: "Import or export agents" });
+  await popup.getByRole("button", { name: "Choose several agents" }).click();
+  await popup.getByLabel("Tick the agents in a group chat").click();
+  await page.getByRole("option", { name: "Print team", exact: true }).click();
+  await popup.getByRole("button", { name: "Review group setup" }).click();
+  const exportReview = page.getByRole("dialog", { name: "Review Rakazo setup" });
+  await expect(exportReview.getByLabel("Name", { exact: true })).toHaveCount(2);
+  const downloadPromise = page.waitForEvent("download");
+  await exportReview.getByRole("button", { name: "Download Rakazo setup" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("bot-exports.zip");
+  const zip = readFileSync(await download.path());
+  expect(zip.toString()).not.toContain("outside-group-marker");
+
+  await page.getByRole("button", { name: "Import or export agents" }).click();
+  await page.getByLabel("Agent file", { exact: true }).setInputFiles({
+    name: download.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: zip,
+  });
+  const review = page.getByRole("dialog", { name: "Review import" });
+  await expect(review).toContainText("2 names are already used or repeated.");
+  await review.getByRole("checkbox", { name: "Include Proof reader 2" }).click();
+  await review.getByRole("button", { name: "Add one agent" }).click();
+  await expect(page.getByRole("dialog", { name: "Agents added" })).toBeVisible();
+  const after = await agents();
+  expect(after).toHaveLength(before.length + 1);
+  // The original is untouched and the copy arrives restricted under its own name.
+  expect(after.find((agent) => agent.id === guide.id)?.name).toBe("Paper guide");
+  expect(after.find((agent) => agent.name === "Paper guide 2")).toMatchObject({
+    instructions: "Compare paper samples.",
+    autonomy: "suggest",
+    network: false,
+    tools: ["view.show"],
+    skills: ["@none"],
+  });
+  expect(await app.call("runs.list", {}, ws)).toEqual([]);
+});
+
 test("reviews a Rakazo JSON profile, resolves a name conflict and persists only the reviewed profile", async ({
   app,
   page,

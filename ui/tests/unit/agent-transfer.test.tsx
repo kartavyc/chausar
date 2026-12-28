@@ -396,3 +396,125 @@ it("discards a Hindi OpenBot selection on a workspace switch", async () => {
   expect(button("एक एजेंट जोड़ें")).toBeUndefined();
   expect(call).not.toHaveBeenCalled();
 });
+
+const team = [
+  { id: "proof", name: "Proof reader", state: "active" },
+  { id: "bind", name: "Binder", state: "active" },
+  { id: "fold", name: "Folder", state: "active" },
+] as Agent[];
+const chats = [
+  { id: "shop", workspace_id: "print", kind: "group", state: "active", title: "Print shop" },
+  { id: "old", workspace_id: "print", kind: "group", state: "archived", title: "Old shop" },
+].map((chat) => ({ ...chat, agent_ids: ["proof", "bind", "gone"] }));
+const bundle = {
+  format: "chausar.agents/2",
+  agents: [
+    { agent: { name: "Proof reader", instructions: "Check trim marks.", model: "private-model" } },
+    { agent: { name: "Binder", instructions: "Check the binding.", role: "Private role" } },
+  ],
+};
+const renderTeam = () => act(() => root.render(<Transfer team={team} existing={team} />));
+// The single agent picker comes first and offers the same names.
+const tick = (label: string) =>
+  act(async () => {
+    const all = host.find((el) => el.tagName === "BUTTON" && el.textContent === label);
+    dispatch(host, all.at(-1)!, "click", { button: 0 });
+  });
+
+it("exports only the chosen group, resolves a name clash and leaves unticked agents out", async () => {
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:group");
+  const save = vi.fn();
+  const doc = host.ownerDocument;
+  const element = doc.createElement.bind(doc);
+  doc.createElement = (tag) => Object.assign(element(tag), tag === "a" ? { click: save } : {});
+  Object.assign(window, { setTimeout: vi.fn() });
+  call.mockImplementation(async (op: string) =>
+    op === "conversations.list"
+      ? chats
+      : op === "agents.export"
+        ? bundle
+        : { agents: [{ id: "new", name: "Proof reader 2" }], notes: [] },
+  );
+  await renderTeam();
+  await click("Import or export agents");
+  await click("Choose several agents");
+  expect(host.textContent).not.toContain("Old shop");
+  expect(button("Review group setup").getAttribute("disabled")).not.toBeNull();
+  await click("Print shop");
+  expect(host.textContent).toContain("One member of that chat is not in your agent list.");
+  // Ticking a chat adds to the choice. It never removes what was ticked by hand.
+  await tick("Folder");
+  await click("Print shop");
+  await tick("Folder");
+  await click("Review group setup");
+  expect(call).toHaveBeenLastCalledWith("agents.export", { ids: ["proof", "bind"] });
+  expect(host.textContent).toContain("one file for each agent");
+  expect(host.textContent).not.toContain("Private role");
+
+  const names = () =>
+    host.find((el) => el.tagName === "INPUT" && props<ComponentProps<"input">>(el).type !== "file");
+  await edit(names()[1]!, "proof reader");
+  expect(host.textContent).toContain("This name is already in use.");
+  expect(button("Download Rakazo setup").getAttribute("disabled")).not.toBeNull();
+  await edit(names()[1]!, "Binding guide");
+  await click("Download Rakazo setup");
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save.mock.contexts[0]).toMatchObject({ download: "bot-exports.zip" });
+  const blob = create.mock.calls[0]![0] as Blob;
+  expect(blob.type).toBe("application/zip");
+
+  await click("Import or export agents");
+  call.mockClear();
+  await change(new File([await blob.arrayBuffer()], "bot-exports.zip"));
+  expect(host.textContent).toContain("One name is already used or repeated.");
+  expect(host.textContent).toContain("Name in the export · Proof reader · Already used here");
+  await click("Include Proof reader 2");
+  expect(host.textContent).not.toContain("is already used or repeated");
+  expect(call).not.toHaveBeenCalled();
+  await click("Add one agent");
+  expect(call).toHaveBeenCalledExactlyOnceWith("agents.import", {
+    bundle: {
+      format: "chausar.agents/2",
+      skills: [],
+      agents: [
+        {
+          agent: {
+            name: "Binding guide",
+            description: "",
+            instructions: "Check the binding.",
+            tools: ["view.show"],
+            skills: [],
+            autonomy: "suggest",
+            network: false,
+            plan_first: true,
+          },
+          skills: ["@none"],
+        },
+      ],
+    },
+  });
+});
+
+it("refuses a Hindi group export when an agent changed or could not be read", async () => {
+  prefs.set({ ...original, language: "hi" });
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:group");
+  const changed = { ...bundle, agents: [bundle.agents[0], { agent: { name: "Different" } }] };
+  const replies = [bundle, changed, { ...bundle, agents: [bundle.agents[0]] }];
+  call.mockImplementation(async (op: string) => {
+    if (op === "conversations.list") throw new Error("Offline");
+    return replies.shift();
+  });
+  await renderTeam();
+  await click("एजेंट आयात या निर्यात करें");
+  await click("कई एजेंट चुनें");
+  expect(host.textContent).toContain("समूह चैट लोड नहीं हो सकीं।");
+  await tick("Proof reader");
+  await tick("Binder");
+  await click("समूह के सेटअप की जाँच करें");
+  const confirm = "Rakazo सेटअप डाउनलोड करें";
+  await click(confirm);
+  expect(host.textContent).toContain("एजेंट बदल गया है");
+  await click(confirm);
+  expect(host.textContent).toContain("टीम बदल गई है");
+  expect(create).not.toHaveBeenCalled();
+});

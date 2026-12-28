@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import type { Agent } from "@/contracts";
-import { rakazoManifest, reviewAgentFile } from "@/features/agents/bot-exchange";
+import { rakazoArchive, rakazoManifest, reviewAgentFile } from "@/features/agents/bot-exchange";
 import { maxBotFile } from "@/features/agents/bot-zip";
-import { importNameErrors, suggestImportNames } from "@/features/agents/transfer-names";
+import { importNameConflicts, importNameErrors, suggestImportNames } from "@/features/agents/transfer-names";
 import { archive } from "../agent-zip";
 
 const jsonFile = (name: string, data: unknown) => new File([JSON.stringify(data)], name);
@@ -220,4 +220,74 @@ it("requires a single bot and rejects unsafe or oversized edits without truncati
   ]) {
     expect(() => rakazoManifest({ ...bundle, agents: [{ agent: { ...agent, ...patch } }] })).toThrow();
   }
+});
+
+const group = (...agents: object[]) => ({
+  format: "chausar.agents/3",
+  agents: agents.map((agent) => ({ agent })),
+  skills: [{ name: "private-skill", description: "", body: "private-body" }],
+});
+
+it("writes one v1 export per agent into a ZIP that reads back without private fields", async () => {
+  const zip = rakazoArchive(
+    group(
+      { name: "Proof reader", instructions: "Check trim marks.", provider_id: "private-account" },
+      { name: "Proof-reader", description: "Checks folds.", personality: "private-voice" },
+      { name: "बाइंडर", role: "private-role", tools: ["*"], network: true },
+      { name: "!!!" },
+    ),
+  );
+  const written = new TextDecoder().decode(zip);
+  // Equal file stems are numbered, so no agent's file replaces another.
+  for (const file of ["proof-reader-export.json", "proof-reader-2-export.json", "बाइंडर-export.json"])
+    expect(written).toContain(file);
+  expect(written).toContain("bot-export.json");
+  expect(written).not.toMatch(/private/);
+  const review = await reviewAgentFile(new File([zip], "bot-exports.zip"));
+  expect(review).toMatchObject({ kind: "bots", setup: { source: "rakazo", groups: [] } });
+  expect(review.bundle.agents.map(({ agent }) => agent.name)).toEqual([
+    "Proof reader",
+    "Proof-reader",
+    "बाइंडर",
+    "!!!",
+  ]);
+  expect(review.bundle.agents[1]!.agent).toEqual({
+    name: "Proof-reader",
+    description: "Checks folds.",
+    instructions: "",
+    tools: ["view.show"],
+    skills: [],
+    autonomy: "suggest",
+    network: false,
+    plan_first: true,
+  });
+});
+
+it("refuses a whole group when one agent is unsafe, and never writes a ZIP the import would refuse", () => {
+  const safe = { name: "Binder" };
+  expect(() => rakazoArchive(group(safe, { name: "Folder", instructions: "token=short" }))).toThrow(
+    /^Folder · Remove contact details/,
+  );
+  for (const agents of [[], Array.from({ length: 101 }, (_, i) => ({ name: `Agent ${i}` }))])
+    expect(() => rakazoArchive(group(...agents))).toThrow("Choose up to 100 agents.");
+  const long = Array.from({ length: 100 }, (_, i) => ({
+    name: `Agent ${i}`,
+    instructions: "x ".repeat(10000),
+    description: "y ".repeat(2000),
+  }));
+  expect(() => rakazoArchive(group(...long))).toThrow("Choose fewer agents.");
+});
+
+it("says why each name in a file could not be used as it was", () => {
+  const existing = [
+    { name: "Binder", state: "active", hidden: true },
+    { name: "Folder", state: "archived" },
+  ] as Agent[];
+  expect(importNameConflicts(["binder", "Folder", "Folder", "New", ""], existing)).toEqual([
+    "Already used here",
+    undefined,
+    "Repeated in this file",
+    undefined,
+    undefined,
+  ]);
 });

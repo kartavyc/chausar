@@ -173,3 +173,52 @@ export async function* readBotZip(buffer: ArrayBuffer) {
     yield { name: row.name, text, paths: archive.paths };
   }
 }
+
+// Stored entries are enough for a few text profiles. Names carry the UTF-8 flag
+// so Hindi names survive, and the date is the earliest a ZIP can hold.
+export function writeBotZip(files: { name: string; text: string }[]) {
+  const encode = new TextEncoder();
+  const records: Uint8Array[] = [];
+  const directory: Uint8Array[] = [];
+  let offset = 0;
+  for (const file of files) {
+    const name = encode.encode(file.name);
+    const data = encode.encode(file.text);
+    const local = new DataView(new ArrayBuffer(30));
+    const central = new DataView(new ArrayBuffer(46));
+    local.setUint32(0, 0x04034b50, true);
+    central.setUint32(0, 0x02014b50, true);
+    central.setUint16(4, 20, true);
+    central.setUint32(42, offset, true);
+    // The same fields follow each signature, two bytes later in the directory.
+    for (const [view, at] of [
+      [local, 4],
+      [central, 6],
+    ] as const) {
+      view.setUint16(at, 20, true);
+      view.setUint16(at + 2, 0x0800, true);
+      view.setUint16(at + 8, 0x21, true);
+      view.setUint32(at + 10, checksum(data), true);
+      view.setUint32(at + 14, data.length, true);
+      view.setUint32(at + 18, data.length, true);
+      view.setUint16(at + 22, name.length, true);
+    }
+    records.push(new Uint8Array(local.buffer), name, data);
+    directory.push(new Uint8Array(central.buffer), name);
+    offset += 30 + name.length + data.length;
+  }
+  const size = directory.reduce((sum, part) => sum + part.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, size, true);
+  end.setUint32(16, offset, true);
+  const zip = new Uint8Array(offset + size + 22);
+  let at = 0;
+  for (const part of [...records, ...directory, new Uint8Array(end.buffer)]) {
+    zip.set(part, at);
+    at += part.length;
+  }
+  return zip;
+}
