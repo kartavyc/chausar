@@ -1,6 +1,6 @@
 # From the sign-up form to the last letter
 
-Scenario `the-story` (tests/the-story.yaml), 124 steps passed. Every message below left a stand-in mailbox in the playbook check; nothing was sent to anyone real.
+Scenario `the-story` (tests/the-story.yaml), 128 steps passed. Every message below left a stand-in mailbox in the playbook check; nothing was sent to anyone real.
 
 Who wrote what: the letters come from the playbook's own templates, filled in by code from the records. The assistant writes three things in them: why a job may fit and what may be missing, the note to an employer, and the lines of a CV and its letter. Here no model wrote those either: they are scripted in the scenario file, as is what each reply was taken to mean. They show what code lets through, not how well a model writes. Every approval and every choice was made by the scenario in place of the owner; that is a test, not the owner's yes.
 
@@ -162,7 +162,7 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - Purpose: service
 - Prepared by: step 42: the workflow desk-round ran
 - Released by: step 43: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
-- Attached: CV v1 af4e955b.pdf (1 KB), Cover letter v1 bfbb57c6.pdf (1 KB)
+- Attached: CV v1 230298d9.pdf (1 KB), Cover letter v1 da243f5d.pdf (1 KB)
 
 > Hello Nisha Rao,
 >
@@ -191,7 +191,7 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - Purpose: service
 - Prepared by: step 50: the workflow desk-round ran
 - Released by: step 51: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
-- Attached: CV v1 af4e955b.pdf (1 KB), Cover letter v1 bfbb57c6.pdf (1 KB)
+- Attached: CV v1 230298d9.pdf (1 KB), Cover letter v1 da243f5d.pdf (1 KB)
 
 > Hello Nisha Rao,
 >
@@ -413,8 +413,8 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - From: con_desk
 - About: js_client Nisha Rao
 - Purpose: service
-- Prepared by: step 99: the workflow desk-round ran
-- Released by: step 100: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Prepared by: step 103: the workflow desk-round ran
+- Released by: step 104: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
 
 > Hello Nisha Rao,
 >
@@ -432,8 +432,8 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - From: con_desk
 - About: js_client Nisha Rao
 - Purpose: service
-- Prepared by: step 102: the workflow bill-agreed-fees ran
-- Released by: step 103: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Prepared by: step 106: the workflow bill-agreed-fees ran
+- Released by: step 107: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
 - Attached: Invoice INV-2026-27-0001.pdf (1 KB)
 
 > Hello Nisha Rao,
@@ -459,8 +459,8 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - From: con_desk
 - About: js_client Nisha Rao
 - Purpose: service
-- Prepared by: step 108: the scenario chose "stop" at client-replies's step stop in place of the owner (a test choice, not the owner's)
-- Released by: step 113: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Prepared by: step 112: the scenario chose "stop" at client-replies's step stop in place of the owner (a test choice, not the owner's)
+- Released by: step 117: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
 
 > Hello Nisha Rao,
 >
