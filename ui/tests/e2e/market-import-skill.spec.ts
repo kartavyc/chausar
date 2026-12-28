@@ -17,13 +17,35 @@ test("a skill folder stays local until enabled and never replaces a concurrent c
   const ws = await app.workspace("Launch room");
   const other = await app.workspace("Private projects");
   const folder = info.outputPath("delivery");
+  const invalid = info.outputPath("invalid");
+  const template = "<strong>Review the launch</strong>\n<p>{{ client }}</p>";
   await mkdir(folder + "/references", { recursive: true });
   await writeFile(folder + "/SKILL.md", document + "\nRead [scope](references/scope.md).");
   await writeFile(folder + "/references/scope.md", "Compare the agreed sign-off date.");
   const mine = async (id = ws) =>
     ((await app.call("skills.list", {}, id)) as Skill[]).filter((s) => s.name.startsWith("project-handoff"));
   await app.open(page, "/market?kind=skill", ws);
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 16;
+    canvas.height = 12;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#286a91";
+    context.fillRect(0, 0, 16, 12);
+    context.fillStyle = "#f3cc55";
+    context.fillRect(4, 3, 8, 6);
+    return canvas.toDataURL("image/jpeg", 0.8);
+  });
+  const jpegBytes = Buffer.from(jpeg.split(",")[1]!, "base64");
+  await writeFile(folder + "/references/preview.jpg", jpegBytes);
+  await writeFile(folder + "/references/template.html", template);
+  await mkdir(invalid);
+  await writeFile(invalid + "/SKILL.md", document);
+  await writeFile(invalid + "/broken.jpg", jpegBytes.subarray(0, jpegBytes.length - 2));
   await page.getByRole("button", { name: "Import skill" }).press("Enter");
+  await page.getByLabel("Skill folder", { exact: true }).setInputFiles(invalid);
+  await expect(page.getByRole("alert").filter({ hasText: "Use a baseline JPEG" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Install and enable" })).toHaveCount(0);
   await page
     .getByLabel("Skill file", { exact: true })
     .setInputFiles(single(document + "\nRead references/scope.md."));
@@ -31,6 +53,15 @@ test("a skill folder stays local until enabled and never replaces a concurrent c
   await page.getByLabel("Skill folder", { exact: true }).setInputFiles(folder);
   const review = page.getByRole("dialog", { name: "Review skill" });
   const install = review.getByRole("button", { name: "Install and enable" });
+  await expect(install).toBeDisabled();
+  const image = review.getByRole("img", { name: "references/preview.jpg" });
+  await expect(image).toBeVisible();
+  await expect(image).toHaveAttribute("src", jpeg);
+  await expect(review.getByText(/JPEG · .* · 16 × 12 pixels/)).toBeVisible();
+  await review.getByText("references/template.html", { exact: true }).click();
+  await expect(review.locator("pre").filter({ hasText: template })).toBeVisible();
+  await expect(review.locator("strong").filter({ hasText: "Review the launch" })).toHaveCount(0);
+  await review.getByRole("checkbox", { name: /I reviewed the new or changed images/ }).check();
   await expect(install).toBeEnabled();
   await review.getByText("references/scope.md", { exact: true }).press("Enter");
   await expect(review.getByText("Compare the agreed sign-off date.")).toBeVisible();
@@ -45,6 +76,9 @@ test("a skill folder stays local until enabled and never replaces a concurrent c
   await expect(install).toBeDisabled();
   await review.getByRole("textbox").fill("Project handoff client");
   await expect(review.locator("pre").first()).toContainText("name: project-handoff-client");
+  await expect(install).toBeDisabled();
+  await review.getByRole("checkbox", { name: /I reviewed the new or changed images/ }).check();
+  await expect(install).toBeEnabled();
   await install.click();
   const saved = page.getByRole("dialog", { name: "project-handoff-client" });
   await expect(saved.getByText("Who can use this skill?")).toBeVisible();
@@ -53,6 +87,23 @@ test("a skill folder stays local until enabled and never replaces a concurrent c
     ["project-handoff-client", "active", 1],
   ]);
   expect((await mine())[0]?.current?.body).toBe("Keep this procedure.");
+  const imported = (await mine()).find((skill) => skill.name === "project-handoff-client")!;
+  expect(imported.current?.files).toEqual(
+    expect.arrayContaining([
+      { path: "references/preview.jpg", text: jpeg },
+      { path: "references/template.html", text: template },
+    ]),
+  );
+  expect(
+    await app.call("skills.read", { name: imported.name, file: "references/preview.jpg" }, ws),
+  ).toMatchObject({
+    text: jpeg,
+  });
+  expect(
+    await app.call("skills.read", { name: imported.name, file: "references/template.html" }, ws),
+  ).toMatchObject({
+    text: template,
+  });
   expect(
     await app.call("skills.read", { name: "project-handoff-client", file: "references/scope.md" }, ws),
   ).toMatchObject({ text: "Compare the agreed sign-off date." });
@@ -62,6 +113,12 @@ test("a skill folder stays local until enabled and never replaces a concurrent c
   const local = page.getByRole("region", { name: "Skills from files" });
   await local.getByText("project-handoff-client", { exact: true }).click();
   await expect(saved.getByText(/Check the agreed scope/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await local.getByRole("button", { name: "Review files" }).click();
+  const reopened = page.getByRole("dialog", { name: "Files for project-handoff-client" });
+  await expect(reopened.getByRole("img", { name: "references/preview.jpg" })).toHaveAttribute("src", jpeg);
+  await reopened.getByText("references/template.html", { exact: true }).click();
+  await expect(reopened.locator("pre").filter({ hasText: template })).toBeVisible();
 });
 
 test("the Hindi preview on a phone can be cancelled without saving anything", async ({ page, app }, info) => {
