@@ -5,7 +5,7 @@ import { Button, List, Page, Row, Waiting, cx } from "@/kit";
 import type { ScreenProps } from "@/shell/feature";
 import { useNarrow } from "@/shell/layout";
 import { Link, go, usePlace } from "@/shell/router";
-import { useHostDraft, useOwner } from "@/shell/role";
+import { useHostDraft, useMay, useOwner } from "@/shell/role";
 import { Account } from "@/features/account/account";
 import { useSettingsComputer } from "@/features/agents/open-computer";
 import { Profiles } from "@/features/browser/profiles";
@@ -25,6 +25,7 @@ import { WorkspaceSettings } from "./workspace";
 import { FindSetting } from "./find-setting";
 import { useSettingsAccess } from "./target";
 import { BrowserLanguage } from "./browser-language";
+import { TeamAudit } from "./team-audit";
 import { TeamIntegrationPolicy } from "./team-integration-policy";
 import { IntegrationInventory } from "./integration-inventory";
 import { ClientKeys } from "./client-keys";
@@ -89,6 +90,13 @@ const parts: Part[] = [
     needs: "connections.inventory",
     owner: true,
     Body: IntegrationInventory,
+  },
+  {
+    id: "team-audit",
+    title: "Team audit log",
+    words: "organization admin activity actions download export JSONL टीम ऑडिट गतिविधि डाउनलोड",
+    needs: "audit.team_export",
+    Body: TeamAudit,
   },
   {
     id: "team-integration-policy",
@@ -203,6 +211,7 @@ function CurrentSettings({ params }: ScreenProps) {
   const narrow = useNarrow();
   const { data: ops } = useOperations();
   const owner = useOwner();
+  const mayExportAudit = useMay("audit.team_export");
   const keepSetup = useHostDraft() && params.section === "devices";
   const server = useCurrentServer();
   const host = window.__CHAUSAR__;
@@ -224,6 +233,7 @@ function CurrentSettings({ params }: ScreenProps) {
           (p) =>
             (!p.needs || ops?.has(p.needs)) &&
             (!p.owner || owner || (keepSetup && p.id === "devices")) &&
+            (p.id !== "team-audit" || (mayExportAudit && ops?.has("audit.team_scope"))) &&
             (!p.desktopHost || desktopHost),
         )
         .map((p) => {
@@ -233,7 +243,7 @@ function CurrentSettings({ params }: ScreenProps) {
             : " organization sso संगठन";
           return { ...p, words: (p.words ?? "") + extra };
         }),
-    [ops, owner, keepSetup, desktopHost, desktopApp, accountPasskeys],
+    [ops, owner, keepSetup, desktopHost, desktopApp, accountPasskeys, mayExportAudit],
   );
   const { ready, rows, places } = useSettingsAccess();
   const requested = usePlace().query.getAll("show");

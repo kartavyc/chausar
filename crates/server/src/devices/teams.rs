@@ -1,5 +1,7 @@
 //! Access management stays with the engine that issued it. Team recovery needs stable workspace
 //! references, never the codes themselves. No state to drift from the actual devices or pairings.
+mod audit;
+
 use super::{PairStart, owner_only};
 use chausar_kernel::base::{
     ManagedWorkspace, ManagedWorkspaces, Workspace, WorkspaceCreate, WorkspaceKind, WorkspaceState,
@@ -287,6 +289,7 @@ fn managed_workspaces(db: &Connection, open: &str) -> Result<Vec<ManagedWorkspac
 }
 
 pub(super) fn register(s: &mut Setup) {
+    audit::register(s);
     s.provide(std::sync::Arc::new(ManagedWorkspaces(managed_workspaces)));
     s.ops.add(
         Op::read("devices.pairings", "List unused device codes").ui_only(),

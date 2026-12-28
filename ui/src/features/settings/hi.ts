@@ -1,3 +1,4 @@
+import { teamAuditHi } from "./team-audit-hi";
 import { deviceCustomRolesHi } from "./device-custom-roles-hi";
 import { learningHi } from "./learning-hi";
 import { usageHi } from "./usage-hi";
@@ -6,6 +7,7 @@ import { clientKeysHi } from "./client-keys-hi";
 import { legacyErasureHi } from "./legacy-erasure-hi";
 import { instanceTransferHi } from "./instance-transfer-hi";
 export const hi = {
+  ...teamAuditHi,
   ...instanceTransferHi,
   "Workspace name": "कार्यक्षेत्र का नाम",
   "Server storage": "सर्वर स्टोरेज",

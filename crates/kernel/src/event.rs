@@ -1,6 +1,8 @@
 //! Two kinds of news: durable events (the log, replayable by sequence) and live signals (token
 //! streams, progress) that are worthless a second later and never stored.
 
+pub mod audit;
+
 use crate::clock::Ms;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

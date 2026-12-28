@@ -2,6 +2,12 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check team audit access": "टीम के ऑडिट लॉग तक पहुँच जाँचें",
+  "Download the team audit log": "टीम का ऑडिट लॉग डाउनलोड करें",
+  "Team audit access is unavailable.": "टीम के ऑडिट लॉग तक पहुँच उपलब्ध नहीं है।",
+  "Open an active workspace in your saved team and check your device access.":
+    "अपनी सहेजी हुई टीम का कोई सक्रिय कार्यक्षेत्र खोलें और अपने डिवाइस की पहुँच जाँचें।",
+  "Choose a valid audit log position.": "ऑडिट लॉग में कोई मान्य स्थान चुनें।",
   "There are no eligible agents or settings to export.": "निर्यात के लिए कोई योग्य एजेंट या सेटिंग नहीं है।",
   "This server transfer exceeds the limit of 8 MB, 500 agents or 500 skills.":
     "इस ट्रांसफ़र में 8 MB, 500 एजेंट या 500 कौशल की सीमा पार हो गई है।",
