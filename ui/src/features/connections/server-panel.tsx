@@ -32,6 +32,7 @@ import { ToolSelection } from "./tool-selection";
 import { OfferServer } from "./workspace-offers";
 import { ServerAccounts, tokenAccount } from "./server-accounts";
 import { ServerLibrary, Output } from "./resources";
+import { ProgramRepair } from "./program-repair";
 import { usesLegacySse } from "./http-transport";
 import { canReviewStartup, previousStartupFailure, startupRecovery } from "./startup-recovery";
 
@@ -333,6 +334,13 @@ function Detail({
           </div>
           {failure && hasOutput && available && (
             <Output key={JSON.stringify([s.workspace_id, s.id, s.updated_at])} id={s.id} />
+          )}
+          {failure && available && s.transport.kind === "stdio" && !s.offered && !s.account_of && (
+            <ProgramRepair
+              key={JSON.stringify([s.updated_at, s.transport.command])}
+              id={s.id}
+              refresh={refresh}
+            />
           )}
           {device && !s.signed_in && active && !s.asking && (
             <GitHubDevice server={s} disabled={pending} refresh={refresh} />

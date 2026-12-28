@@ -1,4 +1,14 @@
 export const resourcesHi = {
+  "Replace local program": "लोकल प्रोग्राम बदलें",
+  "Choose a trusted standalone MCP program with its dependencies included. Use an executable file, not a script or an installer.":
+    "ऐसा भरोसेमंद MCP प्रोग्राम चुनें जिसमें सभी ज़रूरी चीज़ें शामिल हों। सीधे चलने वाली फ़ाइल चुनें, स्क्रिप्ट या इंस्टॉलर नहीं।",
+  "Full path to the replacement program": "नए प्रोग्राम की फ़ाइल का पूरा पथ",
+  "Compare this SHA-256 with the publisher’s copy. The program will run with your access on this computer.":
+    "इस SHA-256 का मिलान प्रकाशक के दिए हुए मान से करें। इस कंप्यूटर पर प्रोग्राम को आपकी अनुमतियाँ मिलेंगी।",
+  "Chausar will install a private copy and check it without the old arguments or working folder. Saved keys need separate approval. Choose tools again after the check.":
+    "चौसर एक निजी कॉपी इंस्टॉल करेगा और पुराने आर्ग्युमेंट या वर्किंग फ़ोल्डर के बिना जाँचेगा। सहेजी हुई कुंजियों के लिए अलग मंज़ूरी चाहिए। जाँच के बाद टूल फिर से चुनें।",
+  "Install and retry check": "इंस्टॉल करके फिर से जाँचें",
+  "Review program": "प्रोग्राम की समीक्षा करें",
   "The server took too long to reply. Try again.": "सर्वर ने जवाब देने में बहुत देर की। फिर कोशिश करें।",
   "Server output summary": "सर्वर के संदेशों का सार",
   "The program reported a missing dependency. Check its installation instructions.":

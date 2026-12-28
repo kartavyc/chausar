@@ -493,6 +493,7 @@ fn asked(now: &Place, before: Option<&Place>, secrets: Vec<String>, untracked: b
 /// Before a server is started with its secrets: the place it would start is the place they were
 /// agreed for. Otherwise nothing starts and the question is stored for the page.
 pub fn check(ctx: &Ctx, s: &McpServer, now: &Place) -> Result<()> {
+    crate::mcp::repair::verify(ctx, s, now)?;
     match question_at(ctx, s, now)? {
         None => Ok(()),
         Some(a) => {

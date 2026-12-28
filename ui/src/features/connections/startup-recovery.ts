@@ -7,6 +7,10 @@ const previous = "The tool server failed its last check.";
 const recovery = new Map([
   ["The tool server program could not be found.", checkProgram],
   ["The tool server program could not be started.", checkProgram],
+  [
+    "The installed tool server program is missing or has changed.",
+    "Review the tool server and its replacement program again.",
+  ],
   ["The tool server closed its connection before answering.", checkProtocol],
   ["The tool server did not complete the MCP startup exchange.", checkProtocol],
   ["The tool server did not answer the MCP startup request within 30 seconds.", checkProtocol],

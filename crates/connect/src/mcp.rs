@@ -13,6 +13,7 @@ mod diagnostics;
 mod dispatch;
 pub(crate) mod email;
 mod events;
+mod executor;
 mod forms;
 mod legacy_sse;
 mod memory;
@@ -22,6 +23,7 @@ mod output_schema;
 mod plugin;
 mod progress;
 pub(crate) mod reconnect;
+pub(crate) mod repair;
 pub(crate) mod restrictions;
 mod result;
 pub(crate) mod routing;
@@ -1277,7 +1279,7 @@ async fn call_bound(
         restrictions::Live::new(ctx, &current).check()?;
         let request = CallToolRequestParams::new(t.name.clone()).with_arguments(args.clone());
         let version = client.service().watch.version();
-        let pending = dispatch::Pending::new(ctx, &current, current_tool);
+        let pending = executor::pending(ctx, &current, current_tool, &args)?;
         let reply =
             routing::call(&client, ctx, &current, current_tool, request, parameters.as_ref(), &pending).await;
         if let Some(e) = pending.rejection() {
@@ -1333,6 +1335,7 @@ pub fn register(s: &mut Setup) {
     decisions::register(s);
     account_status::register(s);
     events::register(s);
+    executor::register(s);
     accounts::register(s);
     s.subscribe(
         "connect.mcp_sessions",
@@ -1344,6 +1347,7 @@ pub fn register(s: &mut Setup) {
     forms::register(s);
     memory::register(s);
     offer_ops::register(s);
+    repair::register(s);
     selection::register(s);
     team_tools::register(s);
     s.machine::<McpServerMachine>();

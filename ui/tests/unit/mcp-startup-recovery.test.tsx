@@ -7,7 +7,7 @@ import ServerPanel from "@/features/connections/server-panel";
 import { prefs } from "@/kit/prefs";
 import { dispatch, Document, type Element } from "./fake-dom";
 
-const access = vi.hoisted(() => ({ owner: true }));
+const access = vi.hoisted(() => ({ owner: true, host: true }));
 vi.mock("@/shell/role", async (original) => ({
   ...(await original<typeof import("@/shell/role")>()),
   useOwner: () => access.owner,
@@ -50,11 +50,24 @@ let root: ReturnType<typeof createRoot>;
 const command = vi.fn(async (op: string): Promise<unknown> => {
   switch (op) {
     case "system.operations":
-      return ["mcp.list", "mcp.output", "mcp.test", "mcp.hand_over"].map((name) => ({ name }));
+      return [
+        "mcp.list",
+        "mcp.output",
+        "mcp.test",
+        "mcp.hand_over",
+        "people.me",
+        "mcp.review_program",
+        "mcp.install_program",
+      ].map((name) => ({ name }));
     case "mcp.list":
       return [current];
     case "mcp.output":
       return ["The program reported a permission problem.", "raw private fixture output"];
+    case "people.me":
+      return { host_owner: access.host };
+    case "mcp.review_program":
+      return { review: "review_fixture", sha256: "ab".repeat(32) };
+    case "mcp.install_program":
     case "mcp.test":
       current = { ...current, state: "ready", last_error: null, updated_at: 3 };
       return current;
@@ -66,12 +79,19 @@ const command = vi.fn(async (op: string): Promise<unknown> => {
 beforeEach(() => {
   current = { ...failed };
   access.owner = true;
+  access.host = true;
   command.mockClear();
-  vi.spyOn(Engine.prototype, "open").mockImplementation(() => {});
+  vi.spyOn(Engine.prototype, "open").mockImplementation(function (this: Engine) {
+    this.status = { state: "online", version: "fixture" };
+  });
   vi.spyOn(Engine.prototype, "close").mockImplementation(() => {});
   vi.spyOn(Engine.prototype, "call").mockImplementation(command as Engine["call"]);
   const doc = new Document();
-  doc.defaultView = Object.assign(new EventTarget(), { document: doc, HTMLIFrameElement: class {} });
+  doc.defaultView = Object.assign(new EventTarget(), {
+    document: doc,
+    __CHAUSAR__: { url: engine.url },
+    HTMLIFrameElement: class {},
+  });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("document", doc);
   vi.stubGlobal("window", doc.defaultView);
@@ -162,8 +182,66 @@ it.each(["member", "off", "consent"])("withholds startup diagnostics when access
   await render();
   expect(host.textContent).not.toContain(timeout);
   expect(button("Retry check")).toBeUndefined();
+  expect(button("Replace local program")).toBeUndefined();
   expect(button("Show server output")).toBeUndefined();
   if (caseName === "consent") expect(button("Allow saved access")).toBeDefined();
   expect(inputs("mcp.output")).toHaveLength(0);
   expect(inputs("mcp.test")).toHaveLength(0);
+});
+
+it.each(["en", "hi"] as const)(
+  "reviews a standalone program in %s before installing and checking it",
+  async (language) => {
+    prefs.set((p) => ({ ...p, language }));
+    const hi = language === "hi";
+    current.last_error = "The tool server program could not be found.";
+    const open = hi ? "लोकल प्रोग्राम बदलें" : "Replace local program";
+    const review = hi ? "प्रोग्राम की समीक्षा करें" : "Review program";
+    const install = hi ? "इंस्टॉल करके फिर से जाँचें" : "Install and retry check";
+    await render();
+    await until(() => expect(button(open)).toBeDefined());
+    await click(open);
+    expect(inputs("mcp.review_program")).toHaveLength(0);
+    expect(button(install)).toBeUndefined();
+    const input = host.find((el) => el.tagName === "INPUT")[0]!;
+    Object.assign(input, { type: "text", attachEvent() {}, detachEvent() {} });
+    const typePath = (value: string) =>
+      act(() => {
+        dispatch(host, input, "focusin");
+        Object.assign(input, { value });
+        dispatch(host, input, "keyup", { key: "e" });
+        dispatch(host, input, "focusout");
+      });
+    await typePath("/fixture/program");
+    await click(review);
+    await until(() => expect(host.textContent).toContain("ab".repeat(32)));
+    expect(host.textContent).toContain(hi ? "अलग मंज़ूरी" : "separate approval");
+    expect(inputs("mcp.install_program")).toHaveLength(0);
+    await typePath("/fixture/new");
+    expect(button(install)).toBeUndefined();
+    await click(review);
+    await until(() => expect(button(install)).toBeDefined());
+    expect(command).toHaveBeenCalledWith(
+      "mcp.review_program",
+      { id: failed.id, path: "/fixture/new" },
+      { workspace: workspace.id },
+    );
+    await click(install);
+    await until(() => expect(button(open)).toBeUndefined());
+    expect(command).toHaveBeenCalledWith(
+      "mcp.install_program",
+      { id: failed.id, review: "review_fixture", agreed: true },
+      { workspace: workspace.id },
+    );
+    expect(inputs("mcp.install_program")).toHaveLength(1);
+    expect(inputs("mcp.test")).toHaveLength(0);
+  },
+);
+
+it("does not offer program replacement to a paired owner", async () => {
+  access.host = false;
+  await render();
+  await until(() => expect(inputs("people.me")).toHaveLength(1));
+  expect(button("Retry check")).toBeDefined();
+  expect(button("Replace local program")).toBeUndefined();
 });

@@ -12,6 +12,7 @@ use tokio::task::JoinHandle;
 pub(super) enum Failure {
     Missing,
     Spawn,
+    Integrity,
     Exited,
     Handshake,
     Silent,
@@ -22,9 +23,10 @@ pub(super) enum Failure {
 }
 
 impl Failure {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Missing,
         Self::Spawn,
+        Self::Integrity,
         Self::Exited,
         Self::Handshake,
         Self::Silent,
@@ -49,6 +51,7 @@ impl Failure {
             code,
             match self {
                 Self::Missing => "The tool server program could not be found.",
+                Self::Integrity => "The installed tool server program is missing or has changed.",
                 Self::Spawn => "The tool server program could not be started.",
                 Self::Exited => "The tool server closed its connection before answering.",
                 Self::Handshake => "The tool server did not complete the MCP startup exchange.",
@@ -60,6 +63,7 @@ impl Failure {
             },
         )
         .recovery(match self {
+            Self::Integrity => "Review the tool server and its replacement program again.",
             Self::Missing | Self::Spawn => "Check the installation, program permissions and working folder.",
             Self::Exited | Self::Handshake | Self::Silent => {
                 "Check that the program is set up as an MCP server using standard input and output."

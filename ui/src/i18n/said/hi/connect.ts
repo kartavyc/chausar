@@ -2,6 +2,16 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The installed tool server program is missing or has changed.":
+    "इंस्टॉल किया हुआ टूल सर्वर प्रोग्राम नहीं मिला या बदल गया है।",
+  "Review a local replacement for a failed MCP server": "बंद पड़े MCP सर्वर के लिए नए लोकल प्रोग्राम की समीक्षा करें",
+  "Install and check a reviewed local MCP program": "समीक्षा किया हुआ लोकल MCP प्रोग्राम इंस्टॉल करके जाँचें",
+  "Review the tool server and its replacement program again.":
+    "टूल सर्वर और उसके नए प्रोग्राम की फिर से समीक्षा करें।",
+  "Only the owner on this computer can replace a tool server program.":
+    "सिर्फ़ इस कंप्यूटर पर मौजूद मालिक टूल सर्वर का प्रोग्राम बदल सकते हैं।",
+  "Choose the full path to a trusted standalone MCP executable for this computer.":
+    "इस कंप्यूटर पर सीधे चलने वाले भरोसेमंद MCP प्रोग्राम की फ़ाइल का पूरा पथ चुनें।",
   "Receive direct messages on a dedicated Sendblue number and reply by text from Inbox.":
     "अलग Sendblue नंबर पर निजी संदेश पाएँ और इनबॉक्स से लिखकर जवाब दें।",
   "Your Sendblue plan and carrier charges apply.": "Sendblue प्लान और मोबाइल सेवा के शुल्क लागू होंगे।",
