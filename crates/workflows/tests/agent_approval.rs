@@ -46,23 +46,42 @@ fn answer(b: &Bench, id: &str, text: &str) -> i64 {
 async fn restart_reuses_the_approved_model_run_and_exits_on_its_answer() {
     let b = Bench::new().await;
     let workflow = repeat(&b, "model").await;
-    // Lose only the journal write after the approval is created. The owner's yes and the
-    // background run can both be saved before the new process picks up the workflow step.
+    // Interrupt the workflow worker, including its attempt to record a failed job.
+    // The independent approval worker can still save the owner's yes and start the run.
+    let (cut, interrupted) = tokio::sync::oneshot::channel();
+    let mut cut = Some(cut);
     b.k.db()
         .write(|tx| {
+            tx.create_scalar_function(
+                "worker_interrupted",
+                0,
+                rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+                move |_| {
+                    if let Some(cut) = cut.take() {
+                        let _ = cut.send(());
+                    }
+                    Ok(0)
+                },
+            )?;
             tx.execute_batch(
                 "CREATE TEMP TRIGGER interrupt_approval_wait BEFORE UPDATE OF wait_kind ON workflow_steps
-             WHEN NEW.wait_kind='approval' BEGIN SELECT RAISE(ABORT, 'interrupted journal'); END;",
+                 WHEN NEW.wait_kind='approval' BEGIN SELECT RAISE(ABORT, 'interrupted journal'); END;
+                 CREATE TEMP TRIGGER interrupt_worker BEFORE UPDATE OF error ON jobs
+                 WHEN OLD.kind='workflows.step' AND NEW.error IS NOT NULL
+                   AND EXISTS (SELECT 1 FROM workflow_steps WHERE job_id=OLD.id AND node_id='check'
+                               AND state='running')
+                 BEGIN SELECT worker_interrupted(); SELECT RAISE(ABORT, 'worker interrupted'); END;",
             )?;
             Ok(())
         })
         .unwrap();
     let run = b.run(&workflow, json!({})).await;
-    testkit::eventually("the saved approval", || {
-        b.sql("SELECT state FROM approvals WHERE tool='agents.ask'") == ["pending"]
-            && b.sql("SELECT state FROM workflow_steps WHERE node_id='check'") == ["running"]
-    })
-    .await;
+    tokio::time::timeout(std::time::Duration::from_secs(10), interrupted)
+        .await
+        .expect("the workflow worker was interrupted")
+        .unwrap();
+    assert_eq!(b.sql("SELECT state FROM approvals WHERE tool='agents.ask'"), ["pending"]);
+    assert_eq!(b.sql("SELECT state FROM workflow_steps WHERE node_id='check'"), ["running"]);
     assert!(b.w.asked.lock().unwrap().is_empty());
     let request = b.sql("SELECT id FROM approvals WHERE tool='agents.ask'").remove(0);
     approve(&b, &request).await;
