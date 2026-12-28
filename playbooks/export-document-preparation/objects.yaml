@@ -62,7 +62,7 @@ types:
       - {name: approved_source, title: Exact source snapshot approved, kind: long_text, sensitive: true}
       - {name: approved_ref, title: Shipment reference approved, kind: text}
       - {name: approved_client, title: Export desk client approved, kind: relation, to: ep_client}
-      - {name: approved_customer, title: Service billing customer approved, kind: relation, to: customer}
+      - {name: approved_customer, title: Service billing customer approved, kind: relation, to: customer, help: Earlier signoffs used this field. New signoffs keep the reviewed customer ID in the signed pack.}
       - {name: signed_pack, title: Signed preparation snapshot, kind: json, sensitive: true}
       - {name: handoff_ref, title: Owner's handoff receipt, kind: text, sensitive: true}
       - {name: filing_ref, title: Filing acknowledgement supplied by forwarder, kind: text, sensitive: true}
@@ -73,6 +73,6 @@ types:
         - {name: filed, explain: The forwarder supplied a filing acknowledgement., final: true}
         - {name: declined, explain: The owner stopped the shipment before handoff., final: true}
       transitions:
-        - {from: open, event: handoff, to: handed_over, guard: "fields.signed_version > 0 and fields.findings_count == 0 and fields.scope == 'standard' and fields.source_bundle == fields.approved_source and fields.shipment_ref == fields.approved_ref and fields.client == fields.approved_client and fields.customer == fields.approved_customer and not empty(fields.handoff_ref)", by: [owner]}
+        - {from: open, event: handoff, to: handed_over, guard: "fields.signed_version > 0 and fields.findings_count == 0 and fields.scope == 'standard' and fields.source_bundle == fields.approved_source and fields.shipment_ref == fields.approved_ref and fields.client == fields.approved_client and not empty(fields.customer) and fields.customer == coalesce(fields.signed_pack.customer_id, fields.approved_customer) and not empty(fields.handoff_ref)", by: [owner]}
         - {from: handed_over, event: filing, to: filed, guard: "not empty(fields.filing_ref)", by: [owner]}
         - {from: open, event: decline, to: declined, by: [owner]}

@@ -88,12 +88,38 @@ steps:
             }
       expect: {}
   - {"workflow":{"id":"prepare-pack","input":{"shipment_id":"$record:ep_shipment:LARK-EDIT"},"expect":{"output":{"output":{"status":"prepared","source_version":1}}},"choices":{"review":"sign"}}}
+  - {"call":{"op":"objects.get","input":{"id":"$record:ep_shipment:LARK-EDIT"},"expect":{"output":{"version":2,"fields":{"signed_version":1}}}}}
+  - {"call":{"op":"objects.update","input":{"id":"$record:ep_shipment:LARK-EDIT","version":1,"fields":{"handoff_ref":"Receipt from a stale edit"}},"expect":{"code":"conflict"}}}
+  # A changed engagement alone invalidates the first signoff.
+  - {"call":{"op":"objects.update","input":{"id":"$record:ep_client:Larkspur Paper Goods LARK-EDIT","version":4,"fields":{"forwarder":"North Pier Freight Review Desk"}},"expect":{"output":{"version":5}}}}
+  - workflow:
+      id: record-handoff
+      input: {shipment_id: "$record:ep_shipment:LARK-EDIT", receipt: Receipt after the engagement changed}
+      expect:
+        output:
+          output: {status: held}
+          steps:
+            - {node_id: client_current, output: {result: false}}
+            - {node_id: confirm, state: skipped}
+  # A different billing customer fails the handoff guard even when the source and reference still match.
+  - {"call":{"op":"objects.create","input":{"type":"customer","fields":{"name":"Fictional Alternate Billing Customer"}},"expect":{}}}
+  - {"call":{"op":"objects.update","input":{"id":"$record:ep_shipment:LARK-EDIT","version":2,"fields":{"customer":"$record:customer:Fictional Alternate Billing Customer","handoff_ref":"Receipt proposed for old revision"}},"expect":{"output":{"version":3}}}}
+  - {"call":{"op":"playbooks.move","input":{"installation":"$installation","record":"$record:ep_shipment:LARK-EDIT","event":"handoff"},"expect":{"code":"invalid_input"}}}
+  - workflow:
+      id: record-handoff
+      input: {shipment_id: "$record:ep_shipment:LARK-EDIT", receipt: Receipt with a different billing customer}
+      expect:
+        output:
+          output: {status: held}
+          steps:
+            - {node_id: eligible, output: {result: false}}
   - call:
       op: objects.update
       input:
         id: "$record:ep_shipment:LARK-EDIT"
+        version: 3
         fields:
-          handoff_ref: "Receipt proposed for old revision"
+          customer: "$record:customer:Larkspur Paper Goods LARK-EDIT"
           source_bundle: |-
             {
               "exporter": {
@@ -154,7 +180,7 @@ steps:
                   "ref": "FW-LARK-43",
                   "revision": "r3",
                   "date": "2026-12-16",
-                  "evidence": "Originals/FW-LARK-43-r2.pdf",
+                  "evidence": "Originals/FW-LARK-43-r3.pdf",
                   "header": {"buyer":"Sandbar Paper House","buyer_address":"14 Model Quay, Dubai","consignee":"Sandbar Receiving","consignee_address":"Door 3, Model Quay, Dubai","destination":"AE","incoterm":"FCA","named_place":"Pune dispatch bay","packages":4,"net_g":23600,"gross_g":26300},
                   "rows": [
                     {"row":"A","line":"10","description":"Paper notebooks","hs":"48201000","origin":"IN","unit":"pcs","qty":40},
@@ -164,9 +190,19 @@ steps:
                 }
               }
             }
-      expect: {}
+      expect: {output: {version: 4}}
   - {"call":{"op":"playbooks.move","input":{"installation":"$installation","record":"$record:ep_shipment:LARK-EDIT","event":"handoff"},"expect":{"code":"invalid_input"}}}
   - {"workflow":{"id":"prepare-pack","input":{"shipment_id":"$record:ep_shipment:LARK-EDIT"},"expect":{"output":{"output":{"status":"held"}}},"choices":{"review":"hold"}}}
-  - {"workflow":{"id":"prepare-pack","input":{"shipment_id":"$record:ep_shipment:LARK-EDIT"},"expect":{"output":{"output":{"status":"prepared","source_version":3,"evidence":[{"role":"forwarder","revision":"r3"}]}}},"choices":{"review":"sign"}}}
-  - {"workflow":{"id":"record-handoff","input":{"shipment_id":"$record:ep_shipment:LARK-EDIT","receipt":"Receipt for reviewed source version 3"},"expect":{"output":{"output":{"status":"handed_over"}}},"choices":{"confirm":"record"}}}
+  - {"workflow":{"id":"prepare-pack","input":{"shipment_id":"$record:ep_shipment:LARK-EDIT"},"expect":{"output":{"output":{"status":"prepared","source_version":4,"evidence":[{"role":"forwarder","revision":"r3"}]}}},"choices":{"review":"sign"}}}
+  - {"call":{"op":"playbooks.move","input":{"installation":"$installation","record":"$record:ep_shipment:LARK-EDIT","event":"handoff"},"expect":{"code":"invalid_input"}}}
+  - workflow:
+      id: record-handoff
+      input: {shipment_id: "$record:ep_shipment:LARK-EDIT", receipt: Receipt for reviewed source version 4}
+      expect:
+        output:
+          output: {status: handed_over}
+          steps:
+            - {node_id: client_now, state: done}
+            - {node_id: final_compare, output: {result: true}}
+      choices: {confirm: record}
   - {"sent":{"expect":0}}

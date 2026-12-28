@@ -37,7 +37,7 @@
         "kind": "code",
         "title": "Does the shipment have an approval and a receipt to record?",
         "config": {
-          "code": "const fields = input.shipment.fields;\nreturn input.shipment.type === \"ep_shipment\" && input.shipment.state === \"open\"\n  && !input.shipment.archived && fields.scope === \"standard\" && fields.signed_version > 0\n  && fields.approved_ref === fields.shipment_ref\n  && fields.approved_client === fields.client && fields.approved_customer === fields.customer\n  && typeof input.receipt === \"string\" && input.receipt.trim().length > 5 && input.receipt.trim().length <= 240;",
+          "code": "const fields = input.shipment.fields;\nconst approvedCustomer = fields.signed_pack?.customer_id ?? fields.approved_customer;\nreturn input.shipment.type === \"ep_shipment\" && input.shipment.state === \"open\"\n  && !input.shipment.archived && fields.scope === \"standard\" && fields.signed_version > 0\n  && fields.approved_ref === fields.shipment_ref\n  && fields.approved_client === fields.client && typeof fields.customer === \"string\"\n  && fields.customer.length > 0 && approvedCustomer === fields.customer\n  && typeof input.receipt === \"string\" && input.receipt.trim().length > 5 && input.receipt.trim().length <= 240;",
           "input": {
             "shipment": "{{ nodes.shipment.output }}",
             "receipt": "{{ trigger.receipt }}"
@@ -260,25 +260,43 @@
         "on_error": "branch"
       },
       {
-        "id": "final_compare",
-        "kind": "code",
-        "title": "Check whether the file changed during confirmation",
+        "id": "client_now",
+        "kind": "tool",
+        "title": "Recheck the exporter engagement after confirmation",
         "config": {
-          "code": "return input.text === input.signed;",
+          "tool": "objects.get",
           "input": {
-            "text": "{{ nodes.file_now.output.text }}",
-            "signed": "{{ nodes.shipment.output.fields.signed_pack.body }}"
+            "id": "{{ nodes.shipment.output.fields.client }}"
           }
         },
         "position": {
           "x": 3675,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "final_compare",
+        "kind": "code",
+        "title": "Check the file and engagement after confirmation",
+        "config": {
+          "code": "return input.text === input.signed && input.clientVersion === input.signedClientVersion;",
+          "input": {
+            "text": "{{ nodes.file_now.output.text }}",
+            "signed": "{{ nodes.shipment.output.fields.signed_pack.body }}",
+            "clientVersion": "{{ nodes.client_now.output.version }}",
+            "signedClientVersion": "{{ nodes.shipment.output.fields.signed_pack.client_version }}"
+          }
+        },
+        "position": {
+          "x": 3920,
           "y": 0
         }
       },
       {
         "id": "file_current",
         "kind": "condition",
-        "title": "Does the current file still match?",
+        "title": "Do the file and engagement still match?",
         "config": {
           "rules": [
             {
@@ -289,7 +307,7 @@
           ]
         },
         "position": {
-          "x": 3920,
+          "x": 4165,
           "y": 0
         }
       },
@@ -308,7 +326,7 @@
           }
         },
         "position": {
-          "x": 4165,
+          "x": 4410,
           "y": 0
         },
         "on_error": "branch"
@@ -326,7 +344,7 @@
           }
         },
         "position": {
-          "x": 4410,
+          "x": 4655,
           "y": 0
         },
         "on_error": "branch"
@@ -341,7 +359,7 @@
           }
         },
         "position": {
-          "x": 4655,
+          "x": 4900,
           "y": 0
         }
       },
@@ -471,10 +489,19 @@
       },
       {
         "from": "file_now",
-        "to": "final_compare"
+        "to": "client_now"
       },
       {
         "from": "file_now",
+        "to": "held",
+        "port": "error"
+      },
+      {
+        "from": "client_now",
+        "to": "final_compare"
+      },
+      {
+        "from": "client_now",
         "to": "held",
         "port": "error"
       },

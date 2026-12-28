@@ -7,7 +7,7 @@ invoices:
   - id: service-fee
     title: Preparation fee for one original export pack
     every: once
-    for: {type: ep_shipment, bill_to: customer, if: "(state == 'handed_over' or state == 'filed') and empty(fields.replaces) and fields.scope == 'standard' and fields.signed_version > 0 and fields.findings_count == 0 and fields.source_bundle == fields.approved_source and fields.shipment_ref == fields.approved_ref and fields.client == fields.approved_client and fields.customer == fields.approved_customer and not empty(fields.handoff_ref)"}
+    for: {type: ep_shipment, bill_to: customer, if: "(state == 'handed_over' or state == 'filed') and empty(fields.replaces) and fields.scope == 'standard' and fields.signed_version > 0 and fields.findings_count == 0 and fields.source_bundle == fields.approved_source and fields.shipment_ref == fields.approved_ref and fields.client == fields.approved_client and not empty(fields.customer) and fields.customer == coalesce(fields.signed_pack.customer_id, fields.approved_customer) and not empty(fields.handoff_ref)"}
     components: [preparation]
     message: our-invoice
 terms: The agreed fixed fee is due on the date printed on the issued service invoice. Keep any written variation with the original order.
