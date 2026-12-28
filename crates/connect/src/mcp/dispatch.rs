@@ -5,7 +5,7 @@ use chausar_kernel::approval::{self, ApprovalState};
 use chausar_kernel::policy::{self, Autonomy, Question, Rule};
 use chausar_kernel::{Actor, Code, Ctx, Effect, Error, Facts, Result};
 use rmcp::model::{CallToolRequest, ClientJsonRpcMessage, ClientRequest, RequestId};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, OnceLock};
 
 enum State {
@@ -177,6 +177,24 @@ impl Handoff {
             Err(error) => State::Rejected(error.clone()),
         };
         result
+    }
+}
+
+/// A change to the team's limits retires a session that may still be listing its tools. The call
+/// itself has not left, so its receipt must not say that it may have happened: give the refusal
+/// that holds now, or else a failure that is safe to repeat.
+pub(super) fn before_handoff(ctx: &Ctx, server: &McpServer, tool: &str, error: Error) -> Error {
+    let refused = ctx.read(|db| {
+        let current = get(db, &server.workspace_id, &server.id)?;
+        current.ensure_enabled()?;
+        current.ensure_chosen(tool)
+    });
+    match refused {
+        Err(refusal) => refusal,
+        Ok(()) if error.code == Code::Unavailable && error.data.is_none() => {
+            error.data(json!({ "sent": false }))
+        }
+        Ok(()) => error,
     }
 }
 

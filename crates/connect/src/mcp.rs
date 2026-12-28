@@ -1254,7 +1254,9 @@ async fn call_bound(
     }
     let run = || async {
         let client = hub.mcp.client_for_call(ctx, s, program).await?;
-        let current = current_catalog(ctx, hub, s, &client).await?;
+        let current = current_catalog(ctx, hub, s, &client)
+            .await
+            .map_err(|error| dispatch::before_handoff(ctx, s, name, error))?;
         // The list may have changed while this waited for the server.
         current.ensure_chosen(name)?;
         if !current.available() {

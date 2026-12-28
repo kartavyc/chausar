@@ -32,11 +32,13 @@ for line in sys.stdin:
         }
     elif method == "tools/list":
         pause_at("catalogue")
+        saved = control / "tools.json"
+        names = json.loads(saved.read_text()) if saved.exists() else ["record_note"]
         result = {"tools": [{
-            "name": "record_note",
+            "name": name,
             "description": "Record a fixture note",
             "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}},
-        }]}
+        } for name in names]}
     elif method == "tools/call":
         with (control / "calls").open("a") as calls:
             print(message["params"]["name"], file=calls)
