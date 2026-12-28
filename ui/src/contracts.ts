@@ -369,6 +369,8 @@ export type Agent = {
   run_id?: string | null;
   /** Work still waiting, even when a different run has the floor. From agents.list. */
   waiting?: AgentWait[];
+  /** Eligible shared channel work awaiting a turn, from agents.list. */
+  queued_channel_work?: number | null;
   /** Messages from it that the current reader has not read. */
   unread: number;
   created_at: number;
