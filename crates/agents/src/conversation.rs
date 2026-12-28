@@ -14,6 +14,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+pub(crate) mod alert_pause;
 pub(crate) mod channel;
 mod clear_channel;
 pub(crate) mod folder_access;
@@ -121,6 +122,9 @@ pub struct Conversation {
     pub channel_state: Option<ConversationState>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub channel_quiet: bool,
+    /// The current human reader's exact-chat setting. Zero is muted, otherwise a Unix time in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alerts_paused_until: Option<Ms>,
     pub about: Option<About>,
     pub pinned: bool,
     /// Start of the newest message with text.
@@ -203,6 +207,7 @@ fn load(c: &Connection, r: &Row, human: bool) -> Result<Conversation> {
     Ok(Conversation {
         channel_state: if channel_id.is_some() { Some(enum_col(r, "channel_state")?) } else { None },
         channel_quiet: r.get("quiet")?,
+        alerts_paused_until: None,
         channel_id,
         agent_ids,
         agent_access: None,
@@ -691,6 +696,7 @@ fn starter(db: &Connection, ws: &str, input: TeamChatLookup) -> Result<TeamChat>
 }
 
 pub(crate) fn register(s: &mut Setup) {
+    alert_pause::register(s);
     products::register(s);
     s.machine::<ConversationMachine>();
     channel::register(s);
@@ -726,10 +732,14 @@ pub(crate) fn register(s: &mut Setup) {
         let ws = c.workspace()?.to_string();
         let scope = c.k.agent_scope(&c.actor, Some(&ws))?;
         c.read(|db| {
-            let mut chat =
-                get_projected(db, &i.id, reader(&c, db)?.as_ref(), message::human_reader(&c.actor))?;
+            let reader = reader(&c, db)?;
+            let human = message::human_reader(&c.actor);
+            let mut chat = get_projected(db, &i.id, reader.as_ref(), human)?;
             if chat.workspace_id != ws {
                 return Err(Error::not_found("conversation", &i.id));
+            }
+            if human {
+                alert_pause::project(db, &mut chat, reader.as_ref().map(|r| r.cursor.as_str()))?;
             }
             if let Some(scope) = scope {
                 chat.agent_access = Some(match crate::access::conversation(db, &i.id)? {

@@ -62,6 +62,10 @@ export const hi: Words = {
   "Open the original run, check what happened, and add a note about what still needs to be done before continuing.":
     "मूल कोशिश खोलकर जाँचें कि क्या हुआ। आगे बढ़ने से पहले एक नोट में लिखें कि क्या करना बाकी है।",
   "See your channel alert settings": "अपने चैनल की सूचना सेटिंग देखें",
+  "See your alert pause for this chat": "इस चैट की सूचनाएँ रोकने की सेटिंग देखें",
+  "Change your alert pause for this chat": "इस चैट की सूचनाएँ रोकने की सेटिंग बदलें",
+  "Your chat alerts changed. Check the current setting and try again.":
+    "इस चैट की सूचना सेटिंग बदल गई है। मौजूदा सेटिंग देखकर फिर कोशिश करें।",
   "Save your channel alert settings": "अपने चैनल की सूचना सेटिंग सहेजें",
   "Your channel alert settings changed. Review them and try again.":
     "आपके चैनल की सूचना सेटिंग बदल गई हैं। उन्हें जाँचकर फिर कोशिश करें।",

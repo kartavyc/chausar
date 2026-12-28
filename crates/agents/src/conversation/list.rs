@@ -100,8 +100,12 @@ pub(super) fn read(c: &Ctx, input: ConversationsList) -> Result<Vec<Conversation
             "WITH chats AS ({SELECT}, CASE WHEN ?7 AND ?6 IS NOT NULL AND EXISTS (
                 SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.agent_id=?6
                 AND m.seq>CASE WHEN ?1 IS NULL THEN c.read_upto ELSE coalesce(person.read_upto,0) END
-             ) THEN ?6 END AS unread_from_agent
-             {FROM} WHERE c.workspace_id=?3 AND (?4 OR c.state<>'archived') AND (?5 OR c.kind<>'work'
+             ) THEN ?6 END AS unread_from_agent,
+             CASE WHEN c.state<>'archived' AND (c.channel_id IS NULL OR channel.state<>'archived')
+               THEN pause.paused_until END AS alerts_paused_until
+             {FROM} LEFT JOIN channel_alert_preferences pause ON ?7 AND pause.conversation_id=c.id
+               AND pause.reader=coalesce(?1,'owner')
+             WHERE c.workspace_id=?3 AND (?4 OR c.state<>'archived') AND (?5 OR c.kind<>'work'
              OR (?7 AND c.routine_run_id IS NOT NULL AND
                  CASE WHEN ?1 IS NULL THEN c.owner_visited_at ELSE person.visited_at END IS NOT NULL))
              AND (?6 IS NULL OR EXISTS(SELECT 1 FROM conversation_agents x WHERE x.conversation_id=coalesce(c.channel_id,c.id) AND x.agent_id=?6))
@@ -129,8 +133,9 @@ pub(super) fn read(c: &Ctx, input: ConversationsList) -> Result<Vec<Conversation
             if !c.k.reader_can_see(db, &c.actor, &id)? {
                 continue;
             }
-            let chat = load(db, row, human)?;
+            let mut chat = load(db, row, human)?;
             if history.is_none() || c.list_item_visible(&chat)? {
+                chat.alerts_paused_until = row.get("alerts_paused_until")?;
                 out.push(chat);
                 if out.len() == limit as usize {
                     break;

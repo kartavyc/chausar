@@ -2,6 +2,10 @@ WITH RECURSIVE visible AS (
   SELECT id, coalesce(json_extract(profile,'$.notify'),'needs_you') AS level,
     json_extract(profile,'$.finish_check') AS review
   FROM agents WHERE workspace_id=?1 AND hidden=0 AND state<>'archived'
+), paused AS (
+  SELECT p.conversation_id FROM channel_alert_preferences p
+  JOIN conversations c ON c.id=p.conversation_id AND c.workspace_id=?1
+  WHERE p.reader=coalesce(?2,'owner') AND (p.paused_until=0 OR p.paused_until>?4)
 ), recent_roots AS (
   SELECT root_run_id AS id FROM runs WHERE workspace_id=?1 AND updated_at>=?3
   UNION
@@ -52,6 +56,7 @@ WITH RECURSIVE visible AS (
   SELECT 'stuck', t.id||':'||t.attempts, NULL, t.updated_at, NULL, 0, json_array(t.id)
   FROM tasks t JOIN visible a ON a.id=t.agent_id
   WHERE t.workspace_id=?1 AND t.state IN ('stuck','failed') AND a.level<>'nothing'
+    AND NOT EXISTS (SELECT 1 FROM paused WHERE conversation_id=t.conversation_id)
   UNION ALL
   SELECT CASE WHEN r.state='done' THEN 'finished' ELSE 'stopped' END,
     r.id||':'||r.updated_at, r.conversation_id, r.updated_at,
@@ -89,4 +94,5 @@ WITH RECURSIVE visible AS (
   )
 )
 SELECT kind,revision,conversation_id,at,review_run,skip_finished,work FROM alerts
+WHERE NOT EXISTS (SELECT 1 FROM paused WHERE paused.conversation_id=alerts.conversation_id)
 ORDER BY kind='finished',at DESC,revision DESC

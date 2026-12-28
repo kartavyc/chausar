@@ -411,7 +411,7 @@ function Alerts({ person }: { person: Person }) {
       for (const { space, item, decision } of view.today) {
         const key = JSON.stringify([space.server.id, space.key, item.ref, decision?.at]);
         if (item.muted || told.current.has(key)) continue;
-        const ok = await mayAlert(view.engine, space, ctl.signal).catch(() => false);
+        const ok = await mayAlert(view.engine, space, item, ctl.signal).catch(() => false);
         if (ctl.signal.aborted || !allowed()) return;
         if (!ok) continue;
         told.current.add(key);

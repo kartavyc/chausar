@@ -1,3 +1,4 @@
+import { chatAlertHi } from "./chat-alert-hi";
 import { discussionsHi } from "./discussions-hi";
 import { roomDigestHi } from "./room-digest-hi";
 import { meetingHi } from "./meeting-hi";
@@ -133,6 +134,7 @@ export const hi = {
   "Some images could not be shown.": "कुछ तस्वीरें नहीं दिखाई जा सकीं।",
   "Image from the tool": "टूल से मिली तस्वीर",
   ...discussionsHi,
+  ...chatAlertHi,
   Threads: "बातचीत की शृंखलाएँ",
   "No threads here": "यहाँ कोई बातचीत की शृंखला नहीं है",
   "No discussions here": "यहाँ कोई चर्चा नहीं है",

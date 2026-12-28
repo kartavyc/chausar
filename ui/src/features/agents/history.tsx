@@ -2,6 +2,7 @@ import { useState, type RefObject } from "react";
 import { History, Users, MessageSquare, Pin } from "lucide-react";
 import { type Agent, useHas, useWorkspace } from "@/engine";
 import { useChatMark } from "@/features/chat/mark-chat";
+import { ChatAlertButton } from "@/features/chat/chat-alert-control";
 import { t } from "@/i18n";
 import { Button, Dialog, Empty, ErrorNote, IconButton, SearchField, Time, Waiting, cx } from "@/kit";
 import { useMay } from "@/shell/role";
@@ -101,6 +102,7 @@ export function AgentHistory({ agent, returnTo, close }: Props) {
                         </span>
                       )}
                     </Link>
+                    <ChatAlertButton chat={c} />
                     {mark && (
                       <IconButton
                         size="sm"

@@ -21,7 +21,8 @@ fn list(c: &Ctx) -> Result<Vec<WorkNotice>> {
         return Err(chausar_kernel::people::nothing_here());
     }
     let ws = c.workspace()?;
-    let since = c.k.now() - 86_400_000;
+    let now = c.k.now();
+    let since = now - 86_400_000;
     c.read(|db| {
         let snapshot = db.unchecked_transaction()?;
         let device = crate::conversation::read_key(c, &snapshot)?;
@@ -32,7 +33,7 @@ fn list(c: &Ctx) -> Result<Vec<WorkNotice>> {
         };
         let sql = include_str!("notices/list.sql").replace("{open}", super::OPEN);
         let mut q = snapshot.prepare_cached(&sql)?;
-        let mut rows = q.query(params![ws, device, since])?;
+        let mut rows = q.query(params![ws, device, since, now])?;
         let mut out = Vec::new();
         'notice: while let Some(row) = rows.next()? {
             let mut notice = WorkNotice {

@@ -54,6 +54,7 @@ import { useChatPages } from "./chat-pages";
 import { ChatPageMore } from "./chat-page-more";
 import { unreadGroupHeadings } from "./chat-order";
 import { useOpenUnread } from "./open-unread";
+import { ChatAlertButton } from "./chat-alert-control";
 
 type Filter = "all" | "team" | "active" | "unread" | "archived";
 function useListState() {
@@ -493,6 +494,9 @@ function Item({ c, work, mark, actor, asleep, needs, on, onOpen, draftKey }: Ite
               <Time at={c.last_at} className="ml-auto shrink-0 pl-1 text-xs" />
             )}
           </p>
+        </div>
+        <div className="relative z-10 empty:hidden">
+          <ChatAlertButton chat={c} />
         </div>
       </li>
     </ContextMenu>

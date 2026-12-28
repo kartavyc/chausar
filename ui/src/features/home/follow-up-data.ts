@@ -2,10 +2,12 @@ import type { Me, Workspace } from "@/contracts";
 import type { Engine, Input, OpName, Output } from "@/engine";
 import { workspaceName } from "@/engine/workspace-name";
 import { agentName, cleanText } from "@/features/agents/names";
+import { chatAlertState } from "@/features/chat/chat-alert-state";
 import { mailChannel } from "@/features/inbox/check-sent";
 import { t } from "@/i18n";
 import {
   type Decision,
+  type Item,
   type Options,
   type Row,
   type Source,
@@ -62,6 +64,7 @@ type Op =
   | "workspaces.list"
   | "agents.list"
   | "conversations.list"
+  | "conversations.get"
   | "connections.list"
   | "inbox.threads"
   | "calendar.calendars"
@@ -338,7 +341,18 @@ export async function decide(
     throw new Error();
 }
 
-export async function mayAlert(engine: Engine, space: Space, signal: AbortSignal) {
-  const answer = await at(engine, space.server, signal)("notices.list", {}, space.workspace);
-  return answer.workspace_id === space.workspace && answer.quiet === false;
+export async function mayAlert(engine: Engine, space: Space, item: Item, signal: AbortSignal) {
+  const call = at(engine, space.server, signal);
+  const answer = await call("notices.list", {}, space.workspace);
+  if (answer.workspace_id !== space.workspace || answer.quiet !== false) return false;
+  if (item.topic !== "unread" && item.topic !== "pinned") return true;
+  if (!item.evidence) return false;
+  const id = item.evidence.id;
+  const chat = await call("conversations.get", { id }, space.workspace);
+  return (
+    chat.workspace_id === space.workspace &&
+    chat.id === id &&
+    chat.state === "open" &&
+    chatAlertState(chat.alerts_paused_until) === "usual"
+  );
 }

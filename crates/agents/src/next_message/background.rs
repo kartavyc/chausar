@@ -201,6 +201,9 @@ impl Offers {
         let request = &offer.request;
         let Some(review) = &request.review else { return Ok(false) };
         c.write(|tx| {
+            if conversation::alert_pause::paused(tx, &i.conversation_id, "owner", tx.now)? {
+                return Ok(false);
+            }
             if let Some(id) = &offer.posted
                 && !tx.prepare_cached("SELECT 1 FROM messages WHERE id=?")?.exists([id])?
             {

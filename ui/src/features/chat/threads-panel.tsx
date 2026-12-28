@@ -8,6 +8,7 @@ import { openPanel, Panel } from "@/shell/panel";
 import { usePanelNotes } from "@/shell/panel-tabs";
 import { useCan } from "@/shell/role";
 import { usePath } from "@/shell/router";
+import { ChatAlertButton } from "./chat-alert-control";
 import { ChatPageMore } from "./chat-page-more";
 import { useChatPages } from "./chat-pages";
 import { listedThreads, threadChannel } from "./thread-list";
@@ -75,6 +76,8 @@ function Threads({ chat }: { chat: Conversation }) {
                   {row.unread > 0 && t("{n} unread", { n: row.unread })}
                 </>
               }
+              actions={<ChatAlertButton chat={row} />}
+              showActions
               onOpen={mayOpen ? () => open(row.id) : undefined}
             />
           ))}

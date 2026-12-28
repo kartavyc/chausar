@@ -15,6 +15,7 @@ import { useChatPages } from "./chat-pages";
 import { ChatPageMore } from "./chat-page-more";
 import { unreadGroupHeadings } from "./chat-order";
 import { useOpenUnread } from "./open-unread";
+import { ChatAlertButton } from "./chat-alert-control";
 
 export function Discussions({ chat }: { chat: Conversation }) {
   const supported = useHasAll(["conversations.discuss", "conversations.channel"]);
@@ -175,6 +176,8 @@ function Channel({ chat }: { chat: Conversation }) {
                             </span>
                           ) : undefined
                         }
+                        actions={<ChatAlertButton chat={room} />}
+                        showActions
                         onOpen={room.id === chat.id ? undefined : () => visit(room.id)}
                       />
                     </Fragment>
