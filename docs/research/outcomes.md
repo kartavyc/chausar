@@ -105,6 +105,9 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Inbox → Uncertain email | Try a rewritten Outlook identifier and an IMAP header match. Require exact evidence or an explicit owner decision. | inbox-sent | 2 | outlook-unknown.png outlook-confirmed-hi.png imap-review.png |
 | Chat → Post to teammates | Change the readers of a draft while offline. Review who can read it and send a team post without starting a reply, even during another task. Reply with files and reject stale versions. | chat-team-post | 4 | team-post.png team-change.png team-post-hi.png |
 | Chat → Download conversation | Preserve team posts and authors across pages in English and Hindi. Block export if an earlier message changes or disappears while preparing the file. | chat-record | 4 | |
+| Chat → Review interrupted requests | After a restart, distinguish identical requests by their delivered and cancelled answers. Continue only with a review note and check that the replies were sent once. | chat-permission-recovery | 2 | |
+| Agents → Request a portrait | Review the price and crop for the intended agent without losing a draft. Save the portrait explicitly. | agent-profile-portrait | 1 | |
+| Money → Reverse a bank match | Review both payments and the reconciliation history after a restart. Confirm invoice balances and totals in English and Hindi. | bank-reversal | 2 | |
 | Chat → Quote passages | Restore two selections and comments from a draft. Reopen originals after reload and keep a stale selection from being sent. | chat-multiple-quotes | 2 | |
 | Chat → Private side chat | Reopen each branch at its own message and clear the branches with their parent. Check a narrow Hindi layout. | chat-message-sides | 2 | |
 | Chat → Pause alerts | Mute, snooze and resume one chat independently as a member in English and Hindi. | chat-alert-pauses | 2 | |
