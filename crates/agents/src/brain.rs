@@ -53,17 +53,8 @@ enum Mode {
 
 /// A goal review can be replayed, so it only gets the supplied read-only tool host.
 pub(crate) async fn review_goal(c: &Ctx, t: Think, worker_turn: u32) -> Result<Thought> {
-    let (k, id, cancel) = (c.k.clone(), t.run_id.clone(), c.cancel.clone());
-    let guard: PromptGuard = Arc::new(move || {
-        let current = k.db().read(|db| crate::run::get(db, &id))?;
-        if cancel.is_cancelled()
-            || current.state != crate::run::RunState::Checking
-            || current.turn != worker_turn
-        {
-            return Err(Error::new(Code::Cancelled, "This work was stopped."));
-        }
-        Ok(())
-    });
+    let (ctx, id) = (c.clone(), t.run_id.clone());
+    let guard: PromptGuard = Arc::new(move || crate::toolbox::check_review(&ctx, &id, worker_turn));
     run(c, t, Some(guard), 2, None, Mode::Ordinary).await
 }
 /// A single sample cannot inherit local programs or tools from the source run.
@@ -183,6 +174,9 @@ async fn run(
         if let Some(s) = out.as_ref().ok().and_then(|e| e.session.clone()).or(opened) {
             let ws = c.workspace()?;
             c.k.db().write(|tx| crate::session::leave(tx, ws, &r.provider_id, &s, None))?;
+        }
+        if let Some(check) = &prompt_guard {
+            check()?;
         }
         hub.report_turn(&c.k, &r, out.as_ref().err())?;
         let e = out?;

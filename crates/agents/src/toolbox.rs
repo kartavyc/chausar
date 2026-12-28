@@ -89,6 +89,20 @@ pub(crate) fn reviewable(t: &ToolSpec) -> bool {
         && !OWN.contains(&t.name.as_str())
         && !matches!(t.name.as_str(), "tools.call" | crate::permit::OP)
 }
+
+pub(crate) fn check_review(ctx: &Ctx, run_id: &str, worker_turn: u32) -> Result<()> {
+    if ctx.cancel.is_cancelled()
+        || !ctx.read(|db| {
+            Ok(db
+                .prepare_cached("SELECT 1 FROM runs WHERE id=? AND turn=? AND state='checking'")?
+                .exists(params![run_id, worker_turn])?)
+        })?
+    {
+        return Err(Error::new(Code::Cancelled, "This work was stopped."));
+    }
+    Ok(())
+}
+
 /// Listed up front when the agent may use them; everything else is found with tools.search.
 const HANDY: &[&str] = &[
     crate::conversation::folder_access::DISCOVER,
@@ -214,6 +228,12 @@ impl Toolbox {
             writer,
         })
     }
+    fn check_reviewer(&self) -> Result<()> {
+        if self.read_only {
+            check_review(&self.ctx, &self.run_id, self.turn)?;
+        }
+        Ok(())
+    }
     fn within(&self, name: &str) -> bool {
         if crate::conversation::folder_access::is_tool(name)
             && (self.read_only || !crate::conversation::folder_access::available(&self.ctx))
@@ -277,6 +297,7 @@ impl Toolbox {
         all.retain(|t| {
             self.allowed(t) && !matches!(t.name.as_str(), "tools.search" | "tools.call" | crate::permit::OP)
         });
+        self.check_reviewer()?;
         Ok(all)
     }
     /// Some runtimes only take letters, digits and underscores in names, or add their own prefix.
@@ -536,6 +557,7 @@ impl Toolbox {
 #[async_trait::async_trait]
 impl ToolHost for Toolbox {
     async fn tools(&self) -> Result<Vec<ToolSpec>> {
+        self.check_reviewer()?;
         if self.only.as_ref().is_some_and(Vec::is_empty) {
             return Ok(vec![]);
         }
@@ -558,6 +580,7 @@ impl ToolHost for Toolbox {
         Ok(out)
     }
     async fn call(&self, name: &str, input: Value) -> Result<Value> {
+        self.check_reviewer()?;
         chausar_kernel::saved_signins::check_indirect(name, &input)?;
         let (mut name, mut input) = (self.real_name(name).await?, input);
         if name == "tools.call" {
@@ -614,7 +637,9 @@ impl ToolHost for Toolbox {
         let effect = facts.effect.map_or(spec.effect, |e| e.max(spec.effect));
         if self.read_only {
             // The reviewer's looking around is not part of the work it reviews.
+            self.check_reviewer()?;
             let r = self.ctx.clone().without_optional_fetches().call(&name, input).await;
+            self.check_reviewer()?;
             return self.say("", &spec, r);
         }
         let id = match self.begin(&spec, effect, &input)? {
