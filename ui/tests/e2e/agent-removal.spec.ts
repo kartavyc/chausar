@@ -1,3 +1,5 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Agent, ChannelSettings, Conversation } from "../../src/contracts";
 import { expect, test } from "./fixtures";
 
@@ -42,6 +44,10 @@ for (const words of variants) {
   }) => {
     const ws = await app.workspace("Print workshop");
     const agent = (await app.call("agents.create", { name: agentName }, ws)) as Agent;
+    const folder = join(app.home, "files", ws, agent.dir!);
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    const privateDraft = join(folder, "AGENTS.md");
+    await writeFile(privateDraft, "Use the previous client brief.", { flag: "wx", mode: 0o600 });
     const lead = (await app.call("agents.lead", {}, ws)) as Agent;
     const createPrivate = (title: string) =>
       app.call(
@@ -123,5 +129,13 @@ for (const words of variants) {
       agent_ids: [lead.id],
     });
     await expect(getChannel()).resolves.toMatchObject({ id: shared.id, purpose });
+    const replacement = (await app.call("agents.create", { name: agentName }, ws)) as Agent;
+    expect(replacement.dir).toBe("Agents/Mira 2");
+    if (process.platform === "darwin" || process.platform === "linux") {
+      await expect(app.call("agents.workspace_rules", { id: replacement.id }, ws)).resolves.toMatchObject({
+        exists: false,
+      });
+    }
+    expect(await readFile(privateDraft, "utf8")).toBe("Use the previous client brief.");
   });
 }
