@@ -515,3 +515,299 @@ async fn the_paper_of_a_draft_or_a_voided_document_is_not_sent_but_a_finished_on
     // An agent cannot mark or unmark.
     assert!(testkit::agent(&k, "agent_x").call("files.mark", json!({"id": g["file_id"]})).await.is_err());
 }
+
+fn draft_modules() -> Vec<Box<dyn chausar_kernel::Module>> {
+    // The deterministic HTML fallback, with real Money, Files and workspace storage.
+    vec![Box::new(chausar_business::Business), Box::new(chausar_files::FilesModule::default())]
+}
+
+async fn draft_buyer(c: &chausar_kernel::Ctx) -> Value {
+    call(
+        c,
+        "objects.create",
+        json!({"type":"customer", "fields":{"name":"Finch Instrument Works", "email":"finch@example.invalid",
+            "address":"44 Alder Crescent", "city":"Bellhaven"}}),
+    )
+    .await["id"]
+        .clone()
+}
+
+async fn draft_invoice(c: &chausar_kernel::Ctx, buyer: &Value, label: &str) -> Value {
+    call(
+        c,
+        "money.invoice_create",
+        json!({
+            "customer":buyer, "lines":[{"description":label, "unit_minor":10000}]
+        }),
+    )
+    .await
+}
+
+async fn preview_bytes(c: &chausar_kernel::Ctx, file: &Value, version: Option<u32>) -> String {
+    call(c, "files.read", json!({"id":file, "version":version, "encoding":"base64"})).await["base64"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn buyer_erasure_removes_the_original_preview_and_its_revisions_after_restart() {
+    let k = testkit::kernel(draft_modules()).await;
+    let c = owner(&k);
+    let buyer = draft_buyer(&c).await;
+    let draft = draft_invoice(&c, &buyer, "First entry").await;
+    let id = &draft["id"];
+    let reserved = format!("Invoices/Drafts/Invoice DRAFT {}.html", id.as_str().unwrap());
+    // Lookalike at the exact old destination, even carrying the old note.
+    let theirs = call(
+        &c,
+        "files.write",
+        json!({"path":reserved,"text":"Personal notes","note":"Draft, not to be sent"}),
+    )
+    .await;
+    let first = call(&c, "money.document_file", json!({"id":id})).await;
+    assert_ne!(first["file_id"], theirs["id"]);
+    let file = &first["file_id"];
+    let old = preview_bytes(&c, file, Some(1)).await;
+    {
+        use base64::Engine as _;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(&old).unwrap();
+        let html = String::from_utf8(bytes).unwrap();
+        assert!(html.contains("Finch Instrument Works") && html.contains("44 Alder Crescent"));
+    }
+
+    let revised = call(
+        &c,
+        "money.invoice_update",
+        json!({
+            "id":id,"version":draft["version"],"customer":buyer,
+            "lines":[{"description":"Second entry","unit_minor":11000}]
+        }),
+    )
+    .await;
+    let second = call(&c, "money.document_file", json!({"id":revised["id"]})).await;
+    assert_eq!(second["file_id"], *file);
+    let now = preview_bytes(&c, file, Some(2)).await;
+    assert_ne!(old, now);
+    assert_eq!(preview_bytes(&c, file, Some(1)).await, old);
+
+    let moved = "Invoices/Drafts/Working paper.html";
+    call(&c, "files.move", json!({"from":second["path"],"to":moved})).await;
+    let saved = call(&c, "files.copy", json!({"from":moved,"to":"Saved/Independent.html"})).await;
+    let copy_id = &saved[0]["id"];
+    assert_eq!(preview_bytes(&c, copy_id, None).await, now);
+    let snap = call(&c, "files.snapshot", json!({"path":"Invoices/Drafts"})).await;
+    assert_eq!(snap["files"], 2, "{snap}");
+    let issued_doc = draft_invoice(&c, &buyer, "Issued entry").await;
+    call(&c, "money.invoice_issue", json!({"id":issued_doc["id"]})).await;
+    let issued = call(&c, "money.document_file", json!({"id":issued_doc["id"]})).await;
+    let issued_bytes = preview_bytes(&c, &issued["file_id"], Some(1)).await;
+
+    let store = chausar_files::Store::new(k.clone());
+    let unique = store.blob_path(first["sha256"].as_str().unwrap()).unwrap();
+    let shared = store.blob_path(second["sha256"].as_str().unwrap()).unwrap();
+    let disk = store.locate(c.workspace().unwrap(), moved).unwrap().disk;
+    assert!(unique.is_file() && shared.is_file() && disk.is_file());
+    let preflight = call(&c, "privacy.forget_preview", json!({"subject":buyer})).await;
+    assert_eq!(preflight["draft_files"], json!([moved]));
+    call(&c, "privacy.forget", json!({"subject":buyer})).await;
+    assert!(!disk.exists());
+    assert!(!unique.exists());
+    assert!(shared.is_file(), "the independent copy uses the same blob");
+    assert!(
+        c.call("files.write", json!({"path":moved,"text":"Stale editor","expect_version":2})).await.is_err()
+    );
+    assert!(
+        c.call(
+            "money.invoice_update",
+            json!({
+                "id":id,"version":revised["version"],"customer":buyer,
+                "lines":[{"description":"Stale invoice editor","unit_minor":11000}]
+            })
+        )
+        .await
+        .is_err()
+    );
+    assert!(c.call("money.document_file", json!({"id":id})).await.is_err());
+
+    let home = k.home().clone();
+    k.shutdown().await;
+    let k = testkit::open(home, chausar_kernel::Clock::manual(testkit::START), draft_modules());
+    k.start().await.unwrap();
+    let c = owner(&k);
+    for (op, input) in [
+        ("files.get", json!({"id":file})),
+        ("files.read", json!({"id":file,"encoding":"base64"})),
+        ("files.read", json!({"id":file,"version":1,"encoding":"base64"})),
+        ("files.read", json!({"id":file,"version":2,"encoding":"base64"})),
+        ("files.versions", json!({"id":file})),
+        ("files.restore", json!({"id":file,"version":1})),
+        ("files.get", json!({"path":moved})),
+        ("objects.get", json!({"id":id})),
+    ] {
+        assert_eq!(c.call(op, input).await.unwrap_err().code, chausar_kernel::Code::NotFound, "{op}");
+    }
+    assert_eq!(preview_bytes(&c, &issued["file_id"], Some(1)).await, issued_bytes);
+    assert_eq!(preview_bytes(&c, copy_id, None).await, now);
+    assert_eq!(
+        call(&c, "files.read", json!({"id":theirs["id"],"encoding":"text"})).await["text"],
+        "Personal notes"
+    );
+    let restored = call(&c, "files.snapshot_restore", json!({"id":snap["id"]})).await;
+    assert_eq!(restored["snapshot"]["files"], 1, "{restored}");
+    assert!(c.call("files.get", json!({"path":moved})).await.is_err());
+    put(&c, moved, "A different file").await;
+    put(&c, moved, "The second version of that different file").await;
+    let new = call(&c, "files.get", json!({"path":moved})).await;
+    assert_eq!(new["version"], 2);
+    assert_ne!(new["id"], *file);
+    assert!(
+        c.call(
+            "files.write",
+            json!({
+                "path":moved, "expect_id":file, "expect_version":2, "text":"Stale editor with the old ID"
+            })
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(
+        call(&c, "files.read", json!({"id":new["id"],"encoding":"text"})).await["text"],
+        "The second version of that different file"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn legacy_preview_erasure_requires_trusted_origin_and_undivided_ownership() {
+    let k = testkit::kernel(draft_modules()).await;
+    let c = owner(&k);
+    let money = k.ctx(chausar_kernel::Actor::system("money"), c.workspace().ok());
+    let buyer = draft_buyer(&c).await;
+    let proof = draft_invoice(&c, &buyer, "Verified older preview").await;
+    let clash = draft_invoice(&c, &buyer, "Overlapping older preview").await;
+    let watched = draft_invoice(&c, &buyer, "Preview first seen by the disk watcher").await;
+    let path = |inv: &Value| format!("Invoices/Drafts/Invoice DRAFT {}.html", inv["id"].as_str().unwrap());
+    let verified = call(
+        &money,
+        "files.write",
+        json!({
+            "path":path(&proof),"text":"Older draft", "note":"Draft, not to be sent"
+        }),
+    )
+    .await;
+    call(
+        &money,
+        "files.write",
+        json!({
+            "path":path(&proof),"text":"Revised older draft", "note":"Draft, not to be sent"
+        }),
+    )
+    .await;
+    call(&c, "files.remove", json!({"path":path(&proof)})).await;
+
+    let theirs = call(&c, "files.write", json!({"path":path(&clash),"text":"My document"})).await;
+    call(
+        &money,
+        "files.write",
+        json!({
+            "path":path(&clash),"text":"Older draft over a user file", "note":"Draft, not to be sent"
+        }),
+    )
+    .await;
+    let store = chausar_files::Store::new(k.clone());
+    let ws = c.workspace().unwrap();
+    let disk = store.locate(ws, &path(&watched)).unwrap().disk;
+    std::fs::write(disk, "Watcher saw this first").unwrap();
+    let outside = call(&c, "files.get", json!({"path":path(&watched)})).await;
+    assert_eq!(outside["by"], "outside");
+    call(&money, "files.mark", json!({"id":outside["id"],"draft":true})).await;
+
+    let preflight = call(&c, "privacy.forget_preview", json!({"subject":buyer})).await;
+    assert_eq!(preflight["draft_files"], json!([path(&proof)]));
+    assert!(
+        preflight["stays"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["what"] == path(&clash) && f["why"].as_str().unwrap().contains("could not verify"))
+    );
+    assert!(
+        preflight["stays"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["what"] == path(&watched) && f["why"].as_str().unwrap().contains("could not verify"))
+    );
+    let done = call(&c, "privacy.forget", json!({"subject":buyer})).await;
+    assert!(
+        done["kept"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["what"] == path(&clash) && f["why"].as_str().unwrap().contains("could not verify"))
+    );
+    assert!(
+        c.call("files.read", json!({"id":verified["id"],"version":1,"encoding":"base64"})).await.is_err()
+    );
+    assert_eq!(
+        call(&c, "files.read", json!({"id":theirs["id"],"version":1,"encoding":"text"})).await["text"],
+        "My document"
+    );
+    assert_eq!(
+        call(&c, "files.read", json!({"id":outside["id"], "encoding":"text"})).await["text"],
+        "Watcher saw this first"
+    );
+}
+
+#[derive(Default)]
+struct DraftPrintGate {
+    started: tokio::sync::Notify,
+    resume: tokio::sync::Notify,
+}
+
+struct PausedDraftPrinter(std::sync::Arc<DraftPrintGate>);
+
+#[async_trait::async_trait]
+impl chausar_kernel::Module for PausedDraftPrinter {
+    fn name(&self) -> &'static str {
+        "paused_draft_printer"
+    }
+
+    fn register(&self, s: &mut chausar_kernel::Setup) {
+        let gate = self.0.clone();
+        s.ops.add(
+            chausar_kernel::Op::write("browser.pdf", "Pause a synthetic draft render"),
+            move |_: chausar_kernel::Ctx, _: Value| {
+                let gate = gate.clone();
+                async move {
+                    gate.started.notify_one();
+                    gate.resume.notified().await;
+                    Err::<chausar_kernel::Done, _>(chausar_kernel::Error::new(
+                        chausar_kernel::Code::Unavailable,
+                        "Use the HTML fallback in this test.",
+                    ))
+                }
+            },
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_draft_render_already_in_progress_cannot_publish_after_buyer_erasure() {
+    let gate = std::sync::Arc::new(DraftPrintGate::default());
+    let mut modules = draft_modules();
+    modules.push(Box::new(PausedDraftPrinter(gate.clone())));
+    let k = testkit::kernel(modules).await;
+    let c = owner(&k);
+    let buyer = draft_buyer(&c).await;
+    let draft = draft_invoice(&c, &buyer, "Paused preview").await;
+    let input = json!({"id":draft["id"]});
+    let rendering = tokio::spawn(async move { c.call("money.document_file", input).await });
+    within("the render to start", gate.started.notified()).await;
+    let c = owner(&k);
+    call(&c, "privacy.forget", json!({"subject":buyer})).await;
+    gate.resume.notify_one();
+    let err = within("the render to finish", rendering).await.unwrap().unwrap_err();
+    assert_eq!(err.code, chausar_kernel::Code::NotFound);
+    assert!(call(&c, "files.list", json!({"path":"Invoices/Drafts"})).await.as_array().unwrap().is_empty());
+}

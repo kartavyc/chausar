@@ -302,6 +302,15 @@ pub fn forgotten(
             ..Default::default()
         });
     }
+    for file in crate::privacy::drafts::plan(c, f)?.files() {
+        out.push(Item {
+            id: file.id.clone(),
+            version: format!("{}:{}", file.version, file.sha256),
+            name: file.path.clone(),
+            detail: "a generated draft preview with its earlier versions".into(),
+            ..Default::default()
+        });
+    }
     Ok(out)
 }
 
@@ -315,6 +324,9 @@ pub async fn forget(c: Ctx, v: Value) -> Result<Vec<Shown>> {
         let mut out =
             chausar_kernel::shown::all_of("Forgotten for good", &forgotten(&c.k, db, &found)?, None)?;
         out.push(Shown::new("Stays", crate::privacy::retention::BILLING_DETAILS));
+        for item in crate::privacy::drafts::plan(db, &found)?.stays {
+            out.push(Shown::new("Stays", format!("{} — {}", item.what, item.why)));
+        }
         out.push(Shown::new("Addresses", "A one-way fingerprint keeps them from being contacted again."));
         Ok(out)
     })

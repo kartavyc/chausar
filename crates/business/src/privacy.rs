@@ -7,8 +7,8 @@ mod forget;
 pub mod retention;
 mod wipe;
 
-pub(crate) use forget::copy_id;
 pub use forget::{also_known, erase, forget, stays};
+pub(crate) use forget::{copy_id, drafts};
 pub use wipe::{Erase, Erased, erase_facts, erase_fields};
 
 use crate::objects::{self, Object};
@@ -317,6 +317,8 @@ pub struct ForgetPreview {
     pub addresses: Vec<String>,
     pub copies: Vec<chausar_kernel::forget::Copy>,
     pub recognised: Forget,
+    /// Generated draft files and their revision history that can be removed.
+    pub draft_files: Vec<String>,
     /// What stays after forgetting, and why: kept on purpose, and backups until they are replaced.
     pub stays: Vec<Kept>,
 }
@@ -337,7 +339,10 @@ pub fn preview(c: &Connection, f: Forget) -> Result<ForgetPreview> {
         .collect();
     let mut addresses: Vec<String> = f.keys();
     addresses.sort();
+    let drafts = drafts::plan(c, &f)?;
+    let draft_files = drafts.files().map(|file| file.path.clone()).collect();
     let mut stays = stays(c, &f)?;
+    stays.extend(drafts.stays);
     stays.push(Kept {
         what: "A one-way fingerprint of their addresses".into(),
         why: "So they are never contacted again. It cannot be turned back into the addresses.".into(),
@@ -346,5 +351,5 @@ pub fn preview(c: &Connection, f: Forget) -> Result<ForgetPreview> {
         what: "Backups made before now".into(),
         why: "They still hold everything about them until newer backups replace them. If one of them is brought back, forget them again.".into(),
     });
-    Ok(ForgetPreview { records, addresses, copies: f.copies.clone(), recognised: f, stays })
+    Ok(ForgetPreview { records, addresses, copies: f.copies.clone(), recognised: f, draft_files, stays })
 }

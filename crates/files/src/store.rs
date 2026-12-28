@@ -39,6 +39,19 @@ pub struct WriteOpts {
     pub note: Option<String>,
 }
 
+type WriteCheck<'a> = dyn Fn(&rusqlite::Connection) -> Result<()> + 'a;
+
+struct WriteGuard<'a> {
+    draft_missing: Option<&'a [String]>,
+    check: &'a WriteCheck<'a>,
+}
+
+struct Placement<'a> {
+    check: &'a dyn Fn(&Tx, Option<&File>) -> Result<()>,
+    publish: &'a dyn Fn() -> Result<()>,
+    draft: Option<&'a [String]>,
+}
+
 impl Store {
     pub fn new(k: Kernel) -> Self {
         Store { k }
@@ -94,12 +107,6 @@ impl Store {
         Ok(self.blob_dir()?.join(&sha[..2]).join(sha))
     }
 
-    /// Copy `src` into the blob store unless identical content is already there.
-    fn keep_blob(&self, src: &Path) -> Result<(String, u64)> {
-        let (sha, size) = hash_file(src)?;
-        self.with_blob(src, &sha, |commit| commit())?;
-        Ok((sha, size))
-    }
     /// Copy outside the write lock, then let the caller check access before putting the bytes
     /// into history. A denied upload leaves no unreferenced copy behind.
     fn with_blob<T>(
@@ -110,7 +117,13 @@ impl Store {
     ) -> Result<T> {
         let dst = self.blob_path(sha)?;
         if dst.exists() {
-            return place(&|| Ok(()));
+            return place(&|| {
+                // Erasure may have removed the last old reference while this writer waited.
+                if !dst.exists() {
+                    std::fs::copy(src, &dst)?;
+                }
+                Ok(())
+            });
         }
         let dir = dst.parent().ok_or_else(|| Error::internal("blob without folder"))?;
         std::fs::create_dir_all(dir)?;
@@ -185,13 +198,15 @@ impl Store {
             let mut q =
                 c.prepare_cached("SELECT * FROM file_versions WHERE file_id=? ORDER BY version DESC")?;
             let rows = q.query_map([id], |r| {
+                let by: String = r.get("by")?;
+                let note = crate::forget::drafts::display_note(&by, r.get("note")?);
                 Ok(Version {
                     version: r.get("version")?,
                     sha256: r.get("sha256")?,
                     size: r.get::<_, i64>("size")? as u64,
                     path: r.get("path")?,
-                    by: r.get("by")?,
-                    note: r.get("note")?,
+                    by,
+                    note,
                     at: r.get("at")?,
                 })
             })?;
@@ -319,13 +334,78 @@ impl Store {
 
     /// Write `bytes` at `path`, creating folders, keeping the old version.
     pub fn write(&self, actor: &str, ws: &str, path: &str, bytes: &[u8], o: WriteOpts) -> Result<File> {
+        self.write_inner(actor, ws, path, bytes, o, None)
+    }
+
+    pub(crate) fn write_for_file(
+        &self,
+        actor: &str,
+        ws: &str,
+        path: &str,
+        bytes: &[u8],
+        o: WriteOpts,
+        expected_id: &str,
+    ) -> Result<File> {
+        let rel = RelPath::parse(path)?;
+        let check = |db: &rusqlite::Connection| {
+            let current = get_row(db, ws, expected_id)?;
+            if current.state != FileState::Live || key_of(&current.path) != rel.key() {
+                return Err(version_changed(&rel, current.version));
+            }
+            Ok(())
+        };
+        self.write_inner(actor, ws, path, bytes, o, Some(&WriteGuard { draft_missing: None, check: &check }))
+    }
+
+    /// Publish Money's preview and its draft marker together, after rechecking the rendered record.
+    pub fn write_money_draft(
+        &self,
+        c: &chausar_kernel::Ctx,
+        path: &str,
+        bytes: &[u8],
+        draft: &crate::forget::drafts::Origin<'_>,
+        missing: &[String],
+        check: &WriteCheck<'_>,
+    ) -> Result<File> {
+        let ws = c.workspace()?;
+        if !matches!(&c.actor, chausar_kernel::Actor::System { name } if name == "money") {
+            return Err(Error::internal("draft preview requires Money"));
+        }
+        crate::terminals::busy::check(c, &json!({"path": path}))?;
+        let note = draft.note();
+        let loc = self.locate(ws, path)?;
+        let existing = self.sync(ws, &loc, "outside")?;
+        if let Some(f) = &existing
+            && !self.k.db().read(|db| crate::forget::drafts::owns_preview(db, &f.id, &note))?
+        {
+            return Err(version_changed(&loc.rel, f.version));
+        }
+        self.write_inner(
+            "system:money",
+            ws,
+            path,
+            bytes,
+            WriteOpts { expect_version: Some(existing.as_ref().map_or(0, |f| f.version)), note: Some(note) },
+            Some(&WriteGuard { draft_missing: Some(missing), check }),
+        )
+    }
+
+    fn write_inner(
+        &self,
+        actor: &str,
+        ws: &str,
+        path: &str,
+        bytes: &[u8],
+        o: WriteOpts,
+        guard: Option<&WriteGuard<'_>>,
+    ) -> Result<File> {
         let loc = self.locate(ws, path)?;
         let tmp = self.temp_beside(&loc)?;
         let r = (|| {
             let mut f = std::fs::File::create(&tmp)?;
             f.write_all(bytes)?;
             f.sync_all()?;
-            self.place(actor, ws, &loc, &tmp, o, None)
+            self.place(actor, ws, &loc, &tmp, o, None, guard)
         })();
         let _ = std::fs::remove_file(&tmp);
         r
@@ -343,6 +423,35 @@ impl Store {
         o: WriteOpts,
         access: Option<crate::http::UploadAccess>,
     ) -> Result<File> {
+        self.adopt_inner(actor, ws, path, src, o, access, None)
+    }
+
+    pub(crate) fn adopt_held(
+        &self,
+        actor: &str,
+        ws: &str,
+        path: &str,
+        src: &Path,
+        o: WriteOpts,
+        check: &WriteCheck<'_>,
+    ) -> Result<File> {
+        let out =
+            self.adopt_inner(actor, ws, path, src, o, None, Some(&WriteGuard { draft_missing: None, check }));
+        let _ = std::fs::remove_file(src);
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn adopt_inner(
+        &self,
+        actor: &str,
+        ws: &str,
+        path: &str,
+        src: &Path,
+        o: WriteOpts,
+        access: Option<crate::http::UploadAccess>,
+        guard: Option<&WriteGuard<'_>>,
+    ) -> Result<File> {
         let loc = self.locate(ws, path)?;
         let tmp = self.temp_beside(&loc)?;
         if std::fs::rename(src, &tmp).is_err()
@@ -351,7 +460,7 @@ impl Store {
             let _ = std::fs::remove_file(&tmp);
             return Err(error.into());
         }
-        let r = self.place(actor, ws, &loc, &tmp, o, access);
+        let r = self.place(actor, ws, &loc, &tmp, o, access, guard);
         let _ = std::fs::remove_file(&tmp);
         r
     }
@@ -368,6 +477,7 @@ impl Store {
         Ok(dir.join(format!("{TEMP_PREFIX}{}", uuid::Uuid::new_v4().simple())))
     }
     /// Keep `tmp`'s bytes, check quota and versions, then rename it over `loc` and record it.
+    #[allow(clippy::too_many_arguments)]
     fn place(
         &self,
         actor: &str,
@@ -376,7 +486,9 @@ impl Store {
         tmp: &Path,
         o: WriteOpts,
         access: Option<crate::http::UploadAccess>,
+        guard: Option<&WriteGuard<'_>>,
     ) -> Result<File> {
+        let draft = guard.and_then(|g| g.draft_missing);
         // A write that says which version it expects checks, renames and records as one step: two of them
         // at the same moment for one new name cannot both find it free.
         static EXPECTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -431,69 +543,78 @@ impl Store {
             }
         }
         self.check_quota(ws, &sha, size)?;
-        if let Some(want) = o.expect_version {
-            let now = self.sync(ws, loc, "outside")?.map_or(0, |f| f.version);
+        let seen = if let Some(want) = o.expect_version {
+            let found = self.sync(ws, loc, "outside")?;
+            let now = found.as_ref().map_or(0, |f| f.version);
             if now != want {
-                return Err(Error::conflict(format!(
-                    "{} changed since you read it (now version {now}).",
-                    loc.rel
-                ))
-                .recovery("Read it again, merge your change, and write with the new version.")
-                .data(json!({"version": now})));
+                return Err(version_changed(&loc.rel, now));
             }
-        }
-        if access.is_none() && o.expect_version == Some(0) && crate::kept::writing_paper(actor, &loc.rel) {
-            let mime = mime::sniff(loc.rel.name(), &head_of(tmp)?);
-            return self.with_blob(tmp, &sha, |commit| {
-                // Record the paper's origin before the disk watcher can record the same bytes.
-                let publish = || {
-                    commit()?;
-                    Ok(std::fs::rename(tmp, &loc.disk)?)
-                };
-                self.record(
-                    actor,
-                    ws,
-                    &loc.rel,
-                    &sha,
-                    size,
-                    &mime,
-                    mtime_of(tmp),
-                    o.note.as_deref(),
-                    None,
-                    Some(&publish),
-                )
-            });
-        }
-        // A new reader can arrive or the uploader may lose write access while we receive
-        // the bytes. Recheck in the same write transaction that makes the file visible.
+            found
+        } else {
+            None
+        };
+        let mime = mime::sniff(loc.rel.name(), &head_of(tmp)?);
+        let mtime = mtime_of(tmp);
         self.with_blob(tmp, &sha, |commit| {
-            let publish = || {
-                commit()?;
-                Ok(std::fs::rename(tmp, &loc.disk)?)
-            };
-            match access {
-                Some(access) => self.k.db().write_as(actor, |tx| {
+            let check = |tx: &Tx, old: Option<&File>| {
+                crate::kept::refuse_key(tx, ws, &loc.rel.key(), loc.rel.as_str())?;
+                if let Some(want) = o.expect_version
+                    && (old.map_or(0, |f| f.version) != want
+                        || old.map(|f| &f.id) != seen.as_ref().map(|f| &f.id))
+                {
+                    return Err(version_changed(&loc.rel, old.map_or(0, |f| f.version)));
+                }
+                if let Some(access) = &access {
                     access.check(tx, ws)?;
-                    publish()
-                }),
-                None => publish(),
-            }
-        })?;
-        let mtime = mtime_of(&loc.disk);
-        let head = head_of(&loc.disk)?;
-        let mime = mime::sniff(loc.rel.name(), &head);
-        self.record(
-            actor,
-            ws,
-            &loc.rel,
-            &sha,
-            size,
-            &mime,
-            mtime,
-            o.note.as_deref(),
-            upload_key.as_deref(),
-            None,
-        )
+                }
+                if let Some(guard) = guard {
+                    (guard.check)(tx)?;
+                }
+                if draft.is_some()
+                    && let Some(f) = old
+                    && (!crate::forget::drafts::owns_preview(
+                        tx,
+                        &f.id,
+                        o.note.as_deref().unwrap_or_default(),
+                    )? || hash_file(&loc.disk)? != (f.sha256.clone(), f.size))
+                {
+                    return Err(version_changed(&loc.rel, f.version));
+                }
+                Ok(())
+            };
+            let publish = || {
+                // A draft must never take over a name created outside Files after the check.
+                if draft.is_some() && o.expect_version == Some(0) {
+                    std::fs::hard_link(tmp, &loc.disk).map_err(|e| {
+                        if e.kind() == std::io::ErrorKind::AlreadyExists {
+                            version_changed(&loc.rel, 1)
+                        } else {
+                            e.into()
+                        }
+                    })?;
+                    if let Err(e) = commit() {
+                        let _ = std::fs::remove_file(&loc.disk);
+                        return Err(e);
+                    }
+                } else {
+                    commit()?;
+                    std::fs::rename(tmp, &loc.disk)?;
+                }
+                Ok(())
+            };
+            self.record(
+                actor,
+                ws,
+                &loc.rel,
+                &sha,
+                size,
+                &mime,
+                mtime,
+                o.note.as_deref(),
+                upload_key.as_deref(),
+                Some(&Placement { check: &check, publish: &publish, draft }),
+            )
+        })
     }
 
     /// Make the row for `rel` say it holds `sha`, adding a version if that is new.
@@ -509,19 +630,25 @@ impl Store {
         mtime: Ms,
         note: Option<&str>,
         upload_key: Option<&str>,
-        publish_paper: Option<&dyn Fn() -> Result<()>>,
+        placement: Option<&Placement<'_>>,
     ) -> Result<File> {
         let index_now = mime::is_text(mime) && size <= INDEX_TEXT_MAX;
         let (f, paper) = self.k.db().write_as(actor, |tx| {
             let old = tx
                 .query_row("SELECT * FROM files WHERE workspace_id=? AND key=? AND state='live'", params![ws, rel.key()], load_file)
                 .optional()?;
-            if let Some(old) = &old && publish_paper.is_some() {
-                return Err(Error::conflict(format!("{} changed since you read it (now version {}).", rel, old.version)));
+            if let Some(p) = placement {
+                (p.check)(tx, old.as_ref())?;
             }
             let (id, version, kind) = match old {
                 Some(o) if o.sha256 == sha => {
                     tx.execute("UPDATE files SET mtime=?, path=?, name=? WHERE id=?", params![mtime, rel.as_str(), rel.name(), o.id])?;
+                    if let Some(p) = placement {
+                        if let Some(draft) = p.draft {
+                            mark_draft(tx, &o.id, draft)?;
+                        }
+                        (p.publish)()?;
+                    }
                     let f = get_row(tx, ws, &o.id)?;
                     return Ok((f, crate::kept::is_paper(tx, &o)?));
                 }
@@ -544,6 +671,9 @@ impl Store {
                 params![id, version, sha, size as i64, rel.as_str(), actor, note, tx.now],
             )?;
             tx.emit(NewEvent::new(ws, "files", kind, &id, json!({"path": rel.as_str(), "version": version, "by": actor})))?;
+            if let Some(draft) = placement.and_then(|p| p.draft) {
+                mark_draft(tx, &id, draft)?;
+            }
             let f = get_row(tx, ws, &id)?;
             let paper = crate::kept::is_paper(tx, &f)?;
             if paper {
@@ -554,22 +684,28 @@ impl Store {
                         .dedupe(format!("files.index:{id}:{version}")),
                 )?;
             }
-            if let Some(publish) = publish_paper {
-                publish()?;
+            if let Some(p) = placement {
+                (p.publish)()?;
             }
             Ok((f, paper))
         })?;
         if paper {
             return Ok(f);
         }
-        if index_now {
-            let body = std::fs::read(self.blob_path(sha)?)
+        let body = if index_now {
+            std::fs::read(self.blob_path(sha)?)
                 .map(|b| String::from_utf8_lossy(&b).into_owned())
-                .unwrap_or_default();
-            self.k.db().write(|tx| crate::index::put(tx, &f, &body))?;
+                .unwrap_or_default()
         } else {
-            self.k.db().write(|tx| crate::index::put(tx, &f, ""))?;
-        }
+            String::new()
+        };
+        self.k.db().write(|tx| {
+            let current = get_row(tx, ws, &f.id).ok();
+            if current.is_some_and(|now| now.state == FileState::Live && now.version == f.version) {
+                crate::index::put(tx, &f, &body)?;
+            }
+            Ok(())
+        })?;
         Ok(f)
     }
 
@@ -582,7 +718,14 @@ impl Store {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 if let Some(f) = row {
                     // Removed outside Chausar: the last version is safe in the store, so it goes to the trash.
-                    self.k.db().write_as(actor, |tx| trash_row(tx, ws, &f.id, "removed outside Chausar"))?;
+                    self.k.db().write_as(actor, |tx| {
+                        if get_row(tx, ws, &f.id).is_ok_and(|now| now.state == FileState::Live && now.version == f.version)
+                            && matches!(std::fs::symlink_metadata(&loc.disk), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+                        {
+                            trash_row(tx, ws, &f.id, "removed outside Chausar")?;
+                        }
+                        Ok(())
+                    })?;
                 }
                 return Ok(None);
             }
@@ -598,34 +741,42 @@ impl Store {
         {
             return Ok(row);
         }
-        let (sha, size) = self.keep_blob(&loc.disk)?;
-        if row.as_ref().is_some_and(|f| f.sha256 == sha) {
-            return Ok(Some(self.record(
+        let (sha, size) = hash_file(&loc.disk)?;
+        let mime = if let Some(f) = &row
+            && f.sha256 == sha
+        {
+            f.mime.clone()
+        } else {
+            mime::sniff(loc.rel.name(), &head_of(&loc.disk)?)
+        };
+        let saved = self.with_blob(&loc.disk, &sha, |commit| {
+            let check = |_: &Tx, old: Option<&File>| {
+                if old.map(|f| (&f.id, f.version)) != row.as_ref().map(|f| (&f.id, f.version))
+                    || !std::fs::symlink_metadata(&loc.disk).is_ok_and(|m| m.is_file() && m.len() == size)
+                    || mtime_of(&loc.disk) != mtime
+                {
+                    return Err(version_changed(&loc.rel, old.map_or(0, |f| f.version)));
+                }
+                Ok(())
+            };
+            self.record(
                 actor,
                 ws,
                 &loc.rel,
                 &sha,
                 size,
-                &row.as_ref().map(|f| f.mime.clone()).unwrap_or_default(),
+                &mime,
                 mtime,
+                Some("changed outside Chausar"),
                 None,
-                None,
-                None,
-            )?));
+                Some(&Placement { check: &check, publish: commit, draft: None }),
+            )
+        });
+        match saved {
+            Ok(f) => Ok(Some(f)),
+            Err(e) if e.code == Code::Conflict => self.by_path(ws, &loc.rel),
+            Err(e) => Err(e),
         }
-        let mime = mime::sniff(loc.rel.name(), &head_of(&loc.disk)?);
-        Ok(Some(self.record(
-            actor,
-            ws,
-            &loc.rel,
-            &sha,
-            size,
-            &mime,
-            mtime,
-            Some("changed outside Chausar"),
-            None,
-            None,
-        )?))
     }
     fn row_mtime(&self, id: &str) -> Result<Ms> {
         self.k.db().read(|c| Ok(c.query_row("SELECT mtime FROM files WHERE id=?", [id], |r| r.get(0))?))
@@ -901,6 +1052,18 @@ pub fn workspace_revision(
         && !path.components().any(|p| p.starts_with('.'))
         && !path.components().next().is_some_and(|p| p.eq_ignore_ascii_case(LINKED)))
     .then_some(f))
+}
+
+fn version_changed(rel: &RelPath, now: u32) -> Error {
+    Error::conflict(format!("{rel} changed since you read it (now version {now})."))
+        .recovery("Read it again, merge your change, and write with the new version.")
+        .data(json!({"version": now}))
+}
+
+fn mark_draft(tx: &Tx, id: &str, missing: &[String]) -> Result<()> {
+    let missing = if missing.is_empty() { None } else { Some(serde_json::to_string(missing)?) };
+    tx.execute("UPDATE files SET draft=1, missing=? WHERE id=?", params![missing, id])?;
+    Ok(())
 }
 
 pub(crate) fn get_row(c: &rusqlite::Connection, ws: &str, id: &str) -> Result<File> {

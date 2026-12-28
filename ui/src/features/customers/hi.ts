@@ -1,4 +1,5 @@
 export const hi = {
+  "Draft previews and their earlier versions": "मसौदा पूर्वावलोकन और उनके पिछले संस्करण",
   "Customer record and sources": "ग्राहक का रिकॉर्ड और स्रोत",
   Tags: "टैग",
   "Linked leads and sources": "जुड़े हुए संभावित ग्राहक और उनके स्रोत",

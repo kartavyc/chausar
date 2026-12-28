@@ -2,6 +2,11 @@ import type { Words } from "../../said-match";
 
 /** What the files crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "This may contain an older draft preview. Chausar could not verify that the whole file was generated for this buyer. Review the file and its earlier versions in Files.":
+    "इसमें पुराना मसौदा पूर्वावलोकन हो सकता है। चौसर पुष्टि नहीं कर पाया कि पूरी फ़ाइल इसी खरीदार के लिए बनाई गई थी। फ़ाइलें में इसे और इसके पुराने संस्करण देखें।",
+  "Some draft preview bytes on disk": "डिस्क पर मसौदा पूर्वावलोकन का कुछ डेटा",
+  "Files removed their entries and revisions, but could not delete every unused copy from its storage folder.":
+    "फ़ाइलें ने उनकी प्रविष्टियाँ और संस्करण हटा दिए, लेकिन संग्रह फ़ोल्डर से हर ऐसी प्रति नहीं हटा पाया जिसका इस्तेमाल नहीं हो रहा था।",
   "Open this instruction file from the agent’s settings.": "यह निर्देश फ़ाइल एजेंट की सेटिंग से खोलें।",
   "An upload receipt needs a new file and a valid upload ID.":
     "अपलोड की रसीद के लिए एक नई फ़ाइल और सही अपलोड ID चाहिए।",

@@ -63,6 +63,11 @@ async fn write_shown(c: Ctx, v: Value) -> Result<Vec<chausar_kernel::shown::Show
         Ok::<_, Error>((loc.rel.to_string(), was, old))
     })
     .await?;
+    if let Some(id) = i.expect_id.as_deref()
+        && was.as_ref().is_none_or(|f| f.id != id)
+    {
+        return Err(Error::not_found("file", id));
+    }
     if let Some(want) = i.expect_version {
         let now = was.as_ref().map_or(0, |f| f.version);
         if want != now {
@@ -208,6 +213,9 @@ pub struct WriteIn {
     /// Only write if the file is still at this version (0 means it must not exist yet).
     #[serde(default)]
     pub expect_version: Option<u32>,
+    /// The file originally opened. A different file at this path may have the same version.
+    #[serde(default)]
+    pub expect_id: Option<String>,
     /// Why, kept with the version.
     #[serde(default)]
     pub note: Option<String>,
@@ -568,7 +576,13 @@ pub fn register(s: &mut Setup) {
             (None, None) => Vec::new(),
             (Some(_), Some(_)) => return Err(Error::invalid("Give text or base64, not both.")),
         };
-        blocking(move || s.write(&by, &ws, &i.path, &bytes, WriteOpts { expect_version: i.expect_version, note: i.note })).await
+        blocking(move || {
+            let opts = WriteOpts { expect_version: i.expect_version, note: i.note };
+            match i.expect_id.as_deref() {
+                Some(id) => s.write_for_file(&by, &ws, &i.path, &bytes, opts, id),
+                None => s.write(&by, &ws, &i.path, &bytes, opts),
+            }
+        }).await
     });
     o.add(
         quiet(Op::write("files.mkdir", "Make a folder"))

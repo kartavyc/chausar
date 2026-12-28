@@ -59,18 +59,17 @@ impl Store {
     pub fn snapshot(&self, actor: &str, ws: &str, path: &str, label: Option<&str>) -> Result<Snapshot> {
         let rel = RelPath::parse(path)?;
         self.reconcile(ws, &rel)?;
-        let entries: Vec<SnapshotEntry> = self
-            .live_under(ws, &rel)?
-            .into_iter()
-            .map(|f| SnapshotEntry { path: f.path, file_id: f.id, sha256: f.sha256, size: f.size })
-            .collect();
-        let bytes: u64 = entries.iter().map(|e| e.size).sum();
         let id = new_id("snap");
         let label = label.map(str::trim).filter(|l| !l.is_empty()).map_or_else(
             || format!("Snapshot of {}", if rel.is_root() { "all files" } else { rel.as_str() }),
             str::to_string,
         );
         self.k.db().write_as(actor, |tx| {
+            let entries: Vec<SnapshotEntry> = crate::trash::live_under_in(tx, ws, &rel)?
+                .into_iter()
+                .map(|f| SnapshotEntry { path: f.path, file_id: f.id, sha256: f.sha256, size: f.size })
+                .collect();
+            let bytes: u64 = entries.iter().map(|e| e.size).sum();
             tx.execute(
                 "INSERT INTO file_snapshots(id,workspace_id,label,path,entries,files,bytes,by,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
                 params![id, ws, label, rel.as_str(), serde_json::to_string(&entries)?, entries.len() as i64, bytes as i64, actor, tx.now],
@@ -165,7 +164,20 @@ impl Store {
             }
             let tmp = std::env::temp_dir().join(format!(".chausar-snap-{}", uuid::Uuid::new_v4().simple()));
             std::fs::copy(self.blob_path(&e.sha256)?, &tmp)?;
-            self.adopt(
+            let check = |db: &rusqlite::Connection| {
+                let exists: bool = db.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM file_snapshots s, json_each(s.entries) e
+                       WHERE s.workspace_id=?1 AND s.id=?2 AND json_extract(e.value,'$.file_id')=?3
+                       AND json_extract(e.value,'$.path')=?4 AND json_extract(e.value,'$.sha256')=?5)",
+                    params![ws, id, e.file_id, e.path, e.sha256],
+                    |r| r.get(0),
+                )?;
+                if !exists {
+                    return Err(Error::not_found("file", &e.file_id));
+                }
+                Ok(())
+            };
+            self.adopt_held(
                 actor,
                 ws,
                 &e.path,
@@ -174,6 +186,7 @@ impl Store {
                     note: Some(format!("restored from \"{}\"", snapshot.label)),
                     ..Default::default()
                 },
+                &check,
             )?;
             out.restored += 1;
         }

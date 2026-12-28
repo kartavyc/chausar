@@ -2,7 +2,9 @@
 //! the person are listed for the owner to decide. What Chausar made from them is cleared: the
 //! search text, version notes, snapshot labels and terminal records and logs.
 
-use chausar_kernel::forget::{scrub, scrub_table};
+pub mod drafts;
+
+use chausar_kernel::forget::{Who, scrub, scrub_table, scrub_table_where};
 use chausar_kernel::{Forget, Kept, Result, Tx};
 
 pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
@@ -48,7 +50,17 @@ pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
 
     // What Chausar made: the search text, notes and labels.
     scrub_table(tx, "files_fts", "file_id", &["path", "body"], Some(ws), &values)?;
-    scrub_table(tx, "file_versions", "rowid", &["note"], None, &values)?;
+    // Money's trusted revision marker contains record IDs and is used to verify
+    // ownership. It is not an editable note.
+    scrub_table_where(
+        tx,
+        "file_versions",
+        "rowid",
+        &["note"],
+        None,
+        &Who::of(&values)?,
+        &format!("NOT (by='system:money' AND coalesce(note, '') GLOB '{}*')", drafts::NOTE),
+    )?;
     scrub_table(tx, "file_snapshots", "id", &["label"], Some(ws), &values)?;
 
     // Terminals: their titles and commands, and the output saved for finished ones.

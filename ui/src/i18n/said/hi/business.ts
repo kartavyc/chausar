@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the business crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The document changed. Open it again to make a new preview.":
+    "दस्तावेज़ बदल गया है। नया पूर्वावलोकन बनाने के लिए उसे फिर से खोलें।",
+  "a generated draft preview with its earlier versions": "बनाया गया मसौदा पूर्वावलोकन और उसके पिछले संस्करण",
   "The invoice's billing details changed after approval.": "मंज़ूरी के बाद बिल की जानकारी बदल गई।",
   "Open the invoice and review the current billing details before issuing.":
     "बिल जारी करने से पहले उसे खोलकर उसकी मौजूदा जानकारी जाँचें।",
@@ -48,6 +51,7 @@ export const hi: Words = {
     "गतिविधि और मूल रिकॉर्ड या सेवा की जाँच करें। अगर कदम पूरा हुआ तो इसे पूरा मानें। नहीं हुआ तो इसे हटा दें।",
   "The suggested step changed. Review it again.": "सुझाया गया कदम बदल गया है। इसे फिर से जाँचें।",
   "Only the owner can settle an interrupted step.": "बीच में रुके कदम का नतीजा सिर्फ़ मालिक तय कर सकते हैं।",
+  "Only the fee review can record this source.": "इस स्रोत को सिर्फ़ शुल्क की समीक्षा के दौरान दर्ज किया जा सकता है।",
   "Ask in a private chat between the owner and one active agent.": "मालिक और एक सक्रिय एजेंट की निजी चैट में पूछें।",
   "Change a private follow-up": "निजी फ़ॉलो-अप बदलें",
   "Choose a future local time that occurs once, in the format YYYY-MM-DD HH:MM.":

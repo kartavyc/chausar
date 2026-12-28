@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 futures.workspace = true
 async-trait.workspace = true
+chausar-files = { path = "../files" }
 chausar-kernel.workspace = true
 chausar-net = { path = "../net" }
 chrono.workspace = true

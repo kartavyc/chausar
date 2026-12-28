@@ -41,19 +41,24 @@ impl Store {
                 for f in &rows {
                     trash_row(tx, ws, &f.id, "removed")?;
                 }
+                std::fs::remove_dir_all(&loc.disk)?;
                 Ok(rows)
             })?;
-            std::fs::remove_dir_all(&loc.disk)?;
             return Ok(rows.len() as u32);
         }
         let f = self
             .sync(ws, &loc, "outside")?
             .ok_or_else(|| Error::new(Code::NotFound, format!("There is no file at {}.", loc.rel)))?;
         self.k.db().write_as(actor, |tx| {
-            hold(tx, std::slice::from_ref(&crate::store::get_row(tx, ws, &f.id)?))?;
-            trash_row(tx, ws, &f.id, "removed")
+            let current = get_row(tx, ws, &f.id)?;
+            if current.state != FileState::Live || current.path != f.path || current.version != f.version {
+                return Err(Error::not_found("file", &f.id));
+            }
+            hold(tx, std::slice::from_ref(&current))?;
+            trash_row(tx, ws, &f.id, "removed")?;
+            std::fs::remove_file(&loc.disk)?;
+            Ok(())
         })?;
-        std::fs::remove_file(&loc.disk)?;
         Ok(1)
     }
 
@@ -89,12 +94,25 @@ impl Store {
                 let tmp =
                     std::env::temp_dir().join(format!(".chausar-restore-{}", uuid::Uuid::new_v4().simple()));
                 std::fs::copy(&src, &tmp)?;
-                self.adopt(
+                self.adopt_held(
                     actor,
                     ws,
                     &f.path,
                     &tmp,
-                    WriteOpts { note: Some(format!("restored version {v}")), ..Default::default() },
+                    WriteOpts {
+                        note: Some(format!("restored version {v}")),
+                        expect_version: Some(f.version),
+                    },
+                    &|db| {
+                        let current = get_row(db, ws, id)?;
+                        if current.state != FileState::Live
+                            || current.path != f.path
+                            || current.version != f.version
+                        {
+                            return Err(Error::not_found("file", id));
+                        }
+                        Ok(())
+                    },
                 )
             }
             FileState::Trashed => {
@@ -107,9 +125,20 @@ impl Store {
                 if let Some(dir) = loc.disk.parent() {
                     make_dirs(&loc.base, dir)?;
                 }
-                std::fs::copy(&blob, &loc.disk)?;
-                let mtime = crate::store::mtime_of(&loc.disk);
                 self.k.db().write_as(actor, |tx| {
+                    let current = get_row(tx, ws, id)?;
+                    if current.state != FileState::Trashed || current.version != f.version {
+                        return Err(Error::not_found("file", id));
+                    }
+                    let mut out = std::fs::OpenOptions::new().create_new(true).write(true).open(&loc.disk)?;
+                    if let Err(e) =
+                        std::fs::File::open(&blob).and_then(|mut input| std::io::copy(&mut input, &mut out))
+                    {
+                        drop(out);
+                        let _ = std::fs::remove_file(&loc.disk);
+                        return Err(e.into());
+                    }
+                    let mtime = crate::store::mtime_of(&loc.disk);
                     tx.advance::<FileMachine>(id, FileEvent::Restore, None)?;
                     tx.execute(
                         "UPDATE files SET trashed_at=NULL, path=?, key=?, name=?, mtime=? WHERE id=?",
@@ -213,12 +242,23 @@ impl Store {
         } else {
             self.by_path(ws, &src.rel)?.into_iter().collect()
         };
-        self.k.db().read(|c| crate::kept::refuse_any(c, &rows))?;
         if let Some(dir) = dst.disk.parent() {
             make_dirs(&dst.base, dir)?;
         }
-        move_disk(&src, &dst)?;
         self.k.db().write_as(actor, |tx| {
+            for f in &rows {
+                let current = get_row(tx, ws, &f.id)?;
+                if current.state != FileState::Live || current.path != f.path || current.version != f.version
+                {
+                    return Err(Error::not_found("file", &f.id));
+                }
+            }
+            crate::kept::refuse_any(tx, &rows)?;
+            if !same_thing && dst.disk.exists() {
+                return Err(Error::conflict(format!("Something called {} is already there.", dst.rel))
+                    .recovery("Choose another name."));
+            }
+            move_disk(&src, &dst)?;
             for f in &rows {
                 let p = RelPath::parse(&f.path)?.rebase(&src.rel, &dst.rel)?;
                 tx.execute(
@@ -326,7 +366,7 @@ pub(crate) fn trashed_in(c: &rusqlite::Connection, ws: &str) -> Result<Vec<File>
     )?;
     Ok(q.query_map([ws], load_file)?.collect::<rusqlite::Result<_>>()?)
 }
-fn purge_row(tx: &chausar_kernel::Tx, ws: &str, f: &File) -> Result<Vec<String>> {
+pub(crate) fn purge_row(tx: &chausar_kernel::Tx, ws: &str, f: &File) -> Result<Vec<String>> {
     let shas = {
         let mut q = tx.prepare("SELECT sha256 FROM file_versions WHERE file_id=?")?;
         q.query_map([&f.id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?

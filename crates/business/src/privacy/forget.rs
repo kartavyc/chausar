@@ -1,5 +1,7 @@
 //! The business module's part of forgetting a person.
 
+pub(crate) mod drafts;
+
 use super::{about, retention};
 use crate::objects::{self, Object};
 use crate::types::MANAGED;
@@ -117,6 +119,7 @@ pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
     let who = Who::new(&no_ids)?;
     // Issued money documents must show the buyer's name and address; only email and phone go.
     let reach = Who::new(&Forget { names: vec![], ..no_ids.clone() })?;
+    let drafts = drafts::plan(tx, f)?;
     let mut kept = Vec::new();
     let mut gone: Vec<String> = Vec::new();
     // Copies other modules published about them go first, with their links, history and search.
@@ -276,6 +279,7 @@ pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
     scrub_table_with(tx, "objects_import_lines", "rowid", &["cells", "fields"], Some(ws), &who)?;
     // Rebuild the search index so deleted words do not linger in it.
     tx.execute("INSERT INTO objects_fts(objects_fts) VALUES('optimize')", [])?;
+    kept.extend(chausar_files::forget::drafts::erase(tx, ws, drafts)?);
     Ok(kept)
 }
 

@@ -4,7 +4,7 @@
 //! later. It stops being kept when the record that names it is erased, which is what the law's
 //! erasure does; nothing else lifts it. Without Money's table nothing is kept.
 
-use crate::{model::File, paths::RelPath};
+use crate::model::File;
 use chausar_kernel::{Code, Error, Result};
 use rusqlite::Connection;
 
@@ -15,11 +15,6 @@ fn kept(c: &Connection, ws: &str, file_id: &str) -> bool {
         |_| Ok(()),
     )
     .is_ok()
-}
-
-/// Money creates issued paper directly under Invoices. Drafts go in a separate folder.
-pub(crate) fn writing_paper(actor: &str, path: &RelPath) -> bool {
-    actor == "system:money" && path.parent().as_str() == "Invoices"
 }
 
 /// A file may be published before Money saves its document_file link. Its first version

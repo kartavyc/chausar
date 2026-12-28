@@ -16,6 +16,10 @@ use sha2::{Digest, Sha256};
 pub const DRAFTS: &str = "Invoices/Drafts";
 const KEPT: &str = "Invoices";
 
+pub(crate) fn legacy_draft_path(kind: Kind, id: &str, format: &str) -> String {
+    format!("{DRAFTS}/{} DRAFT {id}.{format}", kind.slug())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DocumentIn {
     /// An invoice, credit note, quote (offer) or receipt (payment).
@@ -179,7 +183,7 @@ pub async fn make(c: &Ctx, id: &str) -> Result<DocumentFile> {
         Some(b) => ("pdf", b, None),
         None => (
             "html",
-            html.clone().into_bytes(),
+            html.as_bytes().to_vec(),
             Some(
                 "There is no browser on this computer to print with, so this is the web page version of the document, not a PDF. Open it in a browser and print it, or use a computer that has Chrome."
                     .to_string(),
@@ -195,17 +199,58 @@ pub async fn make(c: &Ctx, id: &str) -> Result<DocumentFile> {
         .unwrap_or(&doc.id)
         .to_string();
     let name = format!("{} {}", kind.slug(), safe(&number));
-    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
     if draft {
-        let path = format!("{DRAFTS}/{} DRAFT {}.{format}", kind.slug(), doc.id);
-        let file = system
-            .call("files.write", json!({"path": path, "base64": b64, "note": "Draft, not to be sent"}))
-            .await?;
-        let file_id = file["id"].as_str().unwrap_or_default().to_string();
-        // Whatever would send it from Files reads this: a draft is not to go, and what it lacks is told.
-        system.call("files.mark", json!({"id": file_id, "draft": true, "missing": missing})).await?;
-        return Ok(DocumentFile { file_id, path, format: format.into(), sha256: sha, draft, missing, note });
+        let store = chausar_files::Store::new(c.k.clone());
+        return chausar_files::blocking(move || {
+            let origin = chausar_files::forget::drafts::Origin {
+                document: &doc.id,
+                buyer: doc.fields.get("customer").and_then(Value::as_str),
+            };
+            // Printing may finish after erasure or issue. Recheck while holding the same writer
+            // that forgets the buyer, before any bytes from this render become visible in Files.
+            let check = |db: &rusqlite::Connection| {
+                let current = objects::load(db, &ws, &doc.id)?;
+                if current.version != doc.version
+                    || !paper::is_draft(&current)
+                    || paper::html(db, &ws, &current)? != html
+                {
+                    return Err(Error::conflict(
+                        "The document changed. Open it again to make a new preview.",
+                    ));
+                }
+                Ok(())
+            };
+            for n in 1..=NAMES {
+                let path = if n == 1 {
+                    legacy_draft_path(kind, &doc.id, format)
+                } else {
+                    format!("{DRAFTS}/{} DRAFT {} ({n}).{format}", kind.slug(), doc.id)
+                };
+                match store.write_money_draft(&system, &path, &bytes, &origin, &missing, &check) {
+                    Ok(file) => {
+                        return Ok(DocumentFile {
+                            file_id: file.id,
+                            path: file.path,
+                            format: format.into(),
+                            sha256: sha,
+                            draft,
+                            missing,
+                            note,
+                        });
+                    }
+                    Err(e) if e.code == Code::Conflict && e.data.is_some() => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+            Err(Error::new(
+                Code::Conflict,
+                "Files already holds other files under every name this document's file could have.",
+            )
+            .recovery("Rename or move the other files in the Invoices folder, then ask again."))
+        })
+        .await;
     }
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
     // A file that is already there under the name is not ours, whatever its bytes, so nothing is taken
     // over: the next free name is used, and after a few names this gives up.
     for n in 1..=NAMES {

@@ -75,48 +75,61 @@ export function ForgetDialog({
       }
     >
       <Load query={seen}>
-        {(p) => (
-          <div className="flex flex-col gap-4 text-sm">
-            <section>
-              <h3 className="mb-1 font-semibold">{t("Records")}</h3>
-              <ul className="flex flex-col gap-1">
-                {p.records.map((r) => (
-                  <li key={r.id}>{r.title ?? r.id}</li>
-                ))}
-              </ul>
-            </section>
-            {p.addresses.length > 0 && (
+        {(p) => {
+          const files = (p as typeof p & { draft_files?: string[] }).draft_files ?? [];
+          return (
+            <div className="flex flex-col gap-4 text-sm">
               <section>
-                <h3 className="mb-1 font-semibold">{t("Addresses and accounts")}</h3>
+                <h3 className="mb-1 font-semibold">{t("Records")}</h3>
                 <ul className="flex flex-col gap-1">
-                  {p.addresses.map((a) => (
-                    <li key={a}>{a}</li>
+                  {p.records.map((r) => (
+                    <li key={r.id}>{r.title ?? r.id}</li>
                   ))}
                 </ul>
               </section>
-            )}
-            {p.stays.length > 0 && (
-              <section>
-                <h3 className="mb-1 font-semibold">{t("What stays, and why")}</h3>
-                <ul className="flex flex-col gap-2">
-                  {p.stays.map((k) => (
-                    <li key={k.what}>
-                      <p className="text-pretty">{words(k.what)}</p>
-                      <p className="mt-0.5 text-fg2 text-pretty [overflow-wrap:anywhere]">{said(k.why)}</p>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-            {p.copies.length > 0 && (
-              <p className="text-mute">
-                {t("Also {count} copies shown elsewhere in Chausar, such as sequences and consents.", {
-                  count: p.copies.length,
-                })}
-              </p>
-            )}
-          </div>
-        )}
+              {files.length > 0 && (
+                <section>
+                  <h3 className="mb-1 font-semibold">{t("Draft previews and their earlier versions")}</h3>
+                  <ul className="flex flex-col gap-1">
+                    {files.map((path) => (
+                      <li key={path}>{path}</li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {p.addresses.length > 0 && (
+                <section>
+                  <h3 className="mb-1 font-semibold">{t("Addresses and accounts")}</h3>
+                  <ul className="flex flex-col gap-1">
+                    {p.addresses.map((a) => (
+                      <li key={a}>{a}</li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {p.stays.length > 0 && (
+                <section>
+                  <h3 className="mb-1 font-semibold">{t("What stays, and why")}</h3>
+                  <ul className="flex flex-col gap-2">
+                    {p.stays.map((k) => (
+                      <li key={k.what}>
+                        <p className="text-pretty">{words(k.what)}</p>
+                        <p className="mt-0.5 text-fg2 text-pretty [overflow-wrap:anywhere]">{said(k.why)}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {p.copies.length > 0 && (
+                <p className="text-mute">
+                  {t("Also {count} copies shown elsewhere in Chausar, such as sequences and consents.", {
+                    count: p.copies.length,
+                  })}
+                </p>
+              )}
+            </div>
+          );
+        }}
       </Load>
     </Dialog>
   );

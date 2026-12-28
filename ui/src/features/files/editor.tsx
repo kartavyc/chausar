@@ -66,17 +66,15 @@ function Edit({
     if (!draft || changed || !can || write.isPending) return;
     // Write exactly the revision initially edited. A concurrent save between
     // the warning check and the click is also refused by the engine.
-    write.mutate(
-      { path: draft.path, text: draft.text, expect_version: draft.version },
-      {
-        onSuccess: () => {
-          drafts.remove(draft);
-          toast(t("Saved"));
-          done();
-        },
-        onError: refresh,
+    const input = { path: draft.path, text: draft.text, expect_version: draft.version, expect_id: draft.id };
+    write.mutate(input, {
+      onSuccess: () => {
+        drafts.remove(draft);
+        toast(t("Saved"));
+        done();
       },
-    );
+      onError: refresh,
+    });
   };
   return (
     <div className="flex flex-col gap-3">
