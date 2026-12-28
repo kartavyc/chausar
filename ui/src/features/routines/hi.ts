@@ -1,4 +1,22 @@
 export const hi = {
+  "Review final replies for Telegram": "Telegram पर भेजने के लिए अंतिम जवाबों की समीक्षा करें",
+  "Choose a linked Telegram conversation or turn off sharing.": "जुड़ी हुई Telegram चैट चुनें या साझा करना बंद करें।",
+  "Direct Telegram conversation": "Telegram की निजी चैट",
+  "After each run, review the final reply in History. Nothing is sent until you confirm.":
+    "हर बार काम पूरा होने के बाद इतिहास में अंतिम जवाब देखें। आपकी पुष्टि के बाद ही जवाब भेजा जाएगा।",
+  "Telegram recipient": "Telegram पर पाने वाला",
+  "Connect Telegram and open a direct message in Inbox first.":
+    "पहले Telegram जोड़ें और इनबॉक्स में कोई निजी संदेश खोलें।",
+  "The account or recipient changed. Clear the selection and choose again.":
+    "खाता या पाने वाला बदल गया है। चयन हटाकर फिर से चुनें।",
+  "Review Telegram reply": "Telegram पर भेजने से पहले जवाब देखें",
+  "Send this final reply to Telegram?": "यह अंतिम जवाब Telegram पर भेजें?",
+  "Check the recipient. Cancel if the reply contains private details.":
+    "पाने वाले की जाँच करें। अगर जवाब में निजी जानकारी है तो रद्द करें।",
+  "Send to Telegram": "Telegram पर भेजें",
+  "Queued in Inbox": "इनबॉक्स में भेजने की कतार में है",
+  "Sent to Telegram": "Telegram पर भेज दिया गया",
+  "Check in Inbox": "इनबॉक्स में देखें",
   "Calendar subscription": "कैलेंडर की सदस्यता",
   "Anyone with this link on this computer can see routine names and times in {workspace} for the next 30 days. Keep Chausar running for updates.":
     "इस कंप्यूटर पर जिसके पास भी यह लिंक है, वह {workspace} में अगले 30 दिनों के नियमित कामों के नाम और समय देख सकता है। बदलाव पाने के लिए Chausar चालू रखें।",

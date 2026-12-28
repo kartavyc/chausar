@@ -21,6 +21,7 @@ pub(super) fn paused(tx: &Tx, copy: CheckInCopy<'_>) -> Result<()> {
             return Err(changed());
         }
         let mut body = r.body;
+        body.telegram_reply = None;
         let RoutineAction::Agent { prompt, agent_id, conversation_id: None, .. } = &mut body.action else {
             return Err(changed());
         };

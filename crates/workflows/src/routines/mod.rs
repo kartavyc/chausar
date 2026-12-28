@@ -13,6 +13,7 @@ mod handoffs;
 mod history;
 pub(crate) mod mcp_events;
 pub(crate) mod page;
+mod reply;
 pub(crate) mod script;
 mod tick;
 pub(crate) mod timezone;
@@ -26,6 +27,7 @@ pub(crate) use tick::{for_source, request_run};
 
 pub fn register(s: &mut chausar_kernel::Setup) {
     tick::register(s);
+    reply::register(s);
     s.provide(std::sync::Arc::new(chausar_kernel::mcp_events::ResolveWatch(mcp_events::resolve)));
     s.job("routines.cutoff", deadline::CutoffJob);
     s.provide(std::sync::Arc::new(chausar_kernel::check_in::ResolveCheckIn(ai::resolve)));
@@ -57,6 +59,9 @@ pub struct RoutineBody {
     /// Tell the owner only when there is something to say.
     #[serde(default)]
     pub quiet: bool,
+    /// Offer the local owner a separate review for each final reply. Never sends on its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub telegram_reply: Option<reply::RoutineTelegram>,
     /// Look first, in code. Nothing else runs, and no model is used, unless this finds something.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<RoutineCheck>,
@@ -401,6 +406,7 @@ pub async fn hands_after(ctx: &Ctx, i: &RoutineSave) -> Result<Hands> {
 /// Everything that can be wrong with a routine, found before it is saved.
 pub async fn check(ctx: &Ctx, i: &RoutineSave, hands: &[Hand]) -> Result<()> {
     i.body.validate_file_watch()?;
+    reply::validate(ctx, i, hands).await?;
     if i.title.trim().is_empty() {
         return Err(Error::invalid("Give the routine a name."));
     }

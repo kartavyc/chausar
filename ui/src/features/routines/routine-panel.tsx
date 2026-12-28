@@ -32,6 +32,7 @@ import { CheckInSummary } from "./check-in-ai";
 import { EditRoutine } from "./edit";
 import { eventWatch } from "./mcp-event";
 import { handoffLine, occurrence, routineOrigin } from "./origin";
+import { canReviewReply, RoutineReply } from "./reply";
 import { CheckScriptReview } from "./script-review";
 import { TOPICS, doing, outcomes, states, waits, whenOf } from "./words";
 
@@ -401,15 +402,17 @@ function Detail({
                     )
                   }
                   actions={
-                    canOpen &&
-                    x.thread_id && (
-                      <Link
-                        className="text-sm text-link hover:underline"
-                        to={`/chat/${encodeURIComponent(x.thread_id)}`}
-                      >
-                        {t("See the conversation")}
-                      </Link>
-                    )
+                    <>
+                      {owner && x.run_id && canReviewReply(r, x) && <RoutineReply r={r} runId={x.run_id} />}
+                      {canOpen && x.thread_id && (
+                        <Link
+                          className="text-sm text-link hover:underline"
+                          to={`/chat/${encodeURIComponent(x.thread_id)}`}
+                        >
+                          {t("See the conversation")}
+                        </Link>
+                      )}
+                    </>
                   }
                   showActions
                   to={x.run_id ? `/workflows/runs/${x.run_id}` : undefined}

@@ -51,6 +51,7 @@ pub(crate) fn shown(pick: &CheckInChoice) -> Shown {
 /// Protect removing or replacing a selection too, even on a paused draft.
 pub(crate) fn authorise(ctx: &Ctx, db: &Connection, i: &RoutineSave) -> Result<()> {
     super::deadline::authorise(ctx, db, i)?;
+    super::reply::authorise(ctx, db, i)?;
     // An install may execute under the owner's actor with a playbook's input.
     if hands::is_owner(&ctx.actor)
         && ctx.approval().is_none()

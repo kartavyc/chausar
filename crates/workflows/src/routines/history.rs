@@ -20,6 +20,9 @@ pub struct Provenance {
     pub ends_at: Option<Ms>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub trial: bool,
+    /// Only occurrences started with the owner's destination can offer a reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_hash: Option<String>,
     /// For an agent or workflow, the run that asked. Never a delivery key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caller_run_id: Option<String>,
@@ -81,6 +84,14 @@ impl Provenance {
             LogOutcome::Failed => failure.map(|e| e.message.clone()),
             _ => None,
         };
+        let mut provenance = self.clone();
+        if run.is_some()
+            && r.body.telegram_reply.is_some()
+            && matches!(r.state, super::RoutineState::Active | super::RoutineState::Failing)
+            && (self.source() == Source::Schedule || self.source() == Source::Manual && self.by == "owner")
+        {
+            provenance.reply_hash = Some(r.hash.clone());
+        }
         tx.execute(
             "INSERT INTO routine_log(routine_id,due_at,at,outcome,source,run_id,note,provenance,recovery)
              VALUES(?,?,?,?,?,?,?,?,?)",
@@ -92,7 +103,7 @@ impl Provenance {
                 enum_str(&self.source())?,
                 run,
                 note,
-                serde_json::to_string(self)?,
+                serde_json::to_string(&provenance)?,
                 failure.and_then(|e| e.recovery.as_deref())
             ],
         )?;

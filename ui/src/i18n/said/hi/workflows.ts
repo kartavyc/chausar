@@ -2,6 +2,16 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check a Telegram destination": "Telegram पर पाने वाले की जाँच करें",
+  "Review a final routine reply": "नियमित काम का अंतिम जवाब देखें",
+  "Send one reviewed routine reply": "समीक्षा के बाद नियमित काम का एक जवाब भेजें",
+  "Check the linked Telegram account and choose an open direct conversation again.":
+    "जुड़े हुए Telegram खाते की जाँच करें और कोई खुली निजी चैट फिर से चुनें।",
+  "This run has no final reply available to share.": "इस बार साझा करने के लिए कोई अंतिम जवाब उपलब्ध नहीं है।",
+  "Open an active workspace to share a reply.": "जवाब साझा करने के लिए कोई चालू कार्यस्थल खोलें।",
+  "Choose a scheduled agent outside a chat to share a final reply.":
+    "अंतिम जवाब साझा करने के लिए चैट से बाहर तय समय पर चलने वाला एजेंट चुनें।",
+  "Check delivery in Inbox before trying again.": "फिर से कोशिश करने से पहले इनबॉक्स में देखें कि संदेश पहुँचा या नहीं।",
   "Only the owner can route mail to an agent.": "सिर्फ़ मालिक किसी एजेंट को ईमेल भेजने का नियम बना सकते हैं।",
   "This agent email rule is incomplete.": "एजेंट के ईमेल का यह नियम अधूरा है।",
   "Choose a mailbox, enter the exact agent address and give a sender address or @domain.":

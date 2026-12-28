@@ -27,6 +27,7 @@ import {
 } from "./file-watch";
 import { Look, checkType } from "./look";
 import { eventWatch } from "./mcp-event";
+import { useRoutineReply } from "./reply";
 import { isCheckFile } from "./script-picker";
 import { useCanReviewScript } from "./script-review";
 
@@ -116,6 +117,7 @@ export function EditRoutine({
   const watchProblem = blockedFileWatch
     ? t("File checks are unavailable to you on this server.")
     : (actionProblem ?? cadenceProblem ?? agentProblem ?? pathProblem);
+  const reply = useRoutineReply(r, !!watchAction && !event && !watchesFiles);
   const canUseScript = useCanReviewScript(owner);
   const canChoose = useCheckInAi();
   const recurring = "prompt" in act && !act.conversation_id && !schedule.at;
@@ -153,6 +155,7 @@ export function EditRoutine({
                     ? t("Choose what to look at first.")
                     : undefined;
   const missing =
+    reply.problem ??
     missingScript ??
     watchProblem ??
     missingRoutine ??
@@ -203,6 +206,7 @@ export function EditRoutine({
         do: act,
         check: savedCheck,
         quiet,
+        telegram_reply: reply.destination,
         catch_up: late,
         only_if_new: assignment ? true : undefined,
       });
@@ -418,6 +422,7 @@ export function EditRoutine({
             label={t("Only tell me when there is something to say")}
           />
         )}
+        {reply.field}
         <Field label={t("If Chausar was off at that time")}>
           <Select<CatchUp>
             value={late}
