@@ -1,11 +1,11 @@
 //! One non-activating utility panel. AppKit owns the controls, accessibility
 //! and drag behaviour. Only main-thread code touches Objective-C objects.
-use super::{Counts, labels, set_from_mac, sharing::Sharing};
+use super::{Counts, Size, labels, set_from_mac, sharing::Sharing};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, sel};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSButton, NSColor, NSFloatingWindowLevel, NSFont, NSPanel, NSScreen,
-    NSTextField, NSWindowCollectionBehavior as Behavior, NSWindowSharingType, NSWindowStyleMask as Style,
-    NSWindowTitleVisibility, NSWorkspace, NSWorkspaceScreensDidSleepNotification,
+    NSApplication, NSBackingStoreType, NSButton, NSColor, NSControl, NSFloatingWindowLevel, NSFont, NSPanel,
+    NSScreen, NSTextField, NSWindowCollectionBehavior as Behavior, NSWindowSharingType,
+    NSWindowStyleMask as Style, NSWindowTitleVisibility, NSWorkspace, NSWorkspaceScreensDidSleepNotification,
     NSWorkspaceScreensDidWakeNotification, NSWorkspaceSessionDidBecomeActiveNotification,
     NSWorkspaceSessionDidResignActiveNotification, NSWorkspaceWillSleepNotification,
 };
@@ -81,26 +81,97 @@ define_class!(
     }
 );
 
-const WIDTH: f64 = 418.;
-const HEIGHT: f64 = 60.;
-const PADDING: f64 = 12.;
-
 fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(w, h))
 }
 
-fn fits(screen: NSRect, at: NSPoint) -> bool {
-    at.x >= screen.origin.x
-        && at.y >= screen.origin.y
-        && at.x + WIDTH <= screen.origin.x + screen.size.width
-        && at.y + HEIGHT <= screen.origin.y + screen.size.height
+fn fits(screen: NSRect, frame: NSRect) -> bool {
+    frame.origin.x >= screen.origin.x
+        && frame.origin.y >= screen.origin.y
+        && frame.origin.x + frame.size.width <= screen.origin.x + screen.size.width
+        && frame.origin.y + frame.size.height <= screen.origin.y + screen.size.height
 }
 
-fn place(screen: NSRect) -> NSPoint {
-    NSPoint::new(
-        screen.origin.x + ((screen.size.width - WIDTH) / 2.).max(0.),
-        screen.origin.y + (screen.size.height - HEIGHT - PADDING).max(0.),
+fn place(screen: NSRect, size: NSSize) -> NSRect {
+    rect(
+        screen.origin.x + ((screen.size.width - size.width) / 2.).max(0.),
+        screen.origin.y + (screen.size.height - size.height - 12.).max(0.),
+        size.width,
+        size.height,
     )
+}
+
+fn resized_frame(current: NSRect, size: NSSize, screens: &[NSRect], primary: NSRect) -> Option<NSRect> {
+    let can_fit = |screen: &NSRect| screen.size.width >= size.width && screen.size.height >= size.height;
+    let center_x = current.origin.x + current.size.width / 2.;
+    let center = rect(center_x, current.origin.y + current.size.height / 2., 0., 0.);
+    if let Some(screen) = screens.iter().find(|s| fits(**s, center) && can_fit(s)) {
+        let x = (center_x - size.width / 2.)
+            .clamp(screen.origin.x, screen.origin.x + screen.size.width - size.width);
+        let y = (current.origin.y + current.size.height - size.height)
+            .clamp(screen.origin.y, screen.origin.y + screen.size.height - size.height);
+        return Some(rect(x, y, size.width, size.height));
+    }
+    let screen = if can_fit(&primary) { primary } else { *screens.iter().find(|s| can_fit(s))? };
+    Some(place(screen, size))
+}
+
+impl Size {
+    fn minimum_content(self) -> NSSize {
+        match self {
+            Self::Compact => NSSize::new(366., 54.),
+            Self::Standard => NSSize::new(418., 60.),
+            Self::Large => NSSize::new(500., 76.),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Layout {
+    content: NSSize,
+    title: NSRect,
+    status: NSRect,
+    primary: NSRect,
+    secondary: Option<NSRect>,
+}
+
+impl Layout {
+    fn new(size: Size, heading: NSSize, detail: NSSize, action: NSSize, other: Option<NSSize>) -> Self {
+        let base = size.minimum_content();
+        let (padding, button_width, button_height): (f64, f64, f64) = match size {
+            Size::Compact => (10., 60., 32.),
+            Size::Standard => (12., 72., 34.),
+            Size::Large => (16., 86., 44.),
+        };
+        let gap = 4.;
+        let primary = button_width.max(action.width.ceil() + gap);
+        let secondary = other.map_or(0., |b| button_width.max(b.width.ceil() + gap) + gap);
+        let buttons_height =
+            button_height.max(action.height.ceil()).max(other.map_or(0., |b| b.height.ceil()));
+        // Measure the native labels, including the font AppKit chooses for Hindi.
+        let title_height = heading.height.ceil() + 2.;
+        let status_height = detail.height.ceil() + 2.;
+        let text_height = title_height + status_height + gap;
+        let width =
+            base.width.max(heading.width.max(detail.width).ceil() + primary + secondary + 3. * padding);
+        let height = base.height.max(text_height.max(buttons_height) + 2. * gap);
+        let button_x = width - padding - primary - secondary;
+        let button_y = ((height - buttons_height) / 2.).floor();
+        let text_y = ((height - text_height) / 2.).floor();
+        let text_width = button_x - 2. * padding;
+        Self {
+            content: NSSize::new(width, height),
+            title: rect(padding, text_y + status_height + gap, text_width, title_height),
+            status: rect(padding, text_y, text_width, status_height),
+            primary: rect(button_x, button_y, primary, buttons_height),
+            secondary: other
+                .map(|_| rect(button_x + primary + gap, button_y, secondary - gap, buttons_height)),
+        }
+    }
+}
+
+fn intrinsic(control: &NSControl) -> NSSize {
+    control.cell().map(|cell| cell.cellSize()).unwrap_or_default()
 }
 
 struct Panel {
@@ -111,7 +182,8 @@ struct Panel {
     dismiss: Retained<NSButton>,
     stop: Retained<NSButton>,
     target: Retained<Target>,
-    last: Option<(Option<Counts>, bool)>,
+    last: Option<(Option<Counts>, bool, Size)>,
+    layout: Option<Layout>,
 }
 
 impl Drop for Panel {
@@ -127,11 +199,9 @@ impl Drop for Panel {
 impl Panel {
     fn new(app: &AppHandle, mtm: MainThreadMarker) -> Option<Self> {
         let screen = NSScreen::mainScreen(mtm)?;
-        let at = place(screen.visibleFrame());
-        let frame = NSRect::new(at, NSSize::new(WIDTH, HEIGHT));
         let window = NSPanel::initWithContentRect_styleMask_backing_defer(
             NSPanel::alloc(mtm),
-            frame,
+            place(screen.visibleFrame(), Size::Standard.minimum_content()),
             Style::Titled | Style::UtilityWindow | Style::NonactivatingPanel | Style::FullSizeContentView,
             NSBackingStoreType::Buffered,
             false,
@@ -155,10 +225,8 @@ impl Panel {
             Behavior::CanJoinAllSpaces | Behavior::IgnoresCycle | Behavior::FullScreenNone,
         );
         let key = NSString::from_str("ChausarActivityV1");
-        // Non-resizable frames need an explicit restore. Use only the saved
-        // origin, because the strip may have changed size between releases.
+        // Restore the position before applying the size chosen on this Mac.
         window.setFrameUsingName_force(&key, true);
-        window.setContentSize(NSSize::new(WIDTH, HEIGHT));
         window.setFrameAutosaveName(&key);
 
         let content = window.contentView()?;
@@ -172,13 +240,9 @@ impl Panel {
         // SAFETY: initialize the NSObject superclass after setting our Rust ivars.
         let target: Retained<Target> = unsafe { msg_send![super(actions), init] };
         let title = NSTextField::labelWithString(&NSString::from_str("Chausar"), mtm);
-        title.setFont(Some(&NSFont::boldSystemFontOfSize(13.)));
-        title.setFrame(rect(14., 31., 254., 19.));
         content.addSubview(&title);
         let status = NSTextField::labelWithString(&NSString::from_str(""), mtm);
         status.setTextColor(Some(&NSColor::secondaryLabelColor()));
-        status.setFont(Some(&NSFont::systemFontOfSize(12.)));
-        status.setFrame(rect(14., 9., 254., 19.));
         content.addSubview(&status);
         // SAFETY: selectors match the exact signatures above. The panel owns
         // the target until all buttons and notification registrations are gone.
@@ -207,16 +271,20 @@ impl Panel {
                 button("Stop sharing", sel!(stopSharing:)),
             )
         };
-        review.setFrame(rect(266., 13., 73., 33.));
-        dismiss.setFrame(rect(338., 13., 72., 33.));
         content.addSubview(&review);
         content.addSubview(&dismiss);
-        stop.setFrame(rect(266., 13., 144., 33.));
         content.addSubview(&stop);
-        Some(Self { window, title, status, review, dismiss, stop, target, last: None })
+        Some(Self { window, title, status, review, dismiss, stop, target, last: None, layout: None })
     }
 
-    fn show(&mut self, mtm: MainThreadMarker, counts: Option<Counts>, hindi: bool, share: Option<Sharing>) {
+    fn show(
+        &mut self,
+        mtm: MainThreadMarker,
+        counts: Option<Counts>,
+        hindi: bool,
+        size: Size,
+        share: Option<Sharing>,
+    ) {
         let actions = self.target.ivars();
         let previous = actions.sharing.replace(share.clone());
         actions.hindi.set(hindi);
@@ -231,14 +299,10 @@ impl Panel {
             self.last = None;
             return;
         }
-        // A remembered position may still be valid on a secondary display.
-        // Recover into the current work area only when no display contains it.
-        let here = self.window.frame().origin;
-        if !NSScreen::screens(mtm).iter().any(|screen| fits(screen.visibleFrame(), here)) {
-            let Some(screen) = NSScreen::mainScreen(mtm) else { return };
-            self.window.setFrameOrigin(place(screen.visibleFrame()));
-        }
-        if previous != share || self.last != Some((counts, hindi)) {
+        // The independent sharing indicator uses its own standard size.
+        let size = if share.is_some() { Size::Standard } else { size };
+        let changed = previous != share || self.last != Some((counts, hindi, size));
+        if changed {
             let (heading, detail) = share.as_ref().map_or_else(|| labels(counts, hindi), |s| s.labels(hindi));
             self.review.setHidden(share.is_some());
             self.dismiss.setHidden(share.is_some());
@@ -266,7 +330,45 @@ impl Panel {
             } else {
                 "Turn off the activity strip"
             })));
-            self.last = Some((counts, hindi));
+            let (title_font, status_font, button_font) = match size {
+                Size::Compact | Size::Standard => (13., 12., 13.),
+                Size::Large => (16., 15., 15.),
+            };
+            self.title.setFont(Some(&NSFont::boldSystemFontOfSize(title_font)));
+            self.status.setFont(Some(&NSFont::systemFontOfSize(status_font)));
+            for button in [&self.review, &self.dismiss, &self.stop] {
+                button.setFont(Some(&NSFont::systemFontOfSize(button_font)));
+            }
+            let layout = Layout::new(
+                size,
+                intrinsic(&self.title),
+                intrinsic(&self.status),
+                if share.is_some() { intrinsic(&self.stop) } else { intrinsic(&self.review) },
+                share.is_none().then(|| intrinsic(&self.dismiss)),
+            );
+            self.title.setFrame(layout.title);
+            self.status.setFrame(layout.status);
+            if let Some(secondary) = layout.secondary {
+                self.review.setFrame(layout.primary);
+                self.dismiss.setFrame(secondary);
+            } else {
+                self.stop.setFrame(layout.primary);
+            }
+            self.layout = Some(layout);
+            self.last = Some((counts, hindi, size));
+        }
+        let Some(layout) = self.layout else { return };
+        let Some(main) = NSScreen::mainScreen(mtm) else { return };
+        let current = self.window.frame();
+        let size =
+            self.window.frameRectForContentRect(NSRect::new(NSPoint::new(0., 0.), layout.content)).size;
+        let screens: Vec<_> = NSScreen::screens(mtm).iter().map(|screen| screen.visibleFrame()).collect();
+        let Some(frame) = resized_frame(current, size, &screens, main.visibleFrame()) else {
+            self.window.orderOut(None);
+            return;
+        };
+        if frame != current {
+            self.window.setFrame_display(frame, true);
         }
         if !self.window.isVisible() {
             self.window.orderFrontRegardless();
@@ -288,7 +390,14 @@ pub fn hide() {
     });
 }
 
-pub fn render(app: &AppHandle, visible: bool, counts: Option<Counts>, hindi: bool, share: Option<Sharing>) {
+pub fn render(
+    app: &AppHandle,
+    visible: bool,
+    counts: Option<Counts>,
+    hindi: bool,
+    size: Size,
+    share: Option<Sharing>,
+) {
     if !visible {
         if share.is_none() {
             PANEL.with(|cell| {
@@ -309,7 +418,7 @@ pub fn render(app: &AppHandle, visible: bool, counts: Option<Counts>, hindi: boo
             *panel = Panel::new(app, mtm);
         }
         if let Some(panel) = panel.as_mut() {
-            panel.show(mtm, counts, hindi, share);
+            panel.show(mtm, counts, hindi, size, share);
         }
     });
 }
@@ -318,14 +427,50 @@ pub fn render(app: &AppHandle, visible: bool, counts: Option<Counts>, hindi: boo
 mod tests {
     use super::*;
     #[test]
-    fn the_strip_fits_each_visible_display_and_detects_a_disconnected_one() {
+    fn resizing_keeps_the_top_center_and_fits_the_current_display() {
         let primary = rect(0., 0., 1440., 860.);
         let secondary = rect(-1280., -550., 1280., 760.);
-        let other = place(secondary);
-        assert!(fits(secondary, other));
-        assert!(!fits(primary, other));
-        assert!(fits(primary, place(primary)));
-        assert!(!fits(primary, NSPoint::new(1350., 790.)));
-        assert!(!fits(primary, NSPoint::new(f64::NAN, 300.)));
+        let compact = Size::Compact.minimum_content();
+        let large = Size::Large.minimum_content();
+        let old = place(secondary, compact);
+        let resized = resized_frame(old, large, &[primary, secondary], primary).unwrap();
+        assert_eq!(resized.size, large);
+        assert_eq!(resized.origin.x + large.width / 2., old.origin.x + compact.width / 2.);
+        assert_eq!(resized.origin.y + large.height, old.origin.y + compact.height);
+        assert!(fits(secondary, resized));
+        assert!(!fits(primary, resized));
+        let at_edge = NSRect::new(secondary.origin, compact);
+        assert!(fits(secondary, resized_frame(at_edge, large, &[primary, secondary], primary).unwrap()));
+        assert_eq!(resized_frame(old, large, &[primary], primary), Some(place(primary, large)));
+        assert!(!fits(primary, rect(f64::NAN, 300., compact.width, compact.height)));
+    }
+
+    #[test]
+    fn all_presets_leave_room_for_the_full_native_labels_and_controls() {
+        let title = NSSize::new(100., 17.);
+        let status = NSSize::new(205., 20.);
+        let button = NSSize::new(53., 29.);
+        let choices = [Size::Compact, Size::Standard, Size::Large];
+        let layouts = choices.map(|size| Layout::new(size, title, status, button, Some(button)));
+        for pair in layouts.windows(2) {
+            assert!(pair[0].content.width < pair[1].content.width);
+            assert!(pair[0].content.height < pair[1].content.height);
+        }
+        let wide_status = NSSize::new(315., 32.);
+        let wide_button = NSSize::new(122., 40.);
+        for size in choices {
+            let layout = Layout::new(size, title, wide_status, button, Some(wide_button));
+            let bounds = NSRect::new(NSPoint::new(0., 0.), layout.content);
+            let secondary = layout.secondary.unwrap();
+            for view in [layout.title, layout.status, layout.primary, secondary] {
+                assert!(fits(bounds, view));
+            }
+            assert!(layout.status.size.width >= wide_status.width);
+            assert!(layout.status.size.height >= wide_status.height);
+            assert!(layout.status.origin.x + layout.status.size.width < layout.primary.origin.x);
+            assert!(layout.primary.origin.x + layout.primary.size.width < secondary.origin.x);
+            assert!(secondary.size.width >= wide_button.width);
+            assert!(secondary.size.height >= wide_button.height);
+        }
     }
 }

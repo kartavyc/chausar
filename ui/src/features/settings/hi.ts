@@ -361,7 +361,11 @@ export const hi = {
   ...usageHi,
   "Check the activity strip setting again. It may have changed in another window.":
     "गतिविधि पट्टी की सेटिंग फिर जाँचें। हो सकता है कि किसी दूसरी विंडो में इसे बदला गया हो।",
+  "Could not save the activity strip setting on this Mac.": "इस Mac पर गतिविधि पट्टी की सेटिंग सहेजी नहीं जा सकी।",
   "Show activity above other windows": "दूसरी विंडो के ऊपर गतिविधि दिखाएँ",
+  "Activity strip size": "गतिविधि पट्टी का आकार",
+  Compact: "सघन",
+  Standard: "मानक",
   "Counts work and approvals across all workspaces on this Mac. No names or messages. Hide it before sharing your screen, since some apps can still capture it.":
     "इस Mac के सभी कार्यस्थलों के काम और मंज़ूरी की संख्या दिखती है। कोई नाम या संदेश नहीं दिखता। स्क्रीन साझा करने से पहले इसे छिपाएँ क्योंकि कुछ ऐप इसे रिकॉर्ड कर सकते हैं।",
   "Drag the strip to move it. Open brings Chausar forward. Hide turns the strip off.":

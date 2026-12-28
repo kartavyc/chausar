@@ -1,3 +1,4 @@
+use super::{Preference, Request, Size};
 use crate::computer;
 use serde_json::Value;
 use std::fs;
@@ -93,35 +94,70 @@ fn labels(counts: Option<Counts>, hindi: bool) -> (String, String) {
 struct Control {
     path: PathBuf,
     button: CheckMenuItem<Wry>,
-    enabled: AtomicBool,
-    changing: Mutex<()>,
+    preference: Mutex<Preference>,
     hindi: AtomicBool,
     capture: AtomicBool,
     reading: Mutex<Reading>,
     sharing: Mutex<sharing::Indicator>,
 }
-const ON: &[u8] = b"on";
 
-fn preference(path: &Path) -> bool {
-    fs::read(path).is_ok_and(|s| s == ON)
+impl Control {
+    fn preference(&self) -> Preference {
+        *self.preference.lock().unwrap_or_else(|p| p.into_inner())
+    }
 }
 
-fn persist(path: &Path, enabled: bool) -> std::io::Result<()> {
+fn preference(path: &Path) -> Preference {
+    let Ok(bytes) = fs::read(path) else { return Preference::default() };
+    if bytes == b"on" {
+        return Preference { enabled: true, ..Preference::default() };
+    }
+    serde_json::from_slice(&bytes).unwrap_or_default()
+}
+
+fn persist(path: &Path, preference: Preference) -> std::io::Result<()> {
     let tmp = path.with_extension("new");
-    fs::write(&tmp, if enabled { ON } else { b"off" })?;
+    fs::write(&tmp, serde_json::to_vec(&preference)?)?;
     fs::rename(tmp, path)
+}
+
+fn save(path: &Path, current: &mut Preference, request: Request) -> Result<(), &'static str> {
+    let next = match request {
+        Request::Read => return Ok(()),
+        Request::SetEnabled { enabled, expected } if expected == current.enabled => {
+            Preference { enabled, ..*current }
+        }
+        Request::SetSize { size, expected } if expected == current.size => Preference { size, ..*current },
+        _ => return Err("changed"),
+    };
+    if persist(path, next).is_ok() {
+        *current = next;
+        Ok(())
+    } else {
+        // Hide even if the device cannot write the off preference.
+        if matches!(request, Request::SetEnabled { enabled: false, .. }) {
+            current.enabled = false;
+        }
+        Err("save")
+    }
 }
 
 pub fn install(app: &AppHandle, menu: &Menu<Wry>, home: &Path) -> tauri::Result<()> {
     let path = home.join("activity-strip-v1");
-    let on = preference(&path);
-    let button = CheckMenuItem::with_id(app, "strip", "Show activity for this Mac", true, on, None::<&str>)?;
+    let preference = preference(&path);
+    let button = CheckMenuItem::with_id(
+        app,
+        "strip",
+        "Show activity for this Mac",
+        true,
+        preference.enabled,
+        None::<&str>,
+    )?;
     menu.insert(&button, 8)?;
     app.manage(Control {
         path,
         button,
-        enabled: AtomicBool::new(on),
-        changing: Mutex::new(()),
+        preference: Mutex::new(preference),
         hindi: AtomicBool::new(false),
         capture: AtomicBool::new(false),
         reading: Mutex::default(),
@@ -156,7 +192,7 @@ pub fn capturing(app: &AppHandle) -> bool {
 pub fn tick(app: &AppHandle) {
     crate::picture::mac::expire(app);
     let c = app.state::<Control>();
-    if c.enabled.load(Ordering::Relaxed) || c.sharing.lock().is_ok_and(|s| s.present()) {
+    if c.preference().enabled || c.sharing.lock().is_ok_and(|s| s.present()) {
         refresh(app);
     }
 }
@@ -165,14 +201,15 @@ fn refresh(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let c = handle.state::<Control>();
-        let enabled = c.enabled.load(Ordering::Relaxed);
+        let Preference { enabled, size } = c.preference();
         let now = Instant::now();
         let share = c.sharing.lock().ok().and_then(|mut s| s.current(now));
         // Sharing has its own Stop even when the activity strip is disabled.
         // No job counts or other activity appear in this mode.
         let visible = (enabled || share.is_some()) && !c.capture.load(Ordering::Relaxed);
-        let reading = c.reading.lock().ok().and_then(|r| r.fresh(now));
-        panel::render(&handle, visible, reading, c.hindi.load(Ordering::Relaxed), share);
+        let reading =
+            if visible && share.is_none() { c.reading.lock().ok().and_then(|r| r.fresh(now)) } else { None };
+        panel::render(&handle, visible, reading, c.hindi.load(Ordering::Relaxed), size, share);
     });
 }
 
@@ -188,41 +225,41 @@ pub fn language(app: &AppHandle, hindi: bool) {
     }
 }
 
-pub fn setting(
-    app: &AppHandle,
-    next: Option<bool>,
-    expected: Option<bool>,
-    hindi: bool,
-) -> Result<bool, &'static str> {
+pub fn setting(app: &AppHandle, request: Request, hindi: bool) -> Result<Preference, &'static str> {
     let c = app.state::<Control>();
-    let Some(next) = next else { return Ok(c.enabled.load(Ordering::Relaxed)) };
-    let _change = c.changing.try_lock().map_err(|_| "changed")?;
-    let now = c.enabled.load(Ordering::Relaxed);
-    if Some(now) != expected {
+    if matches!(request, Request::Read) {
+        return Ok(c.preference());
+    }
+    let (result, preference) = {
+        let mut current = c.preference.lock().map_err(|_| "save")?;
+        (save(&c.path, &mut current, request), *current)
+    };
+    if result == Err("changed") {
         return Err("changed");
     }
-    let result = persist(&c.path, next);
-    // Failure to write an opt-in must not expose anything. A request to
-    // hide takes effect even if the preference cannot be saved.
-    let visible = next && result.is_ok();
-    c.enabled.store(visible, Ordering::Relaxed);
     language(app, hindi);
-    let _ = c.button.set_checked(visible);
+    if matches!(request, Request::SetEnabled { .. }) {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let c = handle.state::<Control>();
+            let _ = c.button.set_checked(c.preference().enabled);
+        });
+    }
     refresh(app);
     let _ = app.emit("activity-strip-changed", ());
-    result.map(|_| visible).map_err(|_| "save")
+    result.map(|_| preference)
 }
 
 pub fn toggle(app: &AppHandle) {
     let c = app.state::<Control>();
-    let now = c.enabled.load(Ordering::Relaxed);
+    let now = c.preference().enabled;
     set_from_mac(app, !now);
 }
 
 fn set_from_mac(app: &AppHandle, next: bool) {
     let c = app.state::<Control>();
     let hindi = c.hindi.load(Ordering::Relaxed);
-    if setting(app, Some(next), Some(!next), hindi).is_err() {
+    if setting(app, Request::SetEnabled { enabled: next, expected: !next }, hindi).is_err() {
         app.dialog()
             .message(if hindi {
                 "गतिविधि की सेटिंग सहेजी नहीं जा सकी।"
@@ -281,15 +318,52 @@ mod tests {
     }
 
     #[test]
-    fn only_a_saved_explicit_choice_restores_the_strip() {
-        let path = std::env::temp_dir().join(format!("activity-strip-test-{}", std::process::id()));
-        assert!(!preference(&path));
-        persist(&path, true).unwrap();
-        assert!(preference(&path));
-        persist(&path, false).unwrap();
-        assert!(!preference(&path));
-        fs::write(&path, b"true").unwrap();
-        assert!(!preference(&path));
-        fs::remove_file(path).unwrap();
+    fn preferences_restore_size_with_explicit_opt_in_and_preserve_off() {
+        let dir = std::env::temp_dir().join(format!(
+            "activity-strip-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap().as_nanos()
+        ));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("activity-strip-v1");
+        let default = Preference { enabled: false, size: Size::Standard };
+        assert_eq!(preference(&path), default);
+        fs::write(&path, b"off").unwrap();
+        assert_eq!(preference(&path), default);
+        fs::write(&path, b"on").unwrap();
+        assert_eq!(preference(&path), Preference { enabled: true, ..default });
+
+        let mut current = preference(&path);
+        save(&path, &mut current, Request::SetSize { size: Size::Large, expected: Size::Standard }).unwrap();
+        assert_eq!(preference(&path), Preference { enabled: true, size: Size::Large });
+        assert_eq!(
+            save(&path, &mut current, Request::SetSize { size: Size::Compact, expected: Size::Standard }),
+            Err("changed")
+        );
+        save(&path, &mut current, Request::SetEnabled { enabled: false, expected: true }).unwrap();
+        assert_eq!(preference(&path), Preference { enabled: false, size: Size::Large });
+        save(&path, &mut current, Request::SetSize { size: Size::Compact, expected: Size::Large }).unwrap();
+        assert_eq!(preference(&path), Preference { enabled: false, size: Size::Compact });
+
+        let unavailable = dir.join("missing/activity-strip-v1");
+        assert_eq!(
+            save(&unavailable, &mut current, Request::SetEnabled { enabled: true, expected: false }),
+            Err("save")
+        );
+        assert!(!current.enabled);
+        save(&path, &mut current, Request::SetEnabled { enabled: true, expected: false }).unwrap();
+        assert_eq!(
+            save(&unavailable, &mut current, Request::SetSize { size: Size::Large, expected: Size::Compact }),
+            Err("save")
+        );
+        assert_eq!(current, Preference { enabled: true, size: Size::Compact });
+        assert_eq!(
+            save(&unavailable, &mut current, Request::SetEnabled { enabled: false, expected: true }),
+            Err("save")
+        );
+        assert_eq!(current, Preference { enabled: false, size: Size::Compact });
+        fs::write(&path, br#"{"enabled":true,"size":"oversized"}"#).unwrap();
+        assert_eq!(preference(&path), default);
+        fs::remove_dir_all(dir).unwrap();
     }
 }
