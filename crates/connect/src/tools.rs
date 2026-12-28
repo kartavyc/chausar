@@ -1,5 +1,7 @@
 //! Connected services as tools: `<connector>.<verb>` and `mcp.<server>.<tool>`.
 
+mod api_delete;
+
 use crate::adapters::{email, mail::organize};
 use crate::connection::{self, Connection, ConnectionState};
 use crate::hub::Hub;
@@ -620,6 +622,7 @@ impl ToolSource for Tools {
                         f.summary = Some(format!("Use {} on {}", tool.name, server.title));
                     }
                     crate::mcp::routing::review(&server, tool, input, &mut f);
+                    api_delete::review(ctx, &server, tool, input, &mut f);
                     f.object_id = tool.access_id.clone();
                     f.approval_source = Some(server.id.clone());
                     Some(server)
@@ -683,6 +686,9 @@ impl ToolSource for Tools {
     }
     async fn call(&self, ctx: &Ctx, name: &str, input: Value) -> Result<Value> {
         if name.starts_with("mcp.") {
+            if api_delete::reserved(name) {
+                return api_delete::call(ctx, &self.0, name, input).await;
+            }
             return crate::mcp::call_tool(ctx, &self.0, name, input).await;
         }
         crate::mcp::choice::verify(ctx, name)?;

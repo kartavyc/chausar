@@ -74,13 +74,13 @@ async function main() {
     );
   const mode = await ask(
     t(
-      "Reads only · 1 OpenAPI, 2 saved GraphQL queries, 3 local GraphQL schema.\nChanges requiring review · 4 OpenAPI JSON writes, 5 local GraphQL mutations. Choose a number.",
-      "केवल पढ़ने के लिए · 1 OpenAPI, 2 सहेजी हुई GraphQL क्वेरी, 3 स्थानीय GraphQL स्कीमा।\nसमीक्षा वाले बदलावों के लिए · 4 OpenAPI JSON, 5 स्थानीय GraphQL म्यूटेशन। नंबर चुनें।",
+      "Reads only · 1 OpenAPI, 2 saved GraphQL queries, 3 local GraphQL schema.\nChanges requiring review · 4 OpenAPI JSON writes, 5 local GraphQL mutations, 6 OpenAPI DELETE (may permanently remove data). Choose a number.",
+      "केवल पढ़ने के लिए · 1 OpenAPI, 2 सहेजी हुई GraphQL क्वेरी, 3 स्थानीय GraphQL स्कीमा।\nसमीक्षा वाले बदलावों के लिए · 4 OpenAPI JSON, 5 स्थानीय GraphQL म्यूटेशन, 6 OpenAPI DELETE (डेटा हमेशा के लिए हट सकता है)। नंबर चुनें।",
     ),
   );
-  if (!["1", "2", "3", "4", "5"].includes(mode))
-    throw Error(t("Choose 1 to 5.", "1 से 5 तक चुनें।"));
-  const open = mode === "1" || mode === "4";
+  if (!["1", "2", "3", "4", "5", "6"].includes(mode))
+    throw Error(t("Choose 1 to 6.", "1 से 6 तक चुनें।"));
+  const open = mode === "1" || mode === "4" || mode === "6";
   const address = await ask(
     open
       ? t(
@@ -124,11 +124,11 @@ async function main() {
     .replaceAll("\\ ", " ");
   const raw = localSchema(path);
   const config = { name };
-  if (mode === "4" || mode === "5") {
+  if (mode === "4" || mode === "5" || mode === "6") {
     const { chooseChanges } = await import("./write-selection.mjs");
     Object.assign(
       config,
-      await chooseChanges(name, url.href, raw, mode === "5", ask, t),
+      await chooseChanges(name, url.href, raw, mode === "5", ask, t, mode === "6"),
     );
   } else if (mode === "1") {
     const { openDocument } = await import("./imports.mjs");
@@ -191,7 +191,7 @@ async function main() {
   });
   const bridge = join(dirname(fileURLToPath(import.meta.url)), "bridge.mjs");
   const args = [bridge, "install", settings, dest];
-  if (config.writes || config.mutations)
+  if (config.writes || config.mutations || config.deletes)
     args.push(createHash("sha256").update(content).digest("hex"));
   execFileSync(process.execPath, args, {
     stdio: ["ignore", "inherit", "inherit"],

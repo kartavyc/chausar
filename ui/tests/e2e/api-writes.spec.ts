@@ -153,3 +153,152 @@ for (const kind of ["OpenAPI", "GraphQL"]) {
     },
   );
 }
+
+test("OpenAPI DELETE needs the owner's decision on the exact item even with autonomous Send access", async ({
+  fresh: app,
+  page,
+}) => {
+  const calls: unknown[] = [];
+  const service = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    calls.push([req.method, req.url, req.headers["content-type"], body]);
+    if (req.url === "/v1/items/7") res.writeHead(204).end();
+    else res.writeHead(503).end("private service note");
+  });
+  const port = await listenLocal(service, 0);
+  try {
+    const ws = await app.workspace("Sample inventory");
+    await app.call("providers.connect", { id: "openai", key: KEYS.good });
+    const name = "inventory";
+    const base = "http://127.0.0.1:" + port + "/v1";
+    const route = "/items/{id}";
+    const raw = JSON.stringify({
+      name,
+      base,
+      deletes: [{ path: route, method: "DELETE", operationId: "remove" }],
+      spec: {
+        openapi: "3.1.0",
+        paths: {
+          [route]: {
+            delete: {
+              operationId: "remove",
+              parameters: [{ in: "path", name: "id", required: true, schema: { type: "integer" } }],
+            },
+          },
+        },
+      },
+    });
+    const dir = mkdtempSync(join(app.home, "chausar-delete-"));
+    const settings = join(dir, "settings.json");
+    const path = join(dir, "import.json");
+    writeFileSync(settings, raw);
+    execFileSync(process.execPath, [
+      bridge,
+      "install",
+      settings,
+      path,
+      createHash("sha256").update(raw).digest("hex"),
+    ]);
+    await app.call("mcp.import", { path, names: [name] }, ws);
+    const [server] = (await app.call("mcp.list", {}, ws)) as McpServer[];
+    const id = server!.id;
+    const tested = (await app.call("mcp.test", { id }, ws)) as McpServer;
+    const wire = "chausar_api_delete_remove";
+    expect(tested.tools).toMatchObject([{ name: wire, effect: "send", hint: "destructive" }]);
+    const tool = tested.tools[0]!.tool;
+    // Even the owner cannot call it directly or smuggle in a confirmation.
+    await expect(app.call(tool, { id: 7 }, ws)).rejects.toThrow("separate owner review");
+    await expect(app.call(tool, { id: 7, _chausarReviewedDelete: base + "/items/7" }, ws)).rejects.toThrow();
+    await app.call("mcp.classify", { id, tool: wire, effect: "read" }, ws);
+    await expect(app.call(tool, { id: 7 }, ws)).rejects.toThrow();
+    await app.call("mcp.classify", { id, tool: wire, effect: "send" }, ws);
+    const chat = (await app.call("conversations.create", { title: "Review removals" }, ws)) as Conversation;
+    const agent_id = chat.agent_ids[0]!;
+    await app.call("agents.update", { id: agent_id, autonomy: "autonomous" }, ws);
+    await app.call(
+      "permissions.save",
+      {
+        policy: { title: "Inventory access", rule: "allow", scope: { tools: [tool], agent_ids: [agent_id] } },
+      },
+      ws,
+    );
+    const choices = (await app.call("messages.tool_choices", { agent_id }, ws)) as RequestedTool[];
+    const choice = choices.find((row) => row.server_id === id)!;
+    const decisions = async () => (await app.call("approvals.list", {}, ws)) as Approval[];
+    for (const item of [4, 7, 9]) {
+      const when = "Remove item " + item;
+      let asked = false;
+      app.ai.turns.push({
+        when,
+        steps: [
+          () => {
+            if (asked) return { text: "Already proposed" };
+            asked = true;
+            return { tool: { name: tool, input: { id: item } } };
+          },
+          () => ({ text: "Awaiting review" }),
+        ],
+      });
+      await app.call("messages.send", { conversation_id: chat.id, text: when, requested_tool: choice }, ws);
+      await expect
+        .poll(async () => (await decisions()).filter((a) => a.state === "pending").map((a) => a.tool))
+        .toEqual([tool]);
+      const pending = (await decisions()).find((a) => a.state === "pending")!;
+      expect(pending).toMatchObject({ effect: "admin", input: { id: item } });
+      const hi = item === 9;
+      if (hi)
+        await page.addInitScript(() =>
+          localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })),
+        );
+      await app.open(page, "/approvals", ws);
+      await expect(page.getByText(base + "/items/" + item, { exact: true })).toBeVisible();
+      await expect(
+        page.getByText(hi ? /DELETE से डेटा हमेशा/ : /DELETE may permanently remove data/),
+      ).toBeVisible();
+      expect(calls).toHaveLength(hi ? 1 : 0);
+      if (item === 4) {
+        await expect(
+          app.call(
+            "approvals.answer",
+            { id: pending.id, approve: true, seen: pending.facts.bound, remember: "tool" },
+            ws,
+          ),
+        ).rejects.toThrow();
+      }
+      await page
+        .getByRole("button", { name: item === 4 ? "No" : hi ? "अनुमति दें" : "Allow this", exact: true })
+        .click();
+      await expect
+        .poll(async () => (await decisions()).find((a) => a.id === pending.id)?.state)
+        .toBe(item === 4 ? "declined" : item === 7 ? "done" : "failed");
+      if (hi)
+        expect((await decisions()).find((a) => a.id === pending.id)?.result).toMatchObject({
+          code: "uncertain",
+        });
+    }
+    await page.reload();
+    await expect(page.getByRole("main").first()).toBeVisible();
+    const receipts = (await app.call("receipts.list", {}, ws)) as {
+      tool: string;
+      state: string;
+      attempts: number;
+    }[];
+    expect(
+      receipts
+        .filter((r) => r.tool === tool)
+        .map((r) => [r.state, r.attempts])
+        .sort(),
+    ).toEqual([
+      ["confirmed", 1],
+      ["uncertain", 1],
+    ]);
+    expect(JSON.stringify(await decisions())).not.toContain("private service note");
+    expect(calls).toEqual([
+      ["DELETE", "/v1/items/7", undefined, ""],
+      ["DELETE", "/v1/items/9", undefined, ""],
+    ]);
+  } finally {
+    await closeLocal(service);
+  }
+});

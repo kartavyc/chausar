@@ -2,6 +2,13 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Delete service data": "सेवा से डेटा हटाएँ",
+  "API operation": "API की कार्रवाई",
+  "DELETE may permanently remove data. Check the address and account before approving.":
+    "DELETE से डेटा हमेशा के लिए हट सकता है। अनुमति देने से पहले पता और खाता जाँचें।",
+  "This deletion needs a separate owner review.": "इसे हटाने के लिए मालिक की अलग से मंज़ूरी चाहिए।",
+  "Check the selected API action, its identifiers and the Send setting in Connections.":
+    "कनेक्शन में चुनी हुई API कार्रवाई, उसकी आईडी और भेजने की सेटिंग जाँचें।",
   "Look up Executor actions": "Executor की कार्रवाइयाँ देखें",
   "The installed tool server program is missing or has changed.":
     "इंस्टॉल किया हुआ टूल सर्वर प्रोग्राम नहीं मिला या बदल गया है।",

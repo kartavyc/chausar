@@ -225,16 +225,37 @@ const annotations = {
   openWorldHint: true,
 };
 
+// These wire names always require a single owner decision in Chausar. A
+// destructive hint alone cannot prevent automatic use or reclassification.
+const deletePrefix = "chausar_api_delete_";
+
 function openApi(config, tools) {
-  const { spec, base, allow, writes } = config;
+  const { spec, base, allow, deletes } = config;
+  const writes = deletes ?? config.writes;
   const origin = address(base);
   check(
     /^3\.[01]\./.test(spec?.openapi) &&
       Array.isArray(writes ?? allow) &&
       (writes ?? allow).length > 0 &&
       (!writes || (!allow && writes.length <= 100)),
-    "Choose GET operations or specific JSON writes.",
+    "Choose GET operations, JSON writes or deletions separately.",
   );
+  if (deletes) {
+    check(
+      Object.keys(config).every((k) => ["name", "base", "spec", "deletes"].includes(k)) &&
+        deletes.every((entry) => Object.keys(entry).length === 3) &&
+        typeof base === "string" &&
+        /^\/(?:[\w.~-]+\/)*[\w.~-]*$/.test(origin.pathname) &&
+        !/[?#]/.test(base),
+      "Use a separate connection and a simple API prefix for deletions.",
+    );
+    // Two spellings that collapse to the same host tool name must not
+    // change meaning when a selection is reordered or narrowed.
+    const names = deletes.map(({ operationId }) =>
+      operationId.toLowerCase().replace(/_+/g, "_").replace(/_$/, ""),
+    );
+    check(new Set(names).size === names.length, "Conflicting deletion names.");
+  }
   const wanted = new Set(allow);
   const selected = writes ?? Object.keys(spec.paths || {}).map((path) => ({ path, method: "GET" }));
   for (const { path, method, operationId } of selected) {
@@ -242,16 +263,33 @@ function openApi(config, tools) {
     const budget = writes && writeBudget();
     if (writes)
       check(
-        typeof path === "string" && ["POST", "PUT", "PATCH"].includes(method) && !item.$ref,
+        typeof path === "string" &&
+          (deletes ? method === "DELETE" : ["POST", "PUT", "PATCH"].includes(method)) &&
+          !item.$ref,
         "Unsupported write method or path.",
       );
     const op = item[method.toLowerCase()];
     if (writes) check(op && op.operationId === operationId && !op.$ref, "Write selection changed.");
     else if (!op || !wanted.has(op.operationId)) continue;
-    const name = op.operationId;
-    check(!tools.has(name) && nameOK(name), "Duplicate or invalid operation name");
+    const name = deletes ? deletePrefix + op.operationId : op.operationId;
+    check(!tools.has(name) && nameOK(op.operationId), "Duplicate or invalid operation name");
+    if (deletes)
+      check(
+        name.length <= 63 &&
+          /\/\{\w+\}$/.test(path) &&
+          !Object.hasOwn(op, "requestBody") &&
+          !Object.hasOwn(item, "requestBody") &&
+          !Object.hasOwn(op, "body") &&
+          !Object.hasOwn(item, "servers") &&
+          !Object.hasOwn(op, "servers") &&
+          !Object.hasOwn(op, "callbacks") &&
+          !Object.hasOwn(item, "$ref") &&
+          !Object.hasOwn(op, "$ref") &&
+          [item.parameters, op.parameters].every((ps) => ps === undefined || Array.isArray(ps)),
+        "Choose a single resource with required path fields and no body.",
+      );
     check(
-      /^\/[\w.{}\/-]+$/.test(path) &&
+      /^\/[\w.{}/-]+$/.test(path) &&
         !path.includes("//") &&
         !path.split("/").some((x) => x === "." || x === ".."),
       "Unsupported route",
@@ -269,6 +307,14 @@ function openApi(config, tools) {
         ["path", "query"].includes(p.in) && !p.content && !p.allowReserved,
         "Use simple path and query parameters only.",
       );
+      if (deletes)
+        check(
+          p.in === "path" &&
+            !/^(body|key|method|url|headers|authorization|password|secret|token|api_?key|access_?token)$/i.test(p.name) &&
+            !fields.has("path:" + p.name) &&
+            (p.explode === undefined || typeof p.explode === "boolean"),
+          "Use distinct path fields only.",
+        );
       fields.set(p.in + ":" + p.name, {
         name: p.name,
         where: p.in,
@@ -279,7 +325,7 @@ function openApi(config, tools) {
     }
     const params = [...fields.values()];
     const inputs = [...params];
-    if (writes) {
+    if (writes && !deletes) {
       const body = deref(spec, op.requestBody, "requestBodies");
       const media = body?.content?.["application/json"];
       check(
@@ -293,6 +339,8 @@ function openApi(config, tools) {
     const inputSchema = shape(inputs, spec, 0, budget);
     for (const param of params) {
       const schema = inputSchema.properties[param.name];
+      if (deletes)
+        check(["string", "integer"].includes(schema.type), "Use a string or integer identifier.");
       check(
         schema.type !== "object" &&
           (schema.type !== "array" ||
@@ -312,14 +360,21 @@ function openApi(config, tools) {
         params.every((p) => p.where !== "path" || segments.includes("{" + p.name + "}")),
       "Unexpected body or path field",
     );
+    if (deletes)
+      check(
+        segments.filter((part) => part.startsWith("{")).length === params.length,
+        "Use each identifier once.",
+      );
     tools.set(name, {
       write: Boolean(writes),
+      deletion: Boolean(deletes),
       params,
       info: {
         name,
         ...(writes && { annotations }),
         description:
-          (writes ? "WRITE · " : "") + method + " " + origin.href.replace(/\/$/, "") + path,
+          (deletes ? "DESTRUCTIVE · " : writes ? "WRITE · " : "") +
+          method + " " + origin.href.replace(/\/$/, "") + path,
         inputSchema,
       },
       request(args) {
@@ -340,7 +395,8 @@ function openApi(config, tools) {
               for (const v of value) url.searchParams.append(p.name, String(v));
             else url.searchParams.set(p.name, String(value));
           }
-        return { url, method, body: writes ? JSON.stringify(args.body) : undefined };
+        if (deletes) check(url.href.length <= 400, "Deletion address too long.");
+        return { url, method, body: writes && !deletes ? JSON.stringify(args.body) : undefined };
       },
     });
   }
@@ -465,9 +521,18 @@ function sendOnce(url, method, headers, body, signal) {
 }
 async function perform(tool, args, dispatch) {
   check(Buffer.byteLength(JSON.stringify(args)) <= 256000, "Too many arguments.");
+  // Only the host adds this field, after checking the bound approval. It
+  // must agree with the actual outgoing URL and is never sent to the API.
+  const reviewed = tool.deletion && args._chausarReviewedDelete;
+  if (tool.deletion) {
+    check(typeof reviewed === "string", "Review this deletion in Chausar.");
+    args = { ...args };
+    delete args._chausarReviewedDelete;
+  }
   validate(args, tool.info.inputSchema);
   const { url, method, body } = tool.request(args);
-  if (tool.write) check(Buffer.byteLength(body) <= 256000, "Request too large.");
+  if (tool.deletion) check(reviewed === url.href, "Deletion address changed.");
+  else if (tool.write) check(Buffer.byteLength(body) <= 256000, "Request too large.");
   const headers = { Accept: "application/json" };
   if (body) headers["Content-Type"] = "application/json";
   const key = process.env.CHAUSAR_SERVICE_TOKEN;
@@ -501,9 +566,14 @@ async function perform(tool, args, dispatch) {
     chunks.push(block);
   }
   const raw = Buffer.concat(chunks);
-  let data = JSON.parse(
-    tool.write ? new TextDecoder("utf-8", { fatal: true }).decode(raw) : raw.toString("utf8"),
-  );
+  if (tool.deletion)
+    check(stream.statusCode === 200 || (stream.statusCode === 204 && !raw.length), "Unconfirmed deletion.");
+  const emptyDelete = tool.deletion && stream.statusCode === 204;
+  let data = emptyDelete
+    ? { status: 204 }
+    : JSON.parse(
+        tool.write ? new TextDecoder("utf-8", { fatal: true }).decode(raw) : raw.toString("utf8"),
+      );
   if (tool.query && data?.errors?.length) throw Error("GraphQL rejected the saved query.");
   if (tool.query && tool.write) {
     check(
@@ -517,7 +587,7 @@ async function perform(tool, args, dispatch) {
   check(!key || !text.includes(JSON.stringify(key).slice(1, -1)), "Service returned a credential.");
   return { content: [{ type: "text", text }] };
 }
-async function serve(tools) {
+async function serve(tools, settingsCurrent) {
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
   for await (const line of input) {
     let msg;
@@ -542,6 +612,7 @@ async function serve(tools) {
       try {
         const t = tools.get(msg.params?.name);
         check(t, "Unknown operation");
+        if (t.deletion) check(settingsCurrent(), "Review the changed settings.");
         answer.result = await perform(t, msg.params.arguments ?? {}, () => {
           sent = true;
         });
@@ -571,11 +642,11 @@ async function serve(tools) {
 export function compile(config) {
   const tools = new Map();
   check(nameOK(config.name), "Give the connection a short name starting with a letter.");
-  const selected = ["allow", "queries", "writes", "mutations"].filter((k) => config[k] != null);
+  const selected = ["allow", "queries", "writes", "mutations", "deletes"].filter((k) => config[k] != null);
   check(
     selected.length === 1 &&
       Array.isArray(config[selected[0]]) &&
-      Boolean(config.spec) === ["allow", "writes"].includes(selected[0]),
+      Boolean(config.spec) === ["allow", "writes", "deletes"].includes(selected[0]),
     "Choose one type of operation per connection.",
   );
   if (config.spec) openApi(config, tools);
@@ -584,7 +655,7 @@ export function compile(config) {
   let remaining = 4_000_000;
   for (const { info, write } of tools.values()) {
     if (write) {
-      check(info.description.length <= 1000, "Address too long.");
+      check(info.description.length <= (config.deletes ? 400 : 1000), "Address too long.");
       remaining -= Buffer.byteLength(JSON.stringify(info));
       check(remaining >= 0, "Choose fewer operations.");
     }
@@ -604,7 +675,7 @@ async function main() {
   const tools = compile(config);
   if (mode === "install") {
     check(expected, "Give a new file for the MCP settings.");
-    if (config.writes || config.mutations)
+    if (config.writes || config.mutations || config.deletes)
       check(reviewed === digest(raw), "Review changes in setup before importing.");
     const args = [fileURLToPath(import.meta.url), "serve", resolve(path), digest(raw)];
     writeFileSync(
@@ -617,7 +688,7 @@ async function main() {
       { flag: "wx", mode: 0o600 },
     );
     for (const t of tools.values()) console.log(t.info.name + " · " + t.info.description);
-  } else await serve(tools);
+  } else await serve(tools, () => digest(readFileSync(path, "utf8")) === expected);
 }
 if (
   process.argv[1] &&

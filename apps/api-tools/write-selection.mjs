@@ -12,9 +12,19 @@ import { isDeepStrictEqual } from "node:util";
 import { graphSchema, fromSchema, openDocument } from "./imports.mjs";
 import { compile } from "./bridge.mjs";
 
-function* openWrites(spec) {
+function* openWrites(spec, deletes) {
   const seen = new Set();
   const ambiguous = new Set();
+  // A value like "all" in /items/{id} could select a different DELETE
+  // operation at /items/all. Never make a shadowed route selectable.
+  const routes = new Map();
+  const parent = (path) => path.slice(0, path.lastIndexOf("/")).replace(/\{[^/]+?\}/g, "{}");
+  if (deletes)
+    for (const [path, item] of Object.entries(spec.paths)) {
+      if (!item?.delete && !item?.$ref) continue;
+      const key = parent(path);
+      routes.set(key, (routes.get(key) ?? 0) + 1);
+    }
   for (const item of Object.values(spec.paths)) {
     for (const method of ["get", "post", "put", "patch", "delete", "head", "options", "trace"]) {
       const id = item?.[method]?.operationId;
@@ -23,7 +33,8 @@ function* openWrites(spec) {
     }
   }
   for (const [path, item] of Object.entries(spec.paths)) {
-    for (const method of ["POST", "PUT", "PATCH"]) {
+    if (deletes && routes.get(parent(path)) !== 1) continue;
+    for (const method of deletes ? ["DELETE"] : ["POST", "PUT", "PATCH"]) {
       const operationId = item?.[method.toLowerCase()]?.operationId;
       if (operationId && !ambiguous.has(operationId)) yield { operationId, path, method };
     }
@@ -32,11 +43,11 @@ function* openWrites(spec) {
 
 // Keep only the reviewed route, resolved input schemas and serialization
 // choices. Service examples and unrelated operations stay in the source file.
-function operation(tool) {
+function operation(tool, operationId) {
   const { info, params } = tool;
   const inputs = info.inputSchema.properties;
   return {
-    operationId: info.name,
+    operationId,
     parameters: params.map(({ name, where, needed, explode }) => ({
       name,
       in: where,
@@ -44,7 +55,9 @@ function operation(tool) {
       explode,
       schema: inputs[name],
     })),
-    requestBody: { required: true, content: { "application/json": { schema: inputs.body } } },
+    ...(!tool.deletion && {
+      requestBody: { required: true, content: { "application/json": { schema: inputs.body } } },
+    }),
   };
 }
 
@@ -63,16 +76,17 @@ function mutation(field) {
   return { name: field.name, args, composite: !isLeafType(getNamedType(field.type)) };
 }
 
-export function changes(name, address, source, graph) {
+export function changes(name, address, source, graph, deletes = false) {
+  if (graph && deletes) throw Error("Choose one operation type.");
   const schema = graph ? graphSchema(source) : null;
   if (graph) assertValidSchema(schema);
   const spec = graph ? null : openDocument(source);
   const base = graph ? { name, endpoint: address } : { name, base: address, spec };
-  const key = graph ? "mutations" : "writes";
+  const key = graph ? "mutations" : deletes ? "deletes" : "writes";
   const root = schema?.getMutationType();
   if (graph && (!root || root === schema.getQueryType() || root === schema.getSubscriptionType()))
     throw Error("Expected a distinct mutation root.");
-  const candidates = graph ? Object.values(root.getFields()) : openWrites(spec);
+  const candidates = graph ? Object.values(root.getFields()) : openWrites(spec, deletes);
   const options = [];
   let remaining = 8_000_000;
   for (const candidate of candidates) {
@@ -85,7 +99,7 @@ export function changes(name, address, source, graph) {
         entry,
         info: tool.info,
         query: tool.query,
-        operation: graph ? undefined : operation(tool),
+        operation: graph ? undefined : operation(tool, entry.operationId),
       };
     } catch {
       // Unsupported descriptions must never acquire a selection number.
@@ -98,23 +112,28 @@ export function changes(name, address, source, graph) {
   return { base, key, options };
 }
 
-export async function chooseChanges(name, address, source, graph, ask, t) {
+export async function chooseChanges(name, address, source, graph, ask, t, deletes = false) {
   let menu;
   try {
-    menu = changes(name, address, source, graph);
+    menu = changes(name, address, source, graph, deletes);
   } catch {
     throw Error(t("Check the local description and its size.", "स्थानीय विवरण और उसका आकार जाँचें।"));
   }
   const { base, key, options } = menu;
   if (!options.length) throw Error(t("No supported changes found.", "कोई समर्थित बदलाव नहीं मिला।"));
   console.log(
-    t(
-      "These operations change service data. Keep Send review in Chausar. Only supported changes are listed.",
-      "ये कार्रवाइयाँ सेवा का डेटा बदलती हैं। Chausar में भेजने की अनुमति की समीक्षा चालू रखें। केवल समर्थित बदलाव दिखाए गए हैं।",
-    ),
+    deletes
+      ? t(
+          "Deletion may be permanent. Only DELETE actions with a resource ID in the path and no body or query are listed. The owner must review each request in Chausar.",
+          "डेटा हमेशा के लिए हट सकता है। यहाँ केवल वे DELETE कार्रवाइयाँ हैं जिनके पथ में संसाधन की आईडी है और जिनमें बॉडी या क्वेरी नहीं है। मालिक को Chausar में हर अनुरोध की समीक्षा करनी होगी।",
+        )
+      : t(
+          "These operations change service data. Keep Send review in Chausar. Only supported changes are listed.",
+          "ये कार्रवाइयाँ सेवा का डेटा बदलती हैं। Chausar में भेजने की अनुमति की समीक्षा चालू रखें। केवल समर्थित बदलाव दिखाए गए हैं।",
+        ),
   );
-  for (const [i, { info }] of options.entries())
-    console.log(`${i + 1}. ${info.name} · ${info.description}`);
+  for (const [i, { info, entry }] of options.entries())
+    console.log(`${i + 1}. ${deletes ? entry.operationId : info.name} · ${info.description}`);
   const picks = await ask(
     t(
       "Choose up to 100 changes by number, separated by commas. Return cancels.",
@@ -136,13 +155,19 @@ export async function chooseChanges(name, address, source, graph, ask, t) {
         ch === "\n" ? ch : "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"),
       ),
     );
+    const expected = deletes ? `DELETE ${entry.operationId}` : info.name;
     const confirmation = await ask(
-      t(
-        `Type ${info.name} to make this change available for review. Return cancels.`,
-        `यह बदलाव समीक्षा के लिए उपलब्ध कराने के लिए ${info.name} लिखें। रद्द करने के लिए एंटर दबाएँ।`,
-      ),
+      deletes
+        ? t(
+            `Type ${expected} to list this deletion for review. Return cancels. Nothing will be deleted now.`,
+            `हटाने की इस कार्रवाई को समीक्षा के लिए जोड़ने के लिए ${expected} लिखें। रद्द करने के लिए एंटर दबाएँ। अभी कुछ नहीं हटेगा।`,
+          )
+        : t(
+            `Type ${info.name} to make this change available for review. Return cancels.`,
+            `यह बदलाव समीक्षा के लिए उपलब्ध कराने के लिए ${info.name} लिखें। रद्द करने के लिए एंटर दबाएँ।`,
+          ),
     );
-    if (confirmation !== info.name) throw Error(t("Cancelled", "रद्द किया गया"));
+    if (confirmation !== expected) throw Error(t("Cancelled", "रद्द किया गया"));
     selected.push(entry);
   }
   const config = { ...base, [key]: selected };
