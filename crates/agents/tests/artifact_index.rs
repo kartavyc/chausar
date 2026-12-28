@@ -1,15 +1,22 @@
+use axum::{
+    body::{Body, to_bytes},
+    http::{Request, StatusCode},
+    response::Response,
+};
 use chausar_agents::{
     Agents,
     message::{self, NewMessage},
     types::{Part, Sender, ToolState},
-    view::{Column, TextSize, View},
+    view::{ChartKind, Column, FieldKind, FormField, Press, Series, TextSize, View},
 };
-use chausar_files::{FilesModule, Store, model::File, store::WriteOpts};
+use chausar_files::{FileRoutes, FilesModule, Store, model::File, store::WriteOpts};
 use chausar_kernel::{Actor, Clock, Code, Ctx, Forget, Kernel, Role, new_id, testkit};
-use chausar_server::{MODEL_CHAT_PREFIX, ServerModule};
+use chausar_server::{MODEL_CHAT_PREFIX, Routes, ServerModule, devices};
+use futures::StreamExt;
 use rusqlite::params;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::convert::Infallible;
 
 const START: i64 = testkit::START;
 const END: i64 = START + 86_400_000;
@@ -66,6 +73,17 @@ fn reply(c: &Ctx, chat: &str, sender: &Sender, at: i64, parts: Vec<Part>, run: O
 
 fn names(page: &Value) -> Vec<&str> {
     page["items"].as_array().unwrap().iter().map(|item| item["name"].as_str().unwrap()).collect()
+}
+
+fn open_result(item: &Value) -> Value {
+    json!({
+        "conversation_id": item["conversation_id"],
+        "message_id": item["message_id"],
+        "agent_id": item["agent_id"],
+        "key": item["key"],
+        "name": item["name"],
+        "target": item["target"],
+    })
 }
 
 #[tokio::test]
@@ -226,10 +244,25 @@ async fn indexes_verified_revisions_and_removes_erased_or_unavailable_artifacts(
     assert_eq!(report["target"]["id"], f.id);
     assert_eq!(report["target"]["version"], f.version);
     assert_eq!(report["target"]["sha256"], f.sha256);
-    let preview =
-        call(&owner, "files.preview", json!({"id":f.id,"version":f.version,"reviewed_sha256":f.sha256}))
-            .await;
-    assert_eq!(preview["text"], "First copy");
+    let result = open_result(report);
+    let preview = call(&owner, "files.agent_result", result.clone()).await;
+    assert_eq!(preview["preview"]["text"], "First copy");
+    assert_eq!(preview["preview"]["file"]["version"], f.version);
+    assert_eq!(preview["preview"]["file"]["sha256"], f.sha256);
+    let receipt_result = open_result(page["items"].as_array().unwrap().iter().find(|item| item["name"] == "receipt.md").unwrap());
+    assert_eq!(
+        call(&owner, "files.agent_result", receipt_result.clone()).await["preview"]["text"],
+        "Receipt"
+    );
+    let mut wrong_digest = result.clone();
+    wrong_digest["target"]["sha256"] = json!("1".repeat(64));
+    assert_eq!(owner.call("files.agent_result", wrong_digest).await.unwrap_err().code, Code::NotFound);
+    let blob = store.blob_path(&f.sha256).unwrap();
+    std::fs::write(&blob, b"Other copy").unwrap();
+    let owner_token = chausar_server::owner_token(&k).unwrap();
+    assert_eq!(get_file(&k, preview["preview"]["url"].as_str().unwrap(), Some(&owner_token), ws).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(owner.call("files.agent_result", result.clone()).await.unwrap_err().code, Code::NotFound);
+    std::fs::write(&blob, b"First copy").unwrap();
 
     for autonomy in ["suggest", "prepare", "within_limits", "autonomous"] {
         owner
@@ -244,6 +277,7 @@ async fn indexes_verified_revisions_and_removes_erased_or_unavailable_artifacts(
             .unwrap();
         let agent = k.ctx(Actor::Agent { agent_id: first.clone(), run_id: run.clone() }, Some(ws));
         assert_eq!(agent.call("files.agent_results", json!({})).await.unwrap_err().code, Code::Denied);
+        assert_eq!(agent.call("files.agent_result", result.clone()).await.unwrap_err().code, Code::Denied);
     }
 
     assert_eq!(
@@ -257,6 +291,7 @@ async fn indexes_verified_revisions_and_removes_erased_or_unavailable_artifacts(
     .unwrap();
     assert!(names(&call(&owner, "files.agent_results", json!({"query":"Mira Example"})).await).is_empty());
     call(&owner, "files.remove", json!({"path":f.path})).await;
+    assert_eq!(owner.call("files.agent_result", result).await.unwrap_err().code, Code::NotFound);
     assert_eq!(names(&call(&owner, "files.agent_results", json!({"query":".md"})).await), ["receipt.md"]);
     owner
         .write(|tx| {
@@ -265,6 +300,78 @@ async fn indexes_verified_revisions_and_removes_erased_or_unavailable_artifacts(
         })
         .unwrap();
     assert!(names(&call(&owner, "files.agent_results", json!({"query":".md"})).await).is_empty());
+    assert_eq!(owner.call("files.agent_result", receipt_result).await.unwrap_err().code, Code::NotFound);
+}
+
+async fn get_file(k: &Kernel, url: &str, token: Option<&str>, ws: &str) -> Response {
+    async fn send(
+        mut route: impl axum::ServiceExt<Request<Body>, Response = Response, Error = Infallible>,
+        request: Request<Body>,
+    ) -> Response {
+        route.call(request).await.unwrap()
+    }
+    let mut request = Request::get(url).header("x-chausar-workspace", ws);
+    if let Some(token) = token {
+        request = request.header("authorization", format!("Bearer {token}"));
+    }
+    send(FileRoutes.routes(k), request.body(Body::empty()).unwrap()).await
+}
+
+#[tokio::test]
+async fn opens_only_the_selected_chart_or_table_and_rejects_a_changed_result() {
+    let k = kernel();
+    let owner = testkit::owner(&k);
+    let first = agent(&owner, "Print reviewer").await;
+    let a = chat(&owner, &first, "Print review").await;
+    let sender = Sender::Agent { agent_id: first };
+    let rows = vec![json!({"count":14,"private_note":"Unused cell material"}).as_object().unwrap().clone()];
+    let columns = vec![Column { key: "count".into(), label: "Count".into(), numeric: true }];
+    let protected = View::Form {
+        fields: vec![FormField {
+            name: "notes".into(),
+            label: "Review notes".into(),
+            kind: FieldKind::Text,
+            options: vec![],
+            required: false,
+            value: Some(json!("Unrelated form value")),
+            hint: None,
+        }],
+        submit: Press { op: "files.write".into(), input: json!({"path":"private.txt"}), does: None, effect: None },
+        label: "Save notes".into(),
+    };
+    let chart = View::Chart {
+        kind: ChartKind::Bar, x: "day".into(), series: vec![Series { key: "units".into(), label: "Units".into() }],
+        data: vec![json!({"day":"Friday","units":9,"extra":"Unused chart material"}).as_object().unwrap().clone()],
+    };
+    let visual = |rows| Part::View { spec: View::Stack {
+        items: vec![View::Table { columns: columns.clone(), rows }, protected.clone(), chart.clone()],
+    }};
+    let msg = reply(&owner, &a, &sender, START, vec![
+        Part::text("Unrelated message text"),
+        visual(rows),
+        Part::Tool {
+            call: "private-tool".into(), name: "files.read".into(), title: "Read unrelated file".into(),
+            summary: None, state: ToolState::Done, input: Some(json!({"id":"Unrelated tool input"})),
+            output: Some(json!({"value":"Unrelated tool result"})),
+        },
+    ], None);
+    let items = call(&owner, "files.agent_results", json!({})).await;
+    let table_input = open_result(&items["items"][0]);
+    let chart_input = open_result(&items["items"][1]);
+    assert_eq!(call(&owner, "files.agent_result", table_input.clone()).await, json!({
+        "kind":"visual","view":{"type":"table","columns":[{"key":"count","label":"Count","numeric":true}],
+        "rows":[{"count":14}]}
+    }));
+    assert_eq!(call(&owner, "files.agent_result", chart_input.clone()).await, json!({
+        "kind":"visual","view":{"type":"chart","kind":"bar","x":"day","series":[{"key":"units","label":"Units"}],
+        "data":[{"day":"Friday","units":9}]}
+    }));
+    owner.write(|tx| {
+        message::set_part(tx, &msg, 1, &visual(vec![json!({"count":15}).as_object().unwrap().clone()]))?;
+        Ok(())
+    }).unwrap();
+    assert_eq!(owner.call("files.agent_result", table_input).await.unwrap_err().code, Code::NotFound);
+    assert_eq!(call(&owner, "files.agent_result", chart_input).await["view"]["data"][0]["units"], 9);
 }
 
 #[tokio::test]
@@ -316,4 +423,80 @@ async fn checks_current_workspace_scope_and_private_chat_grants_before_the_limit
         .unwrap();
     assert_eq!(person(&second).call("files.agent_results", json!({})).await.unwrap_err().code, Code::Denied);
     assert!(person(&reader).call("files.agent_results", json!({})).await.is_err());
+}
+
+#[tokio::test]
+async fn result_download_rechecks_reader_grants_and_source_while_the_file_is_open() {
+    let k = kernel();
+    let owner = testkit::owner(&k);
+    let ws = owner.workspace().unwrap();
+    let first = agent(&owner, "Proof reviewer").await;
+    let a = chat(&owner, &first, "Shared print proof").await;
+    let bytes = b"violet proof\n".repeat(100_000);
+    let file = Store::new(k.clone())
+        .write(&format!("agent:{first}"), ws, "Large proof.txt", &bytes, WriteOpts::default())
+        .unwrap();
+    let sender = Sender::Agent { agent_id: first.clone() };
+    reply(&owner, &a, &sender, START, vec![attachment(&file)], None);
+    let reader = new_id("dev");
+    let token = "cd_test_artifact_reader";
+    owner.write(|tx| {
+        tx.execute(
+            "INSERT INTO devices(id,name,role,token_hash,created_at,workspaces)
+                        VALUES(?1,'Proof reader','member',?2,0,?3)",
+            params![reader, devices::hash(token), json!([ws]).to_string()],
+        )?;
+        Ok(())
+    }).unwrap();
+    let member = k.ctx(Actor::Person { device_id: reader.clone(), role: Role::Member }, Some(ws));
+    let page = call(&member, "files.agent_results", json!({})).await;
+    let input = open_result(&page["items"][0]);
+    let preview = call(&member, "files.agent_result", input.clone()).await;
+    let link = preview["preview"]["url"].as_str().unwrap();
+    let generic = format!("/files/{}?v={}", file.id, file.version);
+    assert_eq!(get_file(&k, link, None, ws).await.status(), StatusCode::NOT_FOUND);
+    let owner_token = chausar_server::owner_token(&k).unwrap();
+    assert_eq!(get_file(&k, link, Some(&owner_token), ws).await.status(), StatusCode::NOT_FOUND);
+    let exact = get_file(&k, link, Some(token), ws).await;
+    assert_eq!(to_bytes(exact.into_body(), bytes.len()).await.unwrap().as_ref(), bytes.as_slice());
+
+    for revocation in ["workspace", "selected agents", "private chat"] {
+        let response = get_file(&k, link, Some(token), ws).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let mut body = response.into_body().into_data_stream();
+        let first_chunk = body.next().await.unwrap().unwrap();
+        assert!(!first_chunk.is_empty() && first_chunk.len() < bytes.len());
+        match revocation {
+            "workspace" => {
+                let other = call(&owner, "workspaces.create", json!({"name":"Separate shop","kind":"personal"})).await;
+                call(&owner, "devices.set_workspaces", json!({"id":reader,"workspaces":[other["id"]]})).await;
+            }
+            "selected agents" => {
+                call(&owner, "devices.set_agents", json!({"id":reader,"workspace_id":ws,"agents":{(first):"view"}})).await;
+            }
+            _ => {
+                let origin = format!("{MODEL_CHAT_PREFIX}{}", hex::encode(Sha256::digest(format!("{ws}\0owner\0{first}"))));
+                owner.write(|tx| {
+                    tx.execute("UPDATE conversations SET origin=? WHERE id=?", params![origin, a])?;
+                    Ok(())
+                }).unwrap();
+            }
+        }
+        assert!(body.next().await.unwrap().is_err(), "{revocation}");
+        assert_eq!(get_file(&k, link, Some(token), ws).await.status(), StatusCode::NOT_FOUND, "{revocation}");
+        assert!(member.call("files.agent_result", input.clone()).await.is_err(), "{revocation}");
+        match revocation {
+            "workspace" => {
+                call(&owner, "devices.set_workspaces", json!({"id":reader,"workspaces":[ws]})).await;
+            }
+            "selected agents" => {
+                call(&owner, "devices.set_agents", json!({"id":reader,"workspace_id":ws,"agents":null})).await;
+            }
+            _ => {
+                let response = get_file(&k, &generic, Some(token), ws).await;
+                assert_eq!(response.status(), StatusCode::OK);
+                assert_eq!(to_bytes(response.into_body(), bytes.len()).await.unwrap().as_ref(), bytes.as_slice());
+            }
+        }
+    }
 }

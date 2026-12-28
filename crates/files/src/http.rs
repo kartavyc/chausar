@@ -27,6 +27,8 @@ use tower::ServiceExt;
 
 mod download_access;
 use download_access::DownloadAccess;
+mod result_revision;
+pub use result_revision::ResultRevision;
 
 /// A link that was made and is still open. It remembers who made it: at every opening the person,
 /// device, agent or workflow is asked again whether they could read this file now.
@@ -41,6 +43,8 @@ pub struct Issued {
     pub who: Actor,
     #[serde(skip)]
     device: Option<String>,
+    #[serde(skip)]
+    result: Option<ResultRevision>,
     pub by: String,
     pub made_at: Ms,
     pub expires_at: Ms,
@@ -95,7 +99,7 @@ impl Links {
         who: &Actor,
         options: LinkOptions,
     ) -> (Issued, String) {
-        self.issue_with_device(ws, file, version, who, None, options)
+        self.issue_with_device(ws, file, version, (who, None), options, None)
     }
 
     pub(crate) fn issue_for(
@@ -110,7 +114,22 @@ impl Links {
         if issuer.actor == Actor::Owner && issuer.is_paired() && device.is_none() {
             return Err(no_such_file());
         }
-        Ok(self.issue_with_device(ws, file, version, &issuer.actor, device, options))
+        Ok(self.issue_with_device(ws, file, version, (&issuer.actor, device), options, None))
+    }
+
+    pub(crate) fn issue_result(&self, issuer: &Ctx, result: ResultRevision) -> Result<String> {
+        let ws = issuer.workspace()?;
+        let now = issuer.k.now();
+        let options = LinkOptions {
+            made_at: now,
+            expires_at: now + 10 * chausar_kernel::MINUTE,
+            download: false,
+            outside: false,
+        };
+        let file = result.file.clone();
+        let version = Some(result.version);
+        let reader = (&issuer.actor, result_revision::device(issuer));
+        Ok(self.issue_with_device(ws, &file, version, reader, options, Some(result)).1)
     }
 
     fn issue_with_device(
@@ -118,10 +137,11 @@ impl Links {
         ws: &str,
         file: &str,
         version: Option<u32>,
-        who: &Actor,
-        device: Option<&str>,
+        reader: (&Actor, Option<&str>),
         options: LinkOptions,
+        result: Option<ResultRevision>,
     ) -> (Issued, String) {
+        let (who, device) = reader;
         let LinkOptions { made_at: now, expires_at, download, outside } = options;
         let i = Issued {
             id: format!("lnk_{}", uuid::Uuid::new_v4().simple()),
@@ -130,6 +150,7 @@ impl Links {
             version,
             who: who.clone(),
             device: device.map(str::to_owned),
+            result,
             by: who.to_string(),
             made_at: now,
             expires_at,
@@ -150,8 +171,11 @@ impl Links {
     /// The links that are open now, newest first.
     pub fn list(&self, ws: &str, now: Ms) -> Vec<Issued> {
         let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
-        let mut v: Vec<Issued> =
-            open.values().filter(|l| l.workspace_id == ws && l.expires_at > now).cloned().collect();
+        let mut v: Vec<Issued> = open
+            .values()
+            .filter(|l| l.workspace_id == ws && l.expires_at > now && l.result.is_none())
+            .cloned()
+            .collect();
         v.sort_by_key(|l| std::cmp::Reverse(l.made_at));
         v
     }
@@ -233,6 +257,9 @@ fn file_served(store: &Store, ws: &str, id: &str, version: Option<u32>) -> Resul
 /// as if the link had never existed. Every source goes through here.
 fn may_still_read(k: &Kernel, i: &Issued) -> bool {
     let ws = i.workspace_id.as_str();
+    if let Some(result) = &i.result {
+        return result.check(k, ws, &i.who, i.device.as_deref()).is_ok();
+    }
     let exists = |sql: &str, id: &str| {
         k.db()
             .read(|c| Ok(c.query_row(sql, params![id, ws], |_| Ok(())).optional()?.is_some()))
@@ -339,6 +366,12 @@ async fn serve(k: Kernel, id: String, q: DownloadQ, req: Request) -> Result<Resp
                     .recovery("Open the file again from Chausar."));
             }
             let issued = links.find(&ws, &id, link, sig, k.now()).ok_or_else(nothing)?;
+            if issued.result.is_some()
+                && !bearer(&k, req.headers())
+                    .is_some_and(|auth| auth.actor == issued.who && auth.device == issued.device)
+            {
+                return Err(nothing());
+            }
             let access = DownloadAccess::link(&k, links, issued.clone())?;
             (Some(issued), access)
         }
@@ -352,11 +385,13 @@ async fn serve(k: Kernel, id: String, q: DownloadQ, req: Request) -> Result<Resp
     let via_link = issued.is_some();
     // The issued record determines a signed link's version.
     let version = issued.as_ref().map_or(q.v, |i| i.version);
+    let result = issued.as_ref().and_then(|i| i.result.clone());
     let f = crate::blocking(move || {
         let source = k.ext::<Sources>().and_then(|s| s.find(&id));
-        let found = match &source {
-            Some(s) => s.open(&k, &ws, &id, version),
-            None => file_served(&store, &ws, &id, version),
+        let found = match (&result, &source) {
+            (Some(result), _) => result.served(&store, &ws),
+            (None, Some(s)) => s.open(&k, &ws, &id, version),
+            (None, None) => file_served(&store, &ws, &id, version),
         };
         let f = found.map_err(|e| if via_link || e.code == Code::NotFound { nothing() } else { e })?;
         if f.workspace_id != ws || (via_link && !f.live) {

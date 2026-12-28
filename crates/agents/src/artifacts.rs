@@ -4,7 +4,6 @@
 use crate::{
     message,
     types::{Part, ToolState},
-    view::{TextSize, View},
 };
 use chausar_files::paths::{LINKED, RelPath, key_of};
 use chausar_kernel::{Code, Ctx, Error, Ms, Op, Result, Setup, forget::GONE, people};
@@ -14,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet, hash_map::Entry};
+
+mod open;
 
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(default)]
@@ -49,12 +50,12 @@ struct AgentArtifact {
     target: ArtifactTarget,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Clone, Deserialize, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum ArtifactTarget {
     File { id: String, version: u32, sha256: String, mime: String, size: u64 },
-    Chart { part: u32, path: Vec<u32> },
-    Table { part: u32, path: Vec<u32> },
+    Chart { part: u32, path: Vec<u32>, sha256: String },
+    Table { part: u32, path: Vec<u32>, sha256: String },
 }
 
 struct Cursor {
@@ -93,6 +94,7 @@ impl Cursor {
 }
 
 pub(super) fn register(s: &mut Setup) {
+    open::register(s);
     s.ops.add(
         Op::read("files.agent_results", "Find agent results").ui_only().describe(
             "Find files, charts and tables from readable agent replies in this workspace, newest first.",
@@ -187,18 +189,7 @@ fn list(c: &Ctx, db: &Connection, ws: &str, input: ArtifactsList) -> Result<Arti
         if c.cancel.is_cancelled() {
             return Err(Error::new(Code::Cancelled, "Stopped looking for agent results."));
         }
-        let source = Source {
-            seq: row.get(0)?,
-            message: row.get(1)?,
-            at: row.get(2)?,
-            run: row.get(3)?,
-            turn: row.get(4)?,
-            chat: row.get(5)?,
-            title: row.get(6)?,
-            agent: row.get(7)?,
-            agent_name: row.get(8)?,
-            agent_lead: row.get(9)?,
-        };
+        let source = Source::from_row(row)?;
         let visible = match chats.entry(source.chat.clone()) {
             Entry::Occupied(value) => *value.get(),
             Entry::Vacant(entry) => *entry.insert(c.k.reader_can_see(db, &c.actor, &source.chat)?),
@@ -266,6 +257,23 @@ struct Source {
     agent_lead: bool,
 }
 
+impl Source {
+    fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            seq: row.get(0)?,
+            message: row.get(1)?,
+            at: row.get(2)?,
+            run: row.get(3)?,
+            turn: row.get(4)?,
+            chat: row.get(5)?,
+            title: row.get(6)?,
+            agent: row.get(7)?,
+            agent_name: row.get(8)?,
+            agent_lead: row.get(9)?,
+        })
+    }
+}
+
 type Candidate = (String, String, ArtifactTarget);
 
 fn file_slot(id: &str, version: u32) -> String {
@@ -277,35 +285,54 @@ fn candidates(db: &Connection, ws: &str, source: &Source) -> Result<Vec<Candidat
     let mut stmt = db.prepare_cached("SELECT idx,body FROM message_parts WHERE message_id=? ORDER BY idx")?;
     let mut rows = stmt.query([&source.message])?;
     let mut out = Vec::new();
-    let mut files = HashSet::new();
+    let mut slots = HashSet::new();
     while let Some(row) = rows.next()? {
         let idx = row.get(0)?;
         let body: String = row.get(1)?;
         match serde_json::from_str::<Part>(&body) {
-            Ok(Part::View { spec }) => visuals(&spec, idx, "", &mut Vec::new(), &mut 0, &mut out),
-            Ok(Part::File {
-                file_id, version: Some(version), sha256: Some(hash), name, mime, size, ..
-            }) => {
-                let result = WrittenFile { id: file_id, version, name, mime, size };
-                if let Some(target) = file(db, ws, source, &result, FileProof::Attachment(&hash))? {
-                    out.push((file_slot(&result.id, result.version), result.name, target));
+            Ok(Part::View { spec }) => {
+                open::visuals(&spec, idx, "", &mut Vec::new(), &mut 0, &mut |candidate, _| {
+                    out.push(candidate);
+                });
+            }
+            Ok(part) => {
+                if let Some(candidate) = file_candidate(db, ws, source, part)? {
+                    out.push(candidate);
                 }
             }
-            Ok(Part::Tool { name, state: ToolState::Done, output: Some(output), .. })
-                if matches!(name.as_str(), "files.write" | "documents.make") =>
-            {
-                if let Some(result) = write_result(&name, output)
-                    && let Some(target) = file(db, ws, source, &result, FileProof::Tool(&name))?
-                {
-                    out.push((file_slot(&result.id, result.version), result.name, target));
-                }
-            }
-            _ => {}
+            Err(_) => {}
         }
     }
-    out.retain(|(slot, ..)| files.insert(slot.clone()));
+    out.retain(|(slot, ..)| slots.insert(slot.clone()));
     out.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     Ok(out)
+}
+
+fn file_candidate(db: &Connection, ws: &str, source: &Source, part: Part) -> Result<Option<Candidate>> {
+    let (result, target) = match part {
+        Part::File {
+            file_id,
+            version: Some(version),
+            sha256: Some(hash),
+            name,
+            mime,
+            size,
+            excluded_at: None,
+        } => {
+            let result = WrittenFile { id: file_id, version, name, mime, size };
+            let target = file(db, ws, source, &result, FileProof::Attachment(&hash))?;
+            (result, target)
+        }
+        Part::Tool { name, state: ToolState::Done, output: Some(output), .. }
+            if matches!(name.as_str(), "files.write" | "documents.make") =>
+        {
+            let Some(result) = write_result(&name, output) else { return Ok(None) };
+            let target = file(db, ws, source, &result, FileProof::Tool(&name))?;
+            (result, target)
+        }
+        _ => return Ok(None),
+    };
+    Ok(target.map(|target| (file_slot(&result.id, result.version), result.name, target)))
 }
 
 #[derive(Deserialize)]
@@ -396,54 +423,4 @@ fn safe_path(path: &str) -> bool {
             && !p.components().any(|x| x.starts_with('.'))
             && !p.components().next().is_some_and(|x| x.eq_ignore_ascii_case(LINKED))
     })
-}
-
-fn visuals(
-    view: &View,
-    part: u32,
-    heading: &str,
-    path: &mut Vec<u32>,
-    leaf: &mut u32,
-    out: &mut Vec<Candidate>,
-) {
-    match view {
-        View::Stack { items } | View::Row { items } => {
-            let mut heading = heading;
-            for (i, child) in items.iter().enumerate() {
-                if let View::Text { text, size: Some(TextSize::Heading), .. } = child {
-                    heading = text;
-                } else {
-                    path.push(i as u32);
-                    visuals(child, part, heading, path, leaf, out);
-                    path.pop();
-                }
-            }
-        }
-        View::Chart { series, .. } => {
-            let labels = series.iter().map(|s| s.label.as_str());
-            push_visual(out, part, leaf, heading, labels, ArtifactTarget::Chart { part, path: path.clone() });
-        }
-        View::Table { columns, .. } => {
-            let labels = columns.iter().map(|s| s.label.as_str());
-            push_visual(out, part, leaf, heading, labels, ArtifactTarget::Table { part, path: path.clone() });
-        }
-        _ => {}
-    }
-}
-
-fn push_visual<'a>(
-    out: &mut Vec<Candidate>,
-    part: u32,
-    leaf: &mut u32,
-    heading: &str,
-    labels: impl Iterator<Item = &'a str>,
-    target: ArtifactTarget,
-) {
-    let index = *leaf;
-    *leaf += 1;
-    let name =
-        if heading.trim().is_empty() { labels.collect::<Vec<_>>().join(", ") } else { heading.trim().into() };
-    if !name.is_empty() && !name.contains(GONE) {
-        out.push((format!("b{part:032x}{index:032x}"), name, target));
-    }
 }

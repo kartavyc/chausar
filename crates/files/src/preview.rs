@@ -97,7 +97,11 @@ fn start(
             outside: false,
         },
     )?;
-    Ok(Preview {
+    Ok(empty_preview(f, kind, url))
+}
+
+fn empty_preview(f: File, kind: PreviewKind, url: String) -> Preview {
+    Preview {
         kind,
         url,
         text: None,
@@ -108,7 +112,7 @@ fn start(
         pdf_layout: (kind == PreviewKind::Pdf && pdf::available()).then_some(true),
         pdf_png: None,
         file: f,
-    })
+    }
 }
 
 pub async fn pdf_page(
@@ -180,15 +184,59 @@ pub fn preview(
     if kind != PreviewKind::Pdf && version.is_some_and(|v| v < f.version) && is_pdf(&path)? {
         kind = PreviewKind::Pdf;
     }
-    let mut p = start(store, ws, f.clone(), version, issuer, kind)?;
+    let p = start(store, ws, f, version, issuer, kind)?;
+    extract(p, &path)
+}
+
+/// Preview the selected saved revision and issue a byte link with the same source check.
+pub async fn result(
+    issuer: Ctx,
+    revision: crate::http::ResultRevision,
+    pdf_page: Option<u32>,
+) -> Result<Preview> {
+    let store = Store::new(issuer.k.clone());
+    let mut out = crate::blocking({
+        let (issuer, revision) = (issuer.clone(), revision.clone());
+        move || {
+            revision.check_issuer(&issuer)?;
+            let (file, path) = revision.open(&store, issuer.workspace()?)?;
+            let kind = kind(&file);
+            let preview = empty_preview(file, kind, String::new());
+            if pdf_page.is_some() {
+                if kind != PreviewKind::Pdf || !is_pdf(&path)? {
+                    return Err(crate::http::no_such_file());
+                }
+                Ok((preview, path))
+            } else {
+                Ok((extract(preview, &path)?, path))
+            }
+        }
+    })
+    .await?;
+    if let Some(page) = pdf_page
+        && let Some((pages, png)) = pdf::render(&out.1, page).await?
+    {
+        out.0.pages = Some(pages);
+        out.0.pdf_png = Some(png);
+    }
+    crate::blocking(move || {
+        revision.check_issuer(&issuer)?;
+        out.0.url = crate::http::links(&issuer.k)?.issue_result(&issuer, revision)?;
+        Ok(out.0)
+    })
+    .await
+}
+
+fn extract(mut p: Preview, path: &std::path::Path) -> Result<Preview> {
+    let f = &p.file;
     match p.kind {
         PreviewKind::Text | PreviewKind::Code | PreviewKind::Markdown | PreviewKind::Html => {
-            let (bytes, truncated) = read_start(&path, TEXT_MAX)?;
+            let (bytes, truncated) = read_start(path, TEXT_MAX)?;
             p.truncated = truncated;
             p.text = Some(String::from_utf8_lossy(&bytes).into_owned());
         }
         PreviewKind::Table if f.mime.starts_with("text/") => {
-            let (bytes, truncated) = read_start(&path, TEXT_MAX)?;
+            let (bytes, truncated) = read_start(path, TEXT_MAX)?;
             let sep = if f.mime == "text/tab-separated-values" { '\t' } else { ',' };
             let rows = csv_rows(&String::from_utf8_lossy(&bytes), sep);
             p.truncated = rows.len() > ROWS_MAX || truncated;
@@ -196,7 +244,7 @@ pub fn preview(
         }
         PreviewKind::Table => {
             use calamine::{Reader, open_workbook_auto};
-            if let Ok(mut wb) = open_workbook_auto(&path) {
+            if let Ok(mut wb) = open_workbook_auto(path) {
                 p.pages = Some(wb.sheet_names().len() as u32);
                 if let Some(Ok(range)) = wb.worksheet_range_at(0) {
                     let rows: Vec<Vec<String>> = range
@@ -210,8 +258,8 @@ pub fn preview(
             }
         }
         PreviewKind::Document | PreviewKind::Pdf => {
-            let mime = if kind == PreviewKind::Pdf { "application/pdf" } else { &f.mime };
-            if let Ok(t) = crate::documents::text::extract(&path, mime, &f.name) {
+            let mime = if p.kind == PreviewKind::Pdf { "application/pdf" } else { &f.mime };
+            if let Ok(t) = crate::documents::text::extract(path, mime, &f.name) {
                 p.pages = t.pages;
                 p.note = t.note;
                 p.truncated = t.text.len() > TEXT_MAX;
@@ -221,7 +269,7 @@ pub fn preview(
             }
         }
         PreviewKind::Archive if f.mime == "application/zip" => {
-            if let Ok(z) = zip::ZipArchive::new(std::fs::File::open(&path)?) {
+            if let Ok(z) = zip::ZipArchive::new(std::fs::File::open(path)?) {
                 let names: Vec<String> =
                     z.file_names().filter_map(Result::ok).take(500).map(|n| n.into_owned()).collect();
                 p.truncated = z.len() > 500;
