@@ -744,8 +744,8 @@
       {
         "id": "OB-browser-006",
         "status": "partial",
-        "file": "crates/browser/src/ops.rs",
-        "note": "Sign-in can be handed to a person. The browser lacks a saved-login picker and protected password filling for agents."
+        "file": "docs/browser-saved-signins.md",
+        "note": "The host owner can save a login for an exact HTTPS site in one managed profile. Agents cannot list or fill these entries. Protected form filling and capture isolation are still open."
       },
       {
         "id": "OB-browser-007",
@@ -961,7 +961,7 @@
         "id": "OB-marketplace-006",
         "status": "partial",
         "file": "ui/tests/e2e/market-import-skill.spec.ts",
-        "note": "Import one plain-text skill from a local file, folder or pack. Review changed and removed files before repairing an installation, keep agent access and undo a revision. Scripts and shared-file packs remain excluded."
+        "note": "Preview a local folder or pack, choose several plain-text installs and repairs, keep agent access, recover interrupted changes and undo a revision. Scripts and shared-file packs remain excluded."
       },
       {
         "id": "OB-marketplace-007",
@@ -1183,7 +1183,7 @@
         "id": "OB-remote-008",
         "status": "partial",
         "file": "ui/tests/e2e/device-custom-roles.spec.ts",
-        "note": "In English and Hindi the owner creates and revises custom roles and changes access to individual agents. Paired member access updates in the test. Ownership transfer remains open."
+        "note": "English and Hindi checks cover custom roles and changes to individual agent access with a connected member. An owner can hand off naming control separately. Transfer of full host authority remains open."
       },
       {
         "id": "OB-remote-009",
@@ -1655,9 +1655,9 @@
       },
       {
         "id": "OB-settings-001",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-order.spec.ts",
-        "note": "The owner can set the send shortcut, chat order, excerpt privacy and local visit counts. A second window, discussions, keyboard order and older unread chats passed locally. Full action density and link destination coverage remain open."
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-preferences.spec.ts",
+        "note": "Chat step visibility, compact actions and both external link targets passed desktop checks in English and Hindi, including recovery after reload. Separate local checks covered the send shortcut, chat order, and opting in and out of usage counts."
       },
       {
         "id": "OB-settings-002",
@@ -2004,8 +2004,8 @@
       {
         "id": "OB-security-001",
         "status": "partial",
-        "file": "crates/kernel/src/vault.rs",
-        "note": "Connector secrets are encrypted. The app lacks a lockable collection of logins, cards and contacts for browser forms and import."
+        "file": "crates/browser/src/saved_signins/tests.rs",
+        "note": "The host owner can unlock and edit masked per-profile HTTPS logins. The encrypted store excludes paired members, agents and workspace transfers. Account removal and disconnect races are under review. Cards, contact forms and CSV import remain open."
       },
       {
         "id": "OB-security-002",
