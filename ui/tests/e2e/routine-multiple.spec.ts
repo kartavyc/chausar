@@ -6,7 +6,11 @@ test("create and edit one routine with independent repeating times", async ({ ap
   const zone = "Asia/Kolkata";
   await app.call("workspaces.update", { id: ws, timezone: zone }, ws);
   await app.open(page, "/routines", ws);
-  await page.getByRole("button", { name: "New routine", exact: true }).click();
+  await page
+    .getByRole("heading", { name: "Routines", level: 1 })
+    .locator("..")
+    .getByRole("button", { name: "New routine", exact: true })
+    .click();
   const editor = page.getByRole("dialog", { name: "New routine" });
   await editor.getByLabel("What to do").fill("Tally the paper parcel slips.");
   await editor.getByRole("combobox", { name: "When" }).click();
@@ -32,8 +36,20 @@ test("create and edit one routine with independent repeating times", async ({ ap
   await expect(editor.getByText(/the routine runs once/)).toBeVisible();
   const schedule: RoutinePreview = { crons: ["25 8 * * 1-5", "45 16 22 * *"] };
   const upcoming = (await app.call("routines.schedule_preview", schedule, ws)) as SchedulePreview;
-  const dates = new Intl.DateTimeFormat("en-IN", { dateStyle: "full", timeStyle: "short", timeZone: zone });
-  await expect(next).toHaveText(upcoming.next.map((at) => dates.format(at)));
+  // Format the engine timestamps using the browser's locale data, which can
+  // differ from Node's for the day period and punctuation.
+  const dates = await page.evaluate(
+    ({ times, zone }) => {
+      const format = new Intl.DateTimeFormat("en-IN", {
+        dateStyle: "full",
+        timeStyle: "short",
+        timeZone: zone,
+      });
+      return times.map((at) => format.format(at));
+    },
+    { times: upcoming.next, zone },
+  );
+  await expect(next).toHaveText(dates);
   await expect(editor.getByLabel("Cron expression")).toHaveCount(0);
   await submit.click();
   await expect(editor).toBeHidden();
