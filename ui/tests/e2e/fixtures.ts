@@ -1,5 +1,5 @@
 /**
- * Each worker gets the real engine on a throwaway home, serving the built app, and a stand-in AI.
+ * Each test gets the real engine on a throwaway home, serving the built app, and a stand-in AI.
  * No AI program of this computer is visible to it, and OpenAI's address is the stand-in's before any
  * key is typed, so nothing here can reach a real account.
  *
@@ -136,7 +136,7 @@ async function stage(slot: number, reviews = false, clientApis = false): Promise
   };
 }
 
-// Tests that kill both engines must leave the worker's shared engine alone.
+// A second server in the same test needs its own home and stand-in.
 async function isolated(
   slot: number,
   give: (s: Stage) => Promise<void>,
@@ -152,18 +152,21 @@ async function isolated(
   }
 }
 
-/** Reuse the engine and its connection. A test's model behaviour and captured input
- * must never affect another workspace (e.g. "Brief" in a campaign planner prompt). */
-export const test = base.extend<
-  { fresh: Stage; second: Stage; app: Stage; reviewApp: Stage; clientApiApp: Stage },
-  { shared: Stage }
->({
-  app: async ({ shared }, give) => {
-    shared.ai.turns = [];
-    shared.ai.asked = null;
-    shared.ai.seen = [];
-    await give(shared);
-  },
+// An agent limit applies across all workspaces, including those owned by earlier tests.
+// Start each app in its own home so capacity and owner settings cannot leak between cases.
+export const test = base.extend<{
+  fresh: Stage;
+  second: Stage;
+  app: Stage;
+  reviewApp: Stage;
+  clientApiApp: Stage;
+}>({
+  // oxlint-disable-next-line no-empty-pattern
+  app: async ({}, give, info) =>
+    isolated(info.workerIndex, async (s) => {
+      await s.call("providers.connect", { id: "openai", key: KEYS.good });
+      await give(s);
+    }),
   // oxlint-disable-next-line no-empty-pattern
   fresh: async ({}, give, info) => isolated(20 + info.workerIndex, give),
   // oxlint-disable-next-line no-empty-pattern
@@ -172,20 +175,6 @@ export const test = base.extend<
   reviewApp: async ({}, give, info) => isolated(180 + info.workerIndex, give, true),
   // oxlint-disable-next-line no-empty-pattern
   clientApiApp: async ({}, give, info) => isolated(220 + info.workerIndex, give, false, true),
-  shared: [
-    // oxlint-disable-next-line no-empty-pattern
-    async ({}, give, info) => {
-      const s = await stage(info.workerIndex);
-      try {
-        await s.call("providers.connect", { id: "openai", key: KEYS.good });
-        await give(s);
-      } finally {
-        await s.ai.stop();
-        s.stop();
-      }
-    },
-    { scope: "worker" },
-  ],
 });
 // Home keeps the editor usable while it checks the recipient. Enter during
 // that check intentionally leaves the draft unsent (see home-recipient).
