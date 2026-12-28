@@ -115,6 +115,7 @@ test("exploring keeps requests as drafts through cancellation, a failed test and
   await expect(draft).toHaveValue(text);
   await expect(send).toHaveCount(0);
   await choose.press("Enter");
+  await expect(picker.getByText(/None was found on this computer/)).toBeVisible();
   await picker.getByRole("button", { name: "More for OpenAI" }).press("Enter");
   await page.getByRole("menuitem", { name: "Change the key" }).press("Enter");
   await key.fill(KEYS.good);
@@ -181,6 +182,7 @@ test.describe("Hindi phone", () => {
       localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi", theme: "dark" })),
     );
     await fresh.open(page, "/", ws);
+    await page.getByRole("button", { name: "AI के दूसरे विकल्प जाँचें" }).tap();
     await expect(page.getByText(/इस कंप्यूटर पर कोई AI नहीं मिला/)).toBeVisible();
     const shot = async (name: string, surface = page.getByRole("main")) => {
       expect(await surface.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
