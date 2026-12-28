@@ -1,9 +1,10 @@
-import { Search, Users } from "lucide-react";
+import { Search, UserCheck, Users } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ActiveRun, Conversation } from "@/contracts";
 import { useAction, useOperations } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
+import { useChannelMembers } from "@/features/channel-roster/members";
 import { ChannelRoster, rosterLimit } from "@/features/channel-roster/roster";
 import { ScratchpadButton } from "@/features/work/scratchpad";
 import { useTaskSearch } from "@/features/work/task-search";
@@ -31,7 +32,12 @@ export function TeamButton({ conversation: c }: { conversation?: Conversation })
   return (
     <>
       {c ? (
-        <IconButton icon={Users} label={t("Team and tasks")} onClick={() => setShow("team")} />
+        <IconButton
+          icon={c.selected_member ? UserCheck : Users}
+          label={t("Team and tasks")}
+          aria-description={c.selected_member ? t("The owner selected you for this chat.") : undefined}
+          onClick={() => setShow("team")}
+        />
       ) : (
         <Button size="sm" icon={Users} onClick={() => setShow("team")}>
           {t("New team chat")}
@@ -67,6 +73,19 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
   const saveButton = useRef<HTMLButtonElement>(null);
   const starting = useAction("conversations.create", { quiet: true });
   const saving = useAction("conversations.update", { quiet: true });
+  const members = useChannelMembers(
+    c,
+    ids,
+    owner === true &&
+      (!!c ||
+        (!!properties &&
+          typeof properties === "object" &&
+          "members" in properties &&
+          can("conversations.create") &&
+          ids.every((id) => byId.get(id)?.state === "active"))),
+    starting.error?.code === "conflict",
+    starting.reset,
+  );
   const busy = starting.isPending || saving.isPending;
   const group = c?.kind === "group";
   const changed = ids.join() !== original.join();
@@ -89,7 +108,7 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
     ids.length <= rosterLimit &&
     access(ids, "chat") &&
     (group || active.every((id) => ids.includes(id))) &&
-    (c ? changed : name.trim().length > 0 && detailsReady);
+    (c ? changed : name.trim().length > 0 && detailsReady && members.ready);
   const submit = () => {
     if (!valid) return;
     if (c) saving.mutate({ id: c.id, agent_ids: ids, expected_agents: original }, { onSuccess: close });
@@ -99,6 +118,7 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
           title: name.trim(),
           kind: "group",
           agent_ids: ids,
+          ...(members.selection && { members: members.selection }),
           ...(purpose && { purpose }),
           ...(picture.pixels && { picture: picture.pixels }),
         },
@@ -241,7 +261,11 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
             working={group ? [] : active}
             onChange={setIds}
           />
-          {error && !(reviewing && editable) && <ErrorNote error={error} />}
+          {c?.selected_member && (
+            <p className="text-sm text-fg2">{t("The owner selected you for this chat.")}</p>
+          )}
+          {members.controls(busy)}
+          {error && !(reviewing && editable) && members.ready && <ErrorNote error={error} />}
         </div>
         {c && c.active.length > 0 && (
           <section aria-label={t("Current work")} className="space-y-2">

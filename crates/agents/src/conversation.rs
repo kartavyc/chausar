@@ -16,6 +16,7 @@ use serde_json::json;
 
 pub(crate) mod alert_pause;
 pub(crate) mod channel;
+mod channel_members;
 pub(crate) mod channel_memory;
 mod clear_channel;
 pub(crate) mod folder_access;
@@ -125,6 +126,9 @@ pub struct Conversation {
     pub channel_state: Option<ConversationState>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub channel_quiet: bool,
+    /// Only projected for the selected member opening a team chat.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub selected_member: bool,
     /// The current human reader's exact-chat setting. Zero is muted, otherwise a Unix time in milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alerts_paused_until: Option<Ms>,
@@ -221,6 +225,7 @@ fn load(c: &Connection, r: &Row, human: bool) -> Result<Conversation> {
     Ok(Conversation {
         channel_state: if channel_id.is_some() { Some(enum_col(r, "channel_state")?) } else { None },
         channel_quiet: r.get("quiet")?,
+        selected_member: false,
         alerts_paused_until: None,
         channel_id,
         agent_ids,
@@ -345,6 +350,8 @@ pub struct ConversationCreate {
     pub purpose: Option<String>,
     /// The owner's optional 96 × 96 RGBA picture in lowercase hexadecimal.
     pub picture: Option<String>,
+    /// Optional owner selection from conversations.channel_members. Does not change access.
+    pub members: Option<channel_members::ChannelMemberSelection>,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
@@ -635,6 +642,7 @@ pub fn remove(tx: &Tx, id: &str) -> Result<()> {
         json!({})
     };
     discard_history(tx, &v, "The conversation was deleted.", false)?;
+    channel_members::forget(tx, &v)?;
     tx.execute("DELETE FROM conversations WHERE id=?", [id])?;
     tx.emit(NewEvent::new(&v.workspace_id, "conversations", "deleted", id, data))?;
     Ok(())
@@ -771,6 +779,7 @@ pub(crate) fn register(s: &mut Setup) {
     products::register(s);
     s.machine::<ConversationMachine>();
     channel::register(s);
+    channel_members::register(s);
     channel_memory::register(s);
     folders::register(s);
     folder_access::register(s);
@@ -793,6 +802,9 @@ pub(crate) fn register(s: &mut Setup) {
             .describe("Open a conversation with one agent or a group. Nothing is sent until messages.send."),
         |c: Ctx, i: ConversationCreate| async move {
             let ws = c.workspace()?.to_string();
+            if i.members.is_some() {
+                return c.write(|tx| channel_members::create(&c, tx, i));
+            }
             if i.purpose.is_some() || i.picture.is_some() {
                 channel::settings_owner(&c)?;
             }
@@ -816,6 +828,7 @@ pub(crate) fn register(s: &mut Setup) {
             }
             if human {
                 alert_pause::project(db, &mut chat, reader.as_ref().map(|r| r.cursor.as_str()))?;
+                chat.selected_member = channel_members::selected(&c, db, &chat)?;
             }
             if let Some(scope) = scope {
                 chat.agent_access = Some(match crate::access::conversation(db, &i.id)? {

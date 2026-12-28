@@ -4,8 +4,6 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
-  "Check whether open tasks need a daily review": "जाँचें कि खुले कामों की रोज़ की समीक्षा की ज़रूरत है या नहीं",
-  "This check-in changed before it could start.": "शुरू होने से पहले इस नियमित जाँच में बदलाव हो गया।",
   "Allow a connected tool for one agent": "एक एजेंट को जुड़े टूल की अनुमति दें",
   "Only the owner can manage skill teaching sessions.": "सिर्फ़ मालिक स्किल सिखाने के सत्र संभाल सकता है।",
   "This teaching session has ended.": "सिखाने का यह सत्र खत्म हो गया है।",
@@ -29,6 +27,8 @@ export const hi: Words = {
     "खोज के शब्द और बैंक या उपयोगकर्ता ID जाँचें। गोपनीय जानकारी न डालें।",
   "The server did not accept the sign-in.": "सर्वर ने साइन इन नहीं माना।",
   "Read a workspace scratchpad": "कार्यस्थान का नोटपैड पढ़ें",
+  "Check whether open tasks need a daily review": "जाँचें कि खुले कामों की रोज़ की समीक्षा की ज़रूरत है या नहीं",
+  "This check-in changed before it could start.": "शुरू होने से पहले इस नियमित जाँच में बदलाव हो गया।",
   "Save a workspace scratchpad": "कार्यस्थान का नोटपैड सहेजें",
   "Keep the scratchpad within 4,000 characters.": "नोटपैड में ज़्यादा से ज़्यादा 4,000 अक्षर लिखें।",
   "Remove internal record IDs from the scratchpad.": "नोटपैड से आंतरिक रिकॉर्ड की आईडी हटाएँ।",
@@ -443,6 +443,7 @@ export const hi: Words = {
   "Read a project file for this chat": "इस बातचीत के प्रोजेक्ट की एक फ़ाइल पढ़ें",
   "This project folder or file is unavailable in this chat.":
     "प्रोजेक्ट का यह फ़ोल्डर या फ़ाइल इस बातचीत में उपलब्ध नहीं है।",
+  "See team chat members": "टीम की बातचीत के सदस्य देखें",
   "See team chat settings": "टीम की बातचीत की सेटिंग देखें",
   "Change team chat settings": "टीम की बातचीत की सेटिंग बदलें",
   "See team chat memories": "टीम की चैट की यादें देखें",
