@@ -42,6 +42,7 @@ test("search and quote a connected tool’s results without replaying its instru
   await page.keyboard.press("Space");
   await expect(page.getByRole("status").filter({ hasText: "2 selected across all results" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("tool-table.png") });
+  await expect(box).toHaveValue("Compare this role");
   await page.setViewportSize({ width: 390, height: 840 });
   await page.getByRole("button", { name: "Expand interactive reply" }).click();
   const dialog = page.getByRole("dialog");
@@ -53,7 +54,9 @@ test("search and quote a connected tool’s results without replaying its instru
   await expect(review).toContainText("Juniper");
   await expect(review).toContainText("Canal Books");
   await expect(review).not.toContainText("Pine Studio");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(box).toHaveValue("Compare this role");
+  await page.getByRole("button", { name: "Expand interactive reply" }).click();
   await review.getByRole("button", { name: "Add reviewed rows to draft" }).click();
   await expect(box).toHaveValue(/Compare this role[\s\S]*Juniper/);
   await expect(box).toHaveValue(/Canal Books/);
