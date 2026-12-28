@@ -138,8 +138,7 @@ pub async fn signal() -> &'static str {
     }
 }
 
-pub use chausar_server::resources::free_space;
-pub const LOW_DISK: u64 = 200 * 1024 * 1024;
+pub use chausar_server::resources::{LOW_DISK, free_space};
 
 /// Every minute: warn (log and a live signal for screens) when the disk is nearly full, and make
 /// a daily backup, keeping the last seven.

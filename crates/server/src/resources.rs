@@ -55,6 +55,9 @@ fn disk_space(path: &std::path::Path) -> Option<(u64, u64)> {
         .map(|d| (d.total_space(), d.available_space()))
 }
 
+/// Below this much free space Chausar warns, and starts nothing that takes up more.
+pub const LOW_DISK: u64 = 200 * 1024 * 1024;
+
 /// Free bytes on the disk that holds the workspace or backup.
 pub fn free_space(path: &std::path::Path) -> Option<u64> {
     disk_space(path).map(|(_, free)| free)

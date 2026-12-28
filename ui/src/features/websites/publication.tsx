@@ -2,13 +2,13 @@
  * Hold the exact review until the owner acts. Do not put addresses in the query cache. */
 import { Check, Copy, Globe, Laptop, Link2, Unlink } from "lucide-react";
 import { useState } from "react";
-import type { SiteEdition, SitePublishReview, VersionSummary } from "@/contracts";
+import type { SiteEdition, SitePublication, SitePublishReview, VersionSummary } from "@/contracts";
 import { asError, type EngineError, useAction, useCall, useCurrentServer, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Dialog, ErrorNote, Input, Load, Section, confirm, toast, when } from "@/kit";
+import { Button, Dialog, ErrorNote, Input, Load, Section, bytes, confirm, toast, when } from "@/kit";
 import { useOwner } from "@/shell/role";
-import { TOPICS } from "./types";
+import { TOPICS, hostingOf } from "./types";
 
 function audience(local: boolean) {
   return local
@@ -87,6 +87,30 @@ function Address({ siteId, revision, live }: { siteId: string; revision: string;
       {error && <ErrorNote error={error} />}
       {offline.error && <ErrorNote error={offline.error} />}
     </>
+  );
+}
+
+/** What is published from this Chausar and the space left. Measured numbers, not an allowance. */
+function Capacity({ publication }: { publication?: SitePublication }) {
+  const hosting = publication && hostingOf(publication);
+  if (!hosting) return null;
+  return (
+    <div className="flex flex-col gap-1 border-t border-line pt-3 text-sm text-fg2">
+      <p>
+        {t("Published websites on this Chausar: {n} ({size})", {
+          n: hosting.sites,
+          size: bytes(hosting.bytes),
+        })}
+      </p>
+      {hosting.disk_free != null && <p>{t("Free disk space: {size}", { size: bytes(hosting.disk_free) })}</p>}
+      {!hosting.room && (
+        <p role="status" className="text-fg">
+          {t(
+            "Free some disk space before building or publishing another website. You can still take a link offline.",
+          )}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -254,6 +278,7 @@ export function Publication({
                     {t("Build for link")}
                   </Button>
                 </div>
+                <Capacity publication={q.data} />
                 {look.error && <ErrorNote error={look.error} />}
                 {build.error && <ErrorNote error={build.error} />}
                 {review && <Review review={review} local={local} onClose={() => setReview(null)} />}

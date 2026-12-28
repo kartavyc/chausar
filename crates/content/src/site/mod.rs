@@ -3,6 +3,7 @@
 //! kept as versions, and handed over as a folder and a zip. See docs/design/websites.md.
 
 pub mod build;
+mod capacity;
 pub mod checks;
 pub mod design;
 pub mod handover;
@@ -10,6 +11,7 @@ pub mod measure;
 pub mod model;
 mod publishing;
 pub mod render;
+mod share;
 pub mod store;
 pub mod web;
 pub mod words;

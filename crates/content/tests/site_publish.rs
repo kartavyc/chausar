@@ -274,3 +274,106 @@ async fn even_a_consistent_import_cannot_publish_a_form_as_a_links_only_page() {
     input["content"] = json!(content);
     assert!(c.call("sites.publish", input).await.is_err());
 }
+
+/// Every preview tag of a page, by name.
+fn preview_tags(html: &[u8]) -> std::collections::BTreeMap<String, String> {
+    let page = scraper::Html::parse_document(std::str::from_utf8(html).unwrap());
+    let meta = scraper::Selector::parse("head > meta").unwrap();
+    page.select(&meta)
+        .filter_map(|m| {
+            let name = m.value().attr("property").or(m.value().attr("name"))?;
+            (name.starts_with("og:") || name.starts_with("twitter:"))
+                .then(|| (name.to_owned(), m.value().attr("content").unwrap().to_owned()))
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_link_shows_the_pages_own_words_and_photo_in_its_language() {
+    let (k, c) = setup().await;
+    let pics = fixture::pictures(&c).await;
+    let site = make(&c, Some(&pics)).await;
+    let (_, path) = publish(&c, &review(&c, &site).await).await;
+    let url = format!("{}{path}", serve(&k).await);
+    let page = |at: &'static str| {
+        let url = format!("{url}{at}");
+        async move { client().get(url).send().await.unwrap().bytes().await.unwrap() }
+    };
+    let home = page("").await;
+    let en = preview_tags(&home);
+    assert_eq!(en["og:type"], "website");
+    assert_eq!(en["og:site_name"], "Sahyadri Realty");
+    assert!(en["og:title"].contains("Homes in west Pune"));
+    assert!(en["og:description"].starts_with("We help families buy flats"));
+    assert_eq!(en["og:locale"], "en_IN");
+    assert_eq!(en["twitter:card"], "summary_large_image");
+    let listing = preview_tags(&page("listings/baner-2bhk.html").await);
+    assert!(listing["og:title"].contains("Green Orchard"));
+    assert!(!listing["og:image:alt"].is_empty());
+    let hi = preview_tags(&page("hi/index.html").await);
+    assert!(hi["og:title"].contains("पश्चिम पुणे"));
+    assert_eq!(hi["og:locale"], "hi_IN");
+    // The photo is a file of this same version, at the address in the record.
+    for tags in [&en, &listing, &hi] {
+        let file = tags["og:image"].strip_prefix("https://www.sahyadri-realty.test/").unwrap();
+        assert_eq!(client().get(format!("{url}{file}")).send().await.unwrap().status(), 200, "{file}");
+        // Every app given the link reads these: no contact details, and never the private link.
+        let all = format!("{tags:?}");
+        assert!(!all.contains("90000") && !all.contains('@') && !all.contains("/api/sites/live/"), "{all}");
+    }
+    let contact = preview_tags(&page("contact.html").await);
+    assert_eq!(contact["twitter:card"], "summary");
+    assert!(!contact.contains_key("og:image"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hosting_counts_stored_files_of_live_links_and_only_the_owner_sees_it() {
+    let (k, c) = setup().await;
+    let first = make(&c, None).await;
+    let hosting = |c: &Ctx, site: &str| {
+        let (c, site) = (c.clone(), site.to_owned());
+        async move { call(&c, "sites.publication", json!({"site_id":site})).await["hosting"].clone() }
+    };
+    let input = review(&c, &first).await;
+    // Built and reviewed, but nothing is published yet.
+    let none = hosting(&c, &first).await;
+    assert_eq!((none["sites"].as_i64(), none["bytes"].as_i64()), (Some(0), Some(0)));
+    let (live, _) = publish(&c, &input).await;
+    let ws = first_workspace(&k);
+    let stored: i64 = c
+        .read(|db| {
+            let v = store::version(db, &ws, input["version_id"].as_str().unwrap())?;
+            let files = store::files(db, &ws, &v)?;
+            let once: std::collections::BTreeSet<_> = files.into_values().collect();
+            Ok(once.iter().map(|b| b.len() as i64).sum())
+        })
+        .unwrap();
+    let one = hosting(&c, &first).await;
+    assert_eq!((one["sites"].as_i64(), one["bytes"].as_i64()), (Some(1), Some(stored)));
+    assert!(one["disk_free"].as_u64().unwrap() > 0);
+
+    // The same website again shares its files; the count of links still says two.
+    let second = make(&c, None).await;
+    let input = review(&c, &second).await;
+    let (_, _) = publish(&c, &input).await;
+    let two = hosting(&c, &first).await;
+    assert_eq!((two["sites"].as_i64(), two["bytes"].as_i64()), (Some(2), Some(stored)));
+
+    // Another workspace keeps its own copy, and counts on the same disk.
+    let made = call(&c, "workspaces.create", json!({"name":"Other","kind":"business"})).await;
+    let other = c.k.ctx(Actor::Owner, Some(made["id"].as_str().unwrap()));
+    let third = make(&other, None).await;
+    let input = review(&other, &third).await;
+    let (_, _) = publish(&other, &input).await;
+    let three = hosting(&c, &first).await;
+    assert_eq!((three["sites"].as_i64(), three["bytes"].as_i64()), (Some(3), Some(2 * stored)));
+
+    let member = c.clone().with_actor(Actor::Person { device_id: "dev".into(), role: Role::Member });
+    for reader in [&member, &agent(&k, "ag_site")] {
+        assert!(hosting(reader, &first).await.is_null());
+    }
+
+    call(&c, "sites.unpublish", live).await;
+    let after = hosting(&c, &first).await;
+    assert_eq!((after["sites"].as_i64(), after["bytes"].as_i64()), (Some(2), Some(2 * stored)));
+}

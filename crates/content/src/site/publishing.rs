@@ -1,6 +1,6 @@
 //! A publication only points to existing checked bytes. Every activation has a new
 //! address and revision. A reviewed replacement can never replace a later decision.
-use super::{FormMode, SiteId, SiteStage, build, store, web};
+use super::{FormMode, SiteId, SiteStage, build, capacity, store, web};
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
 use chausar_kernel::shown::Shown;
 use chausar_kernel::{
@@ -47,6 +47,9 @@ struct SitePublishReview {
 struct SitePublication {
     revision: String,
     live: Option<SiteEdition>,
+    /// What every published website on this computer takes up. Only `sites.publication` says it,
+    /// and only to the owner: it counts workspaces a member or an agent may not see.
+    hosting: Option<capacity::SiteHosting>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -140,7 +143,7 @@ fn status(db: &Connection, ws: &str, site: &str, now: i64) -> Result<SitePublica
         )
         .optional()?;
     let Some((revision, version_id, content, published_at, active)) = row else {
-        return Ok(SitePublication { revision: "none".into(), live: None });
+        return Ok(SitePublication { revision: "none".into(), live: None, hosting: None });
     };
     let live = if active {
         let available = checked(db, ws, site, &version_id, now).is_ok_and(|v| v.content == content);
@@ -149,7 +152,7 @@ fn status(db: &Connection, ws: &str, site: &str, now: i64) -> Result<SitePublica
     } else {
         None
     };
-    Ok(SitePublication { revision, live })
+    Ok(SitePublication { revision, live, hosting: None })
 }
 
 fn review(db: &Connection, ws: &str, site: &str, id: &str, now: i64) -> Result<SitePublishReview> {
@@ -250,11 +253,21 @@ fn activate(c: &Ctx, ws: &str, i: &SitePublish) -> Result<String> {
 }
 
 async fn publish(c: Ctx, i: SitePublish) -> Result<SitePublication> {
+    let free = capacity::free(&c);
+    publish_with(c, i, free).await
+}
+
+/// A replacement adds no website and its files are already stored, so a version built earlier can go
+/// out even when the disk is nearly full.
+async fn publish_with(c: Ctx, i: SitePublish, free: Option<u64>) -> Result<SitePublication> {
     if !matches!(c.actor, Actor::Owner | Actor::Agent { .. } | Actor::Workflow { .. }) {
         owner(&c)?;
     }
     let ws = c.workspace()?;
     let r = c.read(|db| verify(db, ws, &i, c.k.now()))?;
+    if r.replaces.is_none() {
+        capacity::room(free, 0)?;
+    }
     let request = serde_json::to_value(&i).map_err(Error::internal)?;
     let receipt = format!("site-publish:{}", web::hash(&json!([ws, request]).to_string()));
     let summary = format!("Publish website version {}", r.n);
@@ -353,13 +366,24 @@ pub(super) fn read(db: &Connection, token: &str, path: &str, now: i64) -> Result
 pub(super) fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(Op::read("sites.publication", "Website link status"), |c: Ctx, i: SiteId| async move {
-        c.read(|db| status(db, c.workspace()?, &i.site_id, c.k.now()))
+        let free = capacity::free(&c);
+        c.read(|db| {
+            let mut s = status(db, c.workspace()?, &i.site_id, c.k.now())?;
+            if matches!(c.actor, Actor::Owner) {
+                s.hosting = Some(capacity::measure(db, free)?);
+            }
+            Ok(s)
+        })
     });
     o.add(
         Op::read("sites.publish_preview", "Review a website for publication")
             .describe("Check a version made with links_only and return the exact input for sites.publish. Nothing goes online yet."),
         |c: Ctx, i: SiteCandidate| async move {
-            c.read(|db| review(db, c.workspace()?, &i.site_id, &i.version_id, c.k.now()))
+            let r = c.read(|db| review(db, c.workspace()?, &i.site_id, &i.version_id, c.k.now()))?;
+            if r.replaces.is_none() {
+                capacity::room(capacity::free(&c), 0)?;
+            }
+            Ok(r)
         },
     );
     o.add(
@@ -391,3 +415,6 @@ pub(super) fn register(s: &mut Setup) {
         },
     );
 }
+
+#[cfg(test)]
+mod tests;

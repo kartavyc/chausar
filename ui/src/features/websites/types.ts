@@ -2,6 +2,7 @@
 import type {
   Changes,
   SiteFinding,
+  SitePublication,
   Listing,
   Room,
   SiteBody,
@@ -41,6 +42,8 @@ export type HandoverRow = {
 };
 /** `SiteView.held` */
 export type Held = { id: string; title: string; why: "no_registration" | "not_checked" };
+/** `SitePublication.hosting`: measured on the computer that runs Chausar, told only to its owner. */
+export type Hosting = { sites: number; bytes: number; disk_free?: number | null; room: boolean };
 /** `sites.download` */
 export type Zip = { name: string; size: number; base64: string };
 
@@ -138,4 +141,10 @@ export function changedSinceBuild(v: SiteView): boolean {
   if (said !== undefined) return said;
   const built = v.latest?.created_at ?? 0;
   return !v.latest || v.site.updated_at > built || v.texts.some((x) => x.updated_at > built);
+}
+
+/** What published websites take up, when the engine says it. */
+export function hostingOf(p: SitePublication): Hosting | null {
+  // Until contracts.ts carries `hosting`.
+  return (p as SitePublication & { hosting?: Hosting | null }).hosting ?? null;
 }

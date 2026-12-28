@@ -4,6 +4,7 @@
 
 use super::design;
 use super::model::*;
+use super::share;
 use super::words::{self, w};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -125,7 +126,19 @@ fn reg_line(lang: Lang, r: &Registration, label: &str) -> String {
     )
 }
 
-fn head(p: &Page, title: &str, description: &str, ld: Option<Value>) -> String {
+/// The photo a page leads with: the outside of the first listing that has a usable one.
+fn lead<'a>(i: &Inputs<'a>, listings: &[&'a Listing]) -> Option<(&'a Listing, &'a Photo)> {
+    listings.iter().find_map(|l| {
+        l.photos
+            .iter()
+            .find(|ph| ph.room == Room::Exterior)
+            .or(l.photos.first())
+            .filter(|ph| i.pics.contains_key(&ph.asset_id))
+            .map(|ph| (*l, ph))
+    })
+}
+
+fn head(p: &Page, title: &str, description: &str, ld: Option<Value>, listings: &[&Listing]) -> String {
     let b = p.i.body;
     let mut alt = String::new();
     for l in &b.languages {
@@ -154,6 +167,9 @@ fn head(p: &Page, title: &str, description: &str, ld: Option<Value>) -> String {
         Style::Courtyard => "courtyard",
         Style::Tower => "tower",
     };
+    let photo = lead(p.i, listings)
+        .and_then(|(l, ph)| Some((p.i.pics.get(&ph.asset_id)?, words::alt(p.lang, ph.room, l))));
+    let share = share::tags(b, p.lang, title, description, photo);
     let theme = design::hex(design::palette(b.design.style, b.design.brand.as_deref()).bg);
     format!(
         r##"<!doctype html>
@@ -163,7 +179,7 @@ fn head(p: &Page, title: &str, description: &str, ld: Option<Value>) -> String {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <meta name="description" content="{desc}">
-<meta name="theme-color" content="{theme}">
+{share}<meta name="theme-color" content="{theme}">
 <link rel="stylesheet" href="{css}">
 {canonical}{alt}{ld}
 </head>
@@ -445,16 +461,7 @@ fn listing_ld(b: &SiteBody, l: &Listing, lang: Lang) -> Value {
 }
 
 fn hero(p: &Page, featured: &[&Listing]) -> String {
-    let pic = featured
-        .iter()
-        .find_map(|l| {
-            l.photos
-                .iter()
-                .find(|ph| ph.room == Room::Exterior)
-                .or(l.photos.first())
-                .filter(|ph| p.i.pics.contains_key(&ph.asset_id))
-                .map(|ph| (l, ph))
-        })
+    let pic = lead(p.i, featured)
         .map(|(l, ph)| {
             format!(
                 r#"<div class="pic">{}</div>"#,
@@ -493,7 +500,7 @@ fn home(i: &Inputs, lang: Lang) -> String {
         featured = shown.iter().copied().take(3).collect();
     }
     let title = format!("{} | {}", b.business.name, p.text("home.headline").unwrap_or_default());
-    let mut html = head(&p, &title, p.text("home.intro").unwrap_or_default(), Some(org(b)));
+    let mut html = head(&p, &title, p.text("home.intro").unwrap_or_default(), Some(org(b)), &featured);
     html.push_str(&header(&p));
     for s in &b.home {
         match s {
@@ -571,6 +578,7 @@ fn listings_page(i: &Inputs, lang: Lang) -> String {
         &format!("{} | {}", w(lang, "listings"), b.business.name),
         &format!("{} {}", w(lang, "listings"), b.business.name),
         None,
+        &shown,
     );
     html.push_str(&header(&p));
     html.push_str(&format!(
@@ -593,7 +601,8 @@ fn listing_page(i: &Inputs, lang: Lang, l: &Listing) -> String {
         None => w(lang, "price_on_request").to_string(),
     };
     let desc = format!("{title}. {price}.");
-    let mut html = head(&p, &format!("{title} | {}", b.business.name), &desc, Some(listing_ld(b, l, lang)));
+    let mut html =
+        head(&p, &format!("{title} | {}", b.business.name), &desc, Some(listing_ld(b, l, lang)), &[l]);
     html.push_str(&header(&p));
     let reg = l.registration.as_ref().filter(|r| !r.number.trim().is_empty()).map(|r| {
         let qr =
@@ -729,7 +738,7 @@ fn tour_page(i: &Inputs, lang: Lang, l: &Listing) -> String {
     let p = Page { i, lang, at: path(b, lang, &page), page };
     let title = words::title(lang, l);
     let h1 = format!("{}: {title}", w(lang, "tour_title"));
-    let mut html = head(&p, &format!("{h1} | {}", b.business.name), &h1, None);
+    let mut html = head(&p, &format!("{h1} | {}", b.business.name), &h1, None, &[l]);
     html.push_str(&header(&p));
     let reg = l
         .registration
@@ -854,7 +863,7 @@ fn tour_page(i: &Inputs, lang: Lang, l: &Listing) -> String {
 fn simple(i: &Inputs, lang: Lang, page: &str, h1: &str, body: String) -> String {
     let b = i.body;
     let p = Page { i, lang, at: path(b, lang, page), page: page.into() };
-    let mut html = head(&p, &format!("{h1} | {}", b.business.name), h1, None);
+    let mut html = head(&p, &format!("{h1} | {}", b.business.name), h1, None, &[]);
     html.push_str(&header(&p));
     html.push_str(&format!(
         r#"<section><div class="wrap"><h1>{}</h1>{}</div></section>

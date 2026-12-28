@@ -32,6 +32,10 @@ export const hi = {
   "Fix the checks before publishing this version.": "इस संस्करण को प्रकाशित करने से पहले जाँच की समस्याएँ ठीक करें।",
   "Build from your current draft with contact links instead of a form. Your draft stays as it is.":
     "मौजूदा मसौदे से फ़ॉर्म की जगह संपर्क के लिंक वाला संस्करण बनाएँ। मसौदा नहीं बदलेगा।",
+  "Published websites on this Chausar: {n} ({size})": "इस Chausar पर प्रकाशित वेबसाइटें: {n} ({size})",
+  "Free disk space: {size}": "डिस्क में खाली जगह: {size}",
+  "Free some disk space before building or publishing another website. You can still take a link offline.":
+    "एक और वेबसाइट बनाने या प्रकाशित करने से पहले डिस्क में कुछ जगह खाली करें। लिंक अब भी बंद किया जा सकता है।",
   "Build for link": "लिंक के लिए बनाएँ",
   Websites: "वेबसाइटें",
   "New website": "नई वेबसाइट",

@@ -98,6 +98,10 @@ export const hi: Words = {
   "Take a website offline": "वेबसाइट का लिंक बंद करें",
   "The website or its link changed. Review the version again.":
     "वेबसाइट या उसका लिंक बदल गया है। संस्करण दोबारा देखें।",
+  "There is too little free disk space for another published website.":
+    "एक और वेबसाइट प्रकाशित करने के लिए डिस्क में खाली जगह बहुत कम है।",
+  "Free some space on the computer that runs Chausar, then try again.":
+    "जिस कंप्यूटर पर Chausar चलता है उसमें कुछ जगह खाली करें, फिर दोबारा कोशिश करें।",
   Warnings: "चेतावनियाँ",
   "Website link status": "वेबसाइट के लिंक की स्थिति",
   "Who can see it": "कौन देख सकता है",

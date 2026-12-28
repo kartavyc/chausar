@@ -1,6 +1,7 @@
 //! A build: pictures made ready for phones, pages written from the record and its approved texts,
 //! everything measured and checked, and the result kept as a new version.
 
+use super::capacity;
 use super::checks::{self, Finding, Level};
 use super::measure;
 use super::model::SiteBody;
@@ -289,6 +290,11 @@ pub(super) async fn build_version(
         })
         .collect();
     files.append(&mut made);
+    if links_only {
+        // A version for a public link is what takes up space; a private build is never refused here.
+        let added = c.read(|db| capacity::to_store(db, &ws, &files))?;
+        capacity::room(capacity::free(c), added)?;
+    }
     let m = measure::site(&files);
     let mut findings = checks::record(&site.body, &states);
     findings.extend(checks::form(&site.body, base.as_deref()));
