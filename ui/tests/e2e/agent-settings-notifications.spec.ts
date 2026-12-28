@@ -79,12 +79,16 @@ for (const language of ["en", "hi"] as const) {
     await expect(all).toBeChecked();
     await page.keyboard.press("ArrowDown");
     await expect(never).toBeChecked();
+    const draft = panel.getByText(language === "hi" ? /^सहेजा गया विकल्प · / : /^Saved choice · /);
+    await expect(draft).toBeVisible();
     expect(await get()).toMatchObject({ notify: "needs_you" });
     await page.keyboard.press("Tab");
     await expect(save).toBeFocused();
     await expect(save).toBeEnabled();
     await page.keyboard.press("Enter");
     await expect.poll(() => get()).toMatchObject({ notify: "nothing" });
+    // The engine can commit before the editor finishes reloading the saved level.
+    await expect(draft).toBeHidden();
     await expect(never).toBeEnabled();
     await expect(save).toBeFocused();
 
