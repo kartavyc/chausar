@@ -47,6 +47,7 @@ export type Destination = {
 };
 
 export const instanceTransferOps = [
+  "system.backup",
   "transfer.instance_export",
   "transfer.instance_preview",
   "transfer.instance_apply",
@@ -531,7 +532,7 @@ export const destinations = [
     section: "data",
     words: "zip copy agents server migration एजेंट सर्वर आयात निर्यात",
     owner: true,
-    needs: ["system.backup", ...instanceTransferOps],
+    needs: instanceTransferOps,
   },
 ] as const satisfies readonly Destination[];
 export type SettingName = (typeof destinations)[number]["id"];
