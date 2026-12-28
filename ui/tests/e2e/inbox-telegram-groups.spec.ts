@@ -53,7 +53,7 @@ test("owner decisions control each paired Telegram member’s group access", asy
   app.ai.asked = [];
   const review = "Review this Telegram group message for the owner.";
   app.ai.turns.push({ when: review, steps: [() => ({ text: "Group message reviewed." })] });
-  async function checkRoutes(expected: Agent[], phrases: string[]) {
+  async function checkRoutes(expected: Agent[], phrases: string[], quotes: string[] = []) {
     // Check the real background reviews. No group-wide read tool should be available.
     const reviews = async () => {
       const runs = (await app.call("runs.list", {}, ws)) as Ops["runs.list"]["output"];
@@ -71,9 +71,10 @@ test("owner decisions control each paired Telegram member’s group access", asy
     const requests = app.ai.asked!.filter((r) => JSON.stringify(r.input).includes(review));
     expect(requests).toHaveLength(phrases.length);
     for (const request of requests) expect(request.tools ?? []).toHaveLength(0);
-    for (const text of new Set(phrases)) {
+    const all = [...phrases, ...quotes];
+    for (const text of new Set(all)) {
       expect(requests.filter((r) => JSON.stringify(r.input).includes(text))).toHaveLength(
-        phrases.filter((p) => p === text).length,
+        all.filter((p) => p === text).length,
       );
     }
   }
@@ -165,6 +166,15 @@ test("owner decisions control each paired Telegram member’s group access", asy
     await approve.getByRole("button", { name: "Approve group access" }).click();
     await expect(row("Asha").getByText("Group access approved")).toBeVisible();
 
+    await expect(row("Asha").getByText("Current message only")).toBeVisible();
+    await expect(row("Ravi").getByRole("button", { name: "Include recent messages" })).toHaveCount(0);
+    await row("Asha").getByRole("button", { name: "Include recent messages" }).click();
+    const history = page.getByRole("dialog", { name: "Include recent messages" });
+    await expect(history.getByText("Asha · 7001", { exact: true })).toBeVisible();
+    await expect(history.getByText(/10 earlier texts/)).toBeVisible();
+    await history.getByRole("button", { name: "Include recent messages" }).click();
+    await expect(row("Asha").getByText("Recent messages included")).toBeVisible();
+
     // A second owner decision wins while Ravi’s earlier review stays open.
     await row("Ravi").getByRole("button", { name: "Decline", exact: true }).click();
     const stale = page.getByRole("dialog", { name: "Decline group access" });
@@ -184,6 +194,8 @@ test("owner decisions control each paired Telegram member’s group access", asy
     await page.getByRole("button", { name: "Telegram समूह", exact: true }).click();
     const hindi = page.getByRole("dialog", { name: "Telegram समूह", exact: true });
     const mine = (name: string) => hindi.getByRole("listitem").filter({ hasText: name });
+    await expect(mine("Asha").getByText("हाल के संदेश शामिल हैं")).toBeVisible();
+    await expect(mine("Ravi").getByText("सिर्फ़ मौजूदा संदेश")).toBeVisible();
     await mine("Mina").getByRole("button", { name: "अस्वीकार करें", exact: true }).click();
     const decline = page.getByRole("dialog", { name: "समूह की पहुँच अस्वीकार करें" });
     await expect(decline.getByText(`Supply desk · ${supply!.id}`, { exact: true })).toBeVisible();
@@ -217,7 +229,11 @@ test("owner decisions control each paired Telegram member’s group access", asy
     const last = "@studio_bot Please check the workshop date.";
     post(people[0], last);
     await expect.poll(inboxTexts, { timeout: 15_000 }).toEqual(expect.arrayContaining([...blocked, last]));
-    await checkRoutes([poster!, print!, poster!], [approvedText, approvedText, last]);
+    await checkRoutes([poster!, print!, poster!], [approvedText, approvedText, last], [approvedText]);
+    const stop = "हाल के संदेश शामिल करना बंद करें";
+    await mine("Asha").getByRole("button", { name: stop }).click();
+    await page.getByRole("dialog", { name: stop }).getByRole("button", { name: stop }).click();
+    await expect(mine("Asha").getByText("सिर्फ़ मौजूदा संदेश")).toBeVisible();
     for (const text of blocked) expect(JSON.stringify(app.ai.asked)).not.toContain(text);
     expect(await list()).toHaveLength(3);
     expect(bot.sent).toEqual([]);

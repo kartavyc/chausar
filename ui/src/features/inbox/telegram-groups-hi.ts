@@ -8,6 +8,14 @@ export const telegramGroupsHi = {
   "Telegram group": "Telegram समूह",
   "Telegram member": "Telegram सदस्य",
   "Telegram bot": "Telegram बॉट",
+  "Current message only": "सिर्फ़ मौजूदा संदेश",
+  "Recent messages included": "हाल के संदेश शामिल हैं",
+  "Include recent messages": "हाल के संदेश शामिल करें",
+  "Stop including recent messages": "हाल के संदेश शामिल करना बंद करें",
+  "Starting now, this agent can review up to 10 earlier texts this member sent to this bot in the same group and topic in the last 15 minutes. Each quote is limited to 320 characters. Other members’ agents get no history.":
+    "अब से यह एजेंट इसी समूह और विषय में इस सदस्य के इस बॉट को भेजे हुए पिछले 15 मिनट के ज़्यादा से ज़्यादा 10 पुराने संदेश पढ़ सकेगा। हर संदेश के सिर्फ़ पहले 320 अक्षर दिखेंगे। दूसरे सदस्यों के एजेंटों को पुराने संदेश नहीं मिलेंगे।",
+  "New and waiting reviews will use only the current message. This keeps the member’s group access and any reviews already started.":
+    "नई और कतार में लगी समीक्षाओं में सिर्फ़ मौजूदा संदेश जाएगा। सदस्य की समूह तक पहुँच बनी रहेगी और शुरू हो चुकी समीक्षाओं पर कोई असर नहीं पड़ेगा।",
   "Awaiting group approval": "समूह की मंज़ूरी का इंतज़ार है",
   "Group access approved": "समूह की पहुँच मंज़ूर है",
   "Group access declined": "समूह की पहुँच अस्वीकार की गई",

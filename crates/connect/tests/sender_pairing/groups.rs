@@ -3,6 +3,9 @@ use super::*;
 use chausar_kernel::kernel::{OwnerDevice, OwnerDevices};
 use chausar_kernel::{Autonomy, Reach};
 
+#[path = "history.rs"]
+mod history;
+
 const GROUPS: &str = "inbox.telegram_groups";
 const DECIDE: &str = "inbox.telegram_group_decide";
 

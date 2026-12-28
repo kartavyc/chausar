@@ -1,7 +1,7 @@
 import { Users } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Ops } from "@/contracts";
-import { asError, useCall, useHasAll, useOp } from "@/engine";
+import { asError, useCall, useHasAll, useOp, useWorkspace } from "@/engine";
 import { agentName, cleanName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
@@ -10,11 +10,13 @@ import { useOwner } from "@/shell/role";
 
 type Membership = Ops["inbox.telegram_groups"]["output"][number];
 type Decision = Ops["inbox.telegram_group_decide"]["input"];
+type Action = Decision["action"] | "include" | "exclude";
 type AccountLabel = (id: string) => string | undefined;
 
 export function TelegramGroupsEntry({ account, narrow }: { account: AccountLabel; narrow: boolean }) {
   const [open, setOpen] = useState(false);
   const owner = useOwner();
+  const workspace = useWorkspace().id;
   const available = useHasAll(["inbox.telegram_groups", "inbox.telegram_group_decide"]);
   if (!owner || !available) return null;
   return (
@@ -24,7 +26,7 @@ export function TelegramGroupsEntry({ account, narrow }: { account: AccountLabel
       ) : (
         <Button onClick={() => setOpen(true)}>{t("Telegram groups")}</Button>
       )}
-      {open && <TelegramGroups account={account} close={() => setOpen(false)} />}
+      {open && <TelegramGroups key={workspace} account={account} close={() => setOpen(false)} />}
     </>
   );
 }
@@ -42,8 +44,26 @@ function membershipStatus(state: Membership["state"]) {
   }
 }
 
-function decisionCopy(action: Decision["action"]) {
+function historyStatus(enabled: boolean) {
+  return enabled ? t("Recent messages included") : t("Current message only");
+}
+
+function decisionCopy(action: Action) {
   switch (action) {
+    case "include":
+      return {
+        title: t("Include recent messages"),
+        about: t(
+          "Starting now, this agent can review up to 10 earlier texts this member sent to this bot in the same group and topic in the last 15 minutes. Each quote is limited to 320 characters. Other members’ agents get no history.",
+        ),
+      };
+    case "exclude":
+      return {
+        title: t("Stop including recent messages"),
+        about: t(
+          "New and waiting reviews will use only the current message. This keeps the member’s group access and any reviews already started.",
+        ),
+      };
     case "approve":
       return {
         title: t("Approve group access"),
@@ -73,14 +93,15 @@ function TelegramGroups({ account, close }: { account: AccountLabel; close: () =
   const groups = useOp(
     "inbox.telegram_groups",
     {},
-    { topics: ["inbox_threads", "inbox_telegram_groups", "connections", "agents"] },
+    { topics: ["inbox_threads", "inbox_telegram_groups", "connections", "agents", "devices"] },
   );
   const { byId } = useAgents();
   const call = useCall();
-  const [review, setReview] = useState<{ member: Membership; action: Decision["action"] }>();
+  const canSetHistory = useHasAll(["inbox.telegram_group_history"]);
+  const [review, setReview] = useState<{ member: Membership; action: Action }>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<ReturnType<typeof asError>>();
-  const [saved, setSaved] = useState<Membership>();
+  const [saved, setSaved] = useState<string>();
   const listFocus = useRef<HTMLDivElement>(null);
 
   const facts = (member: Membership) => (
@@ -100,7 +121,7 @@ function TelegramGroups({ account, close }: { account: AccountLabel; close: () =
       ]}
     />
   );
-  const choose = (member: Membership, action: Decision["action"]) => {
+  const choose = (member: Membership, action: Action) => {
     setSaved(undefined);
     setError(undefined);
     setReview({ member, action });
@@ -110,9 +131,17 @@ function TelegramGroups({ account, close }: { account: AccountLabel; close: () =
     const { member, action } = review;
     setSaving(true);
     try {
-      setSaved(
-        await call("inbox.telegram_group_decide", { id: member.id, revision: member.revision, action }),
-      );
+      const reviewed = { id: member.id, revision: member.revision };
+      if (action === "include" || action === "exclude") {
+        const result = await call("inbox.telegram_group_history", {
+          ...reviewed,
+          enabled: action === "include",
+        });
+        setSaved(historyStatus(result.history));
+      } else {
+        const result = await call("inbox.telegram_group_decide", { ...reviewed, action });
+        setSaved(membershipStatus(result.state));
+      }
     } catch (e) {
       setError(asError(e));
     } finally {
@@ -146,7 +175,7 @@ function TelegramGroups({ account, close }: { account: AccountLabel; close: () =
           )}
           {!review && saved && (
             <p role="status" className="sr-only">
-              {membershipStatus(saved.state)}
+              {saved}
             </p>
           )}
           {groups.isError ? (
@@ -177,9 +206,24 @@ function TelegramGroups({ account, close }: { account: AccountLabel; close: () =
                         </div>
                       )}
                       {member.state === "approved" && (
-                        <Button size="sm" onClick={() => choose(member, "leave")}>
-                          {t("Leave for this member")}
-                        </Button>
+                        <>
+                          {canSetHistory && (
+                            <span className="text-sm text-fg2">{historyStatus(member.history)}</span>
+                          )}
+                          <div className="flex flex-wrap gap-2">
+                            {canSetHistory && (
+                              <Button
+                                size="sm"
+                                onClick={() => choose(member, member.history ? "exclude" : "include")}
+                              >
+                                {decisionCopy(member.history ? "exclude" : "include").title}
+                              </Button>
+                            )}
+                            <Button size="sm" onClick={() => choose(member, "leave")}>
+                              {t("Leave for this member")}
+                            </Button>
+                          </div>
+                        </>
                       )}
                     </li>
                   ))}
@@ -202,7 +246,7 @@ function TelegramGroups({ account, close }: { account: AccountLabel; close: () =
                 {t("Cancel")}
               </Button>
               <Button
-                kind={review.action === "approve" ? "primary" : "danger"}
+                kind={review.action === "approve" || review.action === "include" ? "primary" : "danger"}
                 busy={saving}
                 onClick={() => void decide()}
               >

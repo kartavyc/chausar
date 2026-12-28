@@ -705,6 +705,7 @@ export const hi: Words = {
     "मालिक ने इस कार्यस्थान के लिए {title} का {name} टूल नहीं चुना है।",
   "The owner can choose it under this server in Connections.": "मालिक इसे कनेक्शन में इस सर्वर के अंदर चुन सकते हैं।",
   "Approve, decline or leave a Telegram group": "Telegram ग्रुप का अनुरोध स्वीकार करें, ठुकराएँ या ग्रुप छोड़ें",
+  "Change Telegram group history": "Telegram समूह के पुराने संदेशों की सेटिंग बदलें",
   "Review Telegram groups": "Telegram ग्रुप की समीक्षा करें",
   "That invitation no longer exists.": "वह आमंत्रण अब मौजूद नहीं है।",
   "The owner can review the offer and the team's choices in Connections.":

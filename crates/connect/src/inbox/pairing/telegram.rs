@@ -4,6 +4,7 @@ use super::*;
 use chausar_kernel::{Empty, new_id};
 use rusqlite::Connection as Db;
 
+mod history;
 mod routes;
 pub(in crate::inbox) use routes::{arrived, departure};
 
@@ -32,6 +33,10 @@ struct TelegramGroup {
     member_name: String,
     agent_id: String,
     state: TelegramGroupState,
+    /// Only this member's own recent messages to this bot in this group or topic.
+    history: bool,
+    #[serde(skip)]
+    history_revision: i64,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -80,7 +85,10 @@ pub(crate) fn revocations(tx: &Tx) -> Result<()> {
          AFTER UPDATE OF opted_out_at,forgotten_at,lifted_at ON main.inbox_people
          WHEN NEW.opted_out_at IS NOT NULL OR (NEW.forgotten_at IS NOT NULL AND NEW.lifted_at IS NULL)
          BEGIN DELETE FROM inbox_telegram_pairs WHERE identity_id IN
-           (SELECT id FROM inbox_identities WHERE person_id=OLD.id); END;"
+           (SELECT id FROM inbox_identities WHERE person_id=OLD.id); END;
+         CREATE TEMP TRIGGER IF NOT EXISTS telegram_history_removed
+         AFTER DELETE ON main.inbox_telegram_groups
+         BEGIN DELETE FROM settings WHERE key='account:telegram_history:'||OLD.id; END;"
     )?;
     let has_agents: bool = tx.query_row(
         "SELECT count(*)=4 FROM pragma_table_info('agents')
@@ -115,7 +123,8 @@ fn current(ctx: &Ctx, db: &Db, ws: &str, pair: &str) -> Result<Option<Target>> {
     let proof = db
         .query_row(
             "SELECT p.device,p.grant_hash FROM inbox_telegram_pairs p JOIN inbox_people m ON m.id=?1
-         WHERE m.workspace_id=?2 AND m.opted_out_at IS NULL AND p.workspace_id=?2 AND p.thread_id=?3
+         WHERE m.workspace_id=?2 AND m.opted_out_at IS NULL AND (m.forgotten_at IS NULL OR m.lifted_at IS NOT NULL)
+           AND p.workspace_id=?2 AND p.thread_id=?3
            AND p.identity_id=?4 AND p.connection_id=?5 AND p.agent_id=?6 AND p.stamp=?7",
             params![t.thread.person_id, ws, pair, t.identity_id, t.account.id, agent, t.stamp(Some(&token))],
             |r| Ok((r.get(0)?, r.get(1)?)),
@@ -160,20 +169,27 @@ fn groups(ctx: &Ctx, db: &Db, thread: Option<&str>, id: Option<&str>) -> Result<
             member_name: r.get(11)?,
             agent_id: r.get(10)?,
             state: enum_col(r, "state")?,
+            history: false,
+            history_revision: 0,
         };
-        g.revision = crate::content_hash(&json!([ws, pair, g]));
+        if g.state == TelegramGroupState::Approved {
+            history::load(ctx, db, &mut g)?;
+        }
+        g.revision = crate::content_hash(&json!([ws, pair, g, g.history_revision]));
         out.push(g);
     }
     Ok(out)
+}
+
+fn membership(ctx: &Ctx, db: &Db, id: &str) -> Result<TelegramGroup> {
+    groups(ctx, db, None, Some(id))?.pop().ok_or_else(|| Error::not_found("invitation", id))
 }
 
 fn decide(ctx: &Ctx, i: TelegramGroupDecision) -> Result<TelegramGroup> {
     owner(ctx)?;
     ctx.write(|tx| {
         let issuer = Issuer::of(ctx, tx)?;
-        let get =
-            || groups(ctx, tx, None, Some(&i.id))?.pop().ok_or_else(|| Error::not_found("invitation", &i.id));
-        if get()?.revision != i.revision {
+        if membership(ctx, tx, &i.id)?.revision != i.revision {
             return Err(assist::changed());
         }
         tx.advance::<TelegramGroupMachine>(&i.id, i.action, None)?;
@@ -184,9 +200,10 @@ fn decide(ctx: &Ctx, i: TelegramGroupDecision) -> Result<TelegramGroup> {
                 params![device, hash, i.id],
             )?;
         } else {
+            history::clear(tx, &i.id)?;
             tx.execute("DELETE FROM inbox_telegram_routes WHERE sender=?1 OR recipient=?1", [&i.id])?;
         }
-        get()
+        membership(ctx, tx, &i.id)
     })
 }
 
@@ -208,5 +225,6 @@ pub(super) fn register(s: &mut Setup) {
             .owner_only(),
         |ctx: Ctx, i: TelegramGroupDecision| async move { decide(&ctx, i) },
     );
+    history::register(s);
     routes::register(s);
 }

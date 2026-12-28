@@ -50,7 +50,7 @@ type Updates = Arc<Mutex<Vec<Value>>>;
 
 async fn bot(
     State(u): State<Updates>,
-    Path((_, method)): Path<(String, String)>,
+    Path((token, method)): Path<(String, String)>,
     body: axum::Json<Value>,
 ) -> axum::Json<Value> {
     let result = match method.as_str() {
@@ -58,6 +58,9 @@ async fn bot(
             let from = body["offset"].as_i64().unwrap_or(0);
             let all = u.lock().unwrap().clone();
             Value::Array(all.into_iter().filter(|x| x["update_id"].as_i64().unwrap() >= from).collect())
+        }
+        _ if token == "bot234567:second" => {
+            json!({ "id": 43, "is_bot": true, "first_name": "Print bot", "username": "print_bot" })
         }
         _ => json!({ "id": 42, "is_bot": true, "first_name": "Shop bot", "username": "shop_bot" }),
     };
@@ -123,7 +126,10 @@ impl Shop {
             );
             n
         };
-        let filed = format!("SELECT count(*) FROM inbox_seen WHERE external_id='{chat}:{n}'");
+        let account = self.k.db().read(|db| connection::get(db, &self.ws, &self.connection)).unwrap();
+        let source = chausar_connect::inbox::ingest::source(&account);
+        let filed =
+            format!("SELECT count(*) FROM inbox_seen WHERE source='{source}' AND external_id='{chat}:{n}'");
         eventually("the message", || {
             self.k
                 .db()
@@ -142,7 +148,12 @@ impl Shop {
     async fn thread(&self, chat: i64) -> Value {
         let all = self.owner().call("inbox.threads", json!({})).await.unwrap();
         let id = chat.to_string();
-        all.as_array().unwrap().iter().find(|t| t["external_thread"] == id.as_str()).cloned().unwrap()
+        all.as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["external_thread"] == id.as_str() && t["connection_id"] == self.connection)
+            .cloned()
+            .unwrap()
     }
     async fn agent(&self, chat: i64) -> Value {
         self.thread(chat).await["assigned_agent"].clone()
