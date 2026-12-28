@@ -222,6 +222,6 @@ async fn labels_change_once_per_key_and_one_removal_never_takes_them_all() {
     assert_eq!(*g.labels.lock().unwrap(), ["needs review"]);
     let mut elsewhere = labels("g");
     elsewhere["repo"] = json!("asha-weaves/shop/../../user");
-    assert_eq!(owner.call("github.add_labels", elsewhere).await.unwrap_err().code, Code::Invalid);
+    assert_eq!(owner.call("github.add_labels", elsewhere).await.unwrap_err().code, Code::InvalidInput);
     k.shutdown().await;
 }
