@@ -6,7 +6,7 @@ import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input } from "@/kit";
 import { useAsleep } from "@/shell/asleep";
 import { openPanel } from "@/shell/panel";
-import { useMay } from "@/shell/role";
+import { useMay, useRole } from "@/shell/role";
 import { Link, usePlace } from "@/shell/router";
 
 export type SavedMessageSide = { id: string; message_id: string; title: string };
@@ -49,9 +49,17 @@ function useMessageSides(id?: string | null) {
 export function useMessageSideActions(chat: Conversation, canChat: boolean) {
   const has = useHas("conversations.open_message_side");
   const may = useMay("conversations.open_message_side");
+  const role = useRole();
   const parent = isParent(chat);
   const asleep = useAsleep();
-  const enabled = !asleep && parent && chat.state === "open" && canChat && has && may;
+  const enabled =
+    !asleep &&
+    parent &&
+    chat.state === "open" &&
+    canChat &&
+    has &&
+    may &&
+    (role === "owner" || role === "member");
   const [source, choose] = useState<{ message: Message; agent: string }>();
   if (source && (!enabled || source.message.conversation_id !== chat.id)) choose(undefined);
   const canHaveSides =
@@ -75,22 +83,42 @@ export function useMessageSideActions(chat: Conversation, canChat: boolean) {
         key={source.message.id}
         source={source.message}
         agent={source.agent}
+        owner={role === "owner"}
         close={() => choose(undefined)}
       />
     ),
   };
 }
 
-function OpenSide({ source, agent, close }: { source: Message; agent: string; close: () => void }) {
+function OpenSide({
+  source,
+  agent,
+  owner,
+  close,
+}: {
+  source: Message;
+  agent: string;
+  owner: boolean;
+  close: () => void;
+}) {
   const [title, setTitle] = useState("");
   const create = useAction("conversations.open_message_side", { quiet: true });
   return (
     <Dialog
       open
       title={t("Start a private side chat")}
-      about={t(
-        "This side chat is visible only to you. Its AI can use the text of this message. Clearing the main chat or erasing this message removes the side chat.",
-      )}
+      about={
+        <>
+          {owner
+            ? t("Every device connected as the owner can see this side chat.")
+            : t(
+                "Only you can see this side chat, on this device and your other devices linked in this workspace.",
+              )}{" "}
+          {t(
+            "Its AI can use the text of this message. Clearing the main chat or erasing this message removes the side chat.",
+          )}
+        </>
+      }
       width="sm"
       onOpenChange={(open) => !open && !create.isPending && close()}
       actions={

@@ -1,7 +1,11 @@
 export const messageSideHi = {
   "Start a private side chat": "निजी अलग चैट शुरू करें",
-  "This side chat is visible only to you. Its AI can use the text of this message. Clearing the main chat or erasing this message removes the side chat.":
-    "यह अलग चैट सिर्फ़ आपको दिखती है। इसका AI इस संदेश का टेक्स्ट इस्तेमाल कर सकता है। मुख्य चैट साफ़ करने या यह संदेश मिटाने पर अलग चैट भी मिट जाएगी।",
+  "Every device connected as the owner can see this side chat.":
+    "मालिक के तौर पर जुड़ा हर डिवाइस यह अलग चैट देख सकता है।",
+  "Only you can see this side chat, on this device and your other devices linked in this workspace.":
+    "यह अलग चैट सिर्फ़ आपको दिखती है। आप इसे इस डिवाइस और इस कार्यक्षेत्र में अपने दूसरे जुड़े हुए डिवाइसों पर देख सकते हैं।",
+  "Its AI can use the text of this message. Clearing the main chat or erasing this message removes the side chat.":
+    "इसका AI इस संदेश का टेक्स्ट इस्तेमाल कर सकता है। मुख्य चैट साफ़ करने या यह संदेश मिटाने पर अलग चैट भी मिट जाएगी।",
   "Open {name} · Private side chat": "{name} खोलें · निजी अलग चैट",
   "Private side chat · Text messages only": "निजी अलग चैट · सिर्फ़ टेक्स्ट संदेश",
   "Wait for the current reply before sending. You can keep writing here.":

@@ -35,6 +35,8 @@ test("opens two private side chats from their own messages after reload and clea
     await row(source).getByRole("button", { name: "More for this message" }).click();
     await page.getByRole("menuitem", { name: "Start a private side chat" }).click();
     const dialog = page.getByRole("dialog", { name: "Start a private side chat" });
+    await expect(dialog).toContainText("Every device connected as the owner can see this side chat.");
+    await expect(dialog).toContainText("Its AI can use the text of this message.");
     await expect(dialog).toContainText(
       "Clearing the main chat or erasing this message removes the side chat.",
     );
@@ -115,6 +117,7 @@ test("a narrow Hindi chat reopens the private branch from the source message", a
   await message.getByRole("button", { name: "इस संदेश के लिए और" }).click();
   await page.getByRole("menuitem", { name: "निजी अलग चैट शुरू करें" }).click();
   const dialog = page.getByRole("dialog", { name: "निजी अलग चैट शुरू करें" });
+  await expect(dialog).toContainText("मालिक के तौर पर जुड़ा हर डिवाइस यह अलग चैट देख सकता है।");
   await dialog.getByRole("textbox", { name: "नाम" }).fill("काग़ज़ का माप");
   await dialog.getByRole("button", { name: "अलग चैट खोलें" }).click();
   await expect(page.getByText("निजी अलग चैट · सिर्फ़ टेक्स्ट संदेश")).toBeVisible();
