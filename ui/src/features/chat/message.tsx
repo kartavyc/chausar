@@ -49,6 +49,7 @@ import { MessageSideLinks, type SavedMessageSide } from "./message-side";
 import { useChatPreference } from "./chat-preferences";
 import { QuoteMessageAction, SentQuote } from "./message-quotes";
 import { messageQuotes, quoteKey } from "./message-quote-range";
+import { useMemberChatTint } from "./member-colours";
 
 import { replyWords } from "@/features/content/reply-words";
 
@@ -115,14 +116,16 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
   const { allowOpen, ...gesture } = useMessageMenuGesture();
   const mine = p.mine;
   const imported = parts.some((part) => part.type === "imported_turn");
+  const memberTint = useMemberChatTint(m.sender, m.workspace_id);
   const name = imported ? t("Imported conversation") : agent ? agentName(agent) : (from ?? "Chausar");
-  const tint =
+  let tint = imported ? undefined : memberTint;
+  if (
     !imported &&
     m.sender.kind === "agent" &&
     agent?.id === m.sender.agent_id &&
     agent.workspace_id === m.workspace_id
-      ? agent.chat_color
-      : null;
+  )
+    tint = agent.chat_color ?? undefined;
   const human = m.sender.kind === "owner" || m.sender.kind === "person";
   const lesson =
     owner && !imported && m.sender.kind === "agent" && m.state === "complete" && !agent?.hidden
@@ -201,16 +204,15 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
         {mine ? (
           <div className="flex flex-col items-end">
             {quoted && <Quoted m={quoted} onGoTo={p.onGoTo} />}
-            <div
-              className={cx(
-                "rounded-2xl rounded-br-md bg-accent-soft px-4 py-2.5",
-                editing ? "w-full" : "max-w-[85%] text-read",
-              )}
+            <ReplyTint
+              color={!editing ? tint : undefined}
+              className={editing ? "w-full" : "max-w-[85%] text-read"}
+              fallback="rounded-2xl rounded-br-md bg-accent-soft px-4 py-2.5"
             >
               {teamPost && <p className="mb-0.5 text-xs font-medium text-fg2">{t("Team post")}</p>}
               {body}
               {lesson && lesson.proposed.length > 0 && <SuggestedSkill ids={lesson.proposed} />}
-            </div>
+            </ReplyTint>
             {!editing && !imported && !teamPost && (
               <>
                 <ChatConnections sent text={textOf(parts)} />

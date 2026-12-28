@@ -191,6 +191,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("channel_instruction_origins", ENGINE),
     ("channel_owner_origins", ENGINE),
     ("channel_route_requests", THIS_COMPUTER),
+    ("chat_colours", ENGINE),
     ("chat_follow_ups", THIS_COMPUTER),
     ("chrome_access", THIS_COMPUTER),
     ("client_request_limit", ENGINE),
@@ -727,7 +728,9 @@ impl Plan {
             }
         };
         Some(match table {
-            "jobs" => format!("{belongs} AND kind NOT IN ('agents.leave_session','agents.route_channel')"),
+            "jobs" => format!(
+                "{belongs} AND kind NOT IN ('agents.leave_session','agents.route_channel','agents.compact_chat')"
+            ),
             _ => belongs,
         })
     }

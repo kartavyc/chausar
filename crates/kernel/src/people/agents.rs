@@ -190,6 +190,8 @@ pub const WITH_CHOSEN_AGENTS: &[(&str, With)] = {
         ("direct.pulse", Agents(View)),
         ("people.me", Agents(View)),
         ("people.list", Agents(View)),
+        ("people.chat_colours", Agents(View)),
+        ("people.set_chat_colour", Agents(View)),
         ("people.audiences", Agents(View)),
         ("people.team_rooms", Agents(View)),
         ("team_names.status", Records),
@@ -341,8 +343,11 @@ impl Kernel {
         }
         RECORD_TOPICS.contains(&e.topic.as_str())
     }
-    /// Words as they are written are heard only from a chat that is theirs to read.
+    /// Chat content follows the chat's access. The empty colour refresh follows the workspace.
     pub(super) fn signal_for_scope(&self, scope: &AgentScope, s: &Signal) -> bool {
+        if s.kind == "chat_colours_changed" && s.data.is_null() && s.workspace_id.as_ref() == Some(&s.channel) {
+            return true;
+        }
         let theirs = matches!(self.tie(&s.channel), Tie::Agents(a) if scope.least(&a) >= AgentLevel::View);
         theirs && !self.hidden_in(scope, &s.data, &mut Seen::new())
     }

@@ -164,11 +164,15 @@ struct DirectPeer {
     latest: i64,
     online: bool,
     typing: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    chat_colour: Option<String>,
 }
 #[derive(Serialize, JsonSchema)]
 struct DirectPeople {
     me: String,
     peers: Vec<DirectPeer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    chat_colour: Option<String>,
 }
 
 fn token(id: &str) -> bool {
@@ -285,7 +289,10 @@ type Live = Arc<Mutex<Vec<Pulse>>>;
 fn people(c: &Ctx, live: &Live) -> Result<DirectPeople> {
     let ws = c.workspace()?;
     c.read(|db|{
-        let (me,others)=members(c,db)?;
+        let db=db.unchecked_transaction()?;
+        let (me,others)=members(c,&db)?;
+        let mut colours=super::chat_colours::chosen(&db,ws)?;
+        let chat_colour=colours.remove(&me);
         let now=c.k.now();
         let mut latest=db.prepare_cached("SELECT coalesce(max(seq),0) FROM direct_messages WHERE workspace_id=? AND first_key=? AND second_key=?")?;
         let mut unread=db.prepare_cached("SELECT count(*) FROM direct_messages WHERE workspace_id=? AND first_key=? AND second_key=? AND sender=? AND seen=0")?;
@@ -295,6 +302,7 @@ fn people(c: &Ctx, live: &Live) -> Result<DirectPeople> {
             peers.push(DirectPeer{
                 latest:latest.query_row([ws,a,b],|r|r.get(0))?,
                 unread:unread.query_row([ws,a,b,&p.key],|r|r.get(0))?,
+                chat_colour:colours.remove(&p.key),
                 key:p.key,name:p.name,owner:p.owner,online:false,typing:false,
             });
         }
@@ -307,7 +315,7 @@ fn people(c: &Ctx, live: &Live) -> Result<DirectPeople> {
                 peer.typing |= p.typing && p.at>now-4_000;
             }
         }
-        Ok(DirectPeople{me,peers})
+        Ok(DirectPeople{me,peers,chat_colour})
     })
 }
 

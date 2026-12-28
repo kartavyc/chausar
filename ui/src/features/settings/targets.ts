@@ -61,6 +61,13 @@ export const destinations = [
     words: "chat conversation order recent unread pinned चैट क्रम अपठित",
   },
   {
+    id: "chat-colour",
+    title: "Your chat colour",
+    section: "workspace",
+    words: "chat color message bubble appearance चैट संदेश रंग",
+    needs: ["people.chat_colours", "people.set_chat_colour"],
+  },
+  {
     id: "show-agent-steps",
     title: "Show agent steps",
     section: "this-device",

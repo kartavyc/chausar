@@ -7,6 +7,7 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DirectPair, DirectPeer, DirectPeople, DirectQuote } from "@/contracts";
 import { asError, opQuery, useCall, useEngine, useHas, useWorkspace } from "@/engine";
 import { identityColour } from "@/features/agents/use-agents";
+import { ReplyTint } from "@/features/agents/reply-tint";
 import { t } from "@/i18n";
 import { Avatar, Button, ErrorNote, IconButton, Page, Textarea, Time, Waiting, cx } from "@/kit";
 import { useNarrow } from "@/shell/layout";
@@ -16,6 +17,7 @@ import { useDirectHistory } from "./direct-history";
 import { SharedItem } from "./share-item";
 import { display } from "./direct-name";
 import { useActivity } from "./direct-activity";
+import { useChatColourChanges } from "./member-colours";
 
 function useDirectory(open: boolean) {
   const ws = useWorkspace();
@@ -65,6 +67,7 @@ function Badge({ unread }: { unread: number }) {
 
 export function DirectScreen() {
   const { query, enabled } = useDirectory(true);
+  useChatColourChanges("direct.people", enabled);
   return (
     <Page title={t("Direct messages")} up={{ to: "/chat", label: t("Chat") }} flush>
       {!enabled ? (
@@ -136,6 +139,7 @@ function People({ people, refresh }: { people: DirectPeople; refresh: () => Prom
         <Thread
           key={peer.key}
           me={people.me}
+          ownColour={people.chat_colour}
           peer={peer}
           label={display(peer, people.peers)}
           refresh={refresh}
@@ -160,12 +164,14 @@ function People({ people, refresh }: { people: DirectPeople; refresh: () => Prom
 
 function Thread({
   me,
+  ownColour,
   peer,
   label,
   back,
   refresh,
 }: {
   me: string;
+  ownColour?: string | null;
   peer: DirectPeer;
   label: string;
   back?: () => void;
@@ -285,9 +291,11 @@ function Thread({
                     className={cx("flex items-end gap-1", line.mine && "flex-row-reverse")}
                   >
                     <div className="max-w-[80%]">
-                      <div
-                        className={cx(
-                          "rounded-xl px-3.5 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]",
+                      <ReplyTint
+                        color={line.mine ? ownColour : peer.chat_colour}
+                        className="text-sm leading-relaxed [overflow-wrap:anywhere]"
+                        fallback={cx(
+                          "rounded-xl px-3.5 py-2.5",
                           line.mine
                             ? "rounded-br-sm bg-accent-soft text-fg"
                             : "rounded-bl-sm bg-wash text-fg",
@@ -304,7 +312,7 @@ function Thread({
                         <p dir="auto" className="whitespace-pre-wrap">
                           {line.text}
                         </p>
-                      </div>
+                      </ReplyTint>
                       <div className={cx("mt-1 text-xs text-mute", line.mine && "text-right")}>
                         <bdi>{line.mine ? t("You") : label}</bdi> · <Time at={line.at} />
                       </div>

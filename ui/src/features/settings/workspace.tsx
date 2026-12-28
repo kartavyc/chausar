@@ -9,6 +9,7 @@ import { useMay, useOwner } from "@/shell/role";
 import { BusinessDetails } from "./business-details";
 import { IncomingCallSettings } from "./incoming-calls";
 import { TeamNaming, useTeamNaming } from "./team-naming";
+import { MemberChatColourSetting } from "./chat-colour";
 
 const currencies = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD", "CAD"];
 const zones = [
@@ -92,6 +93,7 @@ export function WorkspaceSettings() {
               }}
             />
           </Field>
+          <MemberChatColourSetting />
           {owner === false ? (
             <div>
               <Facts

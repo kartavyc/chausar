@@ -79,7 +79,7 @@ pub(super) fn additional(tx: &Tx, invite: &str, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn key(ws: &str, seed: &str) -> String {
+pub(super) fn key(ws: &str, seed: &str) -> String {
     super::hash(&format!("task-person\0{ws}\0{seed}"))
 }
 
@@ -121,7 +121,7 @@ pub(crate) fn list(db: &Connection, ws: &str, actor: &Actor) -> Result<Vec<TaskP
 }
 
 /// The selected member's continuous reader grant, without a paired bearer.
-pub(super) fn model_grant(db: &Connection, device: &str, ws: &str) -> Result<Option<String>> {
+pub(super) fn active_member_grant(db: &Connection, device: &str, ws: &str) -> Result<Option<String>> {
     let raw: Option<String> = db
         .prepare_cached(
             "SELECT task_keys FROM devices WHERE id=?1 AND role='member' AND revoked_at IS NULL

@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "See chat colours in this workspace": "इस कार्यक्षेत्र में चैट के रंग देखें",
+  "Save your chat colour": "अपनी चैट का रंग सहेजें",
   "Set the hourly request limit for local scripts": "इस कंप्यूटर की स्क्रिप्ट के अनुरोधों की प्रति घंटे की सीमा तय करें",
   "This agent has reached its hourly limit for local scripts.":
     "इस एजेंट के लिए इस कंप्यूटर की स्क्रिप्ट के अनुरोधों की प्रति घंटे की सीमा पूरी हो गई है।",

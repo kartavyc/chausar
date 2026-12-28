@@ -36,6 +36,7 @@ import { AddQuote } from "./apps";
 import { type ChatFind, FindHere } from "./find-here";
 import { ThreadCartButton, ThreadCartScope } from "./thread-cart";
 import { BrowserHandoffs } from "./browser-handoff";
+import { MemberChatColours } from "./member-colours";
 
 export function ConversationView({
   conversation: c,
@@ -352,7 +353,7 @@ export function ConversationView({
       canChat={chats}
       showSource={(id) => void view.current?.goTo(id)}
     >
-      {pane}
+      <MemberChatColours>{pane}</MemberChatColours>
     </ThreadCartScope>
   );
 }

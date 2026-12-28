@@ -6,6 +6,7 @@
 
 mod agent_access;
 mod audience;
+mod chat_colours;
 pub(crate) mod chrome;
 pub(crate) mod connections;
 mod custom_roles;
@@ -391,6 +392,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
     team_access::register(s);
     team_removal::register(s, sessions.clone());
     audience::register(s);
+    chat_colours::register(s);
     direct::register(s);
     s.provide(Arc::new(chausar_kernel::kernel::ChatReaders(task_people::reader)));
     s.provide(Arc::new(chausar_kernel::kernel::TaskPeople(task_people::list)));

@@ -130,7 +130,7 @@ fn credential(row: &Row<'_>, audience: Audience) -> Result<Credential> {
 }
 
 fn grant(db: &Connection, device: &str, ws: &str) -> Result<Option<String>> {
-    let reader = task_people::model_grant(db, device, ws)?;
+    let reader = task_people::active_member_grant(db, device, ws)?;
     // A restored home gets a new lineage, so previously revoked keys cannot come back.
     let lineage = chausar_kernel::mark::lineage(db)?;
     Ok(reader.zip(lineage).map(|(reader, lineage)| hash(&format!("{lineage}\0{reader}"))))

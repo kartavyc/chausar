@@ -5,6 +5,12 @@ import { paletteHi } from "./palette-hi";
 import { clientKeysHi } from "./client-keys-hi";
 import { legacyErasureHi } from "./legacy-erasure-hi";
 export const hi = {
+  "Your chat colour": "आपकी चैट का रंग",
+  "People in this workspace will see this colour on your messages.":
+    "इस कार्यक्षेत्र में लोगों को आपके संदेश इसी रंग में दिखेंगे।",
+  "I’ll bring the notes to our next meeting.": "मैं अगली बैठक में नोट्स लाऊँगा।",
+  "Your chat colour changed. Open it again before saving.":
+    "आपकी चैट का रंग बदल गया है। सहेजने से पहले इसे दोबारा खोलें।",
   "Agents on this server": "इस सर्वर पर एजेंट",
   "Maximum agents": "एजेंटों की अधिकतम संख्या",
   "{count} of {limit} agent places in use": "एजेंटों के लिए {limit} में से {count} जगह इस्तेमाल में हैं",
