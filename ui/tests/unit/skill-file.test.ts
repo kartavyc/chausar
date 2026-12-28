@@ -26,6 +26,25 @@ it("preserves the exact relative paths and text, including non-English reference
   ]);
   expect(plan.files).toEqual([{ path: ref, text: "समय जाँचें।" }]);
 });
+
+it("keeps nested text resources intact when importing and when repairing only SKILL.md", async () => {
+  const files = [
+    {
+      path: "assets/brand/चिह्न.svg",
+      text: '<svg xmlns="http://www.w3.org/2000/svg"><title>चिह्न</title></svg>',
+    },
+    { path: "templates/email/invoice.html.j2", text: "\uFEFF<p>{{ customer }}</p>\r\n" },
+    { path: "templates/email/fields.yaml", text: "fields:\n  - customer\n" },
+  ];
+  const document = text + "\nSee assets/brand/चिह्न.svg and [invoice](templates/email/invoice.html.j2).";
+  const plan = await readSkill([skill(document), ...files.map((f) => local("Client/" + f.path, f.text))]);
+  expect(plan.instructions("client-review")).toBe(document.replace("Client review", "client-review"));
+  expect(plan.files).toEqual(files);
+
+  const repaired = await readSkill([local("SKILL.md", document)], { keep: plan.files });
+  expect(repaired.files).toEqual(files);
+});
+
 it("rejects a malformed header, repeated name, empty procedure or second skill", async () => {
   for (const bad of [
     "wrong",
@@ -44,6 +63,11 @@ it("rejects missing references, scripts, binary or invalid text, unsafe paths an
     local("Client/run.py"),
     local("Client/.env"),
     local("Client/credentials.json"),
+    local("Client/templates/credentials/options.yaml"),
+    local("Client/templates/settings.yaml", "authorization: example"),
+    local("Client/templates/start.j2", "\uFEFF#!/bin/sh\necho no"),
+    local("Client/templates/start.js"),
+    local("Client/assets/brand.svg", new Uint8Array([255])),
     local("Client/note.json", JSON.stringify({ authorization: "example" })),
     local("Other/file.txt"),
     local("Client/../x.md"),
@@ -73,6 +97,7 @@ it("limits count and size before reading any bytes", async () => {
   for (const files of [
     [skill(text.repeat(2000))],
     [skill(), local("Client/big.txt", "x".repeat(1_000_001))],
+    [skill(), local("Client/templates/large.jinja2", "é".repeat(500_001))],
     [skill(), ...Array.from({ length: 51 }, (_, i) => local("Client/" + i + ".md"))],
   ]) {
     await expect(readSkill(files)).rejects.toThrow(/200 KB/);

@@ -16,8 +16,8 @@ export const fileSkillHi = {
     "भरोसेमंद SKILL.md, कौशल फ़ोल्डर या पैक चुनें। इंस्टॉल करने से पहले आप कौशल जाँचेंगे।",
   "Choose SKILL.md to keep supporting files, or a whole folder to replace them. You’ll review all changes first.":
     "सहायक फ़ाइलें रखने के लिए SKILL.md चुनें या उन्हें बदलने के लिए पूरा फ़ोल्डर चुनें। पहले आप सारे बदलाव देखेंगे।",
-  "Choose one skill folder or a pack with one folder per skill. Shared files must be Markdown, TXT, JSON or CSV.":
-    "एक कौशल फ़ोल्डर या ऐसा पैक चुनें जिसमें हर कौशल का अलग फ़ोल्डर हो। साझा फ़ाइलें Markdown, TXT, JSON या CSV होनी चाहिए।",
+  "Choose one skill folder or a pack with one folder per skill. Use supported text formats for shared files.":
+    "एक कौशल फ़ोल्डर या ऐसा पैक चुनें जिसमें हर कौशल का अलग फ़ोल्डर हो। साझा फ़ाइलों के लिए मान्य टेक्स्ट फ़ॉर्मैट इस्तेमाल करें।",
   "A reference points to a file outside this skill. Choose the whole pack and keep that file outside the other skill folders.":
     "एक ज़रूरी फ़ाइल इस कौशल के फ़ोल्डर से बाहर है। पूरा पैक चुनें और उस फ़ाइल को दूसरे कौशलों के फ़ोल्डरों से बाहर रखें।",
   "This skill has a file with the same path as a shared file. Rename one of them first.":
@@ -59,8 +59,8 @@ export const fileSkillHi = {
   "Choose SKILL.md": "SKILL.md चुनें",
   "Skill folder": "कौशल का फ़ोल्डर",
   "Choose folder": "फ़ोल्डर चुनें",
-  "Supporting files can be Markdown, TXT, JSON or CSV. Leave out scripts and sign-in details.":
-    "सहायक फ़ाइलें Markdown, TXT, JSON या CSV हो सकती हैं। स्क्रिप्ट और साइन इन की जानकारी शामिल न करें।",
+  "Review supporting files as text, including YAML, HTML, SVG and template files. Leave out scripts and sign-in details.":
+    "YAML, HTML, SVG और टेम्पलेट समेत सहायक फ़ाइलों को टेक्स्ट के रूप में जाँचें। स्क्रिप्ट और साइन इन की जानकारी शामिल न करें।",
   "You’ll review the files on this device before anything is added to your workspace.":
     "कार्यक्षेत्र में कुछ भी जोड़ने से पहले आप इसी डिवाइस पर फ़ाइलें देखेंगे।",
   "Review skill": "कौशल जाँचें",

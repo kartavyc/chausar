@@ -309,7 +309,9 @@ function Picker({
             </Button>
           </div>
           <p className="mt-3 text-sm text-fg2">
-            {t("Supporting files can be Markdown, TXT, JSON or CSV. Leave out scripts and sign-in details.")}
+            {t(
+              "Review supporting files as text, including YAML, HTML, SVG and template files. Leave out scripts and sign-in details.",
+            )}
           </p>
         </div>
         {reading && <Waiting />}

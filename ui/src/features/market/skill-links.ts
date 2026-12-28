@@ -49,6 +49,8 @@ const devicePath = /(?:^|[\s('<"/\x60])(?:file:\/{1,3}|[a-z]:[/\\]|~\/)/iu;
  * path to leave the text alone, or undefined when the file was not chosen.
  */
 export function followLinks(text: string, find: (path: string) => string | undefined): string {
+  const bom = text.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const source = text.slice(bom.length);
   const follow = (whole: string) => {
     const link = whole.split(/[?#]/)[0]!;
     let path: string;
@@ -63,7 +65,7 @@ export function followLinks(text: string, find: (path: string) => string | undef
     if (next === undefined) throw /(?:^|\/)\.\.(?:\/|$)/.test(path) ? outside() : missing();
     return next === path ? whole : next + whole.slice(link.length);
   };
-  const result = text.replace(
+  const result = source.replace(
     reference,
     (
       _,
@@ -83,8 +85,8 @@ export function followLinks(text: string, find: (path: string) => string | undef
     },
   );
   // Anything left that leaves the folder, such as a whole directory, could not be checked.
-  const rest = text.replace(reference, " ");
+  const rest = source.replace(reference, " ");
   if (devicePath.test(rest)) throw missing();
   if (parentPath.test(rest)) throw outside();
-  return result;
+  return bom + result;
 }

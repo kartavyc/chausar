@@ -1,8 +1,11 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type { Skill } from "@/contracts";
 import { EngineError } from "@/engine";
 import { skillFolders } from "@/features/market/skill-file";
 import { packSaveInput, packTarget, readPack, savePack, type PackWrite } from "@/features/market/skill-pack";
+import { compareFiles, SupportingChanges } from "@/features/market/skill-revision";
 
 const source = "---\nname: Review\ndescription: Check the date.\n---\nCompare the dates.";
 const plan = { name: "review", instructions: () => source, files: [] };
@@ -82,6 +85,57 @@ it("keeps one skill's broken shared reference from stopping the others", async (
     { folder: "Good", plan: { files: [{ path: "shared/dates.md", text: "Agreed dates" }] } },
     { folder: "Lost", error: expect.stringMatching(/reference/) },
   ]);
+});
+
+it("reviews nested templates and linked shared assets as text and passes that exact preview to save", async () => {
+  const template = { path: "templates/email/quote.html", text: "<p>{{ total }}</p>\r\n" };
+  const guide = { path: "shared/guide.md", text: "\uFEFF[mark]: art/mark.svg\n" };
+  const mark = { path: "shared/art/mark.svg", text: "<svg><title>Mark</title></svg>" };
+  const unused = local("Pack/shared/unused.css", "p { color: green }");
+  const readUnused = vi.spyOn(unused, "arrayBuffer");
+  const [entry] = await readPack(
+    skillFolders([
+      local("Pack/Review/SKILL.md", source + "\nRead [guide](../shared/guide.md)."),
+      local("Pack/Review/" + template.path, template.text),
+      local("Pack/" + guide.path, guide.text),
+      local("Pack/" + mark.path, mark.text),
+      unused,
+    ]),
+  );
+  if (!entry || "error" in entry) throw new Error("Expected a pack preview");
+  expect(readUnused).not.toHaveBeenCalled();
+  expect(entry.plan.files).toEqual([template, guide, mark]);
+  expect(entry.plan.instructions("review")).toContain("[guide](shared/guide.md)");
+
+  const previous = { ...skill, current: { ...skill.current!, files: [{ ...template, text: "<p>Old</p>" }] } };
+  const rows = compareFiles(previous.current, entry.plan);
+  expect(rows.map(({ state, path }) => [state, path])).toEqual([
+    ["Changed", template.path],
+    ["Added", guide.path],
+    ["Added", mark.path],
+  ]);
+  const html = renderToStaticMarkup(createElement(SupportingChanges, { rows, version: 1 }));
+  expect(html).toContain("&lt;p&gt;{{ total }}&lt;/p&gt;");
+  expect(html).toContain("&lt;svg&gt;&lt;title&gt;Mark&lt;/title&gt;&lt;/svg&gt;");
+  expect(html).not.toContain("<svg");
+
+  const target = packTarget("review", entry.plan, previous, previous);
+  if (target.kind !== "update") throw new Error("Expected a guarded update");
+  expect(packSaveInput("review", entry.plan, target)).toMatchObject({
+    id: skill.id,
+    expected_version: 1,
+    files: [template, guide, mark],
+  });
+  const input = packSaveInput("review", entry.plan, { kind: "install" });
+  const save = vi.fn().mockResolvedValue({ ...skill, current: { ...skill.current, files: input.files } });
+  const [result] = await savePack([{ folder: entry.folder, name: "review", input }], save, () => true);
+  expect(result?.kind).toBe("saved");
+  expect(save).toHaveBeenCalledExactlyOnceWith({
+    create_only: true,
+    origin: "skill-file",
+    skill_md: entry.plan.instructions("review"),
+    files: [template, guide, mark],
+  });
 });
 
 it("only prepares guarded writes for reviewed names and revisions", () => {

@@ -22,4 +22,17 @@ describe("the marketplace's own words", () => {
       "अस्वीकृत संस्करण दोबारा भेजने से पहले उसमें बदलाव करें।",
     );
   });
+  it("localises text resource selection and pack guidance", () => {
+    prefs.set({ ...prefs.get(), language: "hi" });
+    expect(
+      t(
+        "Review supporting files as text, including YAML, HTML, SVG and template files. Leave out scripts and sign-in details.",
+      ),
+    ).toMatch(/सहायक फ़ाइलों को टेक्स्ट/);
+    expect(
+      t(
+        "Choose one skill folder or a pack with one folder per skill. Use supported text formats for shared files.",
+      ),
+    ).toMatch(/साझा फ़ाइलों के लिए मान्य टेक्स्ट/);
+  });
 });

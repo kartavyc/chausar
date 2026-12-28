@@ -116,13 +116,14 @@ const plainPath = (path: string) =>
 function checkPath(path: string) {
   check(path);
   if (
-    /(?:^|[/_. -])(?:credentials?|cookies?|secrets?|passwords?|tokens?|private[_-]?key)(?:[_. -]|$)/i.test(
+    /(?:^|[/_. -])(?:credentials?|cookies?|secrets?|passwords?|tokens?|private[_-]?key)(?:[/_. -]|$)/i.test(
       path,
     )
   )
     throw unsafe();
 }
-const plainFile = /\.(?:md|txt|csv|json)$/i;
+// Markup and templates use the same text-only storage as Markdown and checklists.
+const resourceFile = /\.(?:md|txt|csv|json|ya?ml|toml|xml|html?|css|svg|mustache|hbs|liquid|j2|jinja2?)$/i;
 const packNote = /^(?:readme\.md|licen[cs]e(?:\.txt|\.md)?)$/i;
 const pathKey = (path: string) => path.normalize().toLowerCase();
 
@@ -137,7 +138,7 @@ export const maxPackFiles = 512;
 const packError = () =>
   new Error(
     t(
-      "Choose one skill folder or a pack with one folder per skill. Shared files must be Markdown, TXT, JSON or CSV.",
+      "Choose one skill folder or a pack with one folder per skill. Use supported text formats for shared files.",
     ),
   );
 
@@ -177,11 +178,11 @@ export function skillFolders(input: FileList | File[]): SkillFolder[] {
       return group ? [group] : [];
     });
     // Hold a file outside every skill without reading it. It is only read
-    // for a skill that links to it. Decline the pack if it is not plain text.
+    // for a skill that links to it. Check the file type before offering the pack.
     if (!matches.length) {
       const name = path.slice(root.length + 1);
-      if (packNote.test(name) && !plainFile.test(name)) continue;
-      if (parts.length > 10 || !plainPath(name) || !plainFile.test(name) || paths.has(pathKey(path)))
+      if (packNote.test(name) && !resourceFile.test(name)) continue;
+      if (parts.length > 10 || !plainPath(name) || !resourceFile.test(name) || paths.has(pathKey(path)))
         throw packError();
       checkPath(name);
       paths.add(pathKey(path));
@@ -197,12 +198,16 @@ export function skillFolders(input: FileList | File[]): SkillFolder[] {
 async function readText(file: File) {
   let text;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
   } catch {
     throw unsafe();
   }
-  check(text);
+  checkResourceText(text);
   return text;
+}
+function checkResourceText(text: string) {
+  // Keep a UTF-8 BOM in the saved resource, while scanning all the source that follows it.
+  check(text.replace(/^\uFEFF/u, ""));
 }
 // Skills in a pack often link to the same file. Read and hold its text once.
 const sharedText = new WeakMap<File, Promise<string>>();
@@ -231,7 +236,7 @@ export async function readSkill(
     if (seen.has(pathKey(path))) throw unsafe();
     seen.add(pathKey(path));
     const main = /^skill\.md$/i.test(path);
-    if (!main && (!plainFile.test(path) || /\/skill\.md$/i.test(path))) throw unsafe();
+    if (!main && (!resourceFile.test(path) || /\/skill\.md$/i.test(path))) throw unsafe();
     if (main ? file.size > 200000 : (total += file.size) > 1000000) throw large();
     return { file, path, main };
   });
@@ -247,7 +252,7 @@ export async function readSkill(
   if (!root && input.length === 1 && options.keep) {
     for (const file of options.keep) {
       check(file.path);
-      check(file.text);
+      checkResourceText(file.text);
       files.push(file);
     }
   }
