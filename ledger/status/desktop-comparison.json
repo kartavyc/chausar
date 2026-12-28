@@ -138,8 +138,8 @@
       {
         "id": "OB-agents-023",
         "status": "partial",
-        "file": "crates/server/src/transfer/pack.rs",
-        "note": "An export moves a workspace. There is no single archive for every agent and server setting across hosts."
+        "file": "ui/tests/e2e/instance-transfer.spec.ts",
+        "note": "A single owner archive moves custom agents, reviewed skills, paused routines and an optional language setting. It omits account configuration, credentials, files, history and other server settings."
       },
       {
         "id": "OB-agents-024",
@@ -373,7 +373,7 @@
         "id": "OB-messaging-027",
         "status": "partial",
         "file": "ui/tests/e2e/chat-import.spec.ts",
-        "note": "Import selected text from a local ChatGPT export or a Codex or Claude JSONL. The app does not continuously sync provider sessions or import Grok."
+        "note": "Owners can review and import a local ChatGPT export, Codex or Claude JSONL and Grok ACP replay. Automatic backfill of provider sessions remains open."
       },
       {
         "id": "OB-messaging-028",
@@ -461,9 +461,9 @@
       },
       {
         "id": "OB-workspace-010",
-        "status": "partial",
-        "file": "crates/agents/src/context.rs",
-        "note": "Turns include a summary and recent messages. The same channel task snapshot and text budget are unconfirmed."
+        "status": "tested",
+        "file": "crates/engine/tests/channel_context.rs",
+        "note": "Three engine checks exercise the bounded channel packet, recent turns, summary and room-scoped task state."
       },
       {
         "id": "OB-workspace-011",
@@ -479,9 +479,9 @@
       },
       {
         "id": "OB-workspace-013",
-        "status": "partial",
-        "file": "ui/tests/e2e/task-handoff.spec.ts",
-        "note": "Search and filter tasks, compare agents and follow links between a completed task and related work. Owners can review a specific excerpt before assigning a follow-up. Side conversations remain in Chat."
+        "status": "tested",
+        "file": "ui/tests/e2e/work-side-chats.spec.ts",
+        "note": "Find side conversations and tasks in one Work list, filter the results and reopen the source in English and Hindi."
       },
       {
         "id": "OB-workspace-014",
@@ -491,9 +491,9 @@
       },
       {
         "id": "OB-workspace-015",
-        "status": "partial",
-        "file": "crates/business/tests/briefing.rs",
-        "note": "A daily briefing covers business records. It does not provide a selectable period across all agents on a server."
+        "status": "tested",
+        "file": "ui/tests/e2e/activity-recap.spec.ts",
+        "note": "Choose a period and review activity across agents in the current workspace. Tests cover date boundaries and reader privacy."
       },
       {
         "id": "OB-workspace-016",
@@ -2879,9 +2879,9 @@
         "id": "RZ-072",
         "area": "Connections",
         "name": "Offer a reconnect card after a tool loses authorization",
-        "status": "partial",
-        "file": "ui/tests/e2e/requested-account.spec.ts",
-        "note": "A request can direct the owner back to the intended account without substituting a mailbox. Deduplicating repeated MCP failures and offering a fresh card after a second outage remain unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-mcp-reconnect.spec.ts",
+        "note": "A loopback tool that loses authorization offers a single reconnect action for the exact account. A second outage after recovery creates a fresh card without replaying work.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-reconnect-card.ts"
         ]
@@ -2958,9 +2958,9 @@
         "id": "RZ-079",
         "area": "Connections",
         "name": "Keep tool sessions for the right run and account",
-        "status": "partial",
-        "file": "crates/connect/src/mcp.rs",
-        "note": "The client pool is keyed by server ID. Rakazo separates anonymous and token sessions by run and lets runs share an OAuth session. Matching run-end cleanup is unverified.",
+        "status": "tested",
+        "file": "crates/connect/src/mcp/sessions/tests.rs",
+        "note": "Four local tests cover run isolation, sharing within the same OAuth grant, run and form cleanup, long requests, revocation and idle expiry.",
         "upstream": [
           "packages/adapters/src/integrations/installed-connectors.ts",
           "packages/adapters/src/mcp/remote-mcp.ts",
@@ -3336,9 +3336,9 @@
         "id": "RZ-111",
         "area": "Approvals",
         "name": "Set account approval defaults and override them by space",
-        "status": "partial",
-        "file": "crates/kernel/src/policy.rs",
-        "note": "Local rules and autonomy apply to workspaces and agents. There is no matching account layer that a space can follow, customize and rejoin.",
+        "status": "tested",
+        "file": "ui/tests/e2e/approval-defaults.spec.ts",
+        "note": "An owner can set the account default, customize one workspace and rejoin. Local tests check tightening during an approval and preserving stricter rules.",
         "upstream": [
           "packages/db/src/bots/approval-settings.ts",
           "docs/approvals.md"
@@ -3482,7 +3482,7 @@
         "name": "Install a page as a standalone desktop launcher",
         "status": "partial",
         "file": "crates/dashboards/tests/desktop_page.rs",
-        "note": "Page launchers are scoped to the approved version and login. Tests cover read access. Removing stale launchers after archival awaits a new run. Installed launch on each OS remains unverified.",
+        "note": "Local checks cover scoped launcher access and stale launcher removal on archive. Installation and native launch across operating systems are unverified.",
         "upstream": [
           "apps/desktop/src/main/page-apps/page-app-installer.ts",
           "apps/desktop/src/main/page-apps/launchers.ts",
@@ -3647,9 +3647,9 @@
         "id": "RZ-137",
         "area": "Pages & media",
         "name": "Print a page to PDF from its viewer",
-        "status": "partial",
-        "file": "ui/tests/e2e/dashboard-present.spec.ts",
-        "note": "Presentation and standalone download are available. A page-specific print action and pagination of long charts and tables in a PDF remain unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/dashboard-print.spec.ts",
+        "note": "Desktop tests use print media and Chromium PDF output to check long charts and tables, page boundaries and controls hidden from print.",
         "upstream": [
           "apps/web/src/components/pages/DownloadPdfButton.tsx"
         ]
@@ -3670,9 +3670,9 @@
         "id": "RZ-139",
         "area": "Agent work",
         "name": "Submit a bot template for server review and withdraw a release",
-        "status": "partial",
-        "file": "ui/tests/e2e/market-sharing.spec.ts",
-        "note": "Host review, requested changes and withdrawal are covered for a skill. A bot release containing only its instructions, safe routines and referenced skills needs a separate fixture.",
+        "status": "tested",
+        "file": "ui/tests/e2e/market-agent-sharing.spec.ts",
+        "note": "Review and withdraw an agent release with a selected set of skills and routines. Local installation keeps skills subject to review and routines paused.",
         "upstream": [
           "apps/api/src/bots/bot-template-shares.ts",
           "docs/bots-and-chats.md"
@@ -3708,9 +3708,9 @@
         "id": "RZ-142",
         "area": "Agent work",
         "name": "Restore an earlier instruction version from bot settings",
-        "status": "partial",
-        "file": "ui/tests/e2e/agent-profile-edit.spec.ts",
-        "note": "Profile saves compare against the exact reviewed version. That prevents stale edits but does not provide a browser of older instructions with one-click restore.",
+        "status": "tested",
+        "file": "ui/tests/e2e/agent-instruction-history.spec.ts",
+        "note": "Review and restore a previous instruction version in English and Hindi. Stale requests leave newer instructions intact.",
         "upstream": [
           "apps/web/src/pages/shell/bots/instruction-settings.tsx"
         ]
