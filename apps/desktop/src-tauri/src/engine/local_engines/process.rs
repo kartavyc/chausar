@@ -23,6 +23,10 @@ fn command(engine: &Engine, home: &Path) -> Command {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    // Integration fixtures may live outside the system temp directory. Their
+    // throwaway children must never ask the OS credential store for a key.
+    #[cfg(test)]
+    cmd.env("CHAUSAR_KEY", "file");
     #[cfg(unix)]
     cmd.env("PATH", "/usr/bin:/bin");
     #[cfg(windows)]

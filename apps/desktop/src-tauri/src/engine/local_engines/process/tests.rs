@@ -12,6 +12,7 @@ fn launch_uses_only_the_bundled_command_and_an_isolated_home() {
     assert!(env.iter().all(|name| matches!(
         name.as_ref(),
         "CHAUSAR_HOME"
+            | "CHAUSAR_KEY"
             | "HOME"
             | "USERPROFILE"
             | "CODEX_HOME"
