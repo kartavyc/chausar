@@ -1,7 +1,9 @@
 //! Host-only folder grants for one main team chat and its discussions.
 
+mod links;
 use crate::{agent::dirs, queue::openai};
 use chausar_kernel::{ById, Code, Ctx, Effect, Error, Op, Result, Setup};
+use links::{Links, linked};
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -163,26 +165,11 @@ fn overlaps(a: &Path, b: &Path) -> bool {
         || identity(a).is_some_and(|key| b.ancestors().any(|p| identity(p) == Some(key)))
 }
 
-fn linked(db: &Connection) -> Result<Vec<PathBuf>> {
-    // A workspace Link can already make the same directory available to a broader audience.
-    let mut q = db.prepare_cached("SELECT DISTINCT disk_path FROM file_links")?;
-    let mut paths = Vec::new();
-    for raw in q.query_map([], |r| r.get::<_, String>(0))? {
-        let path = PathBuf::from(raw?);
-        if let Ok(real) = path.canonicalize()
-            && real != path
-        {
-            paths.push(real);
-        }
-        paths.push(path);
-    }
-    Ok(paths)
-}
-
-fn available(db: &Connection, root: &Root, links: &[PathBuf]) -> bool {
-    root.path.to_str().and_then(|p| project(db, p)).is_some_and(|current| {
-        same_directory(root, &current) && !links.iter().any(|link| overlaps(&current.path, link))
-    })
+fn available(db: &Connection, root: &Root, links: &Links) -> bool {
+    root.path
+        .to_str()
+        .and_then(|p| project(db, p))
+        .is_some_and(|current| same_directory(root, &current) && links.permits(&current))
 }
 
 /// Resolve the saved roots in the current database snapshot. The caller checks
@@ -252,9 +239,9 @@ fn current(
     id: &str,
     expected: &str,
     paths: &[String],
-) -> Result<(Vec<Root>, Vec<bool>, Vec<PathBuf>)> {
+) -> Result<(Vec<Root>, Vec<bool>, Links)> {
     let Some((previous, saved)) = saved(db, ws, id)? else { return Err(changed()) };
-    let links = if saved.is_empty() && paths.is_empty() { Vec::new() } else { linked(db)? };
+    let links = if saved.is_empty() && paths.is_empty() { Links::Clear } else { linked(db)? };
     let availability: Vec<_> = saved.iter().map(|root| available(db, root, &links)).collect();
     if expected != revision(id, &previous, &saved, &availability)? {
         return Err(changed());
@@ -267,7 +254,7 @@ fn proposal(
     paths: &[String],
     saved: &[Root],
     availability: &[bool],
-    links: &[PathBuf],
+    links: &Links,
 ) -> Result<Vec<Root>> {
     let unavailable = || Error::invalid("Remove unavailable folders before saving.");
     let mut picked: Vec<Root> = Vec::with_capacity(paths.len());
@@ -285,7 +272,7 @@ fn proposal(
             }
             root.id = old.id.clone();
         }
-        if links.iter().any(|link| overlaps(&root.path, link)) {
+        if !links.permits(&root) {
             return Err(invalid_folder());
         }
         if picked.iter().any(|other| overlaps(&root.path, &other.path)) {
@@ -370,7 +357,7 @@ pub(super) fn register(s: &mut Setup) {
             c.read(|db| {
                 let snapshot = db.unchecked_transaction()?;
                 let (generation, saved) = channel(&snapshot, ws, &i.id)?;
-                let links = if saved.is_empty() { Vec::new() } else { linked(&snapshot)? };
+                let links = if saved.is_empty() { Links::Clear } else { linked(&snapshot)? };
                 let availability: Vec<_> =
                     saved.iter().map(|root| available(&snapshot, root, &links)).collect();
                 let revision = revision(&i.id, &generation, &saved, &availability)?;
