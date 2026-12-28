@@ -92,30 +92,37 @@ async fn manual_shortening_works_without_a_persistent_session_and_keeps_an_overs
     let last = "Keep this latest request exact. ".repeat(1400);
     ask(&d, &chat, &first).await;
     // A stateless provider returns no session id. The scripted adapter creates one even when disabled.
-    d.k.db()
-        .write(|tx| {
-            tx.execute("UPDATE agent_sessions SET session=NULL WHERE conversation_id=?", [&chat])?;
-            Ok(())
-        })
-        .expect("stateless");
+    let clear_scripted_session = || {
+        d.k.db()
+            .write(|tx| {
+                tx.execute("UPDATE agent_sessions SET session=NULL WHERE conversation_id=?", [&chat])?;
+                Ok(())
+            })
+            .expect("stateless")
+    };
+    clear_scripted_session();
+    // An exchange that still contains the latest request must stay intact.
+    assert_eq!(d.ok("conversations.compact", q.clone()).await["queued"], false);
+    ask(&d, &chat, "The logo belongs on every page.").await;
+    clear_scripted_session();
     let view = d.ok("conversations.context", q.clone()).await;
     assert_eq!(view["agents"][0]["reported"], false);
     assert_eq!(view["agents"][0]["session"], false);
     assert!(view["agents"][0]["percent"].is_null());
     assert_eq!(d.ok("conversations.compact", q.clone()).await["queued"], true);
     assert!(d.ok("conversations.context", q.clone()).await["summary"].is_null());
-    assert_eq!(d.brain.seen().len(), 1);
+    assert_eq!(d.brain.seen().len(), 2);
     ask(&d, &chat, &last).await;
     let seen = d.brain.seen();
-    assert_eq!(seen.len(), 3);
-    assert!(seen[1].system.contains(SUMMARY));
-    assert!(seen[1].text().contains("blue logo"));
-    assert!(!seen[1].text().contains("latest request"));
-    assert!(seen[2].text().contains(last.trim()));
+    assert_eq!(seen.len(), 4);
+    assert!(seen[2].system.contains(SUMMARY));
+    assert!(seen[2].text().contains("blue logo"));
+    assert!(!seen[2].text().contains("latest request"));
+    assert!(seen[3].text().contains(last.trim()));
     let view = d.ok("conversations.context", q).await;
     assert_eq!(view["summary"], "Use a blue logo.");
     assert_eq!(view["agents"][0]["compact_next"], false);
-    assert_eq!(d.said(&chat).await.len(), 4);
+    assert_eq!(d.said(&chat).await.len(), 6);
 }
 
 #[tokio::test(flavor = "multi_thread")]

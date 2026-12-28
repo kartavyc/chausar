@@ -147,6 +147,8 @@ const WORK: &[&str] = &[
     "conversations",
     "conversation_agents",
     "agent_sessions",
+    // The session insert/resume triggers retain the runtime binding for later privacy deletion.
+    "agent_session_history",
 ];
 
 /// Looks at something that has one standing row, and makes that row the first time. And one look that an agent gets
