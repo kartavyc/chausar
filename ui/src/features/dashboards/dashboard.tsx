@@ -43,6 +43,7 @@ import { isPin, hasPins } from "./pinned";
 import { LiveButton, LiveDashboard } from "./live";
 import { DesktopPages } from "./desktop-pages";
 import { PageRoutines } from "./page-routine";
+import { PrintPage } from "./print-page";
 
 export default function DashboardScreen({ params }: ScreenProps) {
   const id = params.id ?? "";
@@ -139,6 +140,15 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
             />
           )}
           {page && <Present d={d} start={page} show={presenting} setShow={present} />}
+          {page && (
+            <PrintPage
+              key={JSON.stringify([page.id, d.version])}
+              dashboard={d}
+              page={page}
+              data={online && !data.error ? data.data : undefined}
+              loading={online && data.fetchStatus === "fetching" && data.isPending}
+            />
+          )}
           {page && <LiveButton dashboard={d} page={page.id} />}
           {page?.id && (
             <DesktopPages

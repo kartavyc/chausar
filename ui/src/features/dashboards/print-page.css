@@ -1,0 +1,174 @@
+/* Measure charts at the paper width while keeping the print document off screen. */
+[data-dashboard-print] {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 175mm;
+  height: 0;
+  visibility: hidden;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+@page dashboard {
+  margin: 12mm;
+}
+
+@media print {
+  [data-dashboard-private],
+  body:has(> [data-dashboard-print]) > :not([data-dashboard-print]) {
+    display: none !important;
+  }
+
+  html:has([data-dashboard-print]),
+  body:has(> [data-dashboard-print]) {
+    height: auto;
+    overflow: visible;
+    background: white;
+  }
+
+  [data-dashboard-print] {
+    --bg: white;
+    --surface: white;
+    --inner: #f6f7f8;
+    --hover: #eceef0;
+    --line: #d5d8dc;
+    --line-strong: #aeb4ba;
+    --fg: #16181b;
+    --fg2: #3d4146;
+    --mute: #5c6168;
+    --accent-text: #0b7a45;
+    --accent-soft: #e6f6ef;
+    --chart-ink: var(--fg);
+    --chart-rest: #868c93;
+    --c1: #2f5bd3;
+    --c2: #b8621c;
+    --c3: #7c3aed;
+    --c4: #6b7f1a;
+    --c5: #b03d78;
+    page: dashboard;
+    position: static;
+    max-width: 100%;
+    height: auto;
+    margin-inline: auto;
+    visibility: visible;
+    overflow: visible;
+    color-scheme: light;
+    color: var(--fg);
+    font-size: 10pt;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  [data-dashboard-print] > header {
+    margin-bottom: 5mm;
+    break-inside: avoid;
+    break-after: avoid;
+  }
+
+  [data-dashboard-print] > section {
+    display: block;
+    margin-bottom: 5mm;
+    padding: 0;
+    border: none;
+  }
+
+  [data-dashboard-print] :is(h1, h2, h3, h4, h5, h6, header) {
+    break-after: avoid;
+  }
+
+  [data-dashboard-print] h1 {
+    font-size: 18pt;
+  }
+
+  [data-dashboard-print] h2 {
+    font-size: 13pt;
+  }
+
+  [data-dashboard-print] :is(.truncate, .line-clamp-3) {
+    display: block;
+    white-space: normal;
+    overflow: visible;
+  }
+
+  [data-dashboard-print] :is(.overflow-auto, .overflow-x-auto) {
+    max-height: none;
+    overflow: visible;
+  }
+
+  [data-dashboard-print] :is(ul.flex-col, ul[data-rows]) {
+    display: block;
+  }
+
+  [data-dashboard-print] ul.flex-col > li + li {
+    margin-top: 1.5mm;
+  }
+
+  [data-dashboard-print] :is(tr, li, blockquote, div:has(> svg[viewBox])) {
+    break-inside: avoid;
+  }
+
+  [data-dashboard-print] :is(figure svg, svg[role="img"]) {
+    min-width: 0 !important;
+    max-width: 100%;
+    height: auto;
+    max-height: 155mm;
+  }
+
+  [data-dashboard-print] figure > div[style*="height"] {
+    height: auto !important;
+  }
+
+  [data-dashboard-print] :is(button, input, select) {
+    display: none;
+  }
+
+  [data-dashboard-print] table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: 9pt;
+  }
+
+  [data-dashboard-print] thead {
+    position: static;
+    display: table-header-group;
+    break-inside: avoid;
+  }
+
+  [data-dashboard-print] :is(th, td) {
+    padding: 1.25mm 2mm;
+    border-bottom: 1px solid var(--line);
+    text-align: start;
+    vertical-align: top;
+  }
+
+  [data-dashboard-print] :is(th, td).text-right {
+    text-align: end;
+  }
+
+  [data-dashboard-print] th {
+    background: var(--inner);
+  }
+
+  .dashboard-print-report :is(p, table, ul, ol, dl, figure, blockquote, pre, hr) {
+    margin-block: 2.5mm;
+  }
+
+  .dashboard-print-report :is(ol, ul, blockquote) {
+    padding-inline-start: 5mm;
+  }
+
+  .dashboard-print-report ol {
+    list-style: decimal;
+  }
+
+  .dashboard-print-report ul {
+    list-style: disc;
+  }
+
+  [data-dashboard-print] pre {
+    white-space: pre-wrap;
+  }
+}

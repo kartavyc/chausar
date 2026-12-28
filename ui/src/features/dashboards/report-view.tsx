@@ -5,7 +5,7 @@ import { useStatus } from "@/engine";
 import { t } from "@/i18n";
 import { Waiting } from "@/kit";
 import { ReportTables } from "./report-tables";
-import { reportOf } from "./report-data";
+import { renderedReport, reportOf } from "./report-data";
 
 /** Only the server's rendered document, never source text. Keep scroll and selection
  * across refreshes, even when an unrelated page has advanced the board version. */
@@ -36,16 +36,7 @@ export function ReportView({
 }) {
   const status = useStatus();
   const widget = reportOf(page);
-  const slot = data?.[widget?.id ?? ""];
-  const response =
-    slot &&
-    typeof slot === "object" &&
-    "version" in slot &&
-    typeof slot.version === "number" &&
-    "html" in slot &&
-    typeof slot.html === "string"
-      ? { version: slot.version, html: slot.html }
-      : undefined;
+  const response = renderedReport(data?.[widget?.id ?? ""]);
   const html = response?.version === d.version ? response.html : undefined;
   // The board and its rendered data refresh independently. If data arrives
   // first, keep only an already displayed, byte-identical document until

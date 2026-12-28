@@ -5,3 +5,14 @@ export const reportOf = (page?: Page) => page?.widgets?.find((w) => w.kind === "
 export const hasReports = (board: Dashboard) => board.pages.some((page) => !!reportOf(page));
 export const cardPage = (page: Page) => !reportOf(page);
 export const firstCardPage = (board?: Dashboard) => String(board?.pages.findIndex(cardPage) ?? 0);
+
+export function renderedReport(slot: unknown) {
+  return slot &&
+    typeof slot === "object" &&
+    "version" in slot &&
+    typeof slot.version === "number" &&
+    "html" in slot &&
+    typeof slot.html === "string"
+    ? { version: slot.version, html: slot.html }
+    : undefined;
+}

@@ -9,6 +9,13 @@ import { yearHi } from "./year-hi";
 export const hi = {
   ...reportHi,
   ...pageRoutineHi,
+  "Print / Save PDF": "प्रिंट करें / PDF सहेजें",
+  "Live tables stay in the workspace.": "लाइव तालिकाएँ इसी कार्यस्थान में रहती हैं।",
+  "Add a note or chart to print this page. Live tables stay in the workspace.":
+    "इस पेज को प्रिंट करने के लिए कोई नोट या चार्ट जोड़ें। लाइव तालिकाएँ इसी कार्यस्थान में रहती हैं।",
+  "Refresh the dashboard and try printing again.": "डैशबोर्ड रीफ़्रेश करें और फिर से प्रिंट करने की कोशिश करें।",
+  "Printing is unavailable here. Open Chausar in a browser and try again.":
+    "यहाँ प्रिंट की सुविधा उपलब्ध नहीं है। Chausar को ब्राउज़र में खोलकर फिर से कोशिश करें।",
   "Review links": "लिंक देखें",
   "Review links for {name}": "{name} के लिंक देखें",
   "Back to source records": "मूल रिकॉर्ड पर लौटें",

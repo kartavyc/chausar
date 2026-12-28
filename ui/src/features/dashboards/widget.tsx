@@ -35,6 +35,9 @@ import { GoalLine } from "./goal";
 import { Comments } from "./notes";
 import { type Shaped, drill, shapeWidget } from "./shape";
 import { SourceRecords } from "./source-records";
+import { PrintTable } from "./print-content";
+import type { Column } from "@/kit/table";
+import { FileMarkdown } from "@/kit/markdown";
 
 const WORDS = { ...MONEY, ...PEOPLE };
 
@@ -45,21 +48,25 @@ export function Widget({
   data,
   loading,
   presenting = false,
+  printing = false,
 }: {
   w: W;
   d: Dashboard;
   data: unknown;
   loading: boolean;
   presenting?: boolean;
+  printing?: boolean;
 }) {
   const l = w.layout ?? { x: 0, y: 0, w: 6, h: 3 };
   const s = useMemo(() => shapeWidget(w, data), [w, data]);
   const [doing, setDoing] = useState<"edit" | "watch" | "talk" | null>(null);
-  const height = Math.max(120, l.h * 96 - 100);
+  const height = printing ? 220 : Math.max(120, l.h * 96 - 100);
+  const readOnly = presenting || printing;
   const compact = s.as === "stat" && l.h === 1;
   return (
     <section
       aria-label={t(w.title)}
+      data-dashboard-private={w.kind === "records" ? "" : undefined}
       className={cx(
         "flex min-w-0 flex-col rounded-lg border border-line bg-surface narrow:[grid-column:auto]! narrow:[grid-row:auto]!",
         compact ? "p-2" : "p-4",
@@ -76,22 +83,22 @@ export function Widget({
         >
           {t(w.title)}
         </h2>
-        {!presenting &&
+        {!readOnly &&
           !isPin(w) &&
           (s.as === "chart" || s.as === "stat" || (s.as === "note" && drill(w.query, {}))) && (
             <Drill key={d.version} title={t(w.title)} s={s} query={w.query} />
           )}
-        {!presenting && <Options d={d} w={w} act={setDoing} />}
+        {!readOnly && <Options d={d} w={w} act={setDoing} />}
       </header>
       <div className="min-h-0 flex-1 overflow-auto">
         {data === undefined && loading ? (
           <Waiting rows={2} />
         ) : w.kind === "records" ? (
-          <LiveTable w={w} data={data} presenting={presenting} />
+          <LiveTable w={w} data={data} presenting={readOnly} />
         ) : isPin(w) ? (
-          <PinnedData w={w} data={data} presenting={presenting} />
+          <PinnedData w={w} data={data} presenting={readOnly} printing={printing} />
         ) : (
-          <Body s={s} height={height} title={t(w.title)} presenting={presenting} />
+          <Body s={s} height={height} title={t(w.title)} presenting={presenting} printing={printing} />
         )}
       </div>
       {doing === "edit" &&
@@ -165,11 +172,13 @@ function Body({
   height,
   title,
   presenting,
+  printing,
 }: {
   s: Shaped;
   height: number;
   title: string;
   presenting: boolean;
+  printing: boolean;
 }) {
   switch (s.as) {
     case "stat":
@@ -246,7 +255,7 @@ function Body({
                   <Time at={r.updated_at} />
                 </>
               }
-              onOpen={!presenting && canOpen(r.type) ? () => openPanel(r.type, r.id) : undefined}
+              onOpen={!presenting && !printing && canOpen(r.type) ? () => openPanel(r.type, r.id) : undefined}
             />
           ))}
         </List>
@@ -256,7 +265,7 @@ function Body({
     case "goal":
       return <GoalLine g={s.goal} />;
     case "owed":
-      return <Owed title={title} owed={s.owed} presenting={presenting} />;
+      return <Owed title={title} owed={s.owed} presenting={presenting} printing={printing} />;
     case "insights":
       return s.list.length ? (
         <List>
@@ -268,6 +277,7 @@ function Body({
         <p className="text-sm text-mute">{t("Nothing needs attention")}</p>
       );
     case "text":
+      if (printing) return <FileMarkdown text={s.text} />;
       return presenting ? <p className="whitespace-pre-wrap">{s.text}</p> : <Markdown text={s.text} />;
     case "note":
       return <p className="text-sm text-mute">{s.text}</p>;
@@ -349,35 +359,47 @@ function Drill({ title, s, query }: { title: string; s: Shaped; query: unknown }
 }
 
 /** Open invoices, with who is to pay each. */
-function Owed({ title, owed, presenting }: { title: string; owed: Receivables; presenting: boolean }) {
+function Owed({
+  title,
+  owed,
+  presenting,
+  printing,
+}: {
+  title: string;
+  owed: Receivables;
+  presenting: boolean;
+  printing: boolean;
+}) {
   const { byId } = useCustomers();
-  return owed.invoices.length ? (
+  if (!owed.invoices.length) return <p className="text-sm text-mute">{t("Nobody owes you anything")}</p>;
+  const columns: Column<Receivables["invoices"][number]>[] = [
+    { id: "n", title: t("Invoice"), cell: (r) => r.number ?? t("Draft") },
+    { id: "who", title: t("Customer"), cell: (r) => byId.get(r.customer ?? "") ?? "–" },
+    {
+      id: "late",
+      title: t("Late"),
+      align: "right",
+      cell: (r) => (r.days_late > 0 ? t("{n} days", { n: r.days_late }) : t("Not yet due")),
+      sort: (r) => r.days_late,
+    },
+    {
+      id: "owed",
+      title: t("Owed"),
+      align: "right",
+      cell: (r) => money({ minor: r.minor, currency: r.currency }),
+      sort: (r) => r.minor,
+    },
+  ];
+  if (printing)
+    return <PrintTable label={title} rows={owed.invoices} id={(r) => r.invoice} columns={columns} />;
+  return (
     <Table
       label={title}
       rows={owed.invoices}
       id={(r) => r.invoice}
       className="max-h-full"
       onOpen={presenting ? undefined : (r) => openPanel("invoice", r.invoice)}
-      columns={[
-        { id: "n", title: t("Invoice"), cell: (r) => r.number ?? t("Draft") },
-        { id: "who", title: t("Customer"), cell: (r) => byId.get(r.customer ?? "") ?? "–" },
-        {
-          id: "late",
-          title: t("Late"),
-          align: "right",
-          cell: (r) => (r.days_late > 0 ? t("{n} days", { n: r.days_late }) : t("Not yet due")),
-          sort: (r) => r.days_late,
-        },
-        {
-          id: "owed",
-          title: t("Owed"),
-          align: "right",
-          cell: (r) => money({ minor: r.minor, currency: r.currency }),
-          sort: (r) => r.minor,
-        },
-      ]}
+      columns={columns}
     />
-  ) : (
-    <p className="text-sm text-mute">{t("Nobody owes you anything")}</p>
   );
 }
