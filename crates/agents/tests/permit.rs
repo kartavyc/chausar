@@ -220,6 +220,38 @@ async fn two_requests_at_once_are_answered_each_on_its_own() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn raising_autonomy_keeps_pending_native_requests_and_the_current_turn_reviewed() {
+    let d = Desk::new(Scripted::new([
+        ask(vec![command("first sample", true), command("second sample", true)], 30),
+        ask(vec![command("later sample", true)], 30),
+        answer("Finished."),
+    ]))
+    .await;
+    let agent = id(&d.lead().await);
+    d.ok("agents.update", json!({"id":agent,"autonomy":"suggest"})).await;
+    let run = text(&d.say(&d.chat().await, "Check the samples").await, "run_id");
+    let both = pending(&d, 2).await;
+    let first = both.iter().find(|a| a["input"]["act"]["what"] == "first sample").unwrap();
+    let second = both.iter().find(|a| a["input"]["act"]["what"] == "second sample").unwrap();
+
+    d.ok("agents.update", json!({"id":agent,"autonomy":"autonomous"})).await;
+    assert_eq!(d.run(&run).await["autonomy"], "suggest");
+    assert_eq!(state(&d, &id(first)).await, "pending");
+    assert_eq!(state(&d, &id(second)).await, "pending");
+    d.ok("approvals.answer", json!({"id":first["id"],"seen":first["facts"]["bound"],"approve":true})).await;
+    assert_eq!(state(&d, &id(second)).await, "pending");
+    d.ok("approvals.answer", json!({"id":second["id"],"approve":false})).await;
+
+    let later = pending(&d, 1).await.remove(0);
+    assert_eq!(later["input"]["act"]["what"], "later sample");
+    assert_eq!(state(&d, &id(first)).await, "done");
+    d.ok("approvals.answer", json!({"id":later["id"],"approve":false})).await;
+    d.until(&run, "done").await;
+    assert_eq!(results(&d), [json!("yes"), json!("no"), json!("no")]);
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn no_answer_in_time_is_no_and_the_card_is_withdrawn() {
     let d = Desk::new(Scripted::new([
         Step::Ask { acts: vec![command("sleep 1", false)], wait: Duration::from_millis(400) },

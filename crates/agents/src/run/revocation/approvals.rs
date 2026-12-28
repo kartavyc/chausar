@@ -8,6 +8,24 @@ use chausar_kernel::{Code, Error, Kernel, NewEvent, Result, Tx};
 use rusqlite::params;
 use serde_json::json;
 
+pub(super) fn revoke_native(tx: &Tx, run: &crate::run::Run) -> Result<()> {
+    crate::permit::abandoned(tx, &run.id)?;
+    // An approved native request still has to be validated before it can release the program.
+    // The validator has no side effects. Fail it even if it has already started.
+    let mut query = tx.prepare_cached(
+        "SELECT id FROM approvals WHERE workspace_id=?1 AND tool=?2 AND state='approved'
+         AND actor->>'$.kind'='agent' AND actor->>'$.run_id'=?3",
+    )?;
+    let ids = query
+        .query_map(params![run.workspace_id, crate::permit::OP, run.id], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in ids {
+        fail(tx, &id, Error::new(Code::Denied, REVOKED))?;
+        tx.wake_jobs(&format!("approval:{id}"))?;
+    }
+    Ok(())
+}
+
 pub(super) fn revoke(tx: &Tx, before: &Agent, after: &Agent, native_restricted: bool) -> Result<()> {
     // The settings edit and dispatch use the same database writer. Once dispatched, leave the
     // approval open for the handler's actual outcome and fence any further action durably.

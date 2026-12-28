@@ -179,19 +179,42 @@ async fn a_read_only_review_never_acquires_native_tools_during_an_autonomy_chang
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lower_non_suggest_level_withdraws_a_live_acp_permission() {
-    acp_downgrade(false).await;
+    acp_downgrade(PermissionStage::Pending).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lower_level_settles_a_native_permission_awaiting_validation() {
+    acp_downgrade(PermissionStage::Queued).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dispatched_acp_permission_stays_uncertain_after_the_downgrade() {
-    acp_downgrade(true).await;
+    acp_downgrade(PermissionStage::Dispatched).await;
 }
 
-async fn acp_downgrade(dispatched: bool) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PermissionStage {
+    Pending,
+    Queued,
+    Dispatched,
+}
+
+async fn acp_downgrade(stage: PermissionStage) {
     let place = PrivateDir::new().unwrap();
     let hub = ProviderHub::empty();
     hub.add(PROVIDER, "Sample ACP", acp_permission::runtime("command-stall", &place));
     let d = Desk::on(hub, Scripted::echo()).await;
+    if stage == PermissionStage::Queued {
+        d.k.db()
+            .write(|tx| {
+                tx.execute_batch(
+                    "CREATE TRIGGER pause_validation AFTER INSERT ON jobs WHEN NEW.kind='kernel.approved_call'
+                     BEGIN UPDATE jobs SET run_at=NEW.run_at+60000 WHERE id=NEW.id; END",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+    }
     let agent = id(&d.lead().await);
     d.ok("agents.update", json!({"id":agent,"autonomy":"autonomous"})).await;
     let run = text(&d.say(&d.chat().await, "Run a sample").await, "run_id");
@@ -208,8 +231,11 @@ async fn acp_downgrade(dispatched: bool) {
     .unwrap();
     let seen = testkit::seen(&card["id"]);
     let answer = json!({"id":card["id"],"seen":seen,"approve":true});
+    let dispatched = stage == PermissionStage::Dispatched;
+    if stage != PermissionStage::Pending {
+        assert_eq!(d.ok("approvals.answer", answer.clone()).await["state"], "approved");
+    }
     if dispatched {
-        d.ok("approvals.answer", answer.clone()).await;
         testkit::eventually("fixture received allow_once", || {
             std::fs::read_to_string(place.path().join("outcome")).is_ok_and(|s| s == "yes")
         })
@@ -220,8 +246,29 @@ async fn acp_downgrade(dispatched: bool) {
     assert_eq!(failed["error"]["code"], "uncertain");
     assert_eq!(failed["turn"], 1);
     if !dispatched {
+        let approval = d.ok("approvals.get", json!({"id":card["id"]})).await;
+        if stage == PermissionStage::Queued {
+            assert_eq!(approval["state"], "failed");
+            assert_eq!(approval["result"]["code"], "denied");
+            let key = format!("approved:{}", id(&card));
+            d.clock.advance(60_000);
+            testkit::eventually("revoked validation leaves the queue", || {
+                d.k.db()
+                    .read(|db| {
+                        Ok(db
+                            .prepare_cached("SELECT 1 FROM jobs WHERE dedupe=? AND state='done'")?
+                            .exists([&key])?)
+                    })
+                    .unwrap()
+            })
+            .await;
+            assert_eq!(d.ok("approvals.get", json!({"id":card["id"]})).await["result"], approval["result"]);
+        } else {
+            assert_eq!(approval["state"], "withdrawn");
+        }
         assert!(d.call("approvals.answer", answer).await.is_err());
         assert_ne!(std::fs::read_to_string(place.path().join("outcome")).ok().as_deref(), Some("yes"));
+        assert!(!place.path().join("acted").exists());
     }
     assert_eq!(
         revocations(&d, &run),

@@ -192,7 +192,7 @@ fn cut(
     crate::session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), provider)?;
     let active_turn = run.turn_open || run.state == RunState::Checking;
     if active_turn {
-        crate::permit::abandoned(tx, &run.id)?;
+        approvals::revoke_native(tx, run)?;
         write::close_broken(tx, &run.id, &error.message)?;
         crate::toolbox::lose_turn(tx, &run.id, run.turn)?;
     }
