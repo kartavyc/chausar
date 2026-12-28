@@ -3777,6 +3777,10 @@
       "crate": "careers"
     },
     {
+      "text": "Check this workspace’s calendar subscription",
+      "crate": "server"
+    },
+    {
       "text": "Check two-way phone test availability",
       "crate": "connect"
     },
@@ -5279,6 +5283,10 @@
     {
       "text": "Conversations removed for good",
       "crate": "connect"
+    },
+    {
+      "text": "Convert a voice note on this computer",
+      "crate": "content"
     },
     {
       "text": "Copies made. Next: bring the records in.",
@@ -9709,6 +9717,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Manage this workspace’s calendar subscription",
+      "crate": "server"
+    },
+    {
       "text": "Managed server order",
       "crate": "billing"
     },
@@ -11453,6 +11465,10 @@
       "crate": "providers"
     },
     {
+      "text": "Only the owner on this computer can convert voice notes.",
+      "crate": "content"
+    },
+    {
       "text": "Only the owner on this computer can erase a browser profile.",
       "crate": "browser"
     },
@@ -11470,6 +11486,10 @@
     },
     {
       "text": "Only the owner on this computer can manage audit forwarding.",
+      "crate": "server"
+    },
+    {
+      "text": "Only the owner on this computer can manage calendar links.",
       "crate": "server"
     },
     {
@@ -11691,6 +11711,10 @@
     {
       "text": "Open a workflow",
       "crate": "workflows"
+    },
+    {
+      "text": "Open an active workspace on the local engine to use a calendar link.",
+      "crate": "server"
     },
     {
       "text": "Open an agent result",
@@ -15889,6 +15913,10 @@
       "crate": "careers"
     },
     {
+      "text": "Show the private calendar link",
+      "crate": "server"
+    },
+    {
       "text": "Show them their profile card first.",
       "crate": "careers"
     },
@@ -18322,7 +18350,7 @@
     },
     {
       "text": "That workspace no longer exists.",
-      "crate": "kernel"
+      "crate": "content"
     },
     {
       "text": "That would invoice more than the order is worth.",
@@ -18815,6 +18843,10 @@
     {
       "text": "The calendar entry changed or could not be verified. Check it in the calendar before trying again.",
       "crate": "connect"
+    },
+    {
+      "text": "The calendar link changed. Check it again.",
+      "crate": "server"
     },
     {
       "text": "The calendar update failed. Check the calendar before trying again.",
