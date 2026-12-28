@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useLayoutEffect, useId, useState } from "react";
 import type { MeetingCaptions, MeetingTranscript } from "@/contracts";
 import { asError, useCall } from "@/engine";
 import { t } from "@/i18n";
@@ -12,14 +12,14 @@ type Feed = {
   gap: boolean;
 };
 
-function feedStatus(state: Feed["state"]) {
+function feedStatus(state: Feed["state"], streaming: boolean) {
   switch (state) {
     case "checking":
       return t("Checking for live captions");
     case "pending":
-      return t(
-        "Recall.ai has no captions ready for this visit. They may become available after the meeting.",
-      );
+      return streaming
+        ? t("Waiting for live captions from Recall.ai.")
+        : t("Recall.ai has no captions ready for this visit. They may become available after the meeting.");
     case "unavailable":
       return t("Recall.ai could not provide captions for this visit.");
     case "interrupted":
@@ -37,34 +37,48 @@ function feedStatus(state: Feed["state"]) {
 export function LiveTranscript({
   id,
   participant,
+  streaming = false,
   watching,
   watch,
   use,
 }: {
   id: string;
   participant: string;
+  streaming?: boolean;
   watching: boolean;
   watch: (yes: boolean) => void;
-  use: (draft: string) => void;
+  use?: (draft: string) => void;
 }) {
   const title = useId();
   return (
     <section className="flex flex-col gap-2 border-t border-line pt-3" aria-labelledby={title}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={title} className="font-semibold">
-          {t("Live transcript")}
+          {streaming ? t("Real-time captions") : t("Live transcript")}
         </h3>
         <Button size="sm" onClick={() => watch(!watching)}>
-          {watching ? t("Stop viewing") : t("Show live transcript")}
+          {watching
+            ? t("Stop viewing")
+            : streaming
+              ? t("Show real-time captions")
+              : t("Show live transcript")}
         </Button>
       </div>
       {watching ? (
-        <LiveFeed key={JSON.stringify([id, participant])} id={id} participant={participant} use={use} />
+        <LiveFeed
+          key={JSON.stringify([id, participant, streaming])}
+          id={id}
+          participant={participant}
+          streaming={streaming}
+          use={use}
+        />
       ) : (
         <p className="text-sm text-fg2">
-          {t(
-            "Read available captions from this visit. The live view and its suggestions are cleared when it closes.",
-          )}
+          {streaming
+            ? t("The live caption view clears when you close it.")
+            : t(
+                "Read available captions from this visit. The live view and its suggestions are cleared when it closes.",
+              )}
         </p>
       )}
     </section>
@@ -74,11 +88,13 @@ export function LiveTranscript({
 function LiveFeed({
   id,
   participant,
+  streaming,
   use,
 }: {
   id: string;
   participant: string;
-  use: (text: string) => void;
+  streaming: boolean;
+  use?: (text: string) => void;
 }) {
   const call = useCall();
   const captions = useId();
@@ -86,7 +102,7 @@ function LiveFeed({
   const [copied, paste] = useState("");
   const [source, choose] = useState<AnswerSource>();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let request: AbortController;
     async function read() {
@@ -110,6 +126,7 @@ function LiveFeed({
         choose((prior) =>
           prior && "line" in prior && !lines.some((line) => line.ask === prior.line) ? undefined : prior,
         );
+        if (streaming && state === "unavailable") return;
       } catch (error) {
         if (request.signal.aborted) return;
         const { code, data } = asError(error);
@@ -138,7 +155,7 @@ function LiveFeed({
       request.abort();
       clearTimeout(timer);
     };
-  }, [call, id, participant]);
+  }, [call, id, participant, streaming]);
 
   const chat = copied.trim();
   const addressed = /(?:^|[^\p{L}\p{M}\p{N}])(?:chausar|चौसर)(?=$|[^\p{L}\p{M}\p{N}])/iu.test(chat);
@@ -146,7 +163,7 @@ function LiveFeed({
   return (
     <>
       <p role="status" className="text-sm text-fg2">
-        {feedStatus(feed.state)}
+        {feedStatus(feed.state, streaming)}
         {feed.gap && (
           <span className="mt-1 block font-medium">{t("Some captions are missing from this view.")}</span>
         )}
@@ -168,7 +185,7 @@ function LiveFeed({
                 )}
               </p>
               <p id={`${captions}-${index}`}>{line.text}</p>
-              {line.ask && (
+              {!streaming && line.ask && (
                 <Button
                   size="sm"
                   aria-describedby={`${captions}-${index}`}
@@ -182,7 +199,7 @@ function LiveFeed({
           ))}
         </ol>
       )}
-      {ready && (
+      {!streaming && ready && use && (
         <>
           <Field
             label={t("Paste a chat message addressed to Chausar")}

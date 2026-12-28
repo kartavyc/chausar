@@ -96,7 +96,9 @@ async fn active(c: &Ctx, id: &str, s: &Session) -> Result<Value> {
 async fn context(c: &Ctx, id: &str, s: &Session) -> Result<Context> {
     let bot = active(c, id, s).await?;
     let status = status_context(&bot);
-    let captions = if matches!(transcript::captions(&bot, false), transcript::MeetingCaptions::Ready) {
+    let captions = if !s.live_captions
+        && matches!(transcript::captions(&bot, false), transcript::MeetingCaptions::Ready)
+    {
         let words = transcript::fetch(&s.api, &bot, &s.review).await?;
         // A download can finish after a leave, an admission change or a recording change.
         if status_context(&active(c, id, s).await?) != status {

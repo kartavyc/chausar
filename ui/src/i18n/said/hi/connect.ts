@@ -1208,4 +1208,10 @@ export const hi: Words = {
   "The AI did not return a usable draft.": "AI ने काम का मसौदा नहीं दिया।",
   "The meeting changed. The draft was discarded.": "बैठक बदल गई है। मसौदा हटा दिया गया।",
   "There is no speech to summarize.": "सारांश के लिए कोई बातचीत नहीं है।",
+  "Live captions are not set up on this server.": "इस सर्वर पर लाइव कैप्शन की सुविधा सेट नहीं है।",
+  "Get everyone’s permission for Recall.ai to process meeting audio and approve any additional live transcription charges.":
+    "Recall.ai को बैठक का ऑडियो प्रोसेस करने की अनुमति सभी से लें और लाइव बातचीत लिखने का कोई भी अतिरिक्त शुल्क मंज़ूर करें।",
+  "This visit did not use streaming captions.": "इस बार की बैठक में लाइव स्ट्रीमिंग कैप्शन इस्तेमाल नहीं हुए।",
+  "Streaming captions are available only during the meeting.": "स्ट्रीमिंग कैप्शन केवल बैठक के दौरान उपलब्ध हैं।",
+  "Stop sharing live captions with Chausar": "चौसर के साथ लाइव कैप्शन साझा करना बंद करें",
 };

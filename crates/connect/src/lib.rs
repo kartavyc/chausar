@@ -128,6 +128,7 @@ impl Module for Connect {
         allowance::register(s);
         need::register(s);
         mcp::register(s);
+        meetings::streaming::register(s);
         meetings::register(s);
         directory::register(s);
         poll::register(s);
@@ -175,6 +176,7 @@ impl Module for Connect {
         k.db().write(inbox::completion::recover)?;
         poll::schedule_all(k)?;
         calendar::reminders::schedule_all(k)?;
+        meetings::streaming::start(k);
         Ok(())
     }
 }

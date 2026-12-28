@@ -62,7 +62,8 @@ function InvitationCard({ link, scope }: { link: string; scope: string }) {
       </Button>
       {!open && last && (
         <p className="mx-3 mb-1 text-sm text-fg2" role="status">
-          {t("Last update at {time}", { time: last.time })} · {describeMeeting(last.phase)}
+          {t("Last update at {time}", { time: last.time })} ·{" "}
+          {describeMeeting(last.phase, selected?.visit.live_captions === true)}
         </p>
       )}
       {open && (

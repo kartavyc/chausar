@@ -7,6 +7,7 @@ mod live;
 mod participant;
 pub(crate) mod recall;
 mod reply;
+pub(crate) mod streaming;
 mod transcript;
 
 use participant::{Session, session};
@@ -31,6 +32,9 @@ pub(crate) fn owner(c: &Ctx) -> Result<&str> {
 pub(crate) struct MeetingRequest {
     pub connection_id: String,
     pub link: String,
+    /// Ask Recall to process meeting audio for short-lived live captions.
+    #[serde(default)]
+    pub live_captions: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -38,6 +42,7 @@ struct MeetingReview {
     platform: String,
     region: String,
     review: String,
+    live_captions_available: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -46,6 +51,10 @@ struct MeetingJoin {
     review: String,
     everyone_agreed: bool,
     confirm_cost: bool,
+    #[serde(default)]
+    everyone_agreed_live_captions: bool,
+    #[serde(default)]
+    confirm_live_captions_cost: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -56,6 +65,7 @@ pub(crate) struct MeetingVisit {
     requested_at: Ms,
     bot: Option<String>,
     terminal: Option<MeetingPhase>,
+    live_captions: bool,
 }
 
 pub(crate) fn visit(r: &Receipt) -> Result<MeetingVisit> {
@@ -73,6 +83,7 @@ pub(crate) fn visit(r: &Receipt) -> Result<MeetingVisit> {
         requested_at: r.created_at,
         bot: participant::bot_id(r).map(|id| id.to_string()),
         terminal: participant::terminal(r),
+        live_captions: streaming::selected(r),
     })
 }
 
@@ -139,6 +150,7 @@ fn phase(bot: &Value) -> MeetingPhase {
 struct MeetingStatus {
     phase: MeetingPhase,
     captions: transcript::MeetingCaptions,
+    live_captions: bool,
     leave_requested: bool,
     can_leave: bool,
     reply_review: Option<String>,
@@ -167,19 +179,39 @@ async fn status(c: &Ctx, id: &str, s: Session) -> Result<MeetingStatus> {
     let phase = phase(&bot);
     let leave_requested = leaving(c, id)?;
     let can_leave = !phase.ended() && !leave_requested;
-    let reply_review =
-        (can_leave && matches!(phase, MeetingPhase::InCall | MeetingPhase::Recording)).then_some(s.review);
-    let captions = transcript::captions(
-        &bot,
-        matches!(phase, MeetingPhase::Finished | MeetingPhase::Failed | MeetingPhase::Expired),
-    );
-    Ok(MeetingStatus { phase, captions, leave_requested, can_leave, reply_review })
+    let reply_review = (can_leave && matches!(phase, MeetingPhase::InCall | MeetingPhase::Recording))
+        .then(|| s.review.clone());
+    let captions = if s.live_captions {
+        match (&reply_review, s.live_revoked || !can_leave || phase == MeetingPhase::Denied) {
+            (_, true) => transcript::MeetingCaptions::Unavailable,
+            (Some(review), false) => {
+                streaming::snapshot(c, id, review)?.live.unwrap_or(transcript::MeetingCaptions::Pending)
+            }
+            (None, false) => transcript::MeetingCaptions::Pending,
+        }
+    } else {
+        transcript::captions(
+            &bot,
+            matches!(phase, MeetingPhase::Finished | MeetingPhase::Failed | MeetingPhase::Expired),
+        )
+    };
+    Ok(MeetingStatus {
+        phase,
+        captions,
+        live_captions: s.live_captions,
+        leave_requested,
+        can_leave,
+        reply_review,
+    })
 }
 
 async fn leave(c: &Ctx, id: &str) -> Result<Done> {
     let original = session(c, id)?;
     if original.terminal.is_some() {
         return Err(Error::conflict("This participant has already left the meeting."));
+    }
+    if original.live_captions {
+        streaming::revoke(c, id)?;
     }
     c.external(
         "meetings.leave",
@@ -244,6 +276,10 @@ pub(super) fn register(s: &mut Setup) {
     s.ops.add(
         Op::write("meetings.summarize", "Draft a private meeting summary").ui_only().timeout(120),
         |c: Ctx, i: assist::MeetingSummaryRequest| async move { assist::summarize(&c, i).await },
+    );
+    s.ops.add(
+        Op::write("meetings.revoke_live_captions", "Stop sharing live captions with Chausar").ui_only(),
+        |c: Ctx, i: ById| async move { streaming::revoke(&c, &i.id) },
     );
     s.ops.add(
         Op::new(Effect::Send, "meetings.leave", "Leave an online meeting").ui_only(),

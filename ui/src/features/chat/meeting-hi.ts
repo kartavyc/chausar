@@ -1,5 +1,34 @@
 export const meetingHi = {
   "Live transcript": "लाइव लिखी हुई बातचीत",
+  "Real-time captions": "रीयल-टाइम कैप्शन",
+  "Show real-time captions": "रीयल-टाइम कैप्शन दिखाएँ",
+  "Use real-time captions for this visit": "इस बार की बैठक में रीयल-टाइम कैप्शन इस्तेमाल करें",
+  "Waiting for live captions from Recall.ai.": "Recall.ai से लाइव कैप्शन मिलने का इंतज़ार है।",
+  "Real-time captions are unavailable for this visit.": "इस बार की बैठक के लिए रीयल-टाइम कैप्शन उपलब्ध नहीं हैं।",
+  "The live caption view clears when you close it.": "लाइव कैप्शन का दृश्य बंद करने पर कैप्शन हट जाएँगे।",
+  "Real-time captions are unavailable. Review the meeting again to continue.":
+    "रीयल-टाइम कैप्शन उपलब्ध नहीं हैं। आगे बढ़ने के लिए बैठक का विवरण फिर जाँचें।",
+  "Recall.ai receives this link and any passcode. Chausar (taking notes) joins as a visible participant. Recall.ai processes meeting audio to deliver captions to Chausar during this visit.":
+    "Recall.ai को यह लिंक और इसमें शामिल पासकोड मिलेगा। सबको Chausar (taking notes) नाम का प्रतिभागी दिखेगा। Recall.ai इस बार की बैठक का ऑडियो प्रोसेस करके चौसर को उसी दौरान कैप्शन भेजता है।",
+  "Recall.ai may charge extra for streaming transcription. Chausar keeps these captions temporarily for this visit. This mode disables recording media storage in Recall.ai.":
+    "लाइव बातचीत लिखने के लिए Recall.ai अतिरिक्त शुल्क ले सकता है। चौसर इस बार की बैठक के कैप्शन कुछ समय के लिए रखता है। इस विकल्प में Recall.ai पर रिकॉर्डिंग की मीडिया फ़ाइलें सहेजना बंद रहता है।",
+  "Live speech recognition is set to English.": "लाइव बातचीत पहचानने के लिए अंग्रेज़ी चुनी गई है।",
+  "Chausar requests up to 60 minutes of audio capture and 5 minutes in the waiting room. Charges depend on time and your plan. Closing this window does not end the visit.":
+    "चौसर ज़्यादा से ज़्यादा 60 मिनट तक ऑडियो लेने और प्रतीक्षा कक्ष में 5 मिनट का अनुरोध करता है। शुल्क समय और आपके प्लान पर निर्भर है। खिड़की बंद करने पर भी चौसर बैठक में रहेगा।",
+  "Everyone has explicitly agreed to Recall.ai processing meeting audio for live captions.":
+    "सभी ने साफ़ तौर पर अनुमति दी है कि Recall.ai लाइव कैप्शन बनाने के लिए बैठक का ऑडियो प्रोसेस करे।",
+  "I accept possible additional Recall.ai streaming transcription charges.":
+    "मैं लाइव बातचीत लिखने के लिए Recall.ai का संभावित अतिरिक्त शुल्क स्वीकार करता हूँ।",
+  "Stop and discard live captions in Chausar": "चौसर में लाइव कैप्शन बंद करें और मिटाएँ",
+  "Live captions were stopped and discarded in Chausar.": "चौसर में लाइव कैप्शन बंद कर दिए गए और मिटा दिए गए।",
+  "Could not confirm that Chausar stopped accepting live captions.":
+    "पुष्टि नहीं हो सकी कि चौसर ने लाइव कैप्शन लेना बंद कर दिया है।",
+  "Use Leave meeting to end Recall.ai processing for this visit.":
+    "इस बार की बैठक के लिए Recall.ai की प्रोसेसिंग बंद करने के लिए ‘बैठक छोड़ें’ चुनें।",
+  "Cancel the join request to end Recall.ai processing for this visit.":
+    "इस बार की बैठक के लिए Recall.ai की प्रोसेसिंग बंद करने के लिए शामिल होने का अनुरोध रद्द करें।",
+  "Ask the host to remove Chausar to end Recall.ai processing for this visit.":
+    "इस बार की बैठक के लिए Recall.ai की प्रोसेसिंग बंद करने के लिए होस्ट से चौसर को हटाने के लिए कहें।",
   "Show live transcript": "लाइव लिखी हुई बातचीत दिखाएँ",
   "Stop viewing": "देखना बंद करें",
   "Read available captions from this visit. The live view and its suggestions are cleared when it closes.":
@@ -82,8 +111,11 @@ export const meetingHi = {
   "Joining the meeting": "बैठक में शामिल हो रहे हैं",
   "Waiting for the host to admit Chausar": "होस्ट से चौसर को प्रवेश मिलने का इंतज़ार है",
   "In the meeting. Recording is not confirmed.": "बैठक में शामिल हैं। रिकॉर्डिंग की पुष्टि बाकी है।",
+  "In the meeting. Audio capture is not confirmed.": "बैठक में शामिल हैं। ऑडियो लेने की पुष्टि बाकी है।",
   "Recording permission denied": "रिकॉर्डिंग की अनुमति नहीं मिली",
   "In the meeting and recording": "बैठक में शामिल हैं और रिकॉर्डिंग चल रही है",
+  "In the meeting and capturing audio": "बैठक में शामिल हैं और ऑडियो लिया जा रहा है",
+  "Left the meeting.": "बैठक छोड़ दी।",
   "Left the meeting. Captions may still be processing.": "बैठक छोड़ दी। कैप्शन अभी बन रहे हो सकते हैं।",
   "Meeting participant finished": "बैठक में प्रतिभागी का काम पूरा हुआ",
   "The participant stopped after an error. Check Recall.ai.":

@@ -1,30 +1,29 @@
 import { ArrowLeft, RefreshCw } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { Connection, MeetingReview, MeetingStatus, MeetingTranscript, MeetingVisit } from "@/contracts";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import type { MeetingStatus, MeetingTranscript, MeetingVisit } from "@/contracts";
 import { useCall, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Checkbox, ErrorNote, Field, Input, Load, Select } from "@/kit";
+import { Button, Checkbox, ErrorNote, Field, Input, Load } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { AnswerDraft } from "./meeting-ai";
 import { reference, VisitHistory } from "./meeting-history";
 import { PrivateNotes } from "./meeting-excerpts";
+import { JoinMeeting } from "./meeting-join";
 import { LiveTranscript } from "./meeting-live";
 import { RecoverParticipant } from "./meeting-reconcile";
 import { useRequest } from "./meeting-request";
 
 export type MeetingUpdate = MeetingStatus["phase"] | "leaving";
 type Report = (phase: MeetingUpdate) => void;
-export type MeetingSelection = { visit: MeetingVisit; liveReview?: string };
+type CaptionStop = "stopped" | "unconfirmed";
+export type MeetingSelection = {
+  scope: string;
+  visit: MeetingVisit;
+  liveReview?: string;
+  captionStop?: CaptionStop;
+};
 
-export function OnlineMeetings({
-  back,
-  close,
-  invitation,
-  report,
-  scope,
-  resume,
-  remember,
-}: {
+type OnlineMeetingProps = {
   back?: () => void;
   close: () => void;
   invitation?: string;
@@ -32,10 +31,26 @@ export function OnlineMeetings({
   scope: string;
   resume?: MeetingSelection;
   remember?: (selection?: MeetingSelection) => void;
-}) {
+};
+
+export function OnlineMeetings(props: OnlineMeetingProps) {
+  return <ScopedOnlineMeetings key={JSON.stringify([props.scope, props.invitation])} {...props} />;
+}
+
+function ScopedOnlineMeetings({
+  back,
+  close,
+  invitation,
+  report,
+  scope,
+  resume,
+  remember,
+}: OnlineMeetingProps) {
   const accounts = useOp("connections.list", { connector: "recall" });
   const history = useOp("meetings.list", {}, { topics: ["receipts"] });
-  const [selected, select] = useState(() => (resume ? { ...resume, reopening: true } : undefined));
+  const [selected, select] = useState(() =>
+    resume?.scope === scope ? { ...resume, reopening: true } : undefined,
+  );
   const visit = selected?.visit;
   const reload = history.refetch;
   useEffect(() => {
@@ -43,8 +58,8 @@ export function OnlineMeetings({
   }, [visit, reload]);
 
   function show(visit?: MeetingVisit) {
-    select(visit ? { visit, reopening: false } : undefined);
-    remember?.(visit?.bot ? { visit } : undefined);
+    select(visit ? { scope, visit, reopening: false } : undefined);
+    remember?.(visit?.bot ? { scope, visit } : undefined);
   }
 
   if (visit)
@@ -57,6 +72,7 @@ export function OnlineMeetings({
         visit={visit}
         reopening={selected.reopening}
         resumeReview={selected.liveReview}
+        resumeStop={selected.captionStop}
         remember={remember}
         back={() => show(undefined)}
       />
@@ -82,7 +98,7 @@ export function OnlineMeetings({
         {(all) => {
           const ready = all.filter((a) => a.state === "ready" && a.account && !a.orphaned && !a.belongs_to);
           return ready.length ? (
-            <Join
+            <JoinMeeting
               invitation={invitation}
               accounts={ready}
               joined={(v) => {
@@ -112,134 +128,7 @@ export function OnlineMeetings({
   );
 }
 
-function Join({
-  invitation,
-  accounts,
-  joined,
-}: {
-  invitation?: string;
-  accounts: Connection[];
-  joined: (v: MeetingVisit) => void;
-}) {
-  const call = useCall();
-  const [id, choose] = useState(accounts.length === 1 ? accounts[0]!.id : "");
-  const account = accounts.find((a) => a.id === id);
-  const [link, setLink] = useState(invitation ?? "");
-  const [review, setReview] = useState<MeetingReview>();
-  const [agreed, agree] = useState(false);
-  const [cost, allowCost] = useState(false);
-  const { run, busy, error } = useRequest();
-  const meeting = { connection_id: id, link: link.trim() };
-  function edit() {
-    setReview(undefined);
-    agree(false);
-    allowCost(false);
-  }
-  function join() {
-    if (!review || !agreed || !cost || !account) return;
-    void run(async () => {
-      try {
-        joined(
-          await call("meetings.join", {
-            meeting,
-            review: review.review,
-            everyone_agreed: agreed,
-            confirm_cost: cost,
-          }),
-        );
-      } finally {
-        edit();
-      }
-    });
-  }
-  return (
-    <>
-      <Field label={t("Recall.ai account")}>
-        <Select
-          value={account?.id}
-          disabled={busy || !!review}
-          onChange={choose}
-          placeholder={t("Choose an account")}
-          options={accounts.map((a) => ({
-            value: a.id,
-            label: [a.label, a.account?.id, a.id.slice(-6)].join(" · "),
-          }))}
-        />
-      </Field>
-      <Field label={t("Meeting link")}>
-        <Input
-          type="url"
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={4096}
-          value={link}
-          readOnly={!!review || !!invitation}
-          disabled={busy}
-          onChange={(e) => setLink(e.target.value)}
-        />
-      </Field>
-      {!review ? (
-        <Button
-          className="self-start"
-          disabled={!link.trim() || !account}
-          busy={busy}
-          onClick={() => void run(async () => setReview(await call("meetings.review", meeting)))}
-        >
-          {t("Review meeting")}
-        </Button>
-      ) : (
-        <>
-          <div className="space-y-2 rounded-lg bg-wash p-3 text-sm">
-            <p className="font-medium wrap-anywhere">
-              {review.platform} · Recall.ai · {review.region}
-            </p>
-            {account && (
-              <p className="wrap-anywhere">
-                {t("Paying account")} · {account.label} · {account.id.slice(-6)}
-              </p>
-            )}
-            <p className="wrap-anywhere">{link.trim()}</p>
-            <p>
-              {t(
-                "Recall.ai receives this link and any passcode. Chausar (taking notes) joins as a visible participant. Recall.ai keeps speaker captions for 24 hours after processing.",
-              )}
-            </p>
-            <p>
-              {t(
-                "Chausar requests up to 60 minutes of recording and 5 minutes in the waiting room. Charges depend on time and your plan. Closing this window does not end the visit.",
-              )}
-            </p>
-          </div>
-          <Checkbox
-            checked={agreed}
-            disabled={busy}
-            onChange={agree}
-            label={t(
-              "Everyone has agreed to this participant and to Recall.ai recording and transcribing the meeting.",
-            )}
-          />
-          <Checkbox
-            checked={cost}
-            disabled={busy}
-            onChange={allowCost}
-            label={t("I approve the Recall.ai charges for this meeting.")}
-          />
-          <div className="flex flex-wrap gap-2">
-            <Button kind="primary" busy={busy} disabled={!account || !cost || !agreed} onClick={join}>
-              {t("Join meeting")}
-            </Button>
-            <Button disabled={busy} onClick={edit}>
-              {t("Edit")}
-            </Button>
-          </div>
-        </>
-      )}
-      {error && <ErrorNote error={error} />}
-    </>
-  );
-}
-
-export function describeMeeting(phase: MeetingUpdate) {
+export function describeMeeting(phase: MeetingUpdate, streaming = false) {
   switch (phase) {
     case "leaving":
       return t("Leave requested. Check the status or ask the host to remove Chausar.");
@@ -250,13 +139,15 @@ export function describeMeeting(phase: MeetingUpdate) {
     case "waiting":
       return t("Waiting for the host to admit Chausar");
     case "in_call":
-      return t("In the meeting. Recording is not confirmed.");
+      return streaming
+        ? t("In the meeting. Audio capture is not confirmed.")
+        : t("In the meeting. Recording is not confirmed.");
     case "denied":
       return t("Recording permission denied");
     case "recording":
-      return t("In the meeting and recording");
+      return streaming ? t("In the meeting and capturing audio") : t("In the meeting and recording");
     case "left":
-      return t("Left the meeting. Captions may still be processing.");
+      return streaming ? t("Left the meeting.") : t("Left the meeting. Captions may still be processing.");
     case "finished":
       return t("Meeting participant finished");
     case "failed":
@@ -276,6 +167,7 @@ function Participant({
   scope,
   reopening,
   resumeReview,
+  resumeStop,
   remember,
 }: {
   visit: MeetingVisit;
@@ -285,6 +177,7 @@ function Participant({
   scope: string;
   reopening: boolean;
   resumeReview?: string;
+  resumeStop?: CaptionStop;
   remember?: (selection: MeetingSelection) => void;
 }) {
   const [visit, setVisit] = useState(initial);
@@ -294,8 +187,10 @@ function Participant({
   const { busy, error, run } = useRequest(() => track(false));
   const [departure, setDeparture] = useState<"pending" | "requested" | "unknown">();
   const [watching, watch] = useState(false);
-  const liveIntent = useRef(resumeReview);
+  const [captionStop, setCaptionStop] = useState(resumeStop);
+  const liveIntent = useRef(resumeStop ? undefined : resumeReview);
   const verification = useRef<AbortController | undefined>(undefined);
+  const lifetime = useRef<AbortController>(undefined);
   const [transcript, read] = useState<MeetingTranscript>();
   const [draft, write] = useState("");
   const [approved, approve] = useState<string>();
@@ -303,10 +198,22 @@ function Participant({
   const ended = ["finished", "failed", "left", "expired"];
   const id = visit.id;
   const token = status?.reply_review;
-  function viewLive(visit: MeetingVisit, liveReview?: string) {
+  const streaming = visit.live_captions === true || status?.live_captions === true;
+  const verifiedStream = status?.live_captions === true && status.captions !== "unavailable";
+
+  useLayoutEffect(() => {
+    const current = new AbortController();
+    lifetime.current = current;
+    return () => {
+      verification.current?.abort();
+      current.abort();
+    };
+  }, [call]);
+
+  function viewLive(visit: MeetingVisit, liveReview?: string, stop = captionStop) {
     liveIntent.current = liveReview;
     watch(!!liveReview);
-    remember?.({ visit, liveReview });
+    remember?.({ scope, visit, liveReview, ...(stop && { captionStop: stop }) });
   }
 
   function verify(work: (signal: AbortSignal) => Promise<void>) {
@@ -329,16 +236,24 @@ function Participant({
         setStatus(current);
         setDeparture(undefined);
         const liveReview = current.reply_review || undefined;
-        const continueLive = !current.leave_requested && liveReview === liveIntent.current;
+        const finished = ended.includes(current.phase);
+        const continueLive =
+          !captionStop &&
+          !finished &&
+          !current.leave_requested &&
+          liveReview === liveIntent.current &&
+          (!streaming || (current.live_captions === true && current.captions !== "unavailable"));
         if (!current.reply_review || current.reply_review !== token) {
           approve(undefined);
         }
-        report?.(current.leave_requested && !ended.includes(current.phase) ? "leaving" : current.phase);
-        const next = ended.includes(current.phase) ? { ...visit, terminal: current.phase } : visit;
-        if (ended.includes(current.phase)) {
-          track(false);
-          setVisit(next);
-        }
+        report?.(current.leave_requested && !finished ? "leaving" : current.phase);
+        const next = {
+          ...visit,
+          ...(current.live_captions === true && { live_captions: true }),
+          ...(finished && { terminal: current.phase }),
+        };
+        if (finished) track(false);
+        setVisit(next);
         viewLive(next, continueLive ? liveReview : undefined);
       } catch (e) {
         if (signal.aborted) return;
@@ -354,10 +269,7 @@ function Participant({
   const reopenConfirmed = reopening && !!initial.bot;
   useEffect(() => {
     const timer = reopenConfirmed ? setTimeout(() => refresh(), 0) : undefined;
-    return () => {
-      clearTimeout(timer);
-      verification.current?.abort();
-    };
+    return () => clearTimeout(timer);
   }, [reopenConfirmed]);
   useEffect(() => {
     if (!tracking || busy) return;
@@ -380,19 +292,37 @@ function Participant({
     });
   }
   function leave() {
+    const signal = lifetime.current?.signal;
     void run(async () => {
       setDeparture("pending");
       viewLive(visit);
       takeDraft("");
       try {
         await call("meetings.leave", { id });
+        if (signal?.aborted) return;
         setDeparture("requested");
         report?.("leaving");
       } catch (e) {
+        if (signal?.aborted) return;
         setDeparture("unknown");
         report?.("unknown");
         setStatus(undefined);
         throw e;
+      }
+    });
+  }
+  function revokeCaptions() {
+    const signal = lifetime.current?.signal;
+    void run(async () => {
+      setCaptionStop("unconfirmed");
+      viewLive(visit, undefined, "unconfirmed");
+      try {
+        await call("meetings.revoke_live_captions", { id });
+        if (signal?.aborted) return;
+        setCaptionStop("stopped");
+        viewLive(visit, undefined, "stopped");
+      } catch (e) {
+        if (!signal?.aborted) throw e;
       }
     });
   }
@@ -405,6 +335,41 @@ function Participant({
   const phase = status?.phase ?? visit.terminal ?? (error ? "unknown" : "requested");
   const waiting = ["requested", "joining", "waiting"].includes(phase);
   const canLeave = !departure && (status?.can_leave ?? !visit.terminal);
+  const cancelling = !!invitation && waiting;
+  const streamControls = streaming && !requested && !departure && !ended.includes(phase) && (
+    <section className="flex flex-col gap-2 border-t border-line pt-3">
+      {token && verifiedStream && !captionStop && (
+        <LiveTranscript
+          id={id}
+          participant={token}
+          streaming
+          watching={watching}
+          watch={(yes) => viewLive(visit, yes ? token : undefined)}
+        />
+      )}
+      {!captionStop && status?.captions === "unavailable" && (
+        <p role="status">{t("Real-time captions are unavailable for this visit.")}</p>
+      )}
+      {captionStop !== "stopped" && (
+        <Button size="sm" className="self-start" disabled={busy} onClick={revokeCaptions}>
+          {t("Stop and discard live captions in Chausar")}
+        </Button>
+      )}
+      {captionStop === "stopped" && (
+        <p role="status">{t("Live captions were stopped and discarded in Chausar.")}</p>
+      )}
+      {captionStop === "unconfirmed" && !busy && (
+        <p role="status">{t("Could not confirm that Chausar stopped accepting live captions.")}</p>
+      )}
+      <p className="text-sm text-fg2">
+        {!visit.bot
+          ? t("Ask the host to remove Chausar to end Recall.ai processing for this visit.")
+          : cancelling
+            ? t("Cancel the join request to end Recall.ai processing for this visit.")
+            : t("Use Leave meeting to end Recall.ai processing for this visit.")}
+      </p>
+    </section>
+  );
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -422,10 +387,11 @@ function Participant({
                 const verified = await call("meetings.reconcile", { id, bot }, signal);
                 if (signal.aborted) return;
                 setVisit(verified);
-                remember?.({ visit: verified });
+                viewLive(verified);
               })
             }
           />
+          {streamControls}
           {error && <ErrorNote error={error} />}
         </>
       ) : (
@@ -433,7 +399,7 @@ function Participant({
           <p role="status" className="font-medium">
             {reopenConfirmed && busy && !status && resumeReview
               ? t("Checking the participant before resuming live captions.")
-              : describeMeeting(phase)}
+              : describeMeeting(phase, streaming)}
           </p>
           <p className="text-sm text-fg2 wrap-anywhere">
             {t("Recall.ai participant {id}", { id: visit.bot })}
@@ -450,7 +416,7 @@ function Participant({
             </Button>
             {canLeave && !requested && (
               <Button kind="danger" disabled={busy} onClick={leave}>
-                {invitation && waiting ? t("Cancel join request") : t("Leave meeting")}
+                {cancelling ? t("Cancel join request") : t("Leave meeting")}
               </Button>
             )}
           </div>
@@ -466,17 +432,22 @@ function Participant({
               label={t("Check status every 10 seconds while open")}
             />
           )}
+          {streamControls}
           {token && !requested && !departure && (
             <section className="flex flex-col gap-3 border-t border-line pt-3">
-              <LiveTranscript
-                id={id}
-                participant={token}
-                watching={watching}
-                watch={(yes) => viewLive(visit, yes ? token : undefined)}
-                use={takeDraft}
-              />
-              {!watching && (
-                <AnswerDraft id={id} participant={token} transcript={transcript} use={takeDraft} />
+              {!streaming && (
+                <>
+                  <LiveTranscript
+                    id={id}
+                    participant={token}
+                    watching={watching}
+                    watch={(yes) => viewLive(visit, yes ? token : undefined)}
+                    use={takeDraft}
+                  />
+                  {!watching && (
+                    <AnswerDraft id={id} participant={token} transcript={transcript} use={takeDraft} />
+                  )}
+                </>
               )}
               <Field
                 label={t("Reply in meeting chat")}
@@ -523,7 +494,7 @@ function Participant({
               )}
             </section>
           )}
-          {status?.captions === "ready" && (
+          {!streaming && status?.captions === "ready" && (
             <Button
               className="self-start"
               disabled={busy}
@@ -532,13 +503,13 @@ function Participant({
               {transcript ? t("Refresh transcript") : t("Review meeting transcript")}
             </Button>
           )}
-          {!watching && status?.captions === "pending" && (
+          {!streaming && !watching && status?.captions === "pending" && (
             <p className="text-sm text-fg2">{t("Captions are not ready. Check again after the meeting.")}</p>
           )}
-          {!watching && status?.captions === "unavailable" && (
+          {!streaming && !watching && status?.captions === "unavailable" && (
             <p>{t("No captions are available. They may be disabled or expired.")}</p>
           )}
-          <PrivateNotes scope={scope} visit={visit} transcript={transcript} />
+          {!streaming && <PrivateNotes scope={scope} visit={visit} transcript={transcript} />}
         </>
       )}
     </>

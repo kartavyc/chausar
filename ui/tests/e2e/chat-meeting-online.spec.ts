@@ -14,7 +14,7 @@ async function online(page: Page, hindi = false) {
   await button(page, hindi ? "ऑनलाइन बैठकें" : "Online meetings").click();
 }
 
-test("paid join, manual reply, leave and private speaker review survive reopening", async ({
+test("without configured streaming, paid join, reply, leave and speaker review survive reopening", async ({
   page,
   fresh,
 }, info) => {
@@ -116,6 +116,10 @@ test("paid join, manual reply, leave and private speaker review survive reopenin
     await page.getByRole("textbox", { name: "Meeting link" }).fill(link);
     await button(page, "Review meeting").click();
     await expect(page.getByText(/Paying account · Telescope project/)).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Use real-time captions for this visit" })).toHaveCount(
+      0,
+    );
+    await expect(page.getByText(/keeps speaker captions for 24 hours/)).toBeVisible();
     const join = button(page, "Join meeting");
     await expect(join).toBeDisabled();
     await page.getByRole("checkbox", { name: /Everyone has agreed/ }).click();
@@ -133,9 +137,19 @@ test("paid join, manual reply, leave and private speaker review survive reopenin
     await button(page, "Check status").click();
     await expect(page.getByText(/Waiting for the host/)).toBeVisible();
     await expect(button(page, "Send to everyone")).toHaveCount(0);
+    await expect(button(page, "Stop and discard live captions in Chausar")).toHaveCount(0);
     expect(posts).toMatchObject([
-      { path: "/api/v1/bot/", data: { meeting_url: link, bot_name: "Chausar (taking notes)" } },
+      {
+        path: "/api/v1/bot/",
+        data: {
+          meeting_url: link,
+          bot_name: "Chausar (taking notes)",
+          recording_config: { retention: { type: "timed", hours: 24 } },
+        },
+      },
     ]);
+    expect(posts[0]?.data).not.toHaveProperty("recording_config.realtime_endpoints");
+    expect(await fresh.call("meetings.list", {}, ws)).toMatchObject([{ bot, live_captions: false }]);
     await button(page, "Close").click();
     await expect(box).toHaveValue("Keep my local draft.");
     await page.reload();

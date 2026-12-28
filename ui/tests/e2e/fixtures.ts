@@ -41,6 +41,9 @@ async function stage(slot: number, reviews = false, clientApis = false): Promise
       PATH: "/usr/bin:/bin",
       CHAUSAR_MCP_CLIENT: String(clientApis),
       CHAUSAR_OPENAI_COMPAT: String(clientApis),
+      // Synthetic meeting fixtures use recorded captions without an incoming webhook.
+      CHAUSAR_RECALL_STREAMING_WEBHOOK_ORIGIN: "",
+      CHAUSAR_RECALL_STREAMING_WEBHOOK_SIGNING_SECRET: "",
     };
     if (reviews) {
       env.CHAUSAR_E2E_REVIEW_STAND_IN_PORT = String(ai.port);

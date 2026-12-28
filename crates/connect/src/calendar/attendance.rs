@@ -306,6 +306,7 @@ impl JobHandler for Attendance {
                         let meeting = MeetingRequest {
                             connection_id: g.meeting.connection_id.clone(),
                             link: link.url.to_string(),
+                            live_captions: false,
                         };
                         match join::scheduled(&job, &meeting, &occurrence, g.starts_at, &g.id, |db| {
                             still_approved(db).map(|_| ())

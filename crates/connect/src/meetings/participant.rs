@@ -1,6 +1,6 @@
 //! Only Recall's answer about a specific participant can establish departure. Keep
 //! that evidence with its receipt so later visits never depend on an old credential.
-use super::{MeetingPhase, MeetingVisit, link, owner, phase, recall, visit};
+use super::{MeetingPhase, MeetingVisit, link, owner, phase, recall, streaming, visit};
 use crate::{connection, content_hash};
 use chausar_kernel::{
     Code, Ctx, Error, NewEvent, Receipt, Result, Tx,
@@ -18,7 +18,7 @@ fn mismatch() -> Error {
     )
 }
 
-fn receipt(db: &Connection, ws: &str, id: &str) -> Result<Receipt> {
+pub(super) fn receipt(db: &Connection, ws: &str, id: &str) -> Result<Receipt> {
     let missing = || Error::new(Code::NotFound, "This meeting is not in this workspace.");
     let r = external::get(db, id).map_err(|_| missing())?;
     if r.workspace_id.as_deref() != Some(ws) || r.tool != "meetings.join" {
@@ -79,6 +79,12 @@ pub(super) struct Session {
     pub review: String,
     pub terminal: Option<MeetingPhase>,
     pub consented: bool,
+    pub live_captions: bool,
+    pub live_revoked: bool,
+}
+
+pub(super) fn review_token(r: &Receipt, binding: &str, bot: Uuid) -> String {
+    content_hash(&json!([r.id, binding, bot.to_string()]))
 }
 
 fn session_in(c: &Ctx, db: &Connection, r: &Receipt) -> Result<Session> {
@@ -86,8 +92,15 @@ fn session_in(c: &Ctx, db: &Connection, r: &Receipt) -> Result<Session> {
         Error::conflict("The participant is unconfirmed. Check Recall.ai and the receipt in Activity.")
     })?;
     let (api, binding) = original(c, db, r)?;
-    let review = content_hash(&json!([r.id, binding, bot.to_string()]));
-    Ok(Session { api, bot, review, terminal: terminal(r), consented: r.request["everyone_agreed"] == true })
+    Ok(Session {
+        api,
+        bot,
+        review: review_token(r, &binding, bot),
+        terminal: terminal(r),
+        consented: r.request["everyone_agreed"] == true,
+        live_captions: streaming::selected(r),
+        live_revoked: r.request["streaming_revoked"] == true,
+    })
 }
 
 pub(super) fn session(c: &Ctx, id: &str) -> Result<Session> {
@@ -122,6 +135,9 @@ impl Session {
             }
             Ok(())
         })?;
+        if self.live_captions && (observed.ended() || observed == MeetingPhase::Denied) {
+            streaming::discard(&c.k, id);
+        }
         Ok(data)
     }
 }

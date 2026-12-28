@@ -200,6 +200,7 @@ async fn question(c: &Ctx, s: &Session, id: &str, line: Option<&str>, pasted: Op
     }
     let (words, outside, question_context, caption_context) = match (line, pasted) {
         (Some(reference), _) => {
+            transcript::stored_caption_review(s.live_captions)?;
             let transcript = transcript::fetch(&s.api, &bot, &s.review).await?;
             let (nearby, question) = heard(&transcript.lines, reference)?;
             let captions = transcript::fingerprint(&bot, &transcript);
@@ -253,6 +254,7 @@ pub(super) async fn answer(
 }
 
 async fn captions(c: &Ctx, s: &Session, id: &str, language: &MeetingLanguage) -> Result<Sends> {
+    transcript::stored_caption_review(s.live_captions)?;
     let bot = s.read(c, id).await?;
     if !phase(&bot).ended() {
         return Err(Error::new(Code::NotAllowedNow, "Summarize after Chausar has left the meeting."));

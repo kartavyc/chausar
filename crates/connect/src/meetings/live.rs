@@ -2,7 +2,7 @@
 use super::{
     MeetingPhase, departure, owner,
     participant::{Session, session_at},
-    phase, reply,
+    phase, reply, streaming,
     transcript::{self, MeetingCaptions, MeetingTranscript},
 };
 use chausar_kernel::{Ctx, Error, Result};
@@ -29,7 +29,13 @@ fn authorized(c: &Ctx, id: &str, review: &str) -> Result<(Session, u32)> {
 
 pub(super) async fn snapshot(c: &Ctx, id: &str, review: &str) -> Result<MeetingTranscript> {
     let (s, attempt) = authorized(c, id, review)?;
+    if s.live_revoked {
+        return Ok(transcript::empty_live(MeetingCaptions::Unavailable));
+    }
     let bot = s.read(c, id).await?;
+    if s.live_captions && matches!(phase(&bot), MeetingPhase::InCall | MeetingPhase::Recording) {
+        return streaming::snapshot(c, id, review);
+    }
     let state = match phase(&bot) {
         MeetingPhase::Recording => transcript::captions(&bot, false),
         MeetingPhase::InCall => MeetingCaptions::Pending,

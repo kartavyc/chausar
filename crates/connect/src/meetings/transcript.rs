@@ -69,7 +69,7 @@ pub(super) struct MeetingLine {
     pub recording: usize,
     pub participant_id: i64,
     pub name: Option<String>,
-    seconds: Option<u64>,
+    pub(super) seconds: Option<u64>,
     pub text: String,
     /// Set when this line names Chausar. It identifies the line within this visit only.
     pub ask: Option<String>,
@@ -93,11 +93,26 @@ pub(super) struct MeetingTranscriptRequest {
     live_review: Option<String>,
 }
 
+pub(super) fn empty_live(state: MeetingCaptions) -> MeetingTranscript {
+    MeetingTranscript { lines: Vec::new(), incomplete: false, live: Some(state) }
+}
+
+pub(super) fn stored_caption_review(streaming: bool) -> Result<()> {
+    if streaming {
+        return Err(Error::new(
+            Code::NotAllowedNow,
+            "Streaming captions are available only during the meeting.",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) async fn review(c: &Ctx, i: MeetingTranscriptRequest) -> Result<MeetingTranscript> {
     if let Some(review) = i.live_review {
         return live::snapshot(c, &i.id, &review).await;
     }
     let s = session(c, &i.id)?;
+    stored_caption_review(s.live_captions)?;
     check_consent(s.consented)?;
     let data = s.read(c, &i.id).await?;
     let words = fetch(&s.api, &data, &s.review).await?;

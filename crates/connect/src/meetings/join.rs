@@ -1,6 +1,7 @@
 //! Reviewing is local. Only a verified end on the last join receipt opens the room again.
 use super::{
-    MeetingJoin, MeetingRequest, MeetingReview, MeetingVisit, link, owner, participant, recall, visit,
+    MeetingJoin, MeetingRequest, MeetingReview, MeetingVisit, link, owner, participant, recall, streaming,
+    visit,
 };
 use crate::content_hash;
 use chausar_kernel::{
@@ -38,8 +39,9 @@ fn changed() -> Error {
     Error::conflict("The meeting or account changed. Review the link again.")
 }
 
-fn prepare(c: &Ctx, i: &MeetingRequest) -> Result<Plan> {
+fn prepare(c: &Ctx, i: &MeetingRequest, live_captions: bool) -> Result<Plan> {
     let ws = c.workspace()?;
+    let stream = c.k.ext::<streaming::Streaming>();
     let link = link::parse(ws, &i.link)?;
     let ((api, binding), last) =
         c.read(|db| Ok((recall::account_in(c, db, &i.connection_id)?, previous(db, ws, &link.room)?)))?;
@@ -65,9 +67,15 @@ fn prepare(c: &Ctx, i: &MeetingRequest) -> Result<Plan> {
             }
         },
     };
-    let body = recall::create(&link.url);
-    let request = json!({"room":link.room,"platform":link.platform,"connection_id":i.connection_id,
+    let mut body = recall::create(&link.url);
+    let mut request = json!({"room":link.room,"platform":link.platform,"connection_id":i.connection_id,
         "region":api.region,"binding":binding,"everyone_agreed":true,"confirm_cost":true});
+    if live_captions {
+        stream
+            .as_ref()
+            .ok_or_else(|| Error::unavailable("Live captions are not set up on this server."))?
+            .configure(&mut request, &mut body);
+    }
     let review = content_hash(&json!([
         "meeting-review-v2",
         key,
@@ -77,7 +85,12 @@ fn prepare(c: &Ctx, i: &MeetingRequest) -> Result<Plan> {
         last.as_ref().and_then(|r| r.response.as_ref())
     ]));
     Ok(Plan {
-        display: MeetingReview { platform: link.platform.into(), region: api.region, review },
+        display: MeetingReview {
+            platform: link.platform.into(),
+            region: api.region,
+            review,
+            live_captions_available: stream.is_some(),
+        },
         key,
         attempt,
         request,
@@ -87,7 +100,7 @@ fn prepare(c: &Ctx, i: &MeetingRequest) -> Result<Plan> {
 
 pub(super) fn review(c: &Ctx, meeting: &MeetingRequest) -> Result<MeetingReview> {
     owner(c)?;
-    Ok(prepare(c, meeting)?.display)
+    Ok(prepare(c, meeting, meeting.live_captions)?.display)
 }
 
 pub(super) async fn join(c: &Ctx, i: MeetingJoin) -> Result<MeetingVisit> {
@@ -98,7 +111,13 @@ pub(super) async fn join(c: &Ctx, i: MeetingJoin) -> Result<MeetingVisit> {
             "Get everyone’s permission and approve Recall.ai charges for this meeting.",
         ));
     }
-    let plan = prepare(c, &i.meeting)?;
+    if i.meeting.live_captions && (!i.everyone_agreed_live_captions || !i.confirm_live_captions_cost) {
+        return Err(Error::new(
+            Code::Denied,
+            "Get everyone’s permission for Recall.ai to process meeting audio and approve any additional live transcription charges.",
+        ));
+    }
+    let plan = prepare(c, &i.meeting, i.meeting.live_captions)?;
     if plan.display.review != i.review {
         return Err(changed());
     }
@@ -115,7 +134,7 @@ pub(crate) async fn scheduled(
     grant: &str,
     guard: impl Fn(&Connection) -> Result<()> + Send,
 ) -> Result<MeetingVisit> {
-    let mut plan = prepare(c, meeting)?;
+    let mut plan = prepare(c, meeting, false)?;
     let ws = c.workspace()?;
     let room = link::parse(ws, &meeting.link)?.room;
     let unused = move |db: &Connection, except: &str| -> Result<()> {
@@ -162,42 +181,51 @@ async fn dispatch(
     // participant must carry this exact marker, even for another visit to the same room.
     let marker = Uuid::new_v4().to_string();
     plan.request["visit"] = json!(marker);
+    streaming::reserve(&mut plan.request, c.k.now());
     plan.body["metadata"] = json!({"chausar_visit":marker});
+    let summary = if plan.request.get("streaming").is_some() {
+        "Ask Recall.ai to join one meeting and process its audio for live captions, with additional charges possible"
+    } else {
+        "Ask Recall.ai to join one meeting and capture captions"
+    };
     let receipt = c
-        .external(
-            "meetings.join",
-            &plan.key,
-            "Ask Recall.ai to join one meeting and capture captions",
-            plan.request.clone(),
-            || async {
-                // A repair or an owner decision could race the reservation. Recheck the
-                // actual reserved attempt before sending any invitation.
-                let current = c.read(|db| {
-                    let (api, binding) = recall::account_in(c, db, &meeting.connection_id)?;
-                    let r = previous(db, ws, plan.request["room"].as_str().ok_or_else(changed)?)?
-                        .ok_or_else(changed)?;
-                    if plan.request["binding"] != binding
-                        || r.state != ReceiptState::Sending
-                        || r.attempts != plan.attempt
-                        || r.request != plan.request
-                    {
-                        return Err(changed());
-                    }
-                    guard(db, &r)?;
-                    Ok(api)
-                });
-                let Ok(api) = current else { return Dispatch::Rejected(changed()) };
-                let result = api.post("", Some(plan.body)).await;
-                if let Dispatch::Confirmed(answer) = &result
-                    && !matches!(c.read(|db| participant::unused(db, ws, &answer["bot"])), Ok(true))
+        .external("meetings.join", &plan.key, summary, plan.request.clone(), || async {
+            // A repair or an owner decision could race the reservation. Recheck the
+            // actual reserved attempt before sending any invitation.
+            let current = c.read(|db| {
+                let (api, binding) = recall::account_in(c, db, &meeting.connection_id)?;
+                let r = previous(db, ws, plan.request["room"].as_str().ok_or_else(changed)?)?
+                    .ok_or_else(changed)?;
+                if plan.request["binding"] != binding
+                    || r.state != ReceiptState::Sending
+                    || r.attempts != plan.attempt
+                    || r.request != plan.request
+                    || r.request["streaming"]["until"].as_i64().is_some_and(|until| until <= c.k.now())
                 {
-                    return Dispatch::Unknown("Check the result in Recall.ai before trying again.".into());
+                    return Err(changed());
                 }
-                result
-            },
-        )
+                guard(db, &r)?;
+                Ok((api, r.id))
+            });
+            let Ok((api, id)) = current else { return Dispatch::Rejected(changed()) };
+            let mut body = plan.body;
+            streaming::bind_callback(&plan.request, &mut body, &id, &marker);
+            let result = api.post("", Some(body)).await;
+            if let Dispatch::Confirmed(answer) = &result
+                && !matches!(c.read(|db| participant::unused(db, ws, &answer["bot"])), Ok(true))
+            {
+                return Dispatch::Unknown("Check the result in Recall.ai before trying again.".into());
+            }
+            result
+        })
         .await?;
-    if receipt.request != plan.request {
+    // An explicit stop can race the provider's create response. Preserve the original
+    // request and return the exact visit so the owner can still ask the bot to leave.
+    let mut dispatched = receipt.request.clone();
+    if let Some(fields) = dispatched.as_object_mut() {
+        fields.remove("streaming_revoked");
+    }
+    if dispatched != plan.request {
         return Err(changed());
     }
     visit(&receipt)

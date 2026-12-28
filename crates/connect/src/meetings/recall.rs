@@ -2,7 +2,7 @@
 //! /docs/meeting-caption-transcription, /docs/download-schemas and /docs/sending-chat-messages.
 //! Never pass a provider error body, signed media URL or the echoed link to a receipt or log.
 use crate::{Conn, Connector, Identity, connection, connector::unknown_verb, manifest::*};
-use chausar_kernel::{Code, Ctx, Dispatch, Error, Result, Secret};
+use chausar_kernel::{Code, Ctx, Dispatch, Error, Kernel, Ms, Result, Secret, rusqlite::Connection};
 use reqwest::{Client, RequestBuilder, Response, header};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -92,28 +92,39 @@ fn unavailable() -> Error {
 
 // The region alone cannot distinguish two Recall workspaces. Bind the receipt to
 // the original connection, endpoint and sealed credential without exposing its revision.
-pub(crate) fn account_in(
-    c: &Ctx,
-    db: &chausar_kernel::rusqlite::Connection,
+pub(crate) fn account_in(c: &Ctx, db: &Connection, id: &str) -> Result<(Api, String)> {
+    let (region, base, token, binding) = connected(&c.k, db, c.workspace()?, id, None)?;
+    Ok((Api::at(region, base, token)?, binding))
+}
+
+pub(super) fn binding_in(k: &Kernel, db: &Connection, ws: &str, id: &str) -> Result<String> {
+    connected(k, db, ws, id, Some(k.now())).map(|(_, _, _, binding)| binding)
+}
+
+fn connected(
+    k: &Kernel,
+    db: &Connection,
+    ws: &str,
     id: &str,
-) -> Result<(Api, String)> {
-    let ws = c.workspace()?;
+    require_valid_at: Option<Ms>,
+) -> Result<(String, String, Secret, String)> {
     let row = connection::get(db, ws, id)?;
     if row.connector != "recall"
         || row.state != connection::ConnectionState::Ready
         || row.belongs_to.is_some()
         || row.orphaned
+        || row.expires_at.zip(require_valid_at).is_some_and(|(until, now)| until <= now)
     {
         return Err(unavailable());
     }
-    let (token, revision) =
-        c.k.vault().versioned_in(db, &connection::secret_name(id, "token"))?.ok_or_else(unavailable)?;
-    let api = Api::new(&row, token)?;
-    if row.account.is_none_or(|a| a.id != api.region) {
+    let (region, base) = endpoint(&row)?;
+    if row.account.is_none_or(|a| a.id != region) {
         return Err(unavailable());
     }
-    let binding = crate::content_hash(&json!([ws, id, api.base, revision]));
-    Ok((api, binding))
+    let (token, revision) =
+        k.vault().versioned_in(db, &connection::secret_name(id, "token"))?.ok_or_else(unavailable)?;
+    let binding = crate::content_hash(&json!([ws, id, base, revision]));
+    Ok((region, base, token, binding))
 }
 
 pub(crate) fn create(link: &Url) -> Value {
@@ -135,27 +146,36 @@ pub(crate) fn create(link: &Url) -> Value {
     })
 }
 
+fn endpoint(row: &connection::Connection) -> Result<(String, String)> {
+    let region = row.config["region"].as_str().unwrap_or_default();
+    // A configurable provider URL must never redirect a saved Recall key.
+    let base = match (region, row.config.get("base_url")) {
+        ("us-west-2" | "us-east-1" | "eu-central-1" | "ap-northeast-1", None) => {
+            format!("https://{region}.recall.ai")
+        }
+        #[cfg(debug_assertions)]
+        ("local-test", Some(Value::String(base)))
+            if base.strip_prefix("http://127.0.0.1:").is_some_and(|port| port.parse::<u16>().is_ok()) =>
+        {
+            base.clone()
+        }
+        _ => {
+            return Err(Error::invalid(
+                "Use a Recall region such as us-west-2, us-east-1, eu-central-1 or ap-northeast-1.",
+            ));
+        }
+    };
+    chausar_net::secret::may_carry_text(&base)?;
+    Ok((region.into(), base))
+}
+
 impl Api {
     fn new(row: &connection::Connection, key: Secret) -> Result<Self> {
-        let region = row.config["region"].as_str().unwrap_or_default();
-        // A configurable provider URL must never redirect a saved Recall key.
-        let base = match (region, row.config.get("base_url")) {
-            ("us-west-2" | "us-east-1" | "eu-central-1" | "ap-northeast-1", None) => {
-                format!("https://{region}.recall.ai")
-            }
-            #[cfg(debug_assertions)]
-            ("local-test", Some(Value::String(base)))
-                if base.strip_prefix("http://127.0.0.1:").is_some_and(|port| port.parse::<u16>().is_ok()) =>
-            {
-                base.clone()
-            }
-            _ => {
-                return Err(Error::invalid(
-                    "Use a Recall region such as us-west-2, us-east-1, eu-central-1 or ap-northeast-1.",
-                ));
-            }
-        };
-        chausar_net::secret::may_carry_text(&base)?;
+        let (region, base) = endpoint(row)?;
+        Self::at(region, base, key)
+    }
+
+    fn at(region: String, base: String, key: Secret) -> Result<Self> {
         let client = Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -163,7 +183,7 @@ impl Api {
             .timeout(Duration::from_secs(20))
             .build()
             .map_err(Error::internal)?;
-        Ok(Self { base, region: region.into(), client, key })
+        Ok(Self { base, region, client, key })
     }
 
     fn authorize(&self, req: RequestBuilder) -> Result<RequestBuilder> {
