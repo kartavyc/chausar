@@ -12,8 +12,8 @@
       {
         "id": "OB-agents-002",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-agent-portrait.spec.ts",
-        "note": "An owner can choose which agent receives a generated portrait, review a fresh crop and save the exact pixels. Member notice choices remain distinct from profile defaults. Full provider settings, live image generation and prompt editing still need checks."
+        "file": "ui/tests/e2e/agent-profile-chat.spec.ts",
+        "note": "Owners compare requested edits in chat and reject stale proposals. Profile edits, exact reviewed portrait crops, model and reasoning changes and per-member alerts have separate desktop checks. Full editing by conversation and live image generation remain open."
       },
       {
         "id": "OB-agents-003",
@@ -54,8 +54,8 @@
       {
         "id": "OB-agents-009",
         "status": "partial",
-        "file": "crates/agents/tests/tool_revocation.rs",
-        "note": "Seventeen approval checks and two file placement checks passed locally, including changes to authority during a run. First-use consent and recovery across all provider actions still need verification."
+        "file": "ui/tests/e2e/agent-permission-consent.spec.ts",
+        "note": "Cancelling creation leaves no autonomous agent. Confirming it keeps workspace defaults and moving another agent retains its permissions. Local revocation tests cover running tools. Native programs can have their own authority and need separate checks."
       },
       {
         "id": "OB-agents-010",
@@ -95,9 +95,9 @@
       },
       {
         "id": "OB-agents-016",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/agent-settings.spec.ts",
-        "note": "The owner can require a plan before changes. Provider step counters and plan previews vary."
+        "note": "The plan shows the active step even out of order. The desktop checks the Markdown snapshot, inert links and images, a blocked early write, a revised plan and the exact file saved after owner approval in Hindi. The model was local and scripted."
       },
       {
         "id": "OB-agents-017",
@@ -126,8 +126,8 @@
       {
         "id": "OB-agents-021",
         "status": "partial",
-        "file": "ui/tests/e2e/market-sharing.spec.ts",
-        "note": "Marketplace releases can be shared and withdrawn. No dedicated publish button packages an existing agent with its routines."
+        "file": "ui/tests/e2e/sidebar-folders.spec.ts",
+        "note": "The chat sidebar submits a reviewed agent to Marketplace. The receiving workspace installs the exact submitted instructions without private chat or extra autonomy. Avatar, skill and routine transfer and hosted link-only publication remain open."
       },
       {
         "id": "OB-agents-022",
@@ -331,7 +331,7 @@
         "id": "OB-messaging-020",
         "status": "partial",
         "file": "ui/tests/e2e/chat-usage.spec.ts",
-        "note": "The desktop shows measured input, reuse and a configurable threshold. Local compaction checks include invalidation of summaries when quoted text changes. Background preparation and thresholds across all providers remain unverified."
+        "note": "Chat shows measured context, reuse and an adjustable threshold. Local engine checks cover bounded whole exchanges, restart, invalidation and consent withdrawal during idle preparation. Native Claude and Codex sessions and Pi and OpenCode still need provider-specific verification."
       },
       {
         "id": "OB-messaging-021",
@@ -421,7 +421,7 @@
         "id": "OB-workspace-003",
         "status": "partial",
         "file": "ui/tests/e2e/sidebar-folders.spec.ts",
-        "note": "Agent menus open the Marketplace preview for the chosen agent and cancel without disturbing the chat draft. Separate checks cover personal mute, copying an ID and duplication. Publishing the reviewed agent and switching actual native windows still need checks."
+        "note": "Sidebar publication now submits the selected agent. A second workspace reviews and installs that snapshot after the original changes. Existing tests cover menus, copying, mute, identity and drafts. Native multi-window switching still needs verification."
       },
       {
         "id": "OB-workspace-004",
@@ -605,9 +605,9 @@
       },
       {
         "id": "OB-providers-009",
-        "status": "partial",
-        "file": "ui/tests/e2e/ai-accounts.spec.ts",
-        "note": "Desktop checks cover a simulated service without a model list, manual model entry, clearing the key when changing services, usage windows and backup order. Live endpoints and wider log checks remain open."
+        "status": "tested",
+        "file": "crates/providers/tests/compatible_setup.rs",
+        "note": "Custom URLs, manual models, key isolation and diagnostic redaction passed against separate loopback servers. The local_servers tests probed both discovery paths, including a shared model name, redirects and malformed replies. Desktop setup continued into chat. Physical Ollama and LM Studio installations were not used."
       },
       {
         "id": "OB-providers-010",
@@ -1621,7 +1621,7 @@
         "id": "OB-onboarding-004",
         "status": "partial",
         "file": "ui/tests/e2e/first-program-consent.spec.ts",
-        "note": "Desktop onboarding and provider tests require separate review before adding, signing in or connecting a program, including after cancellation. The product grants access per agent. Coverage across providers and expansion paths remains open."
+        "note": "First setup requires agreement for programs with unrestricted tools and asks again after cancellation or disconnect. Creating an autonomous agent now also requires consent. No blanket access is granted at launch. Verification across installed programs remains open."
       },
       {
         "id": "OB-onboarding-005",
@@ -1728,8 +1728,8 @@
       {
         "id": "OB-settings-013",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-member-notification-preference.spec.ts",
-        "note": "Owners save and reload conflicting notice choices by keyboard in English and Hindi. Members can override the default, return to inheritance and lose access immediately on revocation. A peer keeps their own level. The full chat settings path for permissions, memory and removal still needs verification."
+        "file": "ui/tests/e2e/agent-settings-access.spec.ts",
+        "note": "The chat sheet reaches provider, powers, folders, private memory, alert settings and reviewed deletion. Local checks cover voice persistence, browser choice, client key controls and removal of a mail rule. Per-agent script and sending controls still use workspace rules and grants. Live voices remain unverified."
       },
       {
         "id": "OB-settings-014",
@@ -2646,7 +2646,7 @@
         "name": "Limit native permission requests to the intended window",
         "status": "partial",
         "file": "apps/desktop/src-tauri/src/permissions.rs",
-        "note": "Microphone access is restricted to installed app windows. The shell treats remote engines as data, so Electron’s server-origin rules for capture and notifications do not map directly.",
+        "note": "The four desktop commands for joined notifications require the local main window. Ten permission checks pass. Microphone access is separately limited to app windows. Actual Mac permission prompts and cross-platform delivery remain open.",
         "upstream": [
           "apps/desktop/src/main/auth/session-permissions.ts"
         ]
