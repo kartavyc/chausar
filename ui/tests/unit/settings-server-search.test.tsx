@@ -281,6 +281,12 @@ describe.each(["en", "hi"] as const)("server settings search in %s", (language) 
   });
 });
 
+it("opens the billing section ahead of a managed server that mentions billing", async () => {
+  await search("billing");
+  await open();
+  expect(state.go.mock.lastCall?.[0]).toBe("/settings/billing");
+});
+
 it("hides what only the owner may do from everyone else", async () => {
   state.owner = false;
   state.me = { role: "member", device_id: "dev-1" };

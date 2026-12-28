@@ -33,7 +33,7 @@ test("search opens each server panel, on the control itself or the page that has
   ] as const) {
     await search().fill(words);
     await search().press("Enter");
-    const group = page.getByRole("group", { name: title, exact: true });
+    const group = page.locator('[id^="setting-"]').and(page.getByRole("group", { name: title, exact: true }));
     await expect(group, words).toBeFocused();
     await expect(group, words).toBeInViewport();
   }
@@ -138,7 +138,7 @@ test("desktop host and platform-specific settings appear only when supported and
   ] as const) {
     await search().fill(words);
     await search().press("Enter");
-    const group = page.getByRole("group", { name: title, exact: true });
+    const group = page.locator('[id^="setting-"]').and(page.getByRole("group", { name: title, exact: true }));
     await expect(group, words).toBeFocused();
     await expect(group, words).toBeInViewport();
   }

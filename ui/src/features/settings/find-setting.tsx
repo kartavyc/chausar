@@ -8,7 +8,7 @@ import { goToSetting } from "./target";
 import type { SettingName } from "./targets";
 
 type Item = { title: string; id: SettingName; words: string; section: string };
-type Result = { label: string; section?: string; open: () => void };
+type Result = { id?: string; label: string; section?: string; open: () => void };
 
 export function FindSetting({
   children,
@@ -34,7 +34,7 @@ export function FindSetting({
       if (!part) continue;
       const label = t(row.title);
       if (matches([label, row.title, row.words, row.id, part.title, t(part.title)].join(" ")))
-        found.push({ label, section: t(part.title), open: () => goToSetting(row.id) });
+        found.push({ id: row.id, label, section: t(part.title), open: () => goToSetting(row.id) });
     }
     for (const place of places) {
       const label = t(place.title);
@@ -43,11 +43,17 @@ export function FindSetting({
     }
     for (const part of parts) {
       if (matches([part.title, t(part.title), part.words].join(" ")))
-        found.push({ label: t(part.title), open: () => go("/settings/" + part.id) });
+        found.push({ id: part.id, label: t(part.title), open: () => go("/settings/" + part.id) });
     }
     const priority = (v: Result) => {
       const lower = v.label.toLowerCase();
-      return lower === query ? 0 : lower.startsWith(query) ? 1 : lower.includes(query) ? 2 : 3;
+      return lower === query || v.id === query
+        ? 0
+        : lower.startsWith(query)
+          ? 1
+          : lower.includes(query)
+            ? 2
+            : 3;
     };
     found.sort((a, b) => priority(a) - priority(b));
   }

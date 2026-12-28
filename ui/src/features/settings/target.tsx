@@ -278,8 +278,6 @@ export function SettingTarget({
       document.removeEventListener("focusin", onFocusIn);
       el.removeEventListener("blur", onInteract);
     };
-    for (const event of events) window.addEventListener(event, onInteract, { passive: true });
-    document.addEventListener("focusin", onFocusIn);
     const attempt = () => {
       if (interrupted) return false;
       if (!focus(el)) return false;
@@ -290,6 +288,10 @@ export function SettingTarget({
       return true;
     };
     const frame = requestAnimationFrame(() => {
+      // The key or click that opened this destination can still be bubbling
+      // during the React commit. Only later interaction should cancel focus.
+      for (const event of events) window.addEventListener(event, onInteract, { passive: true });
+      document.addEventListener("focusin", onFocusIn);
       if (attempt() || interrupted || typeof MutationObserver === "undefined") return;
       mutations = new MutationObserver(() => {
         attempt();
