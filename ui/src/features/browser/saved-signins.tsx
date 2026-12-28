@@ -181,6 +181,7 @@ function SigninManager({
   useLayoutEffect(() => {
     let active = true;
     let off: (() => void) | undefined;
+    session.listenForLocks();
     void listen(
       "saved-signins-retired",
       () => {
@@ -213,6 +214,7 @@ function SigninManager({
     window.addEventListener("focus", check);
     document.addEventListener("visibilitychange", check);
     window.addEventListener("pagehide", session.dispose);
+    window.addEventListener("pageshow", session.listenForLocks);
     return () => {
       active = false;
       off?.();
@@ -222,6 +224,7 @@ function SigninManager({
       window.removeEventListener("focus", check);
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pagehide", session.dispose);
+      window.removeEventListener("pageshow", session.listenForLocks);
       session.dispose();
     };
   }, [engine, label, listen, profile, session, workspace]);

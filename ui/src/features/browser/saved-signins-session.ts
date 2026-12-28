@@ -123,6 +123,8 @@ export function savedSigninsSession(
   let state: State = { phase: "locked", entries: [] };
   let generation = 0;
   let needsLock = false;
+  let unlocking = false;
+  let lockChannel: BroadcastChannel | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let wallDeadline = 0;
   let monotonicDeadline = 0;
@@ -163,8 +165,15 @@ export function savedSigninsSession(
 
   function control(op: "unlock" | "lock", current = generation) {
     const result = (controls.get(scope) ?? Promise.resolve()).then(async () => {
-      if (op === "unlock" && !valid(current)) return;
-      if (record(await call(op)).ok !== true) throw "unavailable";
+      if (op === "unlock") {
+        if (!valid(current)) return;
+        unlocking = true;
+      }
+      try {
+        if (record(await call(op)).ok !== true) throw "unavailable";
+      } finally {
+        if (op === "unlock") unlocking = false;
+      }
     });
     const settled = result.catch(() => {});
     controls.set(scope, settled);
@@ -174,11 +183,14 @@ export function savedSigninsSession(
     return result;
   }
 
-  function reset(reason?: Problem, remote = true) {
+  function reset(reason?: Problem, source: "local" | "broadcast" | "retired" = "local") {
     const current = ++generation;
     clearTimeout(timer);
     wallDeadline = monotonicDeadline = 0;
-    const lock = needsLock && remote;
+    const announce = needsLock && source === "local";
+    // A peer is already locking the scope. Only an unlock sent to the shell
+    // that could finish after the peer's lock needs a second native lock.
+    const lock = announce || (source === "broadcast" && unlocking);
     needsLock = false;
     interrupted = pending ?? interrupted;
     pending = undefined;
@@ -189,10 +201,12 @@ export function savedSigninsSession(
       ...(interrupted && { recovery: "unlock" }),
     };
     publish(locked);
-    if (!lock) return;
-    void control("lock").catch(() => {
-      if (!reason && valid(current)) publish({ ...locked, problem: "unavailable" });
-    });
+    if (lock) {
+      void control("lock").catch(() => {
+        if (!reason && valid(current)) publish({ ...locked, problem: "unavailable" });
+      });
+    }
+    if (announce) lockChannel?.postMessage("lock");
   }
 
   function forget(reason?: Problem) {
@@ -281,11 +295,30 @@ export function savedSigninsSession(
       };
     },
     lock: () => reset(),
-    dispose: () => forget(),
+    listenForLocks() {
+      if (lockChannel || typeof window === "undefined" || typeof window.BroadcastChannel !== "function")
+        return;
+      // The channel is same-origin and carries only a lock notice for this scope.
+      try {
+        lockChannel = new window.BroadcastChannel(`chausar.browser-vault-lock.${scope}`);
+      } catch {
+        // Focus and expiry checks still apply if the webview cannot join the channel.
+        return;
+      }
+      const channel = lockChannel;
+      channel.onmessage = ({ data }) => {
+        if (lockChannel === channel && needsLock && data === "lock") reset(undefined, "broadcast");
+      };
+    },
+    dispose() {
+      forget();
+      lockChannel?.close();
+      lockChannel = undefined;
+    },
     retired() {
       // An unlock still opening may have reached a replacement attachment
       // before the native notice was delivered.
-      if (state.phase !== "locked") reset("retired", state.phase === "opening");
+      if (state.phase !== "locked") reset("retired", state.phase === "opening" ? "local" : "retired");
     },
     profileReset() {
       if (state.phase !== "locked" || interrupted || state.recovery) forget("profileReset");

@@ -3,12 +3,13 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Event as EngineEvent, Me } from "@/contracts";
-import { SavedSignins, SigninForm } from "@/features/browser/saved-signins";
+import { BrowserContacts, SavedSignins, SigninForm } from "@/features/browser/saved-signins";
 import {
   localSigninOwner,
   savedSigninsSession,
   signinOrigin,
   type InvokeSignins,
+  type VaultSection,
 } from "@/features/browser/saved-signins-session";
 import { prefs } from "@/kit/prefs";
 import { dispatch, Document, type Element } from "./fake-dom";
@@ -390,11 +391,12 @@ function mountSignins(native: InvokeSignins, registered = Promise.resolve()) {
   vi.stubGlobal("document", dom);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const root = createRoot(dom.body as never);
-  async function show(id: string) {
+  async function show(id: string, section: VaultSection = "signins") {
+    const Editor = section === "contacts" ? BrowserContacts : SavedSignins;
     await act(async () =>
       root.render(
         <StrictMode>
-          <SavedSignins profile={{ id, kind: "named" }} />
+          <Editor profile={{ id, kind: "named" }} />
         </StrictMode>,
       ),
     );
@@ -433,6 +435,195 @@ function mountSignins(native: InvokeSignins, registered = Promise.resolve()) {
   }
   return { dom, shell, root, show, click, inputs, retire, event };
 }
+
+function lockChannels() {
+  const open = new Set<Channel>();
+  const posted: { sender: Channel; data: unknown }[] = [];
+  class Channel {
+    onmessage?: (event: { data: unknown }) => void;
+
+    constructor(readonly name: string) {
+      open.add(this);
+    }
+
+    postMessage(data: unknown) {
+      if (!open.has(this)) throw new Error("Channel is closed");
+      posted.push({ sender: this, data });
+      for (const peer of open) {
+        if (peer === this || peer.name !== this.name) continue;
+        queueMicrotask(() => {
+          if (open.has(peer)) peer.onmessage?.({ data });
+        });
+      }
+    }
+
+    close() {
+      open.delete(this);
+    }
+  }
+
+  Object.assign(window, { BroadcastChannel: Channel });
+  return { open, posted };
+}
+
+it.each([
+  ["signins", "Saved sign-ins", "Unlock saved sign-ins", "Add sign-in"],
+  ["contacts", "Contact profiles", "Unlock contact profiles", "Add contact profile"],
+] as const)(
+  "clears a background %s draft and list only when a peer locks the same scope",
+  async (section, disclosure, unlock, add) => {
+    const profile = `profile-window-${section}`;
+    const workspace = context.workspace.id;
+    const late = Promise.withResolvers<unknown>();
+    const native = vi
+      .fn<InvokeSignins>()
+      .mockResolvedValueOnce(done)
+      .mockResolvedValueOnce(listed(sample))
+      .mockReturnValueOnce(late.promise);
+    const { dom, shell, root, show, click, inputs } = mountSignins(native);
+    const { open, posted } = lockChannels();
+    const peerNative = vi.fn<InvokeSignins>(async (_, { op }) => (op.endsWith("_list") ? listed() : done));
+    const peer = savedSigninsSession(peerNative, workspace, profile, () => true, section);
+    try {
+      await show(profile, section);
+      await click(disclosure);
+      expect(open.size).toBe(1);
+      await click(unlock);
+      await click(add);
+      const fields = inputs();
+      fields[0]!.value = sample.origin;
+      fields[1]!.value = "synthetic-draft";
+      fields[1]!.focus();
+      await act(async () => void shell.dispatchEvent(new Event("focus")));
+      dom.hasFocus = () => false;
+
+      for (const [ws, id, part] of [
+        ["other-workspace", profile, section],
+        [workspace, "other-profile", section],
+        [workspace, profile, section === "contacts" ? "signins" : "contacts"],
+      ] as const) {
+        const unrelated = savedSigninsSession(peerNative, ws, id, () => true, part);
+        unrelated.listenForLocks();
+        try {
+          await unrelated.unlock();
+          await act(async () => unrelated.lock());
+          expect(inputs()).toEqual(fields);
+          expect(fields[1]!.value).toBe("synthetic-draft");
+          expect(dom.body.textContent).toContain(sample.origin);
+        } finally {
+          unrelated.dispose();
+        }
+      }
+
+      peer.listenForLocks();
+      await peer.unlock();
+      await act(async () => {
+        if (section === "contacts") peer.dispose();
+        else peer.lock();
+      });
+      expect(inputs()).toHaveLength(0);
+      expect(fields.map((field) => field.value)).toEqual(fields.map(() => ""));
+      expect(dom.body.textContent).not.toContain(sample.origin);
+      expect(dom.activeElement.textContent).toBe(unlock);
+      expect(posted.map(({ data }) => data)).toEqual(["lock", "lock", "lock", "lock"]);
+
+      await act(async () => late.resolve(listed(sample)));
+      expect(dom.body.textContent).not.toContain(sample.origin);
+      expect(native.mock.calls.map(([, { op }]) => op.split("_").at(-1))).toEqual(["unlock", "list", "list"]);
+    } finally {
+      peer.dispose();
+      await act(async () => root.unmount());
+    }
+    expect(open.size).toBe(0);
+  },
+);
+
+it.each(["unlock", "list"])("invalidates an in-flight %s once on duplicate peer locks", async (waiting) => {
+  vi.stubGlobal("window", {});
+  const { open, posted } = lockChannels();
+  // The two webviews have separate module-level queues for native controls.
+  vi.resetModules();
+  const { savedSigninsSession: peerSession } = await import("@/features/browser/saved-signins-session");
+  const workspace = "workspace";
+  const profile = "profile-opening-window";
+  const late = Promise.withResolvers<unknown>();
+  const started = Promise.withResolvers<void>();
+  const locked = Promise.withResolvers<void>();
+  const native = vi.fn<InvokeSignins>(async (_, { op }) => {
+    if (op === method("lock")) locked.resolve();
+    if (op !== method(waiting)) return done;
+    started.resolve();
+    return late.promise;
+  });
+  const peerNative = vi.fn<InvokeSignins>(async (_, { op }) => (op === method("list") ? listed() : done));
+  const session = savedSigninsSession(native, workspace, profile, () => true);
+  const peer = peerSession(peerNative, workspace, profile, () => true);
+  const changed = vi.fn();
+  session.subscribe(changed);
+  try {
+    session.listenForLocks();
+    session.listenForLocks();
+    peer.listenForLocks();
+    expect(open.size).toBe(2);
+    await peer.unlock();
+    const opening = session.unlock();
+    await started.promise;
+
+    peer.lock();
+    posted[0]!.sender.postMessage("lock");
+    await Promise.resolve();
+    expect(session.getState()).toMatchObject({ phase: "locked", entries: [] });
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(native).toHaveBeenCalledTimes(waiting === "unlock" ? 1 : 2);
+    expect(peerNative).toHaveBeenLastCalledWith("saved_signins", {
+      op: method("lock"),
+      workspace,
+      input: { profile },
+    });
+
+    late.resolve(waiting === "unlock" ? done : listed(sample));
+    await opening;
+    if (waiting === "unlock") await locked.promise;
+    expect(session.getState()).toMatchObject({ phase: "locked", entries: [] });
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(native.mock.calls.map(([, { op }]) => op)).toEqual(
+      (waiting === "unlock" ? ["unlock", "lock"] : ["unlock", "list"]).map(method),
+    );
+    expect(posted).toHaveLength(2);
+  } finally {
+    peer.dispose();
+    session.dispose();
+  }
+  expect(open.size).toBe(0);
+});
+
+it("broadcasts once on pagehide, closes the channel and listens again after pageshow", async () => {
+  const native = vi.fn<InvokeSignins>(async (_, { op }) => (op === method("list") ? listed(sample) : done));
+  const { dom, shell, root, show, click } = mountSignins(native);
+  const { open, posted } = lockChannels();
+  try {
+    await show("profile-window-pagehide");
+    await click("Saved sign-ins");
+    await click("Unlock saved sign-ins");
+    expect(dom.body.textContent).toContain(sample.origin);
+
+    await act(async () => {
+      shell.dispatchEvent(new Event("pagehide"));
+      shell.dispatchEvent(new Event("pagehide"));
+    });
+    expect(dom.body.textContent).not.toContain(sample.origin);
+    expect(posted.map(({ data }) => data)).toEqual(["lock"]);
+    expect(open.size).toBe(0);
+
+    shell.dispatchEvent(new Event("pageshow"));
+    shell.dispatchEvent(new Event("pageshow"));
+    expect(open.size).toBe(1);
+  } finally {
+    await act(async () => root.unmount());
+  }
+  expect(open.size).toBe(0);
+  expect(posted).toHaveLength(1);
+});
 
 it("clears live inputs before an Enter submission and when another profile replaces the editor", async () => {
   prefs.set({ ...prefs.get(), language: "hi" });
@@ -601,6 +792,7 @@ it.each(["native", "emptied", "forgotten", "account"])(
       await event({ workspace_id: "another-workspace" });
       await event({ entity_id: "another-profile" });
       await event({ kind: "updated" });
+      await event({ topic: "account_sessions", kind: "updated", workspace_id: null, entity_id: "account" });
       expect(password!.value).toBe(credentials.password);
 
       if (signal === "native") await retire();
