@@ -2437,6 +2437,10 @@
       "crate": "market"
     },
     {
+      "text": "Bring this agent back before reviewing its instructions.",
+      "crate": "agents"
+    },
+    {
       "text": "Browser downloads",
       "crate": "browser"
     },
@@ -6251,6 +6255,10 @@
     {
       "text": "Each time",
       "crate": "dashboards"
+    },
+    {
+      "text": "Earlier agent instructions",
+      "crate": "agents"
     },
     {
       "text": "Earlier versions",
@@ -14173,6 +14181,10 @@
       "crate": "content"
     },
     {
+      "text": "Restore earlier agent instructions",
+      "crate": "agents"
+    },
+    {
       "text": "Restore it first.",
       "crate": "content"
     },
@@ -14405,6 +14417,10 @@
       "crate": "server"
     },
     {
+      "text": "Review earlier agent instructions",
+      "crate": "agents"
+    },
+    {
       "text": "Review earlier results for a task handoff",
       "crate": "agents"
     },
@@ -14455,6 +14471,10 @@
     {
       "text": "Review one window for control",
       "crate": "computer"
+    },
+    {
+      "text": "Review or restore earlier instructions as the owner on this computer.",
+      "crate": "agents"
     },
     {
       "text": "Review other access changes in the agent’s settings.",

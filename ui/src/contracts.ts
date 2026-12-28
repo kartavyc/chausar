@@ -7114,6 +7114,21 @@ export type InstancePreview = {
   skipped: number;
 };
 
+export type InstructionHistory = {
+  revision: string;
+  current: string;
+  versions: InstructionVersion[];
+};
+
+export type InstructionVersion = {
+  id: string;
+  instructions: string;
+  /** When this text was replaced. */
+  created_at: number;
+  /** The replacement was a restore. */
+  restored: boolean;
+};
+
 export type IntegrationInventory = {
   workspaces: number;
   connected_members: number;
@@ -14509,6 +14524,12 @@ export type RestoreIn = {
   version?: number | null;
 };
 
+export type RestoreInstructions = {
+  id: string;
+  version_id: string;
+  revision: string;
+};
+
 export type Restored = {
   at: number;
   /** The backup asked for. */
@@ -21025,6 +21046,8 @@ export interface Ops {
   "agents.guidance": { input: GetAgentGuidance; output: AgentGuidance };
   /** Import agents (admin) */
   "agents.import": { input: AgentsImport; output: Imported2 };
+  /** Review earlier agent instructions (read) */
+  "agents.instruction_history": { input: ById; output: InstructionHistory };
   /** Get the lead agent (read) */
   "agents.lead": { input: Empty; output: Agent };
   /** List agents (read) */
@@ -21049,6 +21072,8 @@ export interface Ops {
   "agents.required_ai": { input: Empty; output: RequiredAi };
   /** Bring back an agent (admin) */
   "agents.restore": { input: ById; output: Agent };
+  /** Restore earlier agent instructions (admin) */
+  "agents.restore_instructions": { input: RestoreInstructions; output: Agent };
   /** Resume an agent (admin) */
   "agents.resume": { input: ById; output: Agent };
   /** Save workspace instructions (admin) */
