@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "This routine paused. Sign in again in AI settings, then resume the routine.":
+    "यह नियमित काम रुक गया है। AI सेटिंग में फिर से साइन इन करें, फिर नियमित काम दोबारा चालू करें।",
+  "This routine paused after 5 failures for the same reason. Check the account and model in AI settings, then resume the routine.":
+    "एक ही वजह से 5 बार विफल होने पर यह नियमित काम रुक गया है। AI सेटिंग में खाता और मॉडल जाँचें, फिर नियमित काम दोबारा चालू करें।",
   "Check a Telegram destination": "Telegram पर पाने वाले की जाँच करें",
   "Review a final routine reply": "नियमित काम का अंतिम जवाब देखें",
   "Send one reviewed routine reply": "समीक्षा के बाद नियमित काम का एक जवाब भेजें",

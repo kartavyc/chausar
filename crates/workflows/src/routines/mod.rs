@@ -649,6 +649,12 @@ fn last_scheduled(c: &Connection, id: &str) -> Result<Option<Ms>> {
         |row| row.get(0),
     )?)
 }
+/// Keep the owner's cadence. A slot exactly at the reset is usable.
+fn after_hold(r: &Routine, tz: &str, now: Ms, until: Ms) -> Result<Option<Ms>> {
+    let until = until.min(now.saturating_add(24 * HOUR));
+    r.body.schedule.next(tz, r.anchor, now.max(until.saturating_sub(1)))
+}
+
 /// The next time, further away while it keeps failing.
 fn next_time(r: &Routine, tz: &str, failures: u32, now: Ms) -> Result<Option<Ms>> {
     let next = r.body.schedule.next(tz, r.anchor, now)?;
@@ -696,7 +702,13 @@ pub fn retime(tx: &Tx, ws: &str) -> Result<()> {
         {
             continue;
         }
-        let next = next_time(&r, &tz, r.failures, tx.now)?;
+        // A workspace edit must not shorten a provider hold or start its clock over.
+        let next = if r.state == RoutineState::Failing {
+            let Some(at) = r.next_at else { continue };
+            r.body.schedule.next(&tz, r.anchor, at - 1)?
+        } else {
+            next_time(&r, &tz, r.failures, tx.now)?
+        };
         if next != r.next_at {
             line_up(tx, &r.id, next)?;
         }

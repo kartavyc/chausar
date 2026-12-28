@@ -3,7 +3,7 @@
 use super::{
     LogOutcome, OnlyIf, Routine, RoutineAction, RoutineBody, RoutineCheck, get_row, line_up, local, next_time,
 };
-use super::{active, deadline, file_watch, history::Provenance, mcp_events, script};
+use super::{active, after_hold, deadline, file_watch, history::Provenance, mcp_events, script};
 use crate::compare;
 use crate::def::{CatchUp, Definition, Edge, Kind, Node};
 use crate::engine::start::{self, NewRun};
@@ -14,7 +14,7 @@ use crate::trigger::due;
 use chausar_kernel::event::NewEvent;
 use chausar_kernel::job::{JobCtx, JobHandler, Outcome};
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
-use chausar_kernel::{ById, Code, Ctx, Error, Kernel, Ms, Result, Setup, Tx, base, enum_str};
+use chausar_kernel::{ById, Code, Ctx, Error, Kernel, MINUTE, Ms, Result, Setup, Tx, base, enum_str};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -301,6 +301,7 @@ impl JobHandler for TickJob {
             };
             let mut start = Provenance::scheduled(&r, &tz, policy, missed)?;
             let mut failures = r.failures;
+            let mut hold = None;
             if decision.is_none() {
                 start.log(tx, &r, at, LogOutcome::Missed, None, None)?;
             } else if let Some(open) = active(tx, &r.workspace_id, &r.id, false)? {
@@ -350,7 +351,16 @@ impl JobHandler for TickJob {
                         failures += 1;
                         e.message = looked(&r, &e);
                         start.log(tx, &r, at, LogOutcome::Failed, None, Some(&e))?;
-                        trouble(tx, &r, failures, &e, None)?;
+                        let log = tx.query_row(
+                            "SELECT max(id) FROM routine_log WHERE routine_id=?",
+                            [&r.id],
+                            |row| row.get(0),
+                        )?;
+                        match trouble(tx, &r, log, failures, &e, true, None)? {
+                            Recovery::Paused => return Outcome::done(),
+                            Recovery::Wait(until) => hold = Some(until),
+                            Recovery::Normal => {}
+                        }
                         if r.body.file_watch().is_some()
                             || (r.body.event_watch().is_some()
                                 && matches!(e.code, Code::Conflict | Code::NotFound | Code::AuthRequired))
@@ -376,6 +386,9 @@ impl JobHandler for TickJob {
                         }
                     }
                     other => {
+                        if r.body.event_watch().is_some() {
+                            start.revision = Some(r.revision()?);
+                        }
                         let run = begin(
                             tx,
                             &r,
@@ -387,10 +400,16 @@ impl JobHandler for TickJob {
                             None,
                         )?;
                         start.log(tx, &r, at, LogOutcome::Started, Some(&run.id), None)?;
+                        // This attempt has already waited out the last failure. Its own
+                        // outcome decides the next delay, including a shorter provider reset.
+                        failures = 0;
                     }
                 }
             }
-            let next = next_time(&r, &tz, failures, tx.now)?;
+            let next = match hold {
+                Some(until) => after_hold(&r, &tz, tx.now, until)?,
+                None => next_time(&r, &tz, failures, tx.now)?,
+            };
             line_up(tx, &r.id, next)?;
             if next.is_none() {
                 tx.advance::<RoutineMachine>(&r.id, RoutineEvent::Finish, None)?;
@@ -573,14 +592,36 @@ fn looked(r: &Routine, e: &Error) -> String {
     }
     format!("Looking first did not work. {}", e.message)
 }
-/// The first failure in a row tells the owner; the ones after it do not.
-fn trouble(tx: &Tx, r: &Routine, failures: u32, e: &Error, reported_run: Option<&str>) -> Result<()> {
+/// Notify on the first failure and on a later automatic pause.
+fn trouble(
+    tx: &Tx,
+    r: &Routine,
+    log: i64,
+    failures: u32,
+    e: &Error,
+    scheduled: bool,
+    reported_run: Option<&str>,
+) -> Result<Recovery> {
     tx.execute("UPDATE routines SET failures=? WHERE id=?", params![failures, r.id])?;
     if r.state == RoutineState::Active {
         tx.advance::<RoutineMachine>(&r.id, RoutineEvent::Trouble, Some(&e.message))?;
+    }
+    // Keep admission evidence intact. A continuation of this occurrence may
+    // recover the failing revision, but never a later edit or reactivation.
+    let failing = get_row(tx, &r.id)?;
+    tx.execute(
+        "UPDATE routine_log SET provenance=json_set(provenance,'$.failure',json_object('revision',?)) WHERE id=?",
+        params![failing.revision()?, log],
+    )?;
+    let recovery = if scheduled && r.body.schedule.at.is_none() {
+        account_recovery(tx, r, log, e)?
+    } else {
+        Recovery::Normal
+    };
+    if r.state == RoutineState::Active && !matches!(recovery, Recovery::Paused) {
         tell_trouble(tx, r, e, reported_run)?;
     }
-    Ok(())
+    Ok(recovery)
 }
 
 fn tell_trouble(tx: &Tx, r: &Routine, e: &Error, reported_run: Option<&str>) -> Result<()> {
@@ -593,6 +634,83 @@ fn tell_trouble(tx: &Tx, r: &Routine, e: &Error, reported_run: Option<&str>) -> 
     ))?;
     Ok(())
 }
+
+enum Recovery {
+    Normal,
+    Wait(Ms),
+    Paused,
+}
+
+/// Only scheduled occurrences can pause a routine. Keep the cause and count with
+/// that occurrence, so retries of one run never become five separate failures.
+fn account_recovery(tx: &Tx, r: &Routine, log: i64, e: &Error) -> Result<Recovery> {
+    let data = e.data.as_ref().unwrap_or(&Value::Null);
+    let provider = data["provider"].as_str().is_some_and(|id| !id.is_empty());
+    if provider
+        && matches!(e.code, Code::RateLimited | Code::BudgetExceeded)
+        && let Some(reset) = data["retry_at"].as_i64().filter(|at| *at > tx.now)
+    {
+        return Ok(Recovery::Wait(reset));
+    }
+
+    // The agent deliberately hides the identity of an inaccessible check-in
+    // account. A model's free-form routine_outcome always carries agent_run_id.
+    let unavailable = r.body.is_check_in()
+        && e.code == Code::Conflict
+        && e.data.is_none()
+        && e.message == "The AI account, model or thinking level for this check-in is unavailable.";
+    let persistent = match e.code {
+        Code::AuthRequired | Code::BudgetExceeded | Code::Missing => provider,
+        Code::NotFound => provider && matches!(data["reason"].as_str(), Some("model" | "removed")),
+        Code::Denied => provider && data["reason"] != "refused",
+        _ => unavailable,
+    };
+    if !persistent {
+        return Ok(Recovery::Normal);
+    }
+    let cause = hex::encode(Sha256::digest(serde_json::to_vec(&(
+        e.code,
+        &data["provider"],
+        &data["reason"],
+        &data["need"],
+        &data["model"],
+    ))?));
+    const PAUSE_AFTER: u32 = 5;
+    // A new revision (including an explicit resume) starts fresh. A different
+    // failure or a success breaks the streak. Cancellations and skips do not.
+    let previous: Option<u32> = tx
+        .query_row(
+            "SELECT CASE WHEN outcome='failed' AND provenance->>'$.failure.cause'=?3
+                   AND provenance->>'$.failure.revision'=?4 THEN provenance->>'$.failure.count' END
+         FROM routine_log WHERE routine_id=?1 AND id<?2 AND source='schedule'
+           AND outcome IN ('failed','done','nothing_new','started') ORDER BY id DESC LIMIT 1",
+            params![r.id, log, cause, r.revision()?],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    let count = 1 + previous.unwrap_or(0).min(r.failures).min(PAUSE_AFTER - 1);
+    tx.execute(
+        "UPDATE routine_log SET provenance=json_set(provenance,'$.failure.cause',?,'$.failure.count',?) WHERE id=?",
+        params![cause, count, log],
+    )?;
+    if count < PAUSE_AFTER && e.code != Code::AuthRequired {
+        return Ok(Recovery::Wait(tx.now.saturating_add(5 * MINUTE * (1 << (count - 1)))));
+    }
+    super::switch(tx, r, RoutineEvent::Pause)?;
+    let pause = if e.code == Code::AuthRequired {
+        e.clone().recovery("This routine paused. Sign in again in AI settings, then resume the routine.")
+    } else {
+        e.clone().recovery("This routine paused after 5 failures for the same reason. Check the account and model in AI settings, then resume the routine.")
+    };
+    tx.execute(
+        "UPDATE routine_log SET recovery=coalesce(nullif(recovery,'') || char(10),'') || ? WHERE id=?",
+        params![pause.recovery, log],
+    )?;
+    tell_trouble(tx, r, &pause, None)?;
+    Ok(Recovery::Paused)
+}
+
 /// A run of a routine came to an end.
 pub fn ended(tx: &Tx, run_id: &str) -> Result<()> {
     record_end(tx, &store::run(tx, run_id)?)
@@ -612,13 +730,15 @@ fn record_end(tx: &Tx, run: &Run) -> Result<()> {
         _ => return Ok(()), // continued meanwhile
     };
     // The same end may be reported twice; only the first counts.
-    let new = tx.execute(
-        "UPDATE routine_log SET outcome=?1, note=?2, recovery=?3 WHERE run_id=?4 AND routine_id=?5 AND outcome<>?1",
+    let Some((log, revision, counted)) = tx.query_row(
+        "UPDATE routine_log SET outcome=?1, note=?2, recovery=?3 WHERE run_id=?4 AND routine_id=?5 AND outcome<>?1
+         RETURNING id, coalesce(provenance->>'$.failure.revision', provenance->>'$.revision'),
+                   provenance->>'$.failure.revision' IS NOT NULL",
         params![enum_str(&outcome)?, note, run.error.as_ref().and_then(|e|e.error.recovery.as_deref()), run.id, id],
-    )?;
-    if new == 0 {
+        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, bool>(2)?)),
+    ).optional()? else {
         return Ok(());
-    }
+    };
     // A paused, finished or already failing routine may have no state
     // change to refresh its history after the asynchronous end job.
     if run.state != RunState::Done || run.cause.source == Source::Test {
@@ -633,6 +753,19 @@ fn record_end(tx: &Tx, run: &Run) -> Result<()> {
     if run.cause.source == Source::Test {
         return Ok(());
     }
+    // The history belongs to the original run. Only the current owner's work
+    // can change the schedule, even if an older end job arrives late.
+    let scheduled = run.cause.source == Source::Schedule && run.cause.by == "system:routines";
+    // Only direct owner requests receive a revision in request_run.
+    let owner = run.cause.source == Source::Manual && revision.is_some();
+    let current_revision = r.revision()?;
+    let current = (scheduled || owner)
+        && revision.as_ref() == Some(&current_revision)
+        && r.body.ends_at.is_none_or(|end| tx.now < end)
+        && !tx.prepare_cached(
+            "SELECT 1 FROM routine_log WHERE routine_id=? AND id>? AND outcome IN ('started','failed','done','nothing_new')
+             AND (source='schedule' OR (source='manual' AND provenance->>'$.revision' IS NOT NULL))"
+        )?.exists(params![id,log])?;
     let alive = matches!(r.state, RoutineState::Active | RoutineState::Failing);
     match run.state {
         RunState::Done => {
@@ -648,10 +781,10 @@ fn record_end(tx: &Tx, run: &Run) -> Result<()> {
             }
             .and_then(Value::as_str);
             tx.execute(
-                "UPDATE routines SET failures=0, seen=coalesce(?, seen) WHERE id=?",
-                params![mark, r.id],
+                "UPDATE routines SET failures=CASE WHEN ? THEN 0 ELSE failures END, seen=coalesce(?, seen) WHERE id=?",
+                params![current && alive, mark, r.id],
             )?;
-            if r.state == RoutineState::Failing {
+            if current && r.state == RoutineState::Failing {
                 tx.advance::<RoutineMachine>(&r.id, RoutineEvent::Recover, None)?;
                 let tz = base::workspace(tx, &r.workspace_id)?.timezone;
                 line_up(tx, &r.id, next_time(&r, &tz, 0, tx.now)?)?;
@@ -669,17 +802,22 @@ fn record_end(tx: &Tx, run: &Run) -> Result<()> {
             let e = run.error.as_ref().map_or_else(|| Error::internal("no reason kept"), |e| e.error.clone());
             let reported = e.data.as_ref().is_some_and(|data| data["agent_run_id"].is_string());
             let reported_run = reported.then_some(run.id.as_str());
-            if !alive {
+            if !alive || !current {
                 if reported && matches!(r.state, RoutineState::Paused | RoutineState::Finished) {
                     tell_trouble(tx, &r, &e, reported_run)?;
                 }
                 return Ok(());
             }
-            let failures = r.failures + 1;
-            trouble(tx, &r, failures, &e, reported_run)?;
+            let failures = r.failures + u32::from(!counted);
+            let recovery = trouble(tx, &r, log, failures, &e, scheduled, reported_run)?;
             let tz = base::workspace(tx, &r.workspace_id)?.timezone;
+            let next = match recovery {
+                Recovery::Paused => return Ok(()),
+                Recovery::Wait(until) => after_hold(&r, &tz, tx.now, until)?,
+                Recovery::Normal => next_time(&r, &tz, failures, tx.now)?,
+            };
             // Never sooner than already planned.
-            if let (Some(later), Some(now)) = (next_time(&r, &tz, failures, tx.now)?, r.next_at)
+            if let (Some(later), Some(now)) = (next, r.next_at)
                 && later > now
             {
                 line_up(tx, &r.id, Some(later))?;
