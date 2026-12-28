@@ -1,17 +1,18 @@
 import { BookOpen, FileText, FolderOpen, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Skill } from "@/contracts";
-import { asError, useCall, useCurrentServer, useHasAll, useOp, useWorkspace } from "@/engine";
+import { asError, useCall, useCurrentServer, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, List, Row, Section, Status, Waiting } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { agentName } from "../agents/names";
 import { SkillWindow } from "../agents/skills";
 import { useAgents } from "../agents/use-agents";
+import { PackReview } from "./skill-pack-review";
+import { fileSkillOrigin as origin, readPack, type PackEntry } from "./skill-pack";
 import { Inspect, Plain, Revision } from "./skill-revision";
 import { readSkill, safeName, skillFolders, type SkillFolder, type ImportPlan } from "./skill-file";
 
-const origin = "skill-file";
 const topics = ["skills", "skill_versions"];
 
 export function useFileSkills(enabled: boolean, words: string[]) {
@@ -93,13 +94,16 @@ export function ImportSkill({ explain = false }: { explain?: boolean }) {
   const can = useHasAll(["skills.save", "skills.list", "skills.get", "agents.list"]);
   const server = useCurrentServer();
   const ws = useWorkspace();
-  if (!owner || !can) return null;
-  const action = <Entry key={JSON.stringify([server.id, ws.id])} />;
+  const status = useStatus();
+  if (owner === false || !can || status.state === "denied") return null;
+  const action = <Entry key={JSON.stringify([server.id, ws.id])} authorized={owner === true} />;
   return explain ? (
     <div className="flex flex-wrap items-center gap-3">
-      <p className="min-w-36 flex-1 text-sm text-fg2">
-        {t("Already have a SKILL.md? Add one skill without a package.")}
-      </p>
+      {owner && (
+        <p className="min-w-36 flex-1 text-sm text-fg2">
+          {t("Import a SKILL.md, a skill folder or a local pack.")}
+        </p>
+      )}
       {action}
     </div>
   ) : (
@@ -107,16 +111,19 @@ export function ImportSkill({ explain = false }: { explain?: boolean }) {
   );
 }
 
-function Entry() {
+function Entry({ authorized }: { authorized: boolean }) {
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
   return (
     <>
-      <Button size="sm" icon={Upload} onClick={() => setOpen(true)}>
-        {t("Import skill")}
-      </Button>
+      {authorized && (
+        <Button size="sm" icon={Upload} onClick={() => setOpen(true)}>
+          {t("Import skill")}
+        </Button>
+      )}
       {open && (
         <Picker
+          authorized={authorized}
           close={() => setOpen(false)}
           done={(id) => {
             setOpen(false);
@@ -134,11 +141,13 @@ function Picker({
   done,
   base,
   latest,
+  authorized = true,
 }: {
   close: () => void;
   done: (id: string) => void;
   base?: Skill;
   latest?: Skill;
+  authorized?: boolean;
 }) {
   const [picking, start] = useState(!base);
   const [folders, list] = useState<SkillFolder[]>([]);
@@ -147,6 +156,7 @@ function Picker({
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
   const [plan, setPlan] = useState<ImportPlan>();
+  const [pack, setPack] = useState<PackEntry[]>();
   const ticket = useRef(0);
   async function choose(input: FileList | SkillFolder) {
     const current = ++ticket.current;
@@ -178,6 +188,25 @@ function Picker({
     void choose(input.files);
     input.value = "";
   }
+  async function reviewPack() {
+    const current = ++ticket.current;
+    setReading(true);
+    setError("");
+    try {
+      const entries = await readPack(folders);
+      if (current === ticket.current) setPack(entries);
+    } catch (e) {
+      if (current === ticket.current)
+        setError(e instanceof Error ? e.message : t("Choose another skill file."));
+    } finally {
+      if (current === ticket.current) setReading(false);
+    }
+  }
+  if (pack)
+    return (
+      <PackReview entries={pack} authorized={authorized} close={close} reset={() => setPack(undefined)} />
+    );
+  if (!authorized) return null;
   if (base && !picking)
     return <Inspect base={base} latest={latest} close={close} choose={() => start(true)} />;
   if (plan) {
@@ -191,19 +220,28 @@ function Picker({
         title={t("Choose one skill")}
         onOpenChange={(o) => !o && close()}
         actions={
-          <Button
-            disabled={reading}
-            onClick={() => {
-              list([]);
-              setError("");
-            }}
-          >
-            {t("Choose again")}
-          </Button>
+          <>
+            <Button
+              disabled={reading}
+              onClick={() => {
+                list([]);
+                setError("");
+              }}
+            >
+              {t("Choose again")}
+            </Button>
+            {!base && folders.length > 1 && (
+              <Button kind="primary" disabled={reading} onClick={() => void reviewPack()}>
+                {t("Review all skills in this pack")}
+              </Button>
+            )}
+          </>
         }
       >
         <p className="mb-3 text-fg2">
-          {t("Only the chosen folder will be read. Other skills and pack notes stay on this device.")}
+          {base
+            ? t("Only the chosen folder will be read. Other skills and pack notes stay on this device.")
+            : t("Choose one folder or review all skill folders together. Pack notes stay on this device.")}
         </p>
         <List>
           {folders.map((f) => (
@@ -237,7 +275,7 @@ function Picker({
                 "Choose SKILL.md to keep supporting files, or a whole folder to replace them. You’ll review all changes first.",
               )
             : t(
-                "Choose a trusted SKILL.md, a skill folder or a pack. You’ll pick one skill before installing.",
+                "Choose a trusted SKILL.md, a skill folder or a pack. You’ll review the skills before installing.",
               )}
         </p>
         <div className="rounded-xl border border-dashed border-line-strong bg-hover p-5 text-center">

@@ -90,6 +90,11 @@ it("shows folders only and reads no siblings or pack notes when choosing a skill
   const chosen = pack[1]!;
   const plan = await readSkill(chosen.files, chosen);
   expect(plan.files).toEqual([{ path: "project.md", text: "Checklist" }]);
+  expect(
+    skillFolders([local("Launch/README.md"), local("Launch/Team/SKILL.md", text)]).map(
+      (folder) => folder.name,
+    ),
+  ).toEqual(["Team"]);
 });
 it("rejects nested and shared packs and references that escape the selected skill", async () => {
   const other = local("Client/other/SKILL.md", text);
@@ -111,4 +116,22 @@ it("a document-only revision can reuse an installed reference, but replacing its
   const linked = text + "\nReview references/dates.md";
   expect((await readSkill([local("SKILL.md", linked)], { keep })).files).toEqual(keep);
   await expect(readSkill([skill(linked)], { keep })).rejects.toThrow(/reference/);
+});
+
+it("checks reference definitions, nested references and encoded paths against this folder", async () => {
+  const guide = local("Client/references/guide.md", "See [checklist][ref].\n\n[ref]: <check list.txt>");
+  const check = local("Client/references/check list.txt", "Check each date.");
+  await expect(readSkill([skill(), guide, check])).resolves.toMatchObject({ name: "client-review" });
+  await expect(readSkill([skill(), guide])).rejects.toThrow(/reference/);
+  for (const link of [
+    "[ref]: ../sibling/notes.md",
+    "[ref]: file:///desk/notes.md",
+    "[ref]: %2e%2e%2Fsibling%2Fnotes.md",
+    "[ref]: <notes without extension>",
+    "[ref]: <C:\\desk\\notes.md>",
+    "[ref]: //outside/notes.md",
+    "See <file:///desk/notes.md>.",
+  ]) {
+    await expect(readSkill([skill(text + "\n\n" + link)])).rejects.toThrow(/reference/);
+  }
 });

@@ -12,8 +12,8 @@ export const fileSkillHi = {
   "Not enabled": "चालू नहीं",
   "Import skill": "कौशल आयात करें",
   "Choose another skill file.": "कौशल की दूसरी फ़ाइल चुनें।",
-  "Choose a trusted SKILL.md, a skill folder or a pack. You’ll pick one skill before installing.":
-    "भरोसेमंद SKILL.md, कौशल फ़ोल्डर या पैक चुनें। इंस्टॉल करने से पहले आप एक कौशल चुनेंगे।",
+  "Choose a trusted SKILL.md, a skill folder or a pack. You’ll review the skills before installing.":
+    "भरोसेमंद SKILL.md, कौशल फ़ोल्डर या पैक चुनें। इंस्टॉल करने से पहले आप कौशल जाँचेंगे।",
   "Choose SKILL.md to keep supporting files, or a whole folder to replace them. You’ll review all changes first.":
     "सहायक फ़ाइलें रखने के लिए SKILL.md चुनें या उन्हें बदलने के लिए पूरा फ़ोल्डर चुनें। पहले आप सारे बदलाव देखेंगे।",
   "Choose one skill folder or a pack with one folder per skill and no shared files.":
@@ -68,5 +68,45 @@ export const fileSkillHi = {
   "Default access now · {names}": "अभी डिफ़ॉल्ट पहुँच · {names}",
   "Agents can follow these instructions with their existing tools. No tools or accounts are added.":
     "एजेंट अपने मौजूदा टूल से इन निर्देशों पर काम कर सकते हैं। कोई नया टूल या खाता नहीं जुड़ेगा।",
-  "Already have a SKILL.md? Add one skill without a package.": "SKILL.md पहले से है? बिना पैकेज के एक कौशल जोड़ें।",
+  "Import a SKILL.md, a skill folder or a local pack.": "SKILL.md, कौशल फ़ोल्डर या इसी डिवाइस का पैक आयात करें।",
+  "Review all skills in this pack": "इस पैक के सभी कौशल जाँचें",
+  "Choose one folder or review all skill folders together. Pack notes stay on this device.":
+    "एक फ़ोल्डर चुनें या सभी कौशल फ़ोल्डर एक साथ जाँचें। पैक के नोट इसी डिवाइस पर रहेंगे।",
+  "This pack is over 16 MB. Review one folder at a time or choose a smaller pack.":
+    "यह पैक 16 MB से बड़ा है। एक बार में एक फ़ोल्डर जाँचें या छोटा पैक चुनें।",
+  "Review skill pack": "कौशल पैक जाँचें",
+  "Skill pack results": "कौशल पैक के नतीजे",
+  "Back to skill folders": "कौशल फ़ोल्डरों पर वापस जाएँ",
+  "Apply selected skills": "चुने हुए कौशल लागू करें",
+  "Saved {count} of {total} selected skills.": "चुने हुए {total} कौशलों में से {count} सहेजे गए।",
+  "Open each skill to review its instructions and choose whether to install or update it.":
+    "हर कौशल खोलकर उसके निर्देश देखें और चुनें कि उसे इंस्टॉल या अपडेट करना है या नहीं।",
+  "Selected skills · {count}": "चुने हुए कौशल · {count}",
+  Selected: "चुना गया",
+  "Update available": "अपडेट उपलब्ध है",
+  "New skill": "नया कौशल",
+  "Review required": "जाँच ज़रूरी है",
+  "Each selected skill needs a different name.": "चुने हुए हर कौशल का नाम अलग होना चाहिए।",
+  "This skill changed during review. Start a new review or choose a new name.":
+    "जाँच के दौरान यह कौशल बदल गया। फिर से जाँचें या नया नाम चुनें।",
+  "New skills are available to current and future agents with default skill access.":
+    "नए कौशल उन मौजूदा और नए एजेंटों के लिए उपलब्ध हैं जिनके पास कौशल की डिफ़ॉल्ट पहुँच है।",
+  "Agents use their existing tools and accounts to follow these instructions.":
+    "एजेंट इन निर्देशों पर काम करने के लिए अपने मौजूदा टूल और खातों का इस्तेमाल करते हैं।",
+  "Updates use the skill’s current agent access. You can restore an earlier version.":
+    "अपडेट के बाद वही एजेंट कौशल इस्तेमाल कर सकते हैं जिनके पास अभी पहुँच है। आप पुराना संस्करण बहाल कर सकते हैं।",
+  "Update {name} to a new version": "{name} का नया संस्करण सहेजें",
+  "Install and enable {name}": "{name} इंस्टॉल करके चालू करें",
+  "Updated to version {n}": "संस्करण {n} पर अपडेट किया गया",
+  "Installed and enabled": "इंस्टॉल किया गया और चालू है",
+  "Review version history": "पुराने संस्करण देखें",
+  "Open installed skill": "इंस्टॉल किया गया कौशल खोलें",
+  "Turn off {name}": "{name} बंद करें",
+  "Skill turned off. Its files and versions are still saved.":
+    "कौशल बंद है। उसकी फ़ाइलें और संस्करण अब भी सहेजे हुए हैं।",
+  "Could not confirm the skill was turned off. Check Installed.":
+    "कौशल बंद होने की पुष्टि नहीं हुई। इंस्टॉल किए गए कौशलों में जाँचें।",
+  "Save unconfirmed. Check Installed before trying again.":
+    "सहेजने की पुष्टि नहीं हुई। दोबारा कोशिश से पहले इंस्टॉल किए गए कौशलों में जाँचें।",
+  "Skipped because the batch stopped.": "एक साथ सहेजने की प्रक्रिया रुकने के कारण यह कौशल छोड़ दिया गया।",
 };

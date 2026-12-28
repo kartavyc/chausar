@@ -321,3 +321,142 @@ test("a correction that arrives during save wins over the older preview", async 
     current: { version: 2, body: "Check the agreed scope.\nPrefer this." },
   });
 });
+
+async function writePack(path: string, folders: Record<string, Record<string, string>>) {
+  for (const [name, files] of Object.entries(folders)) {
+    await mkdir(path + "/" + name, { recursive: true });
+    for (const [file, text] of Object.entries(files)) await writeFile(path + "/" + name + "/" + file, text);
+  }
+}
+
+test("review a pack, choose an update and install, and recover each without changing agent access", async ({
+  app,
+  page,
+}, info) => {
+  const ws = await app.workspace("Delivery desk");
+  const original = (await app.call(
+    "skills.save",
+    {
+      skill_md: document,
+      files: [{ path: "retired.txt", text: "Previous scope." }],
+      origin: "skill-file",
+    },
+    ws,
+  )) as Skill;
+  await app.call("agents.create", { name: "Assigned desk", skills: [original.id] }, ws);
+  await app.call("agents.create", { name: "Restricted desk", skills: ["@none"] }, ws);
+  const profiles = await app.call("agents.list", {}, ws);
+  const readSkills = async () => (await app.call("skills.list", {}, ws)) as Skill[];
+  const pack = info.outputPath("delivery-pack");
+  await writePack(pack, {
+    Handoff: { "SKILL.md": document + "\nRead [scope](scope.txt).", "scope.txt": "Updated scope." },
+    Launch: { "SKILL.md": document.replace("Project handoff", "Launch review") },
+    Similar: { "SKILL.md": document.replace("Project handoff", "LAUNCH Review") },
+    Scripts: { "SKILL.md": document, "prepare.sh": "#!/bin/sh\nexit 0" },
+  });
+  await app.open(page, "/market?kind=skill", ws);
+  await page.getByRole("button", { name: "Import skill" }).click();
+  await page.getByLabel("Skill folder", { exact: true }).setInputFiles(pack);
+  await page.getByRole("button", { name: "Review all skills in this pack" }).click();
+  const review = page.getByRole("dialog", { name: "Review skill pack" });
+  const apply = review.getByRole("button", { name: "Apply selected skills" });
+  await expect(apply).toBeDisabled();
+  await expect(review.getByText(/Use plain text only/)).toBeVisible();
+  await review
+    .locator("summary")
+    .filter({ hasText: /^Handoff/ })
+    .press("Enter");
+  await expect(review.getByText("Removed · retired.txt")).toBeVisible();
+  await expect(review.getByText("Added · scope.txt")).toBeVisible();
+  await expect(review.getByText(/Can use the new version/)).toContainText("Assigned desk");
+  await expect(review.getByText(/Can use the new version/)).not.toContainText("Restricted desk");
+  const update = review.getByRole("checkbox", { name: "Update project-handoff to a new version" });
+  await expect(update).toBeDisabled();
+  await review.getByRole("checkbox", { name: /Leave out the files/ }).check();
+  await update.check();
+  for (const title of ["Launch", "Similar"]) {
+    const row = review
+      .locator("li")
+      .filter({ has: page.locator("summary").filter({ hasText: new RegExp("^" + title) }) });
+    await row.locator("summary").first().press("Enter");
+    await row.getByRole("checkbox", { name: "Install and enable launch-review" }).check();
+  }
+  await expect(review.getByText("Each selected skill needs a different name.")).toBeVisible();
+  await expect(apply).toBeDisabled();
+  const similar = review
+    .locator("li")
+    .filter({ has: page.locator("summary").filter({ hasText: /^Similar/ }) });
+  await similar.getByRole("checkbox").uncheck();
+  expect(await readSkills()).toEqual([original]);
+  await apply.click();
+  const results = page.getByRole("dialog", { name: "Skill pack results" });
+  await expect(results.getByText("Saved 2 of 2 selected skills.")).toBeVisible();
+  const updated = (await readSkills()).find((s) => s.id === original.id);
+  expect(updated?.current).toMatchObject({
+    version: 2,
+    files: [{ path: "scope.txt", text: "Updated scope." }],
+  });
+  await results.getByRole("button", { name: "Turn off launch-review" }).click();
+  await expect(results.getByText(/Skill turned off/)).toBeVisible();
+  expect((await readSkills()).find((s) => s.name === "launch-review")).toMatchObject({
+    state: "off",
+    current: { version: 1 },
+  });
+  await results.getByRole("button", { name: "Review version history" }).click();
+  await page.getByRole("button", { name: "Go back to this one" }).click();
+  await expect
+    .poll(async () => (await readSkills()).find((s) => s.id === original.id)?.current)
+    .toEqual(original.current);
+  expect(await app.call("agents.list", {}, ws)).toEqual(profiles);
+});
+
+test("a pack reports a stale update and keeps the other selected install", async ({ app, page }, info) => {
+  const ws = await app.workspace("Competing pack");
+  const original = (await app.call("skills.save", { skill_md: document, origin: "skill-file" }, ws)) as Skill;
+  const pack = info.outputPath("competing-pack");
+  await writePack(pack, {
+    Handoff: { "SKILL.md": document + "\nPack change." },
+    Launch: { "SKILL.md": document.replace("Project handoff", "Launch review") },
+  });
+  const attempts: string[] = [];
+  await page.routeWebSocket(/.*/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage(async (message) => {
+      const frame = JSON.parse(String(message)) as { op?: string; input?: { id?: string } };
+      if (frame.op === "skills.save") {
+        attempts.push(frame.input?.id ?? "new");
+        if (frame.input?.id === original.id)
+          await app.call(
+            "skills.save",
+            { id: original.id, expected_version: 1, skill_md: document + "\nConcurrent change." },
+            ws,
+          );
+      }
+      server.send(message);
+    });
+  });
+  await app.open(page, "/market?kind=skill", ws);
+  await page.getByRole("button", { name: "Import skill" }).click();
+  await page.getByLabel("Skill folder", { exact: true }).setInputFiles(pack);
+  await page.getByRole("button", { name: "Review all skills in this pack" }).click();
+  const review = page.getByRole("dialog", { name: "Review skill pack" });
+  await review
+    .locator("summary")
+    .filter({ hasText: /^Handoff/ })
+    .press("Enter");
+  await review.getByRole("checkbox", { name: "Update project-handoff to a new version" }).check();
+  await review
+    .locator("summary")
+    .filter({ hasText: /^Launch/ })
+    .press("Enter");
+  await review.getByRole("checkbox", { name: "Install and enable launch-review" }).check();
+  await review.getByRole("button", { name: "Apply selected skills" }).click();
+  const results = page.getByRole("dialog", { name: "Skill pack results" });
+  await expect(results.getByText("Saved 1 of 2 selected skills.")).toBeVisible();
+  await expect(results.getByText(/This skill changed/)).toBeVisible();
+  await expect(results.getByText("Installed and enabled", { exact: true })).toBeVisible();
+  expect(attempts).toEqual([original.id, "new"]);
+  expect(await app.call("skills.get", { id: original.id }, ws)).toMatchObject({
+    current: { version: 2, body: "Check the agreed scope.\nConcurrent change." },
+  });
+});

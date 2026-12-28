@@ -7,6 +7,7 @@ import { agentName } from "../agents/names";
 import { hasSkill } from "../agents/skill-access";
 import { useAgents } from "../agents/use-agents";
 import { safeName, type ImportPlan } from "./skill-file";
+import { sameSkillRevision } from "./skill-pack";
 
 export function Plain({ text }: { text: string }) {
   return (
@@ -21,22 +22,11 @@ export function Plain({ text }: { text: string }) {
 
 type Target = { base: Skill; latest?: Skill; close: () => void };
 
-function changed({ base, latest }: Target) {
-  return (
-    !latest ||
-    latest.workspace_id !== base.workspace_id ||
-    latest.id !== base.id ||
-    latest.name !== base.name ||
-    latest.origin !== base.origin ||
-    latest.current?.id !== base.current?.id ||
-    !!latest.proposed !== !!base.proposed ||
-    latest.state !== base.state
-  );
-}
+const changed = ({ base, latest }: Target) => !sameSkillRevision(base, latest);
 
 const changedMessage = () => t("This skill changed. Close and review its latest version first.");
 
-function Current({ version }: { version: SkillVersion }) {
+export function Current({ version }: { version: SkillVersion }) {
   return (
     <div className="space-y-2">
       <p className="font-medium">{t("Current version {n}", { n: version.version })}</p>
@@ -109,8 +99,8 @@ export function Inspect(props: Target & { choose: () => void }) {
   );
 }
 
-function compareFiles(previous: SkillVersion, plan: ImportPlan) {
-  const before = new Map(previous.files.map((f) => [f.path, f.text]));
+export function compareFiles(previous: SkillVersion | undefined, plan: ImportPlan) {
+  const before = new Map(previous?.files.map((f) => [f.path, f.text]));
   const after = new Map(plan.files.map((f) => [f.path, f.text]));
   return Array.from(new Set([...before.keys(), ...after.keys()]))
     .map((path) => {
@@ -127,6 +117,42 @@ function compareFiles(previous: SkillVersion, plan: ImportPlan) {
       return { path, old, next, state };
     })
     .sort((a, b) => Number(a.old === a.next) - Number(b.old === b.next));
+}
+
+export function SupportingChanges({
+  rows,
+  version,
+}: {
+  rows: ReturnType<typeof compareFiles>;
+  version?: number;
+}) {
+  if (!rows.length) return null;
+  return (
+    <div>
+      <h3 className="font-medium">{t("Supporting files")}</h3>
+      {rows.map(({ path, old, next, state }) => (
+        <details key={path} className="border-b border-line py-2">
+          <summary className="cursor-pointer text-sm font-medium wrap-anywhere">
+            {state} · {path}
+          </summary>
+          {version !== undefined && old !== undefined && next !== undefined && old !== next ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="min-w-0 space-y-2">
+                <p className="text-sm text-fg2">{t("Current version {n}", { n: version })}</p>
+                <Plain text={old} />
+              </div>
+              <div className="min-w-0 space-y-2">
+                <p className="text-sm text-fg2">{t("Replacement file")}</p>
+                <Plain text={next} />
+              </div>
+            </div>
+          ) : (
+            <Plain text={next ?? old ?? ""} />
+          )}
+        </details>
+      ))}
+    </div>
+  );
 }
 
 export function Revision(
@@ -225,32 +251,7 @@ export function Revision(
             })}
           />
         )}
-        {rows.length > 0 && (
-          <div>
-            <h3 className="font-medium">{t("Supporting files")}</h3>
-            {rows.map(({ path, old, next, state }) => (
-              <details key={path} className="border-b border-line py-2">
-                <summary className="cursor-pointer text-sm font-medium wrap-anywhere">
-                  {state} · {path}
-                </summary>
-                {old !== undefined && next !== undefined && old !== next ? (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="min-w-0 space-y-2">
-                      <p className="text-sm text-fg2">{t("Current version {n}", { n: current.version })}</p>
-                      <Plain text={old} />
-                    </div>
-                    <div className="min-w-0 space-y-2">
-                      <p className="text-sm text-fg2">{t("Replacement file")}</p>
-                      <Plain text={next} />
-                    </div>
-                  </div>
-                ) : (
-                  <Plain text={next ?? old ?? ""} />
-                )}
-              </details>
-            ))}
-          </div>
-        )}
+        <SupportingChanges rows={rows} version={current.version} />
         {!!removed.length && (
           <Checkbox
             checked={confirmed}

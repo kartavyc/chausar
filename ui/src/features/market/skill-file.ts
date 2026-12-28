@@ -119,7 +119,7 @@ export function skillFolders(input: FileList | File[]): SkillFolder[] {
     throw new Error(t("This pack has over 512 files. Choose a smaller folder."));
   const files = Array.from(input);
   const main = files.filter((f) => /\/skill\.md$/i.test(f.webkitRelativePath));
-  if (main.length < 2) return [];
+  if (!main.length || (main.length === 1 && main[0]!.webkitRelativePath.split("/").length === 2)) return [];
   const root = main[0]!.webkitRelativePath.split("/")[0]!;
   const paths = new Set<string>();
   const groups = new Map<string, SkillFolder>();
@@ -227,23 +227,28 @@ export async function readSkill(
 }
 
 function verifyLinks(entry: string, paths: Set<string>, parent = "") {
-  if (/(?:^|[\s('"/\x60])\.\.[/\\]/u.test(entry)) throw missing();
-  // Only check local document links. Never load a URL to complete a skill.
-  for (const match of entry.matchAll(/\]\(<?([^\s<>)?#]{1,1024})/gu)) {
-    const link = match[1];
-    if (!link || /^[a-z][a-z\d+.-]*:|^\/\//i.test(link)) continue;
-    let path;
+  if (/(?:^|[\s('<"/\x60])(?:\.\.[/\\]|file:\/{1,3}|[a-z]:[/\\]|~\/)/iu.test(entry)) throw missing();
+  const selected = (path: string) => paths.has(parent + path) || (!parent && /^skill\.md$/i.test(path));
+  // Check inline links and reference definitions. A local path must resolve inside this skill.
+  for (const match of entry.matchAll(
+    /(?:\]\(\s*|^ {0,3}\[[^\]\n]+\]:[ \t]*)(?:<([^<>\n]+)>|([^\s<>)]+))/gmu,
+  )) {
+    const link = (match[1] ?? match[2] ?? "").split(/[?#]/)[0]!;
+    let path: string;
     try {
-      path = decodeURIComponent(link).replace(/^\.\//, "");
+      path = decodeURIComponent(link);
     } catch {
       throw malformed();
     }
-    if (/\.[a-z0-9]+$/i.test(path) && !/^skill\.md$/i.test(path) && !paths.has(parent + path))
+    if (/^(?:file:|[a-z]:[/\\]|[/\\]|~\/)/i.test(path) || /\\|(?:^|\/)\.\.(?:\/|$)/.test(path))
       throw missing();
+    if (!path || /^[a-z][a-z\d+.-]*:/i.test(path)) continue;
+    path = path.replace(/^\.\//, "");
+    if (!selected(path)) throw missing();
   }
   for (const match of entry.matchAll(
-    /(?:^|[\s('"\x60])(?:\.\/)?((?:references|assets|examples|templates)\/[\p{L}\p{N}\p{M}_./-]+\.[a-z0-9]+)/giu,
+    /(?:^|[\s('"\x60])((?:(?:references|assets|examples|templates)\/|\.\/)[\p{L}\p{N}\p{M}_./-]+\.[a-z0-9]+)/giu,
   )) {
-    if (match[1] && !paths.has(match[1])) throw missing();
+    if (match[1] && !selected(match[1].replace(/^\.\//, ""))) throw missing();
   }
 }
