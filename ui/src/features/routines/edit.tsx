@@ -11,7 +11,14 @@ import type {
 } from "@/contracts";
 import { asError, type EngineError, useAction, useHas, useOp, useOperations, useWorkspace } from "@/engine";
 import { useNames } from "@/features/workflows/names";
-import { ScheduleEditor, scheduleProblem, tomorrowMorning } from "@/features/workflows/schedule";
+import { isTaskReview, taskReviewHint } from "@/features/agents/task-review";
+import {
+  partsOf,
+  scheduleOf,
+  ScheduleEditor,
+  scheduleProblem,
+  tomorrowMorning,
+} from "@/features/workflows/schedule";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Segmented, Select, Switch, Textarea } from "@/kit";
 import { useOwner } from "@/shell/role";
@@ -84,6 +91,7 @@ export function EditRoutine({
   const multipleTimes = (schedule.crons?.length ?? 0) > 1;
   const [act, setAct] = useState<RoutineAction>(r?.do ?? followUp ?? assignment?.task ?? { prompt: "" });
   const [check, setCheck] = useState<RoutineCheck | null>(r?.check ?? null);
+  const taskReview = isTaskReview(r?.check);
   const [watchText, setWatchText] = useState(() => fileWatchText(r?.check));
   const watchesFiles = isFileWatch(check);
   const event = eventWatch(check);
@@ -117,7 +125,7 @@ export function EditRoutine({
   const watchProblem = blockedFileWatch
     ? t("File checks are unavailable to you on this server.")
     : (actionProblem ?? cadenceProblem ?? agentProblem ?? pathProblem);
-  const reply = useRoutineReply(r, !!watchAction && !event && !watchesFiles);
+  const reply = useRoutineReply(r, !!watchAction && !event && !watchesFiles && !taskReview);
   const canUseScript = useCanReviewScript(owner);
   const canChoose = useCheckInAi();
   const recurring = "prompt" in act && !act.conversation_id && !schedule.at;
@@ -252,7 +260,7 @@ export function EditRoutine({
             })}
           </p>
         )}
-        {what !== "op" && !followUp && !assignment && (
+        {what !== "op" && !followUp && !assignment && !taskReview && (
           <Segmented
             label={t("What it does")}
             className="self-start"
@@ -271,16 +279,20 @@ export function EditRoutine({
                 {t("Replies go to the original chat. Review what the agent should do before scheduling.")}
               </p>
             )}
-            <Field label={t("What to do")}>
-              <Textarea
-                autoFocus
-                placeholder={t(
-                  "For example: look for new tenders about solar panels and tell me the three best",
-                )}
-                value={act.prompt}
-                onChange={(e) => setAct({ ...act, prompt: e.target.value })}
-              />
-            </Field>
+            {taskReview ? (
+              <p className="text-sm text-fg2">{taskReviewHint()}</p>
+            ) : (
+              <Field label={t("What to do")}>
+                <Textarea
+                  autoFocus
+                  placeholder={t(
+                    "For example: look for new tenders about solar panels and tell me the three best",
+                  )}
+                  value={act.prompt}
+                  onChange={(e) => setAct({ ...act, prompt: e.target.value })}
+                />
+              </Field>
+            )}
             {owner && canChoose && (recurring || choice) && (
               <CheckInPicker
                 list={providers}
@@ -288,7 +300,7 @@ export function EditRoutine({
                 onChange={(choice) => setAct({ ...act, choice })}
               />
             )}
-            {!assignment && !watchesFiles && names.team.length > 1 && (
+            {!assignment && !watchesFiles && !taskReview && names.team.length > 1 && (
               <Field label={t("Who")}>
                 <Select
                   value={act.agent_id ?? "lead"}
@@ -317,7 +329,24 @@ export function EditRoutine({
           <p className="text-fg2">{names.tool(act.op) ?? act.op}</p>
         )}
         <div className="space-y-2">
-          <ScheduleEditor value={preview} onChange={setSchedule} allowMultiple preview={schedulePreview} />
+          {taskReview ? (
+            <Field label={t("Time")} hint={t("Every day")}>
+              <Input
+                type="time"
+                required
+                value={schedule.cron ? partsOf(schedule).time : ""}
+                onChange={(e) => {
+                  const time = e.target.value;
+                  setSchedule({
+                    cron: time ? scheduleOf({ ...partsOf(schedule), mode: "day", time }).cron : "",
+                    timezone: schedule.timezone,
+                  });
+                }}
+              />
+            </Field>
+          ) : (
+            <ScheduleEditor value={preview} onChange={setSchedule} allowMultiple preview={schedulePreview} />
+          )}
           {cadenceProblem && <p className="text-sm text-fail">{cadenceProblem}</p>}
           <p className="text-sm text-fg2">
             {t("Scheduled in {zone}", { zone: schedule.timezone ?? ws.timezone })}
@@ -332,6 +361,7 @@ export function EditRoutine({
           </p>
         </div>
         {canLimit &&
+          !taskReview &&
           (schedule.at == null ? (
             <div className="space-y-2">
               <Switch
@@ -370,52 +400,53 @@ export function EditRoutine({
         {r?.state === "finished" && r.ends_at != null && (
           <p className="text-sm text-fg2">{t("To restart, choose a later deadline or remove it.")}</p>
         )}
-        {blockedFileWatch ? (
-          <p className="text-sm text-fg2">{watchProblem}</p>
-        ) : (
-          (!r?.check?.script || owner) && (
-            <Look
-              schedule={preview}
-              check={check}
-              onChange={setCheck}
-              names={names}
-              canUseScript={canUseScript}
-              offerFileWatch={canWatchFiles && !!watchAction}
-              fileWatchFields={
-                watchesFiles && (
-                  <>
-                    {actionProblem && <p className="text-sm text-fail">{actionProblem}</p>}
-                    {watchAction && !assignment && (
-                      <Field label={t("Who")} error={agentProblem}>
-                        <Select
-                          value={watchAgent?.id ?? ""}
-                          placeholder={t("Choose an agent")}
-                          onChange={(agent_id) => setAct({ ...watchAction, agent_id })}
-                          options={watchAgents.map((agent) => ({ value: agent.id, label: agent.name }))}
+        {!taskReview &&
+          (blockedFileWatch ? (
+            <p className="text-sm text-fg2">{watchProblem}</p>
+          ) : (
+            (!r?.check?.script || owner) && (
+              <Look
+                schedule={preview}
+                check={check}
+                onChange={setCheck}
+                names={names}
+                canUseScript={canUseScript}
+                offerFileWatch={canWatchFiles && !!watchAction}
+                fileWatchFields={
+                  watchesFiles && (
+                    <>
+                      {actionProblem && <p className="text-sm text-fail">{actionProblem}</p>}
+                      {watchAction && !assignment && (
+                        <Field label={t("Who")} error={agentProblem}>
+                          <Select
+                            value={watchAgent?.id ?? ""}
+                            placeholder={t("Choose an agent")}
+                            onChange={(agent_id) => setAct({ ...watchAction, agent_id })}
+                            options={watchAgents.map((agent) => ({ value: agent.id, label: agent.name }))}
+                          />
+                        </Field>
+                      )}
+                      <Field
+                        label={t("Paths to watch")}
+                        hint={t(
+                          "Enter one file or folder path per line, starting inside the agent’s workspace folder.",
+                        )}
+                        error={watchText.trim() ? pathProblem : undefined}
+                      >
+                        <Textarea
+                          value={watchText}
+                          onChange={(e) => setWatchText(e.target.value)}
+                          placeholder={"Reports/summary.md\nIncoming"}
+                          spellCheck={false}
                         />
                       </Field>
-                    )}
-                    <Field
-                      label={t("Paths to watch")}
-                      hint={t(
-                        "Enter one file or folder path per line, starting inside the agent’s workspace folder.",
-                      )}
-                      error={watchText.trim() ? pathProblem : undefined}
-                    >
-                      <Textarea
-                        value={watchText}
-                        onChange={(e) => setWatchText(e.target.value)}
-                        placeholder={"Reports/summary.md\nIncoming"}
-                        spellCheck={false}
-                      />
-                    </Field>
-                  </>
-                )
-              }
-            />
-          )
-        )}
-        {"prompt" in act && (
+                    </>
+                  )
+                }
+              />
+            )
+          ))}
+        {"prompt" in act && !taskReview && (
           <Switch
             checked={quiet}
             onChange={setQuiet}
@@ -423,16 +454,18 @@ export function EditRoutine({
           />
         )}
         {reply.field}
-        <Field label={t("If Chausar was off at that time")}>
-          <Select<CatchUp>
-            value={late}
-            onChange={setLate}
-            options={[
-              { value: "once", label: t("Do it once when it is back") },
-              { value: "skip", label: t("Leave it out") },
-            ]}
-          />
-        </Field>
+        {!taskReview && (
+          <Field label={t("If Chausar was off at that time")}>
+            <Select<CatchUp>
+              value={late}
+              onChange={setLate}
+              options={[
+                { value: "once", label: t("Do it once when it is back") },
+                { value: "skip", label: t("Leave it out") },
+              ]}
+            />
+          </Field>
+        )}
         <Field label={t("Name")} optional>
           <Input value={title} placeholder={named} onChange={(e) => setTitle(e.target.value)} />
         </Field>
