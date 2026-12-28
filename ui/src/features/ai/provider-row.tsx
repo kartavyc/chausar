@@ -36,7 +36,7 @@ import { useMayConnectAI, useComputer } from "./where";
 import { said } from "./said";
 import { defaultProtocol, protocolLine } from "./server-protocol";
 import { removeWords, stopWords } from "./stopping";
-import { isOpenCode, offersOpenCodeModels, offersZenFree, OpenCodeModels } from "@/features/start/opencode";
+import { isOpenCode, isHermes, offersAcpModels, offersZenFree, AcpModels } from "@/features/start/opencode";
 
 const states: StateWords = {
   ready: ["done", "Ready"],
@@ -83,8 +83,11 @@ export function ProviderRow({
   const hasTest = useHas("providers.test");
   const hasDefault = useHas("providers.set_default");
   const openCode = hasTest && hasDefault && isOpenCode(p);
-  const openCodeModels = openCode && offersOpenCodeModels(p);
-  const [selectingOpenCode, selectOpenCode] = useState(false);
+  const hermes = hasTest && hasDefault && isHermes(p);
+  const catalog = openCode || hermes;
+  const catalogModels = catalog && offersAcpModels(p);
+  const checkLabel = hermes ? t("Check Hermes models") : t("Check OpenCode models");
+  const [selectingAcp, selectAcp] = useState(false);
   const [selecting, select] = useState(false);
   const restricted = p.custom && p.kind !== "program" && p.connected && p.works_here === false;
   const server = p.custom && p.kind === "local";
@@ -101,9 +104,9 @@ export function ProviderRow({
   const access = useProviderAccess(p, may);
   const settled = (now: Provider) => {
     const next = nextFor(now);
-    if (openCode && offersOpenCodeModels(now)) {
+    if (catalog && offersAcpModels(now)) {
       setOpen(null);
-      selectOpenCode(true);
+      selectAcp(true);
       return;
     }
     if (local && (next === "test" || next === "model") && now.models.length) {
@@ -165,7 +168,7 @@ export function ProviderRow({
     if (n === "use") return connect(p);
     if (n === "check") return detect.mutate({ id: p.id });
     if (n === "test") {
-      if (openCode) return openCodeModels ? selectOpenCode(true) : connect(p);
+      if (catalog) return catalogModels ? selectAcp(true) : connect(p);
       void test();
     } else setOpen(n);
   };
@@ -231,9 +234,11 @@ export function ProviderRow({
       : null;
   // The key section and the button already explain an empty key, but keep real errors.
   const needsKey = plain && next === "key" && why === t("{name} needs a key.", { name: p.name });
-  const checkOpenCode = openCode && !openCodeModels && p.state !== "not_installed" && next !== "set_up";
+  const checkCatalog = catalog && !catalogModels && p.state !== "not_installed" && next !== "set_up";
   const sub = asking
-    ? t("Asking it one short question")
+    ? hermes
+      ? t("Checking Hermes")
+      : t("Asking it one short question")
     : p.connected
       ? (why ?? p.account ?? costWords(p, pc.here))
       : p.note
@@ -279,19 +284,19 @@ export function ProviderRow({
         showActions
         actions={
           <>
-            {may && openCodeModels && !asking && !renewal ? (
-              <Button ref={opener} kind={main ? "primary" : "plain"} onClick={() => selectOpenCode(true)}>
+            {may && catalogModels && !asking && !renewal ? (
+              <Button ref={opener} kind={main ? "primary" : "plain"} onClick={() => selectAcp(true)}>
                 {t("Choose a model")}
                 <span className="sr-only">{p.name}</span>
               </Button>
-            ) : may && checkOpenCode && !asking && !renewal && (next !== "sign_in" || !p.connected) ? (
+            ) : may && checkCatalog && !asking && !renewal && (next !== "sign_in" || !p.connected) ? (
               <Button
                 ref={opener}
                 busy={access.pending}
                 aria-haspopup="dialog"
                 onClick={() => void connect(p)}
               >
-                {t("Check OpenCode models")}
+                {checkLabel}
               </Button>
             ) : may &&
               local &&
@@ -342,6 +347,13 @@ export function ProviderRow({
             <CodexCopies p={p} inline />
           </div>
         )}
+        {hermes && p.state !== "not_installed" && !asking && (
+          <p className="pb-2 pl-11 text-sm text-mute narrow:pl-0">
+            {t(
+              "Check the models available through your Hermes sign-ins. Change accounts in Hermes, then check again.",
+            )}
+          </p>
+        )}
         {openCode && p.state !== "not_installed" && !asking && (
           <p className="pb-2 pl-11 text-sm text-mute narrow:pl-0">
             {offersZenFree(p)
@@ -351,17 +363,23 @@ export function ProviderRow({
                 )}
           </p>
         )}
-        {may && checkOpenCode && p.connected && next === "sign_in" && !asking && (
+        {may && checkCatalog && p.connected && next === "sign_in" && !asking && (
           <div className="pb-2 pl-11 narrow:pl-0">
             <Button busy={access.pending} aria-haspopup="dialog" onClick={() => void connect(p)}>
-              {t("Check OpenCode models")}
+              {checkLabel}
             </Button>
           </div>
         )}
-        {may && checkOpenCode && p.connected && next !== "sign_in" && !asking && (
+        {may && checkCatalog && p.connected && next !== "sign_in" && !asking && (
           <div className="flex flex-wrap items-center gap-2 pb-2 pl-11 narrow:pl-0">
             <Button onClick={() => void test("default")}>{t("Test configured model")}</Button>
-            <span className="text-sm text-mute">{t("This test may use your OpenCode plan or key.")}</span>
+            <span className="text-sm text-mute">
+              {hermes
+                ? t(
+                    "Testing sends one short message to the selected model. It may cost money and stay in Hermes history.",
+                  )
+                : t("This test may use your OpenCode plan or key.")}
+            </span>
           </div>
         )}
         {server && (
@@ -407,16 +425,17 @@ export function ProviderRow({
         />
       )}
       {models && <ModelList key={p.id} p={p} close={() => showModels(false)} />}
-      {may && openCode && p.connected && selectingOpenCode && (
-        <OpenCodeModels
+      {may && catalogModels && selectingAcp && (
+        <AcpModels
+          key={JSON.stringify([p.id, p.account, p.before_connect])}
           p={p}
-          close={() => selectOpenCode(false)}
+          close={() => selectAcp(false)}
           check={() => {
-            selectOpenCode(false);
+            selectAcp(false);
             void connect(p);
           }}
           ready={(now) => {
-            selectOpenCode(false);
+            selectAcp(false);
             onReady?.(now);
           }}
         />

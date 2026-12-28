@@ -1,8 +1,9 @@
-//! Look for a recently installed program without doing a connection check.
+//! Installation checks and owner-requested program discovery.
 
 use super::Desk;
 use super::store::{self, Provider, ProviderKind, ProviderState};
-use crate::backend::{FixKind, Found};
+use crate::backend::{Backend, FixKind, Found};
+use crate::fault;
 use crate::hub::{Entry, ProviderHub};
 use chausar_kernel::kernel::OwnerDevices;
 use chausar_kernel::rusqlite::Connection;
@@ -88,6 +89,47 @@ impl ProviderHub {
 }
 
 impl Desk {
+    /// Only called after an exact access review. A previous failure or a saved
+    /// default must never turn this check into an automatic paid retry.
+    pub(super) async fn connect_hermes(
+        &self,
+        c: &Ctx,
+        p: &Provider,
+        backend: &dyn Backend,
+    ) -> Result<Provider> {
+        let denied = || fault::no_access(&p.id);
+        if !matches!(c.actor, Actor::Owner) || c.is_optional_fetch() || c.approval().is_some() {
+            return Err(denied());
+        }
+        let entry = self.hub.entry(&p.id).ok_or_else(denied)?;
+        let changed = || {
+            chausar_kernel::Error::conflict(
+                "The model, server or usual AI changed. Refresh the list and choose again.",
+            )
+        };
+        let _one = entry.looking.try_lock().map_err(|_| changed())?;
+        let grant = |db: &Connection| match c.authenticated_device() {
+            Some(device) => owner_grant(c, db, device)?.map(Some).ok_or_else(denied),
+            None if c.is_paired() => Err(denied()),
+            None => Ok(None),
+        };
+        let current = |db: &Connection| {
+            if entry.client_id != p.reach.client_id || &store::get(db, &p.id)? != p {
+                return Err(changed());
+            }
+            grant(db)
+        };
+        let before = c.read(current)?;
+        c.before_acting()?;
+        let health = backend.connection_catalog().await;
+        c.write(|tx| {
+            if current(tx)? != before {
+                return Err(denied());
+            }
+            store::connect_catalog(tx, &p.id, &health)
+        })
+    }
+
     pub(super) async fn recheck(&self, c: &Ctx, input: Recheck) -> Result<Vec<ProgramPresence>> {
         if !c.is_optional_fetch() || !matches!(c.actor, Actor::Owner) {
             c.workspace()?;

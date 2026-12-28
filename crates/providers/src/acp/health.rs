@@ -1,4 +1,4 @@
-//! Whether an ACP program is there and signed in. OpenCode can also list models after consent.
+//! Whether an ACP program is there and signed in. Model discovery needs consent.
 
 use super::{Acp, Errand, QUICK};
 use crate::backend::*;
@@ -77,21 +77,8 @@ impl Acp {
             None => self.not_installed(),
         }
     }
-}
-
-#[async_trait]
-impl Backend for Acp {
-    async fn glance(&self) -> Health {
-        if self.fixed.is_none() {
-            crate::paths::load().await;
-        }
-        self.presence()
-    }
-    fn program_presence(&self) -> Option<Health> {
-        Some(self.presence())
-    }
-    async fn check(&self) -> Health {
-        let folder = if self.read_opencode_models.swap(false, Ordering::Relaxed) {
+    async fn program_health(&self, catalog: bool) -> Health {
+        let folder = if catalog {
             match Private::new() {
                 Ok(folder) => Some(folder),
                 Err(e) => return Health::broken(&e),
@@ -109,10 +96,17 @@ impl Backend for Acp {
             Err(e) => return Health::broken(&e),
         };
         let mut h = Health::new(Found::Unproven);
-        h.version = live.hello["agentInfo"]["version"].as_str().map(Into::into);
+        h.version = live.hello["agentInfo"]["version"]
+            .as_str()
+            .filter(|v| {
+                !self.is_hermes()
+                    || (v.len() <= 48 && v.bytes().all(|b| b.is_ascii_digit() || b".v-+".contains(&b)))
+            })
+            .map(Into::into);
         h.capabilities = Some(self.able(&live.hello));
         if let Some(folder) = &folder {
-            match self.opencode_models(&mut live, folder).await {
+            match self.session_models(&mut live, folder).await {
+                Ok(models) if self.is_hermes() => h.models = models,
                 Ok(models) => self.known.lock().unwrap_or_else(|p| p.into_inner()).models = models,
                 Err(e) => {
                     live.peer.stop_and_wait().await;
@@ -126,7 +120,9 @@ impl Backend for Acp {
         }
         self.learn(&live);
         h.capabilities = Some(self.able(&live.hello));
-        h.models = self.known().models;
+        if !self.is_hermes() {
+            h.models = self.known().models;
+        }
         let mut why = format!("{} starts, but has not answered anything yet.", self.about.name);
         if self.is_opencode() && !h.models.is_empty() {
             // An account status cannot describe whether an individual model can be used.
@@ -139,6 +135,7 @@ impl Backend for Acp {
             match v["state"].as_str() {
                 Some("unauthenticated") => {
                     h.found = Found::NeedsSignIn;
+                    h.models.clear();
                     return h.because(
                         format!("{} is installed but not signed in.", self.about.name),
                         self.to_sign_in(),
@@ -155,17 +152,43 @@ impl Backend for Acp {
             }
         }
         live.peer.finish(Duration::from_secs(5)).await;
-        if self.is_opencode() {
-            return h.because(
-                format!("{} does not list its models.", self.about.name),
-                Fix::new(FixKind::CheckAgain, "Check again"),
-            );
+        if self.is_opencode() || catalog {
+            let fix = Fix::new(FixKind::CheckAgain, "Check again");
+            if h.models.is_empty() {
+                return h.because(format!("{} does not list its models.", self.about.name), fix);
+            }
+            return h.because(why, fix);
         }
         h.because(why, self.to_test())
     }
+}
+
+#[async_trait]
+impl Backend for Acp {
+    async fn glance(&self) -> Health {
+        if self.fixed.is_none() {
+            crate::paths::load().await;
+        }
+        self.presence()
+    }
+    fn program_presence(&self) -> Option<Health> {
+        Some(self.presence())
+    }
+    async fn check(&self) -> Health {
+        self.program_health(self.read_opencode_models.swap(false, Ordering::Relaxed)).await
+    }
+    async fn connection_catalog(&self) -> Health {
+        if !self.is_hermes() {
+            return self.check().await;
+        }
+        // Include startup, negotiation, account status and cleanup in one deadline.
+        tokio::time::timeout(Duration::from_secs(25), self.program_health(true))
+            .await
+            .unwrap_or_else(|_| Health::broken(&crate::fault::answer_timeout()))
+    }
     async fn answer_once(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
         // A saved connection from an earlier build may still request an automatic test.
-        if self.is_opencode() && req.model.is_none() {
+        if (self.is_opencode() || self.is_hermes()) && req.model.is_none() {
             return Err(crate::fault::no_model(&self.about.id, &self.about.name, None));
         }
         self.turn(req, events).await
@@ -226,6 +249,9 @@ impl Backend for Acp {
     }
     fn before(&self) -> Option<String> {
         let name = &self.about.name;
+        if self.is_hermes() {
+            return Some("Connecting starts Hermes with your existing settings and sign-ins. It opens an empty session to list models and may contact your providers. The session may stay in your history. Chausar sends no message until you choose to test a model. Hermes has the same access to files as you do.".into());
+        }
         if self.is_opencode() {
             return Some(format!(
                 "{} It does no work for a business until you allow that.",
@@ -249,7 +275,7 @@ impl Backend for Acp {
         })
     }
     async fn clear(&self) {
-        if self.is_opencode() {
+        if self.is_opencode() || self.is_hermes() {
             self.read_opencode_models.store(false, Ordering::Relaxed);
             *self.known.lock().unwrap_or_else(|p| p.into_inner()) = super::Known::default();
             *self.shortening() = Default::default();

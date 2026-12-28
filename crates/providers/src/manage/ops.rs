@@ -117,6 +117,13 @@ impl Desk {
         }
         p.key_page =
             p.service.and_then(|s| s.kind().key_page()).or_else(|| roster::key_page(&p.id)).map(Into::into);
+        if p.id == "hermes"
+            && (!p.connected
+                || p.state == ProviderState::NeedsSignIn
+                || (p.works_here == Some(false) && !matches!(c.actor, Actor::Owner)))
+        {
+            p.models.clear();
+        }
         if !matches!(c.actor, Actor::Owner) {
             p.hosts.clear();
             (p.account, p.base_url) = (None, None);
@@ -204,6 +211,9 @@ impl Desk {
             let backend = self.backend(&p.id)?;
             let reviewed_access = i.reviewed_access.as_deref().filter(|_| i.agreed);
             require_access_review(&p.id, &p.name, backend.before().as_deref(), reviewed_access)?;
+            if p.id == "hermes" && !p.custom {
+                return self.connect_hermes(c, &p, &*backend).await;
+            }
             backend.signed_in().await?;
             c.write(|tx| store::connect(tx, &p.id))?;
             return self.prove(&c.k, &payer(c)?, &p.id).await;
@@ -483,7 +493,7 @@ pub fn register(s: &mut Setup, desk: Desk) {
     );
     op!(
         Op::new(Effect::Admin, "providers.connect", "Connect an AI provider")
-            .describe("Allows agents to use this provider. Checks a key before saving it, then sends one short test message if no model has answered yet, and says how that went. It is ready only after an answer. When there is a `before_connect` warning, send `agreed: true` and its exact raw text as `reviewed_access`.")
+            .describe("Allows agents to use this provider. Checks a key before saving it. Hermes and OpenCode list models for a separate test. Other providers send one short test message if no model has answered yet. It is ready only after an answer. When there is a `before_connect` warning, send `agreed: true` and its exact raw text as `reviewed_access`.")
             .ui_only()
             .timeout(240),
         |d, c, i: Connect| d.connect(&c, i).await.map(|p| d.show(&c, p))

@@ -181,6 +181,11 @@ pub trait Backend: Runtime {
         None
     }
     async fn check(&self) -> Health;
+    /// Only a reviewed connection may start an empty session to list models.
+    /// Keep that authority on this call, out of pending and background checks.
+    async fn connection_catalog(&self) -> Health {
+        self.check().await
+    }
     /// Inspect a supported program's installation using paths already known to the engine.
     /// This must not start processes, load a shell profile, use credentials or contact a service.
     fn program_presence(&self) -> Option<Health> {

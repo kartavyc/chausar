@@ -2,7 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { asError, EngineError, type Provider, useCall, useCurrentServer, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, store, useStore } from "@/kit";
+import { hermesWarning } from "@/features/ai/said";
+import { Button, Dialog, ErrorNote, SearchField, store, useStore } from "@/kit";
 import { OpenCodeGoKey } from "./opencode-key";
 
 // ACP does not send pricing. OpenBot's pinned OpenCode conformance and recommendations confirm these Zen IDs.
@@ -11,8 +12,18 @@ const zenFree = new Set(["opencode/big-pickle", "opencode/beam-free", "opencode/
 
 export const isOpenCode = (p: Provider) => p.id === "opencode" && p.kind === "program" && !p.custom;
 
+// Older engines test Hermes as soon as it connects. Only offer the new flow when
+// the engine promises a prompt-free check in the warning the owner will review.
+export const isHermes = (p: Provider) =>
+  p.id === "hermes" && p.kind === "program" && !p.custom && p.before_connect === hermesWarning;
+
 function advertised(p: Provider) {
-  if (!isOpenCode(p) || !p.connected || p.state === "not_installed" || p.state === "needs_sign_in") {
+  if (
+    (!isOpenCode(p) && !isHermes(p)) ||
+    !p.connected ||
+    p.state === "not_installed" ||
+    p.state === "needs_sign_in"
+  ) {
     return [];
   }
   return [
@@ -20,8 +31,8 @@ function advertised(p: Provider) {
   ];
 }
 
-export const offersOpenCodeModels = (p: Provider) => advertised(p).length > 0;
-export const offersZenFree = (p: Provider) => advertised(p).some((m) => zenFree.has(m.id));
+export const offersAcpModels = (p: Provider) => advertised(p).length > 0;
+export const offersZenFree = (p: Provider) => isOpenCode(p) && advertised(p).some((m) => zenFree.has(m.id));
 
 const choosing = store<Record<string, string>>(null, {});
 
@@ -31,12 +42,12 @@ function useScope() {
   return JSON.stringify([url, id]);
 }
 
-export function useChoosingOpenCode() {
+export function useChoosingAcpModel() {
   const scope = useScope();
   return useStore(choosing, (all) => Boolean(all[scope]));
 }
 
-export function OpenCodeModels({
+export function AcpModels({
   p,
   close,
   check,
@@ -55,10 +66,16 @@ export function OpenCodeModels({
   const active = useRef<AbortController>(null);
   const [selected, select] = useState("");
   const [tested, rememberTest] = useState<{ model: string; provider: Provider }>();
-  const models = advertised(p);
+  const [query, search] = useState("");
+  const listed = advertised(p);
+  const filter = query.trim().toLowerCase();
+  const models = filter
+    ? listed.filter((m) => [m.id, m.name].some((text) => text.toLowerCase().includes(filter)))
+    : listed;
   const found = models.some((m) => m.id === selected);
-  const free = models.filter((m) => zenFree.has(m.id));
-  const other = models.filter((m) => !zenFree.has(m.id));
+  const hermes = isHermes(p);
+  const free = hermes ? [] : models.filter((m) => zenFree.has(m.id));
+  const other = hermes ? models : models.filter((m) => !zenFree.has(m.id));
   useLayoutEffect(() => {
     const controller = new AbortController();
     active.current = controller;
@@ -140,26 +157,52 @@ export function OpenCodeModels({
       }
     >
       <div className="flex flex-col gap-3">
+        {hermes && (listed.length > 10 || query) && (
+          <SearchField
+            value={query}
+            disabled={choose.isPending}
+            placeholder={t("Find a model by name or ID")}
+            onChange={(value) => {
+              search(value);
+              select("");
+              rememberTest(undefined);
+              choose.reset();
+            }}
+          />
+        )}
+        {hermes && !models.length && <p role="status">{t("No models match your search.")}</p>}
         {group(t("OpenCode Zen free models"), free)}
         {free.length > 0 && (
           <p className="text-sm text-mute">
             {t("These models can run without an API key. OpenCode Zen availability and prices can change.")}
           </p>
         )}
-        {group(t("Other OpenCode models"), other)}
-        {other.length > 0 && (
+        {group(hermes ? t("Models listed by Hermes") : t("Other OpenCode models"), other)}
+        {!hermes && other.length > 0 && (
           <p className="text-sm text-mute">{t("Other models may need a sign-in or incur charges.")}</p>
         )}
-        {!models.length && <p>{t("Check OpenCode again for available models.")}</p>}
+        {!hermes && !models.length && <p>{t("Check OpenCode again for available models.")}</p>}
         <p className="text-sm text-mute">
-          {t("The test sends OpenCode one short message. It may stay in OpenCode’s history.")}
+          {hermes
+            ? t(
+                "Testing sends one short message to the selected model. It may cost money and stay in Hermes history.",
+              )
+            : t("The test sends OpenCode one short message. It may stay in OpenCode’s history.")}
         </p>
         {p.works_here === false && (
           <p className="text-sm text-mute">
-            {t("To let OpenCode work for this business, allow it in AI settings.")}
+            {hermes
+              ? t("To let Hermes work for this business, allow it in AI settings.")
+              : t("To let OpenCode work for this business, allow it in AI settings.")}
           </p>
         )}
-        <OpenCodeGoKey disabled={choose.isPending} onCheck={check} />
+        {hermes ? (
+          <Button disabled={choose.isPending} onClick={check} aria-haspopup="dialog">
+            {t("Check Hermes models")}
+          </Button>
+        ) : (
+          <OpenCodeGoKey disabled={choose.isPending} onCheck={check} />
+        )}
         {choose.error && <ErrorNote error={asError(choose.error)} />}
       </div>
     </Dialog>

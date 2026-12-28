@@ -1,4 +1,4 @@
-//! An OpenCode connection reads its advertised models before the owner chooses one to test.
+//! OpenCode and Hermes advertise their model choices in a new session.
 
 use super::{Acp, Live, options};
 use crate::private::Private;
@@ -14,7 +14,7 @@ impl Acp {
         self.about.id == "opencode"
     }
 
-    pub(super) async fn opencode_models(&self, live: &mut Live, folder: &Private) -> Result<Vec<ModelInfo>> {
+    pub(super) async fn session_models(&self, live: &mut Live, folder: &Private) -> Result<Vec<ModelInfo>> {
         let params = json!({ "cwd": folder.path(), "mcpServers": [] });
         let (id, about) = self.new_session(live, params, CATALOG).await?;
         let mut models = options::models(&about, &live.hello);
@@ -22,6 +22,9 @@ impl Acp {
         if options::deletes(&live.hello) {
             let _ =
                 Self::call(live, "session/delete", json!({ "sessionId": id }), Duration::from_secs(2)).await;
+        }
+        if self.is_hermes() {
+            super::hermes::clean(&mut models);
         }
         Ok(models)
     }

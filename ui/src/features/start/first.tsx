@@ -7,7 +7,7 @@ import { WelcomeInvites } from "@/shell/join";
 import { Choices } from "./choices";
 import { LocalModelOffer, useLocalSetupAvailable } from "./local-model";
 import { useLocalSetup } from "./local-review";
-import { useChoosingOpenCode } from "./opencode";
+import { useChoosingAcpModel } from "./opencode";
 import { useCurrentServer, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Logo, Segmented, prefs, useStore } from "@/kit";
@@ -33,8 +33,8 @@ export function useFirstStart(): boolean | undefined {
   const may = useMay("providers.connect");
   const localSetup = useLocalSetupAvailable();
   const { attempt } = useLocalSetup();
-  const choosingOpenCode = useChoosingOpenCode();
-  const choosing = (localSetup && !!attempt) || choosingOpenCode;
+  const choosingAcpModel = useChoosingAcpModel();
+  const choosing = (localSetup && !!attempt) || choosingAcpModel;
   const answered = list.some((p) => hasAnswered(p) && !asking[p.id]);
   // A new device can join a server that already has a working program. Remember
   // that here too, so checking or disconnecting the last program keeps Settings open.

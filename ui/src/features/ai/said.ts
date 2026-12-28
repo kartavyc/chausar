@@ -9,6 +9,9 @@
 import { t } from "@/i18n";
 import { said as engine } from "@/i18n/said";
 
+export const hermesWarning =
+  "Connecting starts Hermes with your existing settings and sign-ins. It opens an empty session to list models and may contact your providers. The session may stay in your history. Chausar sends no message until you choose to test a model. Hermes has the same access to files as you do.";
+
 const known = (name: string, test: string) => [
   t("Connecting starts {name} from the ACP registry and sends a test message that may cost money.", { name }),
   t(
@@ -64,6 +67,8 @@ const reasons = (name: string) => [
   t("{name} needs a key.", { name }),
   t("{name} has no models yet.", { name }),
   t("{name} does not list its models.", { name }),
+  t("{name} starts, but has not answered anything yet.", { name }),
+  t("{name} is signed in, but not tried yet.", { name }),
   t("Codex is signed in, but OpenAI could not be reached."),
   t("Your ChatGPT sign-in has expired."),
   t("This version of Claude Code is too old for Chausar."),
@@ -83,6 +88,8 @@ const reasonsInEnglish = (name: string) => [
   `${name} needs a key.`,
   `${name} has no models yet.`,
   `${name} does not list its models.`,
+  `${name} starts, but has not answered anything yet.`,
+  `${name} is signed in, but not tried yet.`,
   "Codex is signed in, but OpenAI could not be reached.",
   "Your ChatGPT sign-in has expired.",
   "This version of Claude Code is too old for Chausar.",
@@ -97,6 +104,7 @@ const TEST = "This is a connection test. Reply with the single word: ready";
 
 /** What the engine said about this provider, in the person's language where it is one of these. */
 export function said(name: string, text: string): string {
+  if (text === hermesWarning) return t(hermesWarning);
   const i = english(name, TEST).indexOf(text);
   if (i >= 0) return known(name, TEST)[i] ?? text;
   const r = reasonsInEnglish(name).indexOf(text);

@@ -11,12 +11,13 @@
 //!   an address; `bridge.rs` stands in for the others.
 //! - Nothing tells whether a reported cost is paid or covered by a plan, so it stays unknown.
 //! - Only a session shows a program's models. Opening one can have effects, so discovery normally
-//!   waits for a real turn. An explicitly agreed OpenCode connection can open an empty session.
+//!   waits for a real turn. An approved OpenCode or Hermes connection can open an empty session.
 
 pub mod catalog;
 mod cell;
 mod grok;
 mod health;
+mod hermes;
 mod opencode;
 mod options;
 mod private_tools;

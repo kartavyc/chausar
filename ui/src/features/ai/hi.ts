@@ -1,6 +1,19 @@
 import { copiesHi } from "./copies-hi";
 
 export const hi = {
+  "Connecting starts Hermes with your existing settings and sign-ins. It opens an empty session to list models and may contact your providers. The session may stay in your history. Chausar sends no message until you choose to test a model. Hermes has the same access to files as you do.":
+    "जोड़ने पर Hermes आपकी मौजूदा सेटिंग और साइन-इन के साथ शुरू होगा। मॉडल की सूची के लिए एक खाली सत्र खुलेगा और Hermes आपकी AI सेवाओं से संपर्क कर सकता है। सत्र आपके इतिहास में रह सकता है। जब तक आप किसी मॉडल को परखना नहीं चुनते, Chausar कोई संदेश नहीं भेजेगा। Hermes को आपकी तरह ही फ़ाइलों की पहुँच है।",
+  "{name} starts, but has not answered anything yet.": "{name} शुरू हो गया है, पर अभी तक कोई जवाब नहीं मिला है।",
+  "{name} is signed in, but not tried yet.": "{name} में साइन इन है, पर उसे अभी परखा नहीं गया है।",
+  "Check Hermes models": "Hermes के मॉडल जाँचें",
+  "Checking Hermes": "Hermes की जाँच हो रही है",
+  "Models listed by Hermes": "Hermes की मॉडल सूची",
+  "Testing sends one short message to the selected model. It may cost money and stay in Hermes history.":
+    "जाँच के लिए चुने हुए मॉडल को एक छोटा संदेश भेजा जाएगा। इसका शुल्क लग सकता है और संदेश Hermes के इतिहास में रह सकता है।",
+  "To let Hermes work for this business, allow it in AI settings.":
+    "Hermes को इस व्यवसाय के लिए काम करने देने के लिए AI की सेटिंग में अनुमति दें।",
+  "Check the models available through your Hermes sign-ins. Change accounts in Hermes, then check again.":
+    "Hermes में जिन खातों से आपने साइन इन किया है उनके मॉडल देखें। खाता बदलने के लिए Hermes में जाएँ, फिर दोबारा जाँचें।",
   "Connecting starts {name} from the ACP registry and sends a test message that may cost money.":
     "कनेक्ट करने पर ACP रजिस्ट्री से मिला {name} चालू होगा और जाँच के लिए एक संदेश भेजा जाएगा जिसका शुल्क लग सकता है।",
   "Browse ACP programs": "ACP प्रोग्राम देखें",

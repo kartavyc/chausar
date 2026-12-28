@@ -335,14 +335,29 @@ pub(crate) fn mark(account: &str) -> String {
 
 /// Take in what a check found. A check never makes anything `ready` that has not answered.
 pub fn apply(tx: &Tx, id: &str, h: &Health, how: Look) -> Result<Provider> {
+    apply_health(tx, id, h, how, false)
+}
+
+/// A requested catalogue replaces the old one, including on failure or an empty reply.
+pub(super) fn connect_catalog(tx: &Tx, id: &str, h: &Health) -> Result<Provider> {
+    connect(tx, id)?;
+    apply_health(tx, id, h, Look::Check, true)
+}
+
+fn apply_health(tx: &Tx, id: &str, h: &Health, how: Look, catalog: bool) -> Result<Provider> {
     let before = get(tx, id)?;
     if before.disabled {
         return Ok(before);
     }
     super::sign_in_expiry::observe(tx, &before, h, how)?;
     let now_as = h.account.as_deref().map(mark);
-    let other = now_as.is_some() && before.known_as.is_some() && now_as != before.known_as;
-    if (now_as.is_some() && now_as != before.known_as)
+    // Hermes does not identify the signed-in accounts. A different inventory
+    // cannot inherit a previous successful answer or its backup approval.
+    let changed_catalog = catalog && before.answered_at.is_some() && h.models != before.models;
+    let other =
+        changed_catalog || (now_as.is_some() && before.known_as.is_some() && now_as != before.known_as);
+    if changed_catalog
+        || (now_as.is_some() && now_as != before.known_as)
         || (h.found == Found::NeedsSignIn && before.state != ProviderState::NeedsSignIn)
     {
         review_account_changed(tx, id)?;
@@ -368,6 +383,7 @@ pub fn apply(tx: &Tx, id: &str, h: &Health, how: Look) -> Result<Provider> {
             let there = format!("{} can be used once you connect it.", before.name);
             (ProviderState::Off, h.reason.clone().or(Some(there)), None)
         }
+        Found::Unproven if catalog && !answered && !spent => found(ProviderState::Unhealthy),
         // Being signed in does not end trouble that only an answer can end.
         Found::Proven | Found::Unproven if spent || known_trouble => {
             (ProviderState::Unhealthy, before.reason.clone(), before.fix.clone())
@@ -390,8 +406,11 @@ pub fn apply(tx: &Tx, id: &str, h: &Health, how: Look) -> Result<Provider> {
     // A custom server's list belongs to this check and credential. An empty or failed check
     // must not keep advertising routes from an earlier address or key.
     let checked_custom_server = how == Look::Check && before.custom && before.kind == ProviderKind::Local;
-    let models =
-        if h.models.is_empty() && !gone && !checked_custom_server { &before.models } else { &h.models };
+    let models = if h.models.is_empty() && !gone && !checked_custom_server && !catalog {
+        &before.models
+    } else {
+        &h.models
+    };
     let keep_limits = h.limits.is_empty() && h.found == Found::Unproven;
     let limits = if keep_limits { &before.limits } else { &h.limits };
     // Keep the existing limits for ordinary provider health. A full check
@@ -488,6 +507,9 @@ pub fn outcome(tx: &Tx, id: &str, client: Option<&str>, error: Option<&Error>) -
     }
     if why.state == ProviderState::NeedsSignIn && p.kind == ProviderKind::Program {
         super::sign_in_expiry::suspend(tx, id)?;
+        if id == "hermes" {
+            tx.execute("UPDATE providers SET models='[]', answered_at=NULL WHERE id=?", [id])?;
+        }
     }
     tx.execute(
         "UPDATE providers SET reason=?, fix=?, spent=MAX(spent,?) WHERE id=?",
@@ -538,6 +560,9 @@ pub fn disconnect(tx: &Tx, id: &str) -> Result<Provider> {
             reason='You switched it off.' WHERE id=?",
         [id],
     )?;
+    if id == "hermes" {
+        tx.execute("UPDATE providers SET models='[]' WHERE id=?", [id])?;
+    }
     tx.execute("DELETE FROM provider_choices WHERE provider_id=?", [id])?;
     tx.execute("DELETE FROM provider_allowed WHERE provider_id=?", [id])?;
     go(tx, &p, ProviderState::Off, Some("switched off"))?;

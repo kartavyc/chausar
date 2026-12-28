@@ -96,7 +96,8 @@ impl Acp {
         effort: Option<Effort>,
     ) -> Result<Option<ModelInfo>> {
         let found = models(about, &live.hello);
-        if !found.is_empty() {
+        // A late turn must not refill a revoked or refreshed Hermes catalogue.
+        if !found.is_empty() && !self.is_hermes() {
             self.known.lock().unwrap_or_else(|p| p.into_inner()).models.clone_from(&found);
         }
         let mut current = found.iter().find(|m| m.is_default).map(|m| m.id.clone());

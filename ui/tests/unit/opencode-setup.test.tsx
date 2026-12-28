@@ -4,9 +4,10 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ModelInfo, Provider } from "@/contracts";
 import { EngineError } from "@/engine";
+import { hermesWarning } from "@/features/ai/said";
 import { ProviderRow } from "@/features/ai/provider-row";
 import { OpenCodeGoKey } from "@/features/start/opencode-key";
-import { isOpenCode, offersOpenCodeModels, offersZenFree } from "@/features/start/opencode";
+import { isOpenCode, offersAcpModels, offersZenFree } from "@/features/start/opencode";
 import { TipProvider } from "@/kit";
 import { prefs } from "@/kit/prefs";
 import { Document, type Element, dispatch } from "./fake-dom";
@@ -253,7 +254,7 @@ it("blocks OpenCode recheck when consent is cancelled or program access changed 
 
   await click("Choose a modelOpenCode");
   expect(dialogs().map((el) => el.getAttribute("aria-label"))).toEqual(["Choose a model from OpenCode"]);
-  // Every input inside OpenCodeModels is a model radio, never a text/password key field.
+  // Every input inside AcpModels is a model radio, never a text/password key field.
   expect(inputs().every((el) => propsOf(el).type === "radio")).toBe(true);
 
   await click("Check OpenCode models");
@@ -419,7 +420,7 @@ it("deduplicates models, excludes blank/default IDs, locks controls during test,
 it("keeps OpenCode setup controls off for custom programs, non-owners, and missing capabilities", async () => {
   const customOpenCode: Provider = { ...connectedOpenCode, custom: true };
   expect(isOpenCode(customOpenCode)).toBe(false);
-  expect(offersOpenCodeModels(customOpenCode)).toBe(false);
+  expect(offersAcpModels(customOpenCode)).toBe(false);
   expect(offersZenFree(customOpenCode)).toBe(false);
 
   const signedOutOpenCode: Provider = {
@@ -427,7 +428,7 @@ it("keeps OpenCode setup controls off for custom programs, non-owners, and missi
     state: "needs_sign_in",
     fix: { kind: "sign_in", label: "Sign in" },
   };
-  expect(offersOpenCodeModels(signedOutOpenCode)).toBe(false);
+  expect(offersAcpModels(signedOutOpenCode)).toBe(false);
   expect(offersZenFree(signedOutOpenCode)).toBe(false);
 
   // Connected but signed out: row exposes Sign in and Check OpenCode models, both gated behind access review.
@@ -471,4 +472,94 @@ it("keeps OpenCode setup controls off for custom programs, non-owners, and missi
     model: "default",
   });
   expect(fetch).not.toHaveBeenCalled();
+});
+
+const hermes: Provider = {
+  ...installedOpenCode,
+  id: "hermes",
+  name: "Hermes",
+  before_connect: hermesWarning,
+  note: openCodeNote.replace("OpenCode", "Hermes"),
+};
+
+it.each(["en", "hi"] as const)(
+  "reviews Hermes before discovery and tests only the exact selection in %s",
+  async (language) => {
+    prefs.set({ ...prior, language });
+    const en = language === "en";
+    const listed: Provider = {
+      ...hermes,
+      connected: true,
+      state: "unhealthy",
+      fix: { kind: "check_again", label: "Check again" },
+      models: [model("first:shared", "Shared"), model("custom:studio:shared", "Shared")],
+    };
+    session.list = [hermes];
+    session.call.mockImplementation(async (name: string) => {
+      if (name === "providers.list") return session.list;
+      if (name === "providers.connect") return listed;
+      if (name === "providers.test")
+        return { ok: true, provider: { ...listed, state: "ready", answered_at: 1 } };
+      if (name === "providers.set_default") return {};
+      throw new Error(`Unexpected operation ${name}`);
+    });
+    await renderRow();
+    const check = en ? "Check Hermes models" : "Hermes के मॉडल जाँचें";
+    await click(check);
+    expect(container.textContent).toContain(en ? "empty session" : "खाली सत्र");
+    await click(en ? "Cancel" : "रद्द करें");
+    expect(session.call).not.toHaveBeenCalled();
+    await click(check);
+    await click(en ? "Agree and connect" : "ठीक है, जोड़ें");
+    await tick();
+    await renderRow(listed);
+    expect(session.call.mock.calls.map(([name, input]) => [name, input])).toEqual([
+      ["providers.list", {}],
+      ["providers.connect", { id: "hermes", agreed: true, reviewed_access: hermesWarning }],
+    ]);
+    expect(inputs().map((el) => propsOf(el).value)).toEqual(["first:shared", "custom:studio:shared"]);
+    expect(container.textContent).not.toContain("OpenCode");
+    expect(container.textContent).toContain(en ? "may cost money" : "शुल्क लग सकता है");
+    expect(onReady).not.toHaveBeenCalled();
+    await selectModel("custom:studio:shared");
+    await click(en ? "Test and use by default" : "जाँचें और डिफ़ॉल्ट बनाएँ");
+    await tick();
+    expect(session.call.mock.calls.slice(2).map(([name, input]) => [name, input])).toEqual([
+      ["providers.test", { id: "hermes", model: "custom:studio:shared" }],
+      ["providers.set_default", { id: "hermes", model: "custom:studio:shared" }],
+    ]);
+    expect(fetch).not.toHaveBeenCalled();
+  },
+);
+
+it("does not promise prompt-free Hermes discovery for another program, older warning or non-owner", async () => {
+  for (const p of [
+    { ...hermes, custom: true },
+    { ...hermes, before_connect: "Connecting sends a test." },
+  ]) {
+    await renderRow(p);
+    expect(button("Check Hermes models")).toBeUndefined();
+  }
+  session.mayConnect = false;
+  await renderRow(hermes);
+  expect(button("Check Hermes models")).toBeUndefined();
+  expect(session.call).not.toHaveBeenCalled();
+});
+
+it("filters a long Hermes list by provider and clears the previous test target", async () => {
+  const list = Array.from({ length: 12 }, (_, i) => model(`provider-${i}:shared`, "Shared"));
+  const listed: Provider = { ...hermes, connected: true, state: "unhealthy", models: list };
+  await renderRow(listed);
+  await click("Choose a modelHermes");
+  await selectModel("provider-1:shared");
+  const field = inputs().find((el) => propsOf(el).type === "search");
+  expect(field).toBeDefined();
+  await act(() => propsOf(field!).onChange!({ target: { value: "provider-11" } } as never));
+  expect(
+    inputs()
+      .filter((el) => propsOf(el).type === "radio")
+      .map((el) => propsOf(el).value),
+  ).toEqual(["provider-11:shared"]);
+  expect(button("Test and use by default")?.getAttribute("disabled")).not.toBeNull();
+  expect(session.call).not.toHaveBeenCalled();
 });

@@ -49,7 +49,7 @@ function reach(done) {
   c.on("error", () => done(false));
 }
 const zen = name === "opencode" && fs.existsSync(path.join(log, "zen"));
-let model = "opencode-go/fixture";
+let model = name === "hermes" ? "first:shared" : "opencode-go/fixture";
 let buf = "", waiting = null;
 process.stdin.on("data", (d) => {
   buf += d;
@@ -93,11 +93,15 @@ process.stdin.on("data", (d) => {
         ...(fs.existsSync(path.join(log, "opencode.go")) ? ["opencode-go/added"] : []),
       ].map(modelId => ({ modelId, name: modelId }))
     } });
-    else if (zen && m.method === "session/set_model") { model = m.params.modelId; ok({}); }
+    else if (name === "hermes" && m.method === "session/new") ok({ sessionId: "s1", models: {
+      currentModelId: model,
+      availableModels: ["first:shared", "second:shared"].map(modelId => ({ modelId, name: "Shared" }))
+    }, modes: { currentModeId: "code", availableModes: [{ id: "code", name: "Code" }, { id: "plan", name: "Plan" }] } });
+    else if ((zen || name === "hermes") && m.method === "session/set_model") { model = m.params.modelId; ok({}); }
     else if (m.method === "session/new" && !signed()) say({ id: m.id, error: { code: -32000, message: "Authentication required" } });
     else if (m.method === "session/new") ok({ sessionId: "s1", modes: { currentModeId: "code", availableModes: [{ id: "code", name: "Code" }, { id: "plan", name: "Plan" }] } });
     else if (m.method === "session/prompt") reach((fine) => {
-      if (name === "opencode") fs.appendFileSync(path.join(log, "opencode.prompts"), model + "\\n");
+      if (name === "opencode" || name === "hermes") fs.appendFileSync(path.join(log, name + ".prompts"), model + "\\n");
       if (!fine) return say({ id: m.id, error: { code: -32603, message: "Could not reach api.example.test" } });
       say({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ready" } } } });
       ok({ stopReason: "end_turn" });
@@ -238,7 +242,7 @@ for (const language of ["en", "hi"] as const)
           // Hermes: what connecting does is read first, and No starts nothing.
           await use("Hermes").click();
           const dialog = page.getByRole("dialog");
-          await expect(dialog).toContainText("This is a connection test");
+          await expect(dialog).toContainText(words ? "empty session" : "खाली सत्र");
           await shoot("2-agree");
           await dialog.getByRole("button").first().click(); // Cancel
           await expect(dialog).toBeHidden();
@@ -247,7 +251,15 @@ for (const language of ["en", "hi"] as const)
 
           await use("Hermes").click();
           await dialog.getByRole("button").last().click(); // Agree and connect
+          await dialog.getByRole("radio", { name: "second:shared" }).check();
+          expect((await one("hermes")).state).toBe("unhealthy");
+          expect(existsSync(join(log, "hermes.prompts"))).toBe(false);
+          await dialog
+            .getByRole("button", { name: words ? "Test and use by default" : "जाँचें और डिफ़ॉल्ट बनाएँ" })
+            .click();
           await expect.poll(async () => (await one("hermes")).state, { timeout: 30_000 }).toBe("ready");
+          await expect(dialog).toBeHidden();
+          expect(readFileSync(join(log, "hermes.prompts"), "utf8").trim()).toBe("second:shared");
           expect(starts("hermes")).toBe(true);
           await page.goto(`${app.url}/settings/ai`);
           // It does no work for this business until the owner switches it on, here.
@@ -441,6 +453,7 @@ test("a Hindi desktop sign-in warning opens the matching AI and rejects a stale 
     const warning = providers.find((provider) => provider.id === "hermes")?.before_connect;
     expect(warning).toBeTruthy();
     await app.call("providers.connect", { id: "hermes", agreed: true, reviewed_access: warning }, ws);
+    await app.call("providers.test", { id: "hermes", model: "first:shared" }, ws);
     await app.call("providers.allow_work", { id: "hermes", allowed: true }, ws);
     await app.call("providers.set_default", { id: "hermes" }, ws);
     const routine = (await app.call(
