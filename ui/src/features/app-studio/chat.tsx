@@ -2,7 +2,7 @@
  * Dedicated per-project conversation and AI model picker built directly on Chausar's existing
  * conversations, messages, runs and providers operations. Keeps each project's chat separate.
  */
-import { MessagesSquare, Send, Square } from "lucide-react";
+import { MessagesSquare, Send, Sparkles, Square } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Choice, Message, Part, Provider } from "@/contracts";
 import { useAction, useOp } from "@/engine";
@@ -73,9 +73,15 @@ function senderLabel(m: Message): string {
 export function ProjectChatPanel({
   conversationId,
   projectName,
+  generating,
+  hasUnsavedChanges,
+  onGenerate,
 }: {
   conversationId: string;
   projectName: string;
+  generating: boolean;
+  hasUnsavedChanges: boolean;
+  onGenerate?: (request: string) => Promise<boolean>;
 }) {
   const maySend = useMay("messages.send");
   const mayChooseAi = useMay("conversations.choose_ai");
@@ -134,9 +140,15 @@ export function ProjectChatPanel({
 
   const handleSend = () => {
     const text = draft.trim();
-    if (!text || send.isPending) return;
+    if (!text || send.isPending || generating) return;
     send.mutate({ conversation_id: conversationId, text });
   };
+
+  async function handleGenerate() {
+    const text = draft.trim();
+    if (!text || !onGenerate || generating || hasUnsavedChanges || activeRun) return;
+    if (await onGenerate(text)) setDraft("");
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 p-4">
@@ -157,7 +169,7 @@ export function ProjectChatPanel({
                     : DEFAULT_MODEL_VALUE
                 }
                 onChange={handleModelChange}
-                disabled={chooseAi.isPending}
+                disabled={chooseAi.isPending || generating}
                 options={modelOptions.map((o) => ({ value: o.value, label: o.label }))}
               />
             </Field>
@@ -229,6 +241,7 @@ export function ProjectChatPanel({
           <Field label={t("Message for this project")}>
             <Textarea
               value={draft}
+              disabled={generating}
               maxRows={4}
               placeholder={t("Ask about this app or note the next change")}
               onChange={(e) => setDraft(e.target.value)}
@@ -240,8 +253,25 @@ export function ProjectChatPanel({
               }}
             />
           </Field>
-          <div className="flex justify-end">
-            <Button type="submit" icon={Send} busy={send.isPending} disabled={!draft.trim()}>
+          {onGenerate && (
+            <p className="text-xs text-fg2">
+              {t("Apply with AI sends the current app blueprint and your request to the project model.")}
+            </p>
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            {onGenerate && (
+              <Button
+                type="button"
+                icon={Sparkles}
+                busy={generating}
+                why={hasUnsavedChanges ? t("Save your edits before applying a change with AI.") : undefined}
+                disabled={!draft.trim() || !hasConnectedProvider || Boolean(activeRun) || send.isPending}
+                onClick={() => void handleGenerate()}
+              >
+                {t("Apply with AI")}
+              </Button>
+            )}
+            <Button type="submit" icon={Send} busy={send.isPending} disabled={!draft.trim() || generating}>
               {t("Send")}
             </Button>
           </div>

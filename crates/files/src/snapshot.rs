@@ -3,7 +3,7 @@
 use crate::model::{Snapshot, SnapshotEntry};
 use crate::paths::RelPath;
 use crate::store::{Store, WriteOpts};
-use chausar_kernel::{Error, NewEvent, Result, new_id};
+use chausar_kernel::{Error, NewEvent, Result, Tx, new_id};
 use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,17 @@ fn load(r: &rusqlite::Row) -> rusqlite::Result<Snapshot> {
         by: r.get("by")?,
         created_at: r.get("created_at")?,
     })
+}
+
+/// App Studio's automatic checkpoints follow the files they version when purged.
+pub(crate) fn drop_studio_checkpoints(tx: &Tx, ws: &str, file: &str) -> Result<()> {
+    tx.execute(
+        "DELETE FROM file_snapshots
+         WHERE workspace_id=? AND id GLOB 'studio_snap_*'
+         AND EXISTS (SELECT 1 FROM json_each(entries) WHERE value->>'file_id'=?)",
+        params![ws, file],
+    )?;
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -81,7 +92,8 @@ impl Store {
     pub fn snapshots(&self, ws: &str) -> Result<Vec<Snapshot>> {
         self.k.db().read(|c| {
             let mut q = c.prepare_cached(
-                "SELECT * FROM file_snapshots WHERE workspace_id=? ORDER BY created_at DESC, id DESC",
+                "SELECT * FROM file_snapshots WHERE workspace_id=? AND id NOT GLOB 'studio_snap_*'
+                 ORDER BY created_at DESC, id DESC",
             )?;
             Ok(q.query_map([ws], load)?.collect::<rusqlite::Result<_>>()?)
         })
@@ -92,7 +104,7 @@ impl Store {
             .db()
             .read(|c| {
                 Ok(c.query_row(
-                    "SELECT * FROM file_snapshots WHERE id=? AND workspace_id=?",
+                    "SELECT * FROM file_snapshots WHERE id=? AND workspace_id=? AND id NOT GLOB 'studio_snap_*'",
                     params![id, ws],
                     |r| Ok((load(r)?, r.get::<_, String>("entries")?)),
                 )

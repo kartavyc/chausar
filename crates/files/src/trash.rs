@@ -350,6 +350,7 @@ pub(crate) fn purge_row(tx: &chausar_kernel::Tx, ws: &str, f: &File) -> Result<V
     };
     tx.advance::<FileMachine>(&f.id, FileEvent::Purge, None)?;
     tx.execute("DELETE FROM file_versions WHERE file_id=?", [&f.id])?;
+    crate::snapshot::drop_studio_checkpoints(tx, ws, &f.id)?;
     tx.emit(NewEvent::new(ws, "files", "purged", &f.id, json!({"path": f.path})))?;
     Ok(shas)
 }

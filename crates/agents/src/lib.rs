@@ -10,6 +10,7 @@
 
 mod access;
 pub mod agent;
+mod app_studio;
 mod artifacts;
 pub mod ask;
 mod background_review;
@@ -190,6 +191,7 @@ impl Module for Agents {
         brain::register_scratch(s);
         conversation::register(s);
         chat_ai::register(s);
+        app_studio::register(s);
         side_work::register(s);
         next_message::register(s);
         year::register(s);

@@ -4,7 +4,8 @@
  */
 import { Eye, History, RotateCcw, Undo2 } from "lucide-react";
 import { useState } from "react";
-import { useEngine, useOp, useWorkspace } from "@/engine";
+import type { File } from "@/contracts";
+import { asError, useEngine, useOp, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import {
   Button,
@@ -22,6 +23,7 @@ import {
 } from "@/kit";
 import { useMay } from "@/shell/role";
 import { type AppBlueprint, parseAppBlueprint } from "./model";
+import { appChangeError, changeApp } from "./operations";
 
 export type HistoricalPreview = {
   version: number;
@@ -36,19 +38,21 @@ type UndoRecord = {
 };
 
 export function VersionsPanel({
-  appFileId,
-  appPath,
-  currentVersion,
-  conversationId,
+  app,
+  metadata,
+  slug,
+  canRestore,
+  generating,
   hasUnsavedChanges,
   previewingVersion,
   onPreviewVersion,
   onRestored,
 }: {
-  appFileId: string;
-  appPath: string;
-  currentVersion: number;
-  conversationId: string;
+  app: File;
+  metadata: File;
+  slug: string;
+  canRestore: boolean;
+  generating: boolean;
   hasUnsavedChanges: boolean;
   previewingVersion: number | null;
   onPreviewVersion: (v: HistoricalPreview | null) => void;
@@ -56,8 +60,9 @@ export function VersionsPanel({
 }) {
   const engine = useEngine();
   const ws = useWorkspace().id;
-  const mayWrite = useMay("files.write");
-  const versions = useOp("files.versions", { id: appFileId }, { topics: ["files"] });
+  const mayWrite = useMay("files.write") && canRestore;
+  const currentVersion = app.version;
+  const versions = useOp("files.versions", { id: app.id }, { topics: ["files"] });
 
   const [busyVersion, setBusyVersion] = useState<number | null>(null);
   const [undo, setUndo] = useState<UndoRecord | null>(null);
@@ -71,9 +76,9 @@ export function VersionsPanel({
       return;
     }
     try {
-      const read = await engine.call("files.read", { path: appPath, version }, { workspace: ws });
+      const read = await engine.call("files.read", { id: app.id, version }, { workspace: ws });
       const parsed = parseAppBlueprint(read.text ?? "");
-      if (!parsed.ok) {
+      if (!parsed.ok || read.file.path !== app.path || read.file.sha256 !== sha256) {
         setNotice(t("Version {n} could not be parsed as an app blueprint.", { n: version }));
         return;
       }
@@ -83,30 +88,11 @@ export function VersionsPanel({
     }
   }
 
-  async function isProjectBusy(): Promise<boolean> {
-    if (!conversationId) return false;
-    try {
-      const openRuns = await engine.call(
-        "runs.list",
-        { conversation_id: conversationId, open: true, limit: 5 },
-        { workspace: ws },
-      );
-      return openRuns.length > 0;
-    } catch {
-      return false;
-    }
-  }
-
   async function restoreVersion(targetVersion: number, isUndo = false) {
     setNotice(null);
-    if (!mayWrite) return;
+    if (!mayWrite || busyVersion !== null || undoing) return;
 
-    if (await isProjectBusy()) {
-      setNotice(t("Wait for the active chat reply to finish before restoring an earlier version."));
-      return;
-    }
-
-    if (hasUnsavedChanges && !isUndo) {
+    if (hasUnsavedChanges) {
       const ok = await confirm({
         title: t("Restore version {n} and discard unsaved edits?", { n: targetVersion }),
         about: t("Your last saved version stays in history. Unsaved edits in the editor will be cleared."),
@@ -119,32 +105,11 @@ export function VersionsPanel({
     else setBusyVersion(targetVersion);
 
     try {
-      const read = await engine.call(
-        "files.read",
-        { path: appPath, version: targetVersion },
-        { workspace: ws },
-      );
-      const text = read.text ?? "";
-      const parsed = parseAppBlueprint(text);
-      if (!parsed.ok) {
-        setNotice(t("Version {n} is not a valid app blueprint and was not restored.", { n: targetVersion }));
-        return;
-      }
-
-      const note = isUndo
-        ? `Undid restore back to version ${targetVersion}`
-        : `Restored from version ${targetVersion}`;
-
-      const written = await engine.call(
-        "files.write",
-        {
-          path: appPath,
-          text,
-          expect_version: currentVersion,
-          note,
-        },
-        { workspace: ws },
-      );
+      const written = await changeApp(engine, ws, slug, app, metadata, {
+        kind: "restore",
+        version: targetVersion,
+        undo: isUndo,
+      });
 
       onPreviewVersion(null);
       if (isUndo) {
@@ -161,8 +126,10 @@ export function VersionsPanel({
       await onRestored(written.version);
       await versions.refetch();
     } catch (e) {
-      const err = e as Error & { code?: string; recovery?: string };
-      if (err.code === "conflict") {
+      const err = asError(e);
+      if (err.get("reason") === "busy") {
+        setNotice(t("Wait for the active chat reply to finish before restoring an earlier version."));
+      } else if (err.code === "conflict") {
         setNotice(
           t("Another edit was saved after version {n}. Review the newest version before restoring.", {
             n: currentVersion,
@@ -170,7 +137,7 @@ export function VersionsPanel({
         );
         await versions.refetch();
       } else {
-        toastError(err);
+        toastError(appChangeError(err));
       }
     } finally {
       setBusyVersion(null);
@@ -201,6 +168,7 @@ export function VersionsPanel({
             size="sm"
             icon={Undo2}
             busy={undoing}
+            disabled={generating || busyVersion !== null}
             onClick={() => void restoreVersion(undo.beforeVersion, true)}
           >
             {t("Undo restore")}
@@ -222,7 +190,7 @@ export function VersionsPanel({
           }
         >
           {(list) => {
-            const sorted = [...list].sort((a, b) => b.version - a.version);
+            const sorted = list.filter((v) => v.path === app.path).sort((a, b) => b.version - a.version);
             return (
               <List>
                 {sorted.map((v) => {
@@ -238,7 +206,7 @@ export function VersionsPanel({
                           {isPreviewing && <Tag>{t("Previewing")}</Tag>}
                         </span>
                       }
-                      sub={v.note || v.by}
+                      sub={v.note ? t(v.note) : v.by}
                       meta={<Time at={v.at} />}
                       showActions
                       actions={
@@ -256,6 +224,7 @@ export function VersionsPanel({
                               size="sm"
                               icon={RotateCcw}
                               busy={busyVersion === v.version}
+                              disabled={generating || undoing || busyVersion !== null}
                               onClick={() => void restoreVersion(v.version, false)}
                             >
                               {t("Restore")}

@@ -34,6 +34,37 @@ export const hi = {
   "Could not open this app project.": "यह ऐप प्रोजेक्ट नहीं खुल सका।",
   "Return to App Studio and choose a project.": "ऐप स्टूडियो पर लौटकर कोई प्रोजेक्ट चुनें।",
   "Saved app edits": "ऐप के बदलाव सहेजे गए",
+  "Apply with AI": "AI से बदलाव लागू करें",
+  "Apply with AI sends the current app blueprint and your request to the project model.":
+    "AI से बदलाव लागू करने पर मौजूदा ऐप ब्लूप्रिंट और आपका अनुरोध प्रोजेक्ट के मॉडल को भेजे जाते हैं।",
+  "Save your edits before applying a change with AI.": "AI से बदलाव लागू करने से पहले अपने संपादन सहेजें।",
+  "This app file was replaced. Reload the project before saving.":
+    "इस ऐप फ़ाइल की जगह दूसरी फ़ाइल आ गई है। सहेजने से पहले प्रोजेक्ट फिर लोड करें।",
+  "Change an app project": "ऐप प्रोजेक्ट बदलें",
+  "Edit app with AI": "AI से ऐप बदलें",
+  "Edited app with AI": "AI से ऐप बदला गया",
+  "This app project is busy.": "इस ऐप प्रोजेक्ट में अभी काम चल रहा है।",
+  "Wait for the current app change or chat reply to finish.": "ऐप में बदलाव या चैट का जवाब पूरा होने तक रुकें।",
+  "Resume the project chat before using AI.": "AI का उपयोग करने से पहले प्रोजेक्ट की चैट फिर शुरू करें।",
+  "This app project changed while you were working.": "आपके काम के दौरान यह ऐप प्रोजेक्ट बदल गया।",
+  "Reload the app and review the latest version.": "ऐप फिर लोड करें और नया संस्करण देखें।",
+  "The app change was cancelled.": "ऐप में बदलाव रद्द हो गया।",
+  "That app project no longer exists.": "वह ऐप प्रोजेक्ट अब मौजूद नहीं है।",
+  "That app version no longer exists.": "वह ऐप संस्करण अब मौजूद नहीं है।",
+  "Your role does not allow changes to this app project.":
+    "आपकी भूमिका इस ऐप प्रोजेक्ट में बदलाव की अनुमति नहीं देती।",
+  "Describe the app change in up to 8,000 bytes.": "ऐप का बदलाव 8,000 बाइट तक में लिखें।",
+  "This change leaves the app as it is.": "इस बदलाव से ऐप वैसा ही रहता है।",
+  "This app project does not have readable declarative project files.":
+    "इस ऐप प्रोजेक्ट की घोषणात्मक फ़ाइलें पढ़ी नहीं जा सकीं।",
+  "The app change does not contain a valid declarative blueprint.":
+    "ऐप के बदलाव में मान्य घोषणात्मक ब्लूप्रिंट नहीं है।",
+  "Check the app controls and try a smaller change.": "ऐप के नियंत्रण जाँचें और छोटा बदलाव आज़माएँ।",
+  "This app change contains text that looks like a secret.":
+    "ऐप के इस बदलाव में गोपनीय जानकारी जैसी दिखने वाली सामग्री है।",
+  "Remove keys or tokens from the app and request before using AI.":
+    "AI का उपयोग करने से पहले ऐप और अनुरोध से कुंजियाँ या टोकन हटाएँ।",
+  "The model declined to change this app.": "मॉडल ने इस ऐप को बदलने से मना कर दिया।",
   "Saved version {n}": "संस्करण {n} सहेजा गया",
   "Version {n}": "संस्करण {n}",
   "Unsaved changes": "बिना सहेजे बदलाव",

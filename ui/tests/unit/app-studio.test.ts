@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { Engine } from "@/engine";
 import { hi } from "@/features/app-studio/hi";
 import {
   appBlueprintPath,
@@ -14,8 +15,41 @@ import {
   scanBlueprintSafety,
   serializeBlueprint,
 } from "@/features/app-studio/model";
+import { changeApp } from "@/features/app-studio/operations";
 import { checkRuntimeSupport, runInteractionCheck } from "@/features/app-studio/runner";
 import { STARTERS, starterById } from "@/features/app-studio/starters";
+
+describe("App Studio changes", () => {
+  it("binds generation and restore to the project and both observed file revisions", async () => {
+    const engine = new Engine({ url: "ws://localhost", token: "fixture" });
+    const call = vi.spyOn(engine, "call").mockResolvedValue({ version: 4 });
+    const app = { id: "file_app", version: 3 };
+    const metadata = { id: "file_project", version: 2 };
+    const target = { slug: "field-notes", app, metadata };
+    const options = { workspace: "ws_fixture" };
+    await expect(
+      changeApp(engine, options.workspace, target.slug, app, metadata, {
+        kind: "generate",
+        request: "Add a counter",
+      }),
+    ).resolves.toEqual({ version: 4 });
+    expect(call).toHaveBeenLastCalledWith(
+      "app_studio.change",
+      { ...target, change: { kind: "generate", request: "Add a counter" } },
+      options,
+    );
+    await changeApp(engine, options.workspace, target.slug, app, metadata, {
+      kind: "restore",
+      version: 1,
+      undo: true,
+    });
+    expect(call).toHaveBeenLastCalledWith(
+      "app_studio.change",
+      { ...target, change: { kind: "restore", version: 1, undo: true } },
+      options,
+    );
+  });
+});
 
 describe("App Studio model and safety", () => {
   it("sanitizes project slugs and prevents path traversal", () => {

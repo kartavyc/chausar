@@ -26,6 +26,7 @@ import {
   serializeBlueprint,
   serializeProjectMeta,
 } from "./model";
+import { appChangeError, changeApp } from "./operations";
 import { AppPreview } from "./preview";
 import { TestsPanel } from "./tests-panel";
 import { type HistoricalPreview, VersionsPanel } from "./versions";
@@ -41,6 +42,7 @@ type LoadedProject = {
 };
 
 export default function AppStudioProjectScreen({ params }: ScreenProps) {
+  const ws = useWorkspace().id;
   const slug = params.slug ?? "";
   if (!isValidSlug(slug)) {
     return (
@@ -52,12 +54,11 @@ export default function AppStudioProjectScreen({ params }: ScreenProps) {
       </Page>
     );
   }
-  return <ProjectWorkspace key={slug} slug={slug} />;
+  return <ProjectWorkspace key={ws + "/" + slug} ws={ws} slug={slug} />;
 }
 
-function ProjectWorkspace({ slug }: { slug: string }) {
+function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
   const engine = useEngine();
-  const ws = useWorkspace().id;
   const narrow = useNarrow();
   const mayWrite = useMay("files.write");
   const mayCreateChat = useMay("conversations.create");
@@ -67,6 +68,7 @@ function ProjectWorkspace({ slug }: { slug: string }) {
   );
   const [saveNote, setSaveNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const [conflict, setConflict] = useState<{ latestVersion: number } | null>(null);
   const [historical, setHistorical] = useState<HistoricalPreview | null>(null);
   const [tab, setTab] = useState<PaneTab>("edit");
@@ -142,25 +144,23 @@ function ProjectWorkspace({ slug }: { slug: string }) {
   const hasUnsavedChanges = Boolean(loaded && draft && draftText !== loaded.savedText);
 
   async function saveChanges(forceAfterReload = false) {
-    if (!loaded || !draft || !mayWrite) return;
+    if (!loaded || !draft || !mayWrite || saving || generating) return;
     setSaving(true);
     try {
-      let expectVersion = loaded.appFile.version;
+      let app = loaded.appFile;
       if (forceAfterReload) {
         const latest = await engine.call("files.read", { path: appBlueprintPath(slug) }, { workspace: ws });
-        expectVersion = latest.file.version;
+        if (latest.file.id !== app.id) {
+          toastError({ message: t("This app file was replaced. Reload the project before saving.") });
+          return;
+        }
+        app = latest.file;
       }
-      const text = serializeBlueprint(draft);
-      const written = await engine.call(
-        "files.write",
-        {
-          path: appBlueprintPath(slug),
-          text,
-          expect_version: expectVersion,
-          note: saveNote.trim() || t("Saved app edits"),
-        },
-        { workspace: ws },
-      );
+      const written = await changeApp(engine, ws, slug, app, loaded.metaFile, {
+        kind: "save",
+        text: serializeBlueprint(draft),
+        note: saveNote.trim() || t("Saved app edits"),
+      });
       setSaveNote("");
       setConflict(null);
       setHistorical(null);
@@ -173,10 +173,38 @@ function ProjectWorkspace({ slug }: { slug: string }) {
         const latest = Number(err.get?.("version") ?? loaded.appFile.version + 1);
         setConflict({ latestVersion: latest });
       } else {
-        toastError(err);
+        toastError(appChangeError(err));
       }
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function generateApp(request: string) {
+    if (
+      !loaded ||
+      !mayWrite ||
+      loaded.meta.runtime !== "declarative" ||
+      hasUnsavedChanges ||
+      saving ||
+      generating
+    ) {
+      return false;
+    }
+    setGenerating(true);
+    try {
+      const written = await changeApp(engine, ws, slug, loaded.appFile, loaded.metaFile, {
+        kind: "generate",
+        request,
+      });
+      await reloadProject();
+      toast(t("Saved version {n}", { n: written.version }));
+      return true;
+    } catch (e) {
+      toastError(appChangeError(e));
+      return false;
+    } finally {
+      setGenerating(false);
     }
   }
 
@@ -225,7 +253,7 @@ function ProjectWorkspace({ slug }: { slug: string }) {
               size="sm"
               icon={Save}
               busy={saving}
-              disabled={!hasUnsavedChanges}
+              disabled={!hasUnsavedChanges || generating}
               onClick={() => void saveChanges(false)}
             >
               {t("Save version")}
@@ -329,7 +357,7 @@ function ProjectWorkspace({ slug }: { slug: string }) {
             {activeTab === "edit" && (
               <BlueprintEditor
                 blueprint={draft}
-                readOnly={!mayWrite || loaded.meta.runtime !== "declarative"}
+                readOnly={!mayWrite || loaded.meta.runtime !== "declarative" || generating}
                 onChange={(next) => {
                   setHistorical(null);
                   setDraft(next);
@@ -343,6 +371,9 @@ function ProjectWorkspace({ slug }: { slug: string }) {
                   key={loaded.meta.conversationId}
                   conversationId={loaded.meta.conversationId}
                   projectName={loaded.meta.name}
+                  generating={generating}
+                  hasUnsavedChanges={hasUnsavedChanges}
+                  onGenerate={mayWrite && loaded.meta.runtime === "declarative" ? generateApp : undefined}
                 />
               ) : (
                 <Empty title={t("No conversation linked to this project")}>
@@ -352,10 +383,11 @@ function ProjectWorkspace({ slug }: { slug: string }) {
 
             {activeTab === "versions" && (
               <VersionsPanel
-                appFileId={loaded.appFile.id}
-                appPath={appBlueprintPath(slug)}
-                currentVersion={loaded.appFile.version}
-                conversationId={loaded.meta.conversationId}
+                app={loaded.appFile}
+                metadata={loaded.metaFile}
+                slug={slug}
+                canRestore={loaded.meta.runtime === "declarative"}
+                generating={generating}
                 hasUnsavedChanges={hasUnsavedChanges}
                 previewingVersion={historical?.version ?? null}
                 onPreviewVersion={(v) => {
