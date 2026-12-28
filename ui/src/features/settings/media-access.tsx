@@ -101,7 +101,7 @@ export function ScreenAccess({ shortcut }: { shortcut?: string }) {
       <p>
         {/Win/.test(navigator.platform)
           ? t(
-              "On Windows, place the pointer on the screen you want. Selection needs Windows PowerShell and an unlocked desktop.",
+              "On Windows, press Tab to switch screens before dragging. Press Esc to cancel. Selection needs Windows PowerShell and an unlocked desktop.",
             )
           : t(
               "On Linux, selection needs an unlocked local X11 session with loginctl, slop and maim. Wayland is not supported.",

@@ -609,8 +609,8 @@ export const hi = {
   "The shortcut setting could not be saved on this computer.": "इस कंप्यूटर पर शॉर्टकट की सेटिंग सहेजी नहीं जा सकी।",
   "Unlock this computer and drag over a smaller area on one screen.":
     "कंप्यूटर का लॉक खोलें और एक स्क्रीन पर खींचकर छोटा हिस्सा चुनें।",
-  "On Windows, place the pointer on the screen you want. Selection needs Windows PowerShell and an unlocked desktop.":
-    "Windows पर पॉइंटर उस स्क्रीन पर रखें जिसका हिस्सा चुनना है। इसके लिए Windows PowerShell ज़रूरी है और डेस्कटॉप का लॉक खुला होना चाहिए।",
+  "On Windows, press Tab to switch screens before dragging. Press Esc to cancel. Selection needs Windows PowerShell and an unlocked desktop.":
+    "Windows पर खींचने से पहले स्क्रीन बदलने के लिए Tab दबाएँ। रद्द करने के लिए Esc दबाएँ। इसके लिए Windows PowerShell ज़रूरी है और डेस्कटॉप का लॉक खुला होना चाहिए।",
   "On Linux, selection needs an unlocked local X11 session with loginctl, slop and maim. Wayland is not supported.":
     "Linux पर हिस्सा चुनने के लिए स्थानीय X11 सत्र का लॉक खुला होना चाहिए और loginctl, slop और maim ज़रूरी हैं। यह सुविधा Wayland पर उपलब्ध नहीं है।",
 

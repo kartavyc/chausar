@@ -32,7 +32,7 @@ public sealed class AreaPicker : Form {
 
     Point? anchor;
     Rectangle region;
-    readonly Rectangle monitor;
+    Rectangle monitor;
 
     AreaPicker(Rectangle bounds) {
         monitor = bounds;
@@ -58,10 +58,25 @@ public sealed class AreaPicker : Form {
             if (e.Button != MouseButtons.Left || !anchor.HasValue) return;
             UpdateRegion(e.Location);
             anchor = null;
-            if (ClientRectangle.Contains(region) && region.Width >= 2 && region.Height >= 2)
+            if (ContainsFocus && ClientRectangle.Contains(region) && region.Width >= 2 && region.Height >= 2)
                 DialogResult = DialogResult.OK;
             else Close();
         };
+    }
+
+    // A click in the composer starts on its own display. Let the user move
+    // the empty overlay, never a selection, to another monitor before dragging.
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
+        if (keyData != Keys.Tab && keyData != (Keys.Shift | Keys.Tab))
+            return base.ProcessCmdKey(ref msg, keyData);
+        if (anchor.HasValue) return true;
+        var screens = Screen.AllScreens;
+        int current = Array.FindIndex(screens, screen => screen.Bounds == monitor);
+        if (current < 0 || !DefaultDesktop()) { Close(); return true; }
+        int step = keyData == Keys.Tab ? 1 : -1;
+        monitor = screens[(current + step + screens.Length) % screens.Length].Bounds;
+        Bounds = monitor;
+        return true;
     }
 
     void UpdateRegion(Point end) {
@@ -92,7 +107,8 @@ public sealed class AreaPicker : Form {
             timer.Stop();
             Rectangle area = form.region;
             area.Offset(form.monitor.Location);
-            if (form.Bounds != form.monitor || !form.monitor.Contains(area) || area == form.monitor ||
+            if (form.Bounds != form.monitor || Screen.FromPoint(area.Location).Bounds != form.monitor ||
+                !form.monitor.Contains(area) || area == form.monitor ||
                 (long)area.Width * area.Height > 16000000 || DwmFlush() != 0 || !DefaultDesktop())
                 throw new InvalidOperationException();
             // The dialog has been hidden. Allocate and copy only the approved rectangle.

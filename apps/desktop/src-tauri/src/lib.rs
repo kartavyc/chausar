@@ -736,6 +736,9 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             WindowEvent::Focused(true) => tray::recent::focused(window.app_handle(), window.label()),
+            // A shortcut preview can lose focus before its page finishes loading.
+            #[cfg(any(target_os = "linux", windows))]
+            WindowEvent::Focused(false) => screen_key::desktop::close(window),
             WindowEvent::Destroyed => {
                 badge::clear(window.app_handle(), window.label());
                 tray::recent::clear(window.app_handle(), window.label());

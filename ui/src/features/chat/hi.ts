@@ -667,6 +667,7 @@ export const hi = {
   "Could not select that area. Check Mac screen recording access or try a smaller area.":
     "वह हिस्सा नहीं चुना गया। Mac पर स्क्रीन रिकॉर्डिंग की अनुमति जाँचें या छोटा हिस्सा चुनें।",
   "Could not prepare this image. Select a smaller area.": "तस्वीर तैयार नहीं हुई। छोटा हिस्सा चुनें।",
+  "Switching windows discards this selection and question.": "विंडो बदलने पर चुना हुआ हिस्सा और सवाल हट जाएँगे।",
   "Drag over private details to cover them. Only the edited image goes to your workspace when you send.":
     "निजी जानकारी पर खींचकर उसे ढकें। भेजने पर सिर्फ़ बदली हुई तस्वीर आपके कार्यक्षेत्र में जाएगी।",
 

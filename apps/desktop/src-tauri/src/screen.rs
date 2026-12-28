@@ -20,16 +20,20 @@ pub fn select(app: &tauri::AppHandle, source: Option<&tauri::WebviewWindow>) -> 
     area::select(app, source)
 }
 
+#[cfg(desktop)]
+pub fn active_local(window: &tauri::WebviewWindow) -> bool {
+    window.url().is_ok_and(|url| crate::permissions::local(window.label(), &url))
+        && window.is_focused().unwrap_or(false)
+        && window.is_visible().unwrap_or(false)
+        && !window.is_minimized().unwrap_or(true)
+}
+
 #[tauri::command]
 pub async fn select_screen(window: tauri::WebviewWindow) -> Result<tauri::ipc::Response, ()> {
     #[cfg(desktop)]
     {
         use tauri::Manager;
-        if !crate::permissions::local(window.label(), &window.url().map_err(|_| ())?)
-            || !window.is_focused().unwrap_or(false)
-            || !window.is_visible().unwrap_or(false)
-            || window.is_minimized().unwrap_or(true)
-        {
+        if !active_local(&window) {
             return Err(());
         }
         tauri::async_runtime::spawn_blocking(move || select(window.app_handle(), Some(&window)))

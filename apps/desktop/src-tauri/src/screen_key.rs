@@ -61,10 +61,9 @@ pub async fn take_screen_selection(window: WebviewWindow) -> Result<tauri::ipc::
         use tauri::Manager;
         let app = window.app_handle();
         #[cfg(any(target_os = "linux", windows))]
-        if !tauri::async_runtime::spawn_blocking(crate::screen::unlocked).await.unwrap_or(false)
-            || !window.is_visible().unwrap_or(false)
-            || window.is_minimized().unwrap_or(true)
-            || !local(&window)
+        if !crate::screen::active_local(&window)
+            || !tauri::async_runtime::spawn_blocking(crate::screen::unlocked).await.unwrap_or(false)
+            || !crate::screen::active_local(&window)
         {
             drop(app.state::<desktop::Switch>().take(window.label()));
             return Err(());

@@ -46,11 +46,7 @@ pub fn select(app: &AppHandle, source: Option<&WebviewWindow>) -> Result<Vec<u8>
         return Err(());
     }
     let before = monitors(app)?;
-    if source.is_some_and(|w| {
-        !w.is_focused().unwrap_or(false)
-            || !w.is_visible().unwrap_or(false)
-            || w.is_minimized().unwrap_or(true)
-    }) {
+    if source.is_some_and(|w| !super::active_local(w)) {
         return Err(());
     }
     let mut hidden = Hidden(Vec::new());
@@ -67,11 +63,18 @@ pub fn select(app: &AppHandle, source: Option<&WebviewWindow>) -> Result<Vec<u8>
     }
     let picked = platform::pick(&before);
     drop(hidden);
-    if let Some(w) = source {
+    if let Some(w) = source
+        && w.url().is_ok_and(|url| crate::permissions::local(w.label(), &url))
+    {
         let _ = w.set_focus();
     }
     let Some((area, bytes)) = picked? else { return Ok(Vec::new()) };
     if !area.inside(&before) || !area.matches(&bytes) || monitors(app)? != before || !unlocked() {
+        return Err(());
+    }
+    // The picker temporarily owns focus. Re-check the original local window
+    // after restoration and the potentially slow session probe.
+    if source.is_some_and(|w| !super::active_local(w)) {
         return Err(());
     }
     Ok(bytes)

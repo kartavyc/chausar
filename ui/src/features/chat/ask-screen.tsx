@@ -38,6 +38,10 @@ type AskScreenProps = {
 // The dock supplies the destination only while this device can send to it.
 export const DockScreenDestination = createContext<Destination | null | undefined>(undefined);
 
+function canReview() {
+  return isMac || (!document.hidden && document.hasFocus());
+}
+
 function point(e: PointerEvent<HTMLCanvasElement>): Point {
   const c = e.currentTarget;
   const rect = c.getBoundingClientRect();
@@ -83,6 +87,7 @@ function ScreenSelection({
   const [drag, setDrag] = useState<Mask>();
   const canvas = useRef<HTMLCanvasElement>(null);
   const ticket = useRef(0);
+  const reviewing = useRef(false);
   useLayoutEffect(
     () => () => {
       ticket.current++;
@@ -98,12 +103,14 @@ function ScreenSelection({
     [drag, image, masks],
   );
 
-  // The native picker itself takes focus. Only start guarding the preview
-  // once it is open. A lock, minimize or app switch also cancels a pending export.
+  // The picker itself takes focus. Once it returns, guard the entire review,
+  // including the gaps while the image decodes and the canvas exports.
   const discardPreview = useEffectEvent(() => reset());
-  useEffect(() => {
-    if (isMac || !image) return;
-    const discard = () => discardPreview();
+  useLayoutEffect(() => {
+    if (isMac || !invoke || !canPickScreen()) return;
+    const discard = () => {
+      if (reviewing.current) discardPreview();
+    };
     const visibility = () => {
       if (document.hidden) discard();
     };
@@ -113,7 +120,10 @@ function ScreenSelection({
       window.removeEventListener("blur", discard);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [image]);
+  }, [invoke]);
+  useLayoutEffect(() => {
+    if (disabled && (busy || image)) discardPreview();
+  }, [disabled, busy, image]);
 
   const loadSelection = useEffectEvent(() => pick(true));
   useEffect(() => {
@@ -129,6 +139,7 @@ function ScreenSelection({
 
   if (!invoke || !canPickScreen()) return null;
   function reset() {
+    reviewing.current = false;
     ticket.current++;
     setBusy(false);
     setHelp(false);
@@ -153,18 +164,24 @@ function ScreenSelection({
           setHelp(true);
         return;
       }
+      if (!canReview()) return;
+      reviewing.current = true;
       const url = URL.createObjectURL(new Blob([data], { type: "image/png" }));
       try {
         const img = new Image();
         img.src = url;
         await img.decode();
         if (img.naturalWidth * img.naturalHeight > 16_000_000) throw new Error();
-        if (current === ticket.current) setImage(img);
+        if (current === ticket.current) {
+          if (canReview()) setImage(img);
+          else reset();
+        }
       } finally {
         URL.revokeObjectURL(url);
       }
     } catch {
       if (current === ticket.current) {
+        reviewing.current = false;
         if (fromShortcut) toast(t("This selection expired. Select the area again."));
         else setHelp(true);
       }
@@ -179,6 +196,7 @@ function ScreenSelection({
     setBusy(true);
     c.toBlob((blob) => {
       if (current !== ticket.current) return;
+      if (!canReview()) return reset();
       if (!blob) {
         setBusy(false);
         toast(t("Could not prepare this image. Select a smaller area."));
@@ -254,6 +272,9 @@ function ScreenSelection({
                     {t("Server: {name}", { name: destination.server })}
                   </span>
                 </>
+              )}
+              {!isMac && (
+                <span className="block">{t("Switching windows discards this selection and question.")}</span>
               )}
               {t(
                 "Drag over private details to cover them. Only the edited image goes to your workspace when you send.",
