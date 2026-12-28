@@ -75,7 +75,7 @@ pub(super) fn register(s: &mut Setup) {
                      ORDER BY ended_at DESC,m.seq DESC LIMIT ?5 OFFSET ?6",
                 )?;
                 let rows = q.query_map(
-                    params![query, ws, i.agent_id, c.k.now(), PAGE + 1, i.offset.unwrap_or(0)],
+                    params![query, ws, i.agent_id, c.k.now(), PAGE as i64 + 1, i.offset.unwrap_or(0)],
                     |r| {
                         Ok(EndedMemory {
                             id: r.get("id")?,
