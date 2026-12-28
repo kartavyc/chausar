@@ -146,6 +146,16 @@ pub struct CheckSent {
 }
 
 pub fn threads(c: &rusqlite::Connection, ws: &str, q: &ThreadsQuery) -> Result<Vec<ThreadRow>> {
+    visible_threads(c, ws, q, true)
+}
+
+// Agents read only their routed Telegram messages, never the human inbox copy or its preview.
+fn visible_threads(
+    c: &rusqlite::Connection,
+    ws: &str,
+    q: &ThreadsQuery,
+    shared: bool,
+) -> Result<Vec<ThreadRow>> {
     let mut stmt = c.prepare_cached(
         "SELECT t.*, p.name AS person_name, p.opted_out_at,
            last.text AS preview, last.direction AS preview_direction,
@@ -172,6 +182,7 @@ pub fn threads(c: &rusqlite::Connection, ws: &str, q: &ThreadsQuery) -> Result<V
              AND CASE WHEN substr(?15,1,1)='@' THEN lower(substr(i.address,instr(i.address,'@')))=lower(?15)
                       ELSE instr(lower(i.address), lower(?15))>0 END))
            AND (NOT ?16 OR delivery IN ('uncertain','failed'))
+           AND (?17 OR t.channel!='telegram' OR t.group_chat=0)
          ORDER BY CASE WHEN ?7 THEN t.remind_at END ASC,
            CASE WHEN ?8 THEN t.last_message_at END ASC,t.last_message_at DESC,t.id LIMIT ?6 OFFSET ?9",
     )?;
@@ -193,7 +204,8 @@ pub fn threads(c: &rusqlite::Connection, ws: &str, q: &ThreadsQuery) -> Result<V
             q.has_files,
             q.subject.as_deref().map(str::trim).filter(|s| !s.is_empty()),
             q.sender.as_deref().map(str::trim).filter(|s| !s.is_empty()),
-            q.delivery_issue
+            q.delivery_issue,
+            shared
         ],
         |r| {
             Ok(ThreadRow {
@@ -374,6 +386,12 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         watch_offer,
     ) = ctx.read(|c| {
         let t = super::thread(c, &ws, id)?;
+        if t.channel == "telegram"
+            && t.group_chat
+            && matches!(ctx.actor, Actor::Agent { .. } | Actor::Workflow { .. })
+        {
+            return Err(Error::not_found("conversation", id));
+        }
         let p = t.person_id.as_deref().map(|p| super::person(c, &ws, p)).transpose()?;
         let mut q = c.prepare_cached(&format!(
             "{MESSAGE_SELECT} WHERE m.thread_id=? AND m.workspace_id=? ORDER BY m.sent_at, m.received_at"
@@ -605,7 +623,8 @@ pub fn register(s: &mut Setup) {
             .describe("Conversations across every channel, newest first. Filter by state (open, waiting, closed), channel, assigned agent or words."),
         |c: Ctx, i: ThreadsQuery| async move {
             let ws = c.workspace()?;
-            c.read(|db| threads(db, ws, &i))
+            let shared = !matches!(c.actor, Actor::Agent { .. } | Actor::Workflow { .. });
+            c.read(|db| visible_threads(db, ws, &i, shared))
         },
     );
     o.add(

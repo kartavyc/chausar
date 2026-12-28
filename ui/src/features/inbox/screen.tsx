@@ -39,6 +39,7 @@ import { MovedList } from "@/features/connections/moved";
 import { useQueryValue } from "@/shell/router";
 import { Assign, CustomerName, PersonTools } from "./people";
 import { SenderPairing } from "./sender-pairing";
+import { TelegramGroupsEntry } from "./telegram-groups";
 import { Follow } from "./follow";
 import { CheckSent, mailChannel, repeatsPendingEmail } from "./check-sent";
 import { SavedDraft } from "./saved-draft";
@@ -142,6 +143,7 @@ export default function InboxScreen() {
       width="full"
       actions={
         <>
+          <TelegramGroupsEntry key={ws} account={account} narrow={narrow} />
           <PhoneEntry />
           <PhoneMediaEntry />
           {narrow ? (

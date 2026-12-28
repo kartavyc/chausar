@@ -2,6 +2,7 @@ import { phoneAbandonHi } from "./phone-abandon-hi";
 import { phoneConversationHi } from "./phone-conversation-hi";
 import { phoneMediaHi } from "./phone-media-hi";
 import { senderPairingHi } from "./sender-pairing-hi";
+import { telegramGroupsHi } from "./telegram-groups-hi";
 import { voiceNoteHi } from "./voice-note-hi";
 
 export const hi = {
@@ -9,6 +10,7 @@ export const hi = {
   ...phoneMediaHi,
   ...phoneConversationHi,
   ...senderPairingHi,
+  ...telegramGroupsHi,
   ...voiceNoteHi,
   "Agent email": "एजेंट का ईमेल",
   Recipient: "प्राप्तकर्ता",

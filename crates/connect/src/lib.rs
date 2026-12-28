@@ -79,6 +79,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "connect", version: 24, sql: include_str!("sql/024_outlook_folders.sql") },
     Migration { module: "connect", version: 25, sql: include_str!("sql/025_mail_folders.sql") },
     Migration { module: "connect", version: 26, sql: include_str!("sql/026_agent_mail_run.sql") },
+    Migration { module: "connect", version: 27, sql: include_str!("sql/027_telegram_groups.sql") },
 ];
 
 pub struct Connect {
@@ -174,6 +175,7 @@ impl Module for Connect {
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
         let _ = self.home.set(k.home().root().to_path_buf());
+        k.db().write(inbox::telegram_revocations)?;
         k.db().write(inbox::completion::recover)?;
         poll::schedule_all(k)?;
         calendar::reminders::schedule_all(k)?;

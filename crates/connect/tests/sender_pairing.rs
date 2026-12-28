@@ -2,6 +2,8 @@
 //! real webhook. The bot, the numbers and the people are invented and served here.
 
 mod common;
+#[path = "sender_pairing/groups.rs"]
+mod groups;
 
 use axum::extract::{Path, State};
 use axum::routing::post;
@@ -28,6 +30,7 @@ impl Module for Team {
         }]
     }
     fn register(&self, s: &mut Setup) {
+        groups::register_fixture(s);
         s.ops.add(Op::read("agents.get", "Look up an agent"), |c: Ctx, i: Value| async move {
             c.read(|db| {
                 Ok::<_, Error>(db.query_row(

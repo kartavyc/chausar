@@ -9,6 +9,7 @@
 //! result is the conversation's own `assigned_agent`, the same route `inbox.assign` sets.
 
 mod code;
+pub(super) mod telegram;
 
 use super::*;
 use crate::connection::{self, Connection as Account};
@@ -176,7 +177,7 @@ fn target(db: &rusqlite::Connection, ws: &str, thread_id: &str) -> Result<Target
 
 impl Target {
     /// Everything the owner's choice rests on. New messages may arrive meanwhile.
-    fn stamp(&self) -> String {
+    fn stamp(&self, token: Option<&str>) -> String {
         let account = self.account.account.as_ref().map(|a| (&a.id, &a.email, &a.handle));
         crate::content_hash(&json!([
             self.thread.workspace_id,
@@ -189,6 +190,7 @@ impl Target {
             self.account.id,
             account,
             self.account.config,
+            token,
             self.account.belongs_to.as_ref().map(|b| (&b.type_, &b.id)),
         ]))
     }
@@ -270,16 +272,23 @@ impl Found {
     }
 
     /// Move the conversation if the code, the sender and everything the owner saw still agree.
-    pub(super) fn redeem(&self, tx: &Tx, c: &Account, it: &Inbound) -> Result<()> {
+    pub(super) fn redeem(&self, tx: &Tx, c: &Account, it: &Inbound, poll: Option<&Ctx>) -> Result<()> {
         let ws = c.workspace_id.as_str();
         let Some(offer) = self.hashes.first().and_then(|h| take(ws, h, tx.now)) else { return Ok(()) };
         let Ok(t) = target(tx, ws, &offer.thread_id) else { return Ok(()) };
+        let token = if c.connector == "telegram" {
+            let Some(ctx) = poll else { return Ok(()) };
+            let Some(revision) = crate::adapters::telegram::revision(ctx, tx, &c.id)? else { return Ok(()) };
+            Some(revision)
+        } else {
+            None
+        };
         let from_them = t.account.id == c.id
             && ingest::source(&t.account) == ingest::source(c)
             && same_chat(&c.connector, &it.from, &t.address)
             && it.thread == t.thread.external_thread;
         if !from_them
-            || t.stamp() != offer.stamp
+            || t.stamp(token.as_deref()) != offer.stamp
             || offer.issuer.as_ref().is_some_and(|i| !i.stands(tx))
             || !agent_works(tx, ws, &offer.agent_id)
         {
@@ -289,6 +298,9 @@ impl Found {
             "UPDATE inbox_threads SET assigned_agent=?, updated_at=? WHERE id=? AND workspace_id=? AND group_chat=0",
             params![offer.agent_id, tx.now, t.thread.id, ws],
         )?;
+        if let Some(token) = token {
+            telegram::paired(tx, &t, &offer, &token)?;
+        }
         // They did write, and what the previous agent had planned to send is not the new one's.
         ingest::stop_follow_ups(tx, &t.thread.id, "They replied.")?;
         tx.emit(NewEvent::new(
@@ -355,7 +367,17 @@ async fn start(ctx: Ctx, i: SenderPairingStart) -> Result<SenderPairingCode> {
         if t.thread.assigned_agent.as_deref() == Some(i.agent_id.as_str()) {
             return Err(Error::invalid("This agent already handles the conversation."));
         }
-        let offer = Offer { stamp: t.stamp(), thread_id: t.thread.id, agent_id: i.agent_id.clone(), issuer };
+        let token = if t.account.connector == "telegram" {
+            Some(crate::adapters::telegram::revision(&ctx, tx, &t.account.id)?.ok_or_else(unavailable)?)
+        } else {
+            None
+        };
+        let offer = Offer {
+            stamp: t.stamp(token.as_deref()),
+            thread_id: t.thread.id,
+            agent_id: i.agent_id.clone(),
+            issuer,
+        };
         Ok(put(&ws, code::hash(&code), offer, tx.now))
     })?;
     Ok(SenderPairingCode { code, agent_id: i.agent_id, expires_at })
@@ -372,6 +394,7 @@ fn cancel(ctx: &Ctx, i: &SenderPairingThread) -> Result<Done> {
 }
 
 pub(super) fn register(s: &mut Setup) {
+    telegram::register(s);
     s.ops.add(
         Op::read("inbox.pairing", "Check sender pairing").ui_only().owner_only(),
         |c: Ctx, i: SenderPairingThread| async move { status(&c, &i) },

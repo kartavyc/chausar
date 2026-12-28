@@ -345,6 +345,10 @@ fn finish(tx: &Tx, ws: &str, message_id: &str, heard: Heard) -> Result<()> {
         ))?;
         return Ok(());
     }
+    // Group routing was fixed at arrival. A transcript must not wake a general workflow.
+    if thread.group_chat {
+        return Ok(());
+    }
     // The same facts `ingest` gives for a message that needs no waiting.
     let route = super::routing::check(tx, &thread, None).ok();
     tx.emit(NewEvent::new(

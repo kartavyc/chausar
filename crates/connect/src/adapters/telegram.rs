@@ -212,21 +212,49 @@ impl Connector for Telegram {
         let mut next = offset;
         for u in updates.as_array().cloned().unwrap_or_default() {
             next = next.max(u["update_id"].as_i64().unwrap_or(0) + 1);
-            let m = u.get("message").or_else(|| u.get("channel_post")).cloned().unwrap_or(Value::Null);
-            if m.is_null() {
+            // A broadcast, anonymous admin or bot cannot speak as a paired person.
+            let Some(m) = u.get("message") else { continue };
+            let chat = &m["chat"];
+            let Some(chat_id) = chat["id"].as_i64() else { continue };
+            let Some(number) = m["message_id"].as_i64().filter(|n| *n > 0) else { continue };
+            let group = match chat["type"].as_str() {
+                Some("private") if chat_id > 0 => false,
+                Some("group" | "supergroup") if chat_id < 0 => true,
+                _ => continue,
+            };
+            let mut meta = Value::Null;
+            if group && let Some(left) = m["left_chat_member"]["id"].as_i64().filter(|id| *id > 0) {
+                items.push(Inbound {
+                    group,
+                    thread: chat_id.to_string(),
+                    external_id: format!("{chat_id}:{number}"),
+                    meta: json!({"telegram_left":left.to_string()}),
+                    ..Default::default()
+                });
                 continue;
             }
-            let chat = &m["chat"];
-            let group = chat["type"].as_str().is_some_and(|t| t != "private");
-            let text = m["text"].as_str().or(m["caption"].as_str()).unwrap_or_default().to_string();
             let from = &m["from"];
+            let Some(sender) = from["id"].as_i64().filter(|id| *id > 0) else { continue };
+            if from["is_bot"] == true || !m["sender_chat"].is_null() || (!group && sender != chat_id) {
+                continue;
+            }
+            if group && m["is_topic_message"] == true {
+                let Some(topic) = m["message_thread_id"].as_i64().filter(|id| *id > 0) else { continue };
+                meta = json!({"telegram_topic":topic.to_string()});
+            }
+            let text = m["text"].as_str().or(m["caption"].as_str()).unwrap_or_default().to_string();
             let name = [from["first_name"].as_str(), from["last_name"].as_str()]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(" ");
-            let mentioned = !me.is_empty() && text.to_lowercase().contains(&me)
-                || m.pointer("/reply_to_message/from/is_bot").and_then(Value::as_bool) == Some(true);
+            let mentioned = (!me.is_empty()
+                && text
+                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '@')
+                    .any(|word| word.eq_ignore_ascii_case(&me)))
+                || c.row.account.as_ref().is_some_and(|a| {
+                    m["reply_to_message"]["from"]["id"].as_i64().is_some_and(|id| id.to_string() == a.id)
+                });
             let mut attachments = Vec::new();
             if let Some(d) = m.get("document") {
                 attachments.push(crate::connector::Attachment {
@@ -244,7 +272,6 @@ impl Connector for Telegram {
                     reference: p["file_id"].as_str().map(str::to_string),
                 });
             }
-            let mut meta = Value::Null;
             if let Some(v) = m.get("voice") {
                 attachments.push(crate::connector::Attachment {
                     name: "voice-note.ogg".into(),
@@ -252,14 +279,14 @@ impl Connector for Telegram {
                     size: v["file_size"].as_u64().unwrap_or(0),
                     reference: v["file_id"].as_str().map(str::to_string),
                 });
-                meta = json!({ VOICE_FACT: { "seconds": v["duration"].as_u64().unwrap_or(0) } });
+                meta[VOICE_FACT] = json!({ "seconds": v["duration"].as_u64().unwrap_or(0) });
             }
             items.push(Inbound {
                 meta,
-                external_id: format!("{}:{}", chat["id"], m["message_id"]),
+                external_id: format!("{chat_id}:{number}"),
                 thread: chat["id"].to_string(),
                 subject: chat["title"].as_str().map(str::to_string),
-                from: if from.is_null() { chat["id"].to_string() } else { from["id"].to_string() },
+                from: sender.to_string(),
                 from_name: (!name.is_empty())
                     .then_some(name)
                     .or(from["username"].as_str().map(str::to_string)),

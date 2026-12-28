@@ -35,18 +35,23 @@ pub fn source(c: &Connection) -> String {
 }
 
 pub fn file(tx: &Tx, c: &Connection, items: &[Inbound]) -> Result<Filed> {
-    file_items(tx, c, items, Source { polled: false, verified: false })
+    file_items(tx, c, items, None, Source { polled: false, verified: false })
 }
 
 /// Messages the service signed for this account. They prove who wrote, and nothing about folders.
 pub(crate) fn file_signed(tx: &Tx, c: &Connection, items: &[Inbound]) -> Result<Filed> {
-    file_items(tx, c, items, Source { polled: false, verified: true })
+    file_items(tx, c, items, None, Source { polled: false, verified: true })
 }
 
 // Only the polling transaction rechecks the connection and cursor after a
 // provider read. Metadata carried by a generic import is never proof of that.
 pub(crate) fn file_poll(tx: &Tx, c: &Connection, items: &[Inbound]) -> Result<Filed> {
-    file_items(tx, c, items, Source { polled: true, verified: true })
+    file_items(tx, c, items, None, Source { polled: true, verified: true })
+}
+
+/// Only the poller that checked the original credential can establish personal group routes.
+pub(crate) fn file_telegram(ctx: &Ctx, tx: &Tx, c: &Connection, items: &[Inbound]) -> Result<Filed> {
+    file_items(tx, c, items, Some(ctx), Source { polled: true, verified: true })
 }
 
 /// How the items came to us. An import is neither.
@@ -57,7 +62,7 @@ struct Source {
     verified: bool,
 }
 
-fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], from: Source) -> Result<Filed> {
+fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, from: Source) -> Result<Filed> {
     let Source { polled, verified } = from;
     let ws = c.workspace_id.as_str();
     let src = source(c);
@@ -95,11 +100,19 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], from: Source) -> Resul
         }
         if verified && pairing.is_attempt(c, it) {
             // Used up or refused, it is never a message, and the sender is told nothing.
-            pairing.redeem(tx, c, it)?;
+            pairing.redeem(tx, c, it, poll)?;
             continue;
         }
         // Said anywhere else, a code has been seen by others and stops working.
         pairing.revoke();
+        let telegram_group = c.connector == "telegram" && (it.group || it.thread.starts_with('-'));
+        if telegram_group
+            && poll.is_some()
+            && let Some(left) = it.meta["telegram_left"].as_str()
+        {
+            super::pairing::telegram::departure(tx, c, &it.thread, left)?;
+            continue;
+        }
         if let Some(previous) =
             mailbox.as_deref().map(|key| mail_copies::previous(tx, c, it, key)).transpose()?.flatten()
         {
@@ -164,6 +177,14 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], from: Source) -> Resul
         let opted_out =
             !it.group && rules::is_opt_out(&it.text) && record_opt_out(tx, c, it, &person_id, &id)?;
         let addressed = rules::addressed(it.group, it.mentioned, &mode);
+        // Personal routes are the only automatic destination for Telegram groups. Keep one
+        // human inbox copy even when there is no proof or nobody has accepted an invitation.
+        if telegram_group
+            && mode != "off"
+            && let Some(ctx) = poll
+        {
+            super::pairing::telegram::arrived(ctx, tx, c, it, &thread_id, &id, addressed)?;
+        }
         // A voice note the owner asked to have written down is announced once it has been.
         let written_first = polled
             && addressed
@@ -184,7 +205,7 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], from: Source) -> Resul
                     }),
                 ))?;
             }
-        } else if addressed && !written_first {
+        } else if addressed && !written_first && !telegram_group {
             let h = |k: &str| it.meta.get(k).cloned().unwrap_or(Value::Null);
             // Bind account-specific workflow starts to this exact route. No mailbox address
             // or access token is copied into the event.
