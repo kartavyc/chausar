@@ -179,8 +179,8 @@ async fn notices_use_the_effective_level_and_keep_channel_and_access_boundaries(
                 tx.execute(
                     "INSERT INTO runs(id,workspace_id,conversation_id,agent_id,root_run_id,depth,kind,title,state,
                                       budget,choice,autonomy,actor,created_at,updated_at)
-                     VALUES(?1,?2,?3,?4,?1,0,'chat','Fixture run',?5,'{}','{}','prepare','owner',?6,?6)",
-                    params![run,ws,chat,a,state,tx.now],
+                     VALUES(?1,?2,?3,?4,?1,0,'chat','Fixture run',?5,'{}','{}','prepare',?7,?6,?6)",
+                    params![run,ws,chat,a,state,tx.now,json!(Actor::Owner).to_string()],
                 )?;
                 if state == "done" {
                     tx.execute(
