@@ -69,6 +69,10 @@ export const CALLS = {
 };
 /** Where a closure or a variable, not a listed call, hands the sentence on: `say(rule, policy, because)` in policy.rs. */
 export const SCOPED = [
+  { file: "business/src/yes.rs", calls: {}, lets: [], fields: ["detail"] },
+  { file: "files/src/forget/drafts.rs", calls: {}, lets: [], fields: ["what"], constants: ["LEGACY_NOTE"] },
+  { file: "market/src/engine/billing/binding.rs", calls: {}, lets: [], constants: ["RECONCILE", "REVIEW_ISSUED_FEE"] },
+  { file: "connect/src/adapters/mail/folder_management.rs", calls: {}, lets: ["summary"], constants: ["UNCERTAIN"] },
   {
     file: "business/src/privacy/retention.rs",
     calls: {},
@@ -363,13 +367,13 @@ export function scan(src, file = "") {
     // Fields: `name: value` and `"name": value`
     const isField =
       (t.k === "id" &&
-        FIELDS.has(t.v) &&
+        (FIELDS.has(t.v) || scoped?.fields?.includes(t.v)) &&
         tk[i + 1]?.v === ":" &&
         tk[i + 2]?.v !== ":" &&
         tk[i - 1]?.v !== ":") ||
       (t.k === "str" &&
         !t.byte &&
-        FIELDS.has(t.v) &&
+        (FIELDS.has(t.v) || scoped?.fields?.includes(t.v)) &&
         tk[i + 1]?.v === ":" &&
         tk[i + 2]?.v !== ":");
     if (isField) {

@@ -1485,6 +1485,10 @@
       "crate": "files"
     },
     {
+      "text": "An interrupted bill could not be linked to an invoice. Review the customer's invoices in Money.",
+      "crate": "market"
+    },
+    {
       "text": "An interview has a time, and they should confirm it.",
       "crate": "careers"
     },
@@ -3299,6 +3303,10 @@
     {
       "text": "Check the figures again before issuing.",
       "crate": "business"
+    },
+    {
+      "text": "Check the folder names in the original mailbox before settling the receipt in Activity.",
+      "crate": "connect"
     },
     {
       "text": "Check the id. A message has to be one they sent you, and a record has to exist with that type.",
@@ -5129,6 +5137,10 @@
       "crate": "market"
     },
     {
+      "text": "Create mail folder {destination} in {account_name}",
+      "crate": "connect"
+    },
+    {
       "text": "Create or change a record type",
       "crate": "business"
     },
@@ -5523,6 +5535,10 @@
     {
       "text": "Draft the month's invoices to clients",
       "crate": "market"
+    },
+    {
+      "text": "Draft, not to be sent",
+      "crate": "files"
     },
     {
       "text": "Drafting needs an agent, and none is set up.",
@@ -12785,6 +12801,10 @@
       "crate": "server"
     },
     {
+      "text": "Rename mail folder {source} to {destination} in {account_name}",
+      "crate": "connect"
+    },
+    {
       "text": "Rename or move the other files in the Invoices folder, then ask again.",
       "crate": "business"
     },
@@ -14919,6 +14939,10 @@
     {
       "text": "So they are never contacted again. It cannot be turned back into the addresses.",
       "crate": "business"
+    },
+    {
+      "text": "Some draft preview bytes on disk",
+      "crate": "files"
     },
     {
       "text": "Some files could not be attached. Check the latest versions in Files before using them.",
@@ -23477,12 +23501,24 @@
       "crate": "market"
     },
     {
+      "text": "a generated draft preview with its earlier versions",
+      "crate": "business"
+    },
+    {
+      "text": "a published {type_}",
+      "crate": "business"
+    },
+    {
       "text": "a server this cannot read",
       "crate": "connect"
     },
     {
       "text": "about every payment on a web page, whatever this rule says",
       "crate": "kernel"
+    },
+    {
+      "text": "an address",
+      "crate": "business"
     },
     {
       "text": "announced already",

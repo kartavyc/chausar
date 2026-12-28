@@ -216,10 +216,11 @@ async fn apply(ctx: &Ctx, c: &Conn, input: Apply) -> Result<FolderResult> {
         "destination": review.destination, "change": input.change, "review": review.seen
     });
     let account_name = crate::who::account_name(&c.row);
+    let destination = &review.destination;
     let summary = if let Some(source) = &review.source {
-        format!("Rename mail folder {source} to {} in {account_name}", review.destination)
+        format!("Rename mail folder {source} to {destination} in {account_name}")
     } else {
-        format!("Create mail folder {} in {account_name}", review.destination)
+        format!("Create mail folder {destination} in {account_name}")
     };
     let receipt = ctx
         .external(CHANGE, &key, &summary, request.clone(), || async {
@@ -261,10 +262,9 @@ async fn apply(ctx: &Ctx, c: &Conn, input: Apply) -> Result<FolderResult> {
                     "source_uid_validity": source_uid_validity, "preserved": preserved
                 }));
             }
-            Dispatch::Unknown(
-                "Check the folder names in the original mailbox before settling the receipt in Activity."
-                    .into(),
-            )
+            const UNCERTAIN: &str =
+                "Check the folder names in the original mailbox before settling the receipt in Activity.";
+            Dispatch::Unknown(UNCERTAIN.into())
         })
         .await?;
     if receipt.request != request || receipt.response.is_none() {

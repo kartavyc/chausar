@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the files crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Draft, not to be sent": "मसौदा, भेजने के लिए नहीं",
   "This may contain an older draft preview. Chausar could not verify that the whole file was generated for this buyer. Review the file and its earlier versions in Files.":
     "इसमें पुराना मसौदा पूर्वावलोकन हो सकता है। चौसर पुष्टि नहीं कर पाया कि पूरी फ़ाइल इसी खरीदार के लिए बनाई गई थी। फ़ाइलें में इसे और इसके पुराने संस्करण देखें।",
   "Some draft preview bytes on disk": "डिस्क पर मसौदा पूर्वावलोकन का कुछ डेटा",

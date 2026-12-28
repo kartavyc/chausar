@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the business crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "an address": "एक पता",
+  "a published {type_}": "एक प्रकाशित {type_}",
   "The document changed. Open it again to make a new preview.":
     "दस्तावेज़ बदल गया है। नया पूर्वावलोकन बनाने के लिए उसे फिर से खोलें।",
   "a generated draft preview with its earlier versions": "बनाया गया मसौदा पूर्वावलोकन और उसके पिछले संस्करण",
@@ -511,7 +513,6 @@ export const hi: Words = {
   "What was shown is not what this file now proposes.": "जो दिखाया गया था, यह फ़ाइल अब वह प्रस्ताव नहीं करती।",
   '"{title}": "{cell}" should be an amount, such as 1,250.50 in {cur}.':
     '"{title}": "{cell}" राशि होनी चाहिए, जैसे {cur} में 1,250.50।',
-  "Draft, not to be sent": "मसौदा, भेजने के लिए नहीं",
   "Get a document as a file": "दस्तावेज़ को फ़ाइल के रूप में पाएँ",
   "Give the id of one of those.": "इनमें से किसी एक की आईडी दें।",
   "Made from the issued record": "जारी किए गए रिकॉर्ड से बनी",
