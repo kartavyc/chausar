@@ -10,6 +10,11 @@ import {
 } from "@/engine";
 import { workspaceName } from "@/engine/workspace-name";
 import { KeyGroup } from "@/features/settings/client-keys";
+import {
+  ClientKeyLimitsSummary,
+  type ClientKeySettingsOutput,
+  clientKeyLimits,
+} from "@/features/settings/client-keys-limits";
 import { t, tn } from "@/i18n";
 import { ErrorNote, Facts, Load, Section } from "@/kit";
 import { Link } from "@/shell/router";
@@ -44,6 +49,8 @@ export function ScriptAccess({ agent }: { agent: Agent }) {
       topics: ["model_client_keys", "workspaces", "devices", "holds"],
     },
   );
+  const refresh = () => void settings.refetch();
+  const ready = !settings.isFetching && !settings.error;
   return (
     <Section title={t("Local scripts")}>
       <div className="space-y-2 text-sm">
@@ -57,11 +64,11 @@ export function ScriptAccess({ agent }: { agent: Agent }) {
             {(agent.hidden || agent.state !== "active") && (
               <p className="text-fg2">{t("Client keys can start tasks only with active, visible agents.")}</p>
             )}
-            {settings.error ? (
-              <ErrorNote error={settings.error} onRetry={() => void settings.refetch()} />
-            ) : (
-              <Load query={settings}>
-                {(data) => (
+            {settings.error && settings.data && <ErrorNote error={settings.error} onRetry={refresh} />}
+            <Load query={settings}>
+              {(data) => {
+                const limits = clientKeyLimits(data as ClientKeySettingsOutput);
+                return (
                   <>
                     {!agent.hidden && agent.state === "active" && (
                       <Facts
@@ -71,6 +78,7 @@ export function ScriptAccess({ agent }: { agent: Agent }) {
                         ]}
                       />
                     )}
+                    <ClientKeyLimitsSummary limits={limits} />
                     {(["mcp", "model"] as const)
                       .filter((audience) => (audience === "mcp" ? mcp : model))
                       .map((audience) => (
@@ -82,13 +90,15 @@ export function ScriptAccess({ agent }: { agent: Agent }) {
                           agents={agents.data}
                           agent={agent}
                           workspace={workspaceName(workspace)}
-                          enabled={!settings.isFetching}
+                          enabled={ready}
+                          limits={limits}
+                          refresh={refresh}
                         />
                       ))}
                   </>
-                )}
-              </Load>
-            )}
+                );
+              }}
+            </Load>
             <Link to="/settings/client-keys" className="underline underline-offset-2">
               {t("Manage client keys for this workspace")}
             </Link>

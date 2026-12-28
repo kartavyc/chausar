@@ -2,16 +2,7 @@ import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Agent } from "@/contracts";
-import {
-  asError,
-  type EngineError,
-  type Output,
-  useAction,
-  useCall,
-  useHasAll,
-  useOp,
-  useWorkspace,
-} from "@/engine";
+import { asError, type EngineError, useAction, useCall, useHasAll, useOp, useWorkspace } from "@/engine";
 import { workspaceName } from "@/engine/workspace-name";
 import { t } from "@/i18n";
 import {
@@ -29,6 +20,14 @@ import {
   Time,
   toast,
 } from "@/kit";
+import {
+  type ClientKeyCapacity,
+  type ClientKeyLimits,
+  type ClientKeySettingsOutput,
+  ClientKeyLimitsSummary,
+  clientKeyLimitReached,
+  clientKeyLimits,
+} from "./client-keys-limits";
 import { McpTaskCallbacks, useMcpCallbackAccess } from "./mcp-task-callbacks";
 import { SettingTarget } from "./target";
 
@@ -58,7 +57,7 @@ const client = {
 } as const;
 
 type Audience = keyof typeof client;
-type Settings = Output<"devices.client_key_settings">;
+type Settings = ClientKeySettingsOutput;
 type Key = Settings[Audience]["keys"][number];
 type Reader = Settings["readers"][number];
 
@@ -76,49 +75,61 @@ export function ClientKeys() {
     },
   );
   const name = workspaceName(workspace, spaces.data);
+  const refresh = () => void settings.refetch();
+  const ready = !settings.isFetching && !settings.error;
 
   return (
     <>
       <p className="mb-4 text-sm text-fg2">{t("Client keys for {workspace}", { workspace: name })}</p>
       {agents.error && <ErrorNote error={agents.error} onRetry={() => void agents.refetch()} />}
+      {settings.error && settings.data && (
+        <ErrorNote className="mb-4" error={settings.error} onRetry={refresh} />
+      )}
       <Load query={settings}>
-        {(data) => (
-          <>
-            {canLimit && data.requests_per_hour != null && (
-              <SettingTarget name="client-request-limit" className="mb-10 last:mb-0">
-                <RequestLimit
-                  key={data.requests_per_hour}
-                  saved={data.requests_per_hour}
-                  refresh={() => void settings.refetch()}
-                />
-              </SettingTarget>
-            )}
-            {(["mcp", "model"] as const).map((audience) => (
-              <SettingTarget
-                key={`${workspace.id}/${audience}`}
-                name={audience === "mcp" ? "mcp-client-keys" : "model-api-keys"}
-                className="mb-10 last:mb-0"
-              >
-                <KeyGroup
-                  audience={audience}
-                  group={data[audience]}
-                  readers={data.readers}
-                  agents={agents.data}
-                  workspace={name}
-                  callbacks={
-                    audience === "mcp" && canManageCallbacks
-                      ? {
-                          workspaceId: workspace.id,
-                          enabled: !settings.isFetching && !settings.error,
-                          refresh: () => void settings.refetch(),
-                        }
-                      : undefined
-                  }
-                />
-              </SettingTarget>
-            ))}
-          </>
-        )}
+        {(data) => {
+          const limits = clientKeyLimits(data as Settings);
+          return (
+            <>
+              <ClientKeyLimitsSummary limits={limits} className="mb-8" />
+              {canLimit && data.requests_per_hour != null && (
+                <SettingTarget name="client-request-limit" className="mb-10 last:mb-0">
+                  <RequestLimit
+                    key={data.requests_per_hour}
+                    saved={data.requests_per_hour}
+                    refresh={refresh}
+                  />
+                </SettingTarget>
+              )}
+              {(["mcp", "model"] as const).map((audience) => (
+                <SettingTarget
+                  key={`${workspace.id}/${audience}`}
+                  name={audience === "mcp" ? "mcp-client-keys" : "model-api-keys"}
+                  className="mb-10 last:mb-0"
+                >
+                  <KeyGroup
+                    audience={audience}
+                    group={data[audience]}
+                    readers={data.readers}
+                    agents={agents.data}
+                    workspace={name}
+                    enabled={ready}
+                    limits={limits}
+                    refresh={refresh}
+                    callbacks={
+                      audience === "mcp" && canManageCallbacks
+                        ? {
+                            workspaceId: workspace.id,
+                            enabled: ready,
+                            refresh,
+                          }
+                        : undefined
+                    }
+                  />
+                </SettingTarget>
+              ))}
+            </>
+          );
+        }}
       </Load>
     </>
   );
@@ -176,6 +187,8 @@ export function KeyGroup({
   workspace,
   agent,
   enabled = true,
+  limits,
+  refresh,
   callbacks,
 }: {
   audience: Audience;
@@ -185,6 +198,8 @@ export function KeyGroup({
   workspace: string;
   agent?: Agent;
   enabled?: boolean;
+  limits?: ClientKeyLimits;
+  refresh?: () => void;
   callbacks?: { workspaceId: string; enabled: boolean; refresh: () => void };
 }) {
   const spec = client[audience];
@@ -201,6 +216,8 @@ export function KeyGroup({
   const keys = agent ? group.keys.filter((key) => key.bot_ids.includes(agent.id)) : group.keys;
   const revocable = (key: Key) => key.revoked_at == null && (!agent || key.bot_ids.length === 1);
   const toRevoke = revoking && keys.find((key) => key.id === revoking.id && revocable(key));
+  const capacity = limits?.capacity;
+  const atLimit = capacity?.atLimit ?? false;
 
   return (
     <Section title={t(spec.title)}>
@@ -225,17 +242,29 @@ export function KeyGroup({
           )}
         </div>
         <div>
-          <Button icon={Plus} disabled={!enabled || options.length === 0} onClick={() => setCreating(true)}>
+          <Button
+            icon={Plus}
+            disabled={!enabled || options.length === 0 || atLimit}
+            onClick={() => setCreating(true)}
+          >
             {t(spec.create)}
           </Button>
-          {agents && options.length === 0 && (!agent || active.length > 0) && (
-            <p className="mt-2 text-sm text-fg2">
-              {t(
-                agent
-                  ? "To create a key, pair a member device with chat access to this agent."
-                  : "To create a key, pair a member device with chat access to an active agent in this workspace.",
-              )}
+          {atLimit && capacity && (!agent || active.length > 0) ? (
+            <p className="mt-2 text-sm text-fg2" role="status">
+              {clientKeyLimitReached(capacity)}
             </p>
+          ) : (
+            agents &&
+            options.length === 0 &&
+            (!agent || active.length > 0) && (
+              <p className="mt-2 text-sm text-fg2">
+                {t(
+                  agent
+                    ? "To create a key, pair a member device with chat access to this agent."
+                    : "To create a key, pair a member device with chat access to an active agent in this workspace.",
+                )}
+              </p>
+            )
           )}
         </div>
         {keys.length ? (
@@ -263,6 +292,11 @@ export function KeyGroup({
                     {" · "}
                     <Time at={key.revoked_at ?? key.created_at} />
                   </p>
+                  {key.revoked_at == null && !key.reader_grant_active && capacity && (
+                    <p className="text-sm text-fg2">
+                      {t("Still counts toward the client key limit until revoked.")}
+                    </p>
+                  )}
                   {callbacks?.workspaceId === key.workspace_id &&
                     key.revoked_at == null &&
                     key.reader_grant_active &&
@@ -300,6 +334,8 @@ export function KeyGroup({
           readers={options}
           agent={agent}
           enabled={enabled}
+          capacity={capacity}
+          refresh={refresh}
           close={() => setCreating(false)}
         />
       )}
@@ -308,6 +344,8 @@ export function KeyGroup({
           audience={audience}
           entry={toRevoke}
           enabled={enabled}
+          hasCapacity={capacity !== undefined}
+          refresh={refresh}
           close={() => setRevoking(undefined)}
         />
       )}
@@ -321,6 +359,8 @@ function CreateKey({
   readers,
   agent,
   enabled,
+  capacity,
+  refresh,
   close,
 }: {
   audience: Audience;
@@ -328,6 +368,8 @@ function CreateKey({
   readers: (Reader & { agents: Agent[] })[];
   agent?: Agent;
   enabled: boolean;
+  capacity?: ClientKeyCapacity;
+  refresh?: () => void;
   close: () => void;
 }) {
   const spec = client[audience];
@@ -356,7 +398,8 @@ function CreateKey({
     .map(({ id }) => id);
   const trimmed = name.trim();
   const nameTooLong = Array.from(trimmed).length > 80;
-  const ready = enabled && !!reader && botIds.length > 0 && trimmed.length > 0 && !nameTooLong;
+  const atLimit = capacity?.atLimit ?? false;
+  const ready = enabled && !atLimit && !!reader && botIds.length > 0 && trimmed.length > 0 && !nameTooLong;
   async function create() {
     if (pending.current || !ready) return;
     const request = new AbortController();
@@ -369,9 +412,16 @@ function CreateKey({
         { name: trimmed, device_id: device, workspace_id: workspaceId, bot_ids: botIds },
         request.signal,
       );
-      if (!request.signal.aborted) setSecret(result.key);
+      if (!request.signal.aborted) {
+        setSecret(result.key);
+        refresh?.();
+      }
     } catch (cause) {
-      if (!request.signal.aborted) setError(asError(cause));
+      if (!request.signal.aborted) {
+        const next = asError(cause);
+        setError(next);
+        if (next.code === "conflict") refresh?.();
+      }
     } finally {
       if (!request.signal.aborted) {
         pending.current = null;
@@ -433,6 +483,11 @@ function CreateKey({
     >
       <div className="space-y-4">
         {error && <ErrorNote error={error} />}
+        {!error && atLimit && capacity && (
+          <p role="status" className="text-sm text-fg2">
+            {clientKeyLimitReached(capacity)}
+          </p>
+        )}
         <Field
           label={t("Key name")}
           hint={t("Use a name that identifies the client.")}
@@ -481,21 +536,35 @@ function RevokeKey({
   audience,
   entry,
   enabled,
+  hasCapacity,
+  refresh,
   close,
 }: {
   audience: Audience;
   entry: Key;
   enabled: boolean;
+  hasCapacity: boolean;
+  refresh?: () => void;
   close: () => void;
 }) {
   const workspace = useWorkspace().id;
-  const revoke = useAction(client[audience].revoke, { quiet: true, onSuccess: close });
+  const revoke = useAction(client[audience].revoke, {
+    quiet: true,
+    onSuccess: () => {
+      refresh?.();
+      close();
+    },
+  });
   return (
     <Dialog
       open
       onOpenChange={(open) => !open && !revoke.isPending && close()}
       title={t("Revoke {name}?", { name: entry.name })}
-      about={t("Revoking this key ends the client’s access.")}
+      about={
+        !entry.reader_grant_active && hasCapacity
+          ? t("Member access already ended. Revoking this key frees a place in your client key limit.")
+          : t("Revoking this key ends the client’s access.")
+      }
       actions={
         <Button
           kind="danger"
@@ -507,7 +576,19 @@ function RevokeKey({
         </Button>
       }
     >
-      {revoke.error && <ErrorNote error={revoke.error} />}
+      {revoke.error && (
+        <ErrorNote
+          error={revoke.error}
+          onRetry={
+            refresh
+              ? () => {
+                  revoke.reset();
+                  refresh();
+                }
+              : undefined
+          }
+        />
+      )}
     </Dialog>
   );
 }

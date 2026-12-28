@@ -70,4 +70,19 @@ export const clientKeysHi = {
     "इस कंप्यूटर पर सिर्फ़ मालिक ही कामों के कॉलबैक बदल सकता है।",
   "Chausar could not confirm the change. Check the key’s callback status before trying again.":
     "Chausar बदलाव की पुष्टि नहीं कर सका। दोबारा कोशिश करने से पहले कुंजी की कॉलबैक स्थिति देखें।",
+  "Client keys in use": "इस्तेमाल में क्लाइंट कुंजियाँ",
+  "{used} of {limit} across all workspaces": "सभी कार्यस्थलों में {limit} में से {used}",
+  "Requests a minute per key": "हर कुंजी के लिए प्रति मिनट अनुरोध",
+  "1 request a minute": "प्रति मिनट 1 अनुरोध",
+  "{n} requests a minute": "प्रति मिनट {n} अनुरोध",
+  "Counts unrevoked MCP and model API keys across all workspaces on this computer, including keys whose member access ended until revoked.":
+    "इसमें इस कंप्यूटर के सभी कार्यस्थलों की वे सभी MCP और मॉडल API कुंजियाँ गिनी जाती हैं जो रद्द नहीं की गई हैं। जिन कुंजियों के सदस्य का एक्सेस समाप्त हो गया है, वे भी रद्द किए जाने तक गिनी जाती हैं।",
+  "Each key has its own per-minute limit across all requests, including reads.":
+    "हर कुंजी के लिए प्रति मिनट अलग सीमा है, जिसमें पढ़ने वाले अनुरोध भी गिने जाते हैं।",
+  "Client key limit reached ({used} of {limit}). Revoke an unrevoked MCP or model API key in any workspace to create another.":
+    "क्लाइंट कुंजियों की सीमा पूरी हो गई है ({limit} में से {used})। नई कुंजी बनाने के लिए किसी भी कार्यस्थल से कोई ऐसी MCP या मॉडल API कुंजी रद्द करें जो अभी रद्द नहीं की गई है।",
+  "Still counts toward the client key limit until revoked.":
+    "रद्द किए जाने तक यह क्लाइंट कुंजियों की सीमा में गिनी जाती है।",
+  "Member access already ended. Revoking this key frees a place in your client key limit.":
+    "सदस्य का एक्सेस पहले ही समाप्त हो चुका है। इस कुंजी को रद्द करने से क्लाइंट कुंजियों की सीमा में एक जगह खाली हो जाएगी।",
 };
