@@ -22,6 +22,7 @@ struct Native {
     exit: Notify,
     turns: Mutex<Vec<(bool, bool, Option<String>, String)>>,
     stall_reviewer: bool,
+    reviewing: Notify,
 }
 
 #[async_trait::async_trait]
@@ -38,7 +39,16 @@ impl Runtime for Native {
         let input = format!("{:?}", req.input);
         self.turns.lock().unwrap().push((req.own_tools, req.network, req.session, input.clone()));
         let reviewer = self.stall_reviewer && req.system.starts_with("You check finished work");
-        if req.own_tools && (reviewer || input.contains("Original sample action")) {
+        if reviewer {
+            assert!(!req.own_tools && !req.network);
+            self.reviewing.notify_one();
+            self.exit.notified().await;
+            return Ok(Ended {
+                data: Some(json!({"findings":[{"number":1,"met":true,"evidence":"Sample checked"}]})),
+                ..Default::default()
+            });
+        }
+        if req.own_tools && input.contains("Original sample action") {
             // No provider tool events, as with a program that acts before it reports progress.
             self.actions.fetch_add(1, SeqCst);
             req.cancel.cancelled().await;
@@ -137,7 +147,7 @@ async fn an_unreported_native_action_needs_review_and_queued_work_cannot_slip_pa
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_native_reviewer_also_stops_without_retrying_its_action() {
+async fn a_read_only_review_never_acquires_native_tools_during_an_autonomy_change() {
     let native = Arc::new(Native { stall_reviewer: true, ..Default::default() });
     let hub = ProviderHub::empty();
     hub.add(claude::ID, "Sample Claude", native.clone());
@@ -150,16 +160,20 @@ async fn a_native_reviewer_also_stops_without_retrying_its_action() {
         "criteria":["The sample document is clear"]}),
         )
         .await;
-    testkit::eventually("local reviewer began", || native.actions.load(SeqCst) == 1).await;
+    tokio::time::timeout(Duration::from_secs(8), native.reviewing.notified()).await.unwrap();
     let task = d.ok("tasks.get", json!({"id":task["id"]})).await;
     let run = text(&task, "run_id");
     assert_eq!(d.run(&run).await["state"], "checking");
-    native.exit.notify_one();
     d.ok("agents.update", json!({"id":agent,"autonomy":"suggest"})).await;
-    assert_eq!(d.until(&run, "failed").await["error"]["code"], "uncertain");
-    assert_eq!(revocations(&d, &run).len(), 1);
-    assert_eq!(native.actions.load(SeqCst), 1);
-    assert_eq!(native.turns.lock().unwrap().len(), 2);
+    assert_eq!(d.run(&run).await["state"], "checking");
+    native.exit.notify_one();
+    d.until(&run, "done").await;
+    assert!(revocations(&d, &run).is_empty());
+    assert_eq!(native.actions.load(SeqCst), 0);
+    let turns = native.turns.lock().unwrap().clone();
+    assert_eq!(turns.len(), 2);
+    assert!(turns[0].0, "the worker could use native tools");
+    assert!(!turns[1].0 && !turns[1].1 && turns[1].2.is_none());
     d.k.shutdown().await;
 }
 

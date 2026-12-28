@@ -1,9 +1,32 @@
 //! Remembering a fact must not let a teammate defeat the audience of the note.
 mod common;
-use chausar_kernel::{Actor, Role, testkit};
+use chausar_kernel::{Actor, Clock, Module, Role, Setup, testkit};
 use chausar_providers::testkit::{Scripted, answer};
 use common::*;
 use serde_json::json;
+use std::sync::Arc;
+
+// A claimed role alone is insufficient to run a turn for a teammate.
+struct Members;
+impl Module for Members {
+    fn name(&self) -> &'static str {
+        "members"
+    }
+    fn register(&self, s: &mut Setup) {
+        s.member_write(|_, device, _| Ok(device == "peer"));
+    }
+}
+
+async fn shared_desk(brain: Arc<Scripted>) -> Desk {
+    let home = testkit::temp_home();
+    let clock = Clock::manual(testkit::START);
+    let world = Arc::new(World::default());
+    let mut all = modules(&brain, &world);
+    all.push(Box::new(Members));
+    let k = testkit::open(home.clone(), clock.clone(), all);
+    k.start().await.unwrap();
+    Desk { k, home, clock, brain, world }
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn private_notes_stay_with_the_agent_and_owner_even_when_the_subject_matches() {
@@ -66,7 +89,7 @@ async fn settling_a_conflict_does_not_replace_another_records_fact_or_private_fa
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_limited_request_neither_loads_memory_nor_reuses_an_unrestricted_session() {
-    let d = Desk::new(Scripted::replying(|_| vec![answer("OK")])).await;
+    let d = shared_desk(Scripted::replying(|_| vec![answer("OK")])).await;
     let a = id(&d.lead().await);
     let agent = testkit::agent(&d.k, &a);
     agent
@@ -112,7 +135,7 @@ async fn a_limited_request_neither_loads_memory_nor_reuses_an_unrestricted_sessi
 #[tokio::test(flavor = "multi_thread")]
 async fn a_member_cannot_join_a_live_turn_that_already_heard_private_notes() {
     use chausar_providers::testkit::Step;
-    let d = Desk::new(Scripted::new([Step::AwaitSteer, answer("OK"), answer("Next")])).await;
+    let d = shared_desk(Scripted::new([Step::AwaitSteer, answer("OK"), answer("Next")])).await;
     let a = id(&d.lead().await);
     let agent = testkit::agent(&d.k, &a);
     agent
