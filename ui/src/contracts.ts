@@ -9436,6 +9436,45 @@ export type MemoryOrigin = {
   quote?: string | null;
 };
 
+export type MemoryProviderChange = {
+  agent_id: string;
+  revision: string;
+  search?: MemoryProviderSearch | null;
+};
+
+export type MemoryProviderFor = {
+  agent_id: string;
+};
+
+export type MemoryProviderReview = {
+  setting: MemoryProviderSetting;
+  sources: MemoryProviderSource[];
+  shared: boolean;
+  recall_off: boolean;
+};
+
+export type MemoryProviderSearch = {
+  source: string;
+  query: string;
+  scope_id: string;
+};
+
+export type MemoryProviderSetting = {
+  revision: string;
+  search?: MemoryProviderSearch | null;
+};
+
+/** A cached, classified search. The revision binds the installation, account, definition and effect. A new grant requires a new owner selection. */
+export type MemoryProviderSource = {
+  revision: string;
+  title: string;
+  address: string;
+  tool: string;
+  scope: string;
+  access_id: string;
+  effect: Effect;
+};
+
 export type MemorySave = {
   /** One fact, in a sentence that makes sense on its own. */
   text?: string;
@@ -17058,6 +17097,32 @@ export type SkillVersion = {
   created_at: number;
 };
 
+export type SlackChannel = {
+  channel_id: string;
+  configured: boolean;
+  default_agent_id?: string | null;
+  default_listen: SlackListen;
+  policy: SlackChannelPolicy;
+  revision: string;
+};
+
+export type SlackChannelPolicy = {
+  /** None follows the account default, even when a pinned bot would have the same id. */
+  agent_id?: string | null;
+  listen: SlackListen;
+  guidance: string;
+};
+
+export type SlackChannelSave = {
+  thread_id: string;
+  reply_revision: string;
+  revision: string;
+  default_agent_id?: string | null;
+  policy: SlackChannelPolicy;
+};
+
+export type SlackListen = "inherit" | "all" | "mentions" | "off";
+
 export type Slot = {
   start_at: number;
   end_at: number;
@@ -18706,6 +18771,7 @@ export type ThreadRow = {
 export type ThreadState = "open" | "waiting" | "closed";
 
 export type ThreadView = {
+  slack_channel?: SlackChannel | null;
   slack_review?: boolean | null;
   reply_watches?: ReplyWatch[];
   watch_offer?: WatchOffer | null;
@@ -22709,6 +22775,8 @@ export interface Ops {
   "inbox.settings_save": { input: SettingsSave; output: Settings };
   /** Record the outcome of an imported reply (write) */
   "inbox.settle_imported_reply": { input: SettleImportedReply; output: InboxMessage };
+  /** Change Slack channel settings (admin) */
+  "inbox.slack_channel_save": { input: SlackChannelSave; output: Done };
   /** Stop watching and remove this reminder (write) */
   "inbox.stop_reply_watch": { input: StopReplyWatch; output: Done };
   /** Ask for a reply suggestion (write) */
@@ -22927,6 +22995,8 @@ export interface Ops {
   "memory.forget": { input: ById; output: Forgotten };
   /** List memories (read) */
   "memory.list": { input: MemoryList; output: Memory[] };
+  /** Review an agent’s memory search (read) */
+  "memory.provider": { input: MemoryProviderFor; output: MemoryProviderReview };
   /** Remember something (write) */
   "memory.save": { input: MemorySave; output: Memory };
   /** Search memory (read) */
@@ -22947,6 +23017,8 @@ export interface Ops {
   "memory.service_turns": { input: MemoryServicePageRequest; output: MemoryServicePage };
   /** Set an agent’s memory limit (admin) */
   "memory.set_budget": { input: MemoryLimitChange; output: MemoryBudget };
+  /** Set an agent’s memory search (admin) */
+  "memory.set_provider": { input: MemoryProviderChange; output: MemoryProviderSetting };
   /** Correct a memory (write) */
   "memory.update": { input: MemoryUpdate; output: Memory };
   /** Why do you know that (read) */

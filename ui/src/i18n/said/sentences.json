@@ -2713,6 +2713,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change Slack channel settings",
+      "crate": "connect"
+    },
+    {
       "text": "Change a browser profile",
       "crate": "browser"
     },
@@ -3815,6 +3819,10 @@
     {
       "text": "Check the search words and account details.",
       "crate": "connect"
+    },
+    {
+      "text": "Check the search words and bank or user ID. Leave out secrets.",
+      "crate": "agents"
     },
     {
       "text": "Check the server name and port, then try again.",
@@ -8777,6 +8785,10 @@
       "crate": "connect"
     },
     {
+      "text": "Keep Slack channel guidance to 4,000 characters or fewer.",
+      "crate": "connect"
+    },
+    {
       "text": "Keep a private copy of a note",
       "crate": "agents"
     },
@@ -11833,6 +11845,10 @@
       "crate": "server"
     },
     {
+      "text": "Only the owner on this computer can set up memory searches.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner on this computer can use the Mac key field.",
       "crate": "connect"
     },
@@ -14437,6 +14453,10 @@
       "crate": "connect"
     },
     {
+      "text": "Review an agent’s memory search",
+      "crate": "agents"
+    },
+    {
       "text": "Review an interrupted playbook change",
       "crate": "market"
     },
@@ -16138,6 +16158,10 @@
     },
     {
       "text": "Set an agent’s memory limit",
+      "crate": "agents"
+    },
+    {
+      "text": "Set an agent’s memory search",
       "crate": "agents"
     },
     {
@@ -20134,6 +20158,10 @@
     },
     {
       "text": "The memory limit changed. Reopen it before saving.",
+      "crate": "agents"
+    },
+    {
+      "text": "The memory search or its access changed. Review it again.",
       "crate": "agents"
     },
     {
