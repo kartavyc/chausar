@@ -58,7 +58,9 @@ async function t3() {
     } else if (message.method === "tools/list") {
       result = { tools };
     } else if (message.method === "tools/call") {
-      calls.push(message.params);
+      const { _meta, ...call } = message.params;
+      expect(_meta).toEqual({ progressToken: expect.any(Number) });
+      calls.push(call);
       const structuredContent =
         message.params.name === "t3_thread_read"
           ? {
