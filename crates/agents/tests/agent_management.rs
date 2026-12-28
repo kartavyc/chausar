@@ -192,11 +192,12 @@ async fn the_owners_yes_applies_only_to_the_reviewed_version() {
     let a = d.agent("Manager").await;
     let b = d.agent("Writer").await;
     let grant = d.ok("agents.update", edit(&a, "chat_and_check_ins", "")).await;
-    let c = caller(&d, &a).await;
     for stale in [true, false] {
+        // Declining the stale proposal ends that turn. A new edit needs a fresh owner request.
+        let c = caller(&d, &a).await;
         let instructions = if stale { "First draft." } else { "Proofread." };
         let e = c.call("agents.update", json!({"id":b,"instructions":instructions})).await.unwrap_err();
-        assert_eq!(e.code, Code::ApprovalRequired);
+        assert_eq!(e.code, Code::ApprovalRequired, "{e:?}");
         let card = text(&e.data.unwrap(), "approval_id");
         let request = d.ok("approvals.get", json!({"id":card})).await;
         let answer = json!({"id":card, "seen":request["facts"]["bound"],"approve":true});

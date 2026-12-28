@@ -156,8 +156,8 @@ impl ProfileProposal {
     }
 }
 
-fn source(c: &Ctx, db: &Connection, ws: &str) -> Result<Run> {
-    super::management::eligible(c, db, OP, true)?;
+fn source(c: &Ctx, db: &Connection, ws: &str, reviewing: bool) -> Result<Run> {
+    super::management::eligible(c, db, OP, reviewing)?;
     let denied = || Error::new(Code::Denied, "Ask for profile changes from an owner chat.");
     let Actor::Agent { agent_id, run_id } = &c.actor else { return Err(denied()) };
     let r = run::in_workspace(db, ws, run_id)?;
@@ -232,7 +232,7 @@ fn is_safe(v: &Value) -> bool {
 }
 
 fn ready(c: &Ctx, db: &Connection, ws: &str, v: &Value) -> Result<()> {
-    let r = source(c, db, ws)?;
+    let r = source(c, db, ws, false)?;
     if !run::holds(db, &r.id, r.turn)? {
         return Err(stale());
     }
@@ -381,7 +381,7 @@ pub(super) fn register(s: &mut Setup) {
             .facts_in(|c, v| async move {
                 let facts = c.read(|db| {
                     let ws = c.workspace()?;
-                    source(&c, db, ws)?;
+                    source(&c, db, ws, true)?;
                     let i: ProfileProposal = chausar_kernel::op::parse(v)?;
                     let a = in_workspace(db, ws, &i.id).map_err(|e| if e.code == Code::NotFound { stale() } else { e })?;
                     Ok(Facts { content: Some(revision(&a)), object_id: Some(a.id), ..Default::default() })
@@ -391,7 +391,7 @@ pub(super) fn register(s: &mut Setup) {
             .shows_or(|c, v| async move {
                 c.read(|db| {
                     let ws = c.workspace()?;
-                    source(&c, db, ws)?;
+                    source(&c, db, ws, true)?;
                     let i: ProfileProposal = chausar_kernel::op::parse(v)?;
                     let a = in_workspace(db, ws, &i.id).map_err(|e| if e.code == Code::NotFound { stale() } else { e })?;
                     review(&a, &i.patch(&a), &i.deferred)
@@ -409,7 +409,7 @@ pub(super) fn register(s: &mut Setup) {
                 if a.facts.object_id.as_deref() != Some(i.id.as_str()) {
                     return Err(stale());
                 }
-                source(&c, tx, ws)?;
+                source(&c, tx, ws, true)?;
                 let old = target(tx, ws, &i.id)?;
                 if a.facts.content.as_deref() != Some(revision(&old).as_str()) {
                     return Err(stale());
