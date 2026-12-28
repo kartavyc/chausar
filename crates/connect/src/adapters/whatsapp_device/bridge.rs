@@ -20,6 +20,12 @@ pub(super) enum Status {
     Ended,
 }
 
+pub(super) enum PairingSession {
+    Absent,
+    Matches,
+    Other,
+}
+
 fn unavailable() -> Error {
     Error::unavailable("Could not check WhatsApp. Check that WAHA is running locally with GOWS.")
 }
@@ -30,6 +36,10 @@ fn refused() -> Error {
 
 pub(super) fn key(row: &Connection) -> String {
     connection::secret_name(&row.id, "api_key")
+}
+
+pub(super) fn create_key(row: &Connection, attempt: &str) -> String {
+    format!("verified:whatsapp:create:{}:{attempt}", row.id)
 }
 
 impl Bridge {
@@ -50,7 +60,10 @@ impl Bridge {
             .build()
             .map_err(|_| unavailable())?;
         // No caller-selected session, even if a connection came from a workspace file.
-        let digest = crate::content_hash(&json!([row.workspace_id, row.id]));
+        let digest = match row.config["pairing_attempt"].as_str() {
+            Some(attempt) => crate::content_hash(&json!([row.workspace_id, row.id, attempt])),
+            None => crate::content_hash(&json!([row.workspace_id, row.id])),
+        };
         Ok(Self {
             client,
             origin: format!("http://127.0.0.1:{port}/api"),
@@ -100,10 +113,11 @@ impl Bridge {
         serde_json::from_slice(&body).map_err(|_| unavailable())
     }
 
-    pub(super) async fn create(&self, ctx: &Ctx, row: &Connection) -> Result<()> {
+    pub(super) async fn create(&self, ctx: &Ctx, row: &Connection, attempt: &str) -> Result<()> {
         let request = self.client.post(format!("{}/sessions", self.origin)).json(&json!({
             "name":self.name,
             "config": {
+                "metadata":{"chausar_pairing_attempt":attempt},
                 "gows":{"storage":{
                     "messages":true, "groups":false, "contacts":false,
                     "labels":false, "messageSecrets":false,
@@ -113,17 +127,72 @@ impl Bridge {
         }));
         ctx.external(
             "connections.finish",
-            &format!("whatsapp:create:{}", row.id),
+            &create_key(row, attempt),
             "Start WhatsApp device pairing",
-            json!({"connection_id": row.id}),
+            json!({"connection_id":row.id,"attempt":attempt}),
             || async {
                 match request.send().await {
                     Ok(r) if r.status().is_success() => Dispatch::Confirmed(json!({"created":true})),
                     Ok(r) if matches!(r.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => {
                         Dispatch::Rejected(refused())
                     }
-                    Ok(r) if r.status().is_client_error() => Dispatch::Rejected(unavailable()),
                     Err(e) if e.is_connect() => Dispatch::Rejected(unavailable()),
+                    _ => Dispatch::Unknown(unavailable().message),
+                }
+            },
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub(super) fn session_name(&self) -> &str {
+        &self.name
+    }
+
+    pub(super) async fn pairing_session(&self, attempt: Option<&str>) -> Result<PairingSession> {
+        let response = self
+            .client
+            .get(self.session())
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .map_err(|_| unavailable())?;
+        match response.status() {
+            StatusCode::NOT_FOUND => return Ok(PairingSession::Absent),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => return Err(refused()),
+            StatusCode::OK => {}
+            _ => return Err(unavailable()),
+        }
+        let value = Self::body(response, 64 * 1024).await?;
+        if value["name"] == self.name
+            && attempt.is_some_and(|id| value["config"]["metadata"]["chausar_pairing_attempt"] == id)
+        {
+            Ok(PairingSession::Matches)
+        } else {
+            Ok(PairingSession::Other)
+        }
+    }
+
+    pub(super) async fn delete_pairing(
+        &self,
+        ctx: &Ctx,
+        row: &Connection,
+        attempt: &str,
+        key: &str,
+    ) -> Result<()> {
+        ctx.external(
+            "connections.whatsapp_pair",
+            key,
+            "Clear an interrupted WhatsApp pairing",
+            json!({"connection_id":row.id,"attempt":attempt}),
+            || async {
+                match self.client.request(Method::DELETE, self.session()).send().await {
+                    Ok(r) if r.status().is_success() || r.status() == StatusCode::NOT_FOUND => {
+                        Dispatch::Confirmed(json!({"accepted":true}))
+                    }
+                    Ok(r) if matches!(r.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => {
+                        Dispatch::Rejected(refused())
+                    }
                     _ => Dispatch::Unknown(unavailable().message),
                 }
             },
@@ -299,6 +368,24 @@ impl Bridge {
         let incoming = if include_sent && chat != "all" { "" } else { "&filter.fromMe=false" };
         let url = format!(
             "{}/{}/chats/{chat}/messages?limit={}&downloadMedia=false{incoming}&filter.timestamp.gte={since}",
+            self.origin,
+            self.name,
+            inbox::MESSAGE_LIMIT,
+        );
+        self.get(url, 4 * 1024 * 1024).await
+    }
+
+    pub(super) async fn history_page(
+        &self,
+        since: i64,
+        until: i64,
+        chat: &str,
+        include_sent: bool,
+        offset: usize,
+    ) -> Result<Value> {
+        let incoming = if include_sent && chat != "all" { "" } else { "&filter.fromMe=false" };
+        let url = format!(
+            "{}/{}/chats/{chat}/messages?limit={}&offset={offset}&sortBy=timestamp&sortOrder=desc&downloadMedia=false{incoming}&filter.timestamp.gte={since}&filter.timestamp.lte={until}",
             self.origin,
             self.name,
             inbox::MESSAGE_LIMIT,

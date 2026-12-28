@@ -97,6 +97,14 @@ export const hi = {
     "इनबॉक्स में संदेश जोड़ने के लिए कनेक्शन में निजी चैट चुनें।",
   "The QR code expired. Start again to get a new code.":
     "QR कोड की मियाद खत्म हो गई। नए कोड के लिए फिर से शुरू करें।",
+  "WhatsApp setup was interrupted.": "WhatsApp का सेटअप बीच में रुक गया।",
+  "Clear this pairing attempt in WAHA before starting again.":
+    "फिर से शुरू करने से पहले WAHA से डिवाइस जोड़ने की इस कोशिश का सत्र हटाएँ।",
+  "If you can confirm this session belongs to the pairing attempt, you can remove it in WAHA and retry here.":
+    "अगर आप पुष्टि कर सकें कि यह सत्र डिवाइस जोड़ने की इसी कोशिश का है, तो इसे WAHA में हटाकर यहाँ फिर कोशिश करें।",
+  "Retry cleanup": "सत्र हटाने की फिर कोशिश करें",
+  "Clear pairing attempt": "डिवाइस जोड़ने का सत्र हटाएँ",
+  "Pairing attempt cleared. You can start again.": "इस कोशिश का सत्र हट गया। आप फिर से शुरू कर सकते हैं।",
   "Reconnect to Chausar to check the link.": "लिंक जाँचने के लिए Chausar से फिर जुड़ें।",
   "WhatsApp pairing QR code": "WhatsApp जोड़ने का QR कोड",
   "Waiting for your phone. Keep this code private.": "फ़ोन की पुष्टि का इंतज़ार है। यह कोड किसी को न दिखाएँ।",
@@ -104,12 +112,17 @@ export const hi = {
   "WhatsApp ID {id}": "WhatsApp आईडी {id}",
   "Refresh chats": "चैट फिर से देखें",
   "Choose a direct chat": "निजी चैट चुनें",
-  "No incoming direct texts since linking.": "जोड़ने के बाद से कोई निजी टेक्स्ट संदेश नहीं आया है।",
+  "This chat list is incomplete. Older chats may be missing.": "चैट की यह सूची अधूरी है। पुरानी चैट छूट सकती हैं।",
+  "No direct chats found in this check.": "इस जाँच में कोई निजी चैट नहीं मिली।",
   "Direct chat": "निजी चैट",
-  "By default, only incoming texts since linking are added. Each check looks at up to 100 recent messages. People and automations with Inbox access in {workspace} can read imported texts. Unlinking keeps them in Inbox.":
-    "अपने आप सिर्फ़ डिवाइस जोड़ने के बाद से आए टेक्स्ट जोड़े जाते हैं। हर जाँच में हाल के अधिकतम 100 संदेश देखे जाते हैं। {workspace} के इनबॉक्स तक पहुँच रखने वाले लोग और ऑटोमेशन जोड़े गए संदेश पढ़ सकते हैं। डिवाइस हटाने पर भी ये इनबॉक्स में रहेंगे।",
+  "Only incoming texts since linking are added by default. People and automations with Inbox access in {workspace} can read imported texts. Unlinking keeps them in Inbox.":
+    "आम तौर पर सिर्फ़ डिवाइस जोड़ने के बाद से आए टेक्स्ट जोड़े जाते हैं। {workspace} के इनबॉक्स तक पहुँच रखने वाले लोग और ऑटोमेशन इन्हें पढ़ सकते हैं। डिवाइस हटाने पर भी ये इनबॉक्स में रहेंगे।",
   "Also include texts sent from this WhatsApp account to {chat} since linking, just for this import.":
     "सिर्फ़ इस बार, डिवाइस जोड़ने के बाद से इस WhatsApp खाते से {chat} को भेजे गए टेक्स्ट भी शामिल करें।",
+  "Try adding this chat again. Select sent texts again if you want to include them.":
+    "इस चैट को फिर से जोड़ने की कोशिश करें। भेजे गए टेक्स्ट शामिल करने हैं तो उनका विकल्प फिर से चुनें।",
+  "This chat history is incomplete. Older messages may be missing.":
+    "इस चैट का इतिहास अधूरा है। पुराने संदेश छूट सकते हैं।",
   "Sent from the linked account": "जुड़े खाते से भेजा गया",
   "Quoted message": "उद्धृत संदेश",
   "Previous text from the linked account": "जुड़े खाते से भेजा गया पिछला टेक्स्ट",

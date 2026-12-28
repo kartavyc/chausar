@@ -2,6 +2,8 @@
 mod common;
 #[path = "whatsapp_device/files.rs"]
 mod files;
+#[path = "whatsapp_device/history.rs"]
+mod history;
 #[path = "whatsapp_device/replies.rs"]
 mod replies;
 #[path = "whatsapp_device/send.rs"]
@@ -43,6 +45,7 @@ struct Mock {
     status: Mutex<Value>,
     qr: Mutex<String>,
     messages: Mutex<Vec<Value>>,
+    history: history::Pages,
     expect_sent: AtomicBool,
     pause: AtomicBool,
     pause_history: AtomicBool,
@@ -104,7 +107,7 @@ async fn chats(
     Path((name, chat)): Path<(String, String)>,
     headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
-) -> Json<Value> {
+) -> Response {
     m.check(headers, &name);
     assert!(chat == "all" || chat == CHAT);
     assert_eq!(q["downloadMedia"], "false");
@@ -122,8 +125,11 @@ async fn chats(
         m.entered.notify_one();
         m.resume.notified().await;
     }
+    if m.history.enabled.load(Ordering::SeqCst) && q.contains_key("offset") {
+        return history::page(&m, &q).await;
+    }
     // Deliberately ignore the filters. The client must also check the response.
-    Json(json!(*m.messages.lock().unwrap()))
+    Json(json!(*m.messages.lock().unwrap())).into_response()
 }
 
 async fn remove(State(m): State<Arc<Mock>>, Path(name): Path<String>, headers: HeaderMap) -> StatusCode {
@@ -293,7 +299,8 @@ async fn only_selected_post_link_text_enters_inbox_once_and_account_changes_bloc
         msg(6, "1234567@lid", "Another direct chat", false, false),
     ];
     let chats = c.call(CHATS, json!({"id":id})).await.unwrap();
-    assert_eq!(chats.as_array().unwrap().len(), 2);
+    assert_eq!(chats["complete"], true);
+    assert_eq!(chats["chats"].as_array().unwrap().len(), 2);
     assert!(!chats.to_string().contains("fictional question"));
     assert_eq!(c.call("inbox.threads", json!({})).await.unwrap(), json!([]));
     for bad in ["all", "../status", "1234567@g.us", "1234%40lid"] {
@@ -301,7 +308,10 @@ async fn only_selected_post_link_text_enters_inbox_once_and_account_changes_bloc
     }
     let input = json!({"id":id,"chat":CHAT});
     assert_eq!(c.call(IMPORT, input.clone()).await.unwrap()["added"], 2);
-    assert_eq!(c.call(IMPORT, input.clone()).await.unwrap(), json!({"added":0,"duplicates":2}));
+    assert_eq!(
+        c.call(IMPORT, input.clone()).await.unwrap(),
+        json!({"added":0,"duplicates":2,"complete":true})
+    );
     let rows = c.call("inbox.threads", json!({"channel":ID})).await.unwrap();
     assert_eq!(rows.as_array().unwrap().len(), 1);
     assert_eq!(rows[0]["connection_id"], id);

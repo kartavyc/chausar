@@ -110,7 +110,7 @@ async fn only_the_reviewed_direct_text_leaves_and_its_echo_is_not_a_manual_reply
         json!({"id":"quoted","from":CHAT,"fromMe":false,"hasMedia":false,"body":"Which slip?","timestamp":testkit::START/SECOND+5,"replyTo":{"id":"sent","participant":PHONE}}),
     ];
     let both = json!({"id":id,"chat":CHAT,"include_sent":true});
-    assert_eq!(c.call(IMPORT, both).await.unwrap(), json!({"added":3,"duplicates":1}));
+    assert_eq!(c.call(IMPORT, both).await.unwrap(), json!({"added":3,"duplicates":1,"complete":true}));
     let thread = c.call("inbox.thread", json!({"id":tid})).await.unwrap();
     let messages = &thread["messages"];
     assert_eq!(messages[2]["author"], "linked_device");

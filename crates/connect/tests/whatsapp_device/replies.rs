@@ -34,8 +34,11 @@ async fn a_single_import_can_add_linked_context_without_replaying_received_or_ov
     assert!(before["messages"][1]["meta"]["reply_to_message_id"].is_null());
 
     m.expect_sent.store(true, Ordering::SeqCst);
-    assert_eq!(c.call(IMPORT, both.clone()).await.unwrap(), json!({"added":2,"duplicates":3}));
-    assert_eq!(c.call(IMPORT, both).await.unwrap(), json!({"added":0,"duplicates":5}));
+    assert_eq!(
+        c.call(IMPORT, both.clone()).await.unwrap(),
+        json!({"added":2,"duplicates":3,"complete":true})
+    );
+    assert_eq!(c.call(IMPORT, both).await.unwrap(), json!({"added":0,"duplicates":5,"complete":true}));
     let view = c.call("inbox.thread", thread.clone()).await.unwrap();
     let messages = view["messages"].as_array().unwrap();
     assert_eq!(messages.len(), 5);
@@ -118,7 +121,7 @@ async fn only_verified_direct_text_can_anchor_a_reply_and_ambiguous_quotes_or_ti
     }
     *m.messages.lock().unwrap() = items;
     let chats = c.call(CHATS, json!({"id":id})).await.unwrap();
-    assert_eq!(chats.as_array().unwrap().len(), 1);
+    assert_eq!(chats["chats"].as_array().unwrap().len(), 1);
     let both = json!({"id":id,"chat":CHAT,"include_sent":true});
     assert_eq!(c.call(IMPORT, both).await.unwrap()["added"], 10);
     let rows = c.call("inbox.threads", json!({})).await.unwrap();

@@ -1,15 +1,16 @@
-//! One pairing attempt per connection. Opening the dialog again never creates a
-//! second session. Expiry and unlink invalidate local access before contacting WAHA.
+//! Opening the pairing dialog again never creates a second session. An interrupted
+//! create keeps its credentials and exact session available for explicit owner cleanup.
 use super::{
-    bridge::{self, Status},
+    bridge::{self, PairingSession, Status},
     *,
 };
 use crate::connection::{ConnectionEvent, ConnectionMachine};
 use crate::signin::Step;
 use chausar_kernel::{
-    ById, DONE, Done, JobCtx, JobHandler, Ms, NewJob, Op, Outcome, SECOND, Secret, Tx, rusqlite::params,
+    ById, DONE, Done, JobCtx, JobHandler, Ms, NewJob, Op, Outcome, SECOND, Secret, Tx, external, new_id,
+    rusqlite::{OptionalExtension, params},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 const EXPIRE: &str = "connect.whatsapp_expire";
@@ -20,14 +21,29 @@ const WINDOW: Ms = 120 * SECOND;
 enum WhatsAppPairing {
     Pending { png: Option<String>, remaining_ms: Ms },
     Linked { number: String },
+    Recovery { attempt: String, session: String },
+    Cleaned,
     Expired,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct WhatsAppPairRequest {
+    id: String,
+    /// Set only after the owner chooses to clear this exact interrupted attempt.
+    cleanup_attempt: Option<String>,
 }
 
 pub(super) fn register(s: &mut Setup) {
     s.job(EXPIRE, Expire);
     s.ops.add(
         Op::new(Effect::Admin, "connections.whatsapp_pair", "Check WhatsApp device pairing").ui_only(),
-        |ctx: Ctx, i: ById| async move { check(&ctx, &i.id).await },
+        |ctx: Ctx, i: WhatsAppPairRequest| async move {
+            owner(&ctx)?;
+            match i.cleanup_attempt {
+                Some(attempt) => cleanup(&ctx, &i.id, &attempt).await,
+                None => check(&ctx, &i.id).await,
+            }
+        },
     );
 }
 
@@ -53,38 +69,129 @@ pub(crate) async fn begin(ctx: &Ctx, row: &Connection, values: &BTreeMap<String,
         .filter(|&p| p > 0)
         .ok_or_else(|| Error::invalid("Enter the local WAHA port number."))?;
     let secret = Secret::new(values.get("api_key").ok_or_else(changed)?.trim());
-    let bridge = Bridge::new(row, port, &secret)?;
+    let attempt = new_id("pair");
+    let mut target = row.clone();
+    target.config = json!({"port":port,"pairing_attempt":attempt});
+    let bridge = Bridge::new(&target, port, &secret)?;
     let expires_at = ctx.write(|tx| {
         let current = connection::get(tx, &row.workspace_id, &row.id)?;
         if current.state != ConnectionState::SigningIn || current.expires_at.is_some() {
             return Err(changed());
         }
+        if tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM connections WHERE workspace_id=? AND connector=? AND id<>?
+                 AND state='signing_in' AND expires_at IS NOT NULL
+                 AND json_type(cursor, '$.created_at') IS NULL AND json_type(cursor, '$.qr_at') IS NULL)",
+            params![row.workspace_id, ID, row.id],
+            |r| r.get::<_, bool>(0),
+        )? {
+            return Err(recovery_needed());
+        }
         let until = tx.now + WINDOW;
         ctx.k.vault().put(tx, &bridge::key(row), &secret)?;
         tx.execute(
             "UPDATE connections SET config=?,expires_at=? WHERE id=?",
-            params![json!({"port":port}).to_string(), until, row.id],
+            params![target.config.to_string(), until, row.id],
         )?;
         tx.enqueue(NewJob::new(&row.workspace_id, EXPIRE, json!({"id":row.id})).at(until))?;
         Ok(until)
     })?;
-    if let Err(e) = bridge.create(ctx, row).await {
-        // Only a certain refusal may return to the credential form.
-        if matches!(e.code, Code::AuthRequired | Code::Unavailable) {
+    match bridge.create(ctx, &target, &attempt).await {
+        Ok(()) => ctx.write(|tx| connection::set_cursor(tx, &row.id, &json!({"created_at":tx.now})))?,
+        // Only a certain refusal may return to the credential form. A missing reply
+        // still opens the pairing panel so the owner can see what needs recovery.
+        Err(e) if matches!(e.code, Code::AuthRequired | Code::Unavailable) => {
             ctx.write(|tx| {
                 ctx.k.vault().remove_prefix(tx, &bridge::key(row))?;
                 tx.execute("UPDATE connections SET config='{}', expires_at=NULL WHERE id=?", [&row.id])?;
                 Ok(())
             })?;
+            return Err(e);
         }
-        return Err(e);
+        Err(e) if e.code == Code::Uncertain => {}
+        Err(e) => return Err(e),
     }
-    ctx.write(|tx| connection::set_cursor(tx, &row.id, &json!({"created_at":tx.now})))?;
     Ok(Step::Qr { connection_id: row.id.clone(), expires_at })
 }
 
+fn interrupted(row: &Connection, cursor: Option<&Value>) -> bool {
+    row.state == ConnectionState::SigningIn
+        && row.expires_at.is_some()
+        && !cursor.is_some_and(|c| c["created_at"].is_i64() || c["qr_at"].is_i64())
+}
+
+fn recovery_needed() -> Error {
+    Error::conflict("Continue the interrupted WhatsApp setup in Connections to clear its WAHA session first.")
+}
+
+fn cleanup_unverified() -> Error {
+    Error::unavailable("Could not verify that the interrupted WhatsApp session was removed from WAHA.")
+}
+
+fn recovery(ctx: &Ctx, row: &Connection) -> Result<WhatsAppPairing> {
+    let bridge = Bridge::load(ctx, row)?.ok_or_else(cleanup_unverified)?;
+    Ok(WhatsAppPairing::Recovery {
+        attempt: row.config["pairing_attempt"].as_str().unwrap_or(&row.id).into(),
+        session: bridge.session_name().into(),
+    })
+}
+
+async fn cleanup(ctx: &Ctx, id: &str, reviewed: &str) -> Result<WhatsAppPairing> {
+    let _guard = crate::poll::hub(ctx)?.sign_in_lock(id).lock_owned().await;
+    let row = lookup(ctx, id)?;
+    let cursor = ctx.read(|db| connection::cursor(db, id))?;
+    let attempt = row.config["pairing_attempt"].as_str();
+    if !interrupted(&row, cursor.as_ref()) || reviewed != attempt.unwrap_or(id) {
+        return Err(changed());
+    }
+    let bridge = Bridge::load(ctx, &row)?.ok_or_else(cleanup_unverified)?;
+    let delete = format!("verified:whatsapp:cleanup:{id}:{reviewed}");
+    match bridge.pairing_session(attempt).await? {
+        PairingSession::Absent => {}
+        PairingSession::Other => {
+            return Err(Error::conflict("Chausar could not match the WAHA session to this pairing attempt."));
+        }
+        PairingSession::Matches => {
+            let attempt = attempt.ok_or_else(changed)?;
+            ctx.write(|tx| {
+                reconcile(tx, &row, &bridge::create_key(&row, attempt), true)?;
+                // A fresh read still found the exact attempt, so any earlier
+                // unconfirmed deletion has not removed it. This name is never reused.
+                reconcile(tx, &row, &delete, false)
+            })?;
+            let result = bridge.delete_pairing(ctx, &row, attempt, &delete).await;
+            if !matches!(bridge.pairing_session(Some(attempt)).await?, PairingSession::Absent) {
+                return Err(result.err().unwrap_or_else(cleanup_unverified));
+            }
+        }
+    }
+    ctx.write(|tx| {
+        reconcile(tx, &row, &delete, true)?;
+        clear(ctx, tx, id)?;
+        tx.advance::<ConnectionMachine>(
+            id,
+            ConnectionEvent::Remove,
+            Some("owner cleared interrupted pairing"),
+        )
+    })?;
+    Ok(WhatsAppPairing::Cleaned)
+}
+
+fn reconcile(tx: &Tx, row: &Connection, key: &str, happened: bool) -> Result<()> {
+    let receipt: Option<String> = tx
+        .query_row(
+            "SELECT id FROM receipts WHERE workspace_id=? AND key=? AND state='uncertain'",
+            params![row.workspace_id, key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(receipt) = receipt {
+        external::settle(tx, &receipt, happened, Some("checked the exact WAHA session"))?;
+    }
+    Ok(())
+}
+
 async fn check(ctx: &Ctx, id: &str) -> Result<WhatsAppPairing> {
-    owner(ctx)?;
     let row = lookup(ctx, id)?;
     match row.state {
         ConnectionState::Ready => {
@@ -104,10 +211,14 @@ async fn check(ctx: &Ctx, id: &str) -> Result<WhatsAppPairing> {
         _ => return Err(changed()),
     }
     let until = row.expires_at.ok_or_else(changed)?;
+    let cursor = ctx.read(|db| connection::cursor(db, id))?;
+    if interrupted(&row, cursor.as_ref()) {
+        return recovery(ctx, &row);
+    }
     if ctx.k.now() >= until {
         return expire(ctx, id).await;
     }
-    let cursor = ctx.read(|db| connection::cursor(db, id))?.ok_or_else(changed)?;
+    let mut cursor = cursor.ok_or_else(changed)?;
     let bridge = Bridge::load(ctx, &row)?.ok_or_else(expired)?;
     let (png, linked) = match bridge.status().await {
         Ok(Status::Starting) => (None, None),
@@ -143,7 +254,8 @@ async fn check(ctx: &Ctx, id: &str) -> Result<WhatsAppPairing> {
             return Ok(Some(WhatsAppPairing::Linked { number: who.name }));
         }
         if png.is_some() && !cursor["qr_at"].is_i64() {
-            connection::set_cursor(tx, id, &json!({"qr_at":tx.now}))?;
+            cursor["qr_at"] = json!(tx.now);
+            connection::set_cursor(tx, id, &cursor)?;
         }
         Ok(Some(WhatsAppPairing::Pending { png, remaining_ms: until - tx.now }))
     })?;
@@ -171,6 +283,10 @@ async fn expire(ctx: &Ctx, id: &str) -> Result<WhatsAppPairing> {
     if row.state == ConnectionState::Expired {
         return Ok(WhatsAppPairing::Expired);
     }
+    let cursor = ctx.read(|db| connection::cursor(db, id))?;
+    if interrupted(&row, cursor.as_ref()) {
+        return recovery(ctx, &row);
+    }
     let bridge = Bridge::load(ctx, &row)?;
     let problem = expired().message;
     ctx.write(|tx| {
@@ -196,6 +312,10 @@ pub(crate) async fn remove(ctx: &Ctx, id: &str) -> Result<Done> {
     owner(ctx)?;
     let _guard = crate::poll::hub(ctx)?.sign_in_lock(id).lock_owned().await;
     let row = lookup(ctx, id)?;
+    let cursor = ctx.read(|db| connection::cursor(db, id))?;
+    if interrupted(&row, cursor.as_ref()) {
+        return Err(recovery_needed());
+    }
     let bridge = Bridge::load(ctx, &row)?;
     ctx.write(|tx| {
         clear(ctx, tx, id)?;

@@ -1,11 +1,14 @@
 import type { WhatsAppPairing } from "@/contracts";
 
+export type PairingState =
+  WhatsAppPairing | { state: "recovery"; attempt: string; session: string } | { state: "cleaned" };
+
 // Keep the QR out of query caches and discard it on disconnect, timeout, or close.
 // The engine owns the absolute deadline. Use its remaining interval so that a
 // different clock on the screen cannot keep an old QR visible.
 export function watchPairing(
-  check: (signal: AbortSignal) => Promise<WhatsAppPairing>,
-  show: (result: WhatsAppPairing | null) => void,
+  check: (signal: AbortSignal) => Promise<PairingState>,
+  show: (result: PairingState | null) => void,
   failed: (error: unknown) => void,
 ) {
   const abort = new AbortController();

@@ -340,6 +340,13 @@ export const hi: Words = {
   "Could not check WhatsApp. Check that WAHA is running locally with GOWS.":
     "WhatsApp जाँच नहीं सके। देखें कि इस कंप्यूटर पर WAHA, GOWS के साथ चल रहा है।",
   "Enter the local WAHA port number.": "इस कंप्यूटर पर WAHA का पोर्ट नंबर डालें।",
+  "Continue the interrupted WhatsApp setup in Connections to clear its WAHA session first.":
+    "पहले WAHA का सत्र हटाने के लिए कनेक्शन में रुका हुआ WhatsApp सेटअप जारी रखें।",
+  "Could not verify that the interrupted WhatsApp session was removed from WAHA.":
+    "पुष्टि नहीं हो सकी कि रुका हुआ WhatsApp सत्र WAHA से हटा दिया गया है।",
+  "Chausar could not match the WAHA session to this pairing attempt.":
+    "Chausar पुष्टि नहीं कर सका कि WAHA का सत्र डिवाइस जोड़ने की इसी कोशिश का है।",
+  "Clear an interrupted WhatsApp pairing": "बीच में रुका WhatsApp सत्र हटाएँ",
   "Import selected direct chats and review each reply and attachment before sending from your linked phone.":
     "चुनी हुई निजी चैट इनबॉक्स में लाएँ और जुड़े फ़ोन से भेजने से पहले हर जवाब और उससे जुड़ी फ़ाइल जाँचें।",
   "Review a direct WhatsApp reply": "निजी WhatsApp चैट का जवाब जाँचें",

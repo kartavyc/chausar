@@ -4,17 +4,24 @@ use super::*;
 use crate::inbox::ingest;
 use chausar_kernel::{
     ById, Ms, NewEvent, Op, SECOND, Tx, new_id,
-    rusqlite::{OptionalExtension, params},
+    rusqlite::{Connection as Db, OptionalExtension, params},
 };
 use serde::Serialize;
 use std::collections::HashSet;
 
 pub(super) const MESSAGE_LIMIT: usize = 100;
+const HISTORY_PAGES: usize = 4;
 
 #[derive(Serialize, JsonSchema)]
 struct WhatsAppChat {
     chat: String,
     last_at: Ms,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct WhatsAppChats {
+    chats: Vec<WhatsAppChat>,
+    complete: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -30,6 +37,7 @@ struct WhatsAppImport {
 struct WhatsAppImported {
     added: usize,
     duplicates: usize,
+    complete: bool,
 }
 
 fn direct(chat: &str) -> bool {
@@ -39,7 +47,7 @@ fn direct(chat: &str) -> bool {
     (5..=20).contains(&number.len()) && number.bytes().all(|c| c.is_ascii_digit())
 }
 
-pub(crate) fn still_linked(db: &chausar_kernel::rusqlite::Connection, row: &Connection) -> Result<()> {
+pub(crate) fn still_linked(db: &Db, row: &Connection) -> Result<()> {
     let current = connection::get(db, &row.workspace_id, &row.id)?;
     if current.connector != ID
         || current.state != ConnectionState::Ready
@@ -53,86 +61,169 @@ pub(crate) fn still_linked(db: &chausar_kernel::rusqlite::Connection, row: &Conn
     Ok(())
 }
 
-async fn fetch(
-    ctx: &Ctx,
-    id: &str,
-    selection: Option<&WhatsAppImport>,
-) -> Result<(Connection, Vec<Inbound>)> {
-    owner(ctx)?;
-    let row = lookup(ctx, id)?;
-    if row.state != ConnectionState::Ready || row.orphaned || row.account.is_none() {
-        return Err(expired());
+fn linked_at(db: &Db, id: &str) -> Result<Ms> {
+    connection::cursor(db, id)?.and_then(|v| v["linked_at"].as_i64()).ok_or_else(changed)
+}
+
+struct HistoryLink {
+    row: Connection,
+    bridge: Bridge,
+    grant: String,
+    linked: Ms,
+}
+
+impl HistoryLink {
+    fn open(ctx: &Ctx, id: &str) -> Result<Self> {
+        owner(ctx)?;
+        let row = lookup(ctx, id)?;
+        if row.state != ConnectionState::Ready || row.orphaned || row.account.is_none() {
+            return Err(expired());
+        }
+        ctx.read(|db| {
+            still_linked(db, &row)?;
+            let linked = linked_at(db, id)?;
+            let (secret, grant) = ctx.k.vault().versioned_in(db, &bridge::key(&row))?.ok_or_else(expired)?;
+            let port = row.config["port"].as_u64().and_then(|n| u16::try_from(n).ok()).ok_or_else(expired)?;
+            let bridge = Bridge::new(&row, port, &secret)?;
+            Ok(Self { row, bridge, grant, linked })
+        })
     }
-    let chat = selection.map(|i| i.chat.as_str());
-    let include_sent = selection.is_some_and(|i| i.include_sent);
-    if chat.is_some_and(|s| !direct(s)) {
-        return Err(Error::invalid("Choose a direct WhatsApp chat."));
+
+    fn check(&self, ctx: &Ctx, db: &Db) -> Result<()> {
+        if ctx.cancel.is_cancelled() || ctx.k.stopping().is_cancelled() {
+            return Err(Error::new(Code::Cancelled, "Stopped."));
+        }
+        still_linked(db, &self.row)?;
+        if linked_at(db, &self.row.id)? != self.linked || Bridge::grant(ctx, db, &self.row)? != self.grant {
+            return Err(changed());
+        }
+        Ok(())
     }
-    let linked = ctx
-        .read(|db| connection::cursor(db, id))?
-        .and_then(|v| v["linked_at"].as_i64())
-        .ok_or_else(changed)?;
-    let bridge = Bridge::load(ctx, &row)?.ok_or_else(expired)?;
-    let read = async {
-        let phone = format!("{}@c.us", bridge.verify(&row).await?.id);
-        ctx.read(|db| still_linked(db, &row))?;
+
+    async fn verify(&self, ctx: &Ctx) -> Result<Identity> {
+        ctx.read(|db| self.check(ctx, db))?;
+        let result = self.bridge.verify(&self.row).await;
+        self.checked(ctx, result)
+    }
+
+    fn checked<T>(&self, ctx: &Ctx, result: Result<T>) -> Result<T> {
+        ctx.read(|db| self.check(ctx, db))?;
+        if let Err(e) = &result
+            && e.code == Code::AuthRequired
+        {
+            ctx.write(|tx| {
+                self.check(ctx, tx)?;
+                connection::record_problem(tx, &self.row, &e.message, true)
+            })?;
+        }
+        result
+    }
+
+    async fn fetch(&self, ctx: &Ctx, chat: Option<&str>, include_sent: bool) -> Result<(Vec<Inbound>, bool)> {
+        let phone = format!("{}@c.us", self.verify(ctx).await?.id);
+        let through = ctx.k.now();
         // WAHA timestamps are in whole seconds. Exclude the partial second before consent.
+        let since = self.linked.div_euclid(SECOND) + 1;
+        let until = through.div_euclid(SECOND);
+        if since > until {
+            return Ok((vec![], true));
+        }
         let path = chat.unwrap_or("all").replace('@', "%40");
-        let data = bridge.messages(linked / SECOND + 1, &path, include_sent).await?;
-        let messages = data
-            .as_array()
-            .filter(|items| items.len() <= MESSAGE_LIMIT)
-            .ok_or_else(|| Error::unavailable("WAHA returned an unreadable message list."))?;
-        bridge.verify(&row).await?;
         let mut items = vec![];
-        for m in messages {
-            let (Some(from), Some(mid), Some(body), Some(sent_at)) = (
-                m["from"].as_str(),
-                m["id"].as_str(),
-                m["body"].as_str(),
-                m["timestamp"].as_i64().and_then(|s| s.checked_mul(SECOND)),
-            ) else {
-                continue;
-            };
-            // fromMe alone does not establish which conversation the text belongs to.
-            let (peer, ours) = match (m["fromMe"].as_bool(), m["to"].as_str()) {
-                (Some(true), Some(to)) if include_sent && from == phone => (to, true),
-                (Some(false), _) if m["to"].is_null() || m["to"] == phone => (from, false),
-                _ => continue,
-            };
-            if !direct(peer)
-                || peer == phone
-                || chat.is_some_and(|wanted| peer != wanted)
-                || (!m["chatId"].is_null() && m["chatId"] != peer)
-                || m["hasMedia"] != false
-                || !m["media"].is_null()
-                || !m["participant"].is_null()
-                || (!m["isGroup"].is_null() && m["isGroup"] != false)
-                || sent_at <= linked
-                || sent_at > ctx.k.now()
-                || body.trim().is_empty()
-                || body.len() > 65536
-                || !valid_id(mid)
-            {
-                continue;
+        let mut complete = false;
+        let mut anchor = None;
+        let mut seen = HashSet::new();
+        for index in 0..HISTORY_PAGES {
+            // Repeat the previous boundary row. A fixed time window and a small overlap
+            // catch shifted pages without dropping other messages from the same second.
+            let offset = index * (MESSAGE_LIMIT - 1);
+            ctx.read(|db| self.check(ctx, db))?;
+            let result = self.bridge.history_page(since, until, &path, include_sent, offset).await;
+            let data = self.checked(ctx, result)?;
+            self.verify(ctx).await?;
+            let rows = data
+                .as_array()
+                .filter(|items| items.len() <= MESSAGE_LIMIT)
+                .ok_or_else(|| unreadable("invalid WhatsApp page size or shape"))?;
+            if index > 0 && rows.first().map(page_key) != anchor {
+                return Err(unreadable("WhatsApp page boundary shifted"));
             }
-            if let Some(message) = text_message(m, &phone, peer, ours, mid, body, sent_at) {
-                items.push(message);
+            let full = rows.len() == MESSAGE_LIMIT;
+            if full || index > 0 {
+                check_order(rows)?;
             }
+            for row in rows.iter().skip(usize::from(index > 0)) {
+                if (full || index > 0) && !seen.insert(page_key(row)) {
+                    return Err(unreadable("WhatsApp repeated a row outside the page overlap"));
+                }
+                items.extend(eligible(row, &phone, chat, include_sent, self.linked, through));
+            }
+            if !full {
+                complete = true;
+                break;
+            }
+            anchor = rows.last().map(page_key);
         }
         items.sort_by_key(|m| m.sent_at);
-        Ok::<_, Error>(items)
+        Ok((items, complete))
     }
-    .await;
-    if let Err(e) = &read
-        && e.code == Code::AuthRequired
+}
+
+fn unreadable(detail: &str) -> Error {
+    Error::unavailable("WAHA returned an unreadable message list.").detail(detail)
+}
+
+fn page_key(m: &Value) -> String {
+    crate::content_hash(&json!([m["id"], m["timestamp"], m["from"], m["to"], m["fromMe"]]))
+}
+
+fn check_order(rows: &[Value]) -> Result<()> {
+    let mut previous = i64::MAX;
+    for row in rows {
+        previous = row["timestamp"]
+            .as_i64()
+            .filter(|time| *time <= previous)
+            .ok_or_else(|| unreadable("WhatsApp pages are out of order"))?;
+    }
+    Ok(())
+}
+
+fn eligible(
+    m: &Value,
+    phone: &str,
+    chat: Option<&str>,
+    include_sent: bool,
+    linked: Ms,
+    through: Ms,
+) -> Option<Inbound> {
+    let from = m["from"].as_str()?;
+    let mid = m["id"].as_str()?;
+    let body = m["body"].as_str()?;
+    let seconds = m["timestamp"].as_i64()?;
+    let sent_at = seconds.checked_mul(SECOND)?;
+    // fromMe alone does not establish which conversation the text belongs to.
+    let (peer, ours) = match (m["fromMe"].as_bool(), m["to"].as_str()) {
+        (Some(true), Some(to)) if include_sent && from == phone => (to, true),
+        (Some(false), _) if m["to"].is_null() || m["to"] == phone => (from, false),
+        _ => return None,
+    };
+    if !direct(peer)
+        || peer == phone
+        || chat.is_some_and(|wanted| peer != wanted)
+        || (!m["chatId"].is_null() && m["chatId"] != peer)
+        || m["hasMedia"] != false
+        || !m["media"].is_null()
+        || !m["participant"].is_null()
+        || (!m["isGroup"].is_null() && m["isGroup"] != false)
+        || seconds <= linked.div_euclid(SECOND)
+        || sent_at > through
+        || body.trim().is_empty()
+        || body.len() > 65536
+        || !valid_id(mid)
     {
-        ctx.write(|tx| {
-            still_linked(tx, &row)?;
-            connection::record_problem(tx, &row, &e.message, true)
-        })?;
+        return None;
     }
-    Ok((row, read?))
+    text_message(m, phone, peer, ours, mid, body, sent_at)
 }
 
 pub(super) fn text_message(
@@ -240,32 +331,41 @@ pub(super) fn register(s: &mut Setup) {
     s.ops.add(
         Op::new(Effect::Fetch, "connections.whatsapp_chats", "List recent direct WhatsApp chats").ui_only(),
         |ctx: Ctx, i: ById| async move {
-            let (row, items) = fetch(&ctx, &i.id, None).await?;
-            ctx.read(|db| still_linked(db, &row))?;
+            let link = HistoryLink::open(&ctx, &i.id)?;
+            let (items, complete) = link.fetch(&ctx, None, false).await?;
+            ctx.read(|db| link.check(&ctx, db))?;
             let mut seen = HashSet::new();
-            Ok::<_, Error>(
-                items
-                    .into_iter()
-                    .rev()
-                    .filter(|m| seen.insert(m.thread.clone()))
-                    .map(|m| WhatsAppChat { chat: m.thread, last_at: m.sent_at })
-                    .collect::<Vec<_>>(),
-            )
+            let chats = items
+                .into_iter()
+                .rev()
+                .filter(|m| seen.insert(m.thread.clone()))
+                .map(|m| WhatsAppChat { chat: m.thread, last_at: m.sent_at })
+                .collect();
+            Ok::<_, Error>(WhatsAppChats { chats, complete })
         },
     );
     s.ops.add(
         Op::new(Effect::Admin, "connections.whatsapp_import", "Add a direct WhatsApp chat to Inbox")
             .ui_only(),
         |ctx: Ctx, i: WhatsAppImport| async move {
-            let (row, items) = fetch(&ctx, &i.id, Some(&i)).await?;
+            let link = HistoryLink::open(&ctx, &i.id)?;
+            if !direct(&i.chat) {
+                return Err(Error::invalid("Choose a direct WhatsApp chat."));
+            }
+            let (items, complete) = link.fetch(&ctx, Some(&i.chat), i.include_sent).await?;
             // An accepted reply must be recorded before its echo can be filed as manual.
-            let _guard = crate::poll::hub(&ctx)?.sign_in_lock(&row.id).lock_owned().await;
+            let _guard = crate::poll::hub(&ctx)?.sign_in_lock(&link.row.id).lock_owned().await;
+            link.verify(&ctx).await?;
             let (sent, incoming): (Vec<_>, Vec<_>) = items.into_iter().partition(|m| m.ours);
             ctx.write(|tx| {
-                still_linked(tx, &row)?;
-                let mut filed = ingest::file(tx, &row, &incoming)?;
-                file_sent(tx, &row, &i.chat, &sent, &mut filed)?;
-                Ok(WhatsAppImported { added: filed.new_messages.len(), duplicates: filed.duplicates })
+                link.check(&ctx, tx)?;
+                let mut filed = ingest::file(tx, &link.row, &incoming)?;
+                file_sent(tx, &link.row, &i.chat, &sent, &mut filed)?;
+                Ok(WhatsAppImported {
+                    added: filed.new_messages.len(),
+                    duplicates: filed.duplicates,
+                    complete,
+                })
             })
         },
     );
