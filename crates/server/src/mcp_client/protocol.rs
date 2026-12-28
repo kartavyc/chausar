@@ -1,4 +1,5 @@
 use super::tasks::Client;
+use crate::devices::key_requests::with_retry_after;
 use crate::guard::DirectHost;
 use axum::Json;
 use axum::extract::{Extension, State, rejection::JsonRejection};
@@ -66,6 +67,10 @@ pub(super) async fn handle(
     let client = match Client::open(k, &headers) {
         Ok(client) => client,
         Err(e) if matches!(e.code, Code::AuthRequired | Code::NotFound) => return auth(),
+        Err(e) if e.code == Code::RateLimited => {
+            let body = problem(&Value::Null, -32000, "This key has made too many requests. Try again later.");
+            return with_retry_after(&e, (StatusCode::TOO_MANY_REQUESTS, body).into_response());
+        }
         Err(_) => {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,

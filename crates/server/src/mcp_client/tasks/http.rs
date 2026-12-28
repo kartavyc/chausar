@@ -3,7 +3,11 @@
 use super::{
     Client, Credential, MCP_REQUEST_PREFIX, Run, Submitted, auth, callback, task_agent, unavailable,
 };
-use crate::{MODEL_CHAT_PREFIX, devices::hash, guard::DirectHost};
+use crate::{
+    MODEL_CHAT_PREFIX,
+    devices::{hash, key_requests::with_retry_after},
+    guard::DirectHost,
+};
 use axum::extract::{FromRequestParts, Path, rejection::JsonRejection};
 use axum::http::{StatusCode, header, request::Parts};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -41,7 +45,7 @@ fn failure(e: Error) -> Response {
         Code::Conflict | Code::NotAllowedNow => StatusCode::CONFLICT,
         _ => StatusCode::SERVICE_UNAVAILABLE,
     };
-    (status, Json(json!({"error":{"code":e.code}}))).into_response()
+    with_retry_after(&e, (status, Json(json!({"error":{"code":e.code}}))).into_response())
 }
 
 impl FromRequestParts<Kernel> for Client {

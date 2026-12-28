@@ -22,7 +22,7 @@ async fn client_key_settings_belong_to_the_owner_on_this_computer() {
     let owner = k.ctx(Actor::Owner, Some(&ws));
     assert_eq!(
         owner.call(OP, json!({})).await.unwrap(),
-        json!({"requests_per_hour":30,"mcp":{"endpoint":null,"keys":[]},"model":{"endpoint":null,"keys":[]},"readers":[]}),
+        json!({"requests_per_hour":30,"requests_per_minute":60,"key_limit":50,"keys_in_use":0,"mcp":{"endpoint":null,"keys":[]},"model":{"endpoint":null,"keys":[]},"readers":[]}),
     );
     let missing = k.ctx(Actor::Owner, Some("ws_fixture_missing"));
     assert_eq!(missing.call(OP, json!({})).await.unwrap_err().code, Code::NotFound);

@@ -1,5 +1,7 @@
 #[path = "http_tasks.rs"]
 mod http_tasks;
+#[path = "key_limits.rs"]
+mod key_limits;
 #[path = "mcp_task_messages.rs"]
 mod mcp_task_messages;
 

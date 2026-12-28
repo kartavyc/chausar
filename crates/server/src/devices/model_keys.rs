@@ -1,6 +1,6 @@
 //! Client keys delegate text-only work as one current reader, in one workspace, with named agents.
 
-use super::{Reach, Sessions, hash, random_bytes, task_people};
+use super::{Reach, Sessions, hash, key_requests, random_bytes, task_people};
 use base64::Engine;
 use chausar_kernel::people::agents::{AgentInWorkspace, AgentLevel};
 use chausar_kernel::rusqlite::{Connection, Row, params};
@@ -104,6 +104,12 @@ struct ClientKeyReader {
 #[derive(Serialize, JsonSchema)]
 struct ClientKeySettings {
     requests_per_hour: u32,
+    /// Requests one key can make in a rolling minute, including reads.
+    requests_per_minute: u32,
+    /// Keys the owner can have at once, of both kinds and in every workspace.
+    key_limit: u32,
+    /// Keys not yet revoked, of both kinds and in every workspace.
+    keys_in_use: u32,
     mcp: ClientKeyGroup,
     model: ClientKeyGroup,
     readers: Vec<ClientKeyReader>,
@@ -138,13 +144,14 @@ fn grant(db: &Connection, device: &str, ws: &str) -> Result<Option<String>> {
 }
 
 impl Credential {
+    /// Verify a bearer and count its request. Both client APIs enter here.
     pub(crate) fn admit(k: &Kernel, token: &str, audience: Audience) -> Result<Option<Self>> {
         if !token.strip_prefix(audience.prefix()).is_some_and(|s| {
             s.len() == 43 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         }) {
             return Ok(None);
         }
-        k.db().read(|db| {
+        let credential = k.db().read(|db| {
             let mut q = db.prepare_cached(
                 "SELECT id,device_id,workspace_id,bot_ids,reader_grant
                  FROM model_client_keys WHERE token_hash=? AND revoked_at IS NULL AND audience=?",
@@ -153,7 +160,11 @@ impl Credential {
             let Some(row) = rows.next()? else { return Ok(None) };
             let credential = credential(row, audience)?;
             Ok(credential.reader_current(db)?.then_some(credential))
-        })
+        })?;
+        if let Some(credential) = &credential {
+            key_requests::admit(k, &credential.id)?;
+        }
+        Ok(credential)
     }
 
     fn reader_current(&self, db: &Connection) -> Result<bool> {
@@ -219,6 +230,7 @@ fn issue(c: &Ctx, i: Issue, audience: Audience) -> Result<Issued> {
     ));
     c.write(|tx| {
         chausar_kernel::base::workspace(tx, &i.workspace_id)?;
+        key_requests::check_place(tx)?;
         let reader_grant = grant(tx, &i.device_id, &i.workspace_id)?
             .ok_or_else(|| Error::invalid("Choose a connected member device with access to this workspace."))?;
         let validate = c.k.ext::<AgentInWorkspace>();
@@ -300,6 +312,9 @@ fn settings(c: &Ctx, reach: &Reach) -> Result<ClientKeySettings> {
         }
         Ok(ClientKeySettings {
             requests_per_hour: crate::client_requests::limit(db)?,
+            requests_per_minute: key_requests::PER_MINUTE,
+            key_limit: key_requests::MAX_KEYS,
+            keys_in_use: key_requests::in_use(db)?,
             mcp: ClientKeyGroup { endpoint: endpoints.mcp, keys: list(db, Audience::Mcp, Some(ws))? },
             model: ClientKeyGroup { endpoint: endpoints.model, keys: list(db, Audience::Model, Some(ws))? },
             readers,
@@ -327,6 +342,7 @@ pub(crate) fn mcp_run_current(tx: &Tx, id: &str, ws: &str, agent: &str) -> Resul
 }
 
 pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
+    s.provide(Arc::new(key_requests::KeyRequests::default()));
     s.ops.add(
         Op::read("devices.client_key_settings", "Review client keys in this workspace")
             .ui_only()

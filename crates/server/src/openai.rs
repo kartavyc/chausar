@@ -1,6 +1,7 @@
 //! Translate the OpenAI chat protocol at the edge. The operation registry still owns the work.
 
 use crate::devices::connections::{self, ConnectionGuard};
+use crate::devices::key_requests;
 use crate::devices::model_keys::{Audience, Credential};
 use crate::guard;
 use axum::extract::{DefaultBodyLimit, Extension, State, rejection::JsonRejection};
@@ -44,7 +45,8 @@ pub(crate) fn routes(k: Kernel, loopback_listener: bool) -> Router {
         .with_state(Api { k, loopback_listener })
 }
 
-struct Failure(StatusCode, &'static str, &'static str);
+/// Status, error type, message and, when the wait is known, `Retry-After`.
+struct Failure(StatusCode, &'static str, &'static str, Option<HeaderValue>);
 type Answer<T> = Result<T, Failure>;
 
 impl Failure {
@@ -52,38 +54,45 @@ impl Failure {
         json!({"error":{"message":self.2,"type":self.1,"param":null,"code":null}})
     }
     fn auth() -> Self {
-        Self(StatusCode::UNAUTHORIZED, "authentication_error", "Use a model client key.")
+        Self(StatusCode::UNAUTHORIZED, "authentication_error", "Use a model client key.", None)
     }
     fn model() -> Self {
-        Self(StatusCode::NOT_FOUND, "not_found_error", "That model is unavailable.")
+        Self(StatusCode::NOT_FOUND, "not_found_error", "That model is unavailable.", None)
     }
     fn input(message: &'static str) -> Self {
-        Self(StatusCode::BAD_REQUEST, "invalid_request_error", message)
+        Self(StatusCode::BAD_REQUEST, "invalid_request_error", message, None)
     }
     fn unavailable() -> Self {
-        Self(StatusCode::BAD_GATEWAY, "api_error", "The bot could not finish this reply.")
+        Self(StatusCode::BAD_GATEWAY, "api_error", "The bot could not finish this reply.", None)
     }
     fn timeout() -> Self {
-        Self(StatusCode::GATEWAY_TIMEOUT, "api_error", "The bot did not answer in time.")
+        Self(StatusCode::GATEWAY_TIMEOUT, "api_error", "The bot did not answer in time.", None)
     }
 }
 
 impl From<Error> for Failure {
     fn from(e: Error) -> Self {
+        let retry = key_requests::retry_after(&e);
         // Provider, operation and parsing errors can contain private data.
         match e.code {
             Code::AuthRequired => Self::auth(),
             Code::NotFound => Self::model(),
             Code::InvalidInput => Self::input("Check the model and the final user message."),
-            Code::Denied | Code::ApprovalRequired | Code::BudgetExceeded => {
-                Self(StatusCode::FORBIDDEN, "permission_error", "This credential cannot send this message.")
-            }
+            Code::Denied | Code::ApprovalRequired | Code::BudgetExceeded => Self(
+                StatusCode::FORBIDDEN,
+                "permission_error",
+                "This credential cannot send this message.",
+                None,
+            ),
             Code::Conflict | Code::NotAllowedNow => Self(
                 StatusCode::CONFLICT,
                 "invalid_request_error",
                 "This bot conversation is busy or paused.",
+                None,
             ),
-            Code::RateLimited => Self(StatusCode::TOO_MANY_REQUESTS, "rate_limit_error", "Try again later."),
+            Code::RateLimited => {
+                Self(StatusCode::TOO_MANY_REQUESTS, "rate_limit_error", "Try again later.", retry)
+            }
             Code::Timeout => Self::timeout(),
             _ => Self::unavailable(),
         }
@@ -92,7 +101,11 @@ impl From<Error> for Failure {
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
-        (self.0, Json(self.body())).into_response()
+        let mut response = (self.0, Json(self.body())).into_response();
+        if let Some(wait) = self.3 {
+            response.headers_mut().insert(header::RETRY_AFTER, wait);
+        }
+        response
     }
 }
 
@@ -275,7 +288,7 @@ async fn complete(
     let caller = Caller::open(&api, &headers, local.is_some())?;
     let Json(body) = body.map_err(|e| {
         if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
-            Failure(e.status(), "invalid_request_error", "This request is too large.")
+            Failure(e.status(), "invalid_request_error", "This request is too large.", None)
         } else {
             Failure::input("Send a model and messages in JSON.")
         }

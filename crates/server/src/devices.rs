@@ -14,6 +14,7 @@ mod direct;
 pub(crate) mod history;
 mod integration_policy;
 pub(crate) mod invites;
+pub(crate) mod key_requests;
 pub(crate) mod model_keys;
 pub(crate) use agent_access::MIGRATION as AGENT_ACCESS;
 pub use audience::{check_upload, team_access};
