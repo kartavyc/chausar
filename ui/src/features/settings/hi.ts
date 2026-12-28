@@ -421,6 +421,13 @@ export const hi = {
   "App updates": "ऐप के अपडेट",
   "Chausar {version}": "Chausar {version}",
   "This build uses manual updates.": "इस संस्करण को आपको ख़ुद अपडेट करना होगा।",
+  "Check for updates at launch": "ऐप खोलते समय अपडेट खोजें",
+  "Starting next time you open Chausar, this device can check the signed release channel once a day. You choose when to download and install.":
+    "अगली बार Chausar खोलने से यह डिवाइस दिन में एक बार हस्ताक्षरित रिलीज़ चैनल पर अपडेट खोज सकता है। डाउनलोड और इंस्टॉल कब करना है, यह आप तय करते हैं।",
+  "Automatic update checks are on.": "अपडेट की अपने आप जाँच चालू है।",
+  "The update preference changed in another window. Review it and try again.":
+    "अपडेट की सेटिंग दूसरी विंडो में बदली गई है। उसे देखकर फिर कोशिश करें।",
+  "Chausar could not read or save the update preference.": "Chausar अपडेट की सेटिंग पढ़ या सहेज नहीं पाया।",
   "Chausar checks only when you ask.": "Chausar आपके कहने पर ही अपडेट खोजता है।",
   "Check for updates": "अपडेट खोजें",
   "Checking for updates…": "अपडेट खोज रहे हैं…",
@@ -454,8 +461,8 @@ export const hi = {
   "Install and restart": "इंस्टॉल करके फिर शुरू करें",
   "Downloading and verifying the update…": "अपडेट डाउनलोड करके जाँच रहे हैं…",
   "Restarting Chausar…": "Chausar फिर से शुरू हो रहा है…",
-  "Another window is checking or installing an update. Try again shortly.":
-    "दूसरी विंडो में अपडेट खोजा या इंस्टॉल किया जा रहा है। थोड़ी देर में फिर कोशिश करें।",
+  "An update check, download or installation is already in progress. Try again shortly.":
+    "अपडेट की जाँच, डाउनलोड या इंस्टॉल पहले से चल रहा है। थोड़ी देर में फिर कोशिश करें।",
   "The update changed. Check again to review the new version.":
     "अपडेट बदल गया है। नया संस्करण देखने के लिए फिर से खोजें।",
   "The update details could not be verified. Nothing was installed.":

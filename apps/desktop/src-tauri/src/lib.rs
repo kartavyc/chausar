@@ -790,6 +790,8 @@ pub fn run() {
             std::thread::spawn(move || tray::run(h3));
             let page = page_apps::launched(std::env::args_os().map(|a| a.to_string_lossy().into_owned()));
             std::thread::spawn(move || supervise(h, status, page));
+            #[cfg(desktop)]
+            updates::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| match event {

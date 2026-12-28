@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { t } from "@/i18n";
 import { takeUpdateMenuRequest, useUpdateMenuRequest } from "@/shell/desktop-menu";
-import { Button, Section, confirm } from "@/kit";
+import { Button, Section, Switch, confirm } from "@/kit";
 import { hasVolatileDraft } from "@/features/chat/drafts";
 import { audioActive } from "@/features/chat/voice";
 import { SettingTarget } from "./target";
@@ -11,22 +11,29 @@ type Status = {
   current: string;
   enabled: boolean;
   available: string | null;
+  offer?: number | null;
   prepared: number | null;
   restart_later: boolean;
+  automatic_checks?: { on: boolean; revision: number } | null;
 };
 type Request =
   | { action: "status" | "check" }
-  | { action: "download"; version: string }
+  | { action: "automatic_checks"; consent: { on: boolean; revision: number } }
+  | { action: "download"; version: string; offer?: number }
   | { action: "install" | "discard"; version: string; prepared: number };
 type Shell = { core?: { invoke: (command: "desktop_update", args: Request) => Promise<Status> } };
-type Phase = "idle" | "current" | "check" | "download" | "install" | "discard" | "restart" | "waiting";
+type Phase = Exclude<Request["action"], "status"> | "idle" | "current" | "restart" | "waiting";
 
 function message(error: unknown) {
   switch (error) {
     case "busy":
-      return t("Another window is checking or installing an update. Try again shortly.");
+      return t("An update check, download or installation is already in progress. Try again shortly.");
     case "changed":
       return t("The update changed. Check again to review the new version.");
+    case "preference_changed":
+      return t("The update preference changed in another window. Review it and try again.");
+    case "settings":
+      return t("Chausar could not read or save the update preference.");
     case "invalid":
       return t("The update details could not be verified. Nothing was installed.");
     case "install":
@@ -60,35 +67,60 @@ function message(error: unknown) {
 export function DesktopUpdates() {
   const invoke = (window.__TAURI__ as Shell | undefined)?.core?.invoke;
   const [status, setStatus] = useState<Status>();
-  const [phase, setPhase] = useState<Phase>("idle");
+  const [step, setPhase] = useState<Phase>("idle");
   const [problem, setProblem] = useState<unknown>();
-  const live = useRef(false);
+  const [blockedInstall, setBlockedInstall] = useState<{ version: string; prepared: number }>();
+  const version = status?.available;
+  const prepared = status?.prepared;
+  const sameBlockedInstall =
+    blockedInstall?.version === version && blockedInstall?.prepared === prepared && !!blockedInstall;
+  const phase = step === "waiting" && !sameBlockedInstall ? "idle" : step;
+  const session = useRef<{ invoke: typeof invoke; open: boolean }>(undefined);
   const active = useRef(false);
+  const reads = useRef(0);
+  const refresh = useRef<() => void>(() => {});
+  const refreshNeeded = useRef(false);
   const client = useQueryClient();
   const section = useRef<HTMLDivElement>(null);
   const fromMenu = useUpdateMenuRequest();
   useEffect(() => {
     if (!invoke) return;
-    live.current = true;
-    let closed = false;
-    invoke("desktop_update", { action: "status" })
-      .then((result) => {
-        if (!closed && typeof result?.current === "string" && typeof result.enabled === "boolean")
-          setStatus(result);
-      })
-      .catch(() => {
-        /* Older shells have no update controls. */
-      });
+    const mounted = { invoke, open: true };
+    session.current = mounted;
+    const read = () => {
+      if (!mounted.open) return;
+      const readId = ++reads.current;
+      if (active.current) {
+        refreshNeeded.current = true;
+        return;
+      }
+      refreshNeeded.current = false;
+      invoke("desktop_update", { action: "status" })
+        .then((result) => {
+          if (!mounted.open || readId !== reads.current || active.current) return;
+          if (typeof result?.current === "string" && typeof result.enabled === "boolean") setStatus(result);
+        })
+        .catch(() => {
+          /* Older shells have no update controls. */
+        });
+    };
+    refresh.current = read;
+    read();
+    const listener = window.__TAURI__?.event?.listen?.("desktop-updates-changed", read);
+    // Catch a check that completed between reading the first snapshot and subscribing.
+    void listener?.then(read).catch(() => undefined);
     return () => {
-      closed = true;
-      live.current = false;
+      mounted.open = false;
+      void listener?.then((stop) => stop()).catch(() => undefined);
     };
   }, [invoke]);
 
   const request = useCallback(
     async (args: Request, automatic = false) => {
-      if (!invoke || active.current || !live.current) return;
+      const mounted = session.current;
+      if (!invoke || !mounted?.open || mounted.invoke !== invoke || active.current) return;
       active.current = true;
+      ++reads.current;
       try {
         if (args.action === "install") {
           if (document.hidden) throw "windows";
@@ -99,30 +131,28 @@ export function DesktopUpdates() {
         setProblem(undefined);
         if (args.action !== "status") setPhase(args.action);
         const next = await invoke("desktop_update", args);
-        if (!live.current) return;
+        if (!mounted.open) return;
         setStatus(next);
         if (args.action === "install" && !next.restart_later) setPhase("restart");
         else if (args.action === "check" && !next.available) setPhase("current");
         else setPhase("idle");
       } catch (e) {
-        if (!live.current) return;
-        if (e === "changed" || e === "install" || e === "busy") {
-          const current = await invoke("desktop_update", { action: "status" }).catch(() => null);
-          if (!live.current) return;
-          setStatus((old) => current ?? (old ? { ...old, available: null, prepared: null } : old));
+        if (!mounted.open) return;
+        refreshNeeded.current = true;
+        if (args.action === "install" && (e === "working" || e === "sending")) {
+          setBlockedInstall({ version: args.version, prepared: args.prepared });
         }
         setProblem(e);
         setPhase(automatic && (e === "working" || e === "sending") ? "waiting" : "idle");
       } finally {
         active.current = false;
+        if (refreshNeeded.current) refresh.current();
       }
     },
     [client, invoke],
   );
 
   useEffect(() => {
-    const version = status?.available;
-    const prepared = status?.prepared;
     if (phase !== "waiting" || !version || prepared == null) return;
     const stop = () => {
       if (document.hidden) setPhase("idle");
@@ -135,7 +165,7 @@ export function DesktopUpdates() {
       window.clearInterval(id);
       document.removeEventListener("visibilitychange", stop);
     };
-  }, [status, phase, request]);
+  }, [version, prepared, phase, request]);
   useEffect(() => {
     if (!fromMenu || !status) return;
     const frame = requestAnimationFrame(() => {
@@ -157,15 +187,24 @@ export function DesktopUpdates() {
     return () => cancelAnimationFrame(frame);
   }, [fromMenu, status, phase, request]);
   if (!invoke || !status) return null;
-  const version = status.available;
-  const prepared = status.prepared;
   const ready = !!version && prepared != null;
   const waiting = phase === "waiting";
-  const busy = phase === "check" || phase === "download" || phase === "install" || phase === "discard";
-  const isWork = problem === "working" || problem === "sending";
+  const busy =
+    phase === "check" ||
+    phase === "download" ||
+    phase === "install" ||
+    phase === "discard" ||
+    phase === "automatic_checks";
+  const workProblem = problem === "working" || problem === "sending";
+  const isWork = workProblem && sameBlockedInstall;
+  const visibleProblem = workProblem && !isWork ? undefined : problem;
+  const consent = status.automatic_checks;
   async function update() {
     if (!version) return request({ action: "check" });
-    if (prepared == null) return request({ action: "download", version });
+    if (prepared == null) {
+      const offer = status?.offer;
+      return request({ action: "download", version, ...(offer == null ? {} : { offer }) });
+    }
     const yes = await confirm({
       title: t("Install Chausar {version}?", { version }),
       about: t(
@@ -177,32 +216,32 @@ export function DesktopUpdates() {
   }
   function notice(s: Status) {
     if (!s.enabled) return t("This build uses manual updates.");
+    if (phase === "restart") return t("Restarting Chausar…");
     if (s.restart_later) return t("Update installed. Quit and reopen Chausar when you finish working.");
     if (waiting)
       return t("Waiting for work to finish. Chausar will install and restart while this screen stays open.");
-    if (problem != null) return message(problem);
+    if (visibleProblem != null) return message(visibleProblem);
     switch (phase) {
       case "check":
         return t("Checking for updates…");
       case "current":
-        return t("Chausar is up to date.");
+        if (!version) return t("Chausar is up to date.");
+        break;
       case "download":
         return t("Downloading and verifying the update…");
-      case "restart":
-        return t("Restarting Chausar…");
       case "install":
         return t("Checking for active work before installation…");
       case "discard":
         return t("Removing the download…");
-      default:
-        return version
-          ? ready
-            ? t("Version {version} is verified and ready.", { version })
-            : t("Version {version} is available.", { version })
-          : t("Chausar checks only when you ask.");
     }
+    if (version) {
+      return ready
+        ? t("Version {version} is verified and ready.", { version })
+        : t("Version {version} is available.", { version });
+    }
+    return consent?.on ? t("Automatic update checks are on.") : t("Chausar checks only when you ask.");
   }
-  const failed = problem != null && !isWork && !waiting;
+  const failed = visibleProblem != null && !isWork && !waiting;
   return (
     <SettingTarget name="app-updates" className="mb-10 last:mb-0">
       <Section title={t("App updates")}>
@@ -259,6 +298,26 @@ export function DesktopUpdates() {
             </div>
           )}
         </div>
+        {status.enabled && consent && (
+          <div className="mt-4 border-t border-line pt-4">
+            <Switch
+              label={t("Check for updates at launch")}
+              hint={t(
+                "Starting next time you open Chausar, this device can check the signed release channel once a day. You choose when to download and install.",
+              )}
+              checked={consent.on}
+              disabled={busy || waiting || phase === "restart"}
+              onChange={(on) =>
+                request({ action: "automatic_checks", consent: { on, revision: consent.revision } })
+              }
+            />
+          </div>
+        )}
+        {status.enabled && consent === null && (
+          <p className="mt-4 text-sm text-fail" role="alert">
+            {message("settings")}
+          </p>
+        )}
       </Section>
     </SettingTarget>
   );
