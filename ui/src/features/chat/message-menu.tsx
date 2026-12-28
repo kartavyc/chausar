@@ -74,6 +74,11 @@ export function useMessageMenuGesture() {
       press.opened = true;
       return true;
     },
+    onMouseDownCapture(event: MouseEvent<HTMLElement>) {
+      // A touch release can synthesize a mouse press before the click. Letting it focus
+      // the original attachment dismisses the menu that just took focus.
+      if (touch.current?.opened && event.button === 0) event.preventDefault();
+    },
     onClickCapture(event: MouseEvent<HTMLElement>) {
       // The release of a hold must not also open a picture or run a button under the finger.
       if (touch.current?.opened && event.detail > 0) {
