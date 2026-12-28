@@ -243,7 +243,7 @@ test("the owner reviews an exact WhatsApp file and respects a stop received afte
     laterMessages.push(later);
     await expect(
       app.call("connections.whatsapp_import", { id: thread.connection_id, chat: later.from }, ws),
-    ).resolves.toEqual({ added: 1, duplicates: 1 });
+    ).resolves.toEqual({ added: 1, duplicates: 1, complete: true });
     await page.evaluate(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
     await page.goto(app.url + `/inbox?t=${thread.id}`);
     await expect(page.getByText(later.body).first()).toBeVisible();

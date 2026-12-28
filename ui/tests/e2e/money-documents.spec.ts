@@ -24,6 +24,18 @@ async function menu(page: Page, item: string) {
   await page.getByRole("menuitem", { name: item }).click();
 }
 
+async function importStatement(page: Page, lines: string[]) {
+  await page.getByRole("button", { name: "Bring in a statement" }).click();
+  const dialog = page.getByRole("dialog", { name: "Bring in a bank statement" });
+  const csv = ["Date,Description,Credit,Debit,Reference", ...lines].join("\n");
+  await dialog.getByLabel("Or paste it here").fill(csv);
+  await dialog.getByRole("button", { name: "Look at it" }).click();
+  await expect(dialog.getByText(`${lines.length} lines will come in`)).toBeVisible();
+  await dialog.getByRole("button", { name: `Bring in ${lines.length} lines` }).click();
+  await expect(dialog.getByRole("status")).toContainText(`${lines.length} lines brought in`);
+  await dialog.getByRole("button", { name: "Done" }).click();
+}
+
 test("an invoice is written from the money screen and waits as a draft", async ({ page, app }) => {
   const ws = await app.workspace("Bakul Bakery");
   await customer(app.call, ws);
@@ -142,37 +154,107 @@ test("a bank file is brought in, read, matched to an invoice, and the payment is
     { customer: who, lines: [{ description: "Cake", qty: 1, unit_minor: 300_000 }] },
     ws,
   )) as Obj;
-  await app.call("money.invoice_issue", { id: inv.id }, ws);
+  const issued = (await app.call("money.invoice_issue", { id: inv.id, issue_date: "2026-11-01" }, ws)) as Obj;
   await app.open(page, "/money?tab=bank", ws);
   await expect(page.getByText("No statement lines here")).toBeVisible();
-  await page.getByRole("button", { name: "Bring in a statement" }).click();
-  const w = page.getByRole("dialog", { name: "Bring in a bank statement" });
-  const csv = [
-    "Date,Description,Credit,Debit,Reference",
+  await importStatement(page, [
     "2026-11-03,UPI Asha Traders cake,3000.00,,UPI1",
     "2026-11-04,Flour supplier,,1200.00,NEFT2",
-  ].join("\n");
-  await w.getByLabel("Or paste it here").fill(csv);
-  await w.getByRole("button", { name: "Look at it" }).click();
-  await expect(w.getByText("2 lines will come in")).toBeVisible();
-  await w.getByRole("button", { name: "Bring in 2 lines" }).click();
-  await expect(w.getByRole("status")).toContainText("2 lines brought in");
-  await w.getByRole("button", { name: "Done" }).click();
-  // Nothing was recorded by bringing the file in.
+  ]);
   expect(((await app.call("objects.query", { type: "payment" }, ws)) as Rows).total).toBe(0);
   await page.getByRole("row", { name: /Asha Traders cake/ }).click();
-  const m = page.getByRole("dialog", { name: "Which invoice is this for?" });
-  await m.getByRole("button", { name: "This one" }).click();
-  await expect(m).toBeHidden();
-  await expect
-    .poll(async () => ((await app.call("objects.query", { type: "payment" }, ws)) as Rows).total)
-    .toBe(1);
-  // The spending line is set aside with one press, and can be brought back.
-  await page
-    .getByRole("row", { name: /Flour supplier/ })
-    .getByRole("button", { name: "Set aside" })
+  const m = page.getByRole("dialog", { name: "Review a statement line" });
+  const invoiceLabel = `${issued.fields.number} · Asha Traders`;
+  await expect(m.getByText("Owner-supplied CSV · Reference: UPI1")).toBeVisible();
+  await m
+    .getByRole("listitem")
+    .filter({ hasText: invoiceLabel })
+    .getByRole("button", { name: "Review new payment" })
     .click();
+  await expect(m.getByText(invoiceLabel)).toBeVisible();
+  await expect(m.getByText("Record ₹3,000 as a new payment on this invoice.")).toBeVisible();
+  expect(((await app.call("objects.query", { type: "payment" }, ws)) as Rows).total).toBe(0);
+  await m.getByRole("button", { name: "Record new payment" }).click();
+  await expect(m).toBeHidden();
+  const payments = (await app.call("objects.query", { type: "payment" }, ws)) as Rows;
+  expect(payments).toMatchObject({
+    total: 1,
+    rows: [
+      {
+        state: "cleared",
+        fields: {
+          amount: { minor: 300_000, currency: "INR" },
+          allocations: [{ invoice: inv.id, minor: 300_000 }],
+          received_on: "2026-11-03",
+          reference: "UPI1",
+        },
+      },
+    ],
+  });
+  expect(await app.call("money.bank_lines", { state: "matched" }, ws)).toMatchObject([
+    { reference: "UPI1", payment_id: payments.rows[0]?.id },
+  ]);
+  expect(await app.call("objects.get", { id: inv.id }, ws)).toMatchObject({
+    state: "paid",
+    fields: { balance: { minor: 0, currency: "INR" } },
+  });
+
+  const cost = page.getByRole("row", { name: /Flour supplier/ });
+  await cost.getByRole("button", { name: "Set aside" }).click();
   await expect(page.getByText("No statement lines here")).toBeVisible();
+  await page.getByRole("radio", { name: "Set aside", exact: true }).click();
+  await cost.getByRole("button", { name: "Bring back" }).click();
+  await page.getByRole("radio", { name: "Not matched", exact: true }).click();
+  await expect(cost.getByRole("button", { name: "Set aside" })).toBeVisible();
+});
+
+test("a statement line links to an existing receipt without recording a second payment", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Bakul Bakery");
+  const who = await customer(app.call, ws);
+  const invoice = (await app.call(
+    "money.invoice_create",
+    { customer: who, lines: [{ description: "Cake order", qty: 1, unit_minor: 800_000 }] },
+    ws,
+  )) as Obj;
+  await app.call("money.invoice_issue", { id: invoice.id, issue_date: "2026-11-01" }, ws);
+  const receipt = (await app.call(
+    "money.payment_record",
+    {
+      invoice: invoice.id,
+      amount_minor: 300_000,
+      method: "bank_transfer",
+      received_on: "2026-11-03",
+      reference: "UPI2",
+    },
+    ws,
+  )) as Obj;
+  const before = await app.call("objects.get", { id: invoice.id }, ws);
+  expect(before).toMatchObject({ state: "part_paid", fields: { balance: { minor: 500_000 } } });
+
+  await app.open(page, "/money?tab=bank", ws);
+  await importStatement(page, ["2026-11-03,UPI Asha Traders cake order,3000.00,,UPI2"]);
+  await page.getByRole("row", { name: /Asha Traders cake order/ }).click();
+  const m = page.getByRole("dialog", { name: "Review a statement line" });
+  const candidate = m.getByRole("listitem").filter({ hasText: `Receipt ${receipt.id}` });
+  await expect(candidate.getByText("Matching transfer reference", { exact: false })).toBeVisible();
+  await expect(m.getByRole("button", { name: "Review new payment" })).toHaveCount(0);
+  await candidate.getByRole("button", { name: "Review receipt" }).click();
+  await expect(m.getByText("The invoice balance stays the same.", { exact: false })).toBeVisible();
+  expect(await app.call("money.bank_lines", { state: "matched" }, ws)).toEqual([]);
+  await m.getByRole("button", { name: "Link existing receipt" }).click();
+  await expect(m).toBeHidden();
+
+  expect(await app.call("money.bank_lines", { state: "matched" }, ws)).toMatchObject([
+    { reference: "UPI2", payment_id: receipt.id },
+  ]);
+  expect(await app.call("objects.query", { type: "payment" }, ws)).toMatchObject({
+    total: 1,
+    rows: [{ id: receipt.id, state: "cleared" }],
+  });
+  expect(await app.call("objects.get", { id: invoice.id }, ws)).toEqual(before);
 });
 
 test("issuing an invoice puts its PDF in Files, where it stays", async ({ page, app }) => {
