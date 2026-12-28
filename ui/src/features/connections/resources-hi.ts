@@ -1,10 +1,14 @@
 export const resourcesHi = {
   "The server took too long to reply. Try again.": "सर्वर ने जवाब देने में बहुत देर की। फिर कोशिश करें।",
   "Server output summary": "सर्वर के संदेशों का सार",
-  "The program reported a missing dependency.": "प्रोग्राम के लिए ज़रूरी एक सॉफ़्टवेयर नहीं मिला।",
-  "The program reported a permission problem.": "प्रोग्राम को ज़रूरी अनुमति नहीं मिली।",
-  "The program reported a missing file.": "प्रोग्राम को ज़रूरी फ़ाइल नहीं मिली।",
-  "The program reported that an address is already in use.": "प्रोग्राम का पता पहले से इस्तेमाल में है।",
+  "The program reported a missing dependency. Check its installation instructions.":
+    "प्रोग्राम के लिए ज़रूरी एक सॉफ़्टवेयर नहीं मिला। इसे इंस्टॉल करने के निर्देश देखें।",
+  "The program reported a permission problem. Check its file and folder permissions.":
+    "प्रोग्राम को ज़रूरी अनुमति नहीं मिली। इसकी फ़ाइलों और फ़ोल्डरों की अनुमतियाँ जाँचें।",
+  "The program reported a missing file. Check the working folder and arguments.":
+    "प्रोग्राम को ज़रूरी फ़ाइल नहीं मिली। वर्किंग फ़ोल्डर और आर्ग्युमेंट जाँचें।",
+  "The program reported that an address is already in use. Check whether another copy is running.":
+    "प्रोग्राम का पता पहले से इस्तेमाल में है। जाँचें कि इसकी दूसरी कॉपी चल रही है या नहीं।",
   "The program wrote to its error output.": "प्रोग्राम ने गड़बड़ी वाले संदेश लिखे।",
   "{name} could not start": "{name} शुरू नहीं हो सका",
   "Review tool server": "टूल सर्वर देखें",

@@ -104,7 +104,7 @@ struct Summary {
 
 #[derive(Default)]
 pub(super) struct Output {
-    summary: Arc<Mutex<Summary>>,
+    summary: Arc<Mutex<Option<Summary>>>,
     reader: Option<JoinHandle<()>>,
 }
 
@@ -113,6 +113,7 @@ impl Output {
         const CHUNK: usize = 4096;
         const OVERLAP: usize = 32;
         const SCAN_LIMIT: usize = 64 * 1024;
+        *self.summary.lock().unwrap_or_else(|p| p.into_inner()) = Some(Summary::default());
         let summary = self.summary.clone();
         self.reader = Some(tokio::spawn(async move {
             // Keep enough overlap for a marker split across reads. A server can
@@ -127,7 +128,11 @@ impl Output {
                 let scanned = n.min(remaining);
                 remaining -= scanned;
                 let len = kept + scanned;
-                let mut summary = summary.lock().unwrap_or_else(|p| p.into_inner());
+                let mut captured = summary.lock().unwrap_or_else(|p| p.into_inner());
+                let Some(summary) = captured.as_mut() else {
+                    remaining = 0;
+                    continue;
+                };
                 summary.wrote = true;
                 for (hint, seen) in HINTS.iter().zip(&mut summary.hints) {
                     if !*seen {
@@ -144,7 +149,8 @@ impl Output {
     }
 
     pub(super) fn summary(&self) -> Vec<String> {
-        let summary = self.summary.lock().unwrap_or_else(|p| p.into_inner());
+        let captured = self.summary.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(summary) = captured.as_ref() else { return Vec::new() };
         let mut lines: Vec<_> = HINTS
             .iter()
             .zip(summary.hints)
@@ -157,7 +163,15 @@ impl Output {
         lines
     }
 
+    pub(super) fn ready(&mut self) {
+        // The pipe must still be drained. Later writes do not describe startup.
+        *self.summary.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
     pub(super) async fn settle(&mut self) {
+        if self.summary.lock().unwrap_or_else(|p| p.into_inner()).is_none() {
+            return;
+        }
         if let Some(reader) = &mut self.reader {
             // A process that just closed stdout may still be finishing a write.
             // A descendant may keep the pipe open, so wait only briefly.

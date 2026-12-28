@@ -142,6 +142,43 @@ for message in sys.stdin:
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn startup_hints_do_not_include_output_from_a_process_that_became_ready() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("late_failure.py");
+    let fixture = include_str!("fixtures/mcp_server.py")
+        .replace("for line in sys.stdin:", "checks = 0\nfor line in sys.stdin:")
+        .replace(
+            "    elif m == \"tools/list\":\n",
+            r#"    elif m == "tools/list":
+        checks += 1
+        print("EACCES: unrelated fixture output", file=sys.stderr, flush=True)
+        if checks > 1:
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "fixture detail"}}) + "\n")
+            sys.stdout.flush()
+            continue
+"#,
+        );
+    std::fs::write(&script, fixture).unwrap();
+    let k = kernel(None).await;
+    let ctx = testkit::owner(&k);
+    let added = ctx
+        .call(
+            "mcp.add",
+            json!({"name":"Late failure fixture","transport":{"kind":"stdio","command":"python3","args":[script]}}),
+        )
+        .await
+        .unwrap();
+    let input = json!({"id":added["id"]});
+    assert_eq!(ctx.call("mcp.test", input.clone()).await.unwrap()["state"], "ready");
+    assert_eq!(ctx.call("mcp.output", input.clone()).await.unwrap(), json!([]));
+    let error = ctx.call("mcp.test", input.clone()).await.unwrap_err();
+    assert_eq!(error.message, "The tool server connected but could not list its tools.");
+    assert_eq!(ctx.call("mcp.output", input.clone()).await.unwrap(), json!([]));
+    assert_eq!(ctx.call("mcp.test", input).await.unwrap()["state"], "ready");
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_older_failure_record_does_not_resurface_raw_output() {
     let k = kernel(None).await;
     let ctx = testkit::owner(&k);

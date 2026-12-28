@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { McpServer, McpServerState } from "@/contracts";
 import { useAction, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
+import { said } from "@/i18n/said";
 import {
   Button,
   Dialog,
@@ -24,6 +25,7 @@ import { Directory, ImportServers, type Destination } from "./directory";
 import { useOwner } from "@/shell/role";
 import { ManageOffers } from "./offer-management";
 import { OfferedHere } from "./workspace-offers";
+import { canReviewStartup, previousStartupFailure, startupRecovery } from "./startup-recovery";
 
 /** What a server is doing, in the words the rest of Connections uses. */
 export function serverState(
@@ -117,7 +119,11 @@ export function Servers({ filter = "", expanded = false }: { filter?: string; ex
                 title={s.title}
                 stack
                 sub={
-                  s.last_error?.split("\n")[0] ??
+                  (s.transport.kind === "http"
+                    ? s.last_error?.split("\n")[0]
+                    : owner && canReviewStartup(s) && s.state === "failed"
+                      ? said((startupRecovery(s.last_error) ?? previousStartupFailure).message)
+                      : undefined) ??
                   (s.enabled && s.state === "ready"
                     ? t("{n} tools · {where}", { n: s.tools.length, where: summary(s) })
                     : summary(s))

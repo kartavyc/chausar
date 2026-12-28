@@ -33,6 +33,7 @@ import { OfferServer } from "./workspace-offers";
 import { ServerAccounts, tokenAccount } from "./server-accounts";
 import { ServerLibrary, Output } from "./resources";
 import { usesLegacySse } from "./http-transport";
+import { canReviewStartup, previousStartupFailure, startupRecovery } from "./startup-recovery";
 
 const kinds: Effect[] = ["read", "fetch", "write", "act", "delete", "send", "publish", "spend", "admin"];
 const label = (effect: Effect) =>
@@ -150,6 +151,17 @@ function Detail({
   const allowed = !s.offered || s.offered.current;
   const active = s.enabled && allowed;
   const available = active && !s.asking && !pending;
+  const failure =
+    owner && canReviewStartup(s) && s.state === "failed"
+      ? (startupRecovery(s.last_error) ?? previousStartupFailure)
+      : undefined;
+  const checkError =
+    test.error && (http || (owner && !startupRecovery(test.error.message)))
+      ? !http && ["missing", "unavailable", "timeout"].includes(test.error.code)
+        ? previousStartupFailure
+        : test.error
+      : undefined;
+  const check = () => test.mutate({ id: s.id }, { onError: refresh });
   const answer = async (asking: McpAsking, give: boolean) => {
     if (
       !give &&
@@ -187,10 +199,12 @@ function Detail({
             </p>
           )}
         </div>
-        {(http || owner) && s.last_error && !waiting && !s.asking && !test.isError && !handover.isSuccess && (
+        {http && s.last_error && !waiting && !s.asking && !test.isError && !handover.isSuccess && (
           <p className="mt-2 wrap-anywhere text-fail">{said(s.last_error.split("\n")[0] ?? "")}</p>
         )}
-        {test.error && !s.asking && <ErrorNote error={test.error} className="mt-2 wrap-anywhere" />}
+        {checkError && !failure && !s.asking && (
+          <ErrorNote error={checkError} className="mt-2 wrap-anywhere" />
+        )}
       </div>
       {s.asking && (
         <div className="space-y-2 rounded-md border border-line p-3 wrap-anywhere">
@@ -231,15 +245,16 @@ function Detail({
             label={t("On")}
             hint={t("When it is off, nothing starts it and agents do not see its tools.")}
           />
+          {failure && <ErrorNote error={failure} className="wrap-anywhere" />}
           <div className="flex flex-wrap gap-1.5">
             <OfferServer server={s} disabled={pending || waiting || !!s.asking || !allowed} />
             <Button
               size="sm"
               disabled={!available || waiting || !!needsLogin}
               busy={test.isPending}
-              onClick={() => test.mutate({ id: s.id }, { onError: refresh })}
+              onClick={check}
             >
-              {!http && s.state === "failed" ? t("Retry check") : t("Check")}
+              {failure ? t("Retry check") : t("Check")}
             </Button>
             {browser && !device && !s.signed_in && (
               <Button
@@ -279,6 +294,9 @@ function Detail({
               {t("Remove")}
             </Button>
           </div>
+          {failure && hasOutput && available && (
+            <Output key={JSON.stringify([s.workspace_id, s.id, s.updated_at])} id={s.id} />
+          )}
           {device && !s.signed_in && active && !s.asking && (
             <GitHubDevice server={s} disabled={pending} refresh={refresh} />
           )}
@@ -355,9 +373,6 @@ function Detail({
           </List>
         )}
       </Section>
-      {owner && hasOutput && !http && available && (
-        <Output key={JSON.stringify([s.state, s.updated_at])} id={s.id} />
-      )}
     </div>
   );
 }

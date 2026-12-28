@@ -116,13 +116,15 @@ export function Output({ id }: { id: string }) {
 function outputHint(line: unknown): string[] {
   switch (line) {
     case "The program reported a missing dependency.":
-      return [t("The program reported a missing dependency.")];
+      return [t("The program reported a missing dependency. Check its installation instructions.")];
     case "The program reported a permission problem.":
-      return [t("The program reported a permission problem.")];
+      return [t("The program reported a permission problem. Check its file and folder permissions.")];
     case "The program reported a missing file.":
-      return [t("The program reported a missing file.")];
+      return [t("The program reported a missing file. Check the working folder and arguments.")];
     case "The program reported that an address is already in use.":
-      return [t("The program reported that an address is already in use.")];
+      return [
+        t("The program reported that an address is already in use. Check whether another copy is running."),
+      ];
     case "The program wrote to its error output.":
       return [t("The program wrote to its error output.")];
     default:

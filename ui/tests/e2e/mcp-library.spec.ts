@@ -45,10 +45,7 @@ test("preview a local resource and a prompt without sharing either with a chat",
   await field.fill("Riya");
   await expect(library.getByText(/Hello Asha/)).toHaveCount(0);
   expect(await app.call("conversations.list", {}, ws)).toEqual([]);
-  await panel.getByRole("button", { name: "Show server output" }).click();
-  await expect(panel.getByText("No recent output.")).toBeVisible();
-  await panel.getByRole("button", { name: "Hide server output" }).click();
-  await expect(panel.getByText("No recent output.")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Show server output" })).toHaveCount(0);
   await panel.getByRole("switch", { name: "On" }).click();
   await expect(check).toBeDisabled();
   await expect(library).toHaveCount(0);
@@ -72,11 +69,17 @@ test("a failed local start notifies the owner and exposes only a diagnostic summ
   await expect(panel.getByRole("alert")).toContainText("before answering");
   await expect(page.getByText("broken could not start", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Review tool server" })).toBeVisible();
+  // A reopened panel gets the next step from the saved failure, outside the original Check action.
+  await app.open(page, "/connections?panel=mcp:" + id, ws);
+  const failure = panel.getByRole("alert");
+  await expect(failure).toContainText("before answering");
+  await expect(failure).toContainText("using standard input and output");
+  await expect(panel.getByRole("button", { name: "Retry check" })).toBeVisible();
   await expect(panel.getByRole("region", { name: "Server library" })).toHaveCount(0);
   await expect(panel).not.toContainText("missing dependency");
   await panel.getByRole("button", { name: "Show server output" }).click();
   await expect(panel.getByRole("list", { name: "Server output summary" })).toContainText(
-    "missing dependency",
+    "missing dependency. Check its installation instructions.",
   );
   await expect(page.getByText(/private-module-name/)).toHaveCount(0);
   await panel.getByRole("button", { name: "Hide server output" }).click();
@@ -87,8 +90,8 @@ test("a failed local start notifies the owner and exposes only a diagnostic summ
   );
   await panel.getByRole("button", { name: "Retry check", exact: true }).click();
   await expect(panel.getByRole("region", { name: "Server library" })).toBeVisible();
-  await panel.getByRole("button", { name: "Show server output" }).click();
-  await expect(panel.getByText("No recent output.")).toBeVisible();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Show server output" })).toHaveCount(0);
 });
 
 test("failed and malformed library responses can be retried", async ({ page, app }) => {

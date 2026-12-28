@@ -5,6 +5,7 @@ import { said } from "@/i18n/said";
 import { dismissToast, toast } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useOwner } from "@/shell/role";
+import { canReviewStartup, previousStartupFailure, startupRecovery } from "./startup-recovery";
 
 export function ServerStartNotices() {
   const owner = useOwner() === true;
@@ -43,20 +44,11 @@ export function ServerStartNotices() {
     void call("mcp.list", {}, signal)
       .then((servers) => {
         const server = servers.find((s) => s.id === event.entity_id);
-        if (
-          signal.aborted ||
-          !server?.enabled ||
-          server.restricted ||
-          server.asking ||
-          server.offered?.current === false ||
-          server.state !== "failed" ||
-          server.transport.kind !== "stdio" ||
-          !server.last_error
-        )
-          return;
+        if (signal.aborted || !server || !canReviewStartup(server) || server.state !== "failed") return;
+        const failure = startupRecovery(server.last_error) ?? previousStartupFailure;
         const id = toast({
           title: t("{name} could not start", { name: server.title }),
-          about: said(server.last_error),
+          about: said(failure.message),
           about_key: "mcp-startup",
           tone: "trouble",
           stay: true,

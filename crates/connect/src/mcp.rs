@@ -9,6 +9,7 @@ pub(crate) mod accounts;
 pub(crate) mod catalog;
 pub(crate) mod choice;
 mod diagnostics;
+mod dispatch;
 pub(crate) mod email;
 mod events;
 mod forms;
@@ -652,16 +653,16 @@ impl Manager {
         }
     }
     async fn output(&self, ctx: &Ctx, ws: &str, id: &str) -> Result<Vec<String>> {
-        let running = self.running.lock().await;
+        let _running = self.running.lock().await;
         // Removal, switching off and offer revocation can commit while a
         // process is still winding down. Read access follows the saved server.
         let server = ctx.read(|db| get(db, ws, id))?;
         server.ensure_enabled()?;
-        if server.asking.is_some() || !matches!(server.transport, Transport::Stdio { .. }) {
+        if server.state != McpServerState::Failed
+            || server.asking.is_some()
+            || !matches!(server.transport, Transport::Stdio { .. })
+        {
             return Ok(Vec::new());
-        }
-        if let Some(r) = running.get(id) {
-            return Ok(r.output.summary());
         }
         Ok(self
             .failed_output
@@ -1027,6 +1028,7 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
         get(tx, ws, id)
     })?;
     active.listed = Some(version);
+    active.output.ready();
     Ok(result)
 }
 
@@ -1174,8 +1176,13 @@ async fn call_bound(
         restrictions::Live::new(ctx, &current).check()?;
         let _request = client.service().lookup(ctx, s, t);
         let request = CallToolRequestParams::new(t.name.clone()).with_arguments(args.clone());
-        let call = routing::call(&client, ctx, &current, current_tool, request, parameters.as_ref());
-        let r = match tokio::time::timeout(CALL_TIMEOUT, call).await {
+        let pending = dispatch::Pending::new(ctx, &current, current_tool);
+        let call = routing::call(&client, ctx, &current, current_tool, request, parameters.as_ref(), &pending);
+        let reply = tokio::time::timeout(CALL_TIMEOUT, call).await;
+        if let Some(e) = pending.rejection() {
+            return Err(e);
+        }
+        let r = match reply {
             Ok(Ok(r)) => r,
             Ok(Err(rmcp::ServiceError::ResponseTooLarge { .. })) => {
                 return Err(Error::unavailable("The tool sent a result too large to open."));
