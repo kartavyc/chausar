@@ -131,7 +131,6 @@ export const hi: Words = {
   "That saved team no longer exists.": "वह सहेजी हुई टीम अब मौजूद नहीं है।",
   "View team integration settings": "टीम के इंटीग्रेशन की सेटिंग देखें",
   "Change team integration settings": "टीम के इंटीग्रेशन की सेटिंग बदलें",
-  "Only the owner can manage team integration settings.": "सिर्फ़ मालिक टीम के इंटीग्रेशन की सेटिंग बदल सकते हैं।",
   "Read your follow-up decisions": "अपने फ़ॉलो-अप के फ़ैसले पढ़ें",
   "Change your follow-up": "अपना फ़ॉलो-अप बदलें",
   "This follow-up changed. Refresh the list and review it again.":
