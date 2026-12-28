@@ -3,18 +3,20 @@
 use super::{Agent, AgentState, AgentUpdate, Avatar, Notify, in_workspace, update, validated_patch, yes};
 use crate::conversation::{self, ConversationKind, ConversationState};
 use crate::run::{self, Run, RunState};
-use chausar_kernel::approval::{self, ApprovalState};
+use chausar_kernel::approval::{self, Approval, ApprovalState, RecoverCommittedApproval};
 use chausar_kernel::shown::Shown;
-use chausar_kernel::{Actor, Autonomy, Code, Ctx, DONE, Effect, Error, Facts, Op, Result, Setup};
+use chausar_kernel::{Actor, Autonomy, Code, Ctx, DONE, Effect, Error, Facts, NewEvent, Op, Result, Setup};
 use chausar_providers::runtime::Effort;
 use chausar_providers::{Choice, ProviderHub};
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 pub(crate) const OP: &str = "agents.propose_profile";
+const COMMITTED: &str = "profile_proposal_committed";
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -107,6 +109,26 @@ fn source(c: &Ctx, db: &Connection, ws: &str) -> Result<Run> {
 
 fn stale() -> Error {
     Error::conflict("The profile proposal is out of date. Ask the agent for a new proposal.")
+}
+
+fn request_digest(a: &Approval) -> Result<String> {
+    Ok(approval::request_digest(&a.workspace_id, &serde_json::to_string(&a.actor)?, OP, &a.input))
+}
+
+fn committed(db: &Connection, a: &Approval) -> Result<Option<Value>> {
+    let (Some(target), Some(review)) = (a.input["id"].as_str(), a.facts.bound.as_deref()) else {
+        return Ok(None);
+    };
+    if a.facts.object_id.as_deref() != Some(target) {
+        return Ok(None);
+    }
+    let found = db
+        .prepare_cached(
+            "SELECT 1 FROM events WHERE entity_id=? AND workspace_id=? AND topic='approvals' AND kind=?
+               AND data->>'$.agent_id'=? AND data->>'$.request'=? AND data->>'$.review'=?",
+        )?
+        .exists(params![a.id, a.workspace_id, COMMITTED, target, request_digest(a)?, review])?;
+    found.then(|| serde_json::to_value(DONE).map_err(Into::into)).transpose()
 }
 
 fn revision(a: &Agent) -> String {
@@ -236,6 +258,7 @@ fn review(old: &Agent, i: &AgentUpdate) -> Result<Vec<Shown>> {
 }
 
 pub(super) fn register(s: &mut Setup) {
+    s.provide(Arc::new(RecoverCommittedApproval(OP, committed)));
     s.ops.add(
         Op::new(Effect::Admin, OP, "Review agent profile changes")
             .describe("Propose an exact edit to a teammate's profile at the owner's request in chat. Use agents.list for the agent ID and providers.list for connected AI accounts and their models. Include only the requested fields. The owner decides whether to save the proposal.")
@@ -269,6 +292,10 @@ pub(super) fn register(s: &mut Setup) {
                 if a.tool != OP || a.state != ApprovalState::Approved || a.actor != c.actor || a.workspace_id != ws {
                     return Err(stale());
                 }
+                let Some(review) = a.facts.bound.as_deref() else { return Err(stale()) };
+                if a.facts.object_id.as_deref() != Some(i.id.as_str()) {
+                    return Err(stale());
+                }
                 source(&c, tx, ws)?;
                 let old = target(tx, ws, &i.id)?;
                 if a.facts.content.as_deref() != Some(revision(&old).as_str()) {
@@ -277,6 +304,13 @@ pub(super) fn register(s: &mut Setup) {
                 let patch = i.patch(&old);
                 validate(&c, tx, ws, &old, &patch)?;
                 let agent = update(tx, ws, patch, None)?;
+                // The settings and any turn fences commit together. The approval stays open while
+                // the native program drains, but another engine can recognize the committed edit.
+                tx.emit(NewEvent::new(ws, "approvals", COMMITTED, id, json!({
+                    "agent_id": agent.id,
+                    "request": request_digest(&a)?,
+                    "review": review,
+                })))?;
                 Ok((old, agent))
             }).await?;
             Ok(DONE)

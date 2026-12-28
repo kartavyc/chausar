@@ -1,7 +1,7 @@
 //! Exceptions that need the owner. An approval stores the exact call, so saying yes runs that call
 //! and nothing else, once, even after a restart.
 
-use crate::clock::{DAY, HOUR, Ms};
+use crate::clock::{DAY, HOUR, Ms, SECOND};
 use crate::db::{Tx, json_col, new_id};
 use crate::error::{Code, Error, Result};
 use crate::event::NewEvent;
@@ -9,11 +9,12 @@ use crate::job::{JobCtx, JobHandler, NewJob, Outcome};
 use crate::kernel::{Actor, Ctx, Kernel};
 use crate::op::{Effect, Facts};
 use crate::policy::{self, Decision, Limits, PolicyInput, Question, Rule, Scope};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::fs::{File, TryLockError};
 
 pub mod native;
 
@@ -67,6 +68,13 @@ pub struct RecheckFollowUps(pub fn(&Ctx, &Tx, &Approval) -> Result<Value>);
 /// Record who answered for a consumer of the decision, in the transaction that accepts it.
 /// The actor on the approval is the requester. Later approval events can be emitted by jobs.
 pub struct RecordAnswerOrigin(pub fn(&Ctx, &Tx, &Approval) -> Result<()>);
+
+/// Recover a tool's committed result before rechecking the records it already changed. The
+/// reader must verify durable proof tied to the exact request and return only its saved result.
+pub struct RecoverCommittedApproval(
+    pub &'static str,
+    pub fn(&Connection, &Approval) -> Result<Option<Value>>,
+);
 
 /// `facts` as they are stored. Forgetting a person once put a mark in place of the whole stamp of
 /// their record, and such a question must still open, or the list it stands in would not: a stamp
@@ -592,6 +600,24 @@ pub(crate) fn complete(tx: &Tx, id: &str, out: &Result<Value>) -> Result<()> {
     Ok(())
 }
 
+async fn finish(k: &Kernel, req: Approval) -> Result<Outcome> {
+    let ctx = k.ctx(req.actor.clone(), Some(&req.workspace_id)).under(&req.id);
+    let out = run_approved(&ctx, &req).await;
+    k.db().write(|tx| complete(tx, &req.id, &out))?;
+    Outcome::done()
+}
+
+fn execution_lock(k: &Kernel, id: &str) -> Result<Option<File>> {
+    let path = k.home().dir("approval-locks")?.join(hex::encode(Sha256::digest(id)));
+    let file = File::options().read(true).write(true).create(true).truncate(false).open(path)?;
+    // Keep the inode in place across engines. The OS releases the lock if the engine exits.
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e.into()),
+    }
+}
+
 #[async_trait::async_trait]
 impl JobHandler for ApprovedCall {
     async fn run(&self, job: JobCtx) -> Result<Outcome> {
@@ -600,10 +626,42 @@ impl JobHandler for ApprovedCall {
         if req.state != ApprovalState::Approved {
             return Outcome::done();
         }
-        let ctx = job.k.ctx(req.actor.clone(), Some(&req.workspace_id)).under(&id);
-        let out = run_approved(&ctx, &req).await;
-        job.k.db().write(|tx| complete(tx, &id, &out))?;
-        Outcome::done()
+        let Some(recovery) = job.k.ext::<RecoverCommittedApproval>().filter(|r| r.0 == req.tool) else {
+            return finish(&job.k, req).await;
+        };
+        if job.job.workspace_id.as_deref() != Some(req.workspace_id.as_str()) {
+            return Err(Error::not_found("request", &id));
+        }
+        let Some(lock) = execution_lock(&job.k, &id)? else {
+            return Ok(Outcome::Wait { key: format!("approval:{id}"), until: Some(job.k.now() + SECOND) });
+        };
+        let k = job.k.clone();
+        // Hold the lock through completion even if shutdown cancels the job while the tool drains.
+        tokio::spawn(async move {
+            let _lock = lock;
+            let pending = k.db().write(|tx| {
+                let current = get(tx, &id)?;
+                if current.tool != req.tool
+                    || current.workspace_id != req.workspace_id
+                    || current.actor != req.actor
+                {
+                    return Err(Error::not_found("request", &id));
+                }
+                if current.state != ApprovalState::Approved {
+                    return Ok(None);
+                }
+                if let Some(result) = (recovery.1)(tx, &current)? {
+                    complete(tx, &id, &Ok(result))?;
+                    return Ok(None);
+                }
+                Ok(Some(current))
+            })?;
+            match pending {
+                Some(req) => finish(&k, req).await,
+                None => Outcome::done(),
+            }
+        })
+        .await?
     }
 }
 pub(crate) struct ApprovalExpiry;

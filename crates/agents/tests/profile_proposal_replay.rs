@@ -1,0 +1,202 @@
+mod common;
+
+use chausar_kernel::approval::{self, Approval, ApprovalState};
+use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, NewEvent, Result, testkit};
+use chausar_providers::runtime::{Capabilities, Ended, ModelInfo, Runtime, TurnEvent, TurnRequest};
+use chausar_providers::testkit::{PROVIDER, Scripted, Step};
+use chausar_providers::{ProviderHub, claude};
+use common::{Desk, id, text};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::fs::File;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
+
+const PROPOSE: &str = "agents.propose_profile";
+const DEADLINE: Duration = Duration::from_secs(8);
+
+struct Running {
+    run: String,
+    cancel: CancellationToken,
+    exit: oneshot::Sender<()>,
+}
+
+struct Native(mpsc::UnboundedSender<Running>);
+
+#[async_trait::async_trait]
+impl Runtime for Native {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities { executes: true, ..Scripted::echo().capabilities() }
+    }
+
+    async fn models(&self) -> Result<Vec<ModelInfo>> {
+        Scripted::echo().models().await
+    }
+
+    async fn turn(&self, req: TurnRequest, _: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        assert!(req.own_tools);
+        let (exit, release) = oneshot::channel();
+        let _ = self.0.send(Running { run: req.run_id, cancel: req.cancel, exit });
+        let _ = release.await;
+        Err(Error::new(Code::Cancelled, "The sample program stopped."))
+    }
+}
+
+fn approval(k: &Kernel, id: &str) -> Approval {
+    k.db().read(|db| approval::get(db, id)).unwrap()
+}
+
+async fn proposer(d: &Desk) -> Ctx {
+    let author = id(&d.ok("agents.create", json!({"name":"Sample proposer","provider_id":PROVIDER})).await);
+    d.brain.then([Step::Hang]);
+    let chat = id(&d.ok("conversations.create", json!({"agent_ids":[author]})).await);
+    let run = text(&d.say(&chat, "Review this profile change.").await, "run_id");
+    testkit::eventually("the proposer is running", || d.brain.seen().iter().any(|turn| turn.run_id == run))
+        .await;
+    d.k.ctx(Actor::Agent { agent_id: author, run_id: run }, Some(d.owner().workspace().unwrap()))
+}
+
+fn demotion(target: &str) -> Value {
+    json!({"id":target,"changes":{"autonomy":"suggest"}})
+}
+
+async fn proposal(proposer: &Ctx, target: &str) -> String {
+    let error = proposer.call(PROPOSE, demotion(target)).await.unwrap_err();
+    assert_eq!(error.code, Code::ApprovalRequired, "{error:?}");
+    text(&error.data.unwrap(), "approval_id")
+}
+
+async fn approve(d: &Desk, id: &str) {
+    let decision = d.ok("approvals.answer", json!({"id":id,"seen":testkit::seen(id),"approve":true})).await;
+    assert_eq!(decision["state"], "approved");
+}
+
+async fn draining() -> (Desk, Running, String, String) {
+    let (started, mut running) = mpsc::unbounded_channel();
+    let brain = Scripted::echo();
+    let hub = ProviderHub::empty();
+    hub.add(PROVIDER, "Sample writer", brain.clone());
+    hub.add(claude::ID, "Sample native program", Arc::new(Native(started)));
+    let d = Desk::on(hub, brain).await;
+    let target = id(&d
+        .ok(
+            "agents.create",
+            json!({
+                "name":"Sample worker", "provider_id":claude::ID, "autonomy":"autonomous"
+            }),
+        )
+        .await);
+    let chat = id(&d.ok("conversations.create", json!({"agent_ids":[target]})).await);
+    let run = text(&d.say(&chat, "Sample native work.").await, "run_id");
+    let program = timeout(DEADLINE, running.recv()).await.unwrap().unwrap();
+    assert_eq!(program.run, run);
+    let card = proposal(&proposer(&d).await, &target).await;
+    approve(&d, &card).await;
+    timeout(DEADLINE, program.cancel.cancelled()).await.unwrap();
+    assert_eq!(approval(&d.k, &card).state, ApprovalState::Approved);
+    assert_eq!(d.run(&run).await["state"], "failed");
+    (d, program, target, card)
+}
+
+async fn wait_for_replay(k: &Kernel, card: &str) {
+    let key = format!("approval:{card}");
+    let sql = "SELECT 1 FROM jobs WHERE kind='kernel.approved_call' AND state='waiting' AND wait_for=?";
+    testkit::eventually("approval replay is waiting for the active drain", || {
+        k.db().read(|db| Ok(db.prepare(sql)?.exists([&key])?)).unwrap()
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crash_during_native_drain_recovers_the_profile_approval_once() {
+    let (d, program, target, card) = draining().await;
+    let d = d.crash().await;
+    testkit::eventually("the committed approval is recovered", || {
+        approval(&d.k, &card).state == ApprovalState::Done
+    })
+    .await;
+    assert_eq!(approval(&d.k, &card).result, Some(json!({"ok":true})));
+    assert_eq!(d.run(&program.run).await["state"], "failed");
+    assert_eq!(d.ok("agents.get", json!({"id":target})).await["autonomy"], "suggest");
+    let events = d.k.db().events_after(0, 10_000).unwrap();
+    assert_eq!(
+        events.iter().filter(|e| e.entity_id == target && e.topic == "agents" && e.kind == "updated").count(),
+        1
+    );
+    assert_eq!(
+        events.iter().filter(|e| e.entity_id == program.run && e.kind == "native_tools_revoked").count(),
+        1
+    );
+    let _ = program.exit.send(());
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_kernel_cannot_settle_a_profile_approval_while_the_program_drains() {
+    let (d, program, _, card) = draining().await;
+    let second = testkit::open(d.home.clone(), d.clock.clone(), common::modules(&d.brain, &d.world));
+    second.start().await.unwrap();
+    wait_for_replay(&second, &card).await;
+    assert_eq!(approval(&second, &card).state, ApprovalState::Approved);
+    program.exit.send(()).unwrap();
+    testkit::eventually("the live drain settles the approval", || {
+        approval(&second, &card).state == ApprovalState::Done
+    })
+    .await;
+    assert_eq!(approval(&second, &card).result, Some(json!({"ok":true})));
+    second.shutdown().await;
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_foreign_commit_marker_cannot_rescue_a_stale_profile_approval() {
+    let d = Desk::new(Scripted::echo()).await;
+    let target = id(&d.ok("agents.create", json!({"name":"Sample worker","autonomy":"autonomous"})).await);
+    d.clock.advance(1);
+    let foreign = id(&d.ok("workspaces.create", json!({"name":"Other sample team","kind":"business"})).await);
+    let other = d.k.ctx(Actor::Owner, Some(&foreign));
+    let foreign_agent = id(&other.call("agents.create", json!({"name":"Other worker"})).await.unwrap());
+    let author = proposer(&d).await;
+    assert_eq!(author.call(PROPOSE, demotion(&foreign_agent)).await.unwrap_err().code, Code::NotFound);
+    let card = proposal(&author, &target).await;
+
+    let path = d.home.dir("approval-locks").unwrap().join(hex::encode(Sha256::digest(&card)));
+    let lock = File::create(path).unwrap();
+    lock.try_lock().unwrap();
+    approve(&d, &card).await;
+    wait_for_replay(&d.k, &card).await;
+    d.ok("agents.update", json!({"id":target,"name":"Edited after review"})).await;
+    let approved = approval(&d.k, &card);
+    let digest = approval::request_digest(
+        &approved.workspace_id,
+        &serde_json::to_string(&approved.actor).unwrap(),
+        PROPOSE,
+        &approved.input,
+    );
+    d.k.db()
+        .write(|tx| {
+            tx.emit(NewEvent::new(
+                &foreign,
+                "approvals",
+                "profile_proposal_committed",
+                &card,
+                json!({
+                    "agent_id": target,
+                    "review": approved.facts.bound,
+                    "request": digest,
+                }),
+            ))?;
+            Ok(())
+        })
+        .unwrap();
+    drop(lock);
+    d.clock.advance(2_000);
+    testkit::eventually("the stale approval fails", || approval(&d.k, &card).state == ApprovalState::Failed)
+        .await;
+    assert_eq!(approval(&d.k, &card).result.unwrap()["code"], "conflict");
+    assert_eq!(d.ok("agents.get", json!({"id":target})).await["autonomy"], "autonomous");
+    d.k.shutdown().await;
+}
