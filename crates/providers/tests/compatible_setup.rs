@@ -1,5 +1,7 @@
 //! Owner setup against disposable loopback fixtures on OS-assigned ports.
 mod support;
+#[path = "compatible_setup/verification.rs"]
+mod verification;
 
 use axum::{
     Json, Router,
@@ -439,7 +441,8 @@ async fn custom_protocol_failures_bound_discovery_and_never_switch_wires() {
                "protocol":"messages", "key":A_KEY, "test_model":"gateway-model"})
     };
     let oversized = op(&k, "providers.add", add("/oversized/v1")).await.unwrap_err();
-    assert_eq!(oversized.code, Code::Conflict);
+    assert_eq!(oversized.code, Code::Unavailable);
+    assert_eq!(oversized.data.unwrap()["reason"], "protocol");
     assert_eq!(server.count(), 0);
     {
         let asked = server.asked.lock().unwrap();

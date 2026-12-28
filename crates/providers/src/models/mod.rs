@@ -256,9 +256,14 @@ impl Api {
             .await
             .map_err(|e| http::failed(&e, peer).error)?;
         let response = http::check(response, peer, now()).await.map_err(|t| t.error)?;
-        compatible::read(response, key.as_ref(), usize::MAX)
-            .await
-            .ok_or_else(|| fault::protocol(&self.id, &self.name, "invalid or oversized model list"))
+        compatible::read(response, key.as_ref(), usize::MAX).await.map_err(|error| match error {
+            compatible::CatalogueError::Invalid => {
+                fault::protocol(&self.id, &self.name, "invalid or oversized model list")
+            }
+            compatible::CatalogueError::Provider(complaint) => {
+                http::sort(None, &complaint, None, peer, now()).error
+            }
+        })
     }
 
     async fn list(&self, refresh: bool) -> Result<Vec<ModelInfo>> {
@@ -548,7 +553,9 @@ impl Backend for Api {
                 self.not_running()
             }
             // A bare server without a model list can still answer. Only trying it tells.
-            Err(e) if self.kind == Kind::Compatible && e.code != Code::Unavailable => {
+            Err(e)
+                if self.kind == Kind::Compatible && !matches!(e.code, Code::Unavailable | Code::Timeout) =>
+            {
                 h.found = Found::Unproven;
                 let fix = Fix::new(FixKind::Test, "Choose a model by name and test it");
                 h.because(format!("{} does not list its models.", self.name), fix)

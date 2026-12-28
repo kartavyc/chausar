@@ -11,6 +11,10 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::Instant;
+
+pub(super) const CUSTOM_TEST_LIMIT: Duration = Duration::from_secs(15);
 
 #[derive(Deserialize, JsonSchema)]
 pub struct Add {
@@ -172,33 +176,58 @@ impl Desk {
         id: &str,
         model: String,
         candidate: Arc<dyn Backend>,
+        deadline: Instant,
     ) -> Result<RunUsage> {
-        let mut usage = None;
-        c.external(
-            "providers.add",
-            &new_id("probe"),
-            "Test an AI provider",
-            json!({"provider": id}),
-            || async {
-                match Self::probe(&c.k, workspace, id, Some(model), candidate).await {
-                    Ok(proof) => {
-                        usage = Some(proof);
-                        Dispatch::Confirmed(json!({"verified":true}))
+        let mut outcome = None;
+        let receipt = c
+            .external(
+                "providers.add",
+                &new_id("probe"),
+                "Test an AI provider",
+                json!({"provider": id}),
+                || async {
+                    if deadline <= Instant::now() {
+                        return Dispatch::Rejected(fault::answer_timeout());
                     }
-                    Err(e)
-                        if matches!(
-                            e.code,
-                            Code::Timeout | Code::Unavailable | Code::Cancelled | Code::Uncertain
-                        ) =>
-                    {
-                        Dispatch::Unknown("It did not answer in time.".into())
+                    match Self::probe(&c.k, workspace, id, Some(model), candidate, Some(deadline)).await {
+                        Ok(proof) => {
+                            outcome = Some(Ok(proof));
+                            Dispatch::Confirmed(json!({"verified":true}))
+                        }
+                        Err(e) if fault::why(&e) == Some(fault::reason::EMPTY_ANSWER) => {
+                            // A reply arrived, but it did not verify the model.
+                            outcome = Some(Err(e));
+                            Dispatch::Confirmed(json!({"verified":false}))
+                        }
+                        Err(e)
+                            if matches!(
+                                e.code,
+                                Code::Timeout | Code::Unavailable | Code::Cancelled | Code::Uncertain
+                            ) =>
+                        {
+                            let message = e.message.clone();
+                            outcome = Some(Err(e));
+                            Dispatch::Unknown(message)
+                        }
+                        Err(e) => Dispatch::Rejected(e),
                     }
-                    Err(e) => Dispatch::Rejected(e),
+                },
+            )
+            .await;
+        match (receipt, outcome) {
+            (Ok(_), Some(outcome)) => outcome,
+            (Err(mut error), Some(Err(cause))) if error.code == Code::Uncertain => {
+                error.message = cause.message;
+                if cause.code == Code::Timeout
+                    && let Some(data) = &mut error.data
+                {
+                    data["reason"] = json!("timeout");
                 }
-            },
-        )
-        .await?;
-        usage.ok_or_else(|| Error::unavailable("It did not answer in time."))
+                Err(error)
+            }
+            (Err(error), _) => Err(error),
+            (Ok(_), None) => Err(Error::internal("model test receipt has no outcome")),
+        }
     }
     pub async fn forget(&self, c: &Ctx, id: &str) -> Result<()> {
         c.write(|tx| {

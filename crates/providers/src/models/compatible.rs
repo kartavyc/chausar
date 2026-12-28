@@ -3,7 +3,7 @@
 use super::{
     chat::{Chat, Flavour},
     http,
-    wire::Wire,
+    wire::{Complaint, Wire, complaint},
 };
 use crate::{fault, runtime::ModelInfo};
 use chausar_kernel::Secret;
@@ -20,39 +20,50 @@ pub(crate) fn valid_id(id: &str) -> bool {
         && fault::scrub(id) == id
 }
 
-pub(crate) async fn read(response: Response, key: Option<&Secret>, limit: usize) -> Option<Vec<ModelInfo>> {
-    parse(&http::limited_body(response).await?, key, limit)
+#[derive(Debug)]
+pub(crate) enum CatalogueError {
+    Invalid,
+    Provider(Complaint),
 }
 
-fn parse(body: &[u8], key: Option<&Secret>, limit: usize) -> Option<Vec<ModelInfo>> {
-    let page: Value = serde_json::from_slice(body).ok()?;
+pub(crate) async fn read(
+    response: Response,
+    key: Option<&Secret>,
+    limit: usize,
+) -> Result<Vec<ModelInfo>, CatalogueError> {
+    let body = http::limited_body(response).await.ok_or(CatalogueError::Invalid)?;
+    parse(&body, key, limit)
+}
+
+fn parse(body: &[u8], key: Option<&Secret>, limit: usize) -> Result<Vec<ModelInfo>, CatalogueError> {
+    let page: Value = serde_json::from_slice(body).map_err(|_| CatalogueError::Invalid)?;
     // Some gateways answer failures with HTTP 200 and include diagnostic data beside the error.
     if !page["error"].is_null() {
-        return None;
+        return Err(CatalogueError::Provider(complaint(&page)));
     }
     // A compatible model catalogue must use one of the list envelopes we already understand.
-    page.get("data").or_else(|| page.get("models"))?.as_array()?;
+    if !page.get("data").or_else(|| page.get("models")).is_some_and(Value::is_array) {
+        return Err(CatalogueError::Invalid);
+    }
     let key = key.map(Secret::expose).filter(|key| !key.is_empty());
     let contains_key = |text: &str| key.is_some_and(|key| fault::contains_key(text, key));
     let mut seen = HashSet::new();
-    Some(
-        Chat(Flavour::Other)
-            .models(&page)
-            .into_iter()
-            .filter(|m| valid_id(&m.id) && !contains_key(&m.id) && seen.insert(m.id.clone()))
-            .take(limit)
-            .map(|mut m| {
-                if m.name.len() > 256
-                    || m.name.chars().any(char::is_control)
-                    || contains_key(&m.name)
-                    || fault::scrub(&m.name) != m.name
-                {
-                    m.name.clone_from(&m.id);
-                }
-                m
-            })
-            .collect(),
-    )
+    Ok(Chat(Flavour::Other)
+        .models(&page)
+        .into_iter()
+        .filter(|m| valid_id(&m.id) && !contains_key(&m.id) && seen.insert(m.id.clone()))
+        .take(limit)
+        .map(|mut m| {
+            if m.name.len() > 256
+                || m.name.chars().any(char::is_control)
+                || contains_key(&m.name)
+                || fault::scrub(&m.name) != m.name
+            {
+                m.name.clone_from(&m.id);
+            }
+            m
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -76,8 +87,8 @@ mod tests {
         assert_eq!(list.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["preferred", "other"]);
         assert_eq!(list[0].name, "preferred");
         assert_eq!(list[1].name, "other");
-        assert!(parse(br#"{"status":"ok"}"#, None, usize::MAX).is_none());
-        assert!(parse(br#"{"error":"fixture","data":[{"id":"not-a-model"}]}"#, None, 200).is_none());
+        assert!(parse(br#"{"status":"ok"}"#, None, usize::MAX).is_err());
+        assert!(parse(br#"{"error":"fixture","data":[{"id":"not-a-model"}]}"#, None, 200).is_err());
         let data: Vec<_> = (0..300).map(|i| json!({"id": format!("model-{i}")})).collect();
         assert_eq!(parse(json!({"data":data}).to_string().as_bytes(), None, 200).unwrap().len(), 200);
     }

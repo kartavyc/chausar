@@ -108,7 +108,7 @@ impl Desk {
             "Test an AI provider",
             serde_json::json!({"provider":i.id,"revision":i.revision}),
             || async {
-                match Self::probe(&c.k, &workspace, &i.id, Some(i.model.clone()), api.clone()).await {
+                match Self::probe(&c.k, &workspace, &i.id, Some(i.model.clone()), api.clone(), None).await {
                     Ok(usage) => {
                         verified = Some(Ok(usage));
                         Dispatch::Confirmed(serde_json::json!({"verified":true}))

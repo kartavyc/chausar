@@ -195,7 +195,12 @@ pub fn sort(
     p: Peer<'_>,
     now: Ms,
 ) -> Trouble {
-    let n = status.map_or(0, |s| s.as_u16());
+    let n = match status {
+        Some(status) => status.as_u16(),
+        // Compatible gateways can put an HTTP-style status in an otherwise successful response.
+        None if p.private => c.code.parse::<u16>().unwrap_or_default(),
+        None => 0,
+    };
     if p.native_openrouter
         && let Some(error) = super::openrouter::spend_error(p.id, n, c)
     {
@@ -240,13 +245,23 @@ pub fn sort(
         "insufficient credits",
         "budget",
     ];
-    if n == 402 || said(&broke) {
+    if n == 402
+        || said(&broke)
+        || p.private && said(&["doesn't have any credits", "out of credits", "exceeded your current quota"])
+    {
         return last(fault::spent(p.id, p.name));
     }
-    if n == 401 || said(&["authentication", "invalid_api_key", "api key not valid", "api_key_invalid"]) {
+    if n == 401
+        || said(&["authentication", "invalid_api_key", "api key not valid", "api_key_invalid"])
+        || p.private && said(&["invalid api key", "incorrect api key"])
+    {
         return last(fault::bad_key(p.id, p.name));
     }
-    if n == 404 && said(&["model"]) || said(&["model_not_found", "not a valid model"]) {
+    if n == 404 && said(&["model"])
+        || said(&["model_not_found", "not a valid model"])
+        || p.private
+            && said(&["unsupported model", "unknown model", "model not found", "model does not exist"])
+    {
         return last(fault::no_model(p.id, p.name, p.model.filter(|_| !p.private)));
     }
     if said(&[
@@ -271,8 +286,11 @@ pub fn sort(
     if n == 403 {
         return last(fault::bad_key(p.id, p.name));
     }
+    let timed_out =
+        p.private && (matches!(n, 408 | 504) || said(&["timeout", "timed out", "deadline_exceeded"]));
     let passing = matches!(n, 408 | 409 | 425) || n >= 500;
     if passing
+        || timed_out
         || said(&[
             "overloaded",
             "server_error",
@@ -285,7 +303,8 @@ pub fn sort(
         ])
     {
         let again = (n != 501).then_some(wait.unwrap_or_default()).filter(|w| *w <= PATIENCE);
-        return Trouble { error: fault::down(p.id, p.name).detail(&detail), again, said: None };
+        let error = if timed_out { fault::answer_timeout() } else { fault::down(p.id, p.name) };
+        return Trouble { error: error.detail(&detail), again, said: None };
     }
     if status.is_none() {
         // A complaint in the middle of a stream that we cannot place.
@@ -297,6 +316,14 @@ pub fn sort(
 pub fn failed(e: &reqwest::Error, p: Peer<'_>) -> Trouble {
     let detail =
         if p.private { p.detail("").to_owned() } else { fault::scrub(&format!("{:?}", e.without_url_ref())) };
+    if p.private && e.is_timeout() {
+        let error = fault::answer_timeout().detail(detail);
+        return if e.is_connect() && p.place != Place::Online {
+            Trouble::last(error)
+        } else {
+            Trouble::passing(error)
+        };
+    }
     if !e.is_connect() {
         return Trouble::passing(fault::down(p.id, p.name).detail(detail));
     }

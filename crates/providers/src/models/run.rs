@@ -161,6 +161,14 @@ pub(super) async fn turn(
         if mode == Mode::OneRequest && (reply.stop == Stop::Paused || !reply.calls.is_empty()) {
             return Err(fault::protocol(api.id(), api.name(), "A one-shot answer requested another turn."));
         }
+        if api.verify_model
+            && api.kind == super::Kind::Compatible
+            && reply.calls.is_empty()
+            && matches!(reply.stop, Stop::Done | Stop::Cut)
+            && reply.texts.iter().all(|(_, text)| text.trim().is_empty())
+        {
+            return Err(fault::empty_answer());
+        }
         // An ordinary answer can infer the name from the request. A selection
         // check needs the server itself to report the exact model that answered.
         if api.verify_model
@@ -445,6 +453,7 @@ impl Turn<'_> {
         let response = http::check(sent, peer, now()).await?;
         let mut stream = Events::new(response, idle);
         let mut reader = self.wire.reader();
+        let mut has_text = false;
         loop {
             let data = match stream.next().await {
                 Ok(Some(d)) => d,
@@ -454,7 +463,13 @@ impl Turn<'_> {
                 }
             };
             let pieces = reader.on(&data).map_err(|c| http::sort(None, &c, None, peer, now()))?;
-            for piece in pieces.into_iter().filter(|_| !quiet) {
+            for piece in pieces {
+                if let Piece::Text { text, .. } = &piece {
+                    has_text |= !text.trim().is_empty();
+                }
+                if quiet {
+                    continue;
+                }
                 let e = match piece {
                     Piece::Text { part, text } => {
                         *shown = true;
@@ -467,7 +482,12 @@ impl Turn<'_> {
                 let _ = self.events.send(e).await;
             }
         }
-        let cut = || Trouble::passing(fault::lost(peer.id, peer.name).detail("the stream ended early"));
+        let cut = || {
+            if peer.private && self.mode == Mode::NoRetry && !has_text {
+                return Trouble::last(fault::empty_answer());
+            }
+            Trouble::passing(fault::lost(peer.id, peer.name).detail("the stream ended early"))
+        };
         reader.finish().ok_or_else(cut)
     }
     fn item(&self, part: usize) -> String {

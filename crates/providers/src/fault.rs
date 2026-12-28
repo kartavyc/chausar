@@ -10,6 +10,7 @@ pub mod reason {
     pub const CONTEXT_FULL: &str = "context_full";
     /// The program or connection died mid-turn. The same session can be resumed.
     pub const LOST: &str = "lost";
+    pub const EMPTY_ANSWER: &str = "empty_answer";
     /// The adapter timed out restoring a saved session, before dispatching any input.
     pub const REOPEN_TIMEOUT: &str = "reopen_timeout";
     /// This computer has no internet.
@@ -65,6 +66,14 @@ pub fn down(provider: &str, name: &str) -> Error {
     let e = Error::unavailable(format!("{name} is not answering right now."))
         .recovery("Try again in a moment, or choose another provider.");
     with(e, provider, None)
+}
+pub fn answer_timeout() -> Error {
+    Error::new(Code::Timeout, "It did not answer in time.").recovery("Try again in a moment.")
+}
+pub fn empty_answer() -> Error {
+    Error::unavailable("It answered, but with nothing in it.")
+        .recovery("Try again, or choose another model.")
+        .data(json!({"reason": reason::EMPTY_ANSWER}))
 }
 /// An online service that could not be reached. `offline`: this computer has no internet at all.
 pub fn unreached(provider: &str, name: &str, offline: bool) -> Error {

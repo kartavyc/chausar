@@ -75,11 +75,11 @@ async fn probe(target: Target) -> LocalServer {
         match response.status() {
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => result.status = Status::KeyRequired,
             status if status.is_success() => match compatible::read(response, None, 200).await {
-                Some(models) => {
+                Ok(models) => {
                     result.models = models;
                     result.status = Status::Available;
                 }
-                None => result.status = Status::InvalidList,
+                Err(_) => result.status = Status::InvalidList,
             },
             _ => {}
         }

@@ -1,16 +1,18 @@
 //! `providers.*` and `usage.*`.
 
-use super::own::{Add, Hosts};
+use super::own::{Add, CUSTOM_TEST_LIMIT, Hosts};
 use super::selection::{Fallback, Pick};
 use super::store::{self, Provider, ProviderKind, ProviderState, Reach};
 use super::usage::{self, Span, UsageRow};
 use super::{Desk, Look, roster, why};
 use crate::backend::*;
 use crate::models;
+use crate::runtime::Runtime;
 use crate::{fault, hub::Choice};
 use chausar_kernel::{Actor, ById, Code, Ctx, DONE, Done, Effect, Empty, Error, Op, Result, Secret, Setup};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use tokio::time::Instant;
 
 #[derive(Deserialize, JsonSchema)]
 struct Detect {
@@ -262,17 +264,28 @@ impl Desk {
             reach.key_id = key.as_ref().map(|_| chausar_kernel::new_id("slot"));
         }
         let active_workspace = (p.connected && !new_client).then_some(workspace.as_str());
-        let exact_test = test_model.is_some();
-        let candidate: std::sync::Arc<dyn Backend> = if exact_test {
-            std::sync::Arc::new(
-                models::Api::new(&p.id, &p.name, api, &new_url, source)?
-                    .with_server_protocol(reach.protocol)
-                    .verify_model(),
-            )
+        let deadline = Instant::now() + CUSTOM_TEST_LIMIT;
+        let (candidate, health): (std::sync::Arc<dyn Backend>, _) = if let Some(model) = &test_model {
+            let candidate = models::Api::new(&p.id, &p.name, api, &new_url, source)?
+                .with_server_protocol(reach.protocol)
+                .verify_model();
+            // Keep the actual lookup error. A failed request proves nothing about the catalogue.
+            let models = tokio::time::timeout_at(deadline, candidate.models())
+                .await
+                .map_err(|_| fault::answer_timeout())??;
+            if !models.iter().any(|m| &m.id == model) {
+                return Err(Error::conflict("The server's model list changed. Check it and choose again.")
+                    .data(serde_json::json!({"need":"fresh_model_list"})));
+            }
+            let mut health = Health::new(Found::Proven);
+            health.models = models;
+            health.capabilities = Some(candidate.capabilities());
+            (std::sync::Arc::new(candidate), health)
         } else {
-            listed.build_candidate(&c.k, &reach, source, active_workspace)?
+            let candidate = listed.build_candidate(&c.k, &reach, source, active_workspace)?;
+            let health = candidate.check().await;
+            (candidate, health)
         };
-        let health = candidate.check().await;
         if health.found == Found::NeedsSignIn && (key.is_some() || moved || !p.connected) {
             // Nothing is saved, so a typo does not replace a key that works.
             let e =
@@ -305,18 +318,13 @@ impl Desk {
             }
             Ok(())
         };
-        if let Some(id) = &test_model
-            && (health.found != Found::Proven || !health.models.iter().any(|m| &m.id == id))
-        {
-            return Err(Error::conflict("The server's model list changed. Check it and choose again.")
-                .data(serde_json::json!({"need":"fresh_model_list"})));
-        }
         let proof = if let Some(model) = &test_model {
             c.read(unchanged)?;
-            Some(Self::probe_selected(c, &workspace, &p.id, model.clone(), candidate).await?)
+            Some(Self::probe_selected(c, &workspace, &p.id, model.clone(), candidate, deadline).await?)
         } else if manual.is_some() || (!compatible && p.reach.scoped && p.answered_at.is_some() && replacing)
         {
-            Some(Self::probe(&c.k, &workspace, &p.id, manual.clone(), candidate).await?)
+            let deadline = manual.is_some().then_some(deadline);
+            Some(Self::probe(&c.k, &workspace, &p.id, manual.clone(), candidate, deadline).await?)
         } else {
             None
         };

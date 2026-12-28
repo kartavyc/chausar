@@ -310,7 +310,9 @@ impl Desk {
         let entry = self.hub.entry(id).ok_or_else(|| Error::not_found("provider", id))?;
         let runtime = entry.backend.ok_or_else(|| Error::not_found("provider", id))?;
         let runtime = runtime.in_workspace(workspace).unwrap_or(runtime);
-        let usage = Self::probe(k, workspace, id, model, runtime).await;
+        let deadline = (p.custom && p.kind == ProviderKind::Local && p.answered_at.is_none())
+            .then(|| tokio::time::Instant::now() + own::CUSTOM_TEST_LIMIT);
+        let usage = Self::probe(k, workspace, id, model, runtime, deadline).await;
         k.db().write(|tx| store::outcome(tx, id, Some(&entry.client_id), usage.as_ref().err()))?;
         self.hub.record(k, usage?)?;
         // Some show their models only in a conversation.
@@ -328,7 +330,11 @@ impl Desk {
         id: &str,
         model: Option<String>,
         runtime: Arc<dyn Backend>,
+        deadline: Option<tokio::time::Instant>,
     ) -> Result<RunUsage> {
+        if deadline.is_some_and(|at| at <= tokio::time::Instant::now()) {
+            return Err(fault::answer_timeout());
+        }
         let run_id = new_id("test");
         let cwd = k.home().dir("tmp")?.join(&run_id);
         std::fs::create_dir_all(&cwd)?;
@@ -357,17 +363,13 @@ impl Desk {
             cancel,
             steer,
         };
-        let end = tokio::time::timeout(Duration::from_secs(150), runtime.answer_once(req, events)).await;
+        let deadline = deadline.unwrap_or_else(|| tokio::time::Instant::now() + Duration::from_secs(150));
+        let end = tokio::time::timeout_at(deadline, runtime.answer_once(req, events)).await;
         let _ = std::fs::remove_dir_all(&cwd);
-        let end = end.unwrap_or_else(|_| {
-            Err(Error::new(Code::Timeout, "It did not answer in time.").recovery("Try again in a moment."))
-        });
-        let end = end.and_then(|e| match e.text.trim().is_empty() {
-            false => Ok(e),
-            true => Err(Error::unavailable("It answered, but with nothing in it.")
-                .recovery("Try again, or choose another model.")),
-        });
-        let end = end?;
+        let end = end.map_err(|_| fault::answer_timeout())??;
+        if end.text.trim().is_empty() {
+            return Err(fault::empty_answer());
+        }
         let usage = RunUsage {
             workspace_id: workspace.into(),
             run_id,
