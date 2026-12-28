@@ -43,16 +43,24 @@ const sentence = (all: string[]) =>
 type Save = ((change: AgentUpdate, more?: string[]) => void) | null;
 
 export function Powers({ a: given }: { a: Agent }) {
-  const update = useAction("agents.update");
+  const [saved, setSaved] = useState<Agent>();
+  const [savingBudget, setSavingBudget] = useState(false);
+  const update = useAction("agents.update", {
+    onSuccess: (agent) => {
+      setSaved((prev) => (prev?.id === agent.id && prev.updated_at > agent.updated_at ? prev : agent));
+      toast(t("Saved"));
+    },
+  });
   // What was just saved, until the page's own copy catches up: the next change starts from it.
-  const a = update.data && update.data.updated_at > given.updated_at ? update.data : given;
+  const a = saved?.id === given.id && saved.updated_at > given.updated_at ? saved : given;
   const name = agentName(a);
   // `more` lists what the change adds. Nothing added, nothing to ask.
   const owner = useOwner();
-  const change = (change: AgentUpdate, more: string[] = []) =>
-    void (
-      more.length
-        ? confirm({
+  const change = async (change: AgentUpdate, more: string[] = []) => {
+    if (change.budget) setSavingBudget(true);
+    try {
+      const yes = more.length
+        ? await confirm({
             title: t("Let {name} do more?", { name }),
             about: (
               <ul className="list-disc pl-5">
@@ -63,8 +71,12 @@ export function Powers({ a: given }: { a: Agent }) {
             ),
             action: t("Allow it"),
           })
-        : Promise.resolve(true)
-    ).then((yes) => yes && update.mutate({ id: a.id, ...change }, { onSuccess: () => toast(t("Saved")) }));
+        : true;
+      if (yes) await update.mutateAsync({ id: a.id, ...change }).catch(() => undefined);
+    } finally {
+      if (change.budget) setSavingBudget(false);
+    }
+  };
   const save: Save = owner === true ? change : null;
   return (
     <div>
@@ -73,7 +85,7 @@ export function Powers({ a: given }: { a: Agent }) {
       <Tools a={a} save={save} />
       {owner === true && <DefaultBrowser agent={a} />}
       <Skills a={a} />
-      <Spend a={a} save={save} />
+      <Spend key={a.id} a={a} save={savingBudget ? null : save} />
       <Standing a={a} />
     </div>
   );
@@ -325,7 +337,7 @@ function Spend({ a, save }: { a: Agent; save: Save }) {
     // No limit, or a higher one, lets it use more.
     const more = value === null || (old !== null && value > old);
     save(
-      { budget: { ...b, [key]: value } },
+      { budget: { ...b, [key]: value }, expected_budget: b },
       more ? [value === null ? t("No limit on {what}", { what: said(0) }) : said(value)] : [],
     );
   };
@@ -403,19 +415,22 @@ function Limit({
   onSave: (v: number | null) => void;
   readOnly?: boolean;
 }) {
-  const [text, setText] = useState(value === null ? "" : String(value));
+  // Only an active edit overrides the saved value. Cancellation, errors and changes
+  // made in another window all restore the authoritative limit.
+  const [text, setText] = useState<string>();
   return (
     <Field label={label}>
       <Input
         inputMode="decimal"
         readOnly={readOnly}
         placeholder={t("No limit")}
-        value={text}
+        value={text ?? (value === null ? "" : String(value))}
         onChange={(e) => setText(e.target.value)}
         onBlur={() => {
+          if (text === undefined) return;
+          setText(undefined);
           const v = text.trim() === "" ? null : Number(text);
           if (v === null || (Number.isFinite(v) && v >= 0)) onSave(v);
-          else setText(value === null ? "" : String(value));
         }}
       />
     </Field>

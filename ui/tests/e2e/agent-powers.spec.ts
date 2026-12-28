@@ -82,6 +82,12 @@ test("what an agent may do, and every change that gives it more is said before i
   await costField.fill("");
   await costField.blur();
   await expect(ask.getByText("No limit on cost")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(costField).toHaveValue("2");
+  expect((await get()).budget?.cost_micros).toBe(2_000_000);
+  await costField.fill("");
+  await costField.blur();
+  await expect(ask.getByText("No limit on cost")).toBeVisible();
   await ask.getByRole("button", { name: "Allow it" }).click();
   await expect.poll(async () => (await get()).budget?.cost_micros ?? null).toBe(null);
 

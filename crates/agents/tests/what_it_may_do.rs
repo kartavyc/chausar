@@ -157,3 +157,26 @@ async fn an_import_shows_each_agent_as_it_will_be_kept_and_the_skills_it_brings(
     assert!(line(&lines, "Changed to keep it safe").2.contains("ask before anything leaves"));
     assert!(line(&lines, "Skill, waiting for you to accept it").2.contains("Offer a discount to everyone."));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn checking_one_limit_never_silently_removes_another() {
+    let d = Desk::new(Scripted::echo()).await;
+    let agent = d.agent("Budget review").await;
+    let initial = d.ok("agents.get", json!({"id": agent})).await;
+    let cost = json!({"cost_micros": 2_000_000});
+    d.ok("agents.update", json!({"id":agent, "budget":cost, "expected_budget":initial["budget"]})).await;
+    d.ok("agents.update", json!({"id":agent, "name":"Check limits"})).await;
+    let both = json!({"cost_micros": 2_000_000, "tokens":100});
+    d.ok("agents.update", json!({"id":agent, "budget":both, "expected_budget":cost})).await;
+    for stale in [json!({}), cost] {
+        let err = d
+            .call("agents.update", json!({"id":agent,"budget":{}, "expected_budget":stale}))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, Code::Conflict);
+    }
+    let kept = d.ok("agents.get", json!({"id":agent})).await;
+    assert_eq!(kept["budget"]["cost_micros"], 2_000_000);
+    assert_eq!(kept["budget"]["tokens"], 100);
+    d.k.shutdown().await;
+}

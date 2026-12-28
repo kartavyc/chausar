@@ -100,6 +100,9 @@ pub struct AgentUpdate {
     pub hidden: Option<bool>,
     /// Reject a stale edit if the saved selection no longer matches what the owner saw.
     pub expected_skills: Option<Vec<String>>,
+    /// All limits shown when editing one of them. An empty object means no limits were set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_budget: Option<Budget>,
     /// Required with chat_color. Use the agent's current colour, or empty for the default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expected_chat_color: Option<String>,

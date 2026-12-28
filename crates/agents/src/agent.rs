@@ -506,6 +506,9 @@ fn update(tx: &Tx, ws: &str, i: AgentUpdate, device: Option<&str>) -> Result<Age
     if i.expected_skills.as_ref().is_some_and(|expected| expected != &old.profile.skills) {
         return Err(Error::conflict("This agent’s skills changed. Check them and try again."));
     }
+    if i.expected_budget.as_ref().is_some_and(|seen| seen != &old.profile.budget) {
+        return Err(Error::conflict("This setting changed elsewhere. Check the latest text before saving."));
+    }
     let was_plan_first = old.profile.plan_first;
     let (name, folder, mut p) = validated_patch(tx, ws, &old, &i)?;
     if let Some(ai) = &i.ai {
