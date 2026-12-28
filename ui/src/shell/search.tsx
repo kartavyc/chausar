@@ -112,6 +112,8 @@ function Palette({
     close,
     () => input.current?.focus(),
   );
+  const [page, setPage] = useState({ query: "", count: 6 });
+  const limit = page.query === query ? page.count : 6;
   const remoteGroups = [...new Set(across.results.map((hit) => hit.resource.title))];
   // What Enter opens. The first line, also when results arrive late, until the arrows choose another.
   const [chosen, setChosen] = useState("");
@@ -130,6 +132,9 @@ function Palette({
     });
     return () => cancelAnimationFrame(frame);
   }, [shown]);
+  const more =
+    found.groups.some((g) => g.paginated && g.hits.length > limit) ||
+    remoteGroups.some((title) => across.results.filter((hit) => hit.resource.title === title).length > limit);
   const asks = !doing && query.length > 1 && canAsk;
   const pick = (f: () => void) => () => {
     close();
@@ -153,6 +158,7 @@ function Palette({
     >
       <K.Input
         ref={input}
+        aria-label={t("Search")}
         value={text}
         onValueChange={(v) => {
           moved.current = false;
@@ -175,7 +181,7 @@ function Palette({
         )}
         {found.groups.map((g) => (
           <Group key={g.key} title={t(g.title)}>
-            {g.hits.map((h) => (
+            {g.hits.slice(0, g.paginated ? limit : 6).map((h) => (
               <Item
                 key={h.id}
                 value={hitValue(g.key, h)}
@@ -193,6 +199,10 @@ function Palette({
           <Group key={title} title={t("{type} in other workspaces", { type: t(title) })}>
             {across.results
               .filter((h) => h.resource.title === title)
+              .toSorted(
+                (a, b) => score("hit " + b.id, query, hitWords(b)) - score("hit " + a.id, query, hitWords(a)),
+              )
+              .slice(0, limit)
               .map((h) => (
                 <Item
                   key={h.id}
@@ -286,6 +296,21 @@ function Palette({
           </K.Group>
         )}
       </K.List>
+      {more && (
+        <button
+          type="button"
+          className="shrink-0 border-t border-line px-4 py-2 text-left text-sm text-fg2 hover:bg-hover"
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+          }}
+          onClick={() => {
+            setPage({ query, count: limit + 6 });
+            input.current?.focus();
+          }}
+        >
+          {t("Show more")}
+        </button>
+      )}
       <footer className="flex shrink-0 items-center gap-4 border-t border-line px-4 py-2 text-xs text-mute touch:hidden">
         <span>
           <Keys combo="up" /> <Keys combo="down" /> {t("to move")}
@@ -317,7 +342,11 @@ export function score(value: string, search: string, keywords: string[] = []): n
     total += at === 0 ? 1 : starts ? 0.8 : 0.3;
   }
   const base = total / words.length;
-  return value.startsWith("op ") ? base * 0.5 : base;
+  // An exact or prefix match in a displayed label outranks a match in its preview.
+  const label = keywords[0]?.toLowerCase() ?? "";
+  const needle = words.join(" ");
+  const labelBonus = hit && label.startsWith(needle) ? 1 : 0;
+  return value.startsWith("op ") ? base * 0.5 : base + labelBonus;
 }
 
 function useHits(query: string, areas: Area[]) {
@@ -341,11 +370,20 @@ function useHits(query: string, areas: Area[]) {
     .flatMap((f, i) => {
       const answer = answers[i];
       if (text !== query || answer?.data === undefined || answer.isError) return [];
-      const hits = f.hits(answer.data, text).slice(0, 6);
+      const paginated = f.op === "dashboards.list";
+      const matches = f.hits(answer.data, text);
+      const hits = (
+        paginated || f.op === "agents.list"
+          ? matches.toSorted(
+              (a, b) =>
+                score(hitValue(f.op, b), text, hitWords(b)) - score(hitValue(f.op, a), text, hitWords(a)),
+            )
+          : matches
+      ).slice(0, paginated ? undefined : 6);
       if (!hits.length) return [];
       const key = f.op + ":" + f.title;
       const rank = Math.max(...hits.map((h) => score(hitValue(key, h), text, hitWords(h))));
-      return [{ key, title: f.title, icon: f.icon, hits, rank }];
+      return [{ key, title: f.title, icon: f.icon, hits, rank, paginated }];
     })
     // A later response can add a stronger label match than the first engine hit.
     .sort((a, b) => b.rank - a.rank);

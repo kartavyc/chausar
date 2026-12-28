@@ -43,8 +43,8 @@ export default defineFeature({
             if (!pageMatches && !widget) continue;
             pages.push({
               id: JSON.stringify([d.id, p.id]),
-              title,
-              sub: widget ? t(p.title) + " · " + t(widget.title) : t(p.title),
+              title: t(p.title),
+              sub: widget ? title + " · " + t(widget.title) : title,
               to: to + "?page=" + encodeURIComponent(p.id),
             });
           }

@@ -50,8 +50,20 @@ export default defineFeature({
       input: () => ({}),
       hits: (out, text) =>
         out
-          .filter((a) => `${a.name} ${a.role ?? ""}`.toLowerCase().includes(text.toLowerCase()))
-          .map((a) => ({ id: a.id, title: a.name, sub: a.role ?? t("Agent"), to: `/agents/${a.id}` })),
+          .filter((a) => {
+            const hay = `${a.name} ${a.role ?? ""} ${a.description ?? ""}`.toLowerCase();
+            return text
+              .toLowerCase()
+              .trim()
+              .split(/\s+/)
+              .every((word) => hay.includes(word));
+          })
+          .map((a) => ({
+            id: a.id,
+            title: a.name,
+            sub: a.description?.trim() || a.role || t("Agent"),
+            to: `/agents/${a.id}`,
+          })),
     }),
   ],
 });

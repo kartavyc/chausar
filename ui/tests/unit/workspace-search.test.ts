@@ -120,3 +120,16 @@ it("discards an opening read that answers after the search is cancelled", async 
   result.resolve(file);
   await expect(opening).rejects.toMatchObject({ name: "AbortError" });
 });
+
+it("keeps dashboard matches beyond the first page within the permitted workspace", async () => {
+  const { call, reply } = fixture();
+  reply["dashboards.list"] = Array.from({ length: 9 }, (_, i) => ({
+    id: `board_${i}`,
+    title: `Report ${i}`,
+    pages: [{ id: `page_${i}`, title: "Monthly review", widgets: [] }],
+  }));
+  const finder = resources(supported, viewer).find((r) => r.op === "dashboards.list")!;
+  const hits = await searchResource(call, finder, "Monthly review");
+  expect(hits).toHaveLength(9);
+  expect(hits[8]?.to).toBe("/dashboards/board_8?page=page_8");
+});

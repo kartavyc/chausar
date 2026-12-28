@@ -152,7 +152,7 @@ export async function searchResource(call: Call, resource: Resource, query: stri
   const out = await call(resource.op, input as never);
   return resource
     .hits(out, query)
-    .slice(0, 6)
+    .slice(0, resource.op === "dashboards.list" ? undefined : 6)
     .map((hit) => ({ ...hit, resource }));
 }
 

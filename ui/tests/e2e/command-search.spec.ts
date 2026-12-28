@@ -174,3 +174,52 @@ test("a live desktop account switch closes the palette and drops the previous wo
   await field.fill("> messages.search");
   await expect(dialog.getByRole("option", { name: "Search conversations" })).toBeVisible();
 });
+
+test("keyboard search previews an agent description and opens a page beyond the first six", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Workshop search");
+  await app.call("agents.create", { name: "Ira", description: "Checks terracotta orders" }, ws);
+  const board = (await app.call(
+    "dashboards.save",
+    {
+      title: "Kiln timetable",
+      pages: Array.from({ length: 8 }, (_, n) => ({
+        id: "sheet" + n,
+        title: "Ceramic batch " + n,
+        widgets: [
+          { id: "notice" + n, kind: "text", title: "Readout", options: { text: "Sample tray " + n } },
+        ],
+      })),
+    },
+    ws,
+  )) as Dashboard;
+  await app.open(page, "/agents", ws);
+  const menu = page.getByRole("dialog");
+  const box = menu.getByRole("combobox");
+  await expect(async () => {
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(box).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await box.fill("terracotta");
+  await expect(menu.getByRole("option", { name: /Ira/ })).toContainText("Checks terracotta orders");
+  await box.fill("Ceramic batch");
+  const results = menu.getByRole("option", { name: /Ceramic batch [0-7]/ });
+  await expect(results).toHaveCount(6);
+  const more = menu.getByRole("button", { name: "Show more", exact: true });
+  await more.focus();
+  await more.press("Enter");
+  await expect(results).toHaveCount(8);
+  await expect(box).toBeFocused();
+  const last = results.last();
+  await expect(last).toContainText("Kiln timetable");
+  for (let n = 0; n < 20 && (await last.getAttribute("aria-selected")) !== "true"; n++)
+    await box.press("ArrowDown");
+  await expect(last).toHaveAttribute("aria-selected", "true");
+  const label = await last.innerText();
+  const index = label.match(/Ceramic batch (\d)/)![1]!;
+  await box.press("Enter");
+  await expect(page).toHaveURL(new RegExp("/dashboards/" + board.id + "[?]page=sheet" + index));
+  await expect(page.getByText("Sample tray " + index, { exact: true })).toBeVisible();
+});
