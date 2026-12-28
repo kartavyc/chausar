@@ -192,8 +192,8 @@
       {
         "id": "OB-agents-032",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-clear-channel.spec.ts",
-        "note": "Clearing checks the current audience and warns when a provider retains a copy. Removal and archive outcomes on live providers are unverified."
+        "file": "crates/agents/tests/sessions.rs",
+        "note": "Twelve local checks cover active turns, agent removal, group and direct chat cleanup, shared sessions and retained or unavailable provider copies. Provider archive and deletion remain unverified with live accounts."
       },
       {
         "id": "OB-agents-033",
@@ -444,8 +444,8 @@
       {
         "id": "OB-workspace-007",
         "status": "partial",
-        "file": "ui/tests/e2e/channel-folders.spec.ts",
-        "note": "Team members, lead, pictures and per-reader alerts passed locally. A roster change during review now dismisses a stale folder choice. Folder access and revocation passed repeat checks. Revoked devices and ambiguous provider events need broader testing."
+        "file": "ui/tests/e2e/chat-team-post.spec.ts",
+        "note": "Local channel checks cover lead, roster, picture, folder access, reader alerts and Team-only posts. Stale attachment versions, reader changes and invitation-only removal have separate regressions. Delivery to actual paired devices is unverified."
       },
       {
         "id": "OB-workspace-008",
@@ -619,7 +619,7 @@
         "id": "OB-providers-011",
         "status": "partial",
         "file": "ui/tests/e2e/codex-copies.spec.ts",
-        "note": "A Mac owner can check for a private Codex copy, cancel, switch while idle, revert and remove it. Tests used a simulated release. Other programs and automatic checks remain outside this flow."
+        "note": "Local checks cover switching private copies, separate review, cancellation and simulated update prompts. The hourly release check is opt-in. Vendor downloads, interrupted checks and live sign-in compatibility still need verification."
       },
       {
         "id": "OB-providers-012",
@@ -703,7 +703,7 @@
         "id": "OB-providers-025",
         "status": "partial",
         "file": "crates/agents/tests/codex_recovery.rs",
-        "note": "Two simulated sign-ins recover their own completed direct text replies once, after checking the original account, user, session and turn. Older sessions without receipts and ambiguous accounts cannot be repaired. No live logins were used."
+        "note": "Seven isolated tests cover two synthetic sign-ins, repeated restarts and changing access. Revocation detaches the thread and preserves the erasure index without requesting account-side deletion. Ambiguous and older sessions without receipts cannot be repaired. Live accounts remain untested."
       },
       {
         "id": "OB-providers-026",
@@ -3779,9 +3779,9 @@
         "id": "RZ-148",
         "area": "Conversation",
         "name": "Pin and revisit a bounded list of messages",
-        "status": "partial",
-        "file": "crates/agents/src/message/ops.rs",
-        "note": "A workspace message can be pinned or unpinned. The local write does not enforce the upstream maximum of twenty pins per thread.",
+        "status": "tested",
+        "file": "ui/tests/e2e/find-here.spec.ts",
+        "note": "The local desktop test fills the 20-pin list, checks that another pin is refused, unpins a message and returns to the oldest of 5,050 entries. Legacy rooms above the limit remain readable. Engine tests cover competing readers and erasure.",
         "upstream": [
           "apps/api/src/threads/thread-pins.ts",
           "apps/web/src/pages/shell/chat/message-pins.tsx"
@@ -3814,8 +3814,8 @@
         "area": "Conversation",
         "name": "Download a chat as Markdown",
         "status": "partial",
-        "file": "ui/src/features/chat/record.ts",
-        "note": "The export reads older pages and omits internal reasoning, raw tool data and interactive cards. Representation of every question state and group author needs a side-by-side fixture.",
+        "file": "ui/tests/e2e/chat-record.spec.ts",
+        "note": "English and Hindi downloads preserve team replies, named authors, pins, question choices and file names over multiple pages. Private reasoning and file identifiers stay out. Some specialized interactive cards have no Markdown equivalent yet.",
         "upstream": [
           "apps/api/src/threads/chat-export.ts"
         ]
@@ -3836,9 +3836,9 @@
         "id": "RZ-153",
         "area": "Conversation",
         "name": "Find an agent’s failed or waiting runs by status and date",
-        "status": "partial",
-        "file": "ui/src/features/activity/screen.tsx",
-        "note": "Activity separates outside actions and uncertain receipts from the event list. Combining bot name, run status and date in this screen remains a gap.",
+        "status": "tested",
+        "file": "ui/tests/e2e/activity-runs.spec.ts",
+        "note": "Find waiting and failed runs by agent and local date, page through equal timestamps and open the exact record. Isolated checks cover a 23-hour day, a narrow Hindi layout and restricted workspaces.",
         "upstream": [
           "apps/web/src/pages/space/ActivityList.tsx",
           "apps/web/src/lib/activity-list-filters.ts"
