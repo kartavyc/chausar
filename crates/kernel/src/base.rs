@@ -239,6 +239,15 @@ pub struct PolicySave {
     /// `playbook:<id>` when a playbook the owner installed brings it. Only the owner's own side may
     /// say so; otherwise it is recorded under whoever saved it.
     pub origin: Option<String>,
+    /// Save a reviewed inbox email rule for one agent.
+    pub agent_email: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct PolicyRemove {
+    id: String,
+    /// Remove only a permission created for this agent's email settings.
+    agent_email_for: Option<String>,
 }
 
 // One rule for agents, workflows and people at paired devices: `people`.
@@ -614,6 +623,15 @@ pub(crate) fn register(s: &mut Setup) {
     }), |c: Ctx, i: PolicySave| async move {
         let ws = c.workspace()?.to_string();
         let p = i.policy.ok_or_else(|| Error::invalid("Describe the permission."))?;
+        if i.agent_email {
+            if !policy::agent_email::owner(&c.actor) {
+                return Err(Error::new(Code::Denied, "Only the owner can save this email permission."));
+            }
+            if i.id.is_some() || i.origin.is_some() {
+                return Err(Error::invalid("Create a new rule for this email permission."));
+            }
+            return c.write(|tx| policy::agent_email::create(&c, tx, &ws, p));
+        }
         let origin = match i.origin {
             Some(o) if !matches!(c.actor, Actor::Owner | Actor::System { .. }) || !o.starts_with("playbook:") => {
                 return Err(Error::invalid("Only an installed playbook can be named as where a permission came from."));
@@ -650,10 +668,17 @@ pub(crate) fn register(s: &mut Setup) {
                 });
                 Facts { object_id: id, summary, ..Default::default() }
             }),
-        |c: Ctx, i: ById| async move {
+        |c: Ctx, i: PolicyRemove| async move {
             c.write(|tx| {
                 let p = policy::get(tx, &i.id)?;
                 here(&c, Some(&p.workspace_id), "permission", &i.id)?;
+                if let Some(agent) = &i.agent_email_for
+                    && (!policy::agent_email::owner(&c.actor)
+                        || p.workspace_id != c.workspace()?
+                        || !policy::agent_email::belongs_to(&p, agent))
+                {
+                    return Err(Error::not_found("permission", &i.id));
+                }
                 tx.execute("DELETE FROM policies WHERE id=?", [&i.id])?;
                 tx.emit(NewEvent::new(
                     &p.workspace_id,

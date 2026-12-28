@@ -371,6 +371,35 @@ pub(crate) fn register(s: &mut Setup) {
         Ok(c.prepare_cached("SELECT 1 FROM agents WHERE workspace_id=? AND id=?")?.exists([ws, id])?)
     })));
     s.provide(Arc::new(AgentsNarrowed(narrowed)));
+    s.provide(Arc::new(chausar_kernel::policy::AgentEmailAccess(email_access)));
+}
+
+fn email_access(tx: &Tx, ws: &str, id: &str, run_id: Option<&str>) -> Result<bool> {
+    let tool = "inbox.send";
+    let agent = match agent::in_workspace(tx, ws, id) {
+        Ok(a) => a,
+        Err(e) if e.code == chausar_kernel::Code::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    if agent.hidden
+        || agent.state != agent::AgentState::Active
+        || (!agent.profile.tools.is_empty() && !crate::only::within(Some(&agent.profile.tools), tool))
+    {
+        return Ok(false);
+    }
+    let Some(run_id) = run_id else { return Ok(true) };
+    let run = match run::in_workspace(tx, ws, run_id) {
+        Ok(r) => r,
+        Err(e) if e.code == chausar_kernel::Code::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    Ok(run.agent_id == id
+        && run.state != run::RunState::Stopped
+        && crate::only::within(run.tools.as_deref(), tool)
+        && crate::hand::of_run(tx, id, run_id)?.iter().all(|agent| agent == id)
+        && !limited(tx, ws, &of_run(tx, run_id)?)?
+        && run_is_allowed(tx, &run)?
+        && crate::queue::owner_origin::inputs_are_current(tx, &run)?)
 }
 
 impl Hand {

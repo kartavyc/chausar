@@ -592,11 +592,16 @@ pub(crate) fn recipient(ctx: &Ctx, t: &Thread) -> Result<String> {
 
 /// Send a drafted or queued message now, if every rule allows it.
 pub async fn dispatch(ctx: &Ctx, id: &str) -> Result<SendResult> {
-    dispatch_as(ctx, id, None).await
+    dispatch_as(ctx, id, None, ctx.agent_email_grant()).await
 }
 
-async fn dispatch_as(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<SendResult> {
-    let result = try_dispatch(ctx, id, scheduled).await;
+async fn dispatch_as(
+    ctx: &Ctx,
+    id: &str,
+    scheduled: Option<&Actor>,
+    email_grant: Option<&chausar_kernel::policy::AgentEmailGrant>,
+) -> Result<SendResult> {
+    let result = try_dispatch(ctx, id, scheduled, email_grant).await;
     // Otherwise the dispatcher would finish while the message still looked queued.
     // Never change a send already claimed by another worker or an uncertain receipt.
     if let Err(e) = &result
@@ -617,7 +622,12 @@ async fn dispatch_as(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<S
     result
 }
 
-async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<SendResult> {
+async fn try_dispatch(
+    ctx: &Ctx,
+    id: &str,
+    scheduled: Option<&Actor>,
+    email_grant: Option<&chausar_kernel::policy::AgentEmailGrant>,
+) -> Result<SendResult> {
     let ws = ctx.workspace()?.to_string();
     let hub = hub(ctx)?;
     let m = ctx.read(|c| super::message(c, &ws, id))?;
@@ -692,6 +702,9 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
     // Check before outreach and again, atomically with claiming the send. A long
     // preparation can outlast an active conversation or cross into quiet hours.
     let hold = |tx: &chausar_kernel::Tx| -> Result<bool> {
+        if let Some(grant) = email_grant {
+            grant.check(ctx, tx, &t.channel, &to)?;
+        }
         let file_reader = if pinned {
             pinned::metadata(tx, &ws, &parts.expect)?;
             let grant = pinned::authority(&reader, tx, &ws)?;
@@ -734,7 +747,7 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
                 NewJob::new(
                     &ws,
                     DISPATCH_JOB,
-                    json!({"message_id":id,"file_reader":pinned.then_some(&reader.actor)}),
+                    json!({"message_id":id,"file_reader":pinned.then_some(&reader.actor),"email_grant":email_grant}),
                 )
                 .at(at)
                 .dedupe(format!("dispatch:{id}")),
@@ -855,10 +868,13 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
     // Reading a template's words and keeping the receipt take time: look once more as it leaves.
     let still = || {
         let receipt = ctx.write(|tx| {
-            if parts.reply.is_some() || m.meta["sending_account_id"].is_string() {
+            if email_grant.is_some() || parts.reply.is_some() || m.meta["sending_account_id"].is_string() {
                 let current = super::thread(tx, &ws, &t.id)?;
                 super::routing::verify(tx, &current, &m)?;
                 super::mail_output::Reply::saved(tx, &current, &m)?;
+            }
+            if let Some(grant) = email_grant {
+                grant.check(ctx, tx, &t.channel, &to)?;
             }
             super::guard::last_look(ctx, tx, &t.channel, &to, m.meta["purpose"].as_str(), email.as_ref())?;
             super::completion::link_send(tx, &t, id, &row_id)
@@ -992,9 +1008,10 @@ impl JobHandler for Dispatcher {
         struct P {
             message_id: String,
             file_reader: Option<Actor>,
+            email_grant: Option<chausar_kernel::policy::AgentEmailGrant>,
         }
         let p: P = job.payload()?;
-        match dispatch_as(&job, &p.message_id, p.file_reader.as_ref()).await {
+        match dispatch_as(&job, &p.message_id, p.file_reader.as_ref(), p.email_grant.as_ref()).await {
             Ok(_) => Outcome::done(),
             // Refusals are recorded on the message; nothing to retry.
             Err(e)

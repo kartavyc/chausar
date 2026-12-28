@@ -1,4 +1,36 @@
 export const preferencesHi = {
+  "To create a key, pair a member device with chat access to this agent.":
+    "कुंजी बनाने के लिए ऐसा सदस्य डिवाइस जोड़ें जो इस एजेंट से चैट कर सके।",
+  "Manage this shared key in workspace settings.": "इस साझा कुंजी का प्रबंधन कार्यक्षेत्र की सेटिंग में करें।",
+  "No keys for this agent.": "इस एजेंट के लिए कोई कुंजी नहीं है।",
+  "This key uses the member device’s chat access to {agent} in {workspace}.":
+    "यह कुंजी {workspace} में {agent} से चैट करने के लिए सदस्य के डिवाइस की पहुँच इस्तेमाल करती है।",
+  "IMAP and SMTP mail": "IMAP और SMTP मेल",
+  "Email to {recipient}": "{recipient} को ईमेल",
+  "Allow email without asking": "बिना पूछे ईमेल भेजने दें",
+  "Review inbox email": "इनबॉक्स से भेजे जाने वाले ईमेल की समीक्षा",
+  "Require review for inbox email": "इनबॉक्स से ईमेल भेजने से पहले मंज़ूरी माँगें",
+  "This agent’s email rule requires approval for every inbox email.":
+    "इस एजेंट के नियम के अनुसार इनबॉक्स से भेजे जाने वाले हर ईमेल के लिए मंज़ूरी ज़रूरी है।",
+  "Every email this agent sends through the inbox will need approval. Rules that block sending still apply.":
+    "यह एजेंट इनबॉक्स से जो भी ईमेल भेजेगा, उसके लिए मंज़ूरी चाहिए। भेजने से रोकने वाले नियम अब भी लागू हैं।",
+  "Review email permission": "ईमेल की अनुमति देखें",
+  "Review email permission for {agent}": "{agent} की ईमेल अनुमति की समीक्षा करें",
+  "One recipient address on the selected email service. Any connected sending mailbox on that service can be used. Workspace rules that require approval or block sending, quiet hours and contact checks still apply.":
+    "चुनी हुई ईमेल सेवा पर पाने वाले का एक पता। उस सेवा में भेजने के लिए जुड़ा कोई भी मेलबॉक्स इस्तेमाल हो सकता है। कार्यक्षेत्र में मंज़ूरी माँगने या भेजने से रोकने वाले नियम, शांत समय और संपर्क की जाँच अब भी लागू हैं।",
+  "Choose one service and enter the exact recipient address. Aliases and other addresses need their own permission.":
+    "एक सेवा चुनें और पाने वाले का पूरा पता लिखें। वैकल्पिक पतों और दूसरे पतों के लिए अलग अनुमति चाहिए।",
+  "Save email permission": "ईमेल की अनुमति सहेजें",
+  "Email service": "ईमेल सेवा",
+  "Recipient address": "पाने वाले का ईमेल पता",
+  "Enter one email address, such as name@example.com.": "एक ईमेल पता लिखें, जैसे name@example.com।",
+  "Remove email permission for {agent}?": "{agent} की ईमेल अनुमति हटाएँ?",
+  "This takes away the permission shown here. The agent’s autonomy and other rules still apply.":
+    "यहाँ दिखाई गई अनुमति हट जाएगी। एजेंट का स्वायत्तता स्तर और बाकी नियम अब भी लागू रहेंगे।",
+  "Remove email permission": "ईमेल की अनुमति हटाएँ",
+  "No inbox quiet hours": "इनबॉक्स के लिए कोई शांत समय तय नहीं है",
+  "Inbox quiet hours are {from} to {to} in the workspace time zone.":
+    "कार्यक्षेत्र के समय क्षेत्र में इनबॉक्स का शांत समय {from} से {to} तक है।",
   Preferences: "पसंद",
   "Reply voices": "जवाब की आवाज़ें",
   "Voice choices for this agent are saved on this device.": "इस एजेंट की आवाज़ के चुनाव इसी डिवाइस पर सहेजे जाते हैं।",

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Agent, Policy, Scope } from "@/contracts";
 import { useVoiceChoice } from "@/features/chat/voice-choices";
 import { AgentPreferences } from "@/features/agents/preferences";
+import { emailPermission, emailRecipient } from "@/features/agents/agent-email-policy";
 import AgentSettingsPanel from "@/features/agents/settings-panel";
 import { prefs } from "@/kit/prefs";
 
@@ -292,4 +293,55 @@ it("shows email tool restrictions and applicable rules without making an approva
   const failed = render();
   expect(failed).toContain("Permissions changed");
   expect(failed).not.toContain("Ask about the warehouse");
+});
+
+it("builds a permission only for one exact email address on the selected service", () => {
+  for (const invalid of [
+    "",
+    "@example.test",
+    "*@example.test, x@example.test",
+    "A <a@example.test>",
+    "a@outlook",
+    "a@x..test",
+    "+a@example.test",
+  ]) {
+    expect(emailRecipient(invalid)).toBeUndefined();
+  }
+  const recipient = emailRecipient("  Proofs+Summer@Example.test  ");
+  expect(recipient).toBe("proofs+summer@example.test");
+  expect(emailPermission("sana", "outlook", recipient!)).toMatchObject({
+    agent_email: true,
+    policy: {
+      rule: "allow",
+      scope: {
+        agent_ids: ["sana"],
+        tools: ["inbox.send"],
+        effects: ["send"],
+        connectors: ["outlook"],
+        recipients: [recipient],
+      },
+    },
+  });
+});
+
+it("limits email control to supported engines, manageable agents and their own reviewed grants", () => {
+  operations.set("permissions.save", { input_schema: { properties: { agent_email: {} } } });
+  operations.set("permissions.remove", { input_schema: { properties: { agent_email_for: {} } } });
+  const scoped = {
+    ...rule("Print grant", { agent_ids: [sana.id], tools: ["inbox.send"] }),
+    rule: "allow",
+    origin: "owner:agent-email",
+  };
+  queries.set("permissions.list", { data: [scoped, rule("Shared rule", { tools: ["inbox.send"] })] });
+  const html = render();
+  expect(html).toContain("Allow email without asking");
+  expect(html.match(/Remove email permission/g)).toHaveLength(1);
+  expect(render({ tools: ["objects.query"] })).not.toContain("Allow email without asking");
+  expect(render({ workspace_id: "other" })).not.toContain("Email sending");
+  prefs.set({ ...prefs.get(), language: "hi" });
+  expect(render()).toContain("बिना पूछे ईमेल भेजने दें");
+  expect(render()).toContain("ईमेल की अनुमति हटाएँ");
+  queries.set("people.me", { data: { role: "owner", agents: { sana: "view" } } });
+  expect(render()).not.toContain("बिना पूछे ईमेल भेजने दें");
+  expect(render()).not.toContain("ईमेल की अनुमति हटाएँ");
 });

@@ -85,23 +85,27 @@ export function ClientKeys() {
   );
 }
 
-function KeyGroup({
+export function KeyGroup({
   audience,
   group,
   readers,
   agents,
   workspace,
+  agent,
+  enabled = true,
 }: {
   audience: Audience;
   group: Settings[Audience];
   readers: Reader[];
   agents: Agent[] | undefined;
   workspace: string;
+  agent?: Agent;
+  enabled?: boolean;
 }) {
   const spec = client[audience];
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<Key>();
-  const active = agents?.filter((agent) => agent.state === "active" && !agent.hidden) ?? [];
+  const active = (agent ? [agent] : agents)?.filter((a) => a.state === "active" && !a.hidden) ?? [];
   const options = readers
     .map((reader) => ({
       ...reader,
@@ -109,6 +113,9 @@ function KeyGroup({
     }))
     .filter((reader) => reader.agents.length > 0);
   const names = new Map(agents?.map(({ id, name }) => [id, name]));
+  const keys = agent ? group.keys.filter((key) => key.bot_ids.includes(agent.id)) : group.keys;
+  const revocable = (key: Key) => key.revoked_at == null && (!agent || key.bot_ids.length === 1);
+  const toRevoke = revoking && keys.find((key) => key.id === revoking.id && revocable(key));
 
   return (
     <Section title={t(spec.title)}>
@@ -133,20 +140,22 @@ function KeyGroup({
           )}
         </div>
         <div>
-          <Button icon={Plus} disabled={options.length === 0} onClick={() => setCreating(true)}>
+          <Button icon={Plus} disabled={!enabled || options.length === 0} onClick={() => setCreating(true)}>
             {t(spec.create)}
           </Button>
-          {agents && options.length === 0 && (
+          {agents && options.length === 0 && (!agent || active.length > 0) && (
             <p className="mt-2 text-sm text-fg2">
               {t(
-                "To create a key, pair a member device with chat access to an active agent in this workspace.",
+                agent
+                  ? "To create a key, pair a member device with chat access to this agent."
+                  : "To create a key, pair a member device with chat access to an active agent in this workspace.",
               )}
             </p>
           )}
         </div>
-        {group.keys.length ? (
+        {keys.length ? (
           <List>
-            {group.keys.map((key) => (
+            {keys.map((key) => (
               <li key={key.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3">
                 <div className="min-w-0 flex-1 wrap-anywhere">
                   <p className="font-medium">{key.name}</p>
@@ -170,16 +179,21 @@ function KeyGroup({
                     <Time at={key.revoked_at ?? key.created_at} />
                   </p>
                 </div>
-                {key.revoked_at == null && (
-                  <Button size="sm" onClick={() => setRevoking(key)}>
+                {revocable(key) && (
+                  <Button size="sm" disabled={!enabled} onClick={() => setRevoking(key)}>
                     {t("Revoke key")}
                   </Button>
+                )}
+                {agent && key.bot_ids.length > 1 && key.revoked_at == null && (
+                  <p className="text-sm text-fg2">{t("Manage this shared key in workspace settings.")}</p>
                 )}
               </li>
             ))}
           </List>
         ) : (
-          <p className="text-sm text-fg2">{t("No keys in this workspace.")}</p>
+          <p className="text-sm text-fg2">
+            {t(agent ? "No keys for this agent." : "No keys in this workspace.")}
+          </p>
         )}
       </div>
       {creating && (
@@ -187,10 +201,19 @@ function KeyGroup({
           audience={audience}
           workspace={workspace}
           readers={options}
+          agent={agent}
+          enabled={enabled}
           close={() => setCreating(false)}
         />
       )}
-      {revoking && <RevokeKey audience={audience} entry={revoking} close={() => setRevoking(undefined)} />}
+      {toRevoke && (
+        <RevokeKey
+          audience={audience}
+          entry={toRevoke}
+          enabled={enabled}
+          close={() => setRevoking(undefined)}
+        />
+      )}
     </Section>
   );
 }
@@ -199,11 +222,15 @@ function CreateKey({
   audience,
   workspace,
   readers,
+  agent,
+  enabled,
   close,
 }: {
   audience: Audience;
   workspace: string;
   readers: (Reader & { agents: Agent[] })[];
+  agent?: Agent;
+  enabled: boolean;
   close: () => void;
 }) {
   const spec = client[audience];
@@ -227,10 +254,12 @@ function CreateKey({
 
   const reader = readers.find((item) => item.id === device);
   const choices = reader?.agents ?? [];
-  const botIds = choices.filter(({ id }) => selected.includes(id)).map(({ id }) => id);
+  const botIds = choices
+    .filter(({ id }) => (agent ? id === agent.id : selected.includes(id)))
+    .map(({ id }) => id);
   const trimmed = name.trim();
   const nameTooLong = Array.from(trimmed).length > 80;
-  const ready = !!reader && botIds.length > 0 && trimmed.length > 0 && !nameTooLong;
+  const ready = enabled && !!reader && botIds.length > 0 && trimmed.length > 0 && !nameTooLong;
   async function create() {
     if (pending.current || !ready) return;
     const request = new AbortController();
@@ -289,9 +318,16 @@ function CreateKey({
       open
       onOpenChange={(open) => !open && !busy && close()}
       title={t(spec.create)}
-      about={t("This key uses the member device’s chat access to the chosen agents in {workspace}.", {
-        workspace,
-      })}
+      about={
+        agent
+          ? t("This key uses the member device’s chat access to {agent} in {workspace}.", {
+              agent: agent.name,
+              workspace,
+            })
+          : t("This key uses the member device’s chat access to the chosen agents in {workspace}.", {
+              workspace,
+            })
+      }
       actions={
         <Button kind="primary" busy={busy} disabled={!ready} onClick={() => void create()}>
           {t("Create key")}
@@ -323,7 +359,7 @@ function CreateKey({
             }))}
           />
         </Field>
-        {choices.length > 0 && (
+        {!agent && choices.length > 0 && (
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 font-medium">{t("Agents this key can use")}</legend>
             {choices.map(({ id, name }) => (
@@ -344,7 +380,17 @@ function CreateKey({
   );
 }
 
-function RevokeKey({ audience, entry, close }: { audience: Audience; entry: Key; close: () => void }) {
+function RevokeKey({
+  audience,
+  entry,
+  enabled,
+  close,
+}: {
+  audience: Audience;
+  entry: Key;
+  enabled: boolean;
+  close: () => void;
+}) {
   const workspace = useWorkspace().id;
   const revoke = useAction(client[audience].revoke, { quiet: true, onSuccess: close });
   return (
@@ -357,6 +403,7 @@ function RevokeKey({ audience, entry, close }: { audience: Audience; entry: Key;
         <Button
           kind="danger"
           busy={revoke.isPending}
+          disabled={!enabled}
           onClick={() => revoke.mutate({ id: entry.id, workspace_id: workspace })}
         >
           {t("Revoke key")}

@@ -768,6 +768,7 @@ impl Kernel {
             workspace: workspace.map(str::to_string),
             cancel: self.0.stop.child_token(),
             yes: None,
+            agent_email_grant: None,
             call: None,
             person_door: None,
             write_check: None,
@@ -851,6 +852,7 @@ pub struct Ctx {
     workspace: Option<String>,
     pub cancel: CancellationToken,
     yes: Option<String>,
+    agent_email_grant: Option<policy::AgentEmailGrant>,
     /// The agent's tool call this is done for, kept with every receipt it leads to.
     call: Option<String>,
     /// Recheck the paired device’s grant and the records it named inside writes.
@@ -864,6 +866,10 @@ pub struct Ctx {
     held: Arc<std::sync::atomic::AtomicBool>,
 }
 impl Ctx {
+    pub fn agent_email_grant(&self) -> Option<&policy::AgentEmailGrant> {
+        self.agent_email_grant.as_ref()
+    }
+
     pub fn with_client_connection(mut self, connection: ClientConnection) -> Self {
         self.client_connection.get_or_insert(connection);
         self
@@ -1396,6 +1402,7 @@ impl Ctx {
         crate::shape::check(&spec.input_schema, &input)?;
         let reader_check = crate::people::readers::check(self, &input)?;
         let mut door = None;
+        let mut agent_email_grant = None;
         if let Actor::Person { role, .. } = &self.actor {
             let refused = |allowed: bool| {
                 if allowed {
@@ -1459,15 +1466,16 @@ impl Ctx {
                     }
                 }
                 let ws = self.workspace()?.to_string();
-                self.authorise(&ws, &spec, &source, &facts, &input, yes).await?;
+                agent_email_grant = self.authorise(&ws, &spec, &source, &facts, &input, yes).await?;
             } else if let Some(ws) = self.workspace_opt()
                 && (effect == Effect::Fetch || self.read(|c| policy::reading_is_restricted(c, &ws))?)
             {
                 // Reading is free unless a rule says otherwise; what reaches outside is kept on record.
-                self.authorise(&ws, &spec, &source, &facts, &input, None).await?;
+                let _ = self.authorise(&ws, &spec, &source, &facts, &input, None).await?;
             }
         }
         let mut run = if door.is_some() { self.fresh() } else { self.clone() };
+        run.agent_email_grant = agent_email_grant;
         if let Some(check) = reader_check {
             run = run.with_write_check(check);
         }
@@ -1586,7 +1594,7 @@ impl Ctx {
         facts: &Facts,
         input: &Value,
         yes: Option<&str>,
-    ) -> Result<()> {
+    ) -> Result<Option<policy::AgentEmailGrant>> {
         use crate::review::{self, Config, ReviewAudit, ReviewOutcome};
 
         let work = self.k.ops().get(&spec.name).filter(|_| source.is_none()).and_then(|op| op.review);
@@ -1713,7 +1721,7 @@ impl Ctx {
     ) -> Result<ReviewedCall> {
         let (ws, effect, facts) = (q.workspace_id, q.effect, q.facts);
         if effect == Effect::Read && d.rule == Rule::Allow {
-            return Ok(ReviewedCall::Settled(Ok(())));
+            return Ok(ReviewedCall::Settled(Ok(None)));
         }
         let summary = if review.is_some() { Some(spec.title.as_str()) } else { facts.summary.as_deref() };
         tx.execute(
@@ -1724,7 +1732,7 @@ impl Ctx {
             review.record(tx, ws, tx.last_insert_rowid())?;
         }
         Ok(ReviewedCall::Settled(match d.rule {
-                Rule::Allow => Ok(()),
+                Rule::Allow => policy::AgentEmailGrant::used(tx, q, &self.actor, d.policy_id.as_deref()),
                 Rule::Deny => Err(Error::new(Code::Denied, d.because.clone())
                     .recovery("Do not try another route to the same result. Carry on with what is allowed, or explain what you need.")),
                 Rule::Ask => {
@@ -1794,7 +1802,7 @@ impl Ctx {
 
 enum ReviewedCall {
     Pending(crate::review::Config),
-    Settled(Result<()>),
+    Settled(Result<Option<policy::AgentEmailGrant>>),
 }
 
 /// Deliver events to one subscriber in order, remembering how far it got.

@@ -2,6 +2,12 @@ import type { Words } from "../../said-match";
 
 /** What the kernel crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Remove this email permission before replacing it.": "नई अनुमति देने से पहले यह ईमेल अनुमति हटाएँ।",
+  "Choose one agent and a valid scope for this email rule.": "इस ईमेल नियम के लिए एक एजेंट और मान्य दायरा चुनें।",
+  "This agent’s email permission changed. Review the email before sending.":
+    "इस एजेंट की ईमेल अनुमति बदल गई है। भेजने से पहले ईमेल की समीक्षा करें।",
+  "Only the owner can save this email permission.": "यह ईमेल अनुमति सिर्फ़ मालिक सहेज सकते हैं।",
+  "Create a new rule for this email permission.": "इस ईमेल अनुमति के लिए नया नियम बनाएँ।",
   "Manage saved browser sign-ins in the desktop app on this computer.":
     "सहेजे गए ब्राउज़र साइन-इन का प्रबंधन इसी कंप्यूटर के डेस्कटॉप ऐप में करें।",
   "Only the owner can access automatic review settings.":

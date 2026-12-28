@@ -18,6 +18,8 @@ import {
   Time,
   toast,
 } from "@/kit";
+import { isAgentEmailPermission } from "@/features/agents/agent-email-policy";
+import { RemoveEmailPermission } from "@/features/agents/email-permission";
 import { useAgents } from "@/features/agents/use-agents";
 import { useOwner } from "@/shell/role";
 import { Grant, useWide } from "./grant";
@@ -110,6 +112,8 @@ function Standing({
   nameOf: (id: string) => string | undefined;
 }) {
   const save = useAction("permissions.save");
+  const emailAgent = isAgentEmailPermission(p) ? p.scope.agent_ids?.[0] : undefined;
+  const [reviewing, review] = useState(false);
   const remove = useAction("permissions.remove", {
     onSuccess: () =>
       toast({
@@ -155,13 +159,25 @@ function Standing({
       actions={
         // Taking a permission away is the owner's (`permissions.remove`).
         owner && (
-          <Button size="sm" busy={remove.isPending} onClick={() => remove.mutate({ id: p.id })}>
+          <Button
+            size="sm"
+            busy={remove.isPending}
+            onClick={() => (emailAgent ? review(true) : remove.mutate({ id: p.id }))}
+          >
             {t("Remove")}
           </Button>
         )
       }
     >
       {open && <Grant policy={p} className="mb-3" />}
+      {owner && emailAgent && reviewing && (
+        <RemoveEmailPermission
+          agent={{ id: emailAgent, name: nameOf(emailAgent) ?? emailAgent }}
+          policy={p}
+          enabled
+          close={() => review(false)}
+        />
+      )}
     </Row>
   );
 }

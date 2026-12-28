@@ -18,6 +18,9 @@ use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub(crate) mod agent_email;
+pub use agent_email::{AgentEmailAccess, AgentEmailGrant};
+
 pub(crate) const NO_PERMISSION: &str = "No standing permission covers this yet.";
 
 /// How far an agent may go without being asked.
@@ -191,11 +194,15 @@ impl Policy {
         self.scope.matches(q, self.rule)
             && self.scope.is_for(q, self.rule)
             && self.scope.reaches(q, self.rule, calling_code)
+            && (self.rule != Rule::Allow || !agent_email::is_scoped(self) || agent_email::matches(self, q))
     }
     /// Whether this `ask` should be heard before that `allow`: it points at the person or record more
-    /// exactly, or it is the owner's own and the other came with a playbook.
+    /// exactly, the owner chose review in the agent's email settings, or it is the owner's own and
+    /// the other came with a playbook. An email permission from agent settings yields to any ask.
     fn closer_than(&self, allow: &Policy) -> bool {
-        self.scope.exactness() > allow.scope.exactness()
+        agent_email::is_scoped(self)
+            || agent_email::is_scoped(allow)
+            || self.scope.exactness() > allow.scope.exactness()
             || (self.origin == "owner" && allow.origin != "owner")
     }
 }
@@ -449,9 +456,13 @@ pub fn in_full(
 pub fn save(tx: &Tx, ws: &str, id: Option<&str>, p: PolicyInput, origin: &str) -> Result<Policy> {
     if let Some(id) = id
         && let Ok(old) = get(tx, id)
-        && old.workspace_id != ws
     {
-        return Err(Error::not_found("permission", id));
+        if old.workspace_id != ws {
+            return Err(Error::not_found("permission", id));
+        }
+        if agent_email::is_scoped(&old) {
+            return Err(Error::conflict("Remove this email permission before replacing it."));
+        }
     }
     if p.title.trim().is_empty() {
         return Err(Error::invalid("Give the permission a name."));

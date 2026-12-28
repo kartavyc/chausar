@@ -1,10 +1,22 @@
-import { type Agent, type Output, useCurrentServer, useHas, useOp, useStatus } from "@/engine";
+import {
+  type Agent,
+  type Output,
+  useCurrentServer,
+  useHas,
+  useHasAll,
+  useOp,
+  useStatus,
+  useWorkspace,
+} from "@/engine";
+import { workspaceName } from "@/engine/workspace-name";
+import { KeyGroup } from "@/features/settings/client-keys";
 import { t, tn } from "@/i18n";
 import { ErrorNote, Facts, Load, Section } from "@/kit";
 import { Link } from "@/shell/router";
 
 export function ScriptAccess({ agent }: { agent: Agent }) {
   const server = useCurrentServer();
+  const workspace = useWorkspace();
   const host = window.__CHAUSAR__;
   const supported = useHas("devices.client_key_settings");
   const online = useStatus().state === "online";
@@ -14,7 +26,16 @@ export function ScriptAccess({ agent }: { agent: Agent }) {
     {},
     { enabled: supported && here && online, topics: ["devices", "workspaces"] },
   );
-  const canManage = supported && here && online && !me.error && me.data?.host_owner === true;
+  const canManage =
+    supported &&
+    here &&
+    online &&
+    !me.error &&
+    me.data?.host_owner === true &&
+    agent.workspace_id === workspace.id;
+  const mcp = useHasAll(["devices.mcp_key_issue", "devices.mcp_key_revoke"]);
+  const model = useHasAll(["devices.model_key_issue", "devices.model_key_revoke"]);
+  const agents = useOp("agents.list", { include_archived: true }, { enabled: canManage && (mcp || model) });
   const settings = useOp(
     "devices.client_key_settings",
     {},
@@ -33,19 +54,38 @@ export function ScriptAccess({ agent }: { agent: Agent }) {
         </p>
         {canManage ? (
           <>
-            {agent.hidden || agent.state !== "active" ? (
+            {(agent.hidden || agent.state !== "active") && (
               <p className="text-fg2">{t("Client keys can start tasks only with active, visible agents.")}</p>
-            ) : settings.error ? (
+            )}
+            {settings.error ? (
               <ErrorNote error={settings.error} onRetry={() => void settings.refetch()} />
             ) : (
               <Load query={settings}>
                 {(data) => (
-                  <Facts
-                    rows={[
-                      [t("MCP client keys"), keyStatus(data, "mcp", agent.id)],
-                      [t("Model API keys"), keyStatus(data, "model", agent.id)],
-                    ]}
-                  />
+                  <>
+                    {!agent.hidden && agent.state === "active" && (
+                      <Facts
+                        rows={[
+                          [t("MCP client keys"), keyStatus(data, "mcp", agent.id)],
+                          [t("Model API keys"), keyStatus(data, "model", agent.id)],
+                        ]}
+                      />
+                    )}
+                    {(["mcp", "model"] as const)
+                      .filter((audience) => (audience === "mcp" ? mcp : model))
+                      .map((audience) => (
+                        <KeyGroup
+                          key={JSON.stringify([server.id, server.url, workspace.id, agent.id, audience])}
+                          audience={audience}
+                          group={data[audience]}
+                          readers={data.readers}
+                          agents={agents.data}
+                          agent={agent}
+                          workspace={workspaceName(workspace)}
+                          enabled={!settings.isFetching}
+                        />
+                      ))}
+                  </>
                 )}
               </Load>
             )}
