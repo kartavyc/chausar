@@ -1,6 +1,6 @@
 /** Local preview only. Never interpret text as commands or copy provider metadata into a turn. */
 export type History = {
-  source: "codex" | "claude" | "chatgpt";
+  source: "codex" | "claude" | "chatgpt" | "grok";
   title: string;
   turns: { speaker: "human" | "assistant"; text: string }[];
   skipped: number;
@@ -237,6 +237,76 @@ function claude(rows: Row[], budget: Budget) {
   return finish(h);
 }
 
+// Grok returns history as ACP session/update notifications during session/load.
+// Replay files share that protocol with other apps, so the person chooses Grok.
+function grok(rows: unknown[], budget: Budget) {
+  if (rows.length > 50_000) return [];
+  const h = empty("grok");
+  const completed = new Set<string>();
+  let session: string | undefined;
+  let output = false;
+  let message: { who: Speaker; key: string; chunks: string[]; length: number; excluded: boolean } | undefined;
+  const finishMessage = () => {
+    if (!message) return;
+    if (message.key && completed.has(message.key)) return;
+    if (message.key) completed.add(message.key);
+    const text = message.excluded ? "" : message.chunks.join("");
+    // OpenBot can supply its own private context as part of a replayed user prompt.
+    append(h, message.who, /<\/?openbot[-_][\w-]+(?:[\s>/]|$)/i.test(text) ? "" : text, budget);
+  };
+  for (const row of rows) {
+    if (!object(row) || row.jsonrpc !== "2.0") return [];
+    if (row.method !== "session/update" && row.method !== "session/load") continue;
+    const p = row.params;
+    if (!object(p) || typeof p.sessionId !== "string" || !p.sessionId || p.sessionId.length > 256) return [];
+    if (session !== undefined && (session !== p.sessionId || row.method === "session/load")) return [];
+    session = p.sessionId;
+    if (row.method === "session/load") {
+      if (!Object.hasOwn(row, "id")) return [];
+      continue;
+    }
+    if (Object.hasOwn(row, "id") || !object(p.update)) return [];
+    const u = p.update;
+    const c = u.content;
+    const kind = u.sessionUpdate;
+    const who = kind === "user_message_chunk" ? "human" : kind === "agent_message_chunk" ? "assistant" : null;
+    if (kind === "agent_thought_chunk" || kind === "tool_call" || kind === "tool_call_update") output = true;
+    if (!who || !object(c) || c.type !== "text" || typeof c.text !== "string") {
+      h.skipped++;
+      continue;
+    }
+    const id = u.messageId;
+    if (id !== undefined && (typeof id !== "string" || !id || id.length > 256)) return [];
+    const key = id === undefined ? "" : who + "/" + id;
+    if (
+      !message ||
+      message.who !== who ||
+      (key && message.key && key !== message.key) ||
+      (who === "human" && output)
+    ) {
+      finishMessage();
+      message = { who, key, chunks: [], length: 0, excluded: false };
+    } else if (key) {
+      message.key = key;
+    }
+    output = who === "assistant";
+    const audience = object(c.annotations) ? c.annotations.audience : undefined;
+    message.length += c.text.length;
+    if (
+      message.length > maxTurn ||
+      [row, p, u, c].some((v) => hidden(v) || (object(v._meta) && hidden(v._meta))) ||
+      (audience !== undefined && (!Array.isArray(audience) || !audience.includes("user")))
+    ) {
+      message.excluded = true;
+      message.chunks = [];
+    }
+    // Adjacent chunks with one message ID are deltas. Identical words may be deliberate.
+    if (!message.excluded) message.chunks.push(c.text);
+  }
+  finishMessage();
+  return finish(h);
+}
+
 function chatgpt(value: unknown, budget: Budget): History[] {
   const items = Array.isArray(value)
     ? value
@@ -310,7 +380,7 @@ function bounded(text: string) {
   return !quoted && depth === 0;
 }
 
-export function readHistory(filename: string, text: string): History[] {
+export function readHistory(filename: string, text: string, format: "auto" | "grok" = "auto"): History[] {
   try {
     if (
       !/\.(?:jsonl?|ndjson)$/i.test(filename) ||
@@ -323,7 +393,9 @@ export function readHistory(filename: string, text: string): History[] {
     const budget = { rows: 0, turns: 0, bytes: 0 };
     let result: History[];
     if (/\.json$/i.test(filename)) {
-      result = chatgpt(JSON.parse(body), budget);
+      const value: unknown = JSON.parse(body);
+      result =
+        format === "grok" ? grok(Array.isArray(value) ? value : [value], budget) : chatgpt(value, budget);
     } else {
       const rows: Row[] = [];
       let source: History["source"] | undefined;
@@ -335,12 +407,13 @@ export function readHistory(filename: string, text: string): History[] {
         if (!line) continue;
         if (++budget.rows > 50_000) return [];
         const row: unknown = JSON.parse(line);
-        if (!object(row) || typeof row.type !== "string") return [];
+        if (!object(row) || (format === "auto" && typeof row.type !== "string")) return [];
         if (
-          row.type === "response_item" ||
-          row.type === "event_msg" ||
-          row.type === "assistant" ||
-          row.type === "user"
+          format === "auto" &&
+          (row.type === "response_item" ||
+            row.type === "event_msg" ||
+            row.type === "assistant" ||
+            row.type === "user")
         ) {
           const kind = speaker(row.type) ? "claude" : "codex";
           if (source && source !== kind) return [];
@@ -348,7 +421,14 @@ export function readHistory(filename: string, text: string): History[] {
         }
         rows.push(row);
       }
-      result = source === "codex" ? codex(rows, budget) : source === "claude" ? claude(rows, budget) : [];
+      result =
+        format === "grok"
+          ? grok(rows, budget)
+          : source === "codex"
+            ? codex(rows, budget)
+            : source === "claude"
+              ? claude(rows, budget)
+              : [];
     }
     return budget.turns > 10_000 || budget.bytes > 4 * 1024 * 1024 ? [] : result;
   } catch {

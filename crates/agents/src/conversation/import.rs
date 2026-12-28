@@ -37,6 +37,9 @@ fn save(c: Ctx, input: ImportConversation) -> Result<Conversation> {
     if !matches!(c.actor, Actor::Owner) {
         return Err(Error::new(Code::Denied, "Only the owner can import a chat."));
     }
+    if !c.is_host_owner() {
+        return Err(Error::new(Code::Denied, "Import chats on the computer that runs Chausar."));
+    }
     let ws = c.workspace()?.to_string();
     if input.turns.is_empty()
         || input.turns.len() > 200

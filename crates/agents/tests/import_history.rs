@@ -15,7 +15,9 @@ async fn importing_is_quiet_until_a_new_request_and_never_gives_the_past_authori
     let brain = Scripted::new([answer("Ready.")]);
     let d = Desk::new(brain.clone()).await;
     d.lead().await;
-    let chat = d.ok("conversations.import", sample()).await;
+    let mut grok = sample();
+    grok["source"] = json!("grok");
+    let chat = d.ok("conversations.import", grok).await;
     assert_eq!(chat["unread"], 0);
     assert_eq!(chat["queued"], 0);
     let cid = id(&chat);
@@ -26,6 +28,7 @@ async fn importing_is_quiet_until_a_new_request_and_never_gives_the_past_authori
     for line in rows {
         assert_eq!(line["sender"]["kind"], "chausar");
         assert_eq!(line["parts"][0]["type"], "imported_turn");
+        assert_eq!(line["parts"][0]["source"], "grok");
     }
     assert!(brain.seen().is_empty());
     let sent = d.say(&cid, "Compare the suggestions.").await;
@@ -41,6 +44,20 @@ async fn importing_is_quiet_until_a_new_request_and_never_gives_the_past_authori
     }
     assert!(seen.history[0].text.contains("packaging"));
     assert!(seen.history[1].text.contains("Invented proposal"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn importing_cannot_write_from_a_remote_or_paired_owner_context() {
+    let d = Desk::new(Scripted::new([])).await;
+    d.lead().await;
+    let owner = testkit::owner(&d.k);
+    for c in [owner.clone().with_remote_origin(true), owner.with_device(Some("paired"), true)] {
+        let mut grok = sample();
+        grok["source"] = json!("grok");
+        let failure = c.call("conversations.import", grok).await.unwrap_err();
+        assert_eq!(failure.code, chausar_kernel::Code::Denied);
+    }
+    assert_eq!(d.ok("conversations.list", json!({})).await, json!([]));
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn check_every_turn_and_recipient_before_saving_anything() {

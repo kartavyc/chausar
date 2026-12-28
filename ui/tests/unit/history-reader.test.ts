@@ -20,6 +20,11 @@ const claude = (role: string, content: unknown, id?: string) => ({
   message: { role, content, id },
 });
 const text = (text: string) => ({ type: "text", text });
+const chunk = (sessionId: string, sessionUpdate: string, words: string, messageId?: string, extra = {}) => ({
+  jsonrpc: "2.0",
+  method: "session/update",
+  params: { sessionId, update: { sessionUpdate, messageId, content: text(words), ...extra } },
+});
 const node = (parent: string | null, role: string, words: string, metadata = {}) => ({
   parent,
   message: { author: { role }, content: { content_type: "text", parts: [words] }, metadata },
@@ -259,4 +264,84 @@ test("ChatGPT excludes paths, disabled messages and non-dialog recipients, and r
   expect(readHistory("data.json", JSON.stringify(Array(1001).fill(chat)))).toEqual([]);
   const line = jsonl(claude("user", "Q ".repeat(32_000))) + "\n";
   expect(readHistory("huge.jsonl", line.repeat(68))).toEqual([]);
+});
+
+test("a selected Grok replay joins text deltas and collapses a repeated message ID without losing repeated turns", () => {
+  const session = "sample-session";
+  const rows = [
+    { jsonrpc: "2.0", id: 1, method: "session/load", params: { sessionId: session, cwd: "/fictional/shop" } },
+    chunk(session, "user_message_chunk", "Review the proof.", "user-1"),
+    chunk(session, "agent_message_chunk", "Check", "assistant-1"),
+    chunk(session, "agent_thought_chunk", "Private thought", "reasoning"),
+    chunk(session, "agent_message_chunk", " size,", "assistant-1"),
+    chunk(session, "agent_message_chunk", " size,", "assistant-1"),
+    chunk(session, "agent_message_chunk", " and colour.", "assistant-1"),
+    chunk(session, "user_message_chunk", "Review the proof.", "user-2"),
+    chunk(session, "agent_message_chunk", "Second reply", "assistant-2"),
+    chunk(session, "agent_message_chunk", "Replay of first reply", "assistant-1"),
+    { jsonrpc: "2.0", id: 1, result: {} },
+  ];
+  const history = readHistory("replay.jsonl", jsonl(...rows), "grok");
+  expect(history).toEqual([
+    {
+      source: "grok",
+      title: "",
+      skipped: 1,
+      turns: [
+        { speaker: "human", text: "Review the proof." },
+        { speaker: "assistant", text: "Check size, size, and colour." },
+        { speaker: "human", text: "Review the proof." },
+        { speaker: "assistant", text: "Second reply" },
+      ],
+    },
+  ]);
+  expect(readHistory("replay.json", JSON.stringify(rows), "grok")).toEqual(history);
+  expect(readHistory("replay.jsonl", jsonl(...rows))).toEqual([]);
+});
+
+test("Grok ignores tool, image and private entries, validates assembled text and rejects mixed replays", () => {
+  const rows = [
+    chunk("single", "user_message_chunk", "<openbot_saved_", "context"),
+    chunk(
+      "single",
+      "user_message_chunk",
+      "memories>Copied private notes</openbot_saved_memories>",
+      "context",
+    ),
+    chunk("single", "agent_message_chunk", "pass", "sensitive"),
+    chunk("single", "agent_message_chunk", "word: synthetic-value", "sensitive"),
+    chunk("single", "user_message_chunk", "Use plain text", "hidden", { _meta: { hidden: true } }),
+    chunk("single", "agent_message_chunk", "Tool output", "tool", { toolUseResult: true }),
+    chunk("single", "agent_message_chunk", "Internal note", "internal", {
+      content: { ...text("Internal note"), annotations: { audience: ["assistant"] } },
+    }),
+    chunk("single", "user_message_chunk", "", undefined, {
+      content: { type: "image", uri: "https://example.invalid/picture" },
+    }),
+    chunk("single", "tool_call", "Do something in the terminal", "call"),
+    chunk("single", "user_message_chunk", "कागज़ का आकार क्या है?"),
+    chunk("single", "agent_message_chunk", "A4."),
+  ];
+  expect(readHistory("replay.ndjson", jsonl(...rows), "grok")).toEqual([
+    {
+      source: "grok",
+      title: "",
+      skipped: 7,
+      turns: [
+        { speaker: "human", text: "कागज़ का आकार क्या है?" },
+        { speaker: "assistant", text: "A4." },
+      ],
+    },
+  ]);
+  expect(
+    readHistory(
+      "mixed.jsonl",
+      jsonl(...rows, chunk("another", "agent_message_chunk", "Different session")),
+      "grok",
+    ),
+  ).toEqual([]);
+  expect(readHistory("replay.jsonl", jsonl(...rows, { unexpected: true }), "grok")).toEqual([]);
+  expect(readHistory("settings.json", JSON.stringify({ messages: [text("Not a replay")] }), "grok")).toEqual(
+    [],
+  );
 });

@@ -587,6 +587,13 @@ export const hi: Words = {
   "This agent already has twenty open message requests.": "इस एजेंट के पास बीस संदेशों के अनुरोध पहले से लंबित हैं।",
   "Check Inbox. Let an earlier request finish or stop it before retrying this step.":
     "इनबॉक्स देखें। इस चरण को फिर से चलाने से पहले पुराने अनुरोध को पूरा होने दें या उसे रोकें।",
+  "Review your activity across agents": "अलग-अलग एजेंटों के साथ अपना काम देखें",
+  "Choose between 1 and 366 days.": "1 से 366 दिन तक की अवधि चुनें।",
+  "Choose an end date up to today using YYYY-MM-DD.":
+    "अंतिम तारीख आज या उससे पहले की चुनें और YYYY-MM-DD के रूप में लिखें।",
+  "Choose a period starting on or after January 1, 1970.": "ऐसी अवधि चुनें जो 1 जनवरी 1970 या उसके बाद शुरू हो।",
+  "Check the workspace time zone before opening your recap.":
+    "अपने काम का सार देखने से पहले वर्कस्पेस का समय क्षेत्र जाँच लें।",
   "Review a year of workspace activity": "वर्कस्पेस में साल भर का काम देखें",
   "Choose a year from 1970 through this year.": "1970 से इस वर्ष तक का कोई साल चुनें।",
   "Check the workspace time zone before reviewing the year.":
@@ -595,6 +602,7 @@ export const hi: Words = {
   "Import a chat": "चैट आयात करें",
   "Leave out private sign-in details before saving a chat.": "चैट सहेजने से पहले साइन इन की गोपनीय जानकारी हटा दें।",
   "Only the owner can import a chat.": "सिर्फ़ मालिक चैट आयात कर सकते हैं।",
+  "Import chats on the computer that runs Chausar.": "चैट उसी कंप्यूटर पर आयात करें जिस पर Chausar चलता है।",
   "Select up to 200 messages totalling at most 256 KB.": "कुल 256 KB तक के 200 या उससे कम संदेश चुनें।",
   "Use a chat title of up to 120 characters on one line.": "एक ही पंक्ति में 120 अक्षरों तक का चैट शीर्षक दें।",
   "Suggest a follow-up question": "अगला सवाल सुझाएँ",

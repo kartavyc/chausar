@@ -14,6 +14,13 @@ export const historyHi = {
     "आयात के लिए कोई संदेश नहीं मिला। ChatGPT की conversations.json या Codex या Claude की JSONL फ़ाइल चुनें।",
   "Check your chats before trying again.": "फिर कोशिश करने से पहले अपनी चैट देखें।",
   "Choose another file": "दूसरी फ़ाइल चुनें",
+  "Chat file format": "चैट फ़ाइल का फ़ॉर्मैट",
+  "ChatGPT, Codex or Claude": "ChatGPT, Codex या Claude",
+  "Grok session replay": "Grok सेशन का रिकॉर्ड",
+  "Choose one Grok session replay in JSON or JSONL. Preview stays on this device.":
+    "JSON या JSONL में एक Grok सेशन का रिकॉर्ड चुनें। झलक सिर्फ़ इस डिवाइस पर रहेगी।",
+  "No messages to import. Choose a file containing one Grok session replay.":
+    "आयात के लिए कोई संदेश नहीं मिला। ऐसी फ़ाइल चुनें जिसमें एक Grok सेशन का रिकॉर्ड हो।",
   "Save selected messages": "चुने गए संदेश सहेजें",
   "Continue a previous conversation": "पुरानी चैट आगे बढ़ाएँ",
   "Choose conversations.json from your ChatGPT export, or one Codex or Claude JSONL file. Preview stays on this device.":

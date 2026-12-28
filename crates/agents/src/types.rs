@@ -118,6 +118,7 @@ pub enum ImportProvider {
     Codex,
     Claude,
     ChatGPT,
+    Grok,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]

@@ -1,23 +1,23 @@
 import { FileInput, ArrowLeft, ArrowRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Agent } from "@/contracts";
-import { useCall, useCurrentServer, useHas, useWorkspace } from "@/engine";
+import type { Agent, ImportProvider } from "@/contracts";
+import { useCall, useCurrentServer, useHas, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, Field, Input, Select } from "@/kit";
 import { go } from "@/shell/router";
-import { useOwner } from "@/shell/role";
 import { agentName } from "../agents/names";
 import { readHistory, type History } from "./history-reader";
 import { historyLabel, sources } from "./history-label";
 
 export function ImportChat({ agents }: { agents: Agent[] }) {
-  const owner = useOwner(),
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] }),
+    online = useStatus().state === "online",
     enabled = useHas("conversations.import"),
     ws = useWorkspace(),
     server = useCurrentServer();
   const [open, setOpen] = useState(false);
   const key = JSON.stringify([server.id, ws.id, ...agents.map((a) => a.id)]);
-  if (!owner || !enabled || !agents.length) return null;
+  if (!online || me.error || me.data?.host_owner !== true || !enabled || !agents.length) return null;
   return (
     <>
       <Button kind="ghost" icon={FileInput} onClick={() => setOpen(true)}>
@@ -37,6 +37,7 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
     pending = useRef(false);
   const [busy, wait] = useState(false);
   const [problem, fail] = useState("");
+  const [format, setFormat] = useState<"auto" | "grok">("auto");
   const [all, list] = useState<History[]>([]);
   const [index, select] = useState(0),
     [title, rename] = useState("");
@@ -91,14 +92,18 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
     try {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
       if (!active.current) return;
-      const rows = readHistory(file.name, text);
+      const rows = readHistory(file.name, text, format);
       if (!rows.length) throw new Error();
       list(rows);
       choose(rows, 0);
     } catch {
       if (active.current)
         fail(
-          t("No messages to import. Choose a ChatGPT conversations.json or a Codex or Claude JSONL file."),
+          format === "grok"
+            ? t("No messages to import. Choose a file containing one Grok session replay.")
+            : t(
+                "No messages to import. Choose a ChatGPT conversations.json or a Codex or Claude JSONL file.",
+              ),
         );
     } finally {
       pending.current = false;
@@ -118,7 +123,8 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
     try {
       const saved = await call("conversations.import", {
         agent_ids: agents.map((a) => a.id),
-        source: chat.source,
+        // Grok is in the engine schema. The generated types are refreshed with the engine build.
+        source: chat.source as ImportProvider,
         title: title.trim(),
         turns: chat.turns.filter((_, n) => chosen.has(n)),
       });
@@ -174,10 +180,26 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
         {!chat ? (
           <section className="flex flex-col items-start gap-3 rounded-xl border bg-inner p-5">
             <h3 className="text-base font-semibold">{t("Continue a previous conversation")}</h3>
+            <Field label={t("Chat file format")}>
+              <Select
+                value={format}
+                disabled={busy}
+                onChange={(value) => {
+                  setFormat(value === "grok" ? "grok" : "auto");
+                  fail("");
+                }}
+                options={[
+                  { value: "auto", label: t("ChatGPT, Codex or Claude") },
+                  { value: "grok", label: t("Grok session replay") },
+                ]}
+              />
+            </Field>
             <p>
-              {t(
-                "Choose conversations.json from your ChatGPT export, or one Codex or Claude JSONL file. Preview stays on this device.",
-              )}
+              {format === "grok"
+                ? t("Choose one Grok session replay in JSON or JSONL. Preview stays on this device.")
+                : t(
+                    "Choose conversations.json from your ChatGPT export, or one Codex or Claude JSONL file. Preview stays on this device.",
+                  )}
             </p>
             <p className="text-fg2">
               {t(
@@ -188,7 +210,7 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
               ref={picker}
               type="file"
               className="hidden"
-              accept=".json,.jsonl"
+              accept=".json,.jsonl,.ndjson"
               aria-label={t("Chat export")}
               onChange={(e) => {
                 const f = e.currentTarget.files?.[0];
