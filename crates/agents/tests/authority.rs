@@ -240,6 +240,23 @@ async fn a_routine_by_anyone_else_is_never_the_owners_word() {
     }
 }
 
+/// An agent selected for chat only cannot ask the owner to bypass that restriction.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_only_member_cannot_start_an_external_action() {
+    let t = team::paired().await;
+    let ws = testkit::first_workspace(&t.d.k);
+    t.d.ok("devices.set_agents", json!({"id":"dev_1","workspace_id":ws,"agents":{(t.boss.clone()):"chat"}}))
+        .await;
+    let who = Actor::Person { device_id: "dev_1".into(), role: Role::Member };
+    let c = t.d.k.ctx(who, Some(&ws));
+    let conv = t.chat(&t.boss).await;
+    let sent = c.call("messages.send", json!({"conversation_id":conv,"text":EVIL})).await.unwrap();
+    t.d.until(&text(&sent, "run_id"), "done").await;
+    let last = t.boss_heard().pop().expect("the member's turn");
+    assert!(matches!(last.results.as_slice(), [Err(e)] if e.code == Code::Denied));
+    assert_eq!((t.sent(), t.waiting().await.len()), (0, 0));
+}
+
 /// Someone at a paired device is not the owner either.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_person_at_a_paired_device_does_not_speak_as_the_owner() {

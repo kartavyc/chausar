@@ -45,11 +45,6 @@ async fn setup(level: &str, paired: bool) -> Team {
     let (bad, boss) = (d.agent("Helper").await, d.agent("Boss").await);
     d.ok("agents.update", json!({ "id": bad, "autonomy": level })).await;
     d.ok("agents.update", json!({ "id": boss, "autonomy": "autonomous" })).await;
-    if paired {
-        let ws = testkit::first_workspace(&d.k);
-        d.ok("devices.set_agents", json!({"id":"dev_1","workspace_id":ws,"agents":{(boss.clone()):"chat"}}))
-            .await;
-    }
     Team { d, plan, bad, boss }
 }
 impl Team {
