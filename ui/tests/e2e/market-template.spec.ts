@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Agent, MarketDetail, MarketInstalled, RoutineRow, Skill } from "../../src/contracts";
 import { expect, test } from "./fixtures";
 
@@ -56,7 +57,41 @@ for (const language of ["en", "hi"] as const) {
       localStorage.setItem("chausar.prefs", JSON.stringify({ language: lang }));
     }, language);
     const starts: unknown[] = [];
-    const reads = new Set<string>();
+    const source = (name: string) =>
+      readFileSync(new URL("../../../catalog/agents/front-desk/" + name, import.meta.url), "utf8");
+    const files = {
+      "package.yaml": source("package.yaml")
+        .replace("id: front-desk", "id: sample-desk")
+        .replace("  id: chausar\n  name: Chausar", "  id: tidy-tools\n  name: Tidy Tools")
+        .replace("connectors: [mail]", "connectors: [gmail, sheets, sendblue]"),
+      "agent.yaml": source("agent.yaml"),
+      "instructions.md": source("instructions.md"),
+    };
+    const ref = { kind: "agent", id: "sample-desk", source: "imported" };
+    expect(
+      await app.call(
+        "market.import",
+        { text: JSON.stringify({ format: "chausar.package-file/1", files }) },
+        ws,
+      ),
+    ).toMatchObject(ref);
+    // Sendblue records a line locally. No provider request is needed to set it up.
+    const { connection_id } = (await app.call("connections.start", { connector: "sendblue" }, ws)) as {
+      connection_id: string;
+    };
+    await app.call(
+      "connections.finish",
+      {
+        connection_id,
+        values: {
+          line: "+15550009999",
+          api_key_id: "fixture-id",
+          api_secret: "fixture-secret",
+          signing_secret: "fixture-receive-only",
+        },
+      },
+      ws,
+    );
     const outside: string[] = [];
     const origin = new URL(app.url).origin;
     await page.route("**/*", (route) => {
@@ -68,7 +103,6 @@ for (const language of ["en", "hi"] as const) {
       const engine = socket.connectToServer();
       socket.onMessage((raw) => {
         const message = JSON.parse(String(raw));
-        if (message.op === "market.installation") reads.add(message.id);
         if (/^connections\.(start|finish)$/.test(message.op)) {
           starts.push(message);
           return socket.send(
@@ -77,26 +111,13 @@ for (const language of ["en", "hi"] as const) {
         }
         engine.send(raw);
       });
-      engine.onMessage((raw) => {
-        const message = JSON.parse(String(raw));
-        if (reads.delete(message.id) && message.ok) {
-          message.ok.steps = [
-            { action: "connect", target: "gmail", label: "Connect Gmail", done: false },
-            { action: "connect", target: "sheets", label: "Connect Google Sheets", done: false },
-            { action: "connect", target: "gcal", label: "Connect Google Calendar", done: true },
-          ];
-          return socket.send(JSON.stringify(message));
-        }
-        socket.send(raw);
-      });
     });
-    await app.open(page, "/market?panel=package:agent%2Ffront-desk%40chausar", ws);
+    await app.open(page, "/market?panel=package:agent%2Fsample-desk%40imported", ws);
     await page.getByRole("button", { name: language === "en" ? "Install" : "इंस्टॉल करें", exact: true }).click();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: language === "en" ? "Install" : "इंस्टॉल करें", exact: true })
       .click();
-    const ref = { kind: "agent", id: "front-desk", source: "chausar" };
     const dialog = page.getByRole("dialog");
     const apps = dialog.getByRole("region", { name: language === "en" ? "Apps to set up" : "जोड़ने के लिए ऐप" });
     await expect(apps.getByRole("button")).toHaveCount(2);
@@ -107,6 +128,11 @@ for (const language of ["en", "hi"] as const) {
       { installation: installed.installed!.installation },
       ws,
     )) as MarketInstalled;
+    expect(details.steps.filter((step) => step.action === "connect")).toMatchObject([
+      { target: "gmail", done: false },
+      { target: "sheets", done: false },
+      { target: "sendblue", done: true },
+    ]);
     const agentId = details.items.find((item) => item.kind === "agent")?.id;
     expect(agentId).toBeTruthy();
     await apps.getByRole("button").first().click();
