@@ -2,6 +2,7 @@ use crate::backup::DB;
 use chausar_kernel::rusqlite::{self, Connection, OpenFlags};
 use chausar_kernel::{DAY, Ms, SECOND};
 use serde::Serialize;
+use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
@@ -57,17 +58,33 @@ impl Runtime {
             _ => return report,
         }
 
-        let Some(mut db) = open(&path, false).or_else(|| {
-            // A checkpointed WAL database can be missing its sidecars when the engine is stopped.
-            // Only ignore WAL and SQLite locks while holding the engine lock and with no WAL data.
-            let no_wal = match home.join(format!("{DB}-wal")).symlink_metadata() {
-                Ok(meta) => meta.is_file() && meta.len() == 0,
-                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-            };
-            (stopped_lock_held && no_wal && !home.join(format!("{DB}-journal")).exists())
-                .then(|| open(&path, true))
-                .flatten()
-        }) else {
+        // A read-only connection can still create a missing WAL file. Decide how to
+        // open the database before SQLite reads the schema, even on writable homes.
+        let wal = home.join(format!("{DB}-wal")).symlink_metadata();
+        let no_wal_data = match &wal {
+            Ok(meta) => meta.is_file() && meta.len() == 0,
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        };
+        let immutable = stopped_lock_held
+            && no_wal_data
+            && home
+                .join(format!("{DB}-journal"))
+                .symlink_metadata()
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        if !immutable
+            && (!wal.is_ok_and(|m| m.is_file())
+                || !home.join(format!("{DB}-shm")).symlink_metadata().is_ok_and(|m| m.is_file()))
+        {
+            // With no engine lock we cannot safely ignore WAL contents. Only
+            // rollback-journal databases can be opened here without sidecars.
+            let mut header = [0; 20];
+            if std::fs::File::open(&path).and_then(|mut f| f.read_exact(&mut header)).is_err()
+                || header[18..] != [1, 1]
+            {
+                return report;
+            }
+        }
+        let Some(mut db) = open(&path, immutable) else {
             return report;
         };
         let Ok(db) = db.transaction() else {

@@ -250,6 +250,9 @@ fn reads_active_wal_and_checkpointed_database_without_changing_data() {
         names
     };
     let before = files();
+    let unlocked = Runtime::collect(&home.0, NOW, false);
+    assert!(matches!(unlocked.database, runtime::Database::Unreadable));
+    assert_eq!(files(), before);
     assert_eq!(engine_lock(&home.0).0, Some(false));
     assert_eq!(home.snapshot(NOW)["mcp_health"]["summary"]["last_known_ready"], 1);
     assert_eq!(files(), before);
