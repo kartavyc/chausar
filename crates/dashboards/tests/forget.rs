@@ -213,8 +213,13 @@ async fn forgetting_removes_a_person_from_every_table() {
         "{:?}",
         find_everywhere(&k, "Zephyrine")
     );
-    let stub = ok(&me, "objects.get", json!({"id": id})).await;
-    assert_eq!(stub["fields"].as_object().unwrap().keys().collect::<Vec<_>>(), vec!["name"]);
+    // A retained billing stub must be invisible even to a direct lookup by id.
+    assert_eq!(me.call("objects.get", json!({"id": id})).await.unwrap_err().code, Code::NotFound);
+    let fields: String = k
+        .db()
+        .read(|db| Ok(db.query_row("SELECT fields FROM objects WHERE id=?", [&id], |row| row.get(0))?))
+        .unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&fields).unwrap(), json!({"name": NAME}));
     assert!(k.db().checkpoint().unwrap(), "the log empties once nothing reads");
     for needle in [EMAIL, PHONE, OTHER_EMAIL] {
         if in_file(&k, needle) {
