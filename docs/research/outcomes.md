@@ -120,7 +120,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Activity → Agent runs | Find a failed run by agent and local calendar day across a clock change. Page through tied timestamps. Check narrow Hindi filters and workspace access. | activity-runs | 2 | |
 | Voice → Use an existing model | Cancel, try an invalid file and change workspaces before the picker returns. Never record during setup. Check Hindi setup and draft privacy at two narrow widths. The test simulates the native chooser. | voice-model | 7 | model-setup.png model-hi.png settings-hi.png typing-hi.png |
 | Content → Preview a tour | Follow room links before saving. Compare the exported page offline. Change room before a picture arrives and try the software fallback. | content-tour | 4 | tile.png tour.png seam.png offline.png narrow-hi.png |
-| Settings → AI sign-in | Explain which programs need a local check. Open the matching sign-in warning in Hindi, then reject a stale notice. | ai-programs | 9 | |
+| Settings → AI sign-in | Review access before discovery. Test just the selected OpenCode model, keep business access off and reject a stale sign-in notice. | ai-programs | 11 | |
 | Calendar → Attendance | Review calendar, series and individual choices. Recheck invitations on restart and refuse changed or cancelled visits, including Hindi consent and Week view. | calendar-attendance | 3 | |
 | Calendar → Private reminders | Opt in to a read-only calendar. Move, cancel and remove invitations, then disconnect the source and check the Hindi opt-out. | calendar-reminders | 2 | |
 | Connections → Legacy HTTP and SSE | Choose the older protocol explicitly and keep it selected when reopening the server settings in English and Hindi. | mcp-legacy-sse | 2 | |
@@ -268,7 +268,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Discussion tabs | Reopen channel settings from a discussion, restore reports in the right tab and keep owner controls out of a member's copied link. | chat-detail-tabs | 4 | |
 | Sidebar → Agent notifications | Mute one agent from the keyboard, recover a stale change and prevent a paired member from muting the agent. | sidebar-agent-notifications | 4 | |
 | Chat → Private reply | Keep the original agent after changing the main roster. Edit a draft while waiting for a reply. | private-side-composer | 2 | |
-| Agents → Remove an agent | Cancel removal and require a new review when the affected work changes. | agent-removal | 2 | |
+| Agents → Remove an agent | Cancel removal, review changed work again and check that a replacement agent cannot inherit a retained instruction folder. | agent-removal | 2 | |
 | Tools → MCP servers | Preview a local server, recover from startup failure and review sign-in and saved settings. | mcp-library | 6 | |
 | Settings → AI accounts | Compare usage windows, enter a model by name, clear a key when switching services and control backup order. | ai-accounts | 4 | |
 | Settings → Custom AI server | Discover models and test the saved protocol, replace a key, and refuse a failed request without trying a different protocol. | ai-protocol | 4 | |
