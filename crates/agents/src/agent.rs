@@ -142,6 +142,9 @@ pub struct Agent {
     /// Owner review from agents.get. Changes to chat activity do not invalidate it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_revision: Option<String>,
+    /// Personal override for the current member, only on agents.list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reader_notify: Option<Notify>,
     /// Only an opaque revision. Pixels are never part of a profile or model tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub portrait: Option<String>,
@@ -197,6 +200,7 @@ fn load(r: &Row) -> rusqlite::Result<Agent> {
         next_ai: json_col(r, "next_ai")?,
         fallback_ai: None,
         copy_revision: None,
+        reader_notify: None,
         portrait: r.get("portrait")?,
         folder: r.get("folder")?,
         lead: r.get("lead")?,

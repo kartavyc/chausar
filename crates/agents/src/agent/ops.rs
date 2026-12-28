@@ -410,7 +410,9 @@ pub(crate) fn register(s: &mut Setup) {
         |c: Ctx, i: AgentsList| async move {
             let ws = c.workspace()?.to_string();
             c.read(|db| {
-                let mut agents = list_for(db, &ws, i.include_archived, read_key(&c, db)?.as_deref())?;
+                let cursor = read_key(&c, db)?;
+                let mut agents = list_for(db, &ws, i.include_archived, cursor.as_deref())?;
+                crate::run::notices::apply_reader_levels(&c, db, cursor.as_deref(), &mut agents)?;
                 let mut by_agent = std::collections::HashMap::new();
                 for wait in crate::run::delays::current(&c, db)?.into_values() {
                     if !c.k.reader_can_see(db, &c.actor, &wait.run_id)?

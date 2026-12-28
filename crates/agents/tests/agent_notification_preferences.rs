@@ -48,6 +48,17 @@ async fn create(c: &Ctx, op: &str, input: Value) -> String {
     call(c, op, input).await["id"].as_str().unwrap().into()
 }
 
+async fn listed(c: &Ctx, id: &str) -> Value {
+    call(c, "agents.list", json!({}))
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == id)
+        .unwrap()
+        .clone()
+}
+
 async fn preference(c: &Ctx, id: &str) -> Value {
     call(c, GET, json!({"id":id})).await
 }
@@ -84,6 +95,15 @@ async fn one_member_choice_follows_linked_devices_and_cannot_change_the_default(
     let muted = set(&member, &a, "nothing").await;
     assert_eq!(muted["effective_notify"], "nothing");
     assert_eq!(preference(&linked, &a).await, muted);
+    for c in [&member, &linked] {
+        let row = listed(c, &a).await;
+        assert_eq!(row["reader_notify"], "nothing");
+        assert_eq!(row["notify"], "needs_you");
+        assert!(call(c, "agents.get", request.clone()).await.get("reader_notify").is_none());
+    }
+    for c in [&peer, &owner] {
+        assert!(listed(c, &a).await.get("reader_notify").is_none());
+    }
     assert_eq!(preference(&peer, &a).await, peer_default);
     assert_eq!(call(&owner, "agents.get", request.clone()).await, shared);
     assert_eq!(call(&peer, "agents.get", request.clone()).await["notify"], "needs_you");
@@ -96,6 +116,7 @@ async fn one_member_choice_follows_linked_devices_and_cannot_change_the_default(
 
     let inherited = set(&linked, &a, "inherit").await;
     assert_eq!(inherited["effective_notify"], "needs_you");
+    assert!(listed(&member, &a).await.get("reader_notify").is_none());
     assert_ne!(inherited["revision"], original["revision"]);
     for stale in [&original, &peer_default] {
         assert_eq!(member.call(SET, change(&a, stale, "everything")).await.unwrap_err().code, Code::Conflict);
@@ -111,7 +132,7 @@ async fn one_member_choice_follows_linked_devices_and_cannot_change_the_default(
     let mut extra = change(&a, &exact, "everything");
     extra["reader"] = json!(device(&peer));
     assert!(member.call(SET, extra).await.is_err());
-    for nonmember in [&viewer, &owner, &owner.with_actor(Actor::system("fixture"))] {
+    for nonmember in [&viewer, &owner, &owner.clone().with_actor(Actor::system("fixture"))] {
         assert!(nonmember.call(GET, request.clone()).await.is_err());
         assert!(nonmember.call(SET, change(&a, &exact, "nothing")).await.is_err());
     }
@@ -126,6 +147,7 @@ async fn one_member_choice_follows_linked_devices_and_cannot_change_the_default(
 
 async fn notices(c: &Ctx) -> Vec<(String, String)> {
     call(c, "runs.notices", json!({}))
+        .await
         .as_array()
         .unwrap()
         .iter()

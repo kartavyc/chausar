@@ -1,6 +1,7 @@
 //! What changed for this reader. Notices never contain prompts, agent names,
 //! task titles, reply previews or sign-in details.
 mod agent_preferences;
+pub(crate) use agent_preferences::apply_reader_levels;
 mod preferences;
 
 use chausar_kernel::people::agents::AgentLevel;

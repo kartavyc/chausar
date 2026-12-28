@@ -42,6 +42,30 @@ pub(super) fn member_key<'a>(c: &Ctx, cursor: Option<&'a str>) -> Option<&'a str
     cursor.filter(|key| !key.starts_with("unlinked:"))
 }
 
+/// Keep personal levels out of the shared profile, copy review and change events.
+pub(crate) fn apply_reader_levels(
+    c: &Ctx,
+    db: &Connection,
+    cursor: Option<&str>,
+    agents: &mut [crate::agent::Agent],
+) -> Result<()> {
+    let Some(reader) = member_key(c, cursor) else { return Ok(()) };
+    let mut q = db.prepare_cached(
+        "SELECT a.id,p.mode FROM agents a JOIN agent_notification_preferences p
+         ON p.agent_id=a.id AND p.reader=?2
+         WHERE a.workspace_id=?1 AND a.hidden=0 AND a.state<>'archived' AND p.mode<>'inherit'",
+    )?;
+    let levels = q
+        .query_map(params![c.workspace()?, reader], |r| {
+            Ok((r.get::<_, String>(0)?, chausar_kernel::enum_col::<Notify>(r, "mode")?))
+        })?
+        .collect::<rusqlite::Result<std::collections::HashMap<_, _>>>()?;
+    for agent in agents {
+        agent.reader_notify = levels.get(&agent.id).copied();
+    }
+    Ok(())
+}
+
 fn current(c: &Ctx, db: &Connection, id: &str, reader: &str) -> Result<AgentNotificationPreference> {
     let ws = c.workspace()?;
     c.k.check_agent_access(db, &c.actor, ws, id, AgentLevel::View)?;
