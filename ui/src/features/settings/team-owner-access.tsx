@@ -1,32 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type { Done } from "@/contracts";
+import type { OwnerAccessReview } from "@/contracts";
 import { asError, type EngineError, useCall, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, Time } from "@/kit";
 
-export type OwnerAccessReview = {
-  revision: string;
-  devices: {
-    id: string;
-    name: string;
-    platform: string | null;
-    created_at: number;
-    last_seen_at: number | null;
-  }[];
-  invites: { id: string; name: string | null; expires_at: number }[];
-};
-
-type OwnerAccessOperations = {
-  "devices.review_owner_access": { input: Record<string, never>; output: OwnerAccessReview };
-  "devices.end_owner_access": { input: { revision: string; device_ids: string[] }; output: Done };
-};
-
-// Use the normal engine call while the generated contracts catch up.
-const useOwnerAccessCall = useCall as unknown as () => <N extends keyof OwnerAccessOperations>(
-  op: N,
-  input: OwnerAccessOperations[N]["input"],
-  signal?: AbortSignal,
-) => Promise<OwnerAccessOperations[N]["output"]>;
+export type { OwnerAccessReview };
 
 /** Only the host computer can review this. A paired owner device is one of those under review. */
 export function TeamOwnerAccess() {
@@ -44,7 +22,7 @@ export function TeamOwnerAccess() {
 }
 
 function OwnerAccess({ close }: { close: () => void }) {
-  const call = useOwnerAccessCall();
+  const call = useCall();
   const [attempt, setAttempt] = useState(0);
   const [review, setReview] = useState<OwnerAccessReview>();
   const [chosen, setChosen] = useState<string[]>([]);

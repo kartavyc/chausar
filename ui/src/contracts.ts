@@ -5175,6 +5175,12 @@ export type EndLink = {
   id: string;
 };
 
+export type EndOwnerAccess = {
+  revision: string;
+  /** The reviewed devices to sign out. The others keep owner access. */
+  device_ids: string[];
+};
+
 export type Ended = {
   ended: boolean;
 };
@@ -11026,6 +11032,28 @@ export type OwnKind = "delete" | "command" | "change" | "unknown";
 export type OwnTool = {
   run_id: string;
   act: OwnAct;
+};
+
+export type OwnerAccessDevice = {
+  id: string;
+  name: string;
+  platform?: string | null;
+  created_at: number;
+  last_seen_at?: number | null;
+};
+
+export type OwnerAccessInvite = {
+  id: string;
+  name?: string | null;
+  expires_at: number;
+};
+
+export type OwnerAccessReview = {
+  revision: string;
+  /** Paired devices that can do everything the owner can. The host computer is not one of them. */
+  devices: OwnerAccessDevice[];
+  /** Unused codes that would give owner access. */
+  invites: OwnerAccessInvite[];
 };
 
 export type OwnerFolder = {
@@ -22951,6 +22979,8 @@ export interface Ops {
   "devices.directory_remove": { input: DirectoryId; output: Done };
   /** Replace a directory token (admin) */
   "devices.directory_rotate": { input: DirectoryId; output: DirectoryToken };
+  /** End owner access on other devices (admin) */
+  "devices.end_owner_access": { input: EndOwnerAccess; output: Done };
   /** Review changes to device access (read) */
   "devices.history": { input: Empty; output: AccessChange[] };
   /** List paired devices (read) */
@@ -22987,6 +23017,8 @@ export interface Ops {
   "devices.remove_team_member": { input: RemoveTeamMember; output: Done };
   /** Rename a device (admin) */
   "devices.rename": { input: Rename; output: Done };
+  /** Review who has owner access (read) */
+  "devices.review_owner_access": { input: Empty; output: OwnerAccessReview };
   /** Disconnect a device (admin) */
   "devices.revoke": { input: Revoke2; output: Revoked };
   /** Save a scoped custom role (admin) */

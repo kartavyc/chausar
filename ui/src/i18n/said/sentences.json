@@ -4249,6 +4249,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Choose a device that should lose owner access.",
+      "crate": "server"
+    },
+    {
       "text": "Choose a different AI for this agent, then start the task again.",
       "crate": "providers"
     },
@@ -6651,6 +6655,10 @@
     {
       "text": "End of day",
       "crate": "business"
+    },
+    {
+      "text": "End owner access on other devices",
+      "crate": "server"
     },
     {
       "text": "End the service for a candidate",
@@ -12125,6 +12133,10 @@
       "crate": "content"
     },
     {
+      "text": "Only the owner on this computer can end owner access.",
+      "crate": "server"
+    },
+    {
       "text": "Only the owner on this computer can erase a browser profile.",
       "crate": "browser"
     },
@@ -15139,6 +15151,10 @@
     {
       "text": "Review which AI writes a temporary draft",
       "crate": "agents"
+    },
+    {
+      "text": "Review who has owner access",
+      "crate": "server"
     },
     {
       "text": "Review your activity across agents",

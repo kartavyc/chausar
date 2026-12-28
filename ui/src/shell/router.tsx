@@ -104,6 +104,7 @@ export function usePlace(): Place {
       return () => void listeners.delete(f);
     },
     () => place,
+    () => place,
   );
 }
 /** One value in the query string, for filters, tabs and the open item. `null` removes it. */
