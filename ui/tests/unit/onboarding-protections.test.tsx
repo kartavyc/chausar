@@ -20,6 +20,7 @@ vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useAction: (op: string) => ({ mutateAsync: (input: unknown) => call(op, input) }),
   useCall: () => call,
+  useStatus: () => ({ state: "online" }),
   useCurrentServer: () => ({ url: "http://127.0.0.1:4680" }),
   useHas: () => false,
   useHasAll: () => false,
