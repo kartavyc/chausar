@@ -4,6 +4,7 @@ import type { Effect, PaletteTool, ToolField } from "@/contracts";
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Field, Popover, Select, Waiting } from "@/kit";
+import { MediaCost } from "../workflow-media/cost";
 import { findTools } from "./add-step";
 import { brief } from "./brief";
 import { MailOutputSetup, mailOutput } from "./mail-output";
@@ -126,6 +127,7 @@ export function ToolSetup(props: SetupProps) {
           </Button>
         )}
       </div>
+      <MediaCost tool={name} input={c.input} />
     </div>
   );
 }
