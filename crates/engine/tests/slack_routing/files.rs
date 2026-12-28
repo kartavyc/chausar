@@ -147,7 +147,19 @@ async fn an_approval_cannot_release_changed_files_or_a_replaced_route() {
         assert!(!pending.to_string().contains("orchard 42"));
         sql(&c, change);
         let id = &pending[0]["id"];
-        call(&c, "approvals.answer", json!({"id":id,"seen":testkit::seen(id),"approve":true})).await;
+        let approval = json!({"id":id,"seen":testkit::seen(id),"approve":true});
+        if change.starts_with("UPDATE inbox_people") {
+            // A sender opt-out changes the facts the owner reviewed. The
+            // approval must fail before the agent can receive even the prompt.
+            let err = c.call("approvals.answer", approval).await.unwrap_err();
+            assert_eq!(err.code, chausar_kernel::Code::Conflict);
+            assert_eq!(err.data.unwrap()["changed"], "since_seen");
+            assert!(model.seen().is_empty());
+            assert_eq!(number(&c, "SELECT count(*) FROM workflow_steps WHERE wait_kind='approval'"), 1);
+            c.k.shutdown().await;
+            continue;
+        }
+        call(&c, "approvals.answer", approval).await;
         let text = result(&c, &model).await;
         assert_eq!(text.contains("orchard 42"), change.is_empty(), "{change} {text}");
         assert_eq!(text.contains("Inbox attachments"), change.is_empty(), "{change} {text}");
