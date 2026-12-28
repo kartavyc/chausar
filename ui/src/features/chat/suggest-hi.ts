@@ -1,4 +1,17 @@
 export const suggestHi = {
+  "Add a mention": "उल्लेख जोड़ें",
+  "People and references": "लोग और संदर्भ",
+  "Mention a reference": "किसी संदर्भ का उल्लेख करें",
+  "Mentioned references": "उल्लेख किए गए संदर्भ",
+  "Group chat": "समूह चैट",
+  "Connected app": "जुड़ा हुआ ऐप",
+  "Connected tool server": "जुड़ा हुआ टूल सर्वर",
+  "Checking references…": "संदर्भों की जाँच हो रही है…",
+  "Checking this reference…": "इस संदर्भ की जाँच हो रही है…",
+  "Choose a reference or remove the unfinished search.": "संदर्भ चुनें या अधूरी खोज हटाएँ।",
+  "This reference is unavailable here. Remove it to continue.":
+    "यह संदर्भ यहाँ उपलब्ध नहीं है। आगे बढ़ने के लिए इसे हटाएँ।",
+  "Remove references before asking a side question.": "अलग से सवाल पूछने से पहले संदर्भ हटाएँ।",
   "Remove mention of {name}": "{name} का उल्लेख हटाएँ",
   "Mentioned agents": "उल्लेख किए गए एजेंट",
   "A mentioned agent is unavailable here. Remove that mention to continue.":

@@ -27,6 +27,8 @@ export type ComposerActions = {
   direct: boolean;
   compact?: boolean;
   tabs: boolean;
+  references: boolean;
+  chat?: string;
 };
 
 /** Only a deliberate file prefix searches names. Ordinary text, emails and

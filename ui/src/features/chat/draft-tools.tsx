@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { t } from "@/i18n";
 import { Button, Dialog, IconButton, preserveMovedFocus, useStore } from "@/kit";
 import { type DraftStore, hasContents, removeSaved, restore } from "./drafts";
+import { contextLabel } from "./context-mentions";
 
 export function DraftTools({
   source,
@@ -81,6 +82,12 @@ export function DraftTools({
                 {entry.mentions?.map((mention, index) => (
                   <p key={index} className="truncate text-sm text-fg2">
                     <bdi>@{mention.label}</bdi>
+                  </p>
+                ))}
+                {entry.contextMentions?.map(({ kind, id }, index) => (
+                  <p key={index} className="truncate text-sm text-fg2">
+                    {contextLabel(kind)}
+                    {id && ` · ${id.slice(-8)}`}
                   </p>
                 ))}
                 {entry.tab && (

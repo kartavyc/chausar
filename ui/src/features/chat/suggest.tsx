@@ -19,8 +19,16 @@ import { useComposerActions, type ComposerActions, type Shortcut } from "./sugge
 import { useAgentMentions } from "./agent-mentions";
 import { completionAt, type AgentMention } from "./composer-tokens";
 import { reviewedMention } from "./mention-review";
+import { useContextMentions } from "./use-context-mentions";
+import type { MentionCandidate } from "./context-mentions";
 
-type Option = Shortcut & { agent?: AgentMention; skill?: Skill; request?: RequestedTool; tab?: TabRef };
+type Option = Shortcut & {
+  agent?: AgentMention;
+  skill?: Skill;
+  request?: RequestedTool;
+  tab?: TabRef;
+  context?: MentionCandidate;
+};
 export function useSuggest(
   text: string,
   setText: (v: string) => void,
@@ -91,6 +99,14 @@ export function useSuggest(
   const { mark, typed = "", start = 0 } = found ?? {};
   const dismissed = closed === `${start}${mark}`;
   const shortcuts = useComposerActions(draft, actions, dismissed ? undefined : mark, typed, start, area);
+  const references = useContextMentions(
+    draft,
+    actions.references,
+    actions.chat,
+    dismissed ? undefined : mark,
+    typed,
+    () => area.current?.focus(),
+  );
   const hasTool = useStore(draft, (d) => !!d.tool);
   const tabs = useTabChoice(
     draft,
@@ -111,8 +127,9 @@ export function useSuggest(
   );
   const search = unfinishedSearch(text);
   const skillMode = mark === "@" && typed.startsWith("skill:");
-  const blocked = unavailable || agents.blocked || tools.blocked || tabs.blocked || !!search;
-  const waiting = shortcuts.waiting || tools.pending || (tabs.mode && tabs.pending);
+  const blocked =
+    unavailable || agents.blocked || tools.blocked || tabs.blocked || references.blocked || !!search;
+  const waiting = shortcuts.waiting || tools.pending || (tabs.mode && tabs.pending) || references.pending;
   const canChooseSkill =
     !pin &&
     !tabs.chosen &&
@@ -191,8 +208,10 @@ export function useSuggest(
     });
   }
   // Reserve space for shortcuts without taking Enter away from an existing person or skill.
-  if (shortcuts.fileMode || tools.mode || tabs.mode) options.length = 0;
+  if (shortcuts.fileMode || tools.mode || tabs.mode || references.mode) options.length = 0;
   options.splice(Math.min(1, options.length), 0, ...shortcuts.items, ...tools.items, ...tabs.items);
+  // Keep the usual first choice but leave room for matches when the roster is long.
+  options.splice(Math.min(4, options.length), 0, ...references.options);
   const shown = dismissed || waiting ? [] : options.slice(0, 8);
   const first = shown[0]?.key;
   const active = shown.findIndex((option) => option.key === (highlighted ?? first));
@@ -207,7 +226,9 @@ export function useSuggest(
           ? t("Checking tabs…")
           : tools.pending
             ? t("Checking tools…")
-            : t("Looking for files…")
+            : references.pending
+              ? t("Checking references…")
+              : t("Looking for files…")
         : undefined;
   useEffect(() => {
     if (active >= 0) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
@@ -230,7 +251,8 @@ export function useSuggest(
           ? d
           : { ...d, text: next, mentions: [...(d.mentions ?? []), agent] },
       );
-    } else if (!o.request) setText(next);
+    } else if (o.context) references.select(o.context, text, next);
+    else if (!o.request) setText(next);
     o.pick?.();
   };
   return {
@@ -238,6 +260,7 @@ export function useSuggest(
     tool: tools.chosen,
     toolChip: tools.chip,
     agents,
+    references,
     composing,
     setComposing,
     tabs,
@@ -246,7 +269,10 @@ export function useSuggest(
     unfinished: search &&
       !(
         start === search.start &&
-        (shortcuts.fileMode || tools.mode || (tabs.mode && !tabs.empty) || (skillMode && shown.length))
+        (shortcuts.fileMode ||
+          tools.mode ||
+          (tabs.mode && !tabs.empty) ||
+          ((skillMode || references.mode) && shown.length))
       ) && (
         <div
           role="status"
@@ -259,7 +285,9 @@ export function useSuggest(
                 ? t("Choose a tool or remove the unfinished search.")
                 : search.kind === "skill"
                   ? t("Choose a skill or remove the unfinished search.")
-                  : t("Attach a file or remove the unfinished search.")}
+                  : search.kind === "context"
+                    ? t("Choose a reference or remove the unfinished search.")
+                    : t("Attach a file or remove the unfinished search.")}
           </span>
           {(search.kind === "tab"
             ? tabs.canChoose && !tabs.mode
@@ -267,7 +295,9 @@ export function useSuggest(
               ? tools.canChoose && !tools.chosen
               : search.kind === "skill"
                 ? canChooseSkill && eligible.length > 0
-                : shortcuts.canSearch) && (
+                : search.kind === "context"
+                  ? references.supported && !references.mode
+                  : shortcuts.canSearch) && (
             <button
               type="button"
               className="text-accent-text hover:underline"
@@ -398,9 +428,11 @@ export function useSuggest(
                 ? t("Choose a connected tool")
                 : shortcuts.fileMode
                   ? t("Attach a workspace file")
-                  : mark === "@"
-                    ? t("People, files and apps")
-                    : t("Skills and shortcuts")
+                  : references.mode
+                    ? t("Mention a reference")
+                    : mark === "@"
+                      ? t("People and references")
+                      : t("Skills and shortcuts")
           }
           className="absolute bottom-full left-0 z-20 mb-1.5 max-h-[min(18rem,42dvh)] w-96 max-w-full overflow-auto rounded-lg border border-line bg-surface p-1 shadow-lift"
         >

@@ -28,9 +28,9 @@ export function ComposerTools({
       icon: Wrench,
       onSelect: suggest.browseTools,
     },
-    (group || suggest.agents.available.length > 0) && {
+    (group || suggest.agents.available.length > 0 || suggest.references.supported) && {
       icon: AtSign,
-      label: t("Bring someone in"),
+      label: suggest.references.supported ? t("Add a mention") : t("Bring someone in"),
       disabled: sending,
       onSelect: () => suggest.open("@"),
     },

@@ -25,6 +25,7 @@ function plain(d: State | Entry) {
     !d.choice &&
     !d.tab &&
     !d.mentions?.length &&
+    !d.contextMentions?.length &&
     !d.skill &&
     !d.tool &&
     !/(^|[^\p{L}\p{N}])@/u.test(d.text.toLowerCase())

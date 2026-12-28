@@ -56,6 +56,7 @@ import type { Selection } from "@/features/computer/start";
 import { ChatComputer } from "@/features/computer/chat";
 import { BrowserBeside } from "@/features/browser/beside";
 import { reviewAgentMentions } from "./mention-review";
+import { contextNote, reviewContextMentions } from "./context-mentions";
 import { requestedSelections } from "./composer-tokens";
 import { channelRecoveryError, type DraftAttempt } from "./channel-send-receipt";
 import { DraftQuoteList, useCheckedQuotes } from "./message-quotes";
@@ -158,7 +159,8 @@ export function Composer({
   const draftSource = scratch ?? draftStore(draftKey);
   const draft = useStore(draftSource);
   const recovering = draft.channelReceipt?.review === true;
-  const { text: savedText, choice, replyTo, mentions: selectedMentions } = draft;
+  const { text: savedText, choice, replyTo, mentions: selectedMentions, contextMentions } = draft;
+  const hasReferences = !!contextMentions?.length;
   const quotes = draft.quotes ?? [];
   const quoting = quotes.length > 0;
   const quoteSupported = useCheckedQuotes();
@@ -374,10 +376,15 @@ export function Composer({
         !quoting &&
         !files.length &&
         !mentioned.length &&
+        !hasReferences &&
         !element &&
         !talking,
       tabs: !scratch && (areaKey === "new" || !!conversationId),
       direct: !conversation || conversation.kind === "direct",
+      references:
+        !scratch &&
+        (!!conversationId || areaKey === "home" || areaKey === "new" || areaKey.startsWith("dock-")),
+      chat: conversationId,
     },
   );
 
@@ -423,7 +430,8 @@ export function Composer({
     conversation?.active.some((r) => r.state === "working" && r.requested_by && !mine(r.requested_by));
   const tab = suggest.tabs.chosen;
   const request = requestedSelections(target?.id, to, suggest.pin, suggest.tool);
-  const quoteTooLong = quoting && !quoteTextFits(text, quotes);
+  const quoteTooLong =
+    quoting && !quoteTextFits(hasReferences ? `${text}\n\n${contextNote(contextMentions)}` : text, quotes);
   const quoteConflict = quoting && (!!tab || !!element || !!suggest.pin || !!suggest.tool);
   const compactError = !compact
     ? undefined
@@ -433,6 +441,7 @@ export function Composer({
           quoting ||
           files.length ||
           mentioned.length ||
+          hasReferences ||
           element ||
           tab ||
           suggest.pin ||
@@ -480,6 +489,7 @@ export function Composer({
     (!aside.enabled ||
       files.length > 0 ||
       mentioned.length > 0 ||
+      hasReferences ||
       !!suggest.pin ||
       !!suggest.tool ||
       !!tab ||
@@ -526,8 +536,9 @@ export function Composer({
     if (
       waiting ||
       draftSource.get() !== draft ||
-      (computer && (quoting || tab || element || mentioned.length || suggest.pin || suggest.tool)) ||
-      (route && (quoting || element || mentioned.length || suggest.pin || suggest.tool)) ||
+      (computer &&
+        (quoting || tab || element || mentioned.length || hasReferences || suggest.pin || suggest.tool)) ||
+      (route && (quoting || element || mentioned.length || hasReferences || suggest.pin || suggest.tool)) ||
       replyBlocked ||
       empty ||
       selectionBlocked ||
@@ -536,7 +547,7 @@ export function Composer({
       failed ||
       uploading ||
       sending ||
-      (withResult && !returnTo) ||
+      (withResult && (!returnTo || hasReferences)) ||
       sideBlocked
     )
       return;
@@ -623,7 +634,13 @@ export function Composer({
             throw error;
           });
         }
-        await onSend(draft, { source: draftSource, key: draftKey, id: outgoing });
+        const referenceNote = await reviewContextMentions(call, workspace.id, contextMentions);
+        await onSend(
+          referenceNote
+            ? { ...draft, text: [draft.text, referenceNote].filter(Boolean).join("\n\n") }
+            : draft,
+          { source: draftSource, key: draftKey, id: outgoing },
+        );
       }
       removeSaved(draftSource, outgoing);
       if (element) dropSentElement();
@@ -707,9 +724,10 @@ export function Composer({
     setSending(true);
     const id = park(draftSource, true);
     try {
+      const referenceNote = await reviewContextMentions(call, workspace.id, contextMentions);
       await onSend(
         {
-          text: draft.text.trim(),
+          text: [draft.text.trim(), referenceNote].filter(Boolean).join("\n\n"),
           files: pins.map((file) => file.id),
           ...(pins.length && { expect_files: pins }),
           ...(quoting && { quotes }),
@@ -802,6 +820,7 @@ export function Composer({
           owner &&
           !text &&
           !mentioned.length &&
+          !hasReferences &&
           !files.length &&
           !quoting &&
           !element &&
@@ -823,6 +842,7 @@ export function Composer({
       <div className="rounded-xl border border-field/60 bg-surface shadow-[0_3px_14px_var(--line-soft)] transition-colors focus-within:border-accent-strong hover:border-field focus-within:hover:border-accent-strong">
         {homeSource}
         {suggest.agents.chips}
+        {suggest.references.chips}
         {suggest.chip}
         {suggest.toolChip}
         {suggest.tabs.chip}
@@ -949,6 +969,8 @@ export function Composer({
               t("You cannot open a side conversation here.")
             ) : mentioned.length ? (
               t("Remove agent mentions before asking a side question.")
+            ) : hasReferences ? (
+              t("Remove references before asking a side question.")
             ) : quoting ? (
               t("Remove quoted passages before asking a side question.")
             ) : sideBlocked ? (
@@ -976,7 +998,7 @@ export function Composer({
               : t("Remove the failed attachment or add it again before sending.")}
           </p>
         )}
-        {returnTo && !empty && (
+        {returnTo && !hasReferences && !empty && (
           <Button
             kind="ghost"
             size="sm"
@@ -1040,7 +1062,9 @@ export function Composer({
                     draft={draftSource}
                     conversation={conversation}
                     agent={target}
-                    disabled={compact || sending || quoting || !!element || !!voice.mode || talking}
+                    disabled={
+                      compact || sending || quoting || hasReferences || !!element || !!voice.mode || talking
+                    }
                     send={(selection, id) => send(false, { selection, id })}
                   />
                 </>
@@ -1079,6 +1103,7 @@ export function Composer({
                   disabled={
                     sending ||
                     quoting ||
+                    hasReferences ||
                     !!element ||
                     voice.mode !== null ||
                     (areaKey === "home" && recipients?.length === 0)
@@ -1136,6 +1161,7 @@ export function Composer({
             !replying &&
             !quoting &&
             !mentioned.length &&
+            !hasReferences &&
             text.trim() &&
             !tab &&
             !element &&

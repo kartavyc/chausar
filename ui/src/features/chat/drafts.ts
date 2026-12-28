@@ -9,6 +9,7 @@ import { type StoredFile, useCurrentServer, useOp, useWorkspace } from "@/engine
 import { t } from "@/i18n";
 import { store, useStore, type Store } from "@/kit";
 import { readMentions, type AgentMention } from "./composer-tokens";
+import { readContextMentions, type ContextMention } from "./context-mentions";
 import { readChannelReceipt, type ChannelReceipt } from "./channel-send-receipt";
 import { readQuotes, type CheckedQuote } from "./message-quote-range";
 
@@ -46,6 +47,7 @@ type Contents = {
   text: string;
   files: Attached[];
   mentions?: AgentMention[];
+  contextMentions?: ContextMention[];
   tool?: RequestedTool;
   tab?: TabRef;
   skill?: DraftSkill;
@@ -61,6 +63,7 @@ export function hasContents(d: Contents) {
     d.quotes?.length ||
     d.files.length ||
     d.mentions?.length ||
+    d.contextMentions?.length ||
     d.tool ||
     d.skill ||
     d.tab,
@@ -91,12 +94,26 @@ export function hasVolatileDraft() {
 
 // Store only uploaded references. An incomplete upload must never silently
 // disappear on reload. A desktop screen selection stays in memory exclusively.
-function encode({ text, files, mentions, choice, skill, tool, tab, replyTo, quotes, home, team }: Contents) {
+function encode({
+  text,
+  files,
+  mentions,
+  contextMentions,
+  choice,
+  skill,
+  tool,
+  tab,
+  replyTo,
+  quotes,
+  home,
+  team,
+}: Contents) {
   return {
     home,
     team,
     text,
     mentions,
+    contextMentions: readContextMentions(contextMentions),
     replyTo,
     quotes: readQuotes(quotes),
     choice,
@@ -125,6 +142,7 @@ function read(key: string): State {
       text,
       files,
       mentions,
+      contextMentions,
       choice,
       skill,
       tool,
@@ -140,6 +158,7 @@ function read(key: string): State {
         text,
         channelReceipt: readChannelReceipt(channelReceipt),
         mentions: readMentions(mentions),
+        contextMentions: readContextMentions(contextMentions),
         quotes: readQuotes(quotes),
         team:
           team === undefined
