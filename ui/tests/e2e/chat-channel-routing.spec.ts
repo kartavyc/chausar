@@ -296,8 +296,16 @@ for (const [locale, copy] of Object.entries({ en: english, hi: hindi })) {
     const announcement = articles.filter({ has: page.getByText(copy.headline, { exact: true }) });
     await expect(announcement.getByText(`Asha: ${copy.layoutReason}`, { exact: true })).toBeVisible();
     await expect(announcement.getByText(`Ravi: ${copy.audienceReason}`, { exact: true })).toBeVisible();
-    await expect(articles.getByText(copy.layoutReply, { exact: true })).toBeVisible();
-    await expect(articles.getByText(copy.audienceReply, { exact: true })).toBeVisible();
+    for (const [name, result] of [
+      ["Asha", copy.layoutReply],
+      ["Ravi", copy.audienceReply],
+    ] as const) {
+      const article = page.getByRole("article", {
+        name: locale === "hi" ? name + " ने कहा" : name + " said",
+        exact: true,
+      });
+      await expect(article.getByText(result, { exact: true })).toBeVisible();
+    }
 
     const recipients = [room.layout.id, room.audience.id].sort();
     await expect
