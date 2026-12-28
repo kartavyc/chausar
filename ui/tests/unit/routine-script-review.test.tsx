@@ -47,7 +47,11 @@ vi.mock("@/engine", async (original) => ({
     };
   },
 }));
-vi.mock("@/shell/role", () => ({ useOwner: () => engine.owner, useMay: () => false }));
+vi.mock("@/shell/role", () => ({
+  useOwner: () => engine.owner,
+  useMay: () => false,
+  useCan: () => () => false,
+}));
 vi.mock("@/shell/panel", () => ({
   Panel: ({ children }: { children: ReactNode }) => children,
   closePanel: () => {},
