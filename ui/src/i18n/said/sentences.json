@@ -1065,6 +1065,10 @@
       "crate": "workflows"
     },
     {
+      "text": "API operation",
+      "crate": "connect"
+    },
+    {
       "text": "Abandon an unverified phone attempt",
       "crate": "connect"
     },
@@ -3909,6 +3913,10 @@
       "crate": "agents"
     },
     {
+      "text": "Check the selected API action, its identifiers and the Send setting in Connections.",
+      "crate": "connect"
+    },
+    {
       "text": "Check the server name and port, then try again.",
       "crate": "connect"
     },
@@ -5617,6 +5625,10 @@
       "crate": "connect"
     },
     {
+      "text": "Convert a lead to a customer",
+      "crate": "business"
+    },
+    {
       "text": "Convert a voice note on this computer",
       "crate": "content"
     },
@@ -5961,6 +5973,10 @@
       "crate": "business"
     },
     {
+      "text": "DELETE may permanently remove data. Check the address and account before approving.",
+      "crate": "connect"
+    },
+    {
       "text": "Dashboard",
       "crate": "dashboards"
     },
@@ -6066,6 +6082,10 @@
     },
     {
       "text": "Delete one empty mail folder",
+      "crate": "connect"
+    },
+    {
+      "text": "Delete service data",
       "crate": "connect"
     },
     {
@@ -9149,6 +9169,14 @@
       "crate": "agents"
     },
     {
+      "text": "Lead stage",
+      "crate": "business"
+    },
+    {
+      "text": "Lead to link",
+      "crate": "business"
+    },
+    {
       "text": "Learning changed. Check the current setting and try again.",
       "crate": "agents"
     },
@@ -10914,7 +10942,7 @@
     },
     {
       "text": "Note",
-      "crate": "kernel"
+      "crate": "connect"
     },
     {
       "text": "Note how much a candidate wants an employer",
@@ -11315,6 +11343,10 @@
     {
       "text": "Only a profile you made can be limited to chosen agents. The shared one is open to all, and each agent's own is its alone.",
       "crate": "browser"
+    },
+    {
+      "text": "Only a qualified lead can become a customer.",
+      "crate": "business"
     },
     {
       "text": "Only a remote server (an address) can be signed in to.",
@@ -12431,6 +12463,10 @@
     {
       "text": "Open the latest workflow before changing its secret.",
       "crate": "workflows"
+    },
+    {
+      "text": "Open the linked record to review it.",
+      "crate": "business"
     },
     {
       "text": "Open the list to post by hand.",
@@ -13701,6 +13737,10 @@
       "crate": "market"
     },
     {
+      "text": "Read the task again before replying.",
+      "crate": "server"
+    },
+    {
       "text": "Read the updates in a room digest",
       "crate": "agents"
     },
@@ -14931,6 +14971,10 @@
     {
       "text": "Review the latest times before moving the schedules.",
       "crate": "workflows"
+    },
+    {
+      "text": "Review the lead and customer fields and stages.",
+      "crate": "business"
     },
     {
       "text": "Review the new template before removing the old one and installing it again.",
@@ -22293,6 +22337,10 @@
       "crate": "files"
     },
     {
+      "text": "These record settings do not support automatic conversion.",
+      "crate": "business"
+    },
+    {
       "text": "These record types, with every record in them: {kept}",
       "crate": "market"
     },
@@ -22917,6 +22965,10 @@
       "crate": "cli"
     },
     {
+      "text": "This deletion needs a separate owner review.",
+      "crate": "connect"
+    },
+    {
       "text": "This desktop page is already waiting for an answer.",
       "crate": "agents"
     },
@@ -23278,6 +23330,10 @@
     },
     {
       "text": "This layout is not the version that was shown.",
+      "crate": "business"
+    },
+    {
+      "text": "This lead already has a customer link.",
       "crate": "business"
     },
     {

@@ -4047,6 +4047,12 @@ export type Conversion = {
   show?: string | null;
 };
 
+export type ConvertLead = {
+  id: string;
+  /** The lead version returned by objects.get. */
+  version: number;
+};
+
 /** A copy a module published through `objects.project`. */
 export type Copy = {
   type: string;
@@ -7937,6 +7943,14 @@ export type LinkOut = {
 
 export type LinkProtection = "day" | "week" | "month";
 
+export type LinkUpdatePreview = {
+  version: number;
+  created_at: number;
+  expires_at?: number | null;
+  html: string;
+  content: string;
+};
+
 export type LinkedFolder = {
   name: string;
   /** Shown as `Linked/<name>`. */
@@ -8998,7 +9012,7 @@ export type McpEventWatch = {
   definition: string;
 };
 
-export type McpFieldKind = "text" | "number" | "integer" | "choice" | "boolean";
+export type McpFieldKind = "text" | "number" | "integer" | "choice" | "multi_choice" | "boolean";
 
 export type McpForm = {
   id: string;
@@ -9019,8 +9033,10 @@ export type McpFormField = {
   required: boolean;
   kind: McpFieldKind;
   choices: string[];
+  choice_titles: Record<string, string>;
   min?: number | null;
   max?: number | null;
+  default_value?: unknown;
 };
 
 export type McpHandOver = {
@@ -19449,6 +19465,12 @@ export type Update = {
 /** Fixed presentation of a reader-only update, independent of later sender settings. */
 export type UpdateAttention = "silent" | "review";
 
+export type UpdateDashboardLink = {
+  id: string;
+  /** The exact link, previous copy and replacement from dashboards.update_link_preview. */
+  content: string;
+};
+
 export type UpdateInput = {
   installation: string;
   /** A playbook folder on this computer. */
@@ -21516,6 +21538,7 @@ export const fixedApprovalTools: ReadonlySet<string> = new Set([
   "money.recurring_save",
   "money.recurring_step",
   "money.refund_record",
+  "objects.convert_lead",
   "objects.customer_create",
   "objects.customer_edit",
   "playbooks.erase_departing_client",
@@ -22817,6 +22840,10 @@ export interface Ops {
   "dashboards.templates": { input: Empty; output: Template[] };
   /** Close every published link (write) */
   "dashboards.unpublish": { input: Id3; output: unknown };
+  /** Publish a snapshot (publish) */
+  "dashboards.update_link": { input: UpdateDashboardLink; output: number };
+  /** See what publishing would share (read) */
+  "dashboards.update_link_preview": { input: Id3; output: LinkUpdatePreview };
   /** Earlier versions (read) */
   "dashboards.versions": { input: Id3; output: Version[] };
   /** How workflows ended (read) */
@@ -23519,6 +23546,8 @@ export interface Ops {
   "objects.act": { input: Act; output: unknown };
   /** Archive a record (write) */
   "objects.archive": { input: ById; output: Object };
+  /** Convert a lead to a customer (write) */
+  "objects.convert_lead": { input: ConvertLead; output: Object };
   /** Create a record (write) */
   "objects.create": { input: Create; output: Object };
   /** Create a customer or lead (write) */
