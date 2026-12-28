@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "./fixtures";
+import { expect, KEYS, test } from "./fixtures";
 
 const pdf = Buffer.from(
   "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
@@ -83,6 +83,7 @@ test("files dropped on the desktop window are brought in and attached to the mes
   page,
   fresh: app,
 }) => {
+  await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
   const ws = await app.workspace("Desktop Drop Sweets");
   const dir = mkdtempSync(join(tmpdir(), "chausar-drop-"));
   writeFileSync(join(dir, "menu.csv"), "sweet,price\nJalebi,300\n");

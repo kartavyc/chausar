@@ -120,7 +120,7 @@ test("SEO review keeps each destination separate and skips existing body links",
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await page.screenshot({ path: info.outputPath("link-review-1440.png") });
   await page.setViewportSize({ width: 390, height: 844 });
-  await row(guide).evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }));
+  await include(guide).scrollIntoViewIfNeeded();
   await expect(include(guide)).toBeInViewport();
   expect(await row(guide).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
