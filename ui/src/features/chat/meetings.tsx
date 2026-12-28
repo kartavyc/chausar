@@ -5,7 +5,7 @@ import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, Field, Input, Spinner } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { googleMeetLink } from "./meeting-link";
-import { describeMeeting, type MeetingUpdate, OnlineMeetings } from "./meeting-online";
+import { describeMeeting, type MeetingSelection, type MeetingUpdate, OnlineMeetings } from "./meeting-online";
 import { canRecord, micProblem } from "./voice";
 import { MeetingRecorder } from "./meeting-recorder";
 import { type Meeting, meetingScope, savedMeetings } from "./meeting-store";
@@ -53,11 +53,12 @@ function Invitation({ link }: { link: string }) {
 function InvitationCard({ link, scope }: { link: string; scope: string }) {
   const [open, show] = useState(false);
   const [last, update] = useState<{ phase: MeetingUpdate; time: string }>();
+  const [selected, remember] = useState<MeetingSelection>();
   const close = () => show(false);
   return (
     <>
       <Button className="mx-2 my-1" size="sm" icon={Video} onClick={() => show(true)}>
-        {t("Invite Chausar to Google Meet")}
+        {selected ? t("Open meeting visit") : t("Invite Chausar to Google Meet")}
       </Button>
       {!open && last && (
         <p className="mx-3 mb-1 text-sm text-fg2" role="status">
@@ -72,6 +73,8 @@ function InvitationCard({ link, scope }: { link: string; scope: string }) {
               invitation={link}
               close={close}
               report={(phase) => update({ phase, time: new Date().toLocaleTimeString() })}
+              resume={selected}
+              remember={remember}
             />
           </div>
         </Dialog>

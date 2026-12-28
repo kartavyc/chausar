@@ -1,5 +1,10 @@
 use super::*;
 
+fn captions(s: &Script, query: &str) -> Value {
+    json!({"id":"sample-recording","media_shortcuts":{"transcript":{"id":"sample-transcript",
+        "status":{"code":"done"},"data":{"download_url":format!("{}/live-captions{query}",s.base)}}}})
+}
+
 #[tokio::test]
 async fn live_captions_are_owner_readable_in_order_and_stop_during_leave() {
     let (k, c, s, meeting) = setup().await;
@@ -15,12 +20,18 @@ async fn live_captions_are_owner_readable_in_order_and_stop_during_leave() {
     other["live_review"] = json!("another visit");
     let reads = s.reads();
     assert_eq!(c.call("meetings.transcript", other).await.unwrap_err().code, Code::Conflict);
+    let other_workspace = k.ctx(Actor::Owner, Some("other"));
+    assert_eq!(
+        other_workspace.call("meetings.transcript", input.clone()).await.unwrap_err().code,
+        Code::NotFound
+    );
+    for actor in other_actors(&k, &c) {
+        assert!(actor.call("meetings.transcript", input.clone()).await.is_err());
+    }
     assert_eq!(s.reads(), reads);
 
-    s.state("in_call_recording", json!([
-        {"media_shortcuts":{"transcript":{"status":{"code":"done"},"data":{"download_url":format!("{}/live-captions", s.base)}}}},
-        {"media_shortcuts":{"transcript":{"status":{"code":"processing"}}}}
-    ]));
+    let processing = json!({"media_shortcuts":{"transcript":{"status":{"code":"processing"}}}});
+    s.state("in_call_recording", json!([captions(&s, ""), processing]));
     let available = c.call("meetings.transcript", input.clone()).await.unwrap();
     assert_eq!(available["live"], "ready");
     assert_eq!(available["incomplete"], true);
@@ -28,6 +39,12 @@ async fn live_captions_are_owner_readable_in_order_and_stop_during_leave() {
     assert_eq!(available["lines"][0]["name"], "Neel Example");
     assert_eq!(available["lines"][1]["name"], "Ira Example");
     assert!(available["lines"][1]["ask"].is_string());
+
+    s.state("in_call_recording", json!([captions(&s, "?order=updated"), processing]));
+    let updated = c.call("meetings.transcript", input.clone()).await.unwrap();
+    assert_eq!(updated["lines"].as_array().unwrap().len(), 3);
+    assert_eq!(updated["lines"][1]["ask"], available["lines"][1]["ask"]);
+    assert_ne!(updated["lines"][2]["ask"], updated["lines"][1]["ask"]);
 
     let pause = Arc::new(PendingRead::default());
     *s.pause_captions.lock().unwrap() = Some(pause.clone());
@@ -57,5 +74,29 @@ async fn live_captions_are_owner_readable_in_order_and_stop_during_leave() {
         .unwrap();
     assert_eq!(next, pending);
     assert_eq!(c.call("meetings.transcript", input).await.unwrap_err().code, Code::Conflict);
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_caption_download_cannot_finish_after_the_original_key_changes() {
+    let (k, c, s, meeting) = setup().await;
+    let visit = c.call("meetings.join", approved(&c, &meeting).await).await.unwrap();
+    s.state("done", json!([captions(&s, "")]));
+    let pause = Arc::new(PendingRead::default());
+    *s.pause_captions.lock().unwrap() = Some(pause.clone());
+    let download = c.call("meetings.transcript", json!({"id":visit["id"]}));
+    let replace_key = async {
+        pause.started.notified().await;
+        let cid = meeting["connection_id"].as_str().unwrap();
+        k.db()
+            .write(|tx| {
+                k.vault().put(tx, &format!("connection:{cid}:token"), &Secret::new("another-fake-key"))
+            })
+            .unwrap();
+        pause.resume.notify_one();
+    };
+    let (late, ()) = tokio::join!(download, replace_key);
+    assert_eq!(late.unwrap_err().code, Code::Conflict);
+    assert!(!in_db(&k, "Chausar, when?"));
     k.shutdown().await;
 }

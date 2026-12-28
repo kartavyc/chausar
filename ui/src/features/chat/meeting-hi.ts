@@ -5,6 +5,8 @@ export const meetingHi = {
   "Read available captions from this visit. The live view and its suggestions are cleared when it closes.":
     "इस बार की बैठक के उपलब्ध कैप्शन पढ़ें। लाइव दृश्य बंद करने पर कैप्शन और सुझाव हट जाएँगे।",
   "Checking for live captions": "लाइव कैप्शन की जाँच हो रही है",
+  "Checking the participant before resuming live captions.":
+    "लाइव कैप्शन फिर से दिखाने से पहले प्रतिभागी की स्थिति जाँची जा रही है।",
   "Recall.ai has no captions ready for this visit. They may become available after the meeting.":
     "Recall.ai पर इस बार की बैठक के कैप्शन अभी तैयार नहीं हैं। वे बैठक के बाद उपलब्ध हो सकते हैं।",
   "Recall.ai could not provide captions for this visit.": "Recall.ai इस बार की बैठक के कैप्शन उपलब्ध नहीं करा सका।",
@@ -24,6 +26,7 @@ export const meetingHi = {
   "Last update at {time}": "पिछली जानकारी {time} पर मिली",
   "Google Meet": "Google Meet",
   "Invite Chausar to Google Meet": "चौसर को Google Meet में बुलाएँ",
+  "Open meeting visit": "इस बार की बैठक खोलें",
   "The host may need to admit Chausar and enable captions and chat. Your message stays as it is.":
     "होस्ट को चौसर को प्रवेश देना और कैप्शन व चैट चालू करना पड़ सकता है। आपका संदेश जैसा है वैसा ही रहेगा।",
   "Recent visits to this room": "इस बैठक में शामिल होने के हाल के अनुरोध",

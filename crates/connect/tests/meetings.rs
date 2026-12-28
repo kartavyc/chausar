@@ -119,11 +119,16 @@ async fn setup_on(k: Kernel) -> (Kernel, Ctx, Script, Value) {
                     p.started.notify_one();
                     p.resume.notified().await;
                 }
-                return (StatusCode::OK, Json(json!([
-                    {"participant":{"id":11,"name":"Ira Example"},"words":[{"text":"Chausar, when?","start_timestamp":{"relative":9.5}}]},
-                    {"participant":{"id":12,"name":"Neel Example"},"words":[{"text":"Earlier words.","start_timestamp":{"relative":9.1}}]},
-                    {"participant":{"id":11,"name":"Ira Example"},"words":[{"text":"Chausar, when?","start_timestamp":{"relative":9.5}}]}
-                ])));
+                let question = |seconds| json!({"participant":{"id":11,"name":"Ira Example"},
+                    "words":[{"text":"Chausar, when?","start_timestamp":{"relative":seconds}}]});
+                let earlier = json!({"participant":{"id":12,"name":"Neel Example"},
+                    "words":[{"text":"Earlier words.","start_timestamp":{"relative":9.1}}]});
+                let rows = if uri.query() == Some("order=updated") {
+                    json!([earlier, question(9.5), question(9.5), question(9.8)])
+                } else {
+                    json!([question(9.5), earlier, question(9.5)])
+                };
+                return (StatusCode::OK, Json(rows));
             }
             if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some(KEY) {
                 return (StatusCode::UNAUTHORIZED, Json(json!({"message":"secret echoed by provider"})));

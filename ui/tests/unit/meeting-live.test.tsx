@@ -2,7 +2,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { MeetingVisit } from "@/contracts";
-import { OnlineMeetings } from "@/features/chat/meeting-online";
+import { type MeetingSelection, OnlineMeetings } from "@/features/chat/meeting-online";
 import { Document } from "./fake-dom";
 
 type Props = { children?: ReactNode; [name: string]: unknown };
@@ -199,4 +199,72 @@ it("keeps one row per snapshot and discards a caption suggestion when the source
   expect(fake.body.textContent).toContain("Some captions are missing from this view.");
   expect(calls("meetings.draft_answer")).toHaveLength(0);
   expect(calls("meetings.reply")).toHaveLength(0);
+});
+
+it("reopens the same visit and reads captions again only after the participant is verified", async () => {
+  let selection: MeetingSelection | undefined;
+  const remember = (next?: MeetingSelection) => (selection = next);
+  const render = (open: boolean) =>
+    act(async () =>
+      root.render(
+        open ? (
+          <OnlineMeetings scope="owner-workspace" close={() => {}} resume={selection} remember={remember} />
+        ) : null,
+      ),
+    );
+  await render(false);
+  await render(true);
+  await watch("visit-one");
+  await press("textarea", "onChange", { target: { value: "@Chausar, a private question?" } });
+  await press("Use chat message for a private answer");
+  expect(selection).toEqual({ visit: visits[0], liveReview: "visit-one" });
+  await render(false);
+
+  let confirm: (result: unknown) => void = () => {};
+  call.mockImplementationOnce(() => new Promise((resolve) => (confirm = resolve)));
+  await render(true);
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  expect(fake.body.textContent).toContain("Checking the participant before resuming live captions.");
+  expect(fake.body.textContent).not.toContain("Paper planets.");
+  expect(calls("meetings.transcript")).toHaveLength(1);
+
+  await act(async () =>
+    confirm({ phase: "recording", captions: "pending", can_leave: true, reply_review: "visit-one" }),
+  );
+  expect(calls("meetings.transcript").at(-1)?.[1]).toEqual({ id: "visit-one", live_review: "visit-one" });
+  expect(fake.body.find((e) => e.tagName === "LI")).toHaveLength(1);
+  expect(fake.body.textContent).not.toContain("a private question?");
+  expect(calls("meetings.join")).toHaveLength(0);
+
+  await press("Stop viewing");
+  await render(false);
+  await render(true);
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  expect(calls("meetings.transcript")).toHaveLength(2);
+  expect(on.get("Show live transcript")).toBeDefined();
+});
+
+it("does not resume across a changed participant review or a late verification after closing", async () => {
+  const resume: MeetingSelection = { visit: visits[0]!, liveReview: "old-review" };
+  const remember = vi.fn();
+  const open = () => (
+    <OnlineMeetings scope="owner-workspace" close={() => {}} resume={resume} remember={remember} />
+  );
+  let confirm: (result: unknown) => void = () => {};
+  call.mockImplementationOnce(() => new Promise((resolve) => (confirm = resolve)));
+  await act(async () => root.render(null));
+  await act(async () => root.render(open()));
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  const request = calls("meetings.status")[0]?.[2] as AbortSignal;
+  await act(async () => root.render(null));
+  expect(request.aborted).toBe(true);
+  await act(async () => root.render(open()));
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  await act(async () =>
+    confirm({ phase: "recording", captions: "pending", can_leave: true, reply_review: "old-review" }),
+  );
+  expect(remember.mock.calls).toEqual([[{ visit: visits[0], liveReview: undefined }]]);
+  expect(calls("meetings.transcript")).toHaveLength(0);
+  expect(calls("meetings.join")).toHaveLength(0);
+  expect(fake.body.textContent).not.toContain("Paper planets.");
 });

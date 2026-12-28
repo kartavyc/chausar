@@ -6,6 +6,7 @@ use chausar_kernel::{Code, Ctx, Error, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -97,8 +98,28 @@ pub(super) async fn review(c: &Ctx, i: MeetingTranscriptRequest) -> Result<Meeti
         return live::snapshot(c, &i.id, &review).await;
     }
     let s = session(c, &i.id)?;
+    check_consent(s.consented)?;
     let data = s.read(c, &i.id).await?;
-    fetch(&s.api, &data, &s.review).await
+    let words = fetch(&s.api, &data, &s.review).await?;
+    if c.cancel.is_cancelled() {
+        return Err(Error::new(Code::Cancelled, "Stopped."));
+    }
+    let current = session(c, &i.id)?;
+    check_consent(current.consented)?;
+    if current.review != s.review {
+        return Err(Error::conflict("Reconnect the original Recall.ai account to check this meeting."));
+    }
+    Ok(words)
+}
+
+fn check_consent(consented: bool) -> Result<()> {
+    if !consented {
+        return Err(Error::new(
+            Code::Denied,
+            "Get everyone’s permission and approve Recall.ai charges for this meeting.",
+        ));
+    }
+    Ok(())
 }
 
 // Code decides who is addressed: the name as a whole word, in either script.
@@ -125,6 +146,9 @@ pub(super) async fn fetch(api: &Api, bot: &Value, visit: &str) -> Result<Meeting
     let incomplete = links.len() != records.len() || links.len() > 8;
     for (index, url) in links.into_iter().take(8) {
         let data = api.download(url).await?;
+        let record = &records[index];
+        let recording = record["id"].as_str().map_or_else(|| json!(index), |id| json!(id));
+        let mut timed = HashSet::new();
         for (position, segment) in data.as_array().ok_or_else(unreadable)?.iter().enumerate() {
             let words = segment["words"].as_array().ok_or_else(unreadable)?;
             let text = words
@@ -138,18 +162,28 @@ pub(super) async fn fetch(api: &Api, bot: &Value, visit: &str) -> Result<Meeting
             let speaker = &segment["participant"];
             let name = speaker["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
             let bytes = name.as_ref().map_or(0, String::len) + text.len();
-            if bytes > remaining || lines.len() == 10000 {
-                return Ok(MeetingTranscript { lines, incomplete: true, live: None });
-            }
-            remaining -= bytes;
             let participant_id = speaker["id"].as_i64().ok_or_else(unreadable)?;
             let milliseconds = words[0]["start_timestamp"]["relative"]
                 .as_f64()
                 .filter(|s| *s >= 0.0 && *s < 86400.0)
                 .map(|s| (s * 1000.0) as u64);
+            // Timing identifies repeat deliveries while keeping a later repeat of the same words.
+            let position = if let Some(ms) = milliseconds {
+                if !timed.insert((participant_id, ms, text.clone())) {
+                    continue;
+                }
+                json!(["time", ms])
+            } else {
+                json!(["position", position])
+            };
+            if bytes > remaining || lines.len() == 10000 {
+                return Ok(MeetingTranscript { lines, incomplete: true, live: None });
+            }
+            remaining -= bytes;
             let seconds = milliseconds.map(|ms| ms / 1000);
-            let ask = addressed(name.as_deref(), &text)
-                .then(|| content_hash(&json!([visit, index, position, participant_id, seconds, text])));
+            let ask = addressed(name.as_deref(), &text).then(|| {
+                content_hash(&json!([visit, recording, media(record)["id"], position, participant_id, text]))
+            });
             lines.push(MeetingLine {
                 recording: index + 1,
                 participant_id,
