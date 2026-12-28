@@ -157,6 +157,9 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Agents → Personal alerts | Override the default for one reader, restore inheritance and close the editor after access is withdrawn. | agent-member-notification-preference | 3 | |
 | Chat → Manage an agent | Reach saved permissions, folders and memory at both widths. Review removal and keep shared conversations. Check the member view after revocation. Check a local voice after reload and remove an email rule while the panel is open. | agent-settings-access | 5 | |
 | Agents → Team queue | In English and Hindi, follow eligible team work through cancellation and back to zero while unread counts remain independent. | agent-channel-work | 2 | |
+| Chat → Copy link | Open a saved server after reconnect, preserve an archived conversation, and refuse unknown or revoked access. | chat-share-links | 3 | |
+| Settings → Client keys | Issue, rotate and revoke scoped keys, change the per-agent hourly limit and protect local owner controls. | client-keys | 2 | |
+| Settings → Agent limit | Lower and reset a server cap across workspaces. Hide its controls from other people in Hindi. | server-agent-limit | 2 | |
 | Agents → Script and email access | Create and revoke a single-agent key, protect shared keys, review an exact address, cancel removal and require approval in English and Hindi. | agent-settings-policy | 2 | |
 | Chat → Agent alerts | Use the keyboard to mute and restore notifications in English and Hindi. | agent-settings-notifications | 2 | |
 | Chat → Agent picture | Choose who gets a generated portrait. Save the reviewed crop and discard it on loss of owner access. | chat-agent-portrait | 3 | |

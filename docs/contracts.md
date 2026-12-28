@@ -63,6 +63,11 @@ These are the operations other modules build on. Owners implement them exactly; 
 
 ## agents
 
+- `agents.server_limit {}` returns the owner's saved server limit, the default of 100 and the agent count across workspaces. `agents.set_server_limit {limit, expected_limit}` sets 1–500 or restores the default with null. Supply the previous saved value as the expectation. Lowering the cap preserves existing agents. Creation, installation and imports account for paused and archived agents and reserve each workspace lead.
+- `devices.client_key_settings {}` includes `requests_per_hour`. The local host owner can change it with `devices.set_client_request_limit {per_hour, expected_per_hour}`. Choices are 30 (default), 60, 120, 300 and 1,000. Local MCP and Model API requests to the same agent share a rolling hour across key rotation and restart. Ordinary chat is separate.
+- `agents.propose_profile {id, changes, deferred?}` accepts a complete `ai` choice or individual provider, model and effort edits. Ordered `fallbacks` and exact `tools` replace those lists on approval. The review separates actions still requiring owner input from the proposed changes.
+- A copied chat link identifies a saved server, agent and optional conversation. Opening waits for the saved connection and checks access again. A link grants no credentials or permissions. Archived history opens read-only.
+
 - Chat step expansion, message action density and external link target are preferences for the current login in this app installation or browser profile. They apply across its workspaces. Chat links can open in the default browser, or in a temporary Chausar private tab on a supported local desktop host owner connection. Opening in a private tab always requires a fresh review and user action. It uses `browser.private_open` without a saved profile. If that target is unavailable, opening in the default browser takes an explicit choice. The default browser keeps the existing per-workspace site trust rules.
 
 - Incoming agent calls are off by default for each workspace. `voice.incoming_call_setting {}` and `voice.configure_incoming_calls {enabled}` are for the host owner or securely paired owner devices. The setting stays with this engine when a workspace moves.
