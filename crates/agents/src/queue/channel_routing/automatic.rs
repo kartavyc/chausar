@@ -181,6 +181,16 @@ fn configuration(db: &Connection, channel: &str) -> Result<Option<Configuration>
         .optional()?)
 }
 
+fn archived_since(db: &Connection, room: &str, channel: &str, mark: i64) -> Result<bool> {
+    // A restore opens the chat again but does not revive a request from its previous lifecycle.
+    Ok(db
+        .prepare_cached(
+            "SELECT 1 FROM events WHERE entity_id IN (?1,?2) AND seq>?3
+             AND topic='conversations' AND kind='state' AND data->>'$.event'='archive'",
+        )?
+        .exists(params![room, channel, mark])?)
+}
+
 fn current_actor(tx: &Tx, ws: &str, request: &Request) -> Result<bool> {
     match &request.actor {
         Actor::Person { device_id, role: chausar_kernel::Role::Member } => tx.member_can_write(device_id, ws),
@@ -261,6 +271,7 @@ impl Request {
         if s.addressed
             || s.lead.is_none()
             || config.limit == 0
+            || archived_since(tx, &self.room, channel, self.mark)?
             || conversation::history_changed_since(tx, &self.room, self.mark)?
             || conversation::history_changed_since(tx, channel, self.mark)?
         {
