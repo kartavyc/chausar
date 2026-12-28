@@ -11,7 +11,7 @@ import { AccountPasskeys } from "./passkeys";
 type Pending = Output<"account.request_code"> & { email: string };
 
 export function Account() {
-  const status = useOp("account.status", {}, { every: 60_000 });
+  const status = useOp("account.status", {}, { every: 60_000, topics: ["account", "account_sessions"] });
   const call = useCall();
   const [pending, setPending] = useState<Pending>();
   const [busy, setBusy] = useState(false);

@@ -1,6 +1,6 @@
 //! The caller can never choose a target. A review is a snapshot of the current
 //! login, not authority to delete it. The code proves fresh access to its mailbox.
-use super::{changed, codes, device};
+use super::{codes, device, session, session_changed};
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
 use chausar_kernel::{Code, Ctx, DONE, Done, Effect, Error, Facts, Op, Result, Secret, Setup, vault};
 use schemars::JsonSchema;
@@ -102,6 +102,8 @@ fn delete(c: &Ctx, input: DeleteEmailAccount) -> Result<Done> {
             if !codes::matches(c, tx, &input.request_id, &account.email, &code, purpose)? {
                 return Ok(None);
             }
+            let host_changed =
+                session(tx, "host", tx.now)?.is_some_and(|host| host.account_id == account.account_id);
             // Verification, revocation and erasure serialize with both reservation
             // and redemption. A delivery already in flight cannot reopen a missing row.
             codes::erase(c, tx, &account.email)?;
@@ -109,23 +111,13 @@ fn delete(c: &Ctx, input: DeleteEmailAccount) -> Result<Done> {
             if let Some(erase) = c.k.ext::<crate::devices::page_reader::EraseAccountReader>() {
                 (erase.0)(tx, &account.account_id)?;
             }
-            let host_changed = tx.execute(
-                "DELETE FROM account_sessions WHERE account_id=? AND device='host'",
-                [&account.account_id],
-            )? > 0;
-            // Saved browser sign-ins belong to the host owner, across workspaces.
-            let clear = host_changed || c.is_host_owner();
-            let cleared = if clear {
-                tx.invalidate_host_saved_signins();
-                vault::clear_browser_saved_signins(tx)?
-            } else {
-                0
-            };
+            // Only deletion of the current host account erases saved sign-ins.
+            let cleared = if host_changed { vault::clear_browser_saved_signins(tx)? } else { 0 };
             tx.execute("DELETE FROM account_sessions WHERE account_id=?", [&account.account_id])?;
             if tx.execute("DELETE FROM email_accounts WHERE id=?", [&account.account_id])? != 1 {
                 return Err(stale());
             }
-            changed(tx, host_changed)?;
+            session_changed(tx, host_changed)?;
             Ok(Some(cleared))
         })?
         .ok_or_else(codes::invalid)?;

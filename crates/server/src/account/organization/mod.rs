@@ -200,7 +200,7 @@ fn configure(c: &Ctx, input: SetupInput) -> Result<Done> {
             params![format!("{GENERATION}_")],
         )? > 0
         {
-            super::changed(tx, true)?;
+            super::host_session_changed(tx)?;
         }
         Ok(())
     })?;

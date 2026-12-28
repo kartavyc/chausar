@@ -11,7 +11,7 @@ export function useTeamNaming() {
   return useOp(
     "team_names.status",
     {},
-    { every: 30_000, topics: ["account", "devices", "team_names", "workspaces"] },
+    { every: 30_000, topics: ["account", "account_sessions", "devices", "team_names", "workspaces"] },
   );
 }
 

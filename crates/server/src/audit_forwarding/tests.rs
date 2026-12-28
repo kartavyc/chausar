@@ -26,6 +26,16 @@ fn event(k: &Kernel, workspace: Option<&str>, topic: &str, kind: &str) -> i64 {
         .unwrap()
 }
 
+#[test]
+fn host_and_paired_session_changes_share_a_redacted_audit_action() {
+    let k = open(testkit::temp_home(), &Clock::manual(testkit::START));
+    for topic in ["account", "account_sessions"] {
+        let seq = event(&k, None, topic, "updated");
+        let item = k.db().read(|db| next_event(db, seq - 1, seq)).unwrap();
+        assert_eq!(item, Some((seq, "account.settings_changed".into(), testkit::START)));
+    }
+}
+
 fn current(k: &Kernel) -> Stream {
     k.db().read(stream).unwrap().unwrap()
 }

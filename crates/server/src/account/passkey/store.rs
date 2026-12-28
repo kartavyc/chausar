@@ -226,7 +226,10 @@ impl BoundIntent {
             }
             _ => return Ok(Status::Expired),
         };
-        crate::account::changed(tx, !matches!(mode, Mode::Enroll))?;
+        match mode {
+            Mode::Enroll => crate::account::emit_update(tx, "account")?,
+            Mode::SignIn | Mode::Remove => crate::account::host_session_changed(tx)?,
+        }
         Ok(Status::Complete { mode })
     }
 

@@ -208,6 +208,7 @@ fn next_event(c: &Connection, after: i64, through: i64) -> Result<Option<(i64, S
                WHEN 'devices.directory' THEN 'directory.changed'
                WHEN 'devices.team_created' THEN 'team.created'
                WHEN 'account.updated' THEN 'account.settings_changed'
+               WHEN 'account_sessions.updated' THEN 'account.settings_changed'
              END
              WHEN w.kind='business' AND w.state='active' AND h.workspace_id IS NULL THEN
                CASE e.topic || '.' || e.kind

@@ -157,7 +157,7 @@ fn configure(c: &Ctx, input: ConfigureEmail) -> Result<Done> {
             Vault::remove_named(tx, SERVICE)?;
             Vault::remove_named(tx, KEY)?;
         }
-        changed(tx, true)?;
+        host_session_changed(tx)?;
         Ok(DONE)
     })
 }
@@ -195,18 +195,32 @@ pub fn desktop_scope(db: &Connection, now: i64) -> Result<(Value, Value)> {
     Ok((account, session))
 }
 
-// Tell other open windows to refresh without putting the identity on the event feed.
-fn changed(tx: &Tx, host_changed: bool) -> Result<()> {
+fn host_session_changed(tx: &Tx) -> Result<()> {
+    // A desktop attachment can outlive the account session. Revoke its vault
+    // access in the same commit that changes the host scope.
+    tx.invalidate_host_saved_signins();
+    tx.execute(
+        "INSERT INTO settings(key,value,updated_at) VALUES(?1,?2,?3)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+        params![DESKTOP_REVISION, json!(new_id("account_change")).to_string(), tx.now],
+    )?;
+    emit_update(tx, "account")
+}
+
+fn session_changed(tx: &Tx, host_changed: bool) -> Result<()> {
     if host_changed {
-        tx.execute(
-            "INSERT INTO settings(key,value,updated_at) VALUES(?1,?2,?3)
-             ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
-            params![DESKTOP_REVISION, json!(new_id("account_change")).to_string(), tx.now],
-        )?;
+        host_session_changed(tx)
+    } else {
+        // Host windows use account.updated to reset desktop identity state.
+        emit_update(tx, "account_sessions")
     }
+}
+
+// Tell other open windows to refresh without putting the identity on the event feed.
+fn emit_update(tx: &Tx, topic: &str) -> Result<()> {
     tx.emit(chausar_kernel::NewEvent {
         workspace_id: None,
-        topic: "account".into(),
+        topic: topic.into(),
         kind: "updated".into(),
         entity_id: "account".into(),
         data: serde_json::json!({}),
@@ -218,7 +232,7 @@ fn changed(tx: &Tx, host_changed: bool) -> Result<()> {
 pub(super) fn disconnect(tx: &Tx, device: &str) -> Result<()> {
     codes::close(tx, Some(device))?;
     if tx.execute("DELETE FROM account_sessions WHERE device=?", [device])? > 0 || device == "host" {
-        changed(tx, device == "host")?;
+        session_changed(tx, device == "host")?;
     }
     Ok(())
 }
@@ -233,7 +247,7 @@ fn install_session(tx: &Tx, device: &str, email: &str, lifetime: i64, generation
          SELECT ?,id,?,?,? FROM email_accounts WHERE email=?",
         params![device, tx.now, tx.now + lifetime, new_id(generation), email],
     )?;
-    changed(tx, device == "host")
+    session_changed(tx, device == "host")
 }
 
 fn sign_out(c: &Ctx, tx: &Tx) -> Result<Done> {

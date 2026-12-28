@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
 mod browser_passkey;
+mod browser_signins;
 mod deletion;
 mod handoff;
 

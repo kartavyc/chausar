@@ -1,6 +1,5 @@
 use super::*;
-use chausar_kernel::{Effect, Op, saved_signins};
-use std::time::Instant;
+use chausar_kernel::Effect;
 
 const REVIEW: &str = "account.review_deletion";
 const SEND: &str = "account.request_deletion_code";
@@ -27,70 +26,6 @@ async fn deletion(c: &Ctx, inbox: &Inbox, review: &Value) -> Value {
 
 fn count(c: &Ctx, sql: &str) -> i64 {
     c.read(|db| Ok(db.query_row(sql, [], |r| r.get(0))?)).unwrap()
-}
-
-const LIST: &str = "browser.saved_signins_list";
-
-struct BrowserAccess(Arc<Mutex<Option<saved_signins::Access>>>);
-
-impl Module for BrowserAccess {
-    fn name(&self) -> &'static str {
-        "account_browser_access_fixture"
-    }
-
-    fn register(&self, setup: &mut Setup) {
-        let captured = self.0.clone();
-        setup.ops.add(Op::read(LIST, "Fixture browser access"), move |c: Ctx, _: Value| {
-            let captured = captured.clone();
-            async move {
-                *captured.lock().unwrap() = c.saved_signins_access().cloned();
-                Ok(json!(null))
-            }
-        });
-    }
-}
-
-#[tokio::test]
-async fn deleting_the_hosts_email_from_a_paired_device_revokes_browser_access_on_commit() {
-    let captured = Arc::new(Mutex::new(None));
-    let k =
-        testkit::kernel(vec![Box::new(ServerModule::default()), Box::new(BrowserAccess(captured.clone()))])
-            .await;
-    let host = testkit::owner(&k);
-    let phone = phone(&k);
-    host.write(|tx| {
-        super::super::install_session(tx, "host", EMAIL, DAY, "synthetic_host")?;
-        super::super::install_session(tx, "phone", EMAIL, DAY, "synthetic_phone")?;
-        k.vault().put(tx, super::super::KEY, &Secret::new("synthetic account verifier"))?;
-        tx.execute_batch(
-            "CREATE TEMP TRIGGER stop_browser_account_delete BEFORE DELETE ON email_accounts
-             BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END;",
-        )?;
-        Ok(())
-    })
-    .unwrap();
-    let session = saved_signins::Session::new(Instant::now());
-    host.call_saved_signins(&session, LIST, json!({"profile":"fixture"})).await.unwrap();
-    let access = captured.lock().unwrap().take().unwrap();
-    let review = phone.call(REVIEW, json!({})).await.unwrap();
-    let code = Secret::new("01234567");
-    let request_id =
-        super::super::codes::open_deletion_fixture(&phone, review["review"].as_str().unwrap(), &code)
-            .unwrap();
-    let input =
-        json!({"review":review["review"],"request_id":request_id,"code":code.expose(),"confirm":true});
-    assert!(phone.call(DELETE, input.clone()).await.is_err());
-    assert!(access.current());
-    host.write(|tx| {
-        tx.execute_batch("DROP TRIGGER stop_browser_account_delete;")?;
-        Ok(())
-    })
-    .unwrap();
-    assert_eq!(count(&host, "SELECT count(*) FROM secrets WHERE name GLOB 'browser-saved-signin:*'"), 0);
-    phone.call(DELETE, input).await.unwrap();
-    assert!(!access.current());
-    assert!(session.live());
-    k.shutdown().await;
 }
 
 #[tokio::test]
