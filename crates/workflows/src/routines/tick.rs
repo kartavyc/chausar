@@ -170,12 +170,10 @@ fn begin(
     input.insert("scheduled_for".into(), json!(local(tx, r, at)?));
     input
         .insert("missed".into(), json!(if start.catch_up == Some(CatchUp::Skip) { 0 } else { start.missed }));
-    if r.body.file_watch().is_some() {
-        input.insert("file_watch_hash".into(), json!(r.body.work_hash()?));
-    }
     if let Some(l) = seen {
         input.insert("check".into(), l.result);
-        input.insert("mark".into(), json!(l.mark));
+        let field = if r.body.file_watch().is_some() { "file_mark" } else { "mark" };
+        input.insert(field.into(), json!(l.mark));
     }
     let mut hands = r.hands.clone();
     hands::join(&mut hands, starter);
@@ -560,15 +558,16 @@ fn record_end(tx: &Tx, run: &Run) -> Result<()> {
     match run.state {
         RunState::Done => {
             // An earlier run may finish after the owner has chosen different paths.
-            let mark = match (r.body.file_watch(), run.input.get("file_watch_hash")) {
-                (None, None) => run.input.get("mark").and_then(Value::as_str),
-                (Some(_), Some(hash))
-                    if *hash == r.body.work_hash()? && run.cause.source == Source::Schedule =>
-                {
-                    run.input.get("mark").and_then(Value::as_str)
-                }
-                _ => None,
-            };
+            let mark = if r.body.file_watch().is_none() {
+                run.input.get("mark")
+            } else if run.cause.source == Source::Schedule
+                && run.input["check_in_hash"] == r.body.work_hash()?
+            {
+                run.input.get("file_mark")
+            } else {
+                None
+            }
+            .and_then(Value::as_str);
             tx.execute(
                 "UPDATE routines SET failures=0, seen=coalesce(?, seen) WHERE id=?",
                 params![mark, r.id],

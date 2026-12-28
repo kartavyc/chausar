@@ -123,6 +123,9 @@ async fn a_folder_must_still_belong_to_the_chosen_active_agent() {
     let mut wrong = body.clone();
     wrong["do"]["agent_id"] = json!("another");
     assert_eq!(c.call("routines.save", wrong).await.unwrap_err().code, Code::InvalidInput);
+    let mut redirected = body.clone();
+    redirected["do"]["conversation_id"] = json!("another");
+    assert_eq!(c.call("routines.save", redirected).await.unwrap_err().code, Code::InvalidInput);
     for level in ["suggest", "prepare", "within_limits", "autonomous"] {
         let who = call(&c, "agents.create", json!({"name":level,"autonomy":level})).await;
         let actor = testkit::agent(&c.k, who["id"].as_str().unwrap());
@@ -137,6 +140,7 @@ async fn a_folder_must_still_belong_to_the_chosen_active_agent() {
     fs::write(dir.join("notes.txt"), "after revocation").unwrap();
     assert_eq!(c.call("files.watch_paths", input.clone()).await.unwrap_err().code, Code::Denied);
     assert_eq!(tick(&c, id, "failed").await["state"], "paused");
+    assert_eq!(c.call("routines.resume", json!({"id":id})).await.unwrap_err().code, Code::Denied);
     assert!(model.seen().is_empty());
     c.k.shutdown().await;
 }

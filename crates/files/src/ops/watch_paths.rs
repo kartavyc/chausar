@@ -4,7 +4,7 @@ use chausar_kernel::{Actor, Code, Ctx, Error, Op, Result, Setup};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct WatchPaths {
     agent_id: String,
@@ -42,8 +42,7 @@ pub(super) fn register(s: &mut Setup) {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-async fn scan(_: Ctx, i: WatchPaths) -> Result<WatchedPaths> {
-    let WatchPaths { agent_id: _, paths: _ } = i;
+async fn scan(_: Ctx, _: WatchPaths) -> Result<WatchedPaths> {
     Err(Error::unavailable("File checks need a Mac or Linux host.")
         .recovery("Choose a different check or run Chausar on a Mac or Linux computer."))
 }
@@ -217,10 +216,23 @@ mod disk {
         }
     }
 
+    fn missing_paths(missing: &[&str]) -> Error {
+        let names = missing.join(", ");
+        Error::new(Code::NotFound, format!("Missing files or folders: {names}."))
+            .data(json!({"missing":missing}))
+            .recovery("Restore the missing paths or edit the routine, then resume it.")
+    }
+
     fn walk(home: &Path, ws: &str, folder: String, paths: Vec<String>) -> Result<WatchedPaths> {
         let mut root = fs::open(home, DIRECTORY, Mode::empty()).map_err(|_| denied())?;
         for part in ["files", ws].into_iter().chain(folder.split('/')) {
-            root = open(&root, part).map_err(|_| denied())?;
+            root = match open(&root, part) {
+                Ok(dir) => dir,
+                Err(Errno::NOENT) => {
+                    return Err(missing_paths(&paths.iter().map(String::as_str).collect::<Vec<_>>()));
+                }
+                Err(_) => return Err(denied()),
+            };
         }
         let mut listing = Listing::default();
         let mut missing = vec![];
@@ -246,10 +258,7 @@ mod disk {
             }
         }
         if !missing.is_empty() {
-            let names = missing.join(", ");
-            return Err(Error::new(Code::NotFound, format!("Missing files or folders: {names}."))
-                .data(json!({"missing":missing}))
-                .recovery("Restore the missing paths or edit the routine, then resume it."));
+            return Err(missing_paths(&missing));
         }
         let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&listing.files)?));
         Ok(WatchedPaths { folder, paths, files: listing.files.len(), fingerprint })

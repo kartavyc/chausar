@@ -51,9 +51,6 @@ pub(crate) fn shown(pick: &CheckInChoice) -> Shown {
 /// Protect removing or replacing a selection too, even on a paused draft.
 pub(crate) fn authorise(ctx: &Ctx, db: &Connection, i: &RoutineSave) -> Result<()> {
     super::deadline::authorise(ctx, db, i)?;
-    if i.body.file_watch().is_some() {
-        super::deadline::owner(ctx)?;
-    }
     // An install may execute under the owner's actor with a playbook's input.
     if hands::is_owner(&ctx.actor)
         && ctx.approval().is_none()
@@ -61,17 +58,21 @@ pub(crate) fn authorise(ctx: &Ctx, db: &Connection, i: &RoutineSave) -> Result<(
     {
         return Ok(());
     }
-    let selected = match &i.id {
-        Some(id) => get(db, ctx.workspace()?, id)?.body.choice().is_some(),
-        None => false,
-    };
-    if selected || i.body.choice().is_some() {
+    let old = i.id.as_deref().map(|id| get(db, ctx.workspace()?, id)).transpose()?;
+    if i.body.file_watch().is_some() || old.as_ref().is_some_and(|r| r.body.file_watch().is_some()) {
+        return Err(Error::new(Code::Denied, "Only the owner can do this directly."));
+    }
+    if old.as_ref().is_some_and(|r| r.body.choice().is_some()) || i.body.choice().is_some() {
         return Err(Error::new(Code::Denied, "Only the owner can change a check-in with its own AI."));
     }
     Ok(())
 }
 
 pub(crate) fn validate(ctx: &Ctx, db: &Connection, body: &RoutineBody) -> Result<()> {
+    if body.file_watch().is_some() {
+        super::deadline::owner(ctx)?;
+        super::file_watch::access(db, ctx.workspace()?, body, None)?;
+    }
     let Some(pick) = body.choice() else { return Ok(()) };
     if !body.is_check_in() {
         return Err(Error::invalid("Choose an AI only for a recurring check-in outside a chat."));
@@ -158,16 +159,6 @@ pub(super) fn resolve(
     // must still be live, including while a saved session waits to reopen.
     let r = get(db, ws, workflow_id)?;
     super::deadline::check_start(&r, now)?;
-    if let Some(hash) = run.input.get("file_watch_hash") {
-        if *hash != r.body.work_hash()?
-            || r.state == RoutineState::Removed
-            || (run.cause.source == Source::Schedule
-                && !matches!(r.state, RoutineState::Active | RoutineState::Failing))
-        {
-            return Err(changed());
-        }
-        super::file_watch::standing(db, &r, &run.input["check"])?;
-    }
     let Some(hash) = run.input.get("check_in_hash") else { return Ok(None) };
     let matches = match run.cause.source {
         Source::Schedule => {
@@ -180,6 +171,7 @@ pub(super) fn resolve(
     if !matches || !r.body.is_check_in() {
         return Err(changed());
     }
+    super::file_watch::standing(db, &r, &run.input["check"])?;
     Ok(Some(match r.body.choice() {
         Some(pick) => CheckInModel::Selected(pick.clone()),
         None => CheckInModel::FollowAgent,
