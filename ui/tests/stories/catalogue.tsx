@@ -1,5 +1,5 @@
 import { Search } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button, IconButton } from "@/kit/button";
 import { Field, Input, SearchField } from "@/kit/field";
 import { Dialog, TipProvider } from "@/kit/overlay";
@@ -14,6 +14,7 @@ export function Catalogue() {
   const [name, setName] = useState("");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   const [count, setCount] = useState(2);
   return (
     <TipProvider>
@@ -35,7 +36,14 @@ export function Catalogue() {
               <Button onClick={() => setCount(2)}>Reset</Button>
               <Button why="Finish the sample first">Continue</Button>
               <Button busy>Working</Button>
-              <IconButton icon={Search} label="Open sample dialog" onClick={() => setOpen(true)} />
+              <IconButton
+                icon={Search}
+                label="Open sample dialog"
+                onClick={(event) => {
+                  opener.current = event.currentTarget;
+                  setOpen(true);
+                }}
+              />
             </div>
             <p>{count} of 5 sample steps</p>
             <Progress value={count} of={5} label="Sample steps" />
@@ -76,12 +84,20 @@ export function Catalogue() {
               Give a dialog a title, describe the choice, and put its primary action last. Escape closes it.
             </p>
             <div>
-              <Button onClick={() => setOpen(true)}>Open sample dialog</Button>
+              <Button
+                onClick={(event) => {
+                  opener.current = event.currentTarget;
+                  setOpen(true);
+                }}
+              >
+                Open sample dialog
+              </Button>
             </div>
           </section>
           <Dialog
             open={open}
             onOpenChange={setOpen}
+            returnTo={opener}
             title="Sample dialog"
             about="This only changes local page state."
             actions={
