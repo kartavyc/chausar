@@ -9076,6 +9076,7 @@ export type McpFieldKind = "text" | "number" | "integer" | "choice" | "multi_cho
 
 export type McpForm = {
   id: string;
+  round: number;
   server_id: string;
   server: string;
   destination: string;
