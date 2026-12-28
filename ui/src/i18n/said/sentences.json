@@ -1689,6 +1689,10 @@
       "crate": "market"
     },
     {
+      "text": "Another run is working on the same issue or pull request.",
+      "crate": "workflows"
+    },
+    {
       "text": "Another task is still waiting for this one.",
       "crate": "agents"
     },
@@ -7637,6 +7641,10 @@
       "crate": "files"
     },
     {
+      "text": "GitHub could not be asked about this pull request.",
+      "crate": "connect"
+    },
+    {
       "text": "GitHub could not find this public repository or revision.",
       "crate": "market"
     },
@@ -7921,6 +7929,10 @@
       "crate": "files"
     },
     {
+      "text": "Give the full SHA of the commit that was reviewed.",
+      "crate": "connect"
+    },
+    {
       "text": "Give the full path of a new, empty folder.",
       "crate": "careers"
     },
@@ -7975,6 +7987,10 @@
     {
       "text": "Give the report a title of up to 120 characters.",
       "crate": "dashboards"
+    },
+    {
+      "text": "Give the repository as owner/name.",
+      "crate": "connect"
     },
     {
       "text": "Give the routine a name.",
@@ -9953,6 +9969,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Look at its latest commit, then review it again.",
+      "crate": "connect"
+    },
+    {
       "text": "Look at its list again and take it back again.",
       "crate": "server"
     },
@@ -11147,6 +11167,10 @@
     {
       "text": "Nothing was sent to {from}, so there is nothing to answer. To write first, name the account (to).",
       "crate": "market"
+    },
+    {
+      "text": "Nothing was sent. Try again later.",
+      "crate": "connect"
     },
     {
       "text": "Nothing was started. Look at the conversation for what it wants to do now.",
@@ -13669,7 +13693,7 @@
       "crate": "connect"
     },
     {
-      "text": "Read and open issues, comment on them, and follow your repositories.",
+      "text": "Read and open issues, comment on and label them, and review pull requests.",
       "crate": "connect"
     },
     {
@@ -15705,6 +15729,10 @@
       "crate": "plans"
     },
     {
+      "text": "Say what the review should tell them.",
+      "crate": "connect"
+    },
+    {
       "text": "Say what this permission covers.",
       "crate": "kernel"
     },
@@ -15843,6 +15871,10 @@
     {
       "text": "Say which key.",
       "crate": "computer"
+    },
+    {
+      "text": "Say which label.",
+      "crate": "connect"
     },
     {
       "text": "Say which menu command, as \"File > Export as PDF\".",
@@ -23485,6 +23517,10 @@
       "crate": "connect"
     },
     {
+      "text": "This key was used for a different GitHub action.",
+      "crate": "connect"
+    },
+    {
       "text": "This key was used for a different email or account.",
       "crate": "connect"
     },
@@ -23823,6 +23859,10 @@
     {
       "text": "This provider takes one request at a time. Set the quantity to one.",
       "crate": "content"
+    },
+    {
+      "text": "This pull request has changed since it was reviewed.",
+      "crate": "connect"
     },
     {
       "text": "This question has already been answered, or is no longer needed.",
@@ -25030,6 +25070,10 @@
     },
     {
       "text": "Use a new key for a new message, or send the earlier one exactly as it was.",
+      "crate": "connect"
+    },
+    {
+      "text": "Use a new key. Nothing was sent this time.",
       "crate": "connect"
     },
     {

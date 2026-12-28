@@ -21101,6 +21101,8 @@ export type WorkflowRunOptions = {
   retry_of?: string | null;
   /** The review that started this attempt, for a repeated confirmation. */
   retry_review?: string | null;
+  /** The issue or pull request a signed delivery is about. Live runs of one workflow for the same item go one at a time, oldest first. */
+  item?: string | null;
 };
 
 export type WorkflowRunRow = {
