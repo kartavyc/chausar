@@ -193,6 +193,8 @@ pub const FATES: &[(&str, Fate)] = &[
     ("channel_route_requests", THIS_COMPUTER),
     ("chat_follow_ups", THIS_COMPUTER),
     ("chrome_access", THIS_COMPUTER),
+    ("client_request_limit", ENGINE),
+    ("client_requests", ENGINE),
     ("computer_actions", HISTORY),
     (
         "computer_apps",
@@ -347,8 +349,6 @@ pub const FATES: &[(&str, Fate)] = &[
     ("message_reactions", Data),
     ("messages", Data),
     ("model_client_keys", ENGINE),
-    ("client_request_limit", ENGINE),
-    ("client_requests", ENGINE),
     ("money_buyers", Data),
     ("money_goals", Data),
     ("money_series", Data),
