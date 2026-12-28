@@ -468,24 +468,33 @@ fn connection(w: &Work, key: &str, because: &str) -> Verdict {
 
 fn troubled(k: &Kernel, w: &Work, c: &Call, e: Error) -> Verdict {
     if e.code == Code::Uncertain {
-        let named = e.data.as_ref().and_then(|d| d["receipt_id"].as_str()).map(str::to_string);
-        // A call that ran out of time does not name its receipt.
-        let found = named.or_else(|| {
-            let all = k.db().read(|db| external::of_run(db, &w.run.id)).ok()?;
-            let tag = w.step.tag();
-            let mut open = all.into_iter().filter(|r| r.step.as_deref() == Some(tag.as_str()));
-            open.rfind(|r| matches!(r.state, ReceiptState::Uncertain | ReceiptState::Sending)).map(|r| r.id)
-        });
-        let receipt = found.and_then(|id| k.db().read(|db| external::get(db, &id)).ok());
-        return match receipt {
-            Some(r) => unclear(&r.id, &r.summary),
-            None => check(&c.spec.title),
-        };
+        return k
+            .db()
+            .read(|db| Ok(uncertain_call(db, &w.run, &w.step, &e, &c.spec.title)))
+            .unwrap_or_else(|_| check(&c.spec.title));
     }
     // Cut off in the middle of a change to our own data: it may have gone through.
     let repeatable = c.harmless || c.keyed || c.effect.leaves_chausar();
     trouble(k.now(), w, repeatable, e)
 }
+
+pub(super) fn uncertain_call(db: &Connection, run: &Run, step: &Step, e: &Error, title: &str) -> Verdict {
+    let named = e.data.as_ref().and_then(|d| d["receipt_id"].as_str());
+    let here = |r: &external::Receipt| r.workspace_id.as_deref() == Some(run.workspace_id.as_str());
+    let receipt = named.and_then(|id| external::get(db, id).ok()).filter(here).or_else(|| {
+        // A call that ran out of time does not name its receipt.
+        let tag = step.tag();
+        external::of_run(db, &run.id).ok()?.into_iter().filter(here).rfind(|r| {
+            r.step.as_deref() == Some(tag.as_str())
+                && matches!(r.state, ReceiptState::Uncertain | ReceiptState::Sending)
+        })
+    });
+    match receipt {
+        Some(r) => unclear(&r.id, &r.summary),
+        None => check(title),
+    }
+}
+
 /// Turn an error into waiting, another try, or failure.
 fn trouble(now: Ms, w: &Work, repeatable: bool, e: Error) -> Verdict {
     let named = |key: &str| e.data.as_ref().and_then(|d| d[key].as_str()).map(str::to_string);

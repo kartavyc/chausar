@@ -122,7 +122,11 @@ impl Flow<'_, '_> {
                 let mut s = s;
                 // The owner may have changed the call before agreeing to it.
                 let agent = a.tool == "agents.ask" && matches!(s.kind, Kind::Agent | Kind::Model);
-                s.input = Some(if agent { a.input } else { json!({"tool": a.tool, "input": a.input}) });
+                s.input = Some(if agent || s.kind == Kind::Http {
+                    a.input
+                } else {
+                    json!({"tool": a.tool, "input": a.input})
+                });
                 let v = match a.state {
                     ApprovalState::Pending | ApprovalState::Approved => return Ok(()),
                     // Approval starts the background run. Follow that same run
@@ -134,11 +138,17 @@ impl Flow<'_, '_> {
                         return self.put_back(s, json!({"agent_run": id}));
                     }
                     ApprovalState::Done => Verdict::out(a.result.unwrap_or(Value::Null)),
-                    ApprovalState::Failed => Verdict::Fail(
-                        a.result
+                    ApprovalState::Failed => {
+                        let e = a
+                            .result
                             .and_then(|v| serde_json::from_value(v).ok())
-                            .unwrap_or_else(|| Error::internal("approved call failed without a reason")),
-                    ),
+                            .unwrap_or_else(|| Error::internal("approved call failed without a reason"));
+                        if e.code == Code::Uncertain && a.effect.leaves_chausar() {
+                            perform::uncertain_call(self.tx, &self.run, &s, &e, &a.title)
+                        } else {
+                            Verdict::Fail(e)
+                        }
+                    }
                     ApprovalState::Declined => {
                         let e = Error::new(Code::Denied, format!("You said no to: {}", a.summary));
                         Verdict::Fail(match a.answer_note {
