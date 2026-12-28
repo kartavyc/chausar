@@ -12,6 +12,7 @@ mod computer;
 mod dock;
 mod element_picker;
 mod engine;
+mod joined_notices;
 mod local_picker;
 mod notify;
 mod organization_sign_in;
@@ -81,6 +82,11 @@ fn window<'a>(
     WebviewWindowBuilder::new(app, label, url)
         .title("Chausar")
         .initialization_script(init_script(app))
+        .on_page_load(|window, page| {
+            if window.label() == "main" && page.event() == tauri::webview::PageLoadEvent::Started {
+                joined_notices::clear(window.app_handle());
+            }
+        })
         .on_permission_request(permissions::microphone_only)
         .on_new_window({
             let app = app.clone();
@@ -523,6 +529,7 @@ pub fn run() {
         .manage(page_apps::Windows::default())
         .manage(QuitPrompt::default())
         .manage(notify::Pending::default())
+        .manage(joined_notices::Notices::default())
         .manage(chat_drop::Drops::default())
         .manage(updates::Updates::default())
         .manage(Arc::new(organization_sign_in::SignIn::default()))
@@ -550,11 +557,16 @@ pub fn run() {
             voice_model::finish_voice_model,
             notify::take_notice,
             notify::notice_preferences,
+            joined_notices::begin_joined_notices,
+            joined_notices::update_joined_notices,
+            joined_notices::end_joined_notices,
+            joined_notices::take_joined_notice,
             organization_sign_in::desktop_organization_sign_in,
             page_apps::desktop_page_manage,
             page_apps::desktop_page_window
         ])))
         .setup(|app| {
+            joined_notices::listen(app.handle());
             let h = app.handle().clone();
             #[cfg(target_os = "macos")]
             app.manage(awake::mac::Control::new(&app.state::<Arc<Engine>>().home));
@@ -670,6 +682,9 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             WindowEvent::Destroyed => {
+                if window.label() == "main" {
+                    joined_notices::clear(window.app_handle());
+                }
                 account_passkey::close_window(window);
                 organization_sign_in::close_window(window.app_handle(), window.label());
                 page_apps::closed(window);

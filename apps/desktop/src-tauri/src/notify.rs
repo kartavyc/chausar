@@ -41,7 +41,7 @@ impl Preferences {
         self.enabled && self.muted_until <= now
     }
 
-    fn text<'a>(&self, title: &'a str, body: &'a str) -> (&'a str, &'a str) {
+    pub(super) fn text<'a>(&self, title: &'a str, body: &'a str) -> (&'a str, &'a str) {
         if self.previews {
             (title, body)
         } else if title.chars().any(|c| ('\u{0900}'..='\u{097f}').contains(&c)) {
@@ -117,6 +117,9 @@ pub fn notice_preferences(
     if let Some(change) = change {
         prefs.change(change, now())?;
         prefs.save(&path)?;
+        if !prefs.enabled {
+            super::joined_notices::disabled(app);
+        }
         let _ = app.emit("notice-preferences-changed", prefs);
     } else if test {
         if !prefs.allows(now()) {

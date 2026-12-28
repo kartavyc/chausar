@@ -3,6 +3,7 @@ import { DirectDrafts } from "@/features/chat/direct-drafts";
 import { ComputerFrame } from "@/features/agents/computer-rail";
 import { useWorkspaceResult } from "@/features/agents/open-computer";
 import { DesktopPages } from "@/features/dashboards/desktop-pages";
+import { JoinedNotices } from "@/features/home/joined-notices";
 import { Menu as MenuIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
@@ -99,6 +100,7 @@ function Gate({ server }: { server: Server }) {
   if (workspace)
     return (
       <WorkspaceProvider workspace={workspace}>
+        <JoinedNotices />
         <DirectDrafts key={workspace.id}>
           <Shell />
         </DirectDrafts>
