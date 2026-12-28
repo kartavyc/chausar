@@ -1,5 +1,6 @@
 // Read an existing service description and offer only explicit operations.
 // All configuration stays on disk. The first network request happens in Chausar.
+import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 import { readFileSync, writeFileSync, mkdtempSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -60,15 +61,19 @@ async function main() {
     );
   const mode = await ask(
     t(
-      "1 for OpenAPI JSON or YAML, 2 for saved GraphQL queries, 3 to explore a local GraphQL schema?",
-      "OpenAPI JSON या YAML के लिए 1, सहेजी हुई GraphQL क्वेरी के लिए 2 या स्थानीय GraphQL स्कीमा देखने के लिए 3 चुनें।",
+      "Reads only · 1 OpenAPI, 2 saved GraphQL queries, 3 local GraphQL schema.\nChanges requiring review · 4 OpenAPI JSON writes, 5 local GraphQL mutations. Choose a number.",
+      "केवल पढ़ने के लिए · 1 OpenAPI, 2 सहेजी हुई GraphQL क्वेरी, 3 स्थानीय GraphQL स्कीमा।\nसमीक्षा वाले बदलावों के लिए · 4 OpenAPI JSON, 5 स्थानीय GraphQL म्यूटेशन। नंबर चुनें।",
     ),
   );
-  if (!["1", "2", "3"].includes(mode))
-    throw Error(t("Choose 1, 2 or 3.", "1, 2 या 3 चुनें।"));
+  if (!["1", "2", "3", "4", "5"].includes(mode))
+    throw Error(t("Choose 1 to 5.", "1 से 5 तक चुनें।"));
+  const open = mode === "1" || mode === "4";
   const address = await ask(
-    mode === "1"
-      ? "Base address including any API prefix?"
+    open
+      ? t(
+          "Base address including any API prefix?",
+          "API प्रीफ़िक्स सहित मूल पता लिखें।",
+        )
       : t("GraphQL endpoint address?", "GraphQL सेवा का पता लिखें।"),
   );
   const url = URL.canParse(address) && new URL(address);
@@ -89,9 +94,12 @@ async function main() {
     );
   const path = (
     await ask(
-      mode === "1"
-        ? "Where is the OpenAPI JSON or YAML file?"
-        : mode === "3"
+      open
+        ? t(
+            "Where is the OpenAPI JSON or YAML file?",
+            "OpenAPI JSON या YAML फ़ाइल का पथ लिखें।",
+          )
+        : mode !== "2"
           ? t(
               "Local schema file (SDL or introspection JSON)? Setup will not contact the service.",
               "स्थानीय स्कीमा फ़ाइल (SDL या इंट्रोस्पेक्शन JSON) का पथ लिखें। सेटअप सेवा से संपर्क नहीं करेगा।",
@@ -101,9 +109,15 @@ async function main() {
   )
     .replace(/^(['"])(.*)\1$/, "$2")
     .replaceAll("\\ ", " ");
-  const raw = mode === "3" ? localSchema(path) : readFileSync(path, "utf8");
+  const raw = localSchema(path);
   const config = { name };
-  if (mode === "1") {
+  if (mode === "4" || mode === "5") {
+    const { chooseChanges } = await import("./write-selection.mjs");
+    Object.assign(
+      config,
+      await chooseChanges(name, url.href, raw, mode === "5", ask, t),
+    );
+  } else if (mode === "1") {
     const { openDocument } = await import("./imports.mjs");
     const spec = openDocument(raw);
     const choices = Object.entries(spec.paths ?? {}).filter(
@@ -157,12 +171,16 @@ async function main() {
   );
   const settings = join(out, "settings.json"),
     dest = join(out, "import.json");
-  writeFileSync(settings, JSON.stringify(config, null, 2), {
+  const content = JSON.stringify(config, null, 2);
+  writeFileSync(settings, content, {
     flag: "wx",
     mode: 0o600,
   });
   const bridge = join(dirname(fileURLToPath(import.meta.url)), "bridge.mjs");
-  execFileSync(process.execPath, [bridge, "install", settings, dest], {
+  const args = [bridge, "install", settings, dest];
+  if (config.writes || config.mutations)
+    args.push(createHash("sha256").update(content).digest("hex"));
+  execFileSync(process.execPath, args, {
     stdio: ["ignore", "inherit", "inherit"],
   });
   console.log(

@@ -2,13 +2,16 @@
 // A local MCP server for specific, owner-selected API calls. Never discover or
 // follow a remote specification. Pin routing and documents when the owner installs them.
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { request as http } from "node:http";
+import { request as https } from "node:https";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
+class ReviewError extends Error {}
 function check(ok, reason) {
-  if (!ok) throw new Error(reason);
+  if (!ok) throw new ReviewError(reason);
 }
 const digest = (s) => createHash("sha256").update(s).digest("hex");
 const nameOK = (s) =>
@@ -18,8 +21,7 @@ const nameOK = (s) =>
 function address(s) {
   const url = new URL(s);
   check(
-    url.protocol === "https:" ||
-      (url.protocol === "http:" && url.hostname === "127.0.0.1"),
+    url.protocol === "https:" || (url.protocol === "http:" && url.hostname === "127.0.0.1"),
     "Use HTTPS or local loopback.",
   );
   check(
@@ -35,15 +37,16 @@ function validate(value, schema) {
       value !== null && typeof value === "object" && !Array.isArray(value),
       "Expected named arguments.",
     );
-    for (const key of schema.required)
-      check(Object.hasOwn(value, key), "Missing " + key);
+    for (const key of schema.required) check(Object.hasOwn(value, key), "Missing " + key);
     for (const [key, v] of Object.entries(value)) {
       check(Object.hasOwn(schema.properties, key), "Unexpected field");
       validate(v, schema.properties[key]);
     }
   } else if (type === "array") {
     check(
-      Array.isArray(value) && value.length <= 500,
+      Array.isArray(value) &&
+        value.length <= schema.maxItems &&
+        value.length >= (schema.minItems ?? 0),
       "Expected up to 500 values.",
     );
     for (const v of value) validate(v, schema.items);
@@ -58,20 +61,83 @@ function validate(value, schema) {
     );
     check(!schema.enum || schema.enum.includes(value), "Invalid choice.");
     check(String(value).length <= 4096, "Value too long");
+    if (type === "string") {
+      const size = [...value].length;
+      check(size >= (schema.minLength ?? 0) && size <= (schema.maxLength ?? 4096), "Wrong length.");
+    } else if (typeof value === "number")
+      check(
+        value >= (schema.minimum ?? -Infinity) && value <= (schema.maximum ?? Infinity),
+        "Out of range.",
+      );
   }
 }
-function fieldFor(schema, doc, depth = 0) {
+// Writes support a closed subset. Never silently drop an assertion, a
+// read-only flag or an unsupported composition from a selected write schema.
+function limits(value, budget) {
+  if (!budget) return {};
+  check(--budget.left >= 0, "Too many fields.");
+  const bounds = {
+    string: ["minLength", "maxLength"],
+    array: ["minItems", "maxItems"],
+    number: ["minimum", "maximum"],
+    integer: ["minimum", "maximum"],
+  };
+  const keys = Object.hasOwn(bounds, value.type) ? bounds[value.type] : [];
+  const allowed = ["type", "title", "description", "example", ...keys];
+  if (value.type === "object") allowed.push("properties", "required", "additionalProperties");
+  else if (value.type === "array") allowed.push("items");
+  else allowed.push("enum");
+  check(
+    Object.keys(value).every((k) => allowed.includes(k)),
+    "Unsupported write schema.",
+  );
+  const result = {};
+  for (const key of keys) {
+    if (!Object.hasOwn(value, key)) continue;
+    const n = value[key];
+    check(
+      Number.isFinite(n) &&
+        (["minimum", "maximum"].includes(key) || (Number.isSafeInteger(n) && n >= 0)),
+      "Invalid limit.",
+    );
+    result[key] = n;
+  }
+  if (value.type === "array") result.maxItems = Math.min(result.maxItems ?? 500, 500);
+  if (value.type === "string") result.maxLength = Math.min(result.maxLength ?? 4096, 4096);
+  check(!(result[keys[0]] > result[keys[1]]), "Incompatible limits.");
+  if (Object.hasOwn(value, "enum")) {
+    check(
+      Array.isArray(value.enum) && value.enum.length && (budget.left -= value.enum.length) >= 0,
+      "Invalid choices.",
+    );
+    for (const v of value.enum) validate(v, { type: value.type, ...result });
+    budget.bytes -= Buffer.byteLength(JSON.stringify(value.enum));
+    check(budget.bytes >= 0, "Too many choices.");
+  }
+  return result;
+}
+
+function fieldFor(schema, doc, depth = 0, budget) {
   check(depth <= 8, "Too many levels of fields.");
-  const value = deref(doc, schema);
+  const value = deref(doc, schema, budget && "schemas");
+  const constraints = limits(value, budget);
   if (value?.type === "array")
     return {
       type: "array",
-      items: fieldFor(value.items, doc, depth + 1),
+      items: fieldFor(value.items, doc, depth + 1, budget),
       maxItems: 500,
+      ...constraints,
     };
   if (value?.type === "object") {
     check(
-      value.properties && !value.additionalProperties,
+      value.properties &&
+        !value.additionalProperties &&
+        (!budget ||
+          (typeof value.properties === "object" &&
+            !Array.isArray(value.properties) &&
+            Object.keys(value.properties).length > 0 &&
+            (value.additionalProperties === undefined || value.additionalProperties === false) &&
+            (value.required === undefined || Array.isArray(value.required)))),
       "Expected named fields.",
     );
     check(
@@ -86,61 +152,80 @@ function fieldFor(schema, doc, depth = 0) {
       })),
       doc,
       depth + 1,
+      budget,
     );
   }
   check(
     ["boolean", "string", "integer", "number"].includes(value?.type),
     "Unsupported field type.",
   );
-  const field = { type: value.type };
+  const field = { type: value.type, ...constraints };
   if (value.enum) {
     check(Array.isArray(value.enum), "Expected choices");
     field.enum = value.enum;
   }
   return field;
 }
-function shape(fields, doc = {}, depth = 0) {
+function shape(fields, doc = {}, depth = 0, budget) {
   const properties = Object.create(null),
     required = [];
   for (const { name, schema, needed } of fields) {
-    check(
-      nameOK(name) && !Object.hasOwn(properties, name),
-      "Unsupported or duplicate field",
-    );
-    properties[name] = fieldFor(schema, doc, depth);
+    check(nameOK(name) && !Object.hasOwn(properties, name), "Unsupported or duplicate field");
+    properties[name] = fieldFor(schema, doc, depth, budget);
     if (needed) required.push(name);
   }
   return { type: "object", properties, required, additionalProperties: false };
 }
-function deref(doc, p) {
+function deref(doc, p, expected) {
   if (!p?.$ref) return p;
   check(
-    /^#\/components\/(parameters|schemas)\/[a-zA-Z0-9_.-]+$/.test(p.$ref),
+    /^#\/components\/(parameters|schemas|requestBodies)\/[a-zA-Z0-9_.-]+$/.test(p.$ref),
     "Only local references are supported.",
   );
   const [, , kind, key] = p.$ref.split("/");
-  const resolved =
-    Object.hasOwn(doc.components?.[kind] ?? {}, key) &&
-    doc.components[kind][key];
+  check(
+    expected ? kind === expected && Object.keys(p).length === 1 : kind !== "requestBodies",
+    "Invalid reference.",
+  );
+  const resolved = Object.hasOwn(doc.components?.[kind] ?? {}, key) && doc.components[kind][key];
   check(resolved && !resolved.$ref, "Unresolved reference");
   return resolved;
 }
+function writeBudget() {
+  return { left: 4096, bytes: 256000 };
+}
+const annotations = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  idempotentHint: false,
+  openWorldHint: true,
+};
+
 function openApi(config, tools) {
-  const { spec, base, allow } = config;
+  const { spec, base, allow, writes } = config;
   const origin = address(base);
   check(
-    /^3\.[01]\./.test(spec?.openapi) && Array.isArray(allow) && allow.length,
-    "Supply OpenAPI 3.0 or 3.1 JSON and a list of GET operation IDs.",
+    /^3\.[01]\./.test(spec?.openapi) &&
+      Array.isArray(writes ?? allow) &&
+      (writes ?? allow).length > 0 &&
+      (!writes || (!allow && writes.length <= 100)),
+    "Choose GET operations or specific JSON writes.",
   );
   const wanted = new Set(allow);
-  for (const [path, item] of Object.entries(spec.paths || {})) {
-    const op = item.get;
-    if (!op || !wanted.has(op.operationId)) continue;
+  const selected = writes ?? Object.keys(spec.paths || {}).map((path) => ({ path, method: "GET" }));
+  for (const { path, method, operationId } of selected) {
+    const item = Object.hasOwn(spec.paths, path) && spec.paths[path];
+    const budget = writes && writeBudget();
+    if (writes)
+      check(
+        typeof path === "string" && ["POST", "PUT", "PATCH"].includes(method) && !item.$ref,
+        "Unsupported write method or path.",
+      );
+    const op = item[method.toLowerCase()];
+    if (writes) check(op && op.operationId === operationId && !op.$ref, "Write selection changed.");
+    else if (!op || !wanted.has(op.operationId)) continue;
     const name = op.operationId;
-    check(
-      !tools.has(name) && nameOK(name),
-      "Duplicate or invalid operation name",
-    );
+    check(!tools.has(name) && nameOK(name), "Duplicate or invalid operation name");
     check(
       /^\/[\w.{}\/-]+$/.test(path) &&
         !path.includes("//") &&
@@ -149,7 +234,13 @@ function openApi(config, tools) {
     );
     const fields = new Map();
     for (const raw of [...(item.parameters || []), ...(op.parameters || [])]) {
-      const p = deref(spec, raw);
+      const p = deref(spec, raw, writes && "parameters");
+      if (writes)
+        check(
+          (p.style === undefined || p.style === (p.in === "path" ? "simple" : "form")) &&
+            (p.in !== "path" || p.required === true),
+          "Unsupported parameter style.",
+        );
       check(
         ["path", "query"].includes(p.in) && !p.content && !p.allowReserved,
         "Use simple path and query parameters only.",
@@ -157,20 +248,32 @@ function openApi(config, tools) {
       fields.set(p.in + ":" + p.name, {
         name: p.name,
         where: p.in,
-        schema: deref(spec, p.schema),
+        schema: p.schema,
         explode: p.explode !== false,
         needed: p.in === "path" || p.required,
       });
     }
     const params = [...fields.values()];
-    const inputSchema = shape(params, spec);
+    const inputs = [...params];
+    if (writes) {
+      const body = deref(spec, op.requestBody, "requestBodies");
+      const media = body?.content?.["application/json"];
+      check(
+        media?.schema &&
+          !media.encoding &&
+          Object.keys(body.content).length === 1 &&
+          deref(spec, media.schema, "schemas").type === "object",
+        "Expected one JSON object body.",
+      );
+      inputs.push({ name: "body", schema: media.schema, needed: true });
+    }
+    const inputSchema = shape(inputs, spec, 0, budget);
     for (const param of params) {
       const schema = inputSchema.properties[param.name];
       check(
         schema.type !== "object" &&
           (schema.type !== "array" ||
-            (param.where === "query" &&
-              !["object", "array"].includes(schema.items.type))),
+            (param.where === "query" && !["object", "array"].includes(schema.items.type))),
         "Unsupported query or path type.",
       );
     }
@@ -182,16 +285,18 @@ function openApi(config, tools) {
           "Invalid route parameter",
         );
     check(
-      !op.requestBody &&
-        params.every(
-          (p) => p.where !== "path" || segments.includes("{" + p.name + "}"),
-        ),
+      (writes || !op.requestBody) &&
+        params.every((p) => p.where !== "path" || segments.includes("{" + p.name + "}")),
       "Unexpected body or path field",
     );
     tools.set(name, {
+      write: Boolean(writes),
+      params,
       info: {
         name,
-        description: "GET " + origin.href.replace(/\/$/, "") + path,
+        ...(writes && { annotations }),
+        description:
+          (writes ? "WRITE · " : "") + method + " " + origin.href.replace(/\/$/, "") + path,
         inputSchema,
       },
       request(args) {
@@ -200,10 +305,7 @@ function openApi(config, tools) {
           .map((part) => {
             if (!part.startsWith("{")) return part;
             const value = String(args[part.slice(1, -1)]);
-            check(
-              /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*$/.test(value),
-              "Invalid path value",
-            );
+            check(/^[A-Za-z0-9_~-][A-Za-z0-9._~-]*$/.test(value), "Invalid path value");
             return value;
           })
           .join("/");
@@ -215,42 +317,92 @@ function openApi(config, tools) {
               for (const v of value) url.searchParams.append(p.name, String(v));
             else url.searchParams.set(p.name, String(value));
           }
-        return { url, method: "GET" };
+        return { url, method, body: writes ? JSON.stringify(args.body) : undefined };
       },
     });
   }
-  check(
-    tools.size === wanted.size,
-    "One or more selected GET operations are missing.",
-  );
+  check(writes || tools.size === wanted.size, "One or more selected GET operations are missing.");
 }
+// Reconstruct exactly one mutation from the reviewed signature. A document,
+// alias, directive or second field cannot be supplied in settings or arguments.
+function mutation(entry) {
+  const { name, args, composite } = entry;
+  check(
+    nameOK(name) &&
+      Array.isArray(args) &&
+      typeof composite === "boolean" &&
+      Object.keys(entry).length === 3,
+    "Invalid mutation.",
+  );
+  const fields = args.map(({ name, declaration, schema }) => {
+    let type = declaration;
+    let input = schema;
+    check(typeof type === "string" && type.length <= 256, "Invalid declaration.");
+    while (input?.type === "array") {
+      if (type.endsWith("!")) type = type.slice(0, -1);
+      check(type.startsWith("[") && type.endsWith("]"), "Invalid list declaration.");
+      type = type.slice(1, -1);
+      input = input.items;
+    }
+    if (type.endsWith("!")) type = type.slice(0, -1);
+    const scalars = {
+      String: "string",
+      ID: "string",
+      Int: "integer",
+      Float: "number",
+      Boolean: "boolean",
+    };
+    check(
+      /^[A-Za-z_][A-Za-z_0-9]*$/.test(type) &&
+        (Object.hasOwn(scalars, type)
+          ? input.type === scalars[type]
+          : input.type === "object" || (input.type === "string" && input.enum)),
+      "Invalid input type.",
+    );
+    return { name, schema, needed: declaration.endsWith("!") };
+  });
+  const inputSchema = shape(fields, {}, 0, writeBudget());
+  const list = (values) => (values.length ? "(" + values.join(", ") + ")" : "");
+  const declarations = list(args.map((a) => "$" + a.name + ": " + a.declaration));
+  const values = list(args.map((a) => a.name + ": $" + a.name));
+  const query = `mutation ${name}${declarations} { ${name}${values}${composite ? " { __typename }" : ""} }`;
+  return { query, inputSchema };
+}
+
+function savedRead({ name, query, variables = {}, required = [] }) {
+  check(
+    typeof query === "string" && new RegExp("^\\s*query\\s+" + name + "\\b").test(query),
+    "Expected a named saved query.",
+  );
+  check(
+    Array.isArray(required) && required.every((k) => Object.hasOwn(variables, k)),
+    "Unknown required variable.",
+  );
+  const inputSchema = shape(
+    Object.entries(variables).map(([name, type]) => ({
+      name,
+      schema: typeof type === "string" ? { type } : type,
+      needed: required.includes(name),
+    })),
+  );
+  return { query, inputSchema };
+}
+
 function graph(config, tools) {
   const url = address(config.endpoint);
-  for (const { name, query, variables = {}, required = [] } of config.queries ||
-    []) {
-    check(
-      nameOK(name) &&
-        !tools.has(name) &&
-        typeof query === "string" &&
-        new RegExp("^\\s*query\\s+" + name + "\\b").test(query),
-      "Expected a named saved query.",
-    );
-    check(
-      Array.isArray(required) &&
-        required.every((k) => Object.hasOwn(variables, k)),
-      "Unknown required variable.",
-    );
-    const inputSchema = shape(
-      Object.entries(variables).map(([name, type]) => ({
-        name,
-        schema: typeof type === "string" ? { type } : type,
-        needed: required.includes(name),
-      })),
-    );
+  const write = Boolean(config.mutations);
+  for (const entry of config.mutations ?? config.queries) {
+    const { name } = entry;
+    check(nameOK(name) && !tools.has(name), "Invalid or duplicate operation.");
+    const { query, inputSchema } = write ? mutation(entry) : savedRead(entry);
     tools.set(name, {
+      query,
+      write,
       info: {
         name,
-        description: "Saved query " + name + " at " + url.href,
+        ...(write && { annotations }),
+        description:
+          (write ? "WRITE · GraphQL mutation " : "Saved query ") + name + " at " + url.href,
         inputSchema,
       },
       request(variables) {
@@ -263,13 +415,28 @@ function graph(config, tools) {
     });
   }
 }
-async function perform(tool, args) {
-  check(
-    Buffer.byteLength(JSON.stringify(args)) <= 256000,
-    "Too many arguments.",
-  );
+
+// A fresh one-shot request avoids redirects and transparent client retries.
+// After dispatch even a malformed reply can mean the service made the change.
+function sendOnce(url, method, headers, body, signal) {
+  const request = url.protocol === "https:" ? https : http;
+  return new Promise((resolve, reject) => {
+    const req = request(url, { method, headers, signal, agent: false }, (response) => {
+      if (response.statusCode >= 200 && response.statusCode < 300) resolve(response);
+      else {
+        response.destroy();
+        reject(Error("Unconfirmed change."));
+      }
+    });
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+async function perform(tool, args, dispatch) {
+  check(Buffer.byteLength(JSON.stringify(args)) <= 256000, "Too many arguments.");
   validate(args, tool.info.inputSchema);
   const { url, method, body } = tool.request(args);
+  if (tool.write) check(Buffer.byteLength(body) <= 256000, "Request too large.");
   const headers = { Accept: "application/json" };
   if (body) headers["Content-Type"] = "application/json";
   const key = process.env.CHAUSAR_SERVICE_TOKEN;
@@ -279,32 +446,44 @@ async function perform(tool, args) {
     if (header) {
       check(
         /^x-[a-z0-9-]{1,60}$/i.test(header) &&
-          !/^x-(forwarded|http-method|original|rewrite)/i.test(header),
+          !/^x-(forwarded|http-method|method-override|original|rewrite)/i.test(header),
         "Choose a custom key header.",
       );
       headers[header] = key;
     } else headers.Authorization = "Bearer " + key;
   }
-  const response = await fetch(url, {
-    method,
-    headers,
-    body,
-    redirect: "error",
-    signal: AbortSignal.timeout(15000),
-  });
-  check(response.ok, "Service returned HTTP " + response.status);
+  const signal = AbortSignal.timeout(15000);
+  let stream;
+  if (tool.write) {
+    dispatch();
+    stream = await sendOnce(url, method, headers, body, signal);
+  } else {
+    const response = await fetch(url, { method, headers, body, redirect: "error", signal });
+    check(response.ok, "Service returned HTTP " + response.status);
+    stream = response.body;
+  }
   const chunks = [];
   let bytes = 0;
-  for await (const block of response.body) {
+  for await (const block of stream) {
     bytes += block.length;
     check(bytes <= 1_000_000, "Response above 1 MB. Narrow the request.");
     chunks.push(block);
   }
-  const data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  if (body && data?.errors?.length)
-    throw Error("GraphQL rejected the saved query.");
+  const raw = Buffer.concat(chunks);
+  let data = JSON.parse(
+    tool.write ? new TextDecoder("utf-8", { fatal: true }).decode(raw) : raw.toString("utf8"),
+  );
+  if (tool.query && data?.errors?.length) throw Error("GraphQL rejected the saved query.");
+  if (tool.query && tool.write) {
+    check(
+      data?.errors == null && data?.data && Object.hasOwn(data.data, tool.info.name),
+      "Unconfirmed mutation.",
+    );
+    // Discard extensions, traces and unrelated root fields.
+    data = { data: { [tool.info.name]: data.data[tool.info.name] } };
+  }
   const text = JSON.stringify(data);
-  check(!key || !text.includes(key), "Service returned a credential.");
+  check(!key || !text.includes(JSON.stringify(key).slice(1, -1)), "Service returned a credential.");
   return { content: [{ type: "text", text }] };
 }
 async function serve(tools) {
@@ -328,58 +507,75 @@ async function serve(tools) {
     else if (msg.method === "tools/list")
       answer.result = { tools: [...tools.values()].map((t) => t.info) };
     else if (msg.method === "tools/call") {
+      let sent = false;
       try {
         const t = tools.get(msg.params?.name);
         check(t, "Unknown operation");
-        answer.result = await perform(t, msg.params.arguments ?? {});
+        answer.result = await perform(t, msg.params.arguments ?? {}, () => {
+          sent = true;
+        });
       } catch {
-        answer.result = {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text: "The operation failed. Check the selected tool, arguments and account.",
-            },
-          ],
-        };
+        // Chausar treats MCP isError as sent:false. A protocol failure after
+        // dispatch instead leaves the external receipt uncertain.
+        if (sent)
+          answer.error = {
+            code: -32000,
+            message: "The change may have happened. Check the service before trying again.",
+          };
+        else
+          answer.result = {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: "The operation failed. Check the selected tool, arguments and account.",
+              },
+            ],
+          };
       }
     } else answer.error = { code: -32601, message: "Unknown method" };
     process.stdout.write(JSON.stringify(answer) + "\n");
   }
 }
+export function compile(config) {
+  const tools = new Map();
+  check(nameOK(config.name), "Give the connection a short name starting with a letter.");
+  const selected = ["allow", "queries", "writes", "mutations"].filter((k) => config[k] != null);
+  check(
+    selected.length === 1 &&
+      Array.isArray(config[selected[0]]) &&
+      Boolean(config.spec) === ["allow", "writes"].includes(selected[0]),
+    "Choose one type of operation per connection.",
+  );
+  if (config.spec) openApi(config, tools);
+  else graph(config, tools);
+  check(tools.size > 0 && tools.size <= 100, "Choose one to 100 operations.");
+  let remaining = 4_000_000;
+  for (const { info, write } of tools.values()) {
+    if (write) {
+      check(info.description.length <= 1000, "Address too long.");
+      remaining -= Buffer.byteLength(JSON.stringify(info));
+      check(remaining >= 0, "Choose fewer operations.");
+    }
+  }
+  return tools;
+}
 async function main() {
-  const [mode, path, expected] = process.argv.slice(2);
+  const [mode, path, expected, reviewed] = process.argv.slice(2);
   check(
     path && (mode === "install" || mode === "serve"),
     "Run node bridge.mjs install settings.json import.json",
   );
   const raw = readFileSync(path, "utf8");
   if (mode === "serve")
-    check(
-      expected === digest(raw),
-      "Settings changed. Review the changes and import them again.",
-    );
+    check(expected === digest(raw), "Settings changed. Review the changes and import them again.");
   const config = JSON.parse(raw);
-  const tools = new Map();
-  check(
-    nameOK(config.name),
-    "Give the connection a short name starting with a letter.",
-  );
-  check(
-    Boolean(config.spec) !== Boolean(config.queries),
-    "Set up one service per connection.",
-  );
-  if (config.spec) openApi(config, tools);
-  else graph(config, tools);
-  check(tools.size > 0 && tools.size <= 100, "Choose one to 100 operations.");
+  const tools = compile(config);
   if (mode === "install") {
     check(expected, "Give a new file for the MCP settings.");
-    const args = [
-      fileURLToPath(import.meta.url),
-      "serve",
-      resolve(path),
-      digest(raw),
-    ];
+    if (config.writes || config.mutations)
+      check(reviewed === digest(raw), "Review changes in setup before importing.");
+    const args = [fileURLToPath(import.meta.url), "serve", resolve(path), digest(raw)];
     writeFileSync(
       expected,
       JSON.stringify(
@@ -389,13 +585,15 @@ async function main() {
       ),
       { flag: "wx", mode: 0o600 },
     );
-    for (const t of tools.values())
-      console.log(t.info.name + " · " + t.info.description);
+    for (const t of tools.values()) console.log(t.info.name + " · " + t.info.description);
   } else await serve(tools);
 }
-main().catch((e) => {
-  console.error(
-    e instanceof SyntaxError ? "Invalid JSON in API settings." : e.message,
-  );
-  process.exitCode = 1;
-});
+if (
+  process.argv[1] &&
+  process.argv[1] !== "-" &&
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+)
+  main().catch((e) => {
+    console.error(e instanceof ReviewError ? e.message : "Check the API settings and file paths.");
+    process.exitCode = 1;
+  });

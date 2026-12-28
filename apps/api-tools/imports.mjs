@@ -65,28 +65,39 @@ function fromNode(node) {
   return scalar(node.name.value);
 }
 // A small recursive schema can expand into a very large tool definition.
-export function fromSchema(type, depth = 0, budget = { left: 4096 }) {
+export function fromSchema(
+  type,
+  depth = 0,
+  budget = { left: 4096 },
+  write = false,
+) {
   if (--budget.left < 0) throw Error("Too many input fields.");
   if (depth > 7)
     throw Error("This query has recursive or deeply nested inputs.");
-  if (isNonNullType(type)) return fromSchema(type.ofType, depth, budget);
+  if (isNonNullType(type)) return fromSchema(type.ofType, depth, budget, write);
   if (isListType(type))
-    return { type: "array", items: fromSchema(type.ofType, depth + 1, budget) };
+    return {
+      type: "array",
+      items: fromSchema(type.ofType, depth + 1, budget, write),
+    };
   if (isEnumType(type)) {
     budget.left -= type.getValues().length;
     if (budget.left < 0) throw Error("Too many choices.");
     return { type: "string", enum: type.getValues().map((v) => v.name) };
   }
   if (isInputObjectType(type)) {
+    if (write && type.isOneOf) throw Error("Unsupported exclusive input.");
     const properties = Object.create(null),
       required = [];
     for (const field of Object.values(type.getFields())) {
       if (isNonNullType(field.type) && field.defaultValue === undefined)
         required.push(field.name);
-      properties[field.name] = fromSchema(field.type, depth + 1, budget);
+      properties[field.name] = fromSchema(field.type, depth + 1, budget, write);
     }
     return { type: "object", properties, required };
   }
+  if (write && type.name === "Int")
+    return { type: "integer", minimum: -2147483648, maximum: 2147483647 };
   return scalar(type.name);
 }
 
