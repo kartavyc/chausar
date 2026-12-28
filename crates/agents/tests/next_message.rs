@@ -1,5 +1,7 @@
 //! Automatic samples are engine work. No screen, timer or polling request starts one.
 mod common;
+#[path = "next_message/generation.rs"]
+mod generation;
 #[path = "next_message/plan_reserve.rs"]
 mod plan_reserve;
 use chausar_kernel::{Actor, MINUTE, Result, Role, testkit};
@@ -94,7 +96,7 @@ async fn away_for_minutes_then_back_and_restarted_never_bills_twice() {
     assert!(sample.tools.is_empty() && !sample.own_tools && !sample.network && !sample.had_mcp);
     d.clock.advance(3 * MINUTE);
     for _ in 0..2 {
-        assert_eq!(d.ok(GET, pair.clone()).await, json!({"enabled":true,"text":OFFER}));
+        assert_eq!(d.ok(GET, pair.clone()).await, json!({"enabled":true,"local_only":false,"text":OFFER}));
     }
     assert_eq!(d.said(&chat).await.len(), 2);
     assert!(d.ok(ASK, pair.clone()).await.is_null());
@@ -117,7 +119,7 @@ async fn away_for_minutes_then_back_and_restarted_never_bills_twice() {
         .unwrap();
 
     let d = d.restart().await;
-    assert_eq!(d.ok(GET, pair.clone()).await, json!({"enabled":true,"text":null}));
+    assert_eq!(d.ok(GET, pair.clone()).await, json!({"enabled":true,"local_only":false,"text":null}));
     assert!(d.ok(ASK, pair).await.is_null());
     assert_eq!(d.brain.seen().len(), 2);
     let next = turn(&d, &chat, "Can we change the price?").await;
@@ -131,7 +133,7 @@ async fn opt_in_is_local_to_this_chat_and_owner_and_never_backfills() {
     let d = Desk::new(Scripted::replying(|_| vec![answer(REPLY)])).await;
     let chat = d.chat().await;
     let initial = turn(&d, &chat, QUESTION).await;
-    assert_eq!(d.ok(GET, initial.clone()).await, json!({"enabled":false,"text":null}));
+    assert_eq!(d.ok(GET, initial.clone()).await, json!({"enabled":false,"local_only":false,"text":null}));
     let other = id(&d.ok("workspaces.create", json!({"kind":"business","name":"Other shop"})).await);
     let change = json!({"conversation_id":chat,"enabled":true});
     for ctx in [
@@ -145,7 +147,7 @@ async fn opt_in_is_local_to_this_chat_and_owner_and_never_backfills() {
         assert!(ctx.call(ASK, initial.clone()).await.is_err());
     }
     set(&d, &chat, true).await;
-    assert_eq!(d.ok(GET, initial).await, json!({"enabled":true,"text":null}));
+    assert_eq!(d.ok(GET, initial).await, json!({"enabled":true,"local_only":false,"text":null}));
     let other_chat = d.chat().await;
     let other_pair = turn(&d, &other_chat, QUESTION).await;
     assert_eq!(d.ok(GET, other_pair).await["enabled"], false);
@@ -166,7 +168,7 @@ async fn chat_opt_in_does_not_grant_background_review_consent() {
     set(&d, &chat, true).await;
     let pair = turn(&d, &chat, QUESTION).await;
     assert_eq!(jobs(&d, "done") + jobs(&d, "queued") + jobs(&d, "running"), 0);
-    assert_eq!(d.ok(GET, pair.clone()).await, json!({"enabled":true,"text":null}));
+    assert_eq!(d.ok(GET, pair.clone()).await, json!({"enabled":true,"local_only":false,"text":null}));
     assert_eq!(d.ok(ASK, pair.clone()).await, OFFER);
     assert_eq!(d.ok("agents.background_reviews", json!({})).await["counted_micros"], 0);
 
@@ -180,14 +182,14 @@ async fn chat_opt_in_does_not_grant_background_review_consent() {
 }
 
 // Hold the return of a real scripted sample until the test changes the chat.
-struct Held(Arc<Scripted>, Arc<Notify>);
+struct Held(Arc<Scripted>, Arc<Notify>, u64);
 #[async_trait::async_trait]
 impl Runtime for Held {
     fn capabilities(&self) -> Capabilities {
         self.0.capabilities()
     }
     fn review_cost_bound(&self, model: &str, bytes: usize, now: i64) -> Option<u64> {
-        self.0.review_cost_bound(model, bytes, now)
+        self.0.review_cost_bound(model, bytes, now).map(|cost| cost + self.2)
     }
     async fn review_turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
         self.turn(req, events).await
@@ -217,7 +219,7 @@ async fn pending_with_delivery(cents: u32, in_chat: bool) -> (Desk, Arc<Notify>,
     brain.then([answer(OFFER)]);
     let hub = ProviderHub::empty();
     let release = Arc::new(Notify::new());
-    hub.add("held", "Held", Arc::new(Held(brain.clone(), release.clone())));
+    hub.add("held", "Held", Arc::new(Held(brain.clone(), release.clone(), 0)));
     let d = Desk::on(hub, brain).await;
     let input = preferences(&d, 0, cents, in_chat, false).await;
     d.ok(CONFIGURE, input).await;
@@ -301,7 +303,7 @@ async fn switching_off_before_the_job_starts_avoids_the_charge() {
     set(&d, &chat, false).await;
     release.notify_one();
     finished(&d, 2).await;
-    assert_eq!(d.ok(GET, pair).await, json!({"enabled":false,"text":null}));
+    assert_eq!(d.ok(GET, pair).await, json!({"enabled":false,"local_only":false,"text":null}));
     assert_eq!(d.brain.seen().len(), 3);
 }
 

@@ -1020,10 +1020,12 @@ impl Turn<'_> {
                 )?;
             }
             let decided = self.decide(tx, &get(tx, &run.id)?, e, &text, silent)?;
-            if decided.state == RunState::Done && !self.r.runtime.capabilities().sessions
+            if decided.state == RunState::Done
                 && !crate::queue::openai::private_chat(tx, &run.conversation_id)?
             {
-                compact::background::consider(tx, &decided, &self.r, told.history_mark)?;
+                if !self.r.runtime.capabilities().sessions {
+                    compact::background::consider(tx, &decided, &self.r, told.history_mark)?;
+                }
                 crate::next_message::consider(tx, &decided, &self.r)?;
             }
             Ok(decided)

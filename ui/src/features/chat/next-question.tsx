@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Lightbulb, X } from "lucide-react";
 import { type RefObject, useEffect, useState } from "react";
-import type { Conversation, Message, ReviewStatus } from "@/contracts";
+import type { ChatSuggestion, Conversation, Message, ReviewStatus } from "@/contracts";
 import {
   asError,
   opQuery,
@@ -18,6 +18,7 @@ import { backgroundReviewOps } from "@/features/settings/experiments";
 import { goToSetting } from "@/features/settings/target";
 import { t } from "@/i18n";
 import { Button, Checkbox, IconButton, Spinner, store, useStore } from "@/kit";
+import { useOwner } from "@/shell/role";
 import type { DraftStore } from "./drafts";
 import { isReviewSuggestion } from "./parts";
 
@@ -36,6 +37,7 @@ type Props = {
 
 export function NextQuestion(props: Props) {
   const { chat, messages, identity } = props;
+  const owner = useOwner();
   const available = useHas("conversations.suggest");
   const last = messages.at(-1);
   const posted =
@@ -43,6 +45,7 @@ export function NextQuestion(props: Props) {
   const reply = messages.at(posted ? -2 : -1);
   const question = messages.at(posted ? -3 : -2);
   if (
+    !owner ||
     !available ||
     chat.kind !== "direct" ||
     chat.origin === "history_import" ||
@@ -131,7 +134,11 @@ function Offer({
     refetchOnMount: "always",
   });
   const change = useAction("conversations.set_suggestions");
-  const enabled = !!offer.data?.enabled;
+  // Older engines cannot distinguish a local preference from a paid one.
+  const settings = offer.data as (ChatSuggestion & { local_only?: boolean }) | undefined;
+  const enabled = !!settings?.enabled;
+  const local = settings?.local_only === true;
+  const showLocal = !offer.error && settings?.local_only !== undefined && (!enabled || local);
   const [manual, set] = useState<string>();
   const [problem, report] = useState<string>();
   const [busy, pending] = useState(false);
@@ -195,7 +202,7 @@ function Offer({
   return (
     <div
       className={
-        display || enabled || posted
+        display || enabled || posted || showLocal
           ? "flex basis-full flex-wrap items-center gap-x-3 gap-y-1 px-1 py-1 text-sm text-mute"
           : "ml-auto"
       }
@@ -218,6 +225,7 @@ function Offer({
       ) : (
         !hide &&
         !posted &&
+        !local &&
         (!enabled || reviewBlocked) && (
           <Button kind="ghost" size="sm" className="px-1.5! @min-[34rem]:px-2.5!" onClick={ask}>
             <Lightbulb size={14} aria-hidden className="hidden @min-[34rem]:inline" />
@@ -225,8 +233,23 @@ function Offer({
           </Button>
         )
       )}
+      {!display && !hide && !posted && !local && (!enabled || reviewBlocked) && (
+        <span className="text-xs">{t("One AI request may cost extra.")}</span>
+      )}
       {display && <IconButton size="sm" icon={X} label={t("Dismiss suggestion")} onClick={close} />}
-      {!busy && automatic && (display || enabled || pref?.enabled || posted) && (
+      {!busy && automatic && showLocal && (
+        <Checkbox
+          label={t("Suggest from prices, times and comparisons here without another AI request")}
+          checked={local}
+          disabled={change.isPending}
+          onChange={(value) => {
+            if (!value) close();
+            const input = { conversation_id: chat.id, enabled: value, local_only: true };
+            change.mutate(input);
+          }}
+        />
+      )}
+      {!busy && automatic && !local && (display || enabled || pref?.enabled || posted || canEnable) && (
         <div className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           {(canEnable || enabled) && (
             <Checkbox
@@ -241,6 +264,7 @@ function Offer({
           )}
           {canEnable ? (
             <span>
+              {settings?.local_only !== undefined && t("Skipped if it could cost more than one US cent.")}{" "}
               {review?.suggest_in_chat
                 ? t(
                     "Uses one extra AI request even when this chat is closed. Suggestions appear here as agent messages.",

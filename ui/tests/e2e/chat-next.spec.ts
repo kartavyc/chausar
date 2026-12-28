@@ -204,3 +204,34 @@ test("an opted-in chat prepares its question while the owner is away", async ({ 
     db.close();
   }
 });
+
+test("local follow-ups work without review permission and never make an extra request", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Local estimates");
+  const { id } = (await app.call("conversations.create", { title: "Delivery" }, ws)) as Conversation;
+  await app.call("messages.send", { conversation_id: id, text: "Compare delivery options." }, ws);
+  await app.open(page, "/chat/" + id, ws);
+  const local = page.getByRole("checkbox", { name: /without another AI request/ });
+  await expect(local).not.toBeChecked();
+  await local.click();
+  await expect(local).toBeChecked();
+  const text = "How long does the small box take?";
+  app.ai.turns.push({ when: text, steps: [() => ({ text: "Delivery takes 3 days." })] });
+  app.ai.asked = [];
+  try {
+    const box = page.getByRole("textbox", { name: /Message Chausar/ });
+    await box.fill(text);
+    await box.press("Enter");
+    const draft = "What could make it take longer than 3 days?";
+    await expect(page.getByRole("button", { name: /What could make it take longer/ })).toBeVisible();
+    await box.press("Tab");
+    await expect(box).toHaveValue(draft);
+    expect(app.ai.asked).toHaveLength(1);
+    expect(await app.call("messages.list", { conversation_id: id }, ws)).toHaveLength(4);
+    expect(((await app.call("agents.background_reviews", {}, ws)) as ReviewStatus).counted_micros).toBe(0);
+  } finally {
+    app.ai.asked = null;
+  }
+});

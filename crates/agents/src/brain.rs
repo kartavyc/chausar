@@ -59,10 +59,15 @@ pub(crate) async fn review_goal(c: &Ctx, t: Think, worker_turn: u32) -> Result<T
     run(c, t, Some(guard), 2, None, Mode::GoalReview).await
 }
 /// A single sample cannot inherit local programs or tools from the source run.
-pub(crate) async fn text_only(c: &Ctx, mut t: Think) -> Result<Thought> {
+pub(crate) async fn text_only(
+    c: &Ctx,
+    mut t: Think,
+    client: Resolved,
+    guard: PromptGuard,
+) -> Result<Thought> {
     t.tools = None;
     t.schema = None;
-    run(c, t, None, 2, None, Mode::Ordinary).await
+    run(c, t, Some(guard), 1, Some(client), Mode::OneRequest).await
 }
 /// A text turn on the already selected client, including session-based programs.
 pub(crate) async fn text_on(c: &Ctx, t: Think, client: Resolved) -> Result<Thought> {

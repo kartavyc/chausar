@@ -390,6 +390,11 @@ export const hi = {
   "Add to your draft": "अपने मसौदे में जोड़ें",
   "Suggest a follow-up": "अगला सवाल सुझाएँ",
   "Dismiss suggestion": "सुझाव हटाएँ",
+  "One AI request may cost extra.": "एआई से एक और अनुरोध करने पर खर्च हो सकता है।",
+  "Suggest from prices, times and comparisons here without another AI request":
+    "एआई से दोबारा पूछे बिना यहाँ कीमत, समय और तुलना के आधार पर सवाल सुझाएँ",
+  "Skipped if it could cost more than one US cent.":
+    "एक अमेरिकी सेंट से ज़्यादा खर्च हो सकता है तो इसे छोड़ दिया जाएगा।",
   "Suggest after each reply here": "यहाँ हर जवाब के बाद सुझाव दें",
   "Uses one extra AI request even when this chat is closed. Nothing sends automatically.":
     "चैट बंद होने पर भी एआई से एक और अनुरोध होता है। कोई संदेश अपने आप नहीं जाता।",

@@ -1,6 +1,6 @@
 //! Consent belongs to this engine, workspace and chat. A fresh revision on
 //! every opt-in prevents an off/on cycle from reviving old work.
-use super::{SuggestNext, current_in, owner, suggest};
+use super::{SuggestNext, current_in, local, owner, suggest};
 use crate::{
     background_review,
     conversation::{self, ConversationKind, ConversationState},
@@ -32,13 +32,33 @@ fn key(ws: &str, chat: &str) -> String {
     format!("agents.suggestions.{}", hex::encode(Sha256::digest(format!("{ws}\0{chat}"))))
 }
 
-fn revision(db: &Connection, ws: &str, chat: &str) -> Result<Option<String>> {
-    Ok(base::setting(db, &key(ws, chat))?.and_then(|v| v.as_str().map(str::to_owned)))
+// Older engines read only a plain string. A local grant must never look
+// like permission to make a model request after a downgrade.
+#[derive(Clone, PartialEq, Deserialize, Serialize)]
+#[serde(untagged)]
+enum Grant {
+    Review(String),
+    Local { local_only: String },
+}
+
+impl Grant {
+    fn new(local: bool) -> Self {
+        let id = new_id("suggest");
+        if local { Self::Local { local_only: id } } else { Self::Review(id) }
+    }
+
+    fn local(&self) -> bool {
+        matches!(self, Self::Local { .. })
+    }
+}
+
+fn revision(db: &Connection, ws: &str, chat: &str) -> Result<Option<Grant>> {
+    Ok(base::setting(db, &key(ws, chat))?.and_then(|v| serde_json::from_value(v).ok()))
 }
 
 pub(crate) fn invalidate_chat(tx: &Tx, ws: &str, chat: &str) -> Result<()> {
-    if revision(tx, ws, chat)?.is_some() {
-        base::set_setting(tx, &key(ws, chat), &json!(new_id("suggest")))?;
+    if let Some(current) = revision(tx, ws, chat)? {
+        base::set_setting(tx, &key(ws, chat), &json!(Grant::new(current.local())))?;
         tx.emit(NewEvent::new(ws, "chat_suggestions", "changed", chat, json!({})))?;
     }
     Ok(())
@@ -49,18 +69,22 @@ pub(crate) fn invalidate_chat(tx: &Tx, ws: &str, chat: &str) -> Result<()> {
 struct SetSuggestions {
     conversation_id: String,
     enabled: bool,
+    /// Use the last reply locally. Never start another provider request.
+    #[serde(default)]
+    local_only: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
 struct ChatSuggestion {
     enabled: bool,
+    local_only: bool,
     text: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(super) struct Request {
     pub(super) input: SuggestNext,
-    revision: Option<String>,
+    revision: Option<Grant>,
     mark: i64,
     #[serde(default)]
     pub(super) review: Option<String>,
@@ -70,11 +94,31 @@ pub(super) struct Request {
 
 impl Request {
     pub(super) fn manual(c: &Ctx, input: SuggestNext) -> Result<Self> {
-        Ok(Self { input, revision: None, mark: c.read(forget::mark)?, review: None, client: None })
+        // Replacing an account or deleting an intervening message before
+        // clicking the button must not revive permission for the old reply.
+        let mark = c.read(|db| {
+            Ok(db.query_row(
+                "SELECT coalesce(max(seq),0) FROM events WHERE workspace_id=? AND topic='messages'
+             AND kind='created' AND entity_id=?",
+                [c.workspace()?, &input.reply_id],
+                |row| row.get(0),
+            )?)
+        })?;
+        Ok(Self { input, revision: None, mark, review: None, client: None })
+    }
+
+    pub(super) fn local(&self) -> bool {
+        self.revision.as_ref().is_some_and(Grant::local)
     }
 
     pub(super) fn valid(&self, db: &Connection, ws: &str, posted: Option<&str>) -> Result<bool> {
-        Ok((self.revision.is_none() || revision(db, ws, &self.input.conversation_id)? == self.revision)
+        let saved = revision(db, ws, &self.input.conversation_id)?;
+        let local = saved.as_ref().is_some_and(Grant::local);
+        let permitted = match &self.revision {
+            None => !local,
+            Some(_) => saved == self.revision && local == self.review.is_none(),
+        };
+        Ok(permitted
             && !forget::since(db, ws, self.mark)?
             // Deleting an intervening message must not revive an earlier offer.
             && !db.prepare_cached(
@@ -97,11 +141,16 @@ pub(crate) fn consider(tx: &Tx, run: &Run, client: &Resolved) -> Result<()> {
     }
     let (ws, chat) = (&run.workspace_id, &run.conversation_id);
     let Some(revision) = revision(tx, ws, chat)? else { return Ok(()) };
-    let Some(review) = background_review::stamp(tx, ws, &run.agent_id, chat)? else { return Ok(()) };
-    let caps = client.runtime.capabilities();
-    if caps.sessions || caps.executes {
-        return Ok(());
-    }
+    let review = if revision.local() {
+        None
+    } else {
+        let caps = client.runtime.capabilities();
+        if caps.sessions || caps.executes {
+            return Ok(());
+        }
+        let Some(review) = background_review::stamp(tx, ws, &run.agent_id, chat)? else { return Ok(()) };
+        Some(review)
+    };
     let ids = tx
         .query_row(
             "SELECT q.id, a.id FROM messages a JOIN messages q ON q.seq=(
@@ -121,7 +170,7 @@ pub(crate) fn consider(tx: &Tx, run: &Run, client: &Resolved) -> Result<()> {
             input,
             revision: Some(revision),
             mark: forget::mark(tx)?,
-            review: Some(review),
+            review,
             client: Some(background_review::source_key(client, chat)),
         };
         tx.enqueue(
@@ -158,12 +207,16 @@ struct ClaimNotice {
 impl Offers {
     fn read(&self, c: &Ctx, i: SuggestNext) -> Result<ChatSuggestion> {
         let ws = owner(c)?;
-        let enabled = c.read(|db| {
+        let saved = c.read(|db| {
             conversation::in_workspace(db, ws, &i.conversation_id)?;
-            Ok(revision(db, ws, &i.conversation_id)?.is_some())
+            revision(db, ws, &i.conversation_id)
         })?;
-        let mut result = ChatSuggestion { enabled, text: None };
-        if enabled {
+        let mut result = ChatSuggestion {
+            enabled: saved.is_some(),
+            local_only: saved.as_ref().is_some_and(Grant::local),
+            text: None,
+        };
+        if result.enabled {
             let offer = self
                 .0
                 .lock()
@@ -172,10 +225,20 @@ impl Offers {
                 .find(|o| o.request.input == i)
                 .cloned();
             if let Some(Offer { request, text: Some(text), .. }) = offer
-                && let Some(review) = &request.review
                 && c.read(|db| {
                     let Some(pair) = current_in(db, c, &request, None)? else { return Ok(false) };
-                    background_review::allowed(db, c, ws, &pair.agent, &i.conversation_id, review, false)
+                    match &request.review {
+                        None => Ok(result.local_only),
+                        Some(review) => background_review::allowed(
+                            db,
+                            c,
+                            ws,
+                            &pair.agent,
+                            &i.conversation_id,
+                            review,
+                            false,
+                        ),
+                    }
                 })?
             {
                 result.text = Some(text);
@@ -228,17 +291,19 @@ impl Offers {
 impl JobHandler for Offers {
     async fn run(&self, job: JobCtx) -> Result<Outcome> {
         let request = job.payload::<Request>()?;
-        let Some(review) = &request.review else { return Outcome::done() };
         if request.client.is_none() || request.revision.is_none() || job.job.attempts > 1 {
             return Outcome::done();
         }
         let ws = job.workspace()?;
         let chat = &request.input.conversation_id;
         job.step("sample", || async {
-            if let Ok(Ok(Some(suggestion))) =
-                tokio::time::timeout(Duration::from_secs(60), suggest(&job, &request)).await
-            {
-                let offer = job.write(|tx| {
+            let offer = if let Some(review) = &request.review {
+                let Ok(Ok(Some(suggestion))) =
+                    tokio::time::timeout(Duration::from_secs(60), suggest(&job, &request)).await
+                else {
+                    return Ok(());
+                };
+                job.write(|tx| {
                     if job.cancel.is_cancelled() {
                         return Ok(None);
                     }
@@ -268,19 +333,36 @@ impl JobHandler for Offers {
                         (None, Some(suggestion.text))
                     };
                     Ok(Some(Offer { request: request.clone(), text, posted, at: tx.now, notified: false }))
-                })?;
-                if let Some(offer) = offer {
-                    {
-                        let mut offers = self.0.lock().unwrap_or_else(|e| e.into_inner());
-                        offers.retain(|o| o.request.input.conversation_id != *chat);
-                        offers.push_front(offer);
-                        offers.truncate(128);
+                })?
+            } else {
+                // No reservation, receipt, provider, notice or posted message.
+                job.read(|db| {
+                    if job.cancel.is_cancelled() {
+                        return Ok(None);
                     }
-                    job.write(|tx| {
-                        tx.emit(NewEvent::new(ws, "chat_suggestions", "ready", chat, json!({})))?;
-                        Ok(())
-                    })?;
+                    let Some(pair) = current_in(db, &job, &request, None)? else { return Ok(None) };
+                    Ok(local::question(&pair.question, &pair.answer).and_then(|s| super::clean(&s)).map(
+                        |text| Offer {
+                            request: request.clone(),
+                            text: Some(text),
+                            posted: None,
+                            at: job.k.now(),
+                            notified: true,
+                        },
+                    ))
+                })?
+            };
+            if let Some(offer) = offer {
+                {
+                    let mut offers = self.0.lock().unwrap_or_else(|e| e.into_inner());
+                    offers.retain(|o| o.request.input.conversation_id != *chat);
+                    offers.push_front(offer);
+                    offers.truncate(128);
                 }
+                job.write(|tx| {
+                    tx.emit(NewEvent::new(ws, "chat_suggestions", "ready", chat, json!({})))?;
+                    Ok(())
+                })?;
             }
             Ok(())
         })
@@ -323,10 +405,16 @@ pub(super) fn register(s: &mut Setup) {
                 {
                     return Err(Error::invalid("Choose an open one-to-one chat."));
                 }
-                if revision(tx, ws, chat)?.is_some() == i.enabled {
+                let saved = revision(tx, ws, chat)?;
+                if saved.is_some() == i.enabled {
+                    // Another window cannot replace a local opt-in with a paid one.
+                    if i.enabled && saved.as_ref().is_some_and(Grant::local) != i.local_only {
+                        return Err(Error::conflict("The AI for this chat changed in another window.")
+                            .recovery("Check the current choice and try again."));
+                    }
                     return Ok(DONE);
                 }
-                let value = i.enabled.then(|| new_id("suggest"));
+                let value = i.enabled.then(|| Grant::new(i.local_only));
                 base::set_setting(tx, &key(ws, chat), &json!(value))?;
                 tx.emit(NewEvent::new(ws, "chat_suggestions", "changed", chat, json!({})))?;
                 Ok(DONE)

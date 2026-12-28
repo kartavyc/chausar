@@ -16,10 +16,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 mod background;
+mod local;
 use background::Request;
 pub(crate) use background::{consider, invalidate_chat};
 
 const SUGGESTION_TURN: u32 = 400_000;
+const MAX_BACKGROUND_MICROS: u64 = 10_000;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -29,12 +31,13 @@ struct SuggestNext {
     reply_id: String,
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Pair {
     agent: String,
     run: String,
     choice: Choice,
     source: Choice,
+    client: String,
     question: String,
     answer: String,
 }
@@ -170,7 +173,9 @@ fn current_in(db: &Connection, c: &Ctx, request: &Request, posted: Option<&str>)
         Err(e) if e.code == Code::Internal => return Err(e),
         Err(_) => return Ok(None),
     };
+    let client = background_review::source_key(&resolved, &i.conversation_id);
     let mut pair = Pair {
+        client,
         agent: agent_id.clone(),
         run: r.id,
         source: choice.clone(),
@@ -179,13 +184,16 @@ fn current_in(db: &Connection, c: &Ctx, request: &Request, posted: Option<&str>)
         answer,
     };
     if by.provider.as_deref() != Some(&resolved.provider_id)
-        || resolved.model.as_deref().is_some_and(|m| {
+        // Programs can report a concrete model for an alias. A local draft
+        // uses no model and is still bound to the client that made the reply.
+        || !request.local() && resolved.model.as_deref().is_some_and(|m| {
             !by.model.as_deref().is_some_and(|answered| resolved.runtime.review_model_matches(m, answered))
         })
-        || request
-            .client
-            .as_deref()
-            .is_some_and(|id| id != background_review::source_key(&resolved, &i.conversation_id))
+        || request.client.as_ref().is_some_and(|id| id != &pair.client)
+        || db.prepare_cached(
+            "SELECT 1 FROM events WHERE seq>?1 AND topic='providers' AND entity_id=?2
+             AND (kind='review_account_changed' OR (kind='access_revoked' AND workspace_id=?3))"
+        )?.exists(rusqlite::params![request.mark, resolved.provider_id, ws])?
     {
         return Ok(None);
     }
@@ -193,15 +201,23 @@ fn current_in(db: &Connection, c: &Ctx, request: &Request, posted: Option<&str>)
     // Pin that reported model for this request instead of asking for a fresh default.
     pair.choice.provider_id = by.provider;
     pair.choice.model = by.model;
+    if request.review.is_some() {
+        // The review grant is for the agent's own account, model and effort.
+        // Do not silently change a chat override to make the sample cheaper.
+        let Ok(own) = hub.resolve_in(db, ws, &a.ai(None)) else { return Ok(None) };
+        if background_review::source_key(&own, &i.conversation_id) != pair.client {
+            return Ok(None);
+        }
+    }
     Ok(Some(pair))
 }
 
 fn clean(s: &str) -> Option<String> {
     let s = s.trim();
-    if s.is_empty()
+    if !s.ends_with(['?', '？', '؟'])
+        || s.matches(['?', '？', '؟']).count() != 1
         || s.chars().count() > 160
         || s.split_whitespace().count() > 24
-        || s.eq_ignore_ascii_case("none")
         || !s.chars().any(char::is_alphabetic)
         || s.contains(['@', '/', '\\', '<', '>', '[', ']', '{', '}', '\u{200b}', '\u{feff}'])
         || s.chars().any(|c| c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
@@ -211,6 +227,14 @@ fn clean(s: &str) -> Option<String> {
         return None;
     }
     Some(s.to_owned())
+}
+
+// Check the entire exchange for sensitive words first. Send only a small
+// excerpt of the request and the reply's conclusion, on UTF-8 boundaries.
+fn excerpts(question: &str, answer: &str) -> String {
+    let question = &question[..question.floor_char_boundary(768)];
+    let answer = &answer[answer.ceil_char_boundary(answer.len().saturating_sub(1536))..];
+    format!("{}\n{}", untrusted("last question", question), untrusted("last reply", answer))
 }
 
 fn thought(pair: &Pair) -> Think {
@@ -225,11 +249,7 @@ fn thought(pair: &Pair) -> Think {
         turn: SUGGESTION_TURN,
         choice: pair.choice.clone(),
         system: system.into(),
-        prompt: format!(
-            "{}\n{}",
-            untrusted("last question", &pair.question),
-            untrusted("last reply", &pair.answer)
-        ),
+        prompt: excerpts(&pair.question, &pair.answer),
         schema: None,
         tools: None,
     }
@@ -244,6 +264,34 @@ async fn suggest(c: &Ctx, request: &Request) -> Result<Option<Suggestion>> {
     if hub.has_usage(&c.k, c.workspace()?, &pair.run, SUGGESTION_TURN)? {
         return Ok(None);
     }
+    let chat = &request.input.conversation_id;
+    let mut client = c.read(|db| hub.resolve_in(db, c.workspace()?, &pair.source))?;
+    if background_review::source_key(&client, chat) != pair.client {
+        return Ok(None);
+    }
+    let sample = thought(&pair);
+    let bytes = sample.prompt.len() + sample.system.len();
+    if request.review.is_none() {
+        let caps = client.runtime.capabilities();
+        if caps.sessions || caps.executes {
+            // An ordinary program turn may use its own tools or run a loop.
+            return Ok(local::question(&pair.question, &pair.answer)
+                .and_then(|s| clean(&s))
+                .map(|text| Suggestion { text, by: Provenance::default() }));
+        }
+        if !client.runtime.supports_one_request() {
+            return Ok(None);
+        }
+        let Some(model) = pair.choice.model.as_ref().filter(|m| !m.trim().is_empty()) else {
+            return Ok(None);
+        };
+        if client.model.is_none() {
+            if c.read(|db| hub.check_pick(db, c.workspace()?, &pair.choice)).is_err() {
+                return Ok(None);
+            }
+            client.model = Some(model.clone());
+        }
+    }
     let mut answer = Ok(None);
     let mut sampled = false;
     let receipt = c
@@ -257,19 +305,46 @@ async fn suggest(c: &Ctx, request: &Request) -> Result<Option<Suggestion>> {
                     return Dispatch::Confirmed(json!({"skipped": true}));
                 }
                 answer = match &request.review {
-                    Some(review) => background_review::sample(
-                        c,
-                        thought(&pair),
-                        review,
-                        &request.input.conversation_id,
-                        |tx| Ok(current_in(tx, c, request, None)?.as_ref() == Some(&pair)),
-                    )
-                    .await
-                    .map(|r| {
-                        sampled = r.is_some();
-                        r.and_then(Suggestion::from_thought)
-                    }),
-                    None => brain::text_only(c, thought(&pair)).await.map(Suggestion::from_thought),
+                    Some(review) => {
+                        background_review::sample(c, sample, review, &request.input.conversation_id, |tx| {
+                            // Check the one-cent limit in the same transaction
+                            // as consent, plan headroom and the cost reservation.
+                            let bound = client
+                                .model
+                                .as_deref()
+                                .and_then(|model| client.runtime.review_cost_bound(model, bytes, tx.now));
+                            Ok(bound.is_some_and(|cost| cost <= MAX_BACKGROUND_MICROS)
+                                && current_in(tx, c, request, None)?.as_ref() == Some(&pair))
+                        })
+                        .await
+                        .map(|r| {
+                            sampled = r.is_some();
+                            r.and_then(Suggestion::from_thought)
+                        })
+                    }
+                    None => {
+                        let (ctx, pending, original) = (c.clone(), request.clone(), pair.clone());
+                        let guard = std::sync::Arc::new(move || {
+                            if ctx.cancel.is_cancelled()
+                                || current(&ctx, &pending)?.as_ref() != Some(&original)
+                            {
+                                return Err(Error::new(Code::Cancelled, "This work was stopped."));
+                            }
+                            Ok(())
+                        });
+                        let runtime = client.runtime.clone();
+                        let selected = client.model.clone();
+                        brain::text_only(c, sample, client, guard).await.map(|result| {
+                            if !selected
+                                .as_deref()
+                                .zip(result.by.model.as_deref())
+                                .is_some_and(|(model, got)| runtime.review_model_matches(model, got))
+                            {
+                                return None;
+                            }
+                            Suggestion::from_thought(result)
+                        })
+                    }
                 };
                 match &answer {
                     Ok(None) if request.review.is_some() && !sampled => Dispatch::Rejected(Error::new(
@@ -282,7 +357,8 @@ async fn suggest(c: &Ctx, request: &Request) -> Result<Option<Suggestion>> {
             },
         )
         .await;
-    let answer = answer?;
+    // A provider may echo the prompt in any part of its error.
+    let answer = answer.map_err(|_| Error::unavailable("The model did not give a usable answer."))?;
     if let Err(e) = receipt {
         if e.code == Code::Uncertain {
             return Ok(None);
@@ -321,6 +397,9 @@ mod tests {
     fn plain_questions_only() {
         for text in [
             "NONE",
+            "I agree. Go ahead.",
+            "Draft ONE short, specific follow-up question",
+            "Which one? And why?",
             "/send now",
             "Go\nsomewhere",
             "Hello @team",
