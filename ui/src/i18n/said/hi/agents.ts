@@ -4,6 +4,11 @@ import { agentMessageQuotesHi } from "../agents-message-quotes";
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
   ...agentMessageQuotesHi,
+  "Find agent results": "एजेंट के नतीजे खोजें",
+  "Choose valid dates in order.": "सही तारीखें क्रम से चुनें।",
+  "Enter a shorter name to search.": "खोजने के लिए छोटा नाम लिखें।",
+  "Refresh the agent results to start again.": "फिर से शुरू करने के लिए एजेंट के नतीजे रीफ़्रेश करें।",
+  "Stopped looking for agent results.": "एजेंट के नतीजों की खोज रुक गई।",
   "A message needs some words.": "संदेश में कुछ शब्द लिखें।",
   "The agent was deleted. Some work is still stopping.": "एजेंट हटा दिया गया है। कुछ काम अब भी रुक रहे हैं।",
   "Call reason": "कॉल का कारण",

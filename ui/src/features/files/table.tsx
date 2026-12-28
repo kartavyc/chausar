@@ -14,9 +14,10 @@ const MAX_CELLS = 75000;
 const PAGE = 25;
 const MAX_COLUMNS = 200;
 
-export function TablePreview({ p }: { p: Preview }) {
+export function TablePreview({ p, savedRevision = false }: { p: Preview; savedRevision?: boolean }) {
   const may = useMay("documents.table");
   const available = useHas("documents.table");
+  if (savedRevision) return <Basic p={p} />;
   if (!p.file.size) return <p className="text-fg2">{t("This file is empty.")}</p>;
   if (!may || !available || p.file.size > MAX_FILE) return <Basic p={p} />;
   return <Workbook key={p.file.sha256} p={p} />;

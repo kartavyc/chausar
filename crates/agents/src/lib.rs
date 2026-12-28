@@ -10,6 +10,7 @@
 
 mod access;
 pub mod agent;
+mod artifacts;
 pub mod ask;
 mod background_review;
 pub mod brain;
@@ -172,6 +173,7 @@ impl Module for Agents {
         access::register(s);
         agent::register(s);
         agent::portrait::register(s);
+        artifacts::register(s);
         ask::register(s);
         bundle::register(s);
         compact::register(s);

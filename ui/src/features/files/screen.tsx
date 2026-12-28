@@ -36,7 +36,7 @@ import {
   toast,
   toastError,
 } from "@/kit";
-import { go, useQueryValue } from "@/shell/router";
+import { go, Link, useQueryValue } from "@/shell/router";
 import { FileView } from "./file-view";
 import { DraftShelf, NewFile } from "./new-file";
 import { useCanSeeSessions } from "./sessions";
@@ -73,6 +73,8 @@ export default function FilesScreen() {
   const saveZip = useSaveAsZip();
   const mayLink = useMay("files.link_folder");
   const hasConvCreate = useHas("conversations.create");
+  const hasResults = useHas("files.agent_results");
+  const mayReadResults = useMay("files.agent_results");
   const mayReadFiles = useMay("files.read");
   const hasStudio = hasConvCreate && mayReadFiles;
   const [width, setWidth] = useState(460);
@@ -135,6 +137,11 @@ export default function FilesScreen() {
               { value: "trash", label: t("Trash") },
             ].filter((o) => o !== false)}
           />
+          {hasResults && mayReadResults && (
+            <Button asChild size="sm" kind="ghost">
+              <Link to="/files/results">{t("Agent results")}</Link>
+            </Button>
+          )}
           {!trash && !history && folder && <Crumbs path={folder} go={(p) => setPath(p || null, true)} />}
           <SearchField
             className="ml-auto w-64 narrow:ml-0 narrow:w-full"
