@@ -444,8 +444,8 @@
       {
         "id": "OB-workspace-007",
         "status": "partial",
-        "file": "ui/tests/e2e/channel-create.spec.ts",
-        "note": "A team chat can start with a purpose, picture and lead. Local checks cover changing leads, restoring a chat, folder access and individual alerts. Selecting human members directly and delivery on separate devices remain open."
+        "file": "ui/tests/e2e/channel-members.spec.ts",
+        "note": "The owner can select members when creating a channel and revise the list. Restart preserved membership without expanding other access. A revoked Hindi selection required review. Independent physical devices remain unverified."
       },
       {
         "id": "OB-workspace-008",
@@ -1182,8 +1182,8 @@
       {
         "id": "OB-remote-008",
         "status": "partial",
-        "file": "ui/tests/e2e/device-custom-roles.spec.ts",
-        "note": "English and Hindi checks cover custom roles and changes to individual agent access with a connected member. An owner can hand off naming control separately. Transfer of full host authority remains open."
+        "file": "ui/tests/e2e/agent-access-changes.spec.ts",
+        "note": "Local role and agent access changes took effect in an open chat and a second tab. Tests cover restrictions, removal and restored access. Live remote membership remains unverified."
       },
       {
         "id": "OB-remote-009",
@@ -2132,9 +2132,9 @@
         "id": "RZ-006",
         "area": "Conversation",
         "name": "Questions while an agent is busy",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-pending-questions.spec.ts",
-        "note": "English and Hindi controls keep answers and focus separate for two open forms during a run. The desktop tests inject pending forms through a local socket fixture. Generating both forms in one real run remains open.",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-live-questions.spec.ts",
+        "note": "One local task raised two real questions. After an engine restart the unanswered form stayed open and the run finished with separate answers. A scripted model supplied the requests.",
         "upstream": [
           "packages/adapters/src/tasks/running-helpers.ts"
         ]
@@ -2320,8 +2320,8 @@
         "area": "Connections",
         "name": "Install remote or local tool packages",
         "status": "partial",
-        "file": "ui/tests/e2e/mcp-library.spec.ts",
-        "note": "Preview resources and prompts from a configured local tool server, and review startup failures. Automatic installation and repair of a local package dependency are incomplete.",
+        "file": "ui/tests/e2e/mcp-program-repair.spec.ts",
+        "note": "The owner reviewed a replacement executable for a failed local tool server. Tools remained blocked until separate authorization. Automatic dependency installation and remote package recovery remain open.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-package-installer.ts"
         ]
@@ -3053,9 +3053,9 @@
         "id": "RZ-087",
         "area": "Connections",
         "name": "Use Executor’s action descriptions in a decision",
-        "status": "partial",
-        "file": "ui/src/features/connections/catalog.ts",
-        "note": "Executor is a connection preset. Resolving its operation paths through describe and resuming a paused step after approval are not established by that preset.",
+        "status": "tested",
+        "file": "crates/connect/tests/mcp_executor.rs",
+        "note": "Five loopback checks verified ordered description lookup in groups of twenty, rejection of changed servers, and a paused chat resuming once after its original decision.",
         "upstream": [
           "packages/adapters/src/providers/integration/executor/executor-approval.ts"
         ]
@@ -3077,8 +3077,8 @@
         "area": "Apps",
         "name": "Preview a repository plugin and select its parts",
         "status": "partial",
-        "file": "ui/src/features/connections/plugin-file.ts",
-        "note": "Local review extracts a restricted web connection. It does not fetch a repository revision or subfolder and combine selected skills and servers in one installation.",
+        "file": "ui/tests/e2e/plugin-folder.spec.ts",
+        "note": "A pinned repository subtree can be reviewed and selected skills and servers installed. Tests used local folders and synthetic repository replies including a moved revision and a truncated tree. Live retrieval is unverified.",
         "upstream": [
           "packages/adapters/src/integrations/plugin-source.ts",
           "packages/adapters/src/integrations/plugin-connectors.ts",
@@ -3230,9 +3230,9 @@
         "id": "RZ-102",
         "area": "Autonomy",
         "name": "Start a routine from a signed webhook",
-        "status": "partial",
-        "file": "crates/workflows/src/hooks.rs",
-        "note": "The listener recognizes several signature formats and delivery IDs. Accepting webhook-id for deduplication does not implement the Standard Webhooks three-header verification flow.",
+        "status": "tested",
+        "file": "crates/workflows/tests/signed_hooks.rs",
+        "note": "Local tests verified raw body signatures, timestamp limits and signed delivery identity for Standard Webhooks. Partial proofs failed and retries with a different custom key remained duplicates.",
         "upstream": [
           "apps/api/src/webhooks/webhook-signature.ts",
           "apps/api/src/webhooks/webhook-inbound.ts"
@@ -3242,9 +3242,9 @@
         "id": "RZ-103",
         "area": "Autonomy",
         "name": "Filter Git events by repository, branch and CI result",
-        "status": "partial",
-        "file": "crates/workflows/src/hooks.rs",
-        "note": "The hook accepts signed GitHub bodies and can filter deliveries. Normalizing pull request and workflow fields for the same trigger conditions remains unverified.",
+        "status": "tested",
+        "file": "crates/workflows/tests/signed_hooks.rs",
+        "note": "Signed local GitHub events exercised head branch and repository filters, nested check suites, job status and fork exclusion. Each CI attempt counted once.",
         "upstream": [
           "apps/api/src/webhooks/github-webhook.ts",
           "packages/adapters/src/webhooks/github-payload.ts",
@@ -3290,9 +3290,9 @@
         "id": "RZ-107",
         "area": "Autonomy",
         "name": "Back off after account trouble and pause persistent failures",
-        "status": "partial",
-        "file": "crates/workflows/tests/routines.rs",
-        "note": "The local fixture expects one warning followed by slower retries. Provider reset times and automatic pausing after a qualifying streak of failures remain gaps.",
+        "status": "tested",
+        "file": "crates/workflows/tests/routine_failures.rs",
+        "note": "Six checks cover provider resets, a one-day retry cap, sign-in failures and a repeated failure pausing a schedule across restart. Owner edits and cancellations do not count toward the streak.",
         "upstream": [
           "packages/adapters/src/routines/routine-backoff.ts",
           "packages/adapters/src/routines/routine-failure-pause.ts"
@@ -3302,9 +3302,9 @@
         "id": "RZ-108",
         "area": "Autonomy",
         "name": "Open the original reply from routine history",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/routine-history.spec.ts",
-        "note": "Follow the link from a child workflow back to its scheduled occurrence and recover a failed request without duplicating it. Jumping to the first visible agent reply across a changed audience remains unverified.",
+        "note": "English and Hindi desktop checks opened the first reply after 105 later posts. A changed audience prevented reopening a private reply. Child workflow links kept the original occurrence.",
         "upstream": [
           "apps/api/src/routines/routine-runs.ts",
           "apps/web/src/pages/routines/RoutineRunHistory.tsx"
@@ -3314,9 +3314,9 @@
         "id": "RZ-109",
         "area": "Autonomy",
         "name": "Check stale open work daily with a limited set of tools",
-        "status": "partial",
-        "file": "ui/tests/e2e/check-ins.spec.ts",
-        "note": "An agent can have a scheduled check-in with local-time preview and pause. Automatic selection of stale scratchpad work with a special tool list and suppression while busy is unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/daily-task-review.spec.ts",
+        "note": "A daily local review selected stale accessible tasks and ran without tools. Empty or busy days stayed quiet. Closing a task before the queued review kept it out of the prompt.",
         "upstream": [
           "packages/adapters/src/routines/strategic-initiative.ts"
         ]
@@ -3362,7 +3362,7 @@
         "name": "Use a review model with ordered backups for automatic decisions",
         "status": "partial",
         "file": "ui/tests/e2e/automatic-review.spec.ts",
-        "note": "An owner can order a primary reviewer and backups for permitted file writes and folder creation. The desktop test exercises primary unavailability. Broader actions and live reviewers remain unverified.",
+        "note": "The owner can choose a primary reviewer and ordered alternatives for permitted file operations. Exhausted reviewers leave the decision with the owner. Other actions and live review services remain unverified.",
         "upstream": [
           "packages/adapters/src/approvals/auto-review.ts",
           "packages/adapters/src/approvals/auto-review-backups.ts"
@@ -3383,9 +3383,9 @@
         "id": "RZ-115",
         "area": "Approvals",
         "name": "Expire unattended approvals and resume the waiting run",
-        "status": "partial",
-        "file": "crates/kernel/src/approval.rs",
-        "note": "New local requests receive a seven-day deadline. Rakazo keeps watched requests open and defaults to 30 minutes for unattended ones. Resuming after expiry needs a separate check.",
+        "status": "tested",
+        "file": "crates/kernel/tests/approval_expiry.rs",
+        "note": "An unattended approval expires in 30 minutes. Only the owner can renew the current review. Local restart and shorter workflow deadline tests ended the wait without sending.",
         "upstream": [
           "packages/adapters/src/approvals/approval-expiry.ts",
           "packages/core/src/runs/action-approval.ts",
@@ -4210,9 +4210,9 @@
         "id": "RZ-184",
         "area": "Administration",
         "name": "Follow a public task stream and answer its question",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/engine/tests/openai_compat/http_tasks.rs",
-        "note": "Local clients follow a task through snapshots and streamed events. A follow-up after completion creates one scoped turn, even on simultaneous delivery. Revocation stops access. The question check starts with a seeded card and still needs a real interactive tool turn.",
+        "note": "An opted-in local HTTP task asked a question during a tool turn. The client followed the event stream, replied against the open revision and received completion. Stale answers and revoked clients were refused.",
         "upstream": [
           "apps/api/src/bot-access/public-api-routes.ts",
           "packages/adapters/src/tasks/public-task.ts",
@@ -4356,8 +4356,8 @@
         "area": "Desktop",
         "name": "Navigate history with native gestures and browser keys",
         "status": "partial",
-        "file": "ui/tests/e2e/shell.spec.ts",
-        "note": "Back and forward have button and keyboard coverage. A Mac trackpad swipe, mouse side buttons and stopping at an origin boundary need native checks.",
+        "file": "ui/tests/e2e/desktop-history.spec.ts",
+        "note": "Keyboard history now preserves Forward across reload for each desktop window. Physical trackpad gestures and installed window switching remain unverified.",
         "upstream": [
           "apps/desktop/src/main/windows/history-navigation.ts"
         ]
@@ -4368,7 +4368,7 @@
         "name": "Keep appearance preferences separate by server",
         "status": "partial",
         "file": "ui/tests/e2e/appearance-servers.spec.ts",
-        "note": "Light and dark preferences are separate for each server across navigation and reload. Multiple native window frames on different servers still need verification.",
+        "note": "Two local engines kept separate themes. Returning to a remote connection after reload required a fresh choice of computer. Native window appearance on other systems remains unverified.",
         "upstream": [
           "apps/desktop/src/main/system/appearance.ts"
         ]

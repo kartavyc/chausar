@@ -140,7 +140,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Voice → Interrupt | Simulate streaming speech, interrupt the reply and check that only the final transcript went to the agent. | voice-live | 1 | live-settings.png live-ready.png |
 | Connections → Sign in | Reopen a known site without adding a second account. Inspect an unfamiliar address before opening it. | plugin-sign-in | 6 | waiting.png confirm.png |
 | Workflows → Check before running | Review permissions, find a missing tool and verify the check leaves the workflow unchanged. | workflow-preflight | 2 | permissions.png fix.png |
-| Routines → Run history | Follow a child question back to its scheduled occurrence. Recover from failure and check that the original request and owner are preserved. | routine-history | 2 | |
+| Routines → Run history | Follow a child question back to its scheduled occurrence. Recover from failure and check that the original request and owner are preserved. | routine-history | 5 | |
 | Routines → Open a conversation | Check that background work stays out of Chat until opened from run history. | routine-thread | 1 | |
 | Workflows → History | Follow a live run, filter its history and restore a workflow from the archive. | workflow-history | 1 | |
 | Workflows → Insert a step | Drop onto a line, undo before the save returns and reopen. Cancel an ambiguous branch choice and verify that neither branch changed. | workflow-insertion | 4 | drop.png choose.png |
@@ -282,7 +282,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Account → Year in review | Choose an anonymous card, preview a silent video, cancel export and verify a downloaded video in English and Hindi. Check the static fallback. | year-review | 4 | |
 | Marketplace → Services | Review the address, sign-in site and required fields. Recover from a failed tool check and enforce the team policy before entering a key. | market-app-directory | 9 | |
 | Agent → Shared table | Create a shared table, open it on a dashboard and preserve the active chat draft. | agent-tables | 2 | |
-| Settings → Server appearance | Choose a separate appearance for each server and keep both choices on reload. | appearance-servers | 1 | |
+| Settings → Server appearance | Choose a separate appearance for each server and keep both choices on reload. | appearance-servers | 2 | |
 | Chat → Select screen area | Check selection privacy before sending, cancel a draft and resolve shortcut conflicts with a local desktop bridge fixture. | chat-screen | 6 | |
 | Dashboard → Lists | Place two agent lists on one page and change only the intended record and columns. | dashboard-list-bindings | 1 | |
 | Dashboard → Revision | Retry a failed edit requested from a comment, choose the change to publish and inspect the revised page. | dashboard-page-revisions | 1 | |
@@ -326,7 +326,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Settings → Server defaults | Change workspace defaults, reach the account limit and recover from a stale change in another window. | server-provisioning | 3 | |
 | Settings → Pause workspace | Cancel once, then pause and reopen one workspace. Check another workspace still works and resume in both languages. | workspace-pause | 2 | |
 | Chat → Restore team chat | Confirm the purpose, picture and each reader’s alerts survive archive and restore. | channel-lifecycle | 1 | |
-| Chat → Private memories | Reopen a shared agent as a paired member, save then forget a private note, and check another reader cannot access it. | member-memory | 2 | |
+| Chat → Private memories | Reopen a shared agent as a paired member, save then forget a private note, and check another reader cannot access it. | member-memory | 3 | |
 | Chat → Pending questions | Answer two independently supplied forms during a running task in English and Hindi using local socket fixtures. | chat-pending-questions | 2 | |
 | Chat → Reply titles | Check the title of a page, chart or poster in chat and in opted-in previews. | chat-rich-reply-titles | 3 | |
 | Chat → Create a team | Give a team chat a purpose and picture when creating it. Recover from an invalid picture in Hindi. | channel-create | 2 | |
@@ -340,6 +340,14 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Manage routines across workspaces | Open another workspace’s routine without leaving the current window. Preserve a rename made on another device. | routine-server | 3 | |
 | Follow a T3 task | Review a follow-up and verify that a change invalidates the old request. | t3-task-follow | 1 | |
 | Connect a tool from chat | Keep credentials separate and grant access to one reviewed tool for the agent that requested it. | tool-access | 5 | |
+| Chat → Two open questions | Answer one question, restart the local engine and finish the same task from its remaining question. | chat-live-questions | 1 | |
+| Settings → Reviewers | Try a backup reviewer, an explicit request for human review and an exhausted list. Check which changes require the owner. | automatic-review | 3 | |
+| Routines → Daily task review | Choose the agent, review only stale work and keep the check paused on restart. Repeat in Hindi. | daily-task-review | 2 | |
+| Apps → Repair a local tool server | Check the replacement program and its digest. Keep its tools unavailable while the owner reviews the change. | mcp-program-repair | 1 | |
+| Apps → Review a web plugin | Review the proposed tools on a wide or narrow screen. Check cancellation, local programs and member restrictions. | plugin-file | 4 | |
+| Chat → Choose members | Pair two fictional members. Keep the selection after restart and recover when a selected member loses access. | channel-members | 2 | |
+| Settings → Change agent access | Reduce a paired reader’s access while two tabs are open. Remove access, check both tabs and restore the grant. | agent-access-changes | 1 | |
+| Desktop → Window history | Navigate folders and settings in separate windows. Test simulated side buttons, a reload and a preceding external origin. | desktop-history | 2 | |
 
 ## Repeat locally
 
