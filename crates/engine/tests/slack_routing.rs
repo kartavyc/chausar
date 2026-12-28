@@ -93,14 +93,13 @@ async fn setup(items: Vec<Inbound>) -> (Ctx, Value) {
     (c, assignment)
 }
 
-async fn review(c: &Ctx, assignment: &Value, enabled: bool) -> Value {
+async fn review(c: &Ctx, assignment: &Value, enabled: bool) {
     let mut request = assignment.clone();
     let view = call(c, "inbox.thread", json!({"id":assignment["thread_id"]})).await;
     assert_eq!(view["slack_review"], !enabled);
     request["reply_revision"] = view["reply_revision"].clone();
     request["slack_review"] = json!(enabled);
-    call(c, "inbox.assign", request.clone()).await;
-    request
+    call(c, "inbox.assign", request).await;
 }
 
 async fn publish(c: &Ctx, config: Value) -> Value {
@@ -131,7 +130,7 @@ async fn settled(c: &Ctx, count: i64) {
     .await;
     assert_eq!(number(c, "SELECT count(*) FROM jobs WHERE kind='inbox.slack_route'"), count);
     assert_eq!(number(c, "SELECT count(*) FROM inbox_outbox WHERE state<>'draft'"), 0);
-    assert_eq!(number(c, "SELECT count(*) FROM receipts"), 0);
+    assert_eq!(number(c, "SELECT count(*) FROM receipts WHERE tool IN ('inbox.send','slack.send')"), 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -285,9 +284,20 @@ async fn no_implicit_grant_no_import_wake_and_revocation_survives_reenabling() {
         Inbound { meta: json!({"automatic":true}), ..entry("107", "automatic") },
     ])
     .await;
-    let request = review(&c, &assigned, true).await;
-    assert!(c.call("inbox.assign", request.clone()).await.is_err());
-    assert!(c.clone().with_paired(true).call("inbox.assign", request.clone()).await.is_err());
+    let view = call(&c, "inbox.thread", json!({"id":assigned["thread_id"]})).await;
+    let mut request = assigned.clone();
+    request["slack_review"] = json!(true);
+    request["reply_revision"] = view["reply_revision"].clone();
+    for other in [
+        c.clone().with_paired(true),
+        c.clone().with_remote_origin(true),
+        testkit::agent(&c.k, assigned["agent_id"].as_str().unwrap()),
+    ] {
+        assert!(other.call("inbox.assign", request.clone()).await.is_err());
+    }
+    assert_eq!(number(&c, "SELECT count(*) FROM inbox_slack_reviews"), 0);
+    review(&c, &assigned, true).await;
+    assert!(c.call("inbox.assign", request).await.is_err());
     publish(&c, json!({"on":"message","channel":"slack","from":"U"})).await;
     publish(&c, json!({"on":"event","topic":"inbox","event":"received"})).await;
     sql(
@@ -308,5 +318,50 @@ async fn no_implicit_grant_no_import_wake_and_revocation_survives_reenabling() {
     settled(&c, 1).await;
     assert_eq!(number(&c, "SELECT count(*) FROM runs"), 0);
     assert_eq!(number(&c, "SELECT count(*) FROM workflow_runs"), 0);
+    c.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn direct_permission_allows_one_broad_start_only_for_that_slack_sender() {
+    let (c, assigned) = setup(vec![
+        entry("110", "a quote"),
+        entry("111", "hello"),
+        Inbound { from: "U2".into(), ..entry("112", "another quote") },
+    ])
+    .await;
+    let row = c.read(|db| connection::get(db, c.workspace()?, "slack_test")).unwrap();
+    let direct =
+        Inbound { external_id: "D1:100".into(), thread: "D1".into(), group: false, ..entry("100", "Hello") };
+    poll::receive(&c, &row, &[direct], None).unwrap();
+    let thread: String = c
+        .read(|db| {
+            Ok(db.query_row("SELECT id FROM inbox_threads WHERE external_thread='D1'", [], |r| r.get(0))?)
+        })
+        .unwrap();
+    let dm = json!({"thread_id":thread,"agent_id":assigned["agent_id"]});
+    call(&c, "inbox.assign", dm.clone()).await;
+    review(&c, &dm, true).await;
+    publish(&c, json!({"on":"event","topic":"inbox","event":"received"})).await;
+    publish(&c, json!({"on":"message","channel":"slack","contains":"quote"})).await;
+    c.k.start().await.unwrap();
+    settled(&c, 3).await;
+    assert_eq!(
+        number(
+            &c,
+            "SELECT count(*) FROM workflow_runs WHERE cause->>'$.source'='message' AND input->>'$.from'='U1'"
+        ),
+        1
+    );
+    assert_eq!(
+        number(
+            &c,
+            "SELECT count(*) FROM workflow_runs WHERE cause->>'$.source'='event' AND input->>'$.data.from'='U1'"
+        ),
+        1
+    );
+    assert_eq!(number(&c, "SELECT count(*) FROM workflow_runs"), 2);
+    assert_eq!(number(&c, "SELECT count(*) FROM runs"), 0);
+    sql(&c, "UPDATE agents SET hidden=1; UPDATE agents SET hidden=0;");
+    assert_eq!(number(&c, "SELECT count(*) FROM inbox_slack_reviews"), 0);
     c.k.shutdown().await;
 }

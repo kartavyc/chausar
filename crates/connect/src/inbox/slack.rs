@@ -15,6 +15,33 @@ pub(super) fn register(s: &mut Setup) {
     s.job(ROUTE, RouteJob);
 }
 
+// The agents table belongs to an optional module and exists only after migration.
+pub(crate) fn revocations(tx: &Tx) -> Result<()> {
+    tx.execute_batch(
+        "CREATE TEMP TRIGGER IF NOT EXISTS slack_identity_changed
+         AFTER UPDATE OF person_id,address,channel,workspace_id ON main.inbox_identities
+         WHEN OLD.channel='slack' AND (OLD.person_id IS NOT NEW.person_id OR OLD.address IS NOT NEW.address
+           OR OLD.channel IS NOT NEW.channel OR OLD.workspace_id IS NOT NEW.workspace_id)
+         BEGIN DELETE FROM inbox_slack_reviews WHERE thread_id IN
+           (SELECT id FROM inbox_threads WHERE workspace_id=OLD.workspace_id AND reply_identity=OLD.id); END;"
+    )?;
+    let has_agents: bool = tx.query_row(
+        "SELECT count(*)=4 FROM pragma_table_info('agents') WHERE name IN ('id','workspace_id','state','hidden')",
+        [], |r| r.get(0),
+    )?;
+    if has_agents {
+        tx.execute_batch(
+            "CREATE TEMP TRIGGER IF NOT EXISTS slack_agent_removed AFTER DELETE ON main.agents
+             BEGIN DELETE FROM inbox_slack_reviews WHERE agent_id=OLD.id AND workspace_id=OLD.workspace_id; END;
+             CREATE TEMP TRIGGER IF NOT EXISTS slack_agent_changed
+             AFTER UPDATE OF state,hidden,workspace_id ON main.agents
+             WHEN NEW.state!='active' OR NEW.hidden OR NEW.workspace_id IS NOT OLD.workspace_id
+             BEGIN DELETE FROM inbox_slack_reviews WHERE agent_id=OLD.id AND workspace_id=OLD.workspace_id; END;"
+        )?;
+    }
+    Ok(())
+}
+
 pub(super) fn grant(db: &Db, t: &Thread) -> Result<Option<String>> {
     if t.channel != "slack" || t.assigned_agent.is_none() {
         return Ok(None);
@@ -78,16 +105,17 @@ pub(super) fn set(ctx: &Ctx, tx: &Tx, t: &Thread, i: &ops::Assign, enabled: bool
 // A public channel's assignment does not approve its participants. A broad
 // workflow needs a direct sender approved on this same Slack connection.
 fn linked(db: &Db, t: &Thread, identity: &str) -> Result<Option<String>> {
-    Ok(db
-        .query_row(
-            "SELECT r.id FROM inbox_slack_reviews r JOIN inbox_threads d ON d.id=r.thread_id
+    let link: Option<(String, String)> = db.query_row(
+            "SELECT r.id,d.id FROM inbox_slack_reviews r JOIN inbox_threads d ON d.id=r.thread_id
+         JOIN inbox_identities i ON i.id=d.reply_identity AND i.person_id=d.person_id AND i.workspace_id=d.workspace_id
          WHERE r.workspace_id=?1 AND d.workspace_id=?1 AND r.connection_id=?2 AND d.connection_id=?2
          AND d.channel='slack' AND d.group_chat=0 AND d.reply_identity=?3 AND d.assigned_agent=r.agent_id
          ORDER BY r.id LIMIT 1",
             params![t.workspace_id, t.connection_id, identity],
-            |r| r.get(0),
-        )
-        .optional()?)
+            |r| Ok((r.get(0)?,r.get(1)?)),
+        ).optional()?;
+    let Some((grant, id)) = link else { return Ok(None) };
+    Ok(active(db, &thread(db, &t.workspace_id, &id)?)?.then_some(grant))
 }
 
 #[derive(Deserialize)]
@@ -123,7 +151,29 @@ pub(super) fn enqueue(tx: &Tx, c: &Account, t: &Thread, id: &str, person: &str, 
 }
 
 impl Route {
-    fn current(&self, db: &Db, ws: &str, e: &Event) -> Result<Option<(Thread, Message, String)>> {
+    fn current(
+        &self,
+        db: &Db,
+        ws: &str,
+        job_id: &str,
+        e: &Event,
+    ) -> Result<Option<(Thread, Message, String)>> {
+        if !db
+            .prepare_cached(
+                "SELECT 1 FROM jobs WHERE id=? AND workspace_id=? AND kind=? AND state='running'
+             AND payload->>'$.message_id'=?",
+            )?
+            .exists(params![job_id, ws, ROUTE, self.message_id])?
+        {
+            return Ok(None);
+        }
+        match self.delivery(db, ws, e) {
+            Err(err) if err.code == Code::NotFound => Ok(None),
+            result => result,
+        }
+    }
+
+    fn delivery(&self, db: &Db, ws: &str, e: &Event) -> Result<Option<(Thread, Message, String)>> {
         let d = &e.data;
         if e.seq != self.seq
             || e.workspace_id.as_deref() != Some(ws)
@@ -210,7 +260,9 @@ impl Route {
             {
                 return Ok(choice);
             }
-            let Some((t, m, account)) = self.current(tx, ws, e)? else { return Ok(Choice::Inbox) };
+            let Some((t, m, account)) = self.current(tx, ws, &job.job.id, e)? else {
+                return Ok(Choice::Inbox);
+            };
             let linked = self.sender.is_some() && self.sender == linked(tx, &t, &m.author)?;
             let choice = if try_workflow
                 && let Some(start) = job.k.ext::<SlackWorkflow>()
@@ -249,7 +301,6 @@ impl JobHandler for RouteJob {
         // On a start error roll back the entire writer before trying the ordinary route.
         let attempt = job.job.attempts == 1 || route.review.is_none();
         let choice = match route.decide(&job, &e, attempt) {
-            Err(err) if err.code == Code::NotFound => return Outcome::done(),
             Err(err) if attempt && route.review.is_some() => {
                 tracing::warn!(code=?err.code,"Slack workflow routing failed");
                 route.decide(&job, &e, false)?
@@ -264,8 +315,9 @@ impl JobHandler for RouteJob {
         let thread_id = e.entity_id.clone();
         let reply_route = e.data["reply_route"].clone();
         let ws = job.workspace()?.to_owned();
+        let job_id = job.job.id.clone();
         let request = move |db: &Db| {
-            let Some((t, m, _)) = route.current(db, &ws, &e)? else { return Ok(None) };
+            let Some((t, m, _)) = route.current(db, &ws, &job_id, &e)? else { return Ok(None) };
             route.review(db, &t, &m, &e)
         };
         let Some(input) = job.read(&request)? else { return Outcome::done() };

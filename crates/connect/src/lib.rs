@@ -177,6 +177,7 @@ impl Module for Connect {
     async fn start(&self, k: &Kernel) -> Result<()> {
         let _ = self.home.set(k.home().root().to_path_buf());
         k.db().write(inbox::telegram_revocations)?;
+        k.db().write(inbox::slack::revocations)?;
         k.db().write(inbox::completion::recover)?;
         poll::schedule_all(k)?;
         calendar::reminders::schedule_all(k)?;
