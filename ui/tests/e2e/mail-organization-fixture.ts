@@ -13,9 +13,11 @@ export async function organizationMailbox(address: string, destination = archive
   const inbox = new Map<number, Mail>();
   const filed = new Map<number, Mail>();
   const managed = new Map<string, number>();
+  /** Message counts for managed folders. A folder that is not listed here is empty. */
+  const held = new Map<string, number>();
   const commands: string[] = [];
   const sockets = new Set<Socket>();
-  const state = { validity: 7, dropStore: false, dropMove: false, listDestination: true };
+  const state = { validity: 7, dropStore: false, dropMove: false, dropDelete: false, listDestination: true };
   let nextInbox = 1;
   let nextFiled = 21;
   const server = createServer((socket) => {
@@ -79,7 +81,7 @@ export async function organizationMailbox(address: string, destination = archive
           const source = selected === "INBOX";
           send(
             "* " +
-              (source ? inbox.size : filed.size) +
+              (source ? inbox.size : managed.has(selected) ? (held.get(selected) ?? 0) : filed.size) +
               " EXISTS\r\n" +
               "* OK [UIDVALIDITY " +
               (source ? state.validity : (managed.get(selected) ?? 18)) +
@@ -104,6 +106,12 @@ export async function organizationMailbox(address: string, destination = archive
             managed.set(to, validity);
             send();
           }
+        } else if (/^DELETE "[A-Za-z ]+"$/.test(cmd)) {
+          // Lose the connection without deleting. The client cannot tell which side of the change failed.
+          if (state.dropDelete) socket.destroy();
+          // Like a real server, this also deletes a folder with mail. The client must refuse first.
+          else if (managed.delete(cmd.slice(8, -1))) send();
+          else send("", "NO unavailable");
         } else if (cmd.startsWith("UID FETCH ") && selected) {
           const set = cmd.split(" ")[2]!;
           const wanted = [...box].filter(([uid]) =>
@@ -179,6 +187,8 @@ export async function organizationMailbox(address: string, destination = archive
     destination,
     inbox,
     filed,
+    managed,
+    held,
     commands,
     state,
     receive(subject: string, replyTo?: string) {

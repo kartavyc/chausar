@@ -143,10 +143,7 @@ test("reviews the original IMAP account and email, verifies Seen, and moves to t
   }
 });
 
-test("reviews folder names in one mailbox and offers safe deletion guidance in Hindi", async ({
-  app,
-  page,
-}) => {
+test("reviews folder names in one mailbox and cancels a deletion review in Hindi", async ({ app, page }) => {
   const workspace = await app.workspace("Mail folders");
   const desk = await organizationMailbox("dispatch@example.invalid");
   try {
@@ -182,7 +179,135 @@ test("reviews folder names in one mailbox and offers safe deletion guidance in H
     await page.reload();
     await page.getByRole("button", { name: "मेल खाते के फ़ोल्डर संभालें" }).click();
     const hindi = page.getByRole("dialog", { name: "मेल खाते के फ़ोल्डर संभालें" });
-    await expect(hindi.getByText(/हटाते समय फ़ोल्डर खाली रहेगा/)).toBeVisible();
+    await hindi.getByRole("button", { name: "फ़ोल्डर देखें" }).click();
+    await select(hindi, "फ़ोल्डर में बदलाव", "फ़ोल्डर हटाएँ");
+    await select(hindi, "मौजूदा फ़ोल्डर", "Paid invoices");
+    await hindi.getByRole("button", { name: "फ़ोल्डर में बदलाव की समीक्षा करें" }).click();
+    await expect(hindi.getByText(/हमेशा के लिए हट जाएगा/)).toBeVisible();
+    await expect(hindi.getByText("Paid invoices", { exact: true })).toBeVisible();
+    await expect(hindi.getByRole("button", { name: "फ़ोल्डर हटाएँ", exact: true })).toBeVisible();
+    await hindi.getByRole("button", { name: "पीछे", exact: true }).click();
+    await expect(hindi.getByRole("button", { name: "फ़ोल्डर में बदलाव की समीक्षा करें" })).toBeVisible();
+    expect(desk.commands.filter((cmd) => cmd.startsWith("DELETE "))).toEqual([]);
+  } finally {
+    await desk.stop();
+  }
+});
+
+async function reviewDeletion(manager: Locator, folder: string) {
+  await manager.getByRole("button", { name: "Load folders" }).click();
+  await select(manager, "Folder change", "Delete folder");
+  await select(manager, "Current folder", folder);
+  await manager.getByRole("button", { name: "Review folder change" }).press("Enter");
+}
+
+test("deletes only an empty mail folder after an exact review that can be cancelled", async ({
+  app,
+  page,
+}) => {
+  test.setTimeout(65_000);
+  const workspace = await app.workspace("Mail folder removal");
+  const desk = await organizationMailbox("dispatch@example.invalid");
+  desk.managed.set("Old receipts", 40);
+  desk.managed.set("Kept receipts", 41);
+  desk.held.set("Kept receipts", 1);
+  try {
+    await desk.connect(app, workspace);
+    const deletes = () => desk.commands.filter((cmd) => cmd.startsWith("DELETE "));
+    await app.open(page, "/connections?panel=connector:mail", workspace);
+    const opener = page.getByRole("button", { name: "Manage mailbox folders" });
+    await opener.click();
+    const manager = page.getByRole("dialog", { name: "Manage mailbox folders" });
+    const confirm = manager.getByRole("button", { name: "Delete folder", exact: true });
+    const warning = manager.getByText(/permanently deletes the folder from this mailbox/);
+    const refusal = manager.getByRole("alert");
+
+    await reviewDeletion(manager, "Kept receipts");
+    await expect(refusal).toContainText("Empty this mail folder before deleting it.");
+    await expect(confirm).toHaveCount(0);
+    expect(deletes()).toEqual([]);
+
+    await reviewDeletion(manager, "Old receipts");
+    await expect(warning).toBeVisible();
+    await expect(manager.getByText(desk.address, { exact: true })).toBeVisible();
+    await expect(manager.getByText("Old receipts", { exact: true })).toBeVisible();
+    await expect(manager.getByText("Kept receipts", { exact: true })).toHaveCount(0);
+    await expect(manager.getByText("Exact new folder")).toHaveCount(0);
+    // A second Enter must not confirm a deletion the owner has not read yet.
+    await expect(confirm).not.toBeFocused();
+    await manager.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(warning).toHaveCount(0);
+    expect(deletes()).toEqual([]);
+
+    await manager.getByRole("button", { name: "Review folder change" }).click();
+    await expect(warning).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(manager).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    expect(deletes()).toEqual([]);
+
+    // Mail arriving after the review stops the confirmed deletion too.
+    await opener.click();
+    await reviewDeletion(manager, "Old receipts");
+    await expect(warning).toBeVisible();
+    desk.held.set("Old receipts", 1);
+    await confirm.click();
+    await expect(refusal).toContainText("Empty this mail folder before deleting it.");
+    await expect(confirm).toHaveCount(0);
+    expect(deletes()).toEqual([]);
+
+    desk.held.delete("Old receipts");
+    await reviewDeletion(manager, "Old receipts");
+    await confirm.click();
+    await expect(
+      manager.getByRole("status").filter({ hasText: "The mail server confirmed the folder was deleted." }),
+    ).toContainText("Old receipts");
+    await expect(manager.getByRole("button", { name: "View receipt" })).toBeVisible();
+    expect(deletes()).toEqual(['DELETE "Old receipts"']);
+    expect([...desk.managed.keys()]).toEqual(["Kept receipts"]);
+    await manager.getByRole("combobox", { name: "Current folder" }).click();
+    await expect(page.getByRole("option", { name: "Kept receipts", exact: true })).toBeVisible();
+    await expect(page.getByRole("option", { name: "Old receipts", exact: true })).toHaveCount(0);
+  } finally {
+    await desk.stop();
+  }
+});
+
+test("does not send a folder deletion again while its outcome is unconfirmed", async ({ app, page }) => {
+  test.setTimeout(65_000);
+  const workspace = await app.workspace("Mail folder receipts");
+  const desk = await organizationMailbox("returns@example.invalid");
+  desk.managed.set("Old receipts", 40);
+  try {
+    await desk.connect(app, workspace);
+    const deletes = () => desk.commands.filter((cmd) => cmd.startsWith("DELETE "));
+    await app.open(page, "/connections?panel=connector:mail", workspace);
+    const opener = page.getByRole("button", { name: "Manage mailbox folders" });
+    const manager = page.getByRole("dialog", { name: "Manage mailbox folders" });
+    const confirm = manager.getByRole("button", { name: "Delete folder", exact: true });
+    const alert = manager.getByRole("alert");
+    await opener.click();
+    await reviewDeletion(manager, "Old receipts");
+    desk.state.dropDelete = true;
+    await confirm.click();
+    await expect(alert).toContainText(
+      "We can't confirm whether this happened: Delete mail folder Old receipts",
+    );
+    await expect(manager.getByRole("button", { name: "View receipt" })).toBeVisible();
+    await expect(manager.getByText(/The mail server confirmed/)).toHaveCount(0);
+    await expect(confirm).toHaveCount(0);
+    expect(deletes()).toEqual(['DELETE "Old receipts"']);
+
+    // A reload forgets the dialog's state. The saved receipt must still hold the deletion back.
+    desk.state.dropDelete = false;
+    await page.reload();
+    await opener.click();
+    await reviewDeletion(manager, "Old receipts");
+    await confirm.click();
+    await expect(alert).toContainText("An earlier folder change still needs checking.");
+    await expect(manager.getByRole("button", { name: "View receipt" })).toBeVisible();
+    expect(deletes()).toEqual(['DELETE "Old receipts"']);
+    expect(desk.managed.has("Old receipts")).toBe(true);
   } finally {
     await desk.stop();
   }

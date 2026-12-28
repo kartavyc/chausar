@@ -242,7 +242,7 @@ async fn apply(ctx: &Ctx, c: &Conn, input: Apply) -> Result<FolderResult> {
         || !input.key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         || review.destination.as_deref().is_some_and(|destination| !folders::valid_id(destination))
         || (deleting != review.destination.is_none())
-        || (deleting && review.source.is_none())
+        || matches!(&input.change, Edit::Delete { folder } if review.source.as_ref() != Some(folder))
         || review.source.as_deref().is_some_and(|source| !folders::valid_id(source))
         || review.seen.len() != 64
         || !review.seen.bytes().all(|b| b.is_ascii_hexdigit())
