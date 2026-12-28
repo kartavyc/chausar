@@ -2,7 +2,7 @@
 use super::directory_identity;
 use chausar_kernel::Result;
 use rusqlite::Connection;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, PathBuf};
 use std::sync::{Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 

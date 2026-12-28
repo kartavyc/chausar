@@ -425,6 +425,10 @@
       "crate": "kernel"
     },
     {
+      "text": "A billing customer already has this email address.",
+      "crate": "market"
+    },
+    {
       "text": "A board name is letters, digits, dashes and dots, such as \"acme\".",
       "crate": "connect"
     },
@@ -1417,6 +1421,10 @@
       "crate": "careers"
     },
     {
+      "text": "An approved tool may have run.",
+      "crate": "agents"
+    },
+    {
       "text": "An attachment changed. Check the file and attach it again.",
       "crate": "agents"
     },
@@ -2373,6 +2381,10 @@
       "crate": "careers"
     },
     {
+      "text": "Candidate's reply",
+      "crate": "market"
+    },
+    {
       "text": "Cannot be judged",
       "crate": "market"
     },
@@ -3197,6 +3209,10 @@
       "crate": "billing"
     },
     {
+      "text": "Check the candidate file, the agreed price and the original reply before trying again.",
+      "crate": "market"
+    },
+    {
       "text": "Check the chat and select the open app again.",
       "crate": "agents"
     },
@@ -3439,6 +3455,10 @@
     {
       "text": "Check what is being sent.",
       "crate": "workflows"
+    },
+    {
+      "text": "Check what the tool did, then add a note explaining what still needs to be done before continuing.",
+      "crate": "agents"
     },
     {
       "text": "Check when a follow-up can go out",
@@ -5973,6 +5993,10 @@
       "crate": "content"
     },
     {
+      "text": "Fee letter",
+      "crate": "market"
+    },
+    {
       "text": "Feishu or Lark could not verify this bot connection.",
       "crate": "connect"
     },
@@ -7271,6 +7295,10 @@
     {
       "text": "Invoice",
       "crate": "business"
+    },
+    {
+      "text": "Invoice address",
+      "crate": "market"
     },
     {
       "text": "Invoice the rest with part kind final.",
@@ -9271,6 +9299,10 @@
     {
       "text": "New assignments for me",
       "crate": "agents"
+    },
+    {
+      "text": "New billing customer",
+      "crate": "market"
     },
     {
       "text": "New chat started.",
@@ -11977,6 +12009,10 @@
       "crate": "careers"
     },
     {
+      "text": "Read the candidate's exact fee letter",
+      "crate": "market"
+    },
+    {
       "text": "Read the claims about a candidate and where each came from",
       "crate": "careers"
     },
@@ -12191,6 +12227,10 @@
     {
       "text": "Record a refund paid back",
       "crate": "business"
+    },
+    {
+      "text": "Record an agreed job search fee",
+      "crate": "market"
     },
     {
       "text": "Record an expense",
@@ -12987,6 +13027,10 @@
     {
       "text": "Review the current posting and prepare the application again.",
       "crate": "careers"
+    },
+    {
+      "text": "Review the existing customer in Money before recording the fee.",
+      "crate": "market"
     },
     {
       "text": "Review the latest times before moving the schedules.",
@@ -17273,6 +17317,10 @@
       "crate": "careers"
     },
     {
+      "text": "The candidate file, fee, buyer details or reply changed before the fee was recorded.",
+      "crate": "market"
+    },
+    {
       "text": "The candidate has not agreed to this: {why}.",
       "crate": "careers"
     },
@@ -17726,6 +17774,10 @@
     },
     {
       "text": "The invoice for {value} has been issued, and the client now owes {value2} less. A negative invoice cannot be drafted: agree a credit or refund with the client.",
+      "crate": "market"
+    },
+    {
+      "text": "The invoice must match the buyer, price and tax in the reviewed fee reply.",
       "crate": "market"
     },
     {
@@ -18213,6 +18265,10 @@
       "crate": "agents"
     },
     {
+      "text": "The owner reviews the fee reply and the new billing customer together.",
+      "crate": "market"
+    },
+    {
       "text": "The owner switches it on in Settings, Data, after looking at what would start.",
       "crate": "server"
     },
@@ -18467,6 +18523,10 @@
     {
       "text": "The previous calendar entry still needs to be removed. Finish that request first.",
       "crate": "careers"
+    },
+    {
+      "text": "The price in Job search must match the playbook's service fee.",
+      "crate": "market"
     },
     {
       "text": "The price of {id} must be more than zero, in rupees.",
@@ -18735,6 +18795,10 @@
     {
       "text": "The selected files or their sharing restrictions changed. Review the attachments again.",
       "crate": "connect"
+    },
+    {
+      "text": "The selected workflow version has changed. Review it again.",
+      "crate": "workflows"
     },
     {
       "text": "The sending account or saved replies changed. Open saved replies again.",
@@ -19867,6 +19931,10 @@
     {
       "text": "This candidate is paused.",
       "crate": "careers"
+    },
+    {
+      "text": "This candidate needs a direct reply to their current fee letter.",
+      "crate": "market"
     },
     {
       "text": "This change crosses a caption or overlaps another clip.",
@@ -21794,6 +21862,10 @@
     },
     {
       "text": "Use the job search workflow to record this employer email stage.",
+      "crate": "market"
+    },
+    {
+      "text": "Use the job search workflow to review a candidate's fee reply.",
       "crate": "market"
     },
     {
@@ -25180,6 +25252,11 @@
     },
     {
       "text": "{users} needs it.",
+      "crate": "market",
+      "why": "too little fixed text"
+    },
+    {
+      "text": "{value}\n{value2}",
       "crate": "market",
       "why": "too little fixed text"
     },

@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "An approved tool may have run.": "हो सकता है कि मंज़ूर किया गया टूल चल चुका हो।",
+  "Check what the tool did, then add a note explaining what still needs to be done before continuing.":
+    "जाँचें कि टूल ने क्या किया। आगे बढ़ने से पहले एक नोट में लिखें कि क्या करना बाकी है।",
   "See your channel alert settings": "अपने चैनल की सूचना सेटिंग देखें",
   "Save your channel alert settings": "अपने चैनल की सूचना सेटिंग सहेजें",
   "Your channel alert settings changed. Review them and try again.":

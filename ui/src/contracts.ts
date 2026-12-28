@@ -6672,6 +6672,34 @@ export type Job = {
   updated_at: number;
 };
 
+export type JobSearchFeeBind = {
+  installation: string;
+  record: string;
+  version: number;
+  statement: string;
+  thread: string;
+  message: string;
+  address: string;
+  region: string;
+};
+
+export type JobSearchFeeBound = {
+  record: string;
+  customer: string;
+};
+
+export type JobSearchFeeQuote = {
+  version: string;
+  sentence: string;
+  subject?: string | null;
+  body: string;
+};
+
+export type JobSearchFeeQuoteInput = {
+  installation: string;
+  record: string;
+};
+
 export type JobSource = {
   id: string;
   company_id: string;
@@ -18359,6 +18387,10 @@ export type WorkflowAssume = {
 export type WorkflowAt = {
   id: string;
   version: number;
+  /** Revision of the current draft after saving any pending edits. */
+  revision?: number | null;
+  /** Content hash of the historical version shown in the restore review. */
+  hash?: string | null;
 };
 
 export type WorkflowCancel = {
@@ -19321,6 +19353,7 @@ export const fixedApprovalTools: ReadonlySet<string> = new Set([
   "money.recurring_step",
   "objects.customer_edit",
   "playbooks.erase_departing_client",
+  "playbooks.job_search_fee_bind",
 ]);
 export interface Ops {
   /** Set up email sign-in (admin) */
@@ -21327,6 +21360,10 @@ export interface Ops {
   "playbooks.installation": { input: ById4; output: View3 };
   /** Installed playbooks (read) */
   "playbooks.installed": { input: unknown; output: unknown };
+  /** Record an agreed job search fee (write) */
+  "playbooks.job_search_fee_bind": { input: JobSearchFeeBind; output: JobSearchFeeBound };
+  /** Read the candidate's exact fee letter (read) */
+  "playbooks.job_search_fee_quote": { input: JobSearchFeeQuoteInput; output: JobSearchFeeQuote };
   /** Review past candidate erasures (read) */
   "playbooks.list_departing_client_erasures": { input: LegacyErasureList; output: LegacyErasurePage };
   /** Work out a playbook metric (read) */
