@@ -8,7 +8,7 @@ use chausar_kernel::people::agents::AgentLevel;
 use chausar_kernel::policy::{self, Limits, Policy, Rule, Scope};
 use chausar_kernel::rusqlite::{Connection as Db, OptionalExtension, params};
 use chausar_kernel::{
-    Actor, Code, Ctx, Effect, Error, NewEvent, Role, Setup, Tx,
+    Actor, Code, Ctx, Effect, Error, NewEvent, Result, Role, Setup, Tx,
     op::{ById, Op},
 };
 use schemars::JsonSchema;
