@@ -5,6 +5,7 @@ import { useAction } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
 import { ChannelRoster, rosterLimit } from "@/features/channel-roster/roster";
+import { ScratchpadButton } from "@/features/work/scratchpad";
 import { useTaskSearch } from "@/features/work/task-search";
 import { ChecklistEntry, CheckItem, checklistItem } from "./checklist";
 import { NewTask } from "@/features/work/new-task";
@@ -219,6 +220,7 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
             ))}
           </section>
         )}
+        {c && !busy && !changed && <ScratchpadButton scope="shared" />}
         {c && can("tasks.board") && (
           <ChatTasks key={c.id} c={c} disabled={busy || changed || stale} close={close} newTask={newTask} />
         )}

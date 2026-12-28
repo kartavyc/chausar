@@ -2,7 +2,18 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Clock3, LockKeyhole, NotebookPen, Plus, Trash2 } from "lucide-react";
 import { useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, ErrorNote, Page, SearchField, Segmented, Time, Waiting, confirm, cx } from "@/kit";
+import {
+  Button,
+  CopyButton,
+  ErrorNote,
+  Page,
+  SearchField,
+  Segmented,
+  Time,
+  Waiting,
+  confirm,
+  cx,
+} from "@/kit";
 import { useNarrow } from "@/shell/layout";
 import {
   localFailure,
@@ -17,6 +28,7 @@ import {
 } from "./notebook";
 import { EditNote, NoteData } from "./note-editor";
 import { HandoffNote } from "./note-handoff";
+import { ScratchpadButton } from "./scratchpad";
 
 export default function MyNotes() {
   const workspace = useWorkspace();
@@ -136,18 +148,21 @@ function Notebook({ scope }: { scope: string }) {
         )
       }
     >
-      <div className="mb-5 flex items-start gap-3 rounded-xl bg-inner px-4 py-3 text-sm text-fg2">
-        <LockKeyhole size={17} className="mt-0.5 shrink-0" aria-hidden />
-        <div className="min-w-0 space-y-1">
-          <p className="font-semibold text-fg wrap-anywhere">
-            {t("On this device")} · {workspace.name}
-          </p>
-          <p>
-            {t(
-              "These notes stay out of chat, agents and workspace backups. Anyone using this computer profile may be able to read them.",
-            )}
-          </p>
+      <div className="mb-5 flex flex-wrap items-start justify-end gap-2">
+        <div className="flex min-w-0 flex-[1_1_24rem] items-start gap-3 rounded-xl bg-inner px-4 py-3 text-sm text-fg2">
+          <LockKeyhole size={17} className="mt-0.5 shrink-0" aria-hidden />
+          <div className="min-w-0 space-y-1">
+            <p className="font-semibold text-fg wrap-anywhere">
+              {t("On this device")} · {workspace.name}
+            </p>
+            <p>
+              {t(
+                "These notes stay out of chat, agents and workspace backups. Anyone using this computer profile may be able to read them.",
+              )}
+            </p>
+          </div>
         </div>
+        <ScratchpadButton scope="private" />
       </div>
       {error && (
         <div role="alert" className="mb-4 text-fail">
@@ -244,6 +259,10 @@ function Notebook({ scope }: { scope: string }) {
                     <Button className="ml-auto" size="sm" disabled={busy} onClick={() => openEdit(note)}>
                       {t("Edit")}
                     </Button>
+                    <CopyButton
+                      label={t("Copy note text")}
+                      text={[note.title, note.text].filter(Boolean).join("\n\n")}
+                    />
                   </div>
                   <h2 className="text-2xl font-semibold tracking-tight wrap-anywhere">{note.title}</h2>
                   <p className="mt-4 min-h-24 whitespace-pre-wrap wrap-anywhere text-read leading-relaxed">

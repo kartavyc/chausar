@@ -1,4 +1,22 @@
 export const notesHi = {
+  "Shared notes": "साझा नोट",
+  "Personal notes": "निजी नोट",
+  "Copy note text": "नोट का पाठ कॉपी करें",
+  "People with access to notes in {workspace} can read them. Workspace exports include these notes.":
+    "जिन्हें {workspace} के नोट तक पहुँच है, वे इन्हें पढ़ सकते हैं। कार्यस्थल के एक्सपोर्ट में ये नोट शामिल होते हैं।",
+  "Saved on this server for {workspace}.": "{workspace} के लिए इस सर्वर पर सहेजे जाते हैं।",
+  "Other owner devices can read these notes.": "मालिक की पहुँच वाले दूसरे डिवाइस भी ये नोट पढ़ सकते हैं।",
+  "Your linked devices can read these notes.": "आपके जुड़े हुए डिवाइस ये नोट पढ़ सकते हैं।",
+  "Workspace exports leave these notes out.": "ये नोट कार्यस्थल के एक्सपोर्ट में शामिल नहीं होते।",
+  "These notes changed elsewhere. Review the latest text before saving your edits over it.":
+    "ये नोट कहीं और बदले गए हैं। उनकी जगह अपने बदलाव सहेजने से पहले हाल में सहेजी गई लिखाई देखें।",
+  "Latest saved text": "हाल में सहेजी गई लिखाई",
+  "The saved notes are empty.": "सहेजे गए नोट खाली हैं।",
+  "Keep my edits": "मेरे बदलाव रखें",
+  "Check saved notes": "सहेजे हुए नोट देखें",
+  "Save notes": "नोट सहेजें",
+  "Notes saved": "नोट सहेजे गए",
+  "{count} of {limit}": "{limit} में से {count}",
   "Discard these edits?": "ये बदलाव छोड़ें?",
   "Only saved changes stay on this device.": "सिर्फ़ सहेजे हुए बदलाव इस डिवाइस पर रहेंगे।",
   "Remove passwords, keys or codes before saving.": "सहेजने से पहले पासवर्ड, कुंजी या कोड हटा दें।",
