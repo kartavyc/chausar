@@ -4077,9 +4077,9 @@
         "id": "RZ-173",
         "area": "Models",
         "name": "Choose the wire protocol for a custom model endpoint",
-        "status": "partial",
-        "file": "crates/providers/src/models/mod.rs",
-        "note": "The compatible provider selects Chat Completions. Responses and Anthropic Messages use distinct provider types. Switching a single compatible endpoint among all three protocols is missing.",
+        "status": "tested",
+        "file": "crates/providers/tests/compatible_setup.rs",
+        "note": "Choose Chat Completions, Responses or Messages for a custom server. Engine and desktop checks cover model discovery, streamed replies, headers, reload, key replacement and a rejected request without falling back. A different protocol needs a separate connection. Tests used loopback servers.",
         "upstream": [
           "apps/web/src/pages/model-settings/compatible-model-fields.tsx",
           "docs/models.md"
