@@ -12,8 +12,8 @@
       {
         "id": "OB-agents-002",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-profile-chat.spec.ts",
-        "note": "Owners compare requested edits in chat and reject stale proposals. Profile edits, exact reviewed portrait crops, model and reasoning changes and per-member alerts have separate desktop checks. Full editing by conversation and live image generation remain open."
+        "file": "ui/tests/e2e/agent-profile-request.spec.ts",
+        "note": "Chat reviews support a complete AI choice, ordered fallbacks, precise tool access and separate owner actions. Profile tests cover stale and partial changes, reviewed portrait crops and per-member alerts. Live portrait generation remains unverified."
       },
       {
         "id": "OB-agents-003",
@@ -156,8 +156,8 @@
       {
         "id": "OB-agents-026",
         "status": "partial",
-        "file": "ui/src/features/agents/powers.tsx",
-        "note": "The owner can cap turns per task. Server-wide agent counts and hourly command caps are missing."
+        "file": "ui/tests/e2e/server-agent-limit.spec.ts",
+        "note": "English and Hindi owner controls lower and reset capacity. Engine tests cover installs and transfers, turn limits, and a shared hourly MCP and Model API allowance per agent through restart and key rotation. Running routines through local scripts still needs coverage."
       },
       {
         "id": "OB-agents-027",
@@ -389,9 +389,9 @@
       },
       {
         "id": "OB-messaging-030",
-        "status": "partial",
-        "file": "ui/tests/e2e/agent-navigation.spec.ts",
-        "note": "The agent menu copies an ID and opens local history. Add a shareable chat target that resolves the right server and thread, checks access again after connection and keeps an archived target archived."
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-share-links.spec.ts",
+        "note": "Web and desktop links opened exact saved targets, waited for reconnection in Hindi, refused revoked and unknown access, and kept archived history read-only. The native Tauri route test passed. OS activation of an installed app was not exercised."
       },
       {
         "id": "OB-messaging-031",
