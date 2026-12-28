@@ -11,7 +11,17 @@ export const hi = {
     "गिनती नहीं खुल सकी। डिवाइस का स्टोरेज जाँचें और अपना चुनाव देखने के लिए पेज फिर से खोलें।",
   "Export anonymous counts": "गुमनाम गिनती निर्यात करें",
   "Delete counts": "गिनती मिटाएँ",
-  "Export data and diagnostics": "डेटा और जाँच रिपोर्ट निर्यात करें",
+  "Export local workspace data": "स्थानीय कार्यक्षेत्र डेटा निर्यात करें",
+  "Export workspace data": "कार्यक्षेत्र डेटा निर्यात करें",
+  "Export privacy-safe diagnostics": "गोपनीयता-सुरक्षित जाँच रिपोर्ट निर्यात करें",
+  "Includes chats, records, files and pictures. Keys and passwords stay on this computer. Review before downloading.":
+    "इसमें चैट, रिकॉर्ड, फ़ाइलें और तस्वीरें शामिल हैं। कुंजियाँ और पासवर्ड इसी कंप्यूटर पर रहते हैं। डाउनलोड करने से पहले जाँचें।",
+  "Includes chats, records, files and pictures from this server. Keys and passwords stay there. Review before downloading.":
+    "इसमें इस सर्वर की चैट, रिकॉर्ड, फ़ाइलें और तस्वीरें शामिल हैं। कुंजियाँ और पासवर्ड वहीं रहते हैं। डाउनलोड करने से पहले जाँचें।",
+  "Version, database and failed jobs only. No chats, files, logs or personal data. Review before downloading.":
+    "केवल वर्ज़न, डेटाबेस और असफल काम। चैट, फ़ाइलें, लॉग या निजी डेटा शामिल नहीं हैं। डाउनलोड करने से पहले जाँचें।",
+  "Server version, database and failed jobs only. No chats, files, logs or personal data. Review before downloading.":
+    "इस सर्वर का केवल वर्ज़न, डेटाबेस और असफल काम। चैट, फ़ाइलें, लॉग या निजी डेटा शामिल नहीं हैं। डाउनलोड करने से पहले जाँचें।",
   Diagnostics: "जाँच रिपोर्ट",
   "Check the engine version, database and failed jobs. The file contains only the results below. It excludes logs, usage counts and personal data.":
     "इंजन का वर्ज़न, डेटाबेस और असफल काम जाँचें। फ़ाइल में सिर्फ़ नीचे दिए नतीजे होंगे। लॉग, उपयोग की गिनती और निजी डेटा शामिल नहीं हैं।",

@@ -107,12 +107,14 @@ test("the workspace menu offers a reviewed diagnostics download even when counti
   const ws = await app.workspace("Do not export this name");
   await app.open(page, "/", ws);
   await page.getByRole("button", { name: /Workspace: Do not export this name/ }).click();
-  await page.getByRole("menuitem", { name: "Export data and diagnostics" }).click();
+  await page.getByRole("menuitem", { name: "Export local workspace data" }).click();
   const archive = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export it" }).click();
   const workspace = await archive;
   expect(workspace.suggestedFilename()).toMatch(/\.chausar$/);
   expect(await workspace.failure()).toBeNull();
+  await page.getByRole("button", { name: /Workspace: Do not export this name/ }).click();
+  await page.getByRole("menuitem", { name: "Export privacy-safe diagnostics" }).click();
   await expect(page.getByRole("button", { name: "Export diagnostics" })).toHaveCount(0);
   await page.getByRole("button", { name: "Review diagnostics" }).click();
   const health = (await app.call("system.health", {})) as Health;

@@ -15,13 +15,13 @@ import {
   Search,
   Server,
   Settings,
+  ShieldCheck,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   type OpName,
   useChosenWorkspace,
   useCurrentServer,
-  useHasAll,
   useOp,
   useOperations,
   useStatus,
@@ -43,6 +43,7 @@ import type { Group } from "./feature";
 import { openSearch, ui } from "./layout";
 import { Link, go, usePlace } from "./router";
 import { useCan, useMay, useOwner } from "./role";
+import { accountMenuExportScope } from "./account-menu-exports";
 import { ActivityButton } from "./activity-switcher";
 import { SidebarAgents } from "./sidebar-agents";
 import { WorkspaceDialog } from "./workspace-dialog";
@@ -378,12 +379,20 @@ function WorkspaceSwitcher({ rail }: { rail: boolean }) {
   const { servers: known } = useStore(servers);
   usePrivateOnly();
   const here = useCurrentServer();
-  const remote = !!window.__CHAUSAR__ && here.url !== window.__CHAUSAR__.url;
+  const status = useStatus();
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
+  const { data: ops } = useOperations();
   const [joining, setJoining] = useState(false);
   const [creating, setCreating] = useState(false);
   const makes = useMay("workspaces.create");
-  const exportsAvailable = useHasAll(["system.backup", "transfer.export", "system.health"]);
-  const owner = useOwner();
+  const { remote, actions: exportActions } = accountMenuExportScope({
+    online: status.state === "online",
+    me: status.state === "online" && !me.error ? me.data : undefined,
+    server: here,
+    host: window.__CHAUSAR__,
+    pageOrigin: window.location?.origin,
+    ops,
+  });
   const switchTo = (id: string) => {
     if (id === ws.id) return;
     choose(id);
@@ -400,12 +409,15 @@ function WorkspaceSwitcher({ rail }: { rail: boolean }) {
     "separator",
     // A teammate sees only the workspaces chosen for them, and makes none.
     makes && { label: t("New workspace"), icon: Plus, onSelect: () => setCreating(true) },
-    owner &&
-      exportsAvailable && {
-        label: t("Export data and diagnostics"),
-        icon: Download,
-        onSelect: () => go("/settings/data"),
+    ...exportActions.map((action) => ({
+      label: action.label,
+      hint: action.hint,
+      icon: action.kind === "workspace" ? Download : ShieldCheck,
+      onSelect: () => {
+        ui.set((v) => ({ ...v, nav: false }));
+        go(action.path);
       },
+    })),
     remote && { label: t("Server access and sign out"), onSelect: () => go("/settings/this-device") },
     { label: t("Join by invitation"), icon: Server, onSelect: () => setJoining(true) },
     known.length > 1 && {
