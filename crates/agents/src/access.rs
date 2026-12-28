@@ -120,6 +120,40 @@ pub(crate) fn of_run(c: &Connection, run_id: &str) -> Result<Vec<String>> {
     Ok(list.map(|s| serde_json::from_str(&s)).transpose()?.unwrap_or_default())
 }
 
+pub(crate) struct RunContributor {
+    pub id: String,
+    /// Whether the agent runs this work or an ancestor, and can require a plan for it.
+    pub in_line: bool,
+    pub autonomy: Autonomy,
+}
+
+/// Current profiles of everyone who contributed to this work within its workspace.
+pub(crate) fn run_contributors(c: &Connection, ws: &str, run: &str) -> Result<Vec<RunContributor>> {
+    let mut q = c.prepare_cached(
+        "WITH RECURSIVE line(agent, parent, hands) AS (
+            SELECT agent_id, parent_run_id, hands FROM runs WHERE id=?1 AND workspace_id=?2
+            UNION SELECT r.agent_id, r.parent_run_id, r.hands
+              FROM runs r JOIN line p ON r.id=p.parent WHERE r.workspace_id=?2
+        ), contributors(agent, in_line) AS (
+            SELECT agent, 1 FROM line
+            UNION SELECT h.value, 0 FROM line, json_each(line.hands) h WHERE h.type='text'
+        ) SELECT a.id, max(c.in_line), a.profile->>'$.autonomy'
+          FROM contributors c JOIN agents a ON a.id=c.agent
+          WHERE a.workspace_id=?2 GROUP BY a.id",
+    )?;
+    let contributors = q.query_map([run, ws], |r| {
+        let raw: Option<String> = r.get(2)?;
+        Ok(RunContributor {
+            id: r.get(0)?,
+            in_line: r.get(1)?,
+            autonomy: raw
+                .and_then(|s| serde_json::from_value(serde_json::Value::String(s)).ok())
+                .unwrap_or(Autonomy::Suggest),
+        })
+    })?;
+    Ok(contributors.collect::<rusqlite::Result<_>>()?)
+}
+
 /// They may do less than before: what they had going ends. A message still in line is looked at
 /// again when its turn comes (`queue::deliver_next`).
 fn narrowed(tx: &Tx, device: &str, ws: &str) -> Result<()> {

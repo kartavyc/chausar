@@ -600,18 +600,24 @@ pub(crate) fn lead_id(db: &Connection, ws: &str) -> Result<Option<String>> {
 /// What an actor may do without asking. Work passed between agents keeps the tightest level of
 /// everyone in the chain, so nobody gains reach by delegating.
 pub fn autonomy(c: &Connection, agent_id: &str, run_id: &str) -> Result<Autonomy> {
-    let of = |sql: &str, id: &str| -> Result<Option<Autonomy>> {
-        let raw: Option<String> = c.query_row(sql, [id], |r| r.get(0)).optional()?;
-        Ok(raw.and_then(|s| serde_json::from_value(Value::String(s)).ok()))
-    };
-    let own = of("SELECT json_extract(profile,'$.autonomy') FROM agents WHERE id=?", agent_id)?;
-    let run = of("SELECT autonomy FROM runs WHERE id=?", run_id)?;
-    Ok(match (own, run) {
-        (Some(a), Some(r)) => a.min(r),
-        (Some(a), None) => a,
-        // An agent that no longer exists may look, and nothing more.
-        _ => Autonomy::Suggest,
-    })
+    let run: Option<(String, Autonomy)> = c
+        .prepare_cached("SELECT workspace_id, autonomy FROM runs WHERE id=?")?
+        .query_row([run_id], |r| Ok((r.get(0)?, enum_col(r, "autonomy")?)))
+        .optional()?;
+    let workspace = run.as_ref().map(|(ws, _)| ws.as_str());
+    let raw: Option<String> = c
+        .prepare_cached(
+            "SELECT profile->>'$.autonomy' FROM agents WHERE id=?1 AND (?2 IS NULL OR workspace_id=?2)",
+        )?
+        .query_row(params![agent_id, workspace], |r| r.get::<_, Option<String>>(0))
+        .optional()?
+        .flatten();
+    // An agent that no longer exists may look, and nothing more.
+    let own = raw.and_then(|s| serde_json::from_value(Value::String(s)).ok()).unwrap_or(Autonomy::Suggest);
+    let Some((ws, saved)) = run else { return Ok(own) };
+    Ok(crate::access::run_contributors(c, &ws, run_id)?
+        .iter()
+        .fold(saved.min(own), |level, a| level.min(a.autonomy)))
 }
 
 fn advance(c: &Ctx, id: &str, e: AgentEvent) -> Result<Agent> {

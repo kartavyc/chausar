@@ -217,26 +217,34 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     let mut codex = None;
     let mut attempt = None;
     let mut scoped = false;
-    let opened = k.db().write(|tx| {
-        let current = get(tx, &run.id)?;
-        if super::desktop_question::stop_if_revoked(k, tx, &current)? {
-            return Ok(None);
-        }
-        if current.state.is_open() && !crate::access::run_is_allowed(tx, &current)? {
-            flow::stop(tx, &run.id, crate::access::ACCESS_CHANGED, false)?;
-            return Ok(None);
-        }
-        let opened = open(&ctx, tx, &run, &r, s)?;
-        if let Some(Opened { run, session, .. }) = &opened {
-            let people = crate::access::of_run(tx, &run.id)?;
-            scoped = crate::access::limited(tx, &run.workspace_id, &people)?;
-            if excerpt.is_none() {
-                attempt = super::reopen::open(k, tx, run, &r, session)?;
-                codex = super::codex::open(k, tx, run, &r.provider_id)?;
+    let opened = {
+        // A revoked lease must observe its cancellation even if the owner has already resumed
+        // the run since the revocation transaction committed.
+        let _settings = free.as_ref().map(|_| live.free.settings());
+        k.db().write(|tx| {
+            if turn_cancel.is_cancelled() || free.as_ref().is_some_and(Free::is_stopped) {
+                return Ok(None);
             }
-        }
-        Ok(opened)
-    })?;
+            let current = get(tx, &run.id)?;
+            if super::desktop_question::stop_if_revoked(k, tx, &current)? {
+                return Ok(None);
+            }
+            if current.state.is_open() && !crate::access::run_is_allowed(tx, &current)? {
+                flow::stop(tx, &run.id, crate::access::ACCESS_CHANGED, false)?;
+                return Ok(None);
+            }
+            let opened = open(&ctx, tx, &run, &r, s)?;
+            if let Some(Opened { run, session, .. }) = &opened {
+                let people = crate::access::of_run(tx, &run.id)?;
+                scoped = crate::access::limited(tx, &run.workspace_id, &people)?;
+                if excerpt.is_none() {
+                    attempt = super::reopen::open(k, tx, run, &r, session)?;
+                    codex = super::codex::open(k, tx, run, &r.provider_id)?;
+                }
+            }
+            Ok(opened)
+        })?
+    };
     let Some(Opened { run, agent: a, session: s, told, prompt_guard }) = opened else { return Ok(()) };
     live::signal(k, &run, None);
     let mut input = told.input.clone();
@@ -291,11 +299,6 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     }
     live.open(&run, turn_cancel.clone(), r.runtime.capabilities().steer.then_some(steer), writer.clone());
     let (reopen, binding) = attempt.unzip();
-    // Codex and Claude Code can otherwise change files without a Chausar approval.
-    // Apply the inherited ceiling and the current profile to every launch, including backups.
-    let suggest = run.autonomy.min(a.profile.autonomy) == chausar_kernel::Autonomy::Suggest;
-    let reviewed =
-        suggest && (hub.is_codex(&r.provider_id) || r.provider_id == chausar_providers::claude::ID);
     let mut req = TurnRequest {
         reopen,
         run_id: run.id.clone(),
@@ -311,9 +314,8 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         mcp: lease.as_ref().map(|l| l.address.clone()),
         tools,
         output_schema: run.output_schema.clone().filter(|_| r.runtime.capabilities().structured),
-        // Commands it runs by itself are not seen by policy, so one that may only look stays offline.
-        network: !answer_only && !scoped && a.profile.network && !suggest,
-        own_tools: run.tools.is_none() && free.is_some() && !reviewed,
+        network: false,
+        own_tools: false,
         cancel: turn_cancel.clone(),
         steer: steered,
     };
@@ -384,6 +386,24 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                 req.input.push(Input::Text { text });
             }
         }
+        let Some(suggest) = k.db().read(|db| {
+            if turn_cancel.is_cancelled()
+                || free.as_ref().is_some_and(Free::is_stopped)
+                || !super::holds(db, &t.run.id, t.run.turn)?
+            {
+                return Ok(None);
+            }
+            Ok(Some(agent::autonomy(db, &t.agent.id, &t.run.id)? == chausar_kernel::Autonomy::Suggest))
+        })?
+        else {
+            break 'work Err(Error::new(Code::Cancelled, "This work was stopped."));
+        };
+        // Codex and Claude Code can change files without asking. Apply the current ceiling
+        // just before dispatch, including when a backup provider is used.
+        let reviewed =
+            suggest && (hub.is_codex(&t.r.provider_id) || t.r.provider_id == chausar_providers::claude::ID);
+        req.network = !answer_only && !scoped && t.agent.profile.network && !suggest;
+        req.own_tools = t.run.tools.is_none() && free.is_some() && !reviewed;
         let gone = super::removed::watch(k, &hub, &ws, &account, news);
         tokio::pin!(gone);
         let work = runtime.turn_tracked(req, events, &mut receipts);
@@ -647,7 +667,8 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
         "UPDATE runs SET turn=turn+1, turn_open=1, codex_provider=NULL, updated_at=? WHERE id=?",
         params![tx.now, run.id],
     )?;
-    let run = get(tx, &run.id)?;
+    let mut run = get(tx, &run.id)?;
+    run.autonomy = agent::autonomy(tx, &run.agent_id, &run.id)?;
     if r.runtime.unattributed_tool_steps() {
         native::opened(tx, &run, &r.provider_id)?;
     }

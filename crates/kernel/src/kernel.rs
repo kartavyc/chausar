@@ -414,7 +414,7 @@ pub trait Module: Send + Sync {
     }
 }
 
-type DefaultAutonomy = Arc<dyn Fn(&Kernel, &Actor, &str) -> Result<Autonomy> + Send + Sync>;
+type DefaultAutonomy = Arc<dyn Fn(&Connection, &Actor, &str) -> Result<Autonomy> + Send + Sync>;
 type Hands = Arc<dyn Fn(&Connection, &Actor) -> Result<Vec<String>> + Send + Sync>;
 type Gate = Arc<dyn Fn(&Connection, &Actor) -> Result<Option<Error>> + Send + Sync>;
 type StageCheck = fn(&Connection, &str, &RecordStage<'_>) -> Result<serde_json::Map<String, Value>>;
@@ -457,7 +457,7 @@ impl Setup {
     /// How to find an actor's autonomy level (the agents module owns this).
     pub fn autonomy(
         &mut self,
-        f: impl Fn(&Kernel, &Actor, &str) -> Result<Autonomy> + Send + Sync + 'static,
+        f: impl Fn(&Connection, &Actor, &str) -> Result<Autonomy> + Send + Sync + 'static,
     ) {
         self.autonomy = Some(Arc::new(f));
     }
@@ -1019,8 +1019,12 @@ impl Ctx {
 
     /// How far this actor may go here without being asked.
     pub fn autonomy(&self) -> Result<Autonomy> {
+        self.k.db().read(|db| self.autonomy_in(db))
+    }
+
+    fn autonomy_in(&self, db: &Connection) -> Result<Autonomy> {
         let own = match &self.k.0.setup.autonomy {
-            Some(f) => f(&self.k, &self.actor, self.workspace()?)?,
+            Some(f) => f(db, &self.actor, self.workspace()?)?,
             None => Autonomy::default(),
         };
         Ok(self.actor.reach().map_or(own, |r| own.min(r.autonomy)))
@@ -1466,7 +1470,6 @@ impl Ctx {
         yes: Option<&str>,
         why: &str,
     ) -> Result<()> {
-        let autonomy = self.autonomy()?;
         let key = crate::shown::key(&self.k)?;
         let tz = self.k.db().read(|c| {
             Ok(c.query_row("SELECT timezone FROM workspaces WHERE id=?", [ws], |r| r.get::<_, String>(0))
@@ -1489,7 +1492,7 @@ impl Ctx {
                 usual: spec.effect,
                 effect,
                 facts,
-                autonomy,
+                autonomy: self.autonomy_in(tx)?,
                 timezone: tz.as_deref().unwrap_or("Asia/Kolkata"),
             };
             let d = policy::decide(tx, &q)?;
@@ -1568,7 +1571,6 @@ impl Ctx {
                 && facts.unread.is_none()
         };
         let decide = |facts: &Facts, reviewed: Option<(&Config, ReviewAudit)>| -> Result<ReviewedCall> {
-            let autonomy = self.autonomy()?;
             let key = crate::shown::key(&self.k)?;
             let effect = facts.effect.unwrap_or(spec.effect);
             let tz = self.k.db().read(|c| {
@@ -1592,7 +1594,7 @@ impl Ctx {
                     usual: spec.effect,
                     effect,
                     facts,
-                    autonomy,
+                    autonomy: self.autonomy_in(tx)?,
                     timezone: tz.as_deref().unwrap_or("Asia/Kolkata"),
                 };
                 let mut d = policy::preview(tx, &q)?;

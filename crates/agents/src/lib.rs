@@ -152,8 +152,8 @@ impl Module for Agents {
         s.ops.export::<types::Part>();
         s.ops.export::<types::Sender>();
         s.provide(Arc::new(mcp::Desk::default()));
-        s.autonomy(|k, actor, _ws| match actor {
-            Actor::Agent { agent_id, run_id } => k.db().read(|c| agent::autonomy(c, agent_id, run_id)),
+        s.autonomy(|db, actor, _ws| match actor {
+            Actor::Agent { agent_id, run_id } => agent::autonomy(db, agent_id, run_id),
             _ => Ok(Autonomy::default()),
         });
         s.gate(plan::gate);

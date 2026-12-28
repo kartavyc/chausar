@@ -2,16 +2,19 @@
 
 mod common;
 
+use chausar_agents::plan::free::Free;
+use chausar_agents::run::live::Live;
 use chausar_kernel::approval::{self, ApprovalState};
-use chausar_kernel::{Actor, Code, Ctx, Error, Result, testkit};
+use chausar_kernel::{Actor, Autonomy, Code, Ctx, Error, Result, testkit};
 use chausar_providers::runtime::{Capabilities, Ended, ModelInfo, Runtime, TurnEvent, TurnRequest};
 use chausar_providers::testkit::{PROVIDER, Scripted, Step};
 use chausar_providers::{ProviderHub, claude};
 use common::{Desk, id, text};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::sync::Arc;
+use std::sync::atomic::Ordering::SeqCst;
 use std::time::Duration;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
@@ -20,6 +23,7 @@ const BEFORE_EXIT: Duration = Duration::from_millis(200);
 
 struct Running {
     run: String,
+    system: String,
     cancel: CancellationToken,
     exit: oneshot::Sender<()>,
 }
@@ -39,7 +43,12 @@ impl Runtime for Native {
     async fn turn(&self, req: TurnRequest, _: mpsc::Sender<TurnEvent>) -> Result<Ended> {
         if req.own_tools {
             let (exit, release) = oneshot::channel();
-            let _ = self.0.send(Running { run: req.run_id, cancel: req.cancel.clone(), exit });
+            let _ = self.0.send(Running {
+                run: req.run_id,
+                system: req.system,
+                cancel: req.cancel.clone(),
+                exit,
+            });
             let _ = release.await;
         }
         if req.cancel.is_cancelled() {
@@ -80,6 +89,25 @@ async fn started(running: &mut mpsc::UnboundedReceiver<Running>, run: &str) -> R
     let program = timeout(DEADLINE, running.recv()).await.unwrap().unwrap();
     assert_eq!(program.run, run);
     program
+}
+
+async fn hold_turns(d: &Desk) -> OwnedSemaphorePermit {
+    let permits = d.k.ext::<Live>().unwrap().permits.clone();
+    let available = permits.available_permits().try_into().unwrap();
+    assert!(available > 0);
+    permits.acquire_many_owned(available).await.unwrap()
+}
+
+async fn task_by(d: &Desk, owner: &Ctx, author: &str) -> Value {
+    d.brain.then([Step::Hang]);
+    let source = start(owner, author).await;
+    testkit::eventually("task writer is running", || d.brain.seen().iter().any(|turn| turn.run_id == source))
+        .await;
+    let writer =
+        d.k.ctx(Actor::Agent { agent_id: author.into(), run_id: source }, Some(owner.workspace().unwrap()));
+    let task = writer.call("tasks.create", json!({"title":"Sample task"})).await.unwrap();
+    assert!(task["agent_id"].is_null());
+    task
 }
 
 async fn concurrent_changes(through_approval: bool) {
@@ -179,19 +207,69 @@ async fn an_approved_downgrade_stays_open_until_the_prior_program_exits() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn autonomy_demotion_fences_and_drains_a_lease_before_the_turn_opens() {
+    let (d, mut running) = desk().await;
+    let owner = d.owner();
+    let worker = agent(&owner, "Pre-open worker", claude::ID).await;
+    let blocked = hold_turns(&d).await;
+    let run = start(&owner, &worker).await;
+    assert_eq!(d.until(&run, "working").await["turn"], 0);
+    // Hold an actual lease at the boundary between Free::take and opening the turn.
+    let mut lease = Free::take(&d.k, &worker, &run).await.unwrap().unwrap();
+
+    let mut lowering = tokio::spawn({
+        let worker = worker.clone();
+        async move { owner.call("agents.update", json!({"id":worker,"autonomy":"prepare"})).await }
+    });
+    let failed = timeout(DEADLINE, d.until(&run, "failed")).await.unwrap();
+    assert_eq!(failed["turn"], 0);
+    assert_eq!(failed["error"]["code"], "cancelled");
+    timeout(DEADLINE, lease.over()).await.unwrap();
+    assert!(timeout(BEFORE_EXIT, &mut lowering).await.is_err());
+    drop(lease);
+    assert_eq!(timeout(DEADLINE, lowering).await.unwrap().unwrap().unwrap()["autonomy"], "prepare");
+    drop(blocked);
+    let live = d.k.ext::<Live>().unwrap();
+    testkit::eventually("revoked work leaves the driver", || !live.driving().contains(&run)).await;
+    assert!(matches!(running.try_recv(), Err(mpsc::error::TryRecvError::Empty)));
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_parentless_task_needs_send_approval_after_its_author_moves_to_prepare() {
+    let (d, mut running) = desk().await;
+    let owner = d.owner();
+    let author = agent(&owner, "Task author", PROVIDER).await;
+    let worker = agent(&owner, "Task worker", claude::ID).await;
+    let task = task_by(&d, &owner, &author).await;
+    let blocked = hold_turns(&d).await;
+    let task = d.ok("tasks.delegate", json!({"id":task["id"],"agent":worker})).await;
+    let run = text(&task, "run_id");
+    let queued = d.until(&run, "working").await;
+    assert_eq!(queued["turn"], 0);
+    assert_eq!(queued["autonomy"], "autonomous");
+    assert!(queued["parent_run_id"].is_null());
+
+    d.ok("agents.update", json!({"id":author,"autonomy":"prepare"})).await;
+    drop(blocked);
+    let program = started(&mut running, &run).await;
+    assert!(program.system.contains("Anything that leaves it, such as sending"));
+    let worker = d.k.ctx(Actor::Agent { agent_id: worker, run_id: run }, Some(owner.workspace().unwrap()));
+    assert_eq!(worker.autonomy().unwrap(), Autonomy::Prepare);
+    let e = worker.call("fixture.send", json!({"to":"Sample recipient"})).await.unwrap_err();
+    assert_eq!(e.code, Code::ApprovalRequired, "{e:?}");
+    assert_eq!(d.world.sent.load(SeqCst), 0);
+    program.exit.send(()).unwrap();
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn downgrading_the_author_drains_a_parentless_task_in_its_own_workspace() {
     let (d, mut running) = desk().await;
     let owner = d.owner();
     let author = agent(&owner, "Task writer", PROVIDER).await;
     let worker = agent(&owner, "Task worker", claude::ID).await;
-    d.brain.then([Step::Hang]);
-    let source = start(&owner, &author).await;
-    testkit::eventually("task writer is running", || d.brain.seen().iter().any(|turn| turn.run_id == source))
-        .await;
-    let writer =
-        d.k.ctx(Actor::Agent { agent_id: author.clone(), run_id: source }, Some(owner.workspace().unwrap()));
-    let task = writer.call("tasks.create", json!({"title":"Sample task"})).await.unwrap();
-    assert!(task["agent_id"].is_null());
+    let task = task_by(&d, &owner, &author).await;
     let task = d.ok("tasks.delegate", json!({"id":task["id"],"agent":worker})).await;
     let run = text(&task, "run_id");
     let task_turn = started(&mut running, &run).await;
@@ -233,6 +311,8 @@ async fn downgrading_the_author_drains_a_parentless_task_in_its_own_workspace() 
     task_turn.exit.send(()).unwrap();
     assert_eq!(timeout(DEADLINE, lowering).await.unwrap().unwrap().unwrap()["autonomy"], "suggest");
     assert!(!other_turn.cancel.is_cancelled());
+    let other_worker = d.k.ctx(Actor::Agent { agent_id: peer, run_id: unrelated.clone() }, Some(&workspace));
+    assert_eq!(other_worker.autonomy().unwrap(), Autonomy::Autonomous);
     assert_eq!(other.call("runs.get", json!({"id":unrelated})).await.unwrap()["state"], "working");
     other_turn.exit.send(()).unwrap();
     d.ok("runs.resume", json!({"id":run,"note":"I reviewed the sample. Summarize what remains."})).await;

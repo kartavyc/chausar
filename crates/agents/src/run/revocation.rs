@@ -60,19 +60,29 @@ impl Revocation {
                 WITH RECURSIVE ancestry(run, agent, parent, hands) AS (
                     SELECT id, agent_id, parent_run_id, hands FROM runs
                       WHERE workspace_id=?1 AND (id IN (SELECT value FROM json_each(?3))
-                         OR (?4 AND (state='checking' OR (state='working' AND turn_open=1))))
+                         OR (?4 AND (state='checking' OR (state='working' AND
+                            (turn_open=1 OR id IN (SELECT value FROM json_each(?5)))))))
                     UNION SELECT a.run, r.agent_id, r.parent_run_id, r.hands FROM ancestry a JOIN runs r ON r.id=a.parent
                       WHERE r.workspace_id=?1
                 ) SELECT run FROM ancestry WHERE agent=?2
                     OR EXISTS (SELECT 1 FROM json_each(ancestry.hands) h WHERE h.type='text' AND h.value=?2)
-            )", params![after.workspace_id, after.id, serde_json::to_string(&leases.stopping)?, lowering])?;
+            )", params![after.workspace_id, after.id, serde_json::to_string(&leases.stopping)?, lowering,
+                serde_json::to_string(&leases.runs)?])?;
         for run in runs {
             if leases.stopping.contains(&run.id) {
                 stopped.insert(run.id.clone());
             }
-            if !lowering
-                || !(run.state == RunState::Checking || (run.state == RunState::Working && run.turn_open))
-            {
+            if !lowering {
+                continue;
+            }
+            if run.state == RunState::Working && !run.turn_open && leases.runs.contains(&run.id) {
+                // Admission has begun, but there is no open turn to dispatch. Fence it in this
+                // transaction, then release the writer before waiting for the lease to go away.
+                cut(tx, &run, after, None, false)?;
+                stopped.insert(run.id);
+                continue;
+            }
+            if !(run.state == RunState::Checking || (run.state == RunState::Working && run.turn_open)) {
                 continue;
             }
             let dispatched = run.turn_open && native::dispatched(tx, &run)?;
@@ -145,11 +155,16 @@ fn cut(tx: &Tx, run: &Run, changed: &Agent, provider: Option<&str>, uncertain: b
             .recovery("Continue the run when you are ready.")
     }.data(json!({"review_run": run.id}));
     crate::session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), provider)?;
-    crate::permit::abandoned(tx, &run.id)?;
-    write::close_broken(tx, &run.id, &error.message)?;
-    crate::toolbox::lose_turn(tx, &run.id, run.turn)?;
+    let active_turn = run.turn_open || run.state == RunState::Checking;
+    if active_turn {
+        crate::permit::abandoned(tx, &run.id)?;
+        write::close_broken(tx, &run.id, &error.message)?;
+        crate::toolbox::lose_turn(tx, &run.id, run.turn)?;
+    }
     drive::fail(tx, run, &error)?;
-    drive::turn_interrupted(tx, run)?;
+    if active_turn {
+        drive::turn_interrupted(tx, run)?;
+    }
     tx.emit(NewEvent::new(
         &run.workspace_id,
         "runs",
