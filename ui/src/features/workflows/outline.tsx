@@ -16,6 +16,7 @@ type Props = {
   look?: RunLook;
   problems?: WorkflowProblem[];
   selected: readonly string[];
+  agentChanges?: readonly string[];
   onSelect: (ids: string[]) => void;
   /** Leave out to look only. */
   onAdd?: (
@@ -112,7 +113,16 @@ const AddHere = ({ label, onClick }: { label: string; onClick: (el: HTMLElement)
   </button>
 );
 
-function StepRow({ step, def, names, look, problems, selected, onSelect }: Props & { step: Step }) {
+function StepRow({
+  step,
+  def,
+  names,
+  look,
+  problems,
+  selected,
+  agentChanges,
+  onSelect,
+}: Props & { step: Step }) {
   const run = look?.steps.get(step.id);
   const state = run && stepState(run);
   const problem =
@@ -136,12 +146,16 @@ function StepRow({ step, def, names, look, problems, selected, onSelect }: Props
             : busy(run)
               ? "border-accent"
               : "border-line",
+        agentChanges?.includes(step.id) && "ring-2 ring-accent ring-offset-2",
         look && (!run || run.state === "skipped") && "opacity-55",
       )}
     >
       <StepIcon step={step} className="mt-0.5" />
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">{nameOf(step)}</span>
+        {agentChanges?.includes(step.id) && (
+          <span className="block text-sm text-accent-text">{t("Agent suggests a change")}</span>
+        )}
         <span className="line-clamp-2 text-sm text-mute">{detail(step, def, names)}</span>
       </span>
       {state ? (

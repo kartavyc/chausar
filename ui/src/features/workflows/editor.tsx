@@ -1,7 +1,7 @@
 /** The workflow editor. The canvas and the list are two views of one definition; the panel beside them is shared. */
 import { Ellipsis, History, Play, Redo2, Undo2, Keyboard } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
-import type { WorkflowProblem, WorkflowView } from "@/contracts";
+import type { WorkflowDraft, WorkflowProblem, WorkflowView } from "@/contracts";
 import { useAction, useCall, useOp, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import {
@@ -25,6 +25,7 @@ import { type PaletteDrag, StepList, StepPopover } from "./add-step";
 import { ChooseWay, EditingHelp, type Insertion } from "./insert";
 import { useHostDraft, useMay } from "@/shell/role";
 import { AskSide } from "./ask-side";
+import { agentFocus } from "./agent-focus";
 import { Canvas } from "./canvas";
 import { useFile } from "./file";
 import {
@@ -88,6 +89,11 @@ function Editor({ view: w }: { view: WorkflowView }) {
   const [issue, setIssue] = useState<{ problem: WorkflowProblem; config: Step["config"] }>();
   const selected = useMemo(() => picked.filter((id) => find(def, id)), [picked, def]);
   const [side, setSide] = useState<SideName | null>(null);
+  const [agentDraft, setAgentDraft] = useState<{ base: Def; draft: WorkflowDraft } | null>(null);
+  const agentChanges = useMemo(
+    () => (side === "ask" && agentDraft ? agentFocus(agentDraft.base, def, agentDraft.draft) : []),
+    [side, agentDraft, def],
+  );
   const [preview, setPreview] = useState<{ version: number; hash: string; draft: Def } | null>(null);
   const workspace = useWorkspace();
   const canBrowse = useMay("workflows.versions") && w.workspace_id === workspace.id;
@@ -222,6 +228,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
   )
     stepProblems.push(problemFocus);
   const open = (s: SideName) => {
+    setAgentDraft(null);
     setPicked([]);
     setSide(side === s ? null : s);
   };
@@ -290,11 +297,15 @@ function Editor({ view: w }: { view: WorkflowView }) {
       workflow={w.id}
       def={def}
       run={fix}
+      onDraft={(base, draft) => setAgentDraft(draft ? { base, draft } : null)}
       onUse={(d) => {
         change(() => d);
         setRun(null);
       }}
-      onClose={() => setSide(null)}
+      onClose={() => {
+        setAgentDraft(null);
+        setSide(null);
+      }}
     />
   ) : null;
 
@@ -424,6 +435,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
                 look={look}
                 problems={shownProblems}
                 selected={selected}
+                agentChanges={agentChanges}
                 onSelect={select}
                 onChange={change}
                 drag={drag}
@@ -438,6 +450,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
                   look={look}
                   problems={shownProblems}
                   selected={selected}
+                  agentChanges={agentChanges}
                   onSelect={select}
                   onAdd={(place, anchor) => setAdding({ def, place, anchor })}
                 />

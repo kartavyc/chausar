@@ -58,6 +58,7 @@ export type CanvasProps = {
   look?: RunLook;
   problems?: WorkflowProblem[];
   selected: readonly string[];
+  agentChanges?: readonly string[];
   onSelect: (ids: string[]) => void;
   /** Leave out to look only. */
   onChange?: (f: (d: Def) => Def, merge?: string) => void;
@@ -83,6 +84,7 @@ function Board({
   look,
   problems,
   selected,
+  agentChanges,
   onSelect,
   onChange,
   onAdd,
@@ -115,9 +117,10 @@ function Board({
         type: "card",
         position: step.position ?? { x: 0, y: 0 },
         selected: chosen.has(step.id),
-        ariaLabel: `${nameOf(step)}. ${detail(step, def, names)}`,
+        ariaLabel: `${nameOf(step)}. ${detail(step, def, names)}${agentChanges?.includes(step.id) ? `. ${t("Agent suggests a change")}` : ""}`,
         data: {
           step,
+          agentChanged: agentChanges?.includes(step.id),
           top: top.has(step.id),
           down: down.has(step.id),
           ports: waysOut(step).map((p) => ({ ...p, open: !joined.has(`${step.id}:${p.id}`) })),
@@ -128,7 +131,7 @@ function Board({
         },
       };
     });
-  }, [def, names, look, problems, selected]);
+  }, [def, names, look, problems, selected, agentChanges]);
 
   // React Flow measures cards and moves them while they are dragged; the definition has the rest.
   const [nodes, setNodes] = useState<CardNode[]>(built);

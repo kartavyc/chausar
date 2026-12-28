@@ -1,12 +1,13 @@
 /** Asking for a change in words. What comes back is shown as a list of differences before it is used. */
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { WorkflowDraft } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Elapsed, ErrorNote, Status, Textarea } from "@/kit";
 import { Link } from "@/shell/router";
 import { Changes } from "./changes";
-import { hasInlineCredential } from "./drafts";
+import { latestDraft } from "./agent-focus";
+import { hasInlineCredential, sameValue } from "./drafts";
 import { type Def, defOf } from "./model";
 import { Side } from "./side";
 import { Problems } from "./step-panel";
@@ -16,6 +17,7 @@ export function AskSide({
   def,
   run,
   onUse,
+  onDraft,
   onClose,
 }: {
   workflow: string;
@@ -23,15 +25,21 @@ export function AskSide({
   /** A run that went wrong, when the change is meant to put it right. */
   run?: string;
   onUse: (def: Def) => void;
+  onDraft: (base: Def, draft: WorkflowDraft | null) => void;
   onClose: () => void;
 }) {
   const [text, setText] = useState(run ? t("Put right what went wrong in this run.") : "");
   const [id, setId] = useState<string | null>(null);
+  const [base, setBase] = useState(def);
   const ask = useAction("workflows.draft", { onSuccess: (d) => setId(d.id) });
   const credential = hasInlineCredential(def);
   const send = () => {
-    if (!credential && text.trim())
+    if (!credential && text.trim() && !ask.isPending) {
+      setId(null);
+      setBase(def);
+      onDraft(def, null);
       ask.mutate({ prompt: text.trim(), id: workflow, definition: def, run_id: run });
+    }
   };
   return (
     <Side title={t("Change it in words")} onClose={onClose}>
@@ -72,7 +80,12 @@ export function AskSide({
         </Button>
       </form>
       {id && (
-        <Drafting key={id} id={id} className="mt-5 border-t border-line pt-4">
+        <Drafting
+          key={id}
+          id={id}
+          onDraft={(draft) => onDraft(base, draft)}
+          className="mt-5 border-t border-line pt-4"
+        >
           {(d) =>
             d.draft && (
               <div className="flex flex-col gap-4">
@@ -86,16 +99,32 @@ export function AskSide({
                 <div className="flex flex-wrap gap-2">
                   <Button
                     kind="primary"
-                    why={d.draft.changes.length ? undefined : t("Nothing would be different.")}
+                    why={
+                      !sameValue(base, def)
+                        ? t(
+                            "The workflow changed while the agent was writing. Ask again to review a fresh suggestion.",
+                          )
+                        : d.draft.changes.length
+                          ? undefined
+                          : t("Nothing would be different.")
+                    }
                     onClick={() => {
                       if (d.draft) onUse(defOf(d.draft.definition));
                       setId(null);
+                      onDraft(base, null);
                       setText("");
                     }}
                   >
                     {t("Use this")}
                   </Button>
-                  <Button onClick={() => setId(null)}>{t("Leave it as it was")}</Button>
+                  <Button
+                    onClick={() => {
+                      setId(null);
+                      onDraft(base, null);
+                    }}
+                  >
+                    {t("Leave it as it was")}
+                  </Button>
                 </div>
                 <p className="text-sm text-mute">{t("You can undo it afterwards.")}</p>
               </div>
@@ -126,14 +155,28 @@ export function Drafting({
   id,
   className,
   children,
+  onDraft,
 }: {
   id: string;
   className?: string;
+  onDraft?: (draft: WorkflowDraft | null) => void;
   children: (d: WorkflowDraft) => React.ReactNode;
 }) {
   const q = useOp("workflows.draft_get", { id }, { topics: ["workflow_drafts"] });
   const cancel = useAction("workflows.draft_cancel");
-  const d = q.data;
+  const [latest, setLatest] = useState<WorkflowDraft | undefined>(() =>
+    q.data?.id === id ? q.data : undefined,
+  );
+  const [seen, setSeen] = useState(q.data);
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data) setLatest((old) => latestDraft(old, q.data!, id));
+  }
+  const report = useEffectEvent((draft: WorkflowDraft) => onDraft?.(draft));
+  useEffect(() => {
+    if (latest) report(latest);
+  }, [latest]);
+  const d = latest;
   return (
     <div className={className} aria-live="polite">
       {q.error && <ErrorNote error={q.error} />}
@@ -159,6 +202,12 @@ export function Drafting({
             </p>
           )}
         </div>
+      )}
+      {d?.state === "writing" && d.draft && (
+        <section className="mt-3">
+          <h3 className="font-medium">{t("Changes the agent is considering")}</h3>
+          <Changes list={d.draft.changes} />
+        </section>
       )}
       {d?.state === "cancelled" && <p className="text-mute">{t("Stopped.")}</p>}
       {d?.state === "failed" && d.error && <ErrorNote error={d.error} />}

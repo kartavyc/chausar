@@ -1,6 +1,16 @@
 import { preflightHi } from "./preflight-hi";
 export const hi = {
   ...preflightHi,
+  "Agent suggests a change": "एजेंट ने बदलाव सुझाया है",
+  "Changes the agent is considering": "एजेंट जिन बदलावों पर विचार कर रहा है",
+  "The workflow changed while the agent was writing. Ask again to review a fresh suggestion.":
+    "एजेंट के लिखते समय वर्कफ़्लो बदल गया। नया सुझाव देखने के लिए फिर से पूछें।",
+  "Workflow file made": "वर्कफ़्लो की फ़ाइल बन गई",
+  "Account and mailbox choices are left out of the file. Your workflow here is unchanged.":
+    "खाते और मेलबॉक्स के चुनाव फ़ाइल में शामिल नहीं हैं। यहाँ आपका वर्कफ़्लो वैसा ही है।",
+  "Choose accounts before publishing": "प्रकाशित करने से पहले खाते चुनें",
+  "Account choices do not come with an imported workflow. Choose your own in each step listed as a problem.":
+    "इंपोर्ट किए गए वर्कफ़्लो के साथ खातों के चुनाव नहीं आते। समस्या वाले हर चरण में अपने चुनाव करें।",
   "Pause this branch": "इस शाखा को रोकें",
   "Runs skip this step and stop this path here. Make the change live to apply it to future live runs.":
     "रन इस कदम को छोड़कर इस रास्ते पर यहीं रुकेंगे। आगे के वास्तविक रनों पर यह बदलाव लागू करने के लिए इसे लाइव करें।",
