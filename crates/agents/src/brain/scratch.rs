@@ -124,7 +124,7 @@ mod unix {
         let parent = fs::openat(&home, FOLDER, DIRECTORY, Mode::empty())?;
         let parent_stat = fs::fstat(&parent)?;
         if parent_stat.st_uid != fs::fstat(&home)?.st_uid || parent_stat.st_mode & 0o077 != 0 {
-            return Err(Errno::ACCES);
+            return Err(Errno::ACCESS);
         }
         fs::mkdirat(&parent, id, Mode::RWXU)?;
         let folder = fs::openat(&parent, id, DIRECTORY, Mode::empty())?;
