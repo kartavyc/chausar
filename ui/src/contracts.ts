@@ -993,10 +993,12 @@ export type ArtifactTarget = {
   kind: "chart";
   part: number;
   path: number[];
+  sha256: string;
 } | {
   kind: "table";
   part: number;
   path: number[];
+  sha256: string;
 };
 
 export type ArtifactsList = {
@@ -9309,6 +9311,12 @@ export type MessageSent = {
   reason?: string | null;
 };
 
+export type MessageSide = {
+  id: string;
+  message_id: string;
+  title: string;
+};
+
 export type MessageState = "writing" | "complete" | "stopped" | "failed";
 
 export type MessageToolReview = {
@@ -9835,6 +9843,24 @@ export type OpenLink = {
 };
 
 export type OpenLinks = Record<string, unknown>;
+
+export type OpenMessageSide = {
+  id: string;
+  message_id: string;
+  expected_updated_at: number;
+  agent_id: string;
+  title: string;
+};
+
+export type OpenResult = {
+  conversation_id: string;
+  message_id: string;
+  agent_id: string;
+  key: string;
+  name: string;
+  target: ArtifactTarget;
+  pdf_page?: number | null;
+};
 
 /** How one way did. */
 export type Opened = {
@@ -13401,10 +13427,22 @@ export type RecordLink = {
   title: string;
 };
 
+export type RecordRange = {
+  conversation_id: string;
+  /** Highest message sequence from the opening read. Omit to begin. */
+  through?: number | null;
+};
+
 /** A record, by type and id. */
 export type RecordRef = {
   type: string;
   id: string;
+};
+
+export type RecordRevision = {
+  through: number;
+  count: number;
+  revision: string;
 };
 
 export type Recording = {
@@ -14023,6 +14061,26 @@ export type Restored = {
   before: string;
   ok: boolean;
   problem?: string | null;
+};
+
+export type ResultPreview = {
+  kind: "file";
+  preview: Preview;
+} | {
+  kind: "visual";
+  view: ResultVisual;
+};
+
+export type ResultVisual = {
+  type: "chart";
+  kind: ChartKind;
+  x: string;
+  series: Series[];
+  data: Record<string, unknown>[];
+} | {
+  type: "table";
+  columns: Column[];
+  rows: Record<string, unknown>[];
 };
 
 export type Resume = {
@@ -21188,6 +21246,10 @@ export interface Ops {
   "conversations.list": { input: ConversationsList; output: Conversation[] };
   /** List a project folder for this chat (read) */
   "conversations.list_project_folder": { input: ListProjectFolder; output: ProjectListing };
+  /** Find private side chats for a conversation (read) */
+  "conversations.message_sides": { input: ById; output: MessageSide[] };
+  /** Start a private side chat from a message (write) */
+  "conversations.open_message_side": { input: OpenMessageSide; output: MessageSide };
   /** Pause a conversation (write) */
   "conversations.pause": { input: ById; output: Conversation };
   /** Find project folders for this chat (read) */
@@ -21414,6 +21476,8 @@ export interface Ops {
   "documents.text": { input: TextIn; output: Text };
   /** Take in a file made by Chausar (write) */
   "files.adopt": { input: AdoptIn; output: File };
+  /** Open an agent result (read) */
+  "files.agent_result": { input: OpenResult; output: ResultPreview };
   /** Find agent results (read) */
   "files.agent_results": { input: ArtifactsList; output: ArtifactPage };
   /** Copy a dropped file in (write) */
@@ -21840,6 +21904,8 @@ export interface Ops {
   "messages.queue_tool": { input: QueueTool; output: QueuedMessage };
   /** React to a message (write) */
   "messages.react": { input: MessageReact; output: Message };
+  /** Check a conversation download (read) */
+  "messages.record_revision": { input: RecordRange; output: RecordRevision };
   /** Delete a message (delete) */
   "messages.remove": { input: ById; output: Done };
   /** Start background side work (spend) */

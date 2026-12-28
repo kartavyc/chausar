@@ -104,7 +104,12 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Dashboards → Read a report | Return newer figures before the page. Preserve the reader’s selection and scroll on identical content. Hide unverified changes. | dashboard-reports | 6 | review-report.png report-1280.png report-390.png |
 | Inbox → Uncertain email | Try a rewritten Outlook identifier and an IMAP header match. Require exact evidence or an explicit owner decision. | inbox-sent | 2 | outlook-unknown.png outlook-confirmed-hi.png imap-review.png |
 | Chat → Post to teammates | Change the readers of a draft while offline. Review who can read it and send a team post without starting a reply, even during another task. Reply with files and reject stale versions. | chat-team-post | 4 | team-post.png team-change.png team-post-hi.png |
-| Chat → Download conversation | Keep team posts, file names and named authors across older pages in English and Hindi. Withhold private reasoning and internal file identifiers. | chat-record | 2 | |
+| Chat → Download conversation | Preserve team posts and authors across pages in English and Hindi. Block export if an earlier message changes or disappears while preparing the file. | chat-record | 4 | |
+| Chat → Quote passages | Restore two selections and comments from a draft. Reopen originals after reload and keep a stale selection from being sent. | chat-multiple-quotes | 2 | |
+| Chat → Private side chat | Reopen each branch at its own message and clear the branches with their parent. Check a narrow Hindi layout. | chat-message-sides | 2 | |
+| Chat → Pause alerts | Mute, snooze and resume one chat independently as a member in English and Hindi. | chat-alert-pauses | 2 | |
+| Sidebar → Named pins | Organize pinned agents and groups by keyboard or drag, then check that access changes remove the affected entries. | sidebar-pinned-sections | 3 | |
+| Files → Agent results | Open saved results from different chats for the selected day. Refuse downloads after workspace or conversation access changes. | files-agent-results | 4 | |
 | Settings → Remove a teammate | Review the affected devices and invitations in a shared workspace and require an up-to-date confirmation before removal. | team-removal | 1 | |
 | Activity → Agent runs | Find a failed run by agent and local calendar day across a clock change. Page through tied timestamps. Check narrow Hindi filters and workspace access. | activity-runs | 2 | |
 | Voice → Use an existing model | Cancel, try an invalid file and change workspaces before the picker returns. Never record during setup. Check Hindi setup and draft privacy at two narrow widths. The test simulates the native chooser. | voice-model | 7 | model-setup.png model-hi.png settings-hi.png typing-hi.png |

@@ -3157,6 +3157,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check a conversation download",
+      "crate": "agents"
+    },
+    {
       "text": "Check a generation",
       "crate": "content"
     },
@@ -3863,6 +3867,10 @@
     {
       "text": "Choose a deadline in the future.",
       "crate": "workflows"
+    },
+    {
+      "text": "Choose a different AI for this agent, then start the task again.",
+      "crate": "providers"
     },
     {
       "text": "Choose a different conversation origin.",
@@ -5565,6 +5573,10 @@
       "crate": "agents"
     },
     {
+      "text": "Deleting this conversation also deletes private side chats started from its messages.",
+      "crate": "agents"
+    },
+    {
       "text": "Deleting, and changing what Chausar may do, is asked about every time.",
       "crate": "kernel"
     },
@@ -6561,6 +6573,10 @@
       "crate": "careers"
     },
     {
+      "text": "Find private side chats for a conversation",
+      "crate": "agents"
+    },
+    {
       "text": "Find project folders for this chat",
       "crate": "agents"
     },
@@ -7231,6 +7247,10 @@
     {
       "text": "Give the share as basis points between 1 and 9,999 (3000 is 30%).",
       "crate": "business"
+    },
+    {
+      "text": "Give the side chat a name.",
+      "crate": "agents"
     },
     {
       "text": "Give the side task in up to 4,000 characters without secrets.",
@@ -11389,6 +11409,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Open an agent result",
+      "crate": "agents"
+    },
+    {
       "text": "Open an app",
       "crate": "computer"
     },
@@ -12155,6 +12179,10 @@
     {
       "text": "Private remote computer",
       "crate": "computer"
+    },
+    {
+      "text": "Private side chats",
+      "crate": "agents"
     },
     {
       "text": "Produce campaign pieces",
@@ -15861,6 +15889,10 @@
       "crate": "server"
     },
     {
+      "text": "Start a private side chat from a message",
+      "crate": "agents"
+    },
+    {
       "text": "Start a remote computer",
       "crate": "computer"
     },
@@ -16186,7 +16218,7 @@
     },
     {
       "text": "Stopped.",
-      "crate": "connect"
+      "crate": "agents"
     },
     {
       "text": "Stops after",
@@ -18382,6 +18414,10 @@
     },
     {
       "text": "The chat changed while it was being shortened. Try again.",
+      "crate": "agents"
+    },
+    {
+      "text": "The chat or message changed. Review it before opening a side chat.",
       "crate": "agents"
     },
     {
@@ -21257,6 +21293,10 @@
       "crate": "providers"
     },
     {
+      "text": "This conversation is too long to download.",
+      "crate": "agents"
+    },
+    {
       "text": "This custom role changed. Review it again.",
       "crate": "server"
     },
@@ -22933,6 +22973,14 @@
       "crate": "content"
     },
     {
+      "text": "Use a different AI to check this goal because this computer cannot isolate {name}.",
+      "crate": "providers"
+    },
+    {
+      "text": "Use a different AI to check this goal because {name} works through a background service.",
+      "crate": "providers"
+    },
+    {
       "text": "Use a file shared from a Chausar marketplace.",
       "crate": "market"
     },
@@ -24597,6 +24645,10 @@
       "crate": "providers"
     },
     {
+      "text": "background_service",
+      "crate": "providers"
+    },
+    {
       "text": "brought over from the old service",
       "crate": "careers"
     },
@@ -24611,6 +24663,10 @@
     {
       "text": "closing a message",
       "crate": "browser"
+    },
+    {
+      "text": "confinement_unavailable",
+      "crate": "providers"
     },
     {
       "text": "copied from {path}",
