@@ -147,7 +147,9 @@ impl Purpose<'_> {
 
     fn device(self, c: &Ctx, db: &chausar_kernel::rusqlite::Connection, now: i64) -> Result<String> {
         match self {
-            Self::TeamName(id) => super::handoff::recipient_email(c, db, now, id).map(|(device, _)| device),
+            Self::TeamName(id) => {
+                super::handoff::recipient_email(c, db, now, id).map(|(device, _, _)| device)
+            }
             _ => Ok(device(c, db)?.to_owned()),
         }
     }
