@@ -1,3 +1,4 @@
+import { CreditNotice } from "./plan-credits";
 import { Ellipsis } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type Provider, asError, useAction, useHas } from "@/engine";
@@ -510,6 +511,7 @@ export function Plan({ p, readOnly = false }: { p: Provider; readOnly?: boolean 
           );
         })}
       </ul>
+      <CreditNotice p={p} />
       <div className="flex flex-wrap items-center gap-2 text-sm text-mute">
         {p.checked_at && t("Checked {when}", { when: when(p.checked_at, now) })}
         {!readOnly && may && p.id === "codex" && (

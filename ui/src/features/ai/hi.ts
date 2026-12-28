@@ -1,6 +1,12 @@
 import { copiesHi } from "./copies-hi";
 
 export const hi = {
+  "May use credits": "क्रेडिट इस्तेमाल हो सकते हैं",
+  "No credits left": "क्रेडिट खत्म हो गए हैं",
+  "Codex reports that this plan limit has been reached. New replies may use your credits.":
+    "Codex के अनुसार आपके प्लान की यह सीमा पूरी हो गई है। नए जवाबों के लिए आपके क्रेडिट इस्तेमाल हो सकते हैं।",
+  "Codex reports that this plan limit has been reached and no credits remain.":
+    "Codex के अनुसार आपके प्लान की यह सीमा पूरी हो गई है और कोई क्रेडिट नहीं बचा है।",
   "Connecting starts Hermes with your existing settings and sign-ins. It opens an empty session to list models and may contact your providers. The session may stay in your history. Chausar sends no message until you choose to test a model. Hermes has the same access to files as you do.":
     "जोड़ने पर Hermes आपकी मौजूदा सेटिंग और साइन-इन के साथ शुरू होगा। मॉडल की सूची के लिए एक खाली सत्र खुलेगा और Hermes आपकी AI सेवाओं से संपर्क कर सकता है। सत्र आपके इतिहास में रह सकता है। जब तक आप किसी मॉडल को परखना नहीं चुनते, Chausar कोई संदेश नहीं भेजेगा। Hermes को आपकी तरह ही फ़ाइलों की पहुँच है।",
   "{name} starts, but has not answered anything yet.": "{name} शुरू हो गया है, पर अभी तक कोई जवाब नहीं मिला है।",

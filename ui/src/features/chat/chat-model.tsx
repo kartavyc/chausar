@@ -15,6 +15,7 @@ import { backupRoute } from "@/features/ai/backups";
 import { CheckProgram } from "@/features/ai/check-program";
 import { InstalledPrograms, mightFindProgram } from "@/features/ai/installed-programs";
 import { ModelPick, effortWords } from "@/features/ai/model-pick";
+import { CreditNotice } from "@/features/ai/plan-credits";
 import { PlanChoice } from "@/features/ai/plan-choice";
 import { agentName } from "@/features/agents/names";
 import { t } from "@/i18n";
@@ -87,7 +88,7 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
     ((c.origin === "task" && c.about?.type === "task") ||
       (c.origin === "agents" && c.about?.type === "teammate")),
   );
-  const providers = useOp("providers.list", {}, { enabled: canList });
+  const providers = useOp("providers.list", {}, { enabled: canList, topics: ["providers"] });
   const choices = useOp("providers.choices", {}, { enabled: canDefaults, topics: ["providers"] });
   const canSchedule = useHas("conversations.schedule_ai") && !work;
   const [open, show] = useState(false);
@@ -224,6 +225,14 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
     : c?.kind === "side"
       ? t("AI for this side chat")
       : t("AI for this chat");
+  // Only attribute the warning to an unambiguous next account. A scheduled
+  // switch takes effect after the queue drains, including a reset to the team.
+  const preference = rule ?? (next ? next.choice : selected);
+  const primary =
+    preference?.provider_id ??
+    (team.length <= 1 ? (team[0]?.provider_id ?? defaults?.provider_id) : undefined);
+  const creditAccount =
+    owner && !providers.error && primary === "codex" && ready.find((p) => p.id === primary);
   const planned = next && !rule ? t("After the queue clears · {model}", { model: nextLabel }) : null;
   return (
     <>
@@ -254,6 +263,7 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
         {planned && <Clock3 size={14} className="shrink-0 text-fg" aria-hidden />}
         <ChevronDown size={13} className="shrink-0" aria-hidden />
       </button>
+      {creditAccount && <CreditNotice p={creditAccount} compact />}
       {open && (
         <Dialog
           open

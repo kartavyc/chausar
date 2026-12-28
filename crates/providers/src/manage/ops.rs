@@ -124,6 +124,20 @@ impl Desk {
         {
             p.models.clear();
         }
+        // A health check can keep old windows. Only the owner's latest
+        // successful plan check can say anything about extra credits.
+        if p.limits.iter().any(|l| l.credits_available.is_some())
+            && (!matches!(c.actor, Actor::Owner)
+                || p.id != "codex"
+                || p.disabled
+                || p.spent
+                || p.checked_at.is_none()
+                || c.read(|db| store::review_plan_checked(db, &p.id)).ok().flatten() != p.checked_at)
+        {
+            for limit in &mut p.limits {
+                limit.credits_available = None;
+            }
+        }
         if !matches!(c.actor, Actor::Owner) {
             p.hosts.clear();
             (p.account, p.base_url) = (None, None);

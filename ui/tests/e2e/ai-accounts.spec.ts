@@ -247,3 +247,50 @@ test("an owner orders shared backups, can cancel changes and protects a single a
     server.close();
   }
 });
+
+test("a full Codex plan warns before sending and a stale check withdraws the warning", async ({
+  fresh,
+  page,
+}) => {
+  const ws = await fresh.workspace("Plan credits");
+  const now = Date.now();
+  const db = new DatabaseSync(join(fresh.home, "chausar.sqlite"));
+  try {
+    db.exec("PRAGMA busy_timeout=4000");
+    const limits = [
+      {
+        name: "5 hours",
+        used_percent: 100,
+        window_minutes: 300,
+        resets_at: now + 3600000,
+        credits_available: true,
+      },
+    ];
+    // Keep this account synthetic. Both usage and the last successful plan check
+    // belong to this isolated engine. No system provider is launched.
+    db.prepare(
+      "UPDATE providers SET state='ready', disabled=0, connected_at=?, checked_at=?, limits=? WHERE id='codex'",
+    ).run(now, now, JSON.stringify(limits));
+    db.prepare(
+      "INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES ('account:review-plan:codex','true',?)",
+    ).run(now);
+    await fresh.call("providers.set_default", { id: "codex" }, ws);
+    fresh.ai.asked = [];
+    await fresh.open(page, "/chat/new", ws);
+    const warning = page.getByText("May use credits", { exact: true });
+    await expect(warning).toBeVisible();
+    const choose = page.getByRole("button", { name: /AI for this chat$/ });
+    await choose.click();
+    const dialog = page.getByRole("dialog", { name: "AI for this chat" });
+    const compare = dialog.getByRole("button", { name: /Compare plan limits/ });
+    if ((await compare.getAttribute("aria-expanded")) === "false") await compare.click();
+    await expect(dialog).toContainText("New replies may use your credits.");
+    db.exec("DELETE FROM settings WHERE key='account:review-plan:codex'");
+    await page.reload();
+    await expect(choose).toContainText("Codex");
+    await expect(warning).toHaveCount(0);
+    expect(fresh.ai.asked).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
