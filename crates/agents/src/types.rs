@@ -139,6 +139,14 @@ pub struct ForwardAttachment {
     pub size: u64,
 }
 
+/// Fixed presentation of a reader-only update, independent of later sender settings.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateAttention {
+    Silent,
+    Review,
+}
+
 /// One piece of a message, in order.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -211,6 +219,8 @@ pub enum Part {
     },
     /// Plain room correspondence from a saved workflow or routine.
     AutomatedUpdate {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attention: Option<UpdateAttention>,
         sender_name: String,
         text: String,
     },

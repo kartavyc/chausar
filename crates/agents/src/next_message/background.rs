@@ -257,6 +257,7 @@ impl JobHandler for Offers {
                             chat,
                             &sender,
                             vec![Part::AutomatedUpdate {
+                                attention: None,
                                 sender_name: "Follow-up suggestion".into(),
                                 text: suggestion.text,
                             }],

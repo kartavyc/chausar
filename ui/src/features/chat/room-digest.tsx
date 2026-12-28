@@ -1,45 +1,63 @@
+import { useQuery } from "@tanstack/react-query";
 import { ListChecks } from "lucide-react";
 import { useState } from "react";
-import type { Conversation } from "@/contracts";
-import { useAction, useHasAll, useOp, useWorkspace } from "@/engine";
+import type { Conversation, DigestSender, Part } from "@/contracts";
+import { opQuery, useAction, useEngine, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Input, Waiting } from "@/kit";
-import { useCan } from "@/shell/role";
+import { useCan, useOwner } from "@/shell/role";
 import { Link } from "@/shell/router";
-import type { DigestSender, Part } from "@/contracts";
 
 export function RoomDigestButton({ chat }: { chat: Conversation }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<string>();
+  const owner = useOwner();
   const can = useCan();
   const ws = useWorkspace();
   const supported = useHasAll(["conversations.digest_senders", "conversations.set_digest"]);
-  if (!supported || ws.kind !== "business" || chat.channel_id || !can("conversations.digest_senders"))
+  if (
+    !owner ||
+    !supported ||
+    ws.kind !== "business" ||
+    ws.state !== "active" ||
+    chat.workspace_id !== ws.id ||
+    chat.kind !== "group" ||
+    chat.channel_id ||
+    chat.parent_id ||
+    chat.origin === "history_import" ||
+    chat.origin.startsWith("model-client:") ||
+    !can("conversations.digest_senders") ||
+    !can("conversations.set_digest")
+  )
     return null;
   return (
     <>
-      <Button size="sm" kind="ghost" icon={ListChecks} onClick={() => setOpen(true)}>
+      <Button size="sm" kind="ghost" icon={ListChecks} onClick={() => setOpen(chat.id)}>
         {t("Automated senders")}
       </Button>
-      {open && <SenderSettings chat={chat} close={() => setOpen(false)} />}
+      {open === chat.id && <SenderSettings key={chat.id} chat={chat} close={() => setOpen(undefined)} />}
     </>
   );
 }
 
 function SenderSettings({ chat, close }: { chat: Conversation; close: () => void }) {
-  const can = useCan();
-  const { data, error, refetch } = useOp(
-    "conversations.digest_senders",
-    { id: chat.id },
-    { topics: ["messages"] },
-  );
-  const editable = can("conversations.set_digest") && chat.state !== "archived";
+  const query = useQuery({
+    ...opQuery(useEngine(), chat.workspace_id, "conversations.digest_senders", { id: chat.id }, [
+      "messages",
+      "devices",
+      "workspaces",
+    ]),
+    refetchOnMount: "always",
+    gcTime: 0,
+  });
+  const { error, refetch } = query;
+  const data = query.isFetchedAfterMount ? query.data : undefined;
   return (
     <Dialog
       open
       onOpenChange={(open) => !open && close()}
       title={t("Automated senders")}
       about={t(
-        "Group updates from a workflow or routine into periodic digests. Everyone in this room can read the originals and the digests.",
+        "Only you can change these settings. Everyone in the room can read the original updates. Updates never start work or grant permissions.",
       )}
       actions={<Button onClick={close}>{t("Close")}</Button>}
     >
@@ -55,23 +73,13 @@ function SenderSettings({ chat, close }: { chat: Conversation; close: () => void
         <ul className="divide-y divide-line">
           {data.map((sender) => (
             <li key={sender.sender_id} className="space-y-3 py-3">
-              <h3 dir="auto" className="font-medium wrap-anywhere">
-                {sender.name}
-              </h3>
-              {editable ? (
-                <SenderForm
-                  key={sender.revision}
-                  sender={sender}
-                  room={chat.id}
-                  refresh={() => void refetch()}
-                />
-              ) : (
-                <p className="text-sm text-fg2">
-                  {sender.hours == null
-                    ? t("Grouping off")
-                    : tn(sender.hours, "Digest every hour", "Digest every {n} hours")}
-                </p>
-              )}
+              <SenderForm
+                key={sender.revision}
+                sender={sender}
+                room={chat.id}
+                readOnly={chat.state === "archived"}
+                refresh={() => void refetch()}
+              />
             </li>
           ))}
         </ul>
@@ -80,31 +88,73 @@ function SenderSettings({ chat, close }: { chat: Conversation; close: () => void
   );
 }
 
-function SenderForm({ sender, room, refresh }: { sender: DigestSender; room: string; refresh: () => void }) {
-  const [group, setGroup] = useState(sender.hours != null);
+// Older engines return only the interval and reject unknown input fields.
+type Mode = "user" | "ignore" | "action" | "rollup";
+type Sender = Omit<DigestSender, "mode"> & { mode?: Mode };
+
+export function SenderForm({
+  sender,
+  room,
+  readOnly,
+  refresh,
+}: {
+  sender: Sender;
+  room: string;
+  readOnly: boolean;
+  refresh: () => void;
+}) {
+  const initial = sender.mode ?? (sender.hours == null ? "user" : "rollup");
+  const [mode, choose] = useState<Mode>(initial);
   const [hours, setHours] = useState(String(sender.hours ?? 6));
   const [countUnread, setCountUnread] = useState(sender.count_unread);
   const save = useAction("conversations.set_digest", { quiet: true, onSuccess: refresh });
-  const next = group ? Number(hours) : null;
+  const disabled = readOnly || save.isPending || save.error?.code === "conflict";
+  const next = mode === "rollup" ? Number(hours) : null;
   const valid = next === null || (/^\d+$/.test(hours) && next >= 1 && next <= 720);
-  const changed = next !== (sender.hours ?? null) || countUnread !== sender.count_unread;
+  const unread = next === null ? sender.count_unread : countUnread;
+  const changed = mode !== initial || next !== (sender.hours ?? null) || unread !== sender.count_unread;
+  const options = [
+    ["user", t("Show each update")],
+    ["rollup", t("Group updates")],
+    ["ignore", t("Ignore updates")],
+    ["action", t("Flag each update for review")],
+  ] as const;
   return (
     <form
       className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault();
-        if (valid && changed && !save.isPending)
+        if (valid && changed && !disabled)
           save.mutate({
             conversation_id: room,
             sender_id: sender.sender_id,
             revision: sender.revision,
+            ...(sender.mode ? { mode } : {}),
             hours: next,
-            count_unread: countUnread,
+            count_unread: unread,
           });
       }}
     >
-      <Checkbox label={t("Group updates")} checked={group} onChange={setGroup} disabled={save.isPending} />
-      {group && (
+      <fieldset disabled={disabled} className="space-y-2">
+        <legend dir="auto" className="mb-2 font-medium wrap-anywhere">
+          {sender.name}
+        </legend>
+        {options.map(([value, label]) =>
+          !sender.mode && (value === "ignore" || value === "action") ? null : (
+            <label key={value} className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="delivery"
+                value={value}
+                checked={mode === value}
+                onChange={() => choose(value)}
+              />
+              {label}
+            </label>
+          ),
+        )}
+      </fieldset>
+      {mode === "rollup" && (
         <div className="space-y-3">
           <Field label={t("Hours between digests")}>
             <Input
@@ -114,28 +164,46 @@ function SenderForm({ sender, room, refresh }: { sender: DigestSender; room: str
               step={1}
               value={hours}
               onChange={(e) => setHours(e.target.value)}
-              disabled={save.isPending}
+              disabled={disabled}
             />
           </Field>
           <Checkbox
             label={t("Count the digest as unread")}
             checked={countUnread}
             onChange={setCountUnread}
-            disabled={save.isPending}
+            disabled={disabled}
           />
         </div>
       )}
-      {!group && sender.hours != null && (
+      {mode === "ignore" && (
+        <p className="text-sm text-fg2">
+          {t("New and pending updates stay in the room without adding to unread counts or digests.")}
+        </p>
+      )}
+      {mode === "action" && (
+        <p className="text-sm text-fg2">
+          {t("Each new update counts as unread and is highlighted for a person to review.")}
+        </p>
+      )}
+      {mode !== "rollup" && mode !== "ignore" && sender.hours != null && (
         <p className="text-sm text-fg2">
           {t("Pending updates will stay in the room as individual messages.")}
         </p>
       )}
-      {changed && (
-        <Button type="submit" size="sm" kind="primary" busy={save.isPending} disabled={!valid}>
+      {changed && !readOnly && (
+        <Button type="submit" size="sm" kind="primary" busy={save.isPending} disabled={disabled || !valid}>
           {t("Save")}
         </Button>
       )}
-      {save.error && <ErrorNote error={save.error} onRetry={refresh} />}
+      {save.error && (
+        <ErrorNote
+          error={save.error}
+          onRetry={() => {
+            save.reset();
+            refresh();
+          }}
+        />
+      )}
     </form>
   );
 }

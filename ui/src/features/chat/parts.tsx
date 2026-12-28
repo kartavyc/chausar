@@ -148,9 +148,11 @@ export function Parts({
       return messageId ? <RoomDigest key={i} id={messageId} part={part} /> : null;
     }
     if (part?.type === "automated_update") {
-      const suggestion = visual && isReviewSuggestion(part);
+      const review = "attention" in part && part.attention === "review";
+      const suggestion = !review && visual && isReviewSuggestion(part);
       return (
-        <div key={i} className="space-y-1">
+        <div key={i} className={cx("space-y-1", review && "border-l-2 border-accent pl-3")}>
+          {review && <p className="text-sm font-medium text-accent-strong">{t("Flagged for review")}</p>}
           <p className="text-xs font-medium text-fg2">
             {suggestion ? (
               t("Follow-up suggestion")

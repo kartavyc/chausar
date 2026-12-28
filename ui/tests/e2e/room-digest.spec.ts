@@ -100,7 +100,7 @@ test("a member can open a bounded, deduplicated room digest after recovery", asy
   await page.getByRole("button", { name: "Automated senders" }).click();
   const settings = page.getByRole("dialog", { name: "Automated senders" });
   await expect(settings.getByText("Stock check")).toBeVisible();
-  await settings.getByRole("checkbox", { name: "Group updates" }).check();
+  await settings.getByRole("radio", { name: "Group updates" }).check();
   await expect(settings.getByRole("spinbutton", { name: "Hours between digests" })).toHaveValue("6");
   await settings.getByRole("button", { name: "Save" }).click();
   await expect.poll(async () => (await r.senders())[0]?.hours).toBe(6);
@@ -123,6 +123,7 @@ test("a member can open a bounded, deduplicated room digest after recovery", asy
   const { token } = (await paired.json()).ok;
   const read = (op: string, input: object) => caller(fresh.url, token)(op, input, r.ws);
   await read("conversations.read", { id: r.chat.id });
+  await expect(read("conversations.digest_senders", { id: r.chat.id })).rejects.toThrow();
   await expect(
     read("conversations.set_digest", {
       conversation_id: r.chat.id,
@@ -177,6 +178,7 @@ test("a member can open a bounded, deduplicated room digest after recovery", asy
     await tab.goto(`${fresh.url}/#token=${token}`);
     await expect(tab.locator("main").first()).toBeVisible();
     await tab.goto(`${fresh.url}/chat/${r.chat.id}`);
+    await expect(tab.getByRole("button", { name: "Automated senders" })).toHaveCount(0);
     const card = tab.getByRole("region", { name: "Room digest" }).last();
     await card.getByRole("button", { name: "View updates" }).click();
     await expect(card.getByRole("link", { name: "Open original update" }).first()).toBeVisible();
@@ -218,7 +220,7 @@ test("stopping a digest releases pending originals, and Hindi controls resume wi
   await fresh.open(page, `/chat/${r.chat.id}`, r.ws);
   await page.getByRole("button", { name: "अपने आप अपडेट भेजने वाले" }).click();
   const dialog = page.getByRole("dialog", { name: "अपने आप अपडेट भेजने वाले" });
-  await dialog.getByRole("checkbox", { name: "अपडेट एक साथ दिखाएँ" }).check();
+  await dialog.getByRole("radio", { name: "अपडेट एक साथ दिखाएँ" }).check();
   await dialog.getByRole("checkbox", { name: "अपडेट के सार को अपठित गिनें" }).uncheck();
   await dialog.getByRole("button", { name: "सहेजें", exact: true }).click();
   await expect.poll(async () => (await r.senders())[0]?.count_unread).toBe(false);
@@ -240,4 +242,66 @@ test("stopping a digest releases pending originals, and Hindi controls resume wi
   await card.getByRole("link", { name: "मूल अपडेट खोलें" }).click();
   await expect(page).toHaveURL(/\?message=msg_/);
   await expect(page.getByText("The pending original stays in the room.", { exact: true })).toBeVisible();
+});
+
+test("ignore and review survive restart independently and never replay old updates", async ({
+  fresh,
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const r = await room(fresh);
+  const paper = await r.makeSender("Paper");
+  const ink = await r.makeSender("Ink");
+  await paper.post("first", "First paper count");
+  await ink.post("first", "First ink count");
+  await fresh.open(page, `/chat/${r.chat.id}`, r.ws);
+  await page.getByRole("button", { name: "Automated senders" }).click();
+  const dialog = page.getByRole("dialog", { name: "Automated senders" });
+  async function set(name: string, label: string, mode: string, save: string) {
+    const item = dialog.getByRole("listitem").filter({ has: page.getByRole("group", { name, exact: true }) });
+    await item.getByRole("radio", { name: label, exact: true }).check();
+    await item.getByRole("button", { name: save, exact: true }).click();
+    await expect.poll(async () => (await r.senders()).find((s) => s.name === name)).toMatchObject({ mode });
+    await expect(item.getByRole("button", { name: save, exact: true })).toHaveCount(0);
+  }
+  await set("Paper", "Ignore updates", "ignore", "Save");
+  await set("Ink", "Flag each update for review", "action", "Save");
+  await page.goto("about:blank");
+  await r.call("conversations.read", { id: r.chat.id });
+  await paper.post("same", "Paper shipment received");
+  await ink.post("same", "Ink shipment delayed");
+  expect(await r.unread()).toBe(1);
+  await r.due();
+  await ink.post("same", "Ink shipment delayed");
+  await paper.post("same", "Paper shipment received");
+  expect(await r.messages("automated_update")).toHaveLength(4);
+  expect(await r.messages("room_digest")).toHaveLength(0);
+  expect(await r.unread()).toBe(1);
+  expect(await r.call("runs.list", {})).toEqual([]);
+  await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
+  await fresh.open(page, `/chat/${r.chat.id}`, r.ws);
+  await expect(page.getByText("जाँच के लिए चिह्नित", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Paper shipment received", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "अपने आप अपडेट भेजने वाले" }).click();
+  const hindi = page.getByRole("dialog", { name: "अपने आप अपडेट भेजने वाले" });
+  const paperRow = hindi
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("group", { name: "Paper", exact: true }) });
+  await expect(paperRow.getByRole("radio", { name: "अपडेट अनदेखे करें" })).toBeChecked();
+  await expect(
+    hindi
+      .getByRole("group", { name: "Ink", exact: true })
+      .getByRole("radio", { name: "हर अपडेट पर जाँच का निशान लगाएँ" }),
+  ).toBeChecked();
+  await paperRow.getByRole("radio", { name: "हर अपडेट अलग दिखाएँ" }).check();
+  await paperRow.getByRole("button", { name: "सहेजें", exact: true }).click();
+  await expect
+    .poll(async () => (await r.senders()).find((s) => s.name === "Paper"))
+    .toMatchObject({ mode: "user" });
+  await page.close();
+  await r.call("conversations.read", { id: r.chat.id });
+  await paper.post("same", "Paper shipment received");
+  expect(await r.unread()).toBe(0);
+  await paper.post("later", "Second shipment received");
+  expect(await r.unread()).toBe(1);
 });

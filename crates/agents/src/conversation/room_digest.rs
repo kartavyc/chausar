@@ -1,16 +1,18 @@
 //! Room posts from saved automations. Digests refer to originals by ID and never copy their text.
 
+mod settings;
+use settings::{DigestMode, SetDigest, change, senders};
+
 use super::{ConversationKind, ConversationState, in_workspace};
 use crate::message::{self, NewMessage};
 use crate::types::{Part, Sender};
 use chausar_kernel::{
-    Actor, ById, Code, Ctx, Error, HOUR, JobCtx, JobHandler, Ms, NewEvent, NewJob, Op, Outcome, Result,
-    Setup, Tx, base, hold,
+    Actor, ById, Code, Ctx, Error, HOUR, JobCtx, JobHandler, Ms, NewJob, Op, Outcome, Result, Setup, Tx,
+    base, hold,
 };
 use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use sha2::{Digest, Sha256};
 
 const JOB: &str = "agents.room_digest";
@@ -23,7 +25,8 @@ macro_rules! unread {
            AND u.workspace_id=m.workspace_id AND u.conversation_id=m.conversation_id
            AND (u.due_at IS NOT NULL OR u.digest_id IS NOT NULL))
          AND NOT EXISTS (SELECT 1 FROM message_parts p WHERE p.message_id=m.id AND p.idx=0
-           AND p.body->>'$.type'='room_digest' AND p.body->>'$.count_unread'=0)"
+           AND ((p.body->>'$.type'='room_digest' AND p.body->>'$.count_unread'=0)
+             OR (p.body->>'$.type'='automated_update' AND p.body->>'$.attention'='silent')))"
     };
 }
 pub(super) use unread;
@@ -42,25 +45,6 @@ struct UpdateReceipt {
     message_id: String,
 }
 
-#[derive(Serialize, JsonSchema)]
-struct DigestSender {
-    sender_id: String,
-    name: String,
-    revision: String,
-    hours: Option<u32>,
-    count_unread: bool,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct SetDigest {
-    conversation_id: String,
-    sender_id: String,
-    revision: String,
-    hours: Option<u32>,
-    count_unread: bool,
-}
-
 #[derive(Serialize, Deserialize)]
 struct Window {
     room: String,
@@ -74,6 +58,7 @@ fn room(db: &rusqlite::Connection, ws: &str, id: &str) -> Result<super::Conversa
         || chat.channel_id.is_some()
         || chat.parent_id.is_some()
         || chat.origin == "history_import"
+        || crate::queue::openai::private_chat(db, id)?
         || base::workspace(db, ws)?.kind != base::WorkspaceKind::Business
     {
         return Err(Error::not_found("conversation", id));
@@ -134,10 +119,11 @@ fn post(c: Ctx, i: PostUpdate) -> Result<UpdateReceipt> {
              WHERE room_digest_senders.workspace_id=excluded.workspace_id",
             params![ws, chat.id, workflow_id, name],
         )?;
-        let hours: Option<u32> = tx.query_row(
-            "SELECT hours FROM room_digest_senders WHERE conversation_id=? AND sender_id=? AND workspace_id=?",
-            params![chat.id, workflow_id, ws], |r| r.get(0),
+        let (hours, version): (Option<u32>, String) = tx.query_row(
+            "SELECT hours,revision FROM room_digest_senders WHERE conversation_id=? AND sender_id=? AND workspace_id=?",
+            params![chat.id, workflow_id, ws], |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
+        let attention = DigestMode::saved(&version, hours).attention();
         let due = hours.map(|hours| -> Result<Ms> {
             let pending: Option<Ms> = tx.query_row(
                 "SELECT min(due_at) FROM room_digest_updates WHERE conversation_id=? AND sender_id=? AND due_at>? AND workspace_id=?",
@@ -146,7 +132,7 @@ fn post(c: Ctx, i: PostUpdate) -> Result<UpdateReceipt> {
             Ok(pending.unwrap_or(tx.now + Ms::from(hours) * HOUR))
         }).transpose()?;
         let message_id = message::insert(tx, NewMessage::new(ws, &chat.id, &Sender::Chausar,
-            vec![Part::AutomatedUpdate { sender_name: name, text: i.text }]))?;
+            vec![Part::AutomatedUpdate { sender_name: name, text: i.text, attention }]))?;
         tx.execute(
             "INSERT INTO room_digest_updates(message_id,workspace_id,conversation_id,sender_id,request_key,due_at)
              VALUES(?,?,?,?,?,?)",
@@ -159,56 +145,7 @@ fn post(c: Ctx, i: PostUpdate) -> Result<UpdateReceipt> {
     })
 }
 
-fn senders(c: &Ctx, id: &str) -> Result<Vec<DigestSender>> {
-    let ws = c.workspace()?;
-    c.read(|db| {
-        room(db, ws, id)?;
-        let mut q = db.prepare_cached(
-            "SELECT sender_id,name,revision,hours,count_unread FROM room_digest_senders
-             WHERE conversation_id=? AND workspace_id=? ORDER BY name COLLATE NOCASE,sender_id",
-        )?;
-        Ok(q.query_map([id, ws], |r| {
-            Ok(DigestSender {
-                sender_id: r.get(0)?,
-                name: r.get(1)?,
-                revision: r.get(2)?,
-                hours: r.get(3)?,
-                count_unread: r.get(4)?,
-            })
-        })?
-        .collect::<rusqlite::Result<_>>()?)
-    })
-}
-
-fn change(c: Ctx, i: SetDigest) -> Result<chausar_kernel::Done> {
-    if c.actor != Actor::Owner {
-        return Err(Error::new(Code::Denied, "Only the owner can change a room digest."));
-    }
-    if i.hours.is_some_and(|h| !(1..=720).contains(&h)) {
-        return Err(Error::invalid("Choose 1 to 720 hours between digests."));
-    }
-    let ws = c.workspace()?;
-    c.write(|tx| {
-        let chat = room(tx, ws, &i.conversation_id)?;
-        let revision = chausar_kernel::new_id("revision");
-        if chat.state == ConversationState::Archived
-            || tx.execute(
-                "UPDATE room_digest_senders SET hours=?,count_unread=?,revision=?
-             WHERE conversation_id=? AND sender_id=? AND revision=? AND workspace_id=?",
-                params![i.hours, i.count_unread, revision, chat.id, i.sender_id, i.revision, ws],
-            )? == 0
-        {
-            return Err(Error::conflict("The room digest changed. Review it and try again."));
-        }
-        if i.hours.is_none() {
-            release(tx, ws, &chat.id, Some(&i.sender_id))?;
-        }
-        tx.emit(NewEvent::new(ws, "conversations", "updated", &chat.id, json!({})))?;
-        Ok(chausar_kernel::DONE)
-    })
-}
-
-/// The original message immediately returns to ordinary unread handling. Published digests stay intact.
+/// Release pending originals without touching published digests or replay keys.
 pub(super) fn release(tx: &Tx, ws: &str, chat: &str, sender: Option<&str>) -> Result<()> {
     tx.execute(
         "UPDATE room_digest_updates SET due_at=NULL
@@ -305,9 +242,24 @@ struct DigestEntry {
 fn entries(c: &Ctx, id: &str) -> Result<Vec<DigestEntry>> {
     let ws = c.workspace()?;
     c.read(|db| {
-        let digest = message::get(db, id)?;
+        let db = db.unchecked_transaction()?;
+        if !message::human_reader(&c.actor) || c.model_request().is_some() || c.approval().is_some() {
+            return Err(chausar_kernel::people::nothing_here());
+        }
+        chausar_server::devices::workspace_reader(c, &db, ws)?;
+        let digest = message::get(&db, id)?;
         if digest.workspace_id != ws || !matches!(digest.parts.as_slice(), [Part::RoomDigest { .. }]) {
             return Err(Error::not_found("message", id));
+        }
+        c.k.check_agent_access(
+            &db,
+            &c.actor,
+            ws,
+            &digest.conversation_id,
+            chausar_kernel::people::agents::AgentLevel::View,
+        )?;
+        if !c.k.reader_can_see(&db, &c.actor, &digest.conversation_id)? {
+            return Err(chausar_kernel::people::nothing_here());
         }
         let mut q = db.prepare_cached(
             "SELECT m.id,substr(m.text,1,240),length(m.text)>240 FROM room_digest_updates u
@@ -337,11 +289,13 @@ pub(super) fn register(s: &mut Setup) {
         .describe("Post plain text from a saved workflow or routine to the main chat of a business workspace. This does not ask an agent or trigger another workflow. Use the same request_id for the same source event."),
         |c: Ctx, i: PostUpdate| async move { post(c, i) });
     s.ops.add(
-        Op::read("conversations.digest_senders", "See automated senders in a room").ui_only(),
+        Op::read("conversations.digest_senders", "See automated senders in a room").ui_only().owner_only(),
         |c: Ctx, i: ById| async move { senders(&c, &i.id) },
     );
     s.ops.add(
-        Op::write("conversations.set_digest", "Change how a room groups automated updates").ui_only(),
+        Op::write("conversations.set_digest", "Change how a room groups automated updates")
+            .ui_only()
+            .owner_only(),
         |c: Ctx, i: SetDigest| async move { change(c, i) },
     );
     s.ops.add(

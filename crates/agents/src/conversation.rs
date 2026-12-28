@@ -196,7 +196,9 @@ fn load(c: &Connection, r: &Row, human: bool) -> Result<Conversation> {
     let (preview, preview_sender) = c
         .prepare_cached(&format!(
             "SELECT text,sender,agent_id,device_id FROM messages WHERE conversation_id=?1 AND text<>''
-             AND (?2 OR NOT {}) ORDER BY seq DESC LIMIT 1",
+             AND (?2 OR (NOT {} AND NOT EXISTS (
+                 SELECT 1 FROM message_parts p WHERE p.message_id=messages.id AND p.idx=0
+                   AND p.body->>'$.type' IN ('automated_update','room_digest')))) ORDER BY seq DESC LIMIT 1",
             message::TEAM_POST
         ))?
         .query_row(params![id, human], |r| {
