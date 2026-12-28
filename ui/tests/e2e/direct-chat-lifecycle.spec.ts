@@ -80,40 +80,119 @@ test("New chat resets the provider context in place and leaves the old transcrip
   expect(await messages()).toHaveLength(5);
 });
 
-test("Compact now finishes through the provider and the next reply uses the saved summary", async ({
+for (const method of ["Compact now", "/compact"]) {
+  test(`${method} finishes through the provider and the next reply uses the saved summary`, async ({
+    app,
+    page,
+  }) => {
+    const { ws, chat, finish, messages } = await setup(app, page);
+    const oldest = "Birch leaflet is the original brief";
+    const newest = "Keep the existing cover exact";
+    const summary = "The leaflet uses the revised Birch layout.";
+    app.ai.turns = [{ when: "Write the new summary of all of it.", steps: [() => ({ text: summary })] }];
+    // Enough earlier history to fold while keeping the newest owner request verbatim.
+    await finish(`${oldest}. ${"Sample leaflet line. ".repeat(855)}`);
+    await finish(`${newest}. ${"Sample cover detail. ".repeat(850)}`);
+    const before = await messages();
+    app.ai.asked = [];
+    if (method === "/compact") {
+      await editor(page).fill(" /compact ");
+      await expect(page.getByText(/Shorten chat history now or before the next reply/)).toBeVisible();
+      await editor(page).press("Enter");
+      await expect(
+        page.getByText("History shortened. Your messages stay here.", { exact: true }),
+      ).toBeVisible();
+      await expect(editor(page)).toHaveValue("");
+    } else {
+      await more(page).click();
+      await page.getByRole("menuitem", { name: "Chat history and AI usage" }).click();
+      const usage = page.getByRole("dialog", { name: "Chat history and AI usage" });
+      await usage.getByRole("button", { name: "Compact now" }).click();
+      await expect(usage.getByRole("status")).toContainText("History shortened. Your messages stay here.");
+      await page.keyboard.press("Escape");
+    }
+    const request = JSON.stringify(app.ai.asked.at(0));
+    expect(request).toContain(oldest);
+    expect(request).not.toContain(newest);
+    expect(app.ai.asked).toHaveLength(1);
+    const context = (await app.call("conversations.context", { id: chat.id }, ws)) as ConversationContext;
+    expect(context.summary).toBe(summary);
+    expect(context.messages_summarised).toBeGreaterThan(0);
+    expect(await messages()).toEqual(before);
+
+    await finish("Check the revised plan");
+    const next = JSON.stringify(app.ai.asked.at(-1));
+    expect(next).toContain(summary);
+    expect(next).toContain(newest);
+    expect(next).not.toContain(oldest);
+  });
+}
+
+test("a bare /compact in an empty chat never reaches the provider, ordinary text still does", async ({
   app,
   page,
 }) => {
-  const { ws, chat, finish, messages } = await setup(app, page);
-  const oldest = "Birch leaflet is the original brief";
-  const newest = "Keep the existing cover exact";
-  const summary = "The leaflet uses the revised Birch layout.";
-  app.ai.turns = [{ when: "Write the new summary of all of it.", steps: [() => ({ text: summary })] }];
-  // Enough earlier history to fold while keeping the newest owner request verbatim.
-  await finish(`${oldest}. ${"Sample leaflet line. ".repeat(855)}`);
-  await finish(`${newest}. ${"Sample cover detail. ".repeat(850)}`);
+  const { messages } = await setup(app, page);
   const before = await messages();
   app.ai.asked = [];
-  await more(page).click();
-  await page.getByRole("menuitem", { name: "Chat history and AI usage" }).click();
-  const usage = page.getByRole("dialog", { name: "Chat history and AI usage" });
-  await usage.getByRole("button", { name: "Compact now" }).click();
-  await expect(usage.getByRole("status")).toContainText("History shortened. Your messages stay here.");
-  const request = JSON.stringify(app.ai.asked.at(0));
-  expect(request).toContain(oldest);
-  expect(request).not.toContain(newest);
-  expect(app.ai.asked).toHaveLength(1);
-  const context = (await app.call("conversations.context", { id: chat.id }, ws)) as ConversationContext;
-  expect(context.summary).toBe(summary);
-  expect(context.messages_summarised).toBeGreaterThan(0);
+  await editor(page).fill("/compact");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("There is no more history to shorten.", { exact: true })).toBeVisible();
+  await expect(editor(page)).toHaveValue("");
   expect(await messages()).toEqual(before);
+  expect(app.ai.asked).toEqual([]);
+  const text = "/compact is the example to explain";
+  await editor(page).fill(text);
+  await editor(page).press("Enter");
+  await expect.poll(() => JSON.stringify(app.ai.asked)).toContain(text);
+});
 
-  await page.keyboard.press("Escape");
-  await finish("Check the revised plan");
-  const next = JSON.stringify(app.ai.asked.at(-1));
-  expect(next).toContain(summary);
-  expect(next).toContain(newest);
-  expect(next).not.toContain(oldest);
+test("/compact keeps an active turn and a waiting prompt separate", async ({ app, page }) => {
+  const { ws, chat, messages, finish } = await setup(app, page);
+  await finish("The first design. " + "Sample packaging details. ".repeat(780));
+  await finish("Keep this version. " + "Latest packaging details. ".repeat(780));
+  const working = "Review sample box stock";
+  const waiting = "Then check sample dimensions";
+  const summary = "Use the original packing slip.";
+  const release = Promise.withResolvers<void>();
+  let opened = false;
+  app.ai.asked = [];
+  app.ai.turns = [
+    {
+      when: working,
+      steps: [
+        async () => {
+          opened = true;
+          await release.promise;
+          return { text: "Sample review complete." };
+        },
+      ],
+    },
+    { when: "Write the new summary of all of it.", steps: [() => ({ text: summary })] },
+    { when: waiting, steps: [() => ({ text: "Dimensions verified." })] },
+  ];
+  const chatInput = { conversation_id: chat.id };
+  const context = () =>
+    app.call("conversations.context", { id: chat.id }, ws) as Promise<ConversationContext>;
+  try {
+    await app.call("messages.send", { ...chatInput, text: working }, ws);
+    await expect.poll(() => opened).toBe(true);
+    await app.call("messages.send", { ...chatInput, text: waiting, mode: "queue" }, ws);
+    await editor(page).fill("/compact");
+    await editor(page).press("Enter");
+    await expect(page.getByText("Request queued. Your messages stay here.", { exact: true })).toBeVisible();
+    expect((await context()).agents[0]?.compact_next).toBe(true);
+    expect(app.ai.asked).toHaveLength(1);
+    expect(await app.call("conversations.get", { id: chat.id }, ws)).toMatchObject({ queued: 1 });
+  } finally {
+    release.resolve();
+  }
+  await expect(page.getByText("Dimensions verified.", { exact: true })).toBeVisible();
+  await expect.poll(async () => (await context()).summary).toBe(summary);
+  expect((await context()).agents[0]?.compact_next).toBe(false);
+  expect(JSON.stringify(app.ai.asked.at(-1))).toContain(waiting);
+  expect(JSON.stringify(app.ai.asked)).not.toContain("/compact");
+  expect((await messages()).map((m) => m.text)).not.toContain("/compact");
 });
 
 test("desktop agent history deletes a chat while its provider is still working", async ({ app, page }) => {

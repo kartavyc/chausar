@@ -26,7 +26,7 @@ import {
 } from "@/engine";
 import { t } from "@/i18n";
 import { usePeople } from "@/features/agents/use-agents";
-import { Button, IconButton, Keys, Menu, Spinner, Tip, prefs, toastError, useStore } from "@/kit";
+import { Button, IconButton, Keys, Menu, Spinner, Tip, prefs, toast, toastError, useStore } from "@/kit";
 import { comboOf } from "@/kit/keys";
 import { useNarrow } from "@/shell/layout";
 import { reviewTabMention, type TabRef } from "./tab-reference";
@@ -36,7 +36,7 @@ import { VoiceButtons, VoiceLine, useVoice } from "./talk";
 import { NextQuestion } from "./next-question";
 import { VoiceMode } from "./voice-mode";
 import { ComposerTools } from "./composer-tools";
-import { useMay, useOwner } from "@/shell/role";
+import { useCan, useConversationAccess, useMay, useOwner } from "@/shell/role";
 import type { Choice, Conversation, MessageSend } from "@/contracts";
 import { Audience } from "./audience";
 import { ChatModel } from "./chat-model";
@@ -174,6 +174,14 @@ export function Composer({
   const text = sideText ?? savedText;
   const isSide = (v: string) => !privateSide && /^\s*\/btw(?:\s|$)/i.test(v);
   const side = sideText !== undefined || isSide(text);
+  const compact = !side && text.trim() === "/compact";
+  const can = useCan();
+  const access = useConversationAccess(conversation);
+  const supportsNow = useHas("conversations.compact_now");
+  const supportsQueue = useHas("conversations.compact");
+  const mayCompactNow = supportsNow && can("conversations.compact_now");
+  const mayQueue = supportsQueue && can("conversations.compact");
+  const compactHint = useId();
   const aside = useSideQuestion(privateSide ? undefined : conversation, team);
   if (temporary && temporary.key !== draftKey) setTemporary(undefined);
   const workspace = useWorkspace();
@@ -319,7 +327,7 @@ export function Composer({
     return true;
   };
   const suggest = useSuggest(
-    side ? "" : text,
+    side || compact ? "" : text,
     setText,
     area,
     team,
@@ -380,12 +388,40 @@ export function Composer({
   const request = requestedSelections(target?.id, to, suggest.pin, suggest.tool);
   const quoteTooLong = quoting && !quoteTextFits(text, quotes);
   const quoteConflict = quoting && (!!tab || !!element || !!suggest.pin || !!suggest.tool);
+  const compactError = !compact
+    ? undefined
+    : !conversationId ||
+        conversation?.id !== conversationId ||
+        conversation.kind !== "direct" ||
+        conversation.state !== "open" ||
+        conversation.agent_ids.length !== 1 ||
+        conversation.channel_id ||
+        conversation.routine_run_id ||
+        !access("chat") ||
+        !can("conversations.context") ||
+        !(mayCompactNow || mayQueue)
+      ? t("Use /compact in an open one-to-one AI chat where you can shorten history.")
+      : replying ||
+          quoting ||
+          files.length ||
+          mentioned.length ||
+          element ||
+          tab ||
+          suggest.pin ||
+          suggest.tool ||
+          recovering ||
+          talking ||
+          voice.mode
+        ? t("Use /compact on its own. Remove replies, quotes, attachments, mentions and tools first.")
+        : undefined;
   const selectionBlocked =
+    !!compactError ||
     suggest.blocked ||
     filesBlocked ||
     (quoting && (!quoteSupported || !mayRead || quoteTooLong || quoteConflict));
   const blocked = selectionBlocked || !request;
   const canSteer =
+    !compact &&
     !privateSide &&
     !tab &&
     !element &&
@@ -483,6 +519,37 @@ export function Composer({
       return;
     }
     setSending(true);
+    if (compact) {
+      // Keep commands out of the transcript and leave the existing delivery queue alone.
+      try {
+        if (!conversationId || computer || route || withResult) return;
+        const input = { id: conversationId };
+        const context = await call("conversations.context", input);
+        if (context.can_compact_now && mayCompactNow) {
+          await call("conversations.compact_now", input);
+          toast(t("History shortened. Your messages stay here."));
+        } else if (context.can_compact && mayQueue) {
+          const result = await call("conversations.compact", input);
+          toast(
+            result.queued
+              ? t("Request queued. Your messages stay here.")
+              : t("There is no more history to shorten."),
+          );
+        } else {
+          toast(
+            context.agents.some((a) => a.compact_next)
+              ? t("Waiting for the next fresh request on this connection.")
+              : t("There is no more history to shorten."),
+          );
+        }
+        if (draftSource.get() === draft) setText("");
+      } catch (error) {
+        toastError(asError(error));
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
     const signal = tab && suggest.tabs.signal();
     const outgoing = park(draftSource, true);
     const dropSentElement = () => setPickedElement((current) => (current === element ? undefined : current));
@@ -566,7 +633,7 @@ export function Composer({
       if (!stopping) onStop?.();
       return;
     }
-    if (!side && suggest.onKeyDown(e)) return;
+    if (!side && !compact && suggest.onKeyDown(e)) return;
     const held = e.metaKey || e.ctrlKey;
     if (e.key.toLowerCase() === "s" && held && !e.shiftKey && !e.altKey && save) {
       e.preventDefault();
@@ -810,7 +877,7 @@ export function Composer({
           value={text}
           placeholder={placeholder}
           aria-label={placeholder}
-          aria-describedby={sideStatus ? sideStatusId : undefined}
+          aria-describedby={compact ? compactHint : sideStatus ? sideStatusId : undefined}
           onChange={(e) => {
             suggest.onSelect(e);
             setText(e.currentTarget.value);
@@ -838,6 +905,11 @@ export function Composer({
             busy={sending || !!element}
             focus={() => area.current?.focus()}
           />
+        )}
+        {compact && (
+          <p id={compactHint} role="status" className="px-3 py-1 text-sm text-fg2">
+            {compactError ?? t("Shorten chat history now or before the next reply. This can use AI credits.")}
+          </p>
         )}
         {side && replying && (
           <p className="px-3 py-1 text-sm text-fg2">{t("Remove the reply before asking a side question.")}</p>
@@ -939,7 +1011,7 @@ export function Composer({
                     draft={draftSource}
                     conversation={conversation}
                     agent={target}
-                    disabled={sending || quoting || !!element || !!voice.mode || talking}
+                    disabled={compact || sending || quoting || !!element || !!voice.mode || talking}
                     send={(selection, id) => send(false, { selection, id })}
                   />
                 </>
@@ -948,7 +1020,7 @@ export function Composer({
               {owner && !scratch && (
                 <ElementPicker
                   key={"element" + draftKey}
-                  disabled={sending || quoting || !!element || !!voice.mode || talking}
+                  disabled={compact || sending || quoting || !!element || !!voice.mode || talking}
                   attach={(lines) => setPickedElement({ key: draftKey, lines })}
                 />
               )}
@@ -980,7 +1052,7 @@ export function Composer({
               )}
             </>
           )}
-          {otherRequest && !empty && !side && (
+          {otherRequest && !empty && !side && !compact && (
             <span
               className="whitespace-nowrap px-1 text-xs text-mute"
               title={t("After the work in progress")}
@@ -1024,6 +1096,7 @@ export function Composer({
             />
           )}
           {onRoute &&
+            !compact &&
             !side &&
             !replying &&
             !quoting &&
@@ -1046,7 +1119,7 @@ export function Composer({
             <button
               type="button"
               aria-label={t("Send")}
-              aria-describedby={sideStatus ? sideStatusId : undefined}
+              aria-describedby={compact ? compactHint : sideStatus ? sideStatusId : undefined}
               aria-disabled={
                 waiting ||
                 empty ||

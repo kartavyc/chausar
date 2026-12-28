@@ -273,6 +273,12 @@ export const hi = {
   "AI summary of earlier messages": "एआई ने पुराने संदेशों का यह सार बनाया",
   "Request a shorter history before each connection replies again. This can use AI credits. Work in progress continues.":
     "हर कनेक्शन के अगले जवाब से पहले इतिहास छोटा करने को कहें। इसमें एआई क्रेडिट लग सकते हैं। चल रहा काम जारी रहेगा।",
+  "Use /compact in an open one-to-one AI chat where you can shorten history.":
+    "किसी एक एआई के साथ खुली चैट में /compact का इस्तेमाल करें जहाँ आपको इतिहास छोटा करने की अनुमति है।",
+  "Use /compact on its own. Remove replies, quotes, attachments, mentions and tools first.":
+    "सिर्फ़ /compact लिखें। पहले जवाब, उद्धरण, अटैचमेंट, उल्लेख और टूल हटाएँ।",
+  "Shorten chat history now or before the next reply. This can use AI credits.":
+    "चैट का इतिहास अभी या अगले जवाब से पहले छोटा करें। इसमें एआई क्रेडिट लग सकते हैं।",
   "Shorten history before the next reply": "अगले जवाब से पहले इतिहास छोटा करें",
   "Request queued. Your messages stay here.": "अनुरोध कतार में है। आपके संदेश यहीं रहेंगे।",
   "There is no more history to shorten.": "छोटा करने के लिए कोई और पुरानी बातचीत नहीं है।",
