@@ -106,7 +106,7 @@ test("desktop command search opens agents, channels, files, routines, pages and 
   await page.keyboard.press("Escape");
   await expect(review).toBeHidden();
   await page.getByRole("button", { name: "Workspace: Production desk" }).click();
-  await page.getByRole("menuitemcheckbox", { name: "Another desk" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Another desk", exact: true }).click();
   await expect(page.getByRole("button", { name: "Workspace: Another desk" })).toBeVisible();
   await search("Delivery co");
   await expect(dialog.getByRole("option", { name: "Private delivery coordination" })).toBeVisible();

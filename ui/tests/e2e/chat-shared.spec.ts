@@ -265,6 +265,9 @@ test("switching accounts in one tab keeps the shared chat draft and queue edit w
   await app.open(page, "/chat/" + chat.id, ws);
   const draft = page.locator("textarea[data-message]");
   const queue = page.getByRole("region", { name: "Waiting in line" });
+  await expect(page.getByRole("button", { name: "Who can read this chat?" })).toContainText(
+    "Owner devices only",
+  );
   await draft.fill("Owner notes");
   await page.locator('input[type="file"][multiple]').setInputFiles({
     name: "specimen.txt",
