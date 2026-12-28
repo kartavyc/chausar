@@ -31,6 +31,35 @@ pub fn webview2(args: impl Iterator<Item = OsString>) -> Option<&'static str> {
     ))
 }
 
+// This reports what the shell requested, never a claim about the actual GPU.
+// The page receives just a boolean so recovery can stay still from first paint.
+pub fn recovery() -> bool {
+    #[cfg(windows)]
+    {
+        webview2(std::env::args_os().skip(1)).is_some()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::session(std::env::args_os().skip(1), std::env::var_os(linux::COMPOSITING).as_deref())
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    false
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+pub fn help() -> &'static str {
+    if recovery() {
+        return "Chausar requested software rendering for this session. Quit Chausar from the tray and open it normally to undo this.\n\nचौसर ने इस बार सॉफ़्टवेयर रेंडरिंग का अनुरोध किया है। इसे हटाने के लिए ट्रे से चौसर बंद करें और फिर सामान्य रूप से खोलें।";
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(reason) =
+        linux::unavailable(std::env::args_os().skip(1), std::env::var_os(linux::COMPOSITING).is_some())
+    {
+        return reason;
+    }
+    "If the window is blank or flickers, quit Chausar from the tray. In a terminal, run the desktop app with --software-rendering as its only argument. Open normally next time to undo this.\n\nअगर विंडो खाली है या झिलमिलाती है, तो ट्रे से चौसर बंद करें। टर्मिनल में डेस्कटॉप ऐप को सिर्फ़ --software-rendering विकल्प के साथ चलाएँ। इसे हटाने के लिए अगली बार सामान्य रूप से खोलें।"
+}
+
 #[cfg(any(target_os = "linux", test))]
 pub mod linux {
     use super::*;
@@ -60,6 +89,29 @@ pub mod linux {
         }
     }
 
+    pub(super) fn session(args: impl Iterator<Item = OsString>, value: Option<&OsStr>) -> bool {
+        args.eq([SESSION]) && value == Some(OsStr::new("1"))
+    }
+
+    // A successful prepare replaces REQUEST with SESSION. A remaining request
+    // means the override was skipped or the process replacement failed.
+    pub(super) fn unavailable(
+        args: impl Iterator<Item = OsString>,
+        configured: bool,
+    ) -> Option<&'static str> {
+        if configured {
+            Some(
+                "WEBKIT_DISABLE_COMPOSITING_MODE is already set. Chausar leaves that setting unchanged.\n\nWEBKIT_DISABLE_COMPOSITING_MODE पहले से सेट है। चौसर इस सेटिंग को नहीं बदलता।",
+            )
+        } else if requested(args) {
+            Some(
+                "Chausar could not apply the graphics option. Quit from the tray and open normally.\n\nचौसर ग्राफ़िक्स विकल्प लागू नहीं कर सका। ट्रे से बंद करें और सामान्य रूप से खोलें।",
+            )
+        } else {
+            None
+        }
+    }
+
     // The engine can outlive this launch and start other apps. Keep our
     // WebKit override away from it and from external tools and URL handlers.
     pub(super) fn outside_session(
@@ -67,7 +119,7 @@ pub mod linux {
         args: impl Iterator<Item = OsString>,
         value: Option<OsString>,
     ) -> Command {
-        if args.eq([SESSION]) && value.as_deref() == Some(OsStr::new("1")) {
+        if session(args, value.as_deref()) {
             command.env_remove(COMPOSITING);
         }
         command
@@ -76,6 +128,20 @@ pub mod linux {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn recovery_needs_both_the_private_session_and_the_webkit_override() {
+            let args = |arg: &str| [OsString::from(arg)].into_iter();
+            let enabled = Some(OsStr::new("1"));
+            assert!(session(args(SESSION), enabled));
+            assert!(!session(args(SESSION), None));
+            assert!(!session(args(SESSION), Some(OsStr::new("0"))));
+            assert!(!session(args(REQUEST), enabled));
+            assert!(!session([SESSION, REQUEST].into_iter().map(OsString::from), enabled));
+            assert!(unavailable(std::iter::empty(), false).is_none());
+            assert!(unavailable(args(REQUEST), true).unwrap().contains(COMPOSITING));
+            assert!(unavailable(args(REQUEST), false).unwrap().contains("could not apply"));
+        }
 
         #[test]
         fn only_our_override_is_removed_from_external_commands() {
@@ -109,6 +175,12 @@ pub mod linux {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(any(windows, target_os = "linux")))]
+    #[test]
+    fn unsupported_platforms_never_advertise_a_recovery_session() {
+        assert!(!recovery());
+    }
 
     #[test]
     fn only_a_standalone_switch_can_request_recovery() {

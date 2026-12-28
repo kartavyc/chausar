@@ -4,6 +4,8 @@ export const paletteHi = {
   "Reduce motion": "हलचल कम करें",
   "Stop animations and transitions on this device. Your computer's reduced motion setting applies even when this is off.":
     "इस डिवाइस पर एनिमेशन और बदलाव के प्रभाव रोकें। यह बंद हो तब भी कंप्यूटर की कम हलचल वाली सेटिंग लागू रहती है।",
+  "Graphics recovery reduces motion for this session. Quit and open Chausar normally to use your saved choice.":
+    "ग्राफ़िक्स सुधार के लिए इस बार हलचल कम की गई है। अपनी सहेजी हुई सेटिंग इस्तेमाल करने के लिए चौसर बंद करें और सामान्य रूप से खोलें।",
   "Startup animation": "शुरुआती एनिमेशन",
   "Show animation while Chausar opens on this device. Stops automatically when reduced motion is on.":
     "इस डिवाइस पर चौसर खुलते समय एनिमेशन दिखाएँ। हलचल कम करने की सेटिंग चालू होने पर यह अपने आप रुक जाता है।",

@@ -77,7 +77,8 @@ fn init_script(app: &AppHandle) -> String {
     let engine = app.state::<Arc<Engine>>();
     let link = engine.conn().map(|c| desktop_link(&engine, c));
     permissions::local_script(&format!(
-        "var s=sessionStorage.getItem('chausar.link');var l=s?JSON.parse(s):{};if(l)window.__CHAUSAR__=l;window.__CHAUSAR_ELEMENT_PICKER__={};window.__CHAUSAR_SCREEN_PICKER__={};",
+        "window.__CHAUSAR_GRAPHICS_RECOVERY__={};var s=sessionStorage.getItem('chausar.link');var l=s?JSON.parse(s):{};if(l)window.__CHAUSAR__=l;window.__CHAUSAR_ELEMENT_PICKER__={};window.__CHAUSAR_SCREEN_PICKER__={};",
+        rendering::recovery(),
         link.map(|l| l.to_string()).unwrap_or_else(|| "null".into()),
         cfg!(target_os = "macos"),
         screen::available()
@@ -237,6 +238,20 @@ fn relink(app: &AppHandle) {
 #[derive(Default)]
 struct LaunchLink(Mutex<Option<String>>);
 
+// Available even if the webview never draws. No engine call or automatic restart.
+#[cfg(any(windows, target_os = "linux"))]
+fn graphics_help(app: &AppHandle, failed: bool) {
+    let dialog = app.dialog().message(rendering::help());
+    if failed {
+        dialog
+            .title("Chausar could not open the window · चौसर विंडो नहीं खोल सका")
+            .kind(MessageDialogKind::Error)
+            .show(|_| {});
+    } else {
+        dialog.title("Chausar").show(|_| {});
+    }
+}
+
 fn show_main(app: &AppHandle) {
     let main = app.get_webview_window("main");
     if main.is_none() && app.state::<Arc<Engine>>().conn().is_none() {
@@ -260,7 +275,14 @@ fn show_main(app: &AppHandle) {
                 .build()
             {
                 Ok(w) => w,
-                Err(_) => return,
+                Err(_) => {
+                    #[cfg(any(windows, target_os = "linux"))]
+                    {
+                        static NOTICE: std::sync::Once = std::sync::Once::new();
+                        NOTICE.call_once(|| graphics_help(app, true));
+                    }
+                    return;
+                }
             }
         }
     };
@@ -639,6 +661,14 @@ pub fn run() {
                 true,
                 None::<&str>,
             )?;
+            #[cfg(any(windows, target_os = "linux"))]
+            let graphics = MenuItem::with_id(
+                app,
+                "graphics-help",
+                "Graphics help… · ग्राफ़िक्स सहायता…",
+                true,
+                None::<&str>,
+            )?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Chausar", true, None::<&str>)?;
             #[cfg(target_os = "macos")]
             let reader = selection_reader::install(app.handle())?;
@@ -656,6 +686,8 @@ pub fn run() {
                     &compact,
                     &sep()?,
                     &login,
+                    #[cfg(any(windows, target_os = "linux"))]
+                    &graphics,
                     #[cfg(target_os = "macos")]
                     &reader,
                     &sep()?,
@@ -685,6 +717,8 @@ pub fn run() {
                     "open" => show_main(app),
                     "new" => new_window(app, WebviewUrl::default()),
                     "compact" => dock::toggle(app),
+                    #[cfg(any(windows, target_os = "linux"))]
+                    "graphics-help" => graphics_help(app, false),
                     "quit" => quit(app),
                     "login" => {
                         #[cfg(desktop)]

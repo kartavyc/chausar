@@ -13,6 +13,8 @@
     <script>
       // Before first paint, so a dark screen never flashes white.
       (function () {
+        if (window.__CHAUSAR_GRAPHICS_RECOVERY__ === true)
+          document.documentElement.dataset.motion = "reduced";
         try {
           var read = function (key) {
             return JSON.parse(localStorage.getItem(key) || "{}");

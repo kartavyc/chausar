@@ -6,6 +6,16 @@ import { store } from "./store";
 import { type Palette, paletteKeys, themeOverrides, tones, validColor, validPalette } from "./palette";
 import { paletteFiles, watchPalettes } from "./palette-files";
 
+declare global {
+  interface Window {
+    __CHAUSAR_GRAPHICS_RECOVERY__?: boolean;
+  }
+}
+
+// Native launch state only. Never persist a temporary override in the owner's preferences.
+export const graphicsRecovery = () =>
+  typeof window !== "undefined" && window.__CHAUSAR_GRAPHICS_RECOVERY__ === true;
+
 /** How this device likes to see Chausar. Never sent to the engine. */
 export type Prefs = {
   palette?: Palette | null;
@@ -100,7 +110,7 @@ export function applyPrefs() {
   root.style.setProperty("--text-scale", String(p.textScale));
   if (p.font === "system") root.dataset.font = "system";
   else delete root.dataset.font;
-  if (p.reduceMotion === true) root.dataset.motion = "reduced";
+  if (p.reduceMotion === true || graphicsRecovery()) root.dataset.motion = "reduced";
   else delete root.dataset.motion;
   if (p.startupAnimation === false) root.dataset.startupAnimation = "off";
   else delete root.dataset.startupAnimation;

@@ -9,14 +9,17 @@ const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
 const firstPaintScript = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
 const baseCss = readFileSync(new URL("../../src/styles/base.css", import.meta.url), "utf8");
 
-function runFirstPaint(savedPrefs: unknown, opts: { dark?: boolean; servers?: unknown } = {}) {
+function runFirstPaint(
+  savedPrefs: unknown,
+  opts: { dark?: boolean; servers?: unknown; recovery?: unknown } = {},
+) {
   const root = { dataset: {} as Record<string, string> };
   const map = new Map<string, string>();
   if (savedPrefs !== undefined) map.set("chausar.prefs", JSON.stringify(savedPrefs));
   if (opts.servers !== undefined) map.set("chausar.servers", JSON.stringify(opts.servers));
   runInNewContext(firstPaintScript, {
     localStorage: { getItem: (name: string) => map.get(name) ?? null },
-    window: {},
+    window: { __CHAUSAR_GRAPHICS_RECOVERY__: opts.recovery },
     document: { documentElement: root },
     location: new URL("http://tauri.localhost/"),
     matchMedia: (query: string) => ({
@@ -99,6 +102,13 @@ describe("first paint and CSS reduced-motion rules", () => {
     expect(runFirstPaint(null, { dark: true })).toEqual({ theme: "dark" });
   });
 
+  it("takes the graphics override from the native launch only", () => {
+    const saved = { theme: "light", reduceMotion: false, startupAnimation: true, graphicsRecovery: true };
+    expect(runFirstPaint(saved, { recovery: true })).toEqual({ theme: "light", motion: "reduced" });
+    expect(runFirstPaint(saved, { recovery: "true" })).toEqual({ theme: "light" });
+    expect(runFirstPaint(saved)).toEqual({ theme: "light" });
+  });
+
   it("zeroes animation delays under reduced motion and scopes startup opt-out to the startup screen", () => {
     const mediaBlock =
       /^@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\n\}/m.exec(baseCss)?.[0] ?? "";
@@ -172,6 +182,7 @@ describe("Opening startup screen", () => {
       systemReduced?: boolean;
       error?: Error | null;
       remote?: boolean;
+      recovery?: boolean;
     } = {},
   ) {
     vi.resetModules();
@@ -190,6 +201,7 @@ describe("Opening startup screen", () => {
       addEventListener() {},
       removeEventListener() {},
       HTMLIFrameElement: class {},
+      __CHAUSAR_GRAPHICS_RECOVERY__: opts.recovery,
       __CHAUSAR__: opts.remote ? { url: "http://127.0.0.1:4680", token: "own-key" } : undefined,
     };
     document.defaultView = view;
@@ -306,6 +318,23 @@ describe("Opening startup screen", () => {
     await osReduced.unmount();
   });
 
+  it("keeps recovery still without disabling the next ordinary opening", async () => {
+    statusState.current = { state: "connecting", attempt: 0, since: null, nextAt: null };
+    const saved = { startupAnimation: true, reduceMotion: false };
+    const recovery = await mountOpening({ saved, recovery: true });
+    expect(recovery.host.find((e) => e.tagName === "MAIN")[0]!.getAttribute("data-startup-animation")).toBe(
+      "off",
+    );
+    expect(recovery.prefs.get()).toMatchObject(saved);
+    await recovery.unmount();
+
+    const ordinary = await mountOpening({ saved });
+    expect(ordinary.host.find((e) => e.tagName === "MAIN")[0]!.getAttribute("data-startup-animation")).toBe(
+      "on",
+    );
+    await ordinary.unmount();
+  });
+
   it("shows trouble retry button immediately without delay when startup animation is off", async () => {
     statusState.retryNow.mockClear();
     statusState.current = { state: "connecting", attempt: 2, since: 1000, nextAt: null };
@@ -321,7 +350,7 @@ describe("Opening startup screen", () => {
 });
 
 describe("ThisDevice startup animation setting and search (en / hi)", () => {
-  async function mountThisDevice(opts: { saved?: object; systemReduced?: boolean } = {}) {
+  async function mountThisDevice(opts: { saved?: object; systemReduced?: boolean; recovery?: boolean } = {}) {
     vi.resetModules();
     const document = new Document();
     const dataset: Record<string, string> = {};
@@ -334,6 +363,7 @@ describe("ThisDevice startup animation setting and search (en / hi)", () => {
     const view = {
       document,
       location: { pathname: "/settings/this-device", search: "" },
+      __CHAUSAR_GRAPHICS_RECOVERY__: opts.recovery,
       matchMedia: media.matchMedia,
       addEventListener() {},
       removeEventListener() {},
@@ -454,6 +484,26 @@ describe("ThisDevice startup animation setting and search (en / hi)", () => {
         view.media.setReduced(true);
       });
       expect(view.findSwitch(label)!.textContent).toContain(pausedHint);
+      await view.unmount();
+    },
+  );
+
+  it.each([
+    ["en", "Reduce motion", "Graphics recovery reduces motion", "Startup animation"],
+    ["hi", "हलचल कम करें", "ग्राफ़िक्स सुधार", "शुरुआती एनिमेशन"],
+  ])(
+    "explains temporary motion limits and keeps the saved switches editable (%s)",
+    async (language, motion, hint, startup) => {
+      const view = await mountThisDevice({ saved: { language }, recovery: true });
+      const toggle = view.findSwitch(motion)!;
+      expect(toggle.textContent).toContain(hint);
+      expect(toggle.getAttribute("aria-checked")).toBe("false");
+      expect(view.dataset.motion).toBe("reduced");
+      await act(async () => {
+        dispatch(view.host, view.findSwitch(startup)!, "click", { button: 0 });
+      });
+      expect(view.dataset.motion).toBe("reduced");
+      expect(view.prefs.get()).toMatchObject({ startupAnimation: false, reduceMotion: false });
       await view.unmount();
     },
   );

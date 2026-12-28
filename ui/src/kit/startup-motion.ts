@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { type Prefs, prefs } from "./prefs";
+import { graphicsRecovery, type Prefs, prefs } from "./prefs";
 import { useStore } from "./store";
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
@@ -26,7 +26,12 @@ export function startupAnimationEnabled(
   saved: Pick<Prefs, "reduceMotion" | "startupAnimation">,
   systemReducedMotion = systemPrefersReducedMotion(),
 ): boolean {
-  return saved.startupAnimation !== false && saved.reduceMotion !== true && !systemReducedMotion;
+  return (
+    saved.startupAnimation !== false &&
+    saved.reduceMotion !== true &&
+    !systemReducedMotion &&
+    !graphicsRecovery()
+  );
 }
 
 /** Live startup motion state: respects the opt-out, in-app reduced motion and OS reduced motion from first render. */
@@ -37,9 +42,9 @@ export function useStartupAnimation(): boolean {
   return startupAnimationEnabled({ startupAnimation, reduceMotion }, systemReduced);
 }
 
-/** Whether reduced motion is active from either Settings or the operating system. */
+/** Whether reduced motion is active for this session, in Settings or on the operating system. */
 export function useReducedMotion(): boolean {
   const reduceMotion = useStore(prefs, (p) => p.reduceMotion);
   const systemReduced = useSystemReducedMotion();
-  return reduceMotion === true || systemReduced;
+  return reduceMotion === true || systemReduced || graphicsRecovery();
 }

@@ -6,6 +6,7 @@ import { SettingTarget } from "./target";
 import { t } from "@/i18n";
 import { Section, Segmented, Switch, chooseTheme, prefs, useStore } from "@/kit";
 import { themeFor } from "@/kit/appearance";
+import { graphicsRecovery } from "@/kit/prefs";
 import { useReducedMotion } from "@/kit/startup-motion";
 import { servers } from "@/engine/servers";
 import { DeviceMedia } from "./device-media";
@@ -78,9 +79,15 @@ export function ThisDevice() {
           <SettingTarget name="motion" className="pr-2">
             <Switch
               label={t("Reduce motion")}
-              hint={t(
-                "Stop animations and transitions on this device. Your computer's reduced motion setting applies even when this is off.",
-              )}
+              hint={
+                graphicsRecovery()
+                  ? t(
+                      "Graphics recovery reduces motion for this session. Quit and open Chausar normally to use your saved choice.",
+                    )
+                  : t(
+                      "Stop animations and transitions on this device. Your computer's reduced motion setting applies even when this is off.",
+                    )
+              }
               checked={p.reduceMotion === true}
               onChange={(reduceMotion) => set({ reduceMotion })}
             />
