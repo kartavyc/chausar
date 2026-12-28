@@ -26,7 +26,7 @@ test("a skill folder stays local until enabled and never replaces a concurrent c
     ((await app.call("skills.list", {}, id)) as Skill[]).filter((s) => s.name.startsWith("project-handoff"));
   await app.open(page, "/market?kind=skill", ws);
   const jpeg = await page.evaluate(() => {
-    const canvas = document.createElement("canvas");
+    const canvas = window.document.createElement("canvas");
     canvas.width = 16;
     canvas.height = 12;
     const context = canvas.getContext("2d")!;
