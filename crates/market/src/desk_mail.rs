@@ -1,6 +1,6 @@
 //! Desk mail can leave only while the candidate is still being served, except for their last letter.
 
-use crate::{final_notice, live, load, report::Report, runtime, store};
+use crate::{final_notice, job_search_fee, live, load, report::Report, runtime, store};
 use chausar_kernel::address::Address;
 use chausar_kernel::{Releasing, Result, Withheld};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -37,16 +37,19 @@ pub(super) fn withheld(c: &Connection, ws: &str, message: &Releasing<'_>) -> Res
     let linked = fields["candidate"].as_str().filter(|id| !id.is_empty());
     match (state.as_str(), candidate.as_ref()) {
         ("enquired", None) if linked.is_none() => Ok(None),
-        ("enquired" | "invited" | "joining" | "active", Some((id, stage, false, paused)))
-            if linked == Some(id.as_str()) && stage != "closed" =>
+        ("enquired" | "invited" | "joining" | "active", Some((candidate, stage, false, paused)))
+            if linked == Some(candidate.as_str()) && stage != "closed" =>
         {
             if let (Some(draft), Some((boundary, _))) =
-                (&message.prepared, final_notice::lifecycle(c, ws, id)?)
+                (&message.prepared, final_notice::lifecycle(c, ws, candidate)?)
                 && !final_notice::prepared_after(c, ws, draft.sequence, boundary)?
             {
                 return Ok(closed());
             }
-            Ok(paused.then(|| Withheld::Never(PAUSED.into())))
+            if *paused {
+                return Ok(Some(Withheld::Never(PAUSED.into())));
+            }
+            job_search_fee::withheld(c, ws, id, &fields, message)
         }
         ("leaving", Some((id, stage, false, _))) if linked == Some(id.as_str()) && stage == "closed" => {
             let Some((boundary, event)) = final_notice::lifecycle(c, ws, id)? else { return Ok(closed()) };

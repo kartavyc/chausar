@@ -1,7 +1,7 @@
 use super::{Bind, Offer, address, changed, unavailable};
 use crate::final_notice;
 use chausar_connect::inbox::direct_email::{SenderAuthentication, recipient_hash};
-use chausar_kernel::{Money, Result, address::EMAIL_CHANNELS};
+use chausar_kernel::{Code, Error, Money, Result, address::EMAIL_CHANNELS};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -16,6 +16,8 @@ pub(super) fn person(
     // The owner attested control of this address. A later address or reference change voids that attestation.
     db.query_row(
         "SELECT c.name, c.email, confirmed.id FROM careers_candidates c
+         JOIN careers_clocks clock ON clock.workspace_id=c.workspace_id AND clock.id=c.id
+              AND clock.state='running'
          JOIN object_changes confirmed ON confirmed.id=(
              SELECT max(id) FROM object_changes WHERE workspace_id=?1 AND object_id=?2
                  AND kind IN ('created','updated') AND json_type(changes,'$.service_email_confirmed') IS NOT NULL)
@@ -33,6 +35,16 @@ pub(super) fn person(
         params![ws, record, candidate, reference],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     ).optional()?.ok_or_else(unavailable)
+}
+
+pub(super) fn last_clock_change(db: &Connection, ws: &str, candidate: &str) -> Result<Option<i64>> {
+    Ok(db.query_row(
+        "SELECT max(seq) FROM events WHERE workspace_id=?1 AND entity_id=?2 AND topic='careers_clocks'
+           AND kind='state' AND data ->> '$.machine'='careers_clock'
+           AND data ->> '$.event' IN ('pause','resume')",
+        params![ws, candidate],
+        |r| r.get(0),
+    )?)
 }
 
 /// The same precedence as Careers: the latest set candidate price, or the latest workspace price.
@@ -69,13 +81,7 @@ pub(super) struct Reply {
     pub(super) received_at: i64,
 }
 
-pub(super) fn reply(
-    db: &Connection,
-    ws: &str,
-    i: &Bind,
-    offer: &Offer,
-    authentication: Option<&SenderAuthentication>,
-) -> Result<Reply> {
+pub(super) fn reply(db: &Connection, ws: &str, i: &Bind, offer: &Offer) -> Result<Reply> {
     let fields = &offer.client.fields;
     let sequence = fields.get("asked_sequence").and_then(Value::as_str).ok_or_else(unavailable)?;
     let fingerprint = fields.get("asked_message_version").and_then(Value::as_str).ok_or_else(unavailable)?;
@@ -139,13 +145,42 @@ pub(super) fn reply(
     {
         return Err(unavailable());
     }
-    if let Some(authentication) = authentication
-        && (authentication.0)(ws, &reply.channel, &offer.connection, &reply.provider_message)
+    Ok(reply)
+}
+
+#[derive(Clone, Copy, Serialize)]
+pub(super) enum SenderEvidence {
+    Provider,
+    OwnerVerificationRequired,
+}
+
+impl Reply {
+    pub(super) fn sender_evidence(
+        &self,
+        ws: &str,
+        offer: &Offer,
+        authentication: Option<&SenderAuthentication>,
+    ) -> Result<SenderEvidence> {
+        // Routing and headers identify the reply under review. Only a separate attestation
+        // can establish who sent it.
+        let Some(authentication) = authentication else {
+            return Ok(SenderEvidence::OwnerVerificationRequired);
+        };
+        let sender = (authentication.0)(ws, &self.channel, &offer.connection, &self.provider_message)
             .as_deref()
             .and_then(address)
-            != email
-    {
-        return Err(unavailable());
+            .ok_or_else(|| {
+                Error::new(
+                    Code::NotAllowedNow,
+                    "The mail provider supplied no sender verification for this fee reply.",
+                )
+            })?;
+        if Some(sender) != address(&offer.email) {
+            return Err(Error::new(
+                Code::NotAllowedNow,
+                "The mail provider verified a different sender for this fee reply.",
+            ));
+        }
+        Ok(SenderEvidence::Provider)
     }
-    Ok(reply)
 }

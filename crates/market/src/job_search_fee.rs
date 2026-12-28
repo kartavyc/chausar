@@ -1,6 +1,9 @@
 //! A fee reply can create one new buyer for the Switchkar desk, after the owner reads both letters.
 
 mod evidence;
+mod release;
+
+pub(super) use release::withheld;
 
 use crate::{engine, final_notice, live, load, report::Report, runtime, store};
 use chausar_business::{
@@ -123,7 +126,8 @@ fn offer(db: &Connection, ws: &str, installation: &str, record: &str) -> Result<
     if address(&email).is_none() || address(&email) != address(field("email")?) {
         return Err(unavailable());
     }
-    let boundary = final_notice::lifecycle(db, ws, &candidate)?.map(|(sequence, _)| sequence);
+    let lifecycle = final_notice::lifecycle(db, ws, &candidate)?.map(|(sequence, _)| sequence);
+    let boundary = lifecycle.max(evidence::last_clock_change(db, ws, &candidate)?);
     let (price_id, amount, sentence) = evidence::price(db, ws, &candidate)?;
     let params = runtime::live_answers(&pb, &inst.answers.into_iter().collect());
     let currency = pb.manifest.currency.as_deref().unwrap_or("INR");
@@ -205,6 +209,7 @@ pub(crate) fn check_charge(
 struct Binding {
     offer: Offer,
     reply: evidence::Reply,
+    sender_evidence: evidence::SenderEvidence,
     client_type: TypeDef,
     buyer_type: TypeDef,
     buyer: Fields,
@@ -217,6 +222,10 @@ fn binding(
     i: &Bind,
     authentication: Option<&SenderAuthentication>,
 ) -> Result<Binding> {
+    let (postal_address, state) = (i.address.trim(), i.region.trim());
+    if postal_address.is_empty() || state.is_empty() {
+        return Err(Error::invalid("The fee reply needs both a postal address and a state for the invoice."));
+    }
     let offer = offer(db, ws, &i.installation, &i.record)?;
     let fields = &offer.client.fields;
     if offer.client.version != i.version {
@@ -227,9 +236,10 @@ fn binding(
     {
         return Err(changed());
     }
-    let reply = evidence::reply(db, ws, i, &offer, authentication)?;
+    let reply = evidence::reply(db, ws, i, &offer)?;
+    let sender_evidence = reply.sender_evidence(ws, &offer, authentication)?;
     if accepted_charge(db, ws, &i.record)?.is_some()
-        || [i.address.trim(), i.region.trim()].into_iter().any(|part| !reply.text.contains(part))
+        || [postal_address, state].into_iter().any(|part| !reply.text.contains(part))
     {
         return Err(changed());
     }
@@ -250,7 +260,7 @@ fn binding(
     {
         return Err(changed());
     }
-    let buyer = json!({"name": offer.name, "email": offer.email, "address": i.address.trim(), "region": i.region.trim()});
+    let buyer = json!({"name": offer.name, "email": offer.email, "address": postal_address, "region": state});
     let buyer = buyer
         .as_object()
         .expect("buyer fields are an object")
@@ -274,7 +284,7 @@ fn binding(
     let timezone =
         chausar_kernel::base::workspace(db, ws)?.timezone.parse().unwrap_or(chrono_tz::Asia::Kolkata);
     let day = engine::time::day_in(timezone, reply.received_at);
-    Ok(Binding { offer, reply, client_type, buyer_type, buyer, day })
+    Ok(Binding { offer, reply, sender_evidence, client_type, buyer_type, buyer, day })
 }
 
 impl Binding {
@@ -284,6 +294,7 @@ impl Binding {
             self.offer.client.version,
             self.offer.quote.version,
             self.reply,
+            self.sender_evidence,
             self.client_type,
             self.buyer_type,
             self.buyer,
@@ -291,9 +302,26 @@ impl Binding {
         ]))
     }
 
+    fn sender_shown(&self, digest: String) -> Shown {
+        use evidence::SenderEvidence;
+        let mut shown = match self.sender_evidence {
+            SenderEvidence::Provider => Shown::new(
+                "Note",
+                "The mail provider verified that this reply came from the candidate's confirmed email address.",
+            ),
+            SenderEvidence::OwnerVerificationRequired => Shown::new(
+                "Note",
+                "Chausar could not verify who sent this reply. By approving, you confirm that you contacted the candidate through a separate trusted channel and verified they sent this exact reply, agreed to this fee and gave this invoice address and state.",
+            ),
+        };
+        shown.digest = Some(digest);
+        shown
+    }
+
     fn shown(&self) -> Vec<Shown> {
         let buyer = |key| self.buyer.get(key).and_then(Value::as_str).unwrap_or_default();
         vec![
+            self.sender_shown(self.digest()),
             Shown::new("New billing customer", format!("{} <{}>", buyer("name"), buyer("email"))),
             Shown::new("Invoice address", format!("{}\n{}", buyer("address"), buyer("region"))),
             Shown::money("Fee before tax", &self.offer.amount),
@@ -305,7 +333,7 @@ impl Binding {
                     self.offer.quote.body
                 ),
             ),
-            Shown { digest: Some(self.digest()), ..Shown::new("Candidate's reply", &self.reply.text) },
+            Shown::new("Email reply", &self.reply.text),
         ]
     }
 }
@@ -349,8 +377,11 @@ pub(super) fn register(s: &mut Setup) {
             c.write(|tx| {
                 let b = binding(tx, ws, &i, authentication.as_deref())?;
                 let digest = b.digest();
+                let verification = b.sender_shown(digest.clone());
                 if agreed.content.as_deref() != Some(digest.as_str())
-                    || !agreed.shown.iter().any(|s| s.digest.as_deref() == Some(digest.as_str()))
+                    || !agreed.shown.iter().any(|s| {
+                        s.label == verification.label && s.text == verification.text && s.digest == verification.digest
+                    })
                 {
                     return Err(changed());
                 }
