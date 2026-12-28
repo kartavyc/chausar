@@ -1,11 +1,20 @@
-import { type RefObject, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { Laptop, Link2, Server } from "lucide-react";
 import { canConnect, usePrivateOnly } from "@/engine/network";
 import { PrivateNetwork } from "./private-network";
-import { addServer, isOwnComputer, openServer, servers } from "@/engine/servers";
+import {
+  addSeparateLogin,
+  addServer,
+  canSeparate,
+  isOwnComputer,
+  loginsAt,
+  savedUnchanged,
+  servers,
+} from "@/engine/servers";
 import { inspectInvitation, invitation, joinInvitation, type Review } from "@/engine/invitation";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Input, useNow, useStore } from "@/kit";
+import { chooseServer, serverLabel } from "./server-choice";
 import { go } from "./router";
 
 export function WelcomeInvites({ current, onContinue }: { current: string; onContinue: () => void }) {
@@ -26,14 +35,10 @@ export function WelcomeInvites({ current, onContinue }: { current: string; onCon
         {t("Join by invitation")}
       </Button>
       {others.map((s) => (
-        <Button
-          key={s.id}
-          onClick={() => {
-            go("/", { replace: true });
-            openServer(s.id);
-          }}
-        >
-          {isOwnComputer(s.url) ? t("This computer") : t("Open {name}", { name: new URL(s.url).host })}
+        <Button key={s.id} onClick={() => chooseServer(s)}>
+          {isOwnComputer(s.url)
+            ? t("This computer")
+            : t("Open {name}", { name: s.login ? serverLabel(s) : new URL(s.url).host })}
         </Button>
       ))}
       {open && <Join onClose={() => set(false)} />}
@@ -54,17 +59,29 @@ export function Join({
   const saved = useStore(servers);
   const [text, setText] = useState(initial);
   const [review, show] = useState<Review>();
+  const [separate, keep] = useState<typeof saved>();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [busy, wait] = useState(false);
   const [error, fail] = useState<string>();
   const now = useNow(true);
   const ticket = invitation(text);
   const desktop = !!window.__CHAUSAR__;
   const blocked = !!ticket && !canConnect(ticket.origin);
-  const has = () => ticket && servers.get().servers.some((s) => s.id === new URL(ticket.origin).host);
-  const existing = ticket ? saved.servers.find((s) => s.id === new URL(ticket.origin).host) : undefined;
+  const matches = ticket ? loginsAt(saved, ticket.origin) : [];
+  const existing = matches[0];
+  const allowed = !!ticket && canSeparate(ticket.origin, matches);
+  const stale = !!separate && separate !== saved;
+  const duplicate = existing && !separate;
+  const changed = () => !mounted.current || servers.get() !== saved || !savedUnchanged(saved);
   const expired = review && now >= review.expires_at;
   const submit = async () => {
-    if (!ticket || has() || busy || expired || !canConnect(ticket.origin)) return;
+    if (!ticket || duplicate || stale || busy || expired || !canConnect(ticket.origin)) return;
     if (!desktop) {
       // Browsers keep each credential on its own origin.
       window.location.assign(ticket.origin + "/pair#code=" + ticket.code);
@@ -73,14 +90,22 @@ export function Join({
     wait(true);
     fail(undefined);
     try {
+      if (changed()) throw new Error("lost");
       if (!review) {
-        show(await inspectInvitation(ticket));
+        const preview = await inspectInvitation(ticket);
+        if (changed()) throw new Error("lost");
+        show(preview);
         return;
       }
       const redeem = async () => {
-        if (has()) return;
+        if (changed() || !canConnect(ticket.origin) || Date.now() >= review.expires_at)
+          throw new Error("lost");
         const token = await joinInvitation(ticket, review);
-        if (has() || !canConnect(ticket.origin)) return;
+        if (changed() || !canConnect(ticket.origin)) throw new Error("lost");
+        if (separate) {
+          if (!addSeparateLogin({ url: ticket.origin, token }, separate)) throw new Error("lost");
+          return;
+        }
         // Never open an old workspace's specific document or chat on another server.
         go("/chat", { replace: true });
         addServer({ url: ticket.origin, token });
@@ -106,11 +131,15 @@ export function Join({
   };
   const problem = blocked
     ? t("This address is blocked. Ask for an invitation with a private IP address.")
-    : existing
-      ? t("You already have a login here. Use another browser profile for a different person.")
-      : expired
-        ? t("This invitation has expired. Ask for a new one.")
-        : error;
+    : stale
+      ? t("Saved logins changed. Close this window and review the invitation again.")
+      : duplicate
+        ? allowed
+          ? t("You already have a login here. Anyone using this desktop can open each saved login.")
+          : t("You already have a login here. Use another browser profile for a different person.")
+        : expired
+          ? t("This invitation has expired. Ask for a new one.")
+          : error;
   return (
     <Dialog
       open
@@ -125,26 +154,34 @@ export function Join({
           <Button disabled={busy} onClick={onClose}>
             {t("Cancel")}
           </Button>
-          {existing ? (
+          {duplicate && allowed && (
+            <Button disabled={busy} onClick={() => keep(saved)}>
+              {t("Add a separate login")}
+            </Button>
+          )}
+          {duplicate && existing ? (
             <Button
               kind="primary"
               disabled={blocked || !canConnect(existing.url)}
               onClick={() => {
                 onClose();
-                go("/", { replace: true });
-                openServer(existing.id);
+                chooseServer(existing);
               }}
             >
-              {t("Open existing login")}
+              {existing.login ? t("Open {name}", { name: serverLabel(existing) }) : t("Open existing login")}
             </Button>
           ) : (
             <Button
               kind="primary"
               busy={busy}
-              disabled={!ticket || expired || blocked}
+              disabled={!ticket || expired || blocked || stale}
               onClick={() => void submit()}
             >
-              {review ? t("Join server") : t("Review invitation")}
+              {review
+                ? separate
+                  ? t("Join with a separate login")
+                  : t("Join server")
+                : t("Review invitation")}
             </Button>
           )}
         </>
@@ -169,6 +206,7 @@ export function Join({
               value={text}
               onChange={(e) => {
                 setText(e.target.value);
+                keep(undefined);
                 fail(undefined);
               }}
             />
@@ -186,6 +224,11 @@ export function Join({
         ) : (
           <p className="text-sm text-fg2">
             {t("Ask the owner to copy your link from Phones and computers. No local work will be moved.")}
+          </p>
+        )}
+        {separate && !problem && (
+          <p role="status">
+            {t("Your existing logins will stay on this desktop. Switch between them in the Server menu.")}
           </p>
         )}
         {review && !problem && (

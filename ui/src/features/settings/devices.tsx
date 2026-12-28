@@ -1,3 +1,4 @@
+import { chooseServer, serverLabel } from "@/shell/server-choice";
 import { Directories } from "./directories";
 import { ChangeDeviceAgents } from "./device-agents";
 import { DeviceCustomRoles } from "./device-custom-roles";
@@ -10,7 +11,7 @@ import { useState } from "react";
 import type { Device, Pairing, Role } from "@/contracts";
 import { useAction, useCurrentServer, useEvents, useHas, useOp } from "@/engine";
 import { canConnect, usePrivateOnly } from "@/engine/network";
-import { openServer, removeServer, servers } from "@/engine/servers";
+import { removeServer, servers } from "@/engine/servers";
 import { t } from "@/i18n";
 import {
   ChangeWorkspaces,
@@ -402,16 +403,16 @@ function Known() {
           .map((s) => (
             <Row
               key={s.id}
-              title={s.name}
+              title={serverLabel(s)}
               sub={s.url}
               showActions
               actions={
                 <>
-                  <Button disabled={!canConnect(s.url)} onClick={() => openServer(s.id)}>
+                  <Button disabled={!canConnect(s.url)} onClick={() => chooseServer(s)}>
                     {canConnect(s.url) ? t("Open") : t("Private addresses only")}
                   </Button>
                   {window.__CHAUSAR__?.url !== s.url && (
-                    <Button kind="ghost" onClick={() => removeServer(s.id)}>
+                    <Button kind="ghost" onClick={() => removeServer(s)}>
                       {t("Forget")}
                     </Button>
                   )}

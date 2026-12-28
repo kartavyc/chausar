@@ -34,6 +34,17 @@ export const inviteHi = {
   "You already have a login here. Use another browser profile for a different person.":
     "यहाँ आप पहले से जुड़े हैं। किसी और के लिए दूसरे ब्राउज़र प्रोफ़ाइल का इस्तेमाल करें।",
   "This invitation has expired. Ask for a new one.": "यह निमंत्रण समाप्त हो गया है। नया निमंत्रण माँगें।",
+  "Forget this login and use a new invitation. Your other logins will stay here.":
+    "इस लॉगिन को हटाकर नया निमंत्रण इस्तेमाल करें। आपके बाकी लॉगिन यहीं रहेंगे।",
+  "Login {n} · {host}": "लॉगिन {n} · {host}",
+  "You already have a login here. Anyone using this desktop can open each saved login.":
+    "यहाँ आपका एक लॉगिन पहले से है। इस डेस्कटॉप का इस्तेमाल करने वाला कोई भी व्यक्ति हर सहेजा हुआ लॉगिन खोल सकता है।",
+  "Add a separate login": "अलग लॉगिन जोड़ें",
+  "Join with a separate login": "अलग लॉगिन से जुड़ें",
+  "Your existing logins will stay on this desktop. Switch between them in the Server menu.":
+    "आपके मौजूदा लॉगिन इस डेस्कटॉप पर रहेंगे। सर्वर मेनू से लॉगिन बदलें।",
+  "Saved logins changed. Close this window and review the invitation again.":
+    "सहेजे गए लॉगिन बदल गए हैं। यह विंडो बंद करके निमंत्रण फिर से जाँचें।",
   "Open existing login": "मौजूदा खाता खोलें",
   "Join server": "सर्वर से जुड़ें",
   "Review invitation": "निमंत्रण जाँचें",

@@ -8,6 +8,7 @@ import { useStartupAnimation } from "@/kit/startup-motion";
 import { ErrorNote } from "@/kit/states";
 import { Spinner } from "@/kit/status";
 import { Attempt, ConnectionHelp } from "./connection";
+import { serverLabel } from "./server-choice";
 import { go } from "./router";
 
 /** A failed or empty remote login must never strand the desktop on that server. */
@@ -50,7 +51,7 @@ export function Opening({ server, error }: { server: Server; error: Error | null
         />
       ) : trouble ? (
         <>
-          <p className="font-medium">{t("{name} is not answering", { name: server.name })}</p>
+          <p className="font-medium">{t("{name} is not answering", { name: serverLabel(server) })}</p>
           <div className="my-2 max-w-sm">
             <ConnectionHelp />
           </div>

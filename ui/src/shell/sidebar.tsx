@@ -1,3 +1,4 @@
+import { chooseServer, serverLabel } from "@/shell/server-choice";
 import { workspaceName } from "@/engine/workspace-name";
 import { useComputerBindings } from "@/features/agents/computer-keys";
 import { WorkspaceElsewhere } from "@/features/workspaces/elsewhere";
@@ -30,7 +31,7 @@ import {
   useWorkspace,
 } from "@/engine";
 import { canConnect, usePrivateOnly } from "@/engine/network";
-import { openServer, servers } from "@/engine/servers";
+import { servers } from "@/engine/servers";
 import { useCommands } from "./commands";
 import { t } from "@/i18n";
 import { Logo } from "@/kit/logo";
@@ -434,13 +435,10 @@ function WorkspaceSwitcher({ rail }: { rail: boolean }) {
       label: t("Server"),
       icon: Server,
       items: known.map((s) => ({
-        label: s.name,
+        label: serverLabel(s),
         checked: s.id === here.id,
         disabled: !canConnect(s.url),
-        onSelect: () => {
-          go("/", { replace: true });
-          openServer(s.id);
-        },
+        onSelect: () => chooseServer(s),
       })),
     },
   ];
@@ -457,7 +455,7 @@ function WorkspaceSwitcher({ rail }: { rail: boolean }) {
           {!rail && <span className="block text-lg font-semibold tracking-tight">Chausar</span>}
           {remote && !rail && (
             <span className="block truncate text-xs text-fg2" title={here.url}>
-              {new URL(here.url).host}
+              {here.login ? serverLabel(here) : new URL(here.url).host}
             </span>
           )}
           <Menu

@@ -10,7 +10,14 @@ import { chatLinkParameter } from "./chat-link";
  */
 import { store } from "@/kit/store";
 
-export type Server = { id: string; name: string; url: string; token: string };
+export type Server = {
+  id: string;
+  name: string;
+  url: string;
+  token: string;
+  /** Only for a desktop address with explicitly separated logins. */
+  login?: { key: string; number: number };
+};
 type Saved = { servers: Server[]; current: string | null };
 declare global {
   interface Window {
@@ -27,28 +34,56 @@ declare global {
 const here = () => window.location.origin;
 const idOf = (url: string) => new URL(url).host;
 
-export const servers = store<Saved>("chausar.servers", { servers: [], current: null });
+const savedKey = "chausar.servers";
+const windowKey = "chausar.window-login";
+export const servers = store<Saved>(savedKey, { servers: [], current: null });
+const inShell = () => Boolean(window.__CHAUSAR__);
+const same = (a: Server, b: Server) => a.id === b.id && a.url === b.url && a.token === b.token;
 
-// A chat can move just this desktop window to a saved computer. Do not
-// move the dock or another window that may have a different unsent draft.
-export const windowComputer = store<{ selected?: Server }>(null, {});
-export function selectComputer(server: Server) {
-  if (
-    !inShell() ||
-    !canConnect(server.url) ||
-    !servers.get().servers.some((s) => s.id === server.id && s.url === server.url && s.token === server.token)
-  )
+// An invitation may stay open across a change in another window. Check disk too,
+// before the storage event has reached this window. Never restore a forgotten key.
+export function savedUnchanged(saved: Saved) {
+  try {
+    const raw = localStorage.getItem(savedKey);
+    if (!raw) {
+      // The injected desktop login also works when storage is unavailable.
+      const host = window.__CHAUSAR__;
+      return saved.servers.every((s) => host?.url === s.url && host.token === s.token);
+    }
+    const other = JSON.parse(raw) as Saved;
+    return other.current === saved.current && JSON.stringify(other.servers) === JSON.stringify(saved.servers);
+  } catch {
     return false;
-  windowComputer.set({ selected: server });
+  }
+}
+
+// A chat can move just this desktop window to a saved computer. A history
+// entry or a computer shortcut may never choose between separate logins.
+export const windowComputer = store<{ selected?: Server; disconnected?: boolean }>(null, {});
+export function selectComputer(server: Server) {
+  const saved = servers.get();
+  const target = saved.servers.find((s) => same(s, server));
+  if (!inShell() || !target || !canConnect(target.url) || !savedUnchanged(saved)) return false;
+  if (target.login) return currentServer(saved)?.login?.key === target.login.key;
+  windowComputer.set({ selected: target });
   return true;
 }
+
+let previous = servers.get();
 servers.subscribe(() => {
-  const choice = windowComputer.get().selected;
-  if (
-    choice &&
-    !servers.get().servers.some((s) => s.id === choice.id && s.url === choice.url && s.token === choice.token)
-  )
-    windowComputer.set({});
+  const before = previous;
+  const next = servers.get();
+  previous = next;
+  const choice = windowComputer.get();
+  if (choice.disconnected) return;
+  const prior = choice.selected ?? before.servers.find((s) => s.id === before.current);
+  if (!prior) return;
+  const live = next.servers.find((s) => same(s, prior));
+  // Keep the original window on the exact login it already had when another
+  // window adds a second one. Removal must not open a sibling or the host.
+  if (live?.login && !choice.selected?.login) windowComputer.set({ selected: live });
+  else if (prior.login && live?.login?.key !== prior.login.key) windowComputer.set({ disconnected: true });
+  else if (choice.selected && !live) windowComputer.set({});
 });
 
 export type Link = { url: string; token: string; name?: string };
@@ -58,39 +93,131 @@ export function isOwnComputer(url: string) {
   return ours && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(url).hostname);
 }
 
+export function loginsAt(saved: Saved, origin: string) {
+  const host = idOf(origin);
+  return saved.servers.filter((s) => URL.canParse(s.url) && idOf(s.url) === host);
+}
+
+export function canSeparate(origin: string, existing: Server[]) {
+  const host = window.__CHAUSAR__;
+  return (
+    !!host &&
+    host.platform === "desktop" &&
+    !window.__CHAUSAR_TRAY_WINDOW__ &&
+    new URLSearchParams(window.location.search).get("compact") !== "1" &&
+    idOf(host.url) !== idOf(origin) &&
+    existing.length > 0 &&
+    existing.every((s) => s.url === origin && s.token !== host.token) &&
+    canConnect(origin)
+  );
+}
+
+function separate(link: Link, number: number, id?: string): Server {
+  const key = crypto.randomUUID();
+  return {
+    id: id ?? "login/" + key,
+    url: link.url,
+    token: link.token,
+    name: idOf(link.url),
+    login: { key, number },
+  };
+}
+
+/** Only an explicitly reviewed invitation can create another saved identity. */
+export function addSeparateLogin(link: Link, reviewed: Saved) {
+  const existing = loginsAt(reviewed, link.url);
+  if (
+    !savedUnchanged(reviewed) ||
+    !canSeparate(link.url, existing) ||
+    !link.token ||
+    reviewed.servers.some((s) => s.token === link.token)
+  )
+    return false;
+  const number = 1 + Math.max(...existing.map((s) => s.login?.number ?? 1));
+  const added = separate(link, number);
+  // Preserve the first login's workspace and drafts. Only the chooser can
+  // activate these credentials, never the shared default or the computer rail.
+  const list = reviewed.servers.map((s) => (existing.includes(s) && !s.login ? separate(s, 1, s.id) : s));
+  const saved = {
+    servers: [...list, added],
+    current: existing.some((s) => s.id === reviewed.current) ? null : reviewed.current,
+  };
+  servers.set(saved);
+  return openServer(added);
+}
+
 export function addServer(s: Link, open = true): Server {
   const url = new URL(s.url).origin;
-  const server = {
-    id: idOf(url),
-    url,
-    token: s.token,
-    name: s.name || (isOwnComputer(url) ? "This computer" : idOf(url)),
-  };
-  servers.set((v) => ({
-    current: open ? server.id : v.current,
+  const host = idOf(url);
+  const saved = servers.get();
+  const group = loginsAt(saved, url).filter((x) => x.login);
+  const native = window.__CHAUSAR__;
+  const own = native?.url === url && native.token === s.token;
+  const match = !own && group.find((x) => x.url === url && x.token === s.token);
+  if (match) {
+    if (open) openServer(match);
+    return match;
+  }
+  const primary = group.find((x) => x.login?.number === 1);
+  const server: Server =
+    group.length && !own
+      ? separate({ url, token: s.token }, 1)
+      : {
+          id: host,
+          url,
+          token: s.token,
+          name: s.name || (isOwnComputer(url) ? "This computer" : host),
+        };
+  // A delayed ordinary update must not restore another window's removed login.
+  if (saved.servers.some((x) => x.login) && !savedUnchanged(saved)) throw new Error("Saved logins changed");
+  const replaced = primary?.id ?? host;
+  servers.set({
+    current: open && !server.login ? server.id : saved.current,
     // Reconnecting or renaming a saved computer must not renumber shortcuts.
-    servers: v.servers.some((x) => x.id === server.id)
-      ? v.servers.map((x) => (x.id === server.id ? server : x))
-      : [...v.servers, server],
-  }));
-  if (open && windowComputer.get().selected) windowComputer.set({});
+    servers: saved.servers.some((x) => x.id === replaced)
+      ? saved.servers.map((x) => (x.id === replaced ? server : x))
+      : [...saved.servers, server],
+  });
+  if (open && server.login) openServer(server);
+  else if (open) windowComputer.set({});
   return server;
 }
-export function removeServer(id: string) {
+
+function findSaved(target: string | Server) {
+  const saved = servers.get();
+  const server = saved.servers.find((s) => (typeof target === "string" ? s.id === target : same(s, target)));
+  return server && (!inShell() || savedUnchanged(saved)) ? server : undefined;
+}
+
+export function removeServer(target: string | Server) {
+  const removed = findSaved(target);
+  if (!removed) return;
   servers.set((v) => {
-    const left = v.servers.filter((s) => s.id !== id);
-    return { servers: left, current: v.current === id ? (left[0]?.id ?? null) : v.current };
+    const left = v.servers.filter((s) => s.id !== removed.id);
+    return {
+      servers: left,
+      current: v.current === removed.id ? (left.find((s) => !s.login)?.id ?? null) : v.current,
+    };
   });
 }
-/** The desktop window shows its own pages and may talk to several engines from there. */
-const inShell = () => Boolean(window.__CHAUSAR__);
-/**
- * Switch to another engine. A browser page only ever talks to the engine it came from, so there the
- * other one is opened at its own address, where the address bar says whose it is.
- */
-export function openServer(id: string) {
-  const s = servers.get().servers.find((x) => x.id === id);
-  if (s) visit(s);
+
+/** Use a fresh document for an identity change. Only a random, window-local
+ * selection survives, never an old chat, action, search or approval. */
+export function openServer(target: string | Server) {
+  const s = findSaved(target);
+  if (!s || !canConnect(s.url)) return false;
+  if (s.login) {
+    if (!canSeparate(s.url, [s])) return false;
+    try {
+      sessionStorage.setItem(windowKey, s.login.key);
+      window.location.replace("/");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  visit(s);
+  return true;
 }
 function visit(s: Link) {
   if (!canConnect(s.url)) return;
@@ -160,8 +287,53 @@ export function boot({ windowOnly = false } = {}) {
     const dock = new URLSearchParams(window.location.search).get("compact") === "1";
     // A blocked choice still belongs to the other window. Opening the dock
     // must not make its workspace path resolve on a different engine.
-    const host = addServer(window.__CHAUSAR__, !windowOnly && (!dock || !selectedServer(servers.get())));
+    let login: string | null = null;
+    try {
+      if (!windowOnly && !dock) login = sessionStorage.getItem(windowKey);
+    } catch {
+      // No separate login can be selected without window storage.
+    }
+    const host = addServer(
+      window.__CHAUSAR__,
+      !login && !windowOnly && (!dock || !selectedServer(servers.get())),
+    );
     if (windowOnly) selectComputer(host);
+    if (login) {
+      const selected = servers.get().servers.find((s) => s.login?.key === login);
+      windowComputer.set(
+        selected && idOf(selected.url) !== idOf(host.url) ? { selected } : { disconnected: true },
+      );
+    }
+    windowComputer.subscribe(() => {
+      const { selected, disconnected } = windowComputer.get();
+      // A reload after forgetting a login must not apply its address to the host.
+      const key = disconnected ? "disconnected" : selected?.login?.key;
+      try {
+        if (key) sessionStorage.setItem(windowKey, key);
+        else sessionStorage.removeItem(windowKey);
+      } catch {
+        // A window that cannot persist its choice can still disconnect.
+      }
+    });
+    // A cached page can miss both storage events and a later choice in this window.
+    window.addEventListener("pagehide", (event) => {
+      if (event.persisted) document.documentElement.hidden = true;
+    });
+    window.addEventListener("pageshow", (event) => {
+      if (!event.persisted) return;
+      try {
+        const { selected, disconnected } = windowComputer.get();
+        const key = disconnected ? "disconnected" : (selected?.login?.key ?? null);
+        if (sessionStorage.getItem(windowKey) !== key || !savedUnchanged(servers.get()))
+          return window.location.replace("/");
+        document.documentElement.hidden = false;
+      } catch {
+        window.location.replace("/");
+      }
+    });
+    window.addEventListener("storage", (event) => {
+      if (event.key === null && event.storageArea === localStorage) window.location.replace("/");
+    });
   }
   // Out of the address bar and the history at once, whatever comes of it.
   if (new URLSearchParams(window.location.search).has(chatLinkParameter)) {
@@ -214,10 +386,10 @@ export function currentServer(v: Saved): Server | null {
 }
 
 function selectedServer(v: Saved): Server | null {
-  const own = v.servers.find((s) => s.url === here()) ?? null;
+  const own = v.servers.find((s) => !s.login && s.url === here()) ?? null;
   if (!inShell()) return own;
-  const choice = windowComputer.get().selected;
-  const hereOnly =
-    choice && v.servers.find((s) => s.id === choice.id && s.url === choice.url && s.token === choice.token);
-  return hereOnly ?? v.servers.find((s) => s.id === v.current) ?? own;
+  const { selected, disconnected } = windowComputer.get();
+  if (disconnected) return null;
+  if (selected) return v.servers.find((s) => same(s, selected)) ?? null;
+  return v.servers.find((s) => !s.login && s.id === v.current) ?? own;
 }

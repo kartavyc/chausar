@@ -1,11 +1,11 @@
+import { chooseServer, serverLabel } from "@/shell/server-choice";
 import { canConnect, usePrivateOnly } from "@/engine/network";
 import { PrivateNetwork } from "./private-network";
 import { Join } from "./join";
-import { go } from "./router";
 /** The screen before there is an engine to talk to, or when it does not know this device. */
 import { InstallApp } from "./install";
 import { useState } from "react";
-import { openServer, removeServer, servers, takeLink, takePairLink } from "@/engine/servers";
+import { type Server, removeServer, servers, takeLink, takePairLink } from "@/engine/servers";
 import { t } from "@/i18n";
 import { Logo } from "@/kit/logo";
 import { Button } from "@/kit/button";
@@ -13,11 +13,7 @@ import { Field, Input } from "@/kit/field";
 import { List, Row } from "@/kit/list";
 import { useStore } from "@/kit/store";
 
-export function ConnectScreen({
-  denied,
-}: {
-  denied?: { id: string; name: string; message: string; incompatible?: boolean };
-}) {
+export function ConnectScreen({ denied }: { denied?: Server & { message: string; incompatible?: boolean } }) {
   const desktop = !!window.__CHAUSAR__;
   const { servers: known } = useStore(servers);
   const [text, setText] = useState("");
@@ -43,7 +39,7 @@ export function ConnectScreen({
       <Logo size={36} className="mb-6" />
       {denied?.incompatible ? (
         <>
-          <h1 className="text-xl font-semibold">{denied.name}</h1>
+          <h1 className="text-xl font-semibold">{serverLabel(denied)}</h1>
           <p role="alert" className="mt-2 text-fg2">
             {denied.message}
           </p>
@@ -54,7 +50,9 @@ export function ConnectScreen({
       ) : (
         <>
           <h1 className="text-xl font-semibold">
-            {denied ? t("{name} does not know this device", { name: denied.name }) : t("Connect this device")}
+            {denied
+              ? t("{name} does not know this device", { name: serverLabel(denied) })
+              : t("Connect this device")}
           </h1>
           <p className="mt-1.5 text-fg2">
             {desktop
@@ -69,9 +67,11 @@ export function ConnectScreen({
             <>
               {denied && (
                 <p className="mt-2 text-sm text-fg2">
-                  {t("To reconnect to {name}, forget this server here first, then use a new invitation.", {
-                    name: denied.name,
-                  })}
+                  {denied.login
+                    ? t("Forget this login and use a new invitation. Your other logins will stay here.")
+                    : t("To reconnect to {name}, forget this server here first, then use a new invitation.", {
+                        name: serverLabel(denied),
+                      })}
                 </p>
               )}
               <Button kind="primary" size="lg" className="mt-6" onClick={() => setJoining(true)}>
@@ -125,22 +125,14 @@ export function ConnectScreen({
           <h2 className="text-sm text-mute">{t("Or open")}</h2>
           <List>
             {others.map((s) => (
-              <Row
-                key={s.id}
-                title={s.name}
-                sub={s.url}
-                onOpen={() => {
-                  if (desktop) go("/", { replace: true });
-                  openServer(s.id);
-                }}
-              />
+              <Row key={s.id} title={serverLabel(s)} sub={s.url} onOpen={() => chooseServer(s)} />
             ))}
           </List>
         </section>
       )}
       {denied && !denied.incompatible && (
-        <Button kind="ghost" className="mt-4 self-start" onClick={() => removeServer(denied.id)}>
-          {t("Forget this server")}
+        <Button kind="ghost" className="mt-4 self-start" onClick={() => removeServer(denied)}>
+          {denied.login ? t("Forget login") : t("Forget this server")}
         </Button>
       )}
     </main>

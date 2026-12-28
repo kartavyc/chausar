@@ -55,7 +55,7 @@ export function DeviceSignOut() {
         setBusy(false);
       }
     }
-    if (currentServer(servers.get())?.token === server.token) removeServer(server.id);
+    if (currentServer(servers.get())?.token === server.token) removeServer(server);
   };
 
   return (

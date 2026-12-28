@@ -24,7 +24,11 @@ export function ChatLinkGate({
   children: OpenLink;
 }) {
   if (!target) return <Unavailable />;
-  const server = saved.find((server) => server.url === target.server && server.token);
+  // A shared address names a computer, never one of its other logins.
+  const server =
+    current?.url === target.server
+      ? current
+      : saved.find((server) => !server.login && server.url === target.server && server.token);
   if (!server || !canConnect(server.url)) return <Unavailable />;
   if (current?.url !== server.url || current.token !== server.token) {
     // A web page can only use its own origin. Desktop asks before moving to a saved computer.
@@ -41,7 +45,7 @@ export function ChatLinkGate({
     );
   }
   return (
-    <EngineProvider key={JSON.stringify([server.url, server.token])} server={server}>
+    <EngineProvider key={server.id} server={server}>
       <ConnectedLink target={target}>{children}</ConnectedLink>
     </EngineProvider>
   );

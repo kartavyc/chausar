@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useMemo } from "react";
 import { workspaceHere } from "@/engine";
 import { privateOnly, privateOrigin, usePrivateOnly } from "@/engine/network";
-import { type Server, servers } from "@/engine/servers";
+import { type Server, savedUnchanged, servers } from "@/engine/servers";
 import { t } from "@/i18n";
 import { isMac } from "@/kit/format";
 import { typing } from "@/kit/keys";
@@ -20,6 +20,8 @@ function known(s: Server) {
   try {
     const u = new URL(s.url);
     return (
+      // A host with separate logins requires an explicit choice. Never poll its other accounts.
+      !s.login &&
       !!s.token &&
       s.url === u.origin &&
       u.host === s.id &&
@@ -55,6 +57,7 @@ export function useComputerBindings(): ComputerBinding[] {
 /** Move within the linked slots, keeping This computer first and leaving blocked entries in place. */
 export function moveComputer(id: string, beside: string) {
   const saved = servers.get();
+  if (!savedUnchanged(saved)) return false;
   const linked = available(saved.servers, privateOnly()).filter((s) => !local(s));
   const from = linked.findIndex((s) => s.id === id);
   const to = linked.findIndex((s) => s.id === beside);

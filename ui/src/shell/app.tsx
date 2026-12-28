@@ -75,17 +75,31 @@ export function App() {
   // Words are read outside React, so a new language redraws everything.
   const language = useStore(prefs, (p) => p.language);
   const server = currentServer(saved);
+  // Remount even on an ordinary token replacement without putting the
+  // credential into React keys or component diagnostics.
+  const [connection, setConnection] = useState({ server, revision: 0 });
+  if (
+    connection.server?.id !== server?.id ||
+    connection.server?.url !== server?.url ||
+    connection.server?.token !== server?.token
+  )
+    setConnection({ server, revision: connection.revision + 1 });
   const { path, query } = usePlace();
   const shared = query.has(chatLinkParameter);
   return (
     <TipProvider key={language}>
       <ComputerFrame server={server}>
         {shared ? (
-          <ChatLinkGate target={chatLinkTarget(path, query)} current={server} saved={saved.servers}>
+          <ChatLinkGate
+            key={connection.revision}
+            target={chatLinkTarget(path, query)}
+            current={server}
+            saved={saved.servers}
+          >
             {(workspace, archived) => <WorkspaceDesk workspace={workspace} shared archived={archived} />}
           </ChatLinkGate>
         ) : server ? (
-          <EngineProvider key={`${server.id}:${server.token}`} server={server}>
+          <EngineProvider key={connection.revision} server={server}>
             <Gate server={server} />
           </EngineProvider>
         ) : (
