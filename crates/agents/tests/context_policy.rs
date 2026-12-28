@@ -1,8 +1,9 @@
 //! Real turns against a scripted connection. Reading and saving a preference never calls the AI.
 mod common;
 use chausar_kernel::{Actor, Role};
+use chausar_providers::ProviderHub;
 use chausar_providers::runtime::{Capabilities, Runtime, Usage};
-use chausar_providers::testkit::{PROVIDER, Scripted, answer};
+use chausar_providers::testkit::{MODEL, PROVIDER, Scripted, answer};
 use common::*;
 use serde_json::json;
 
@@ -73,6 +74,43 @@ async fn stored_usage_is_distinct_from_the_next_automatic_threshold() {
     assert_eq!(d.brain.compactions(), 1);
     ask(&d, &chat, "Next").await;
     assert_eq!(d.brain.compactions(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_next_message_shortens_only_the_session_whose_report_predicts_pressure() {
+    let primary = Scripted::echo();
+    primary.uses(Usage { context_tokens: Some(63_000), context_window: Some(100_000), ..Default::default() });
+    let other = Scripted::echo();
+    other.uses(Usage::default());
+    let hub = ProviderHub::empty();
+    hub.add("cedar", "Cedar", primary.clone());
+    hub.add("willow", "Willow", other.clone());
+    let d = Desk::on(hub, primary.clone()).await;
+    d.ok(SET, json!({"previous":"standard","timing":"earlier"})).await;
+    let chat = d.chat().await;
+    let cedar = json!({"provider_id":"cedar","model":MODEL});
+    d.ok("conversations.choose_ai", json!({"id":chat,"choice":cedar})).await;
+    ask(&d, &chat, "First request").await;
+    ask(&d, &chat, "Small follow-up").await;
+    assert_eq!(primary.compactions(), 0);
+    assert_eq!(d.ok("conversations.context", json!({"id":chat})).await["agents"][0]["percent"], 63);
+
+    let large = "Keep the next request unchanged. ".repeat(400);
+    ask(&d, &chat, &large).await;
+    assert_eq!(primary.compactions(), 1);
+    let next = primary.last().expect("received the next request");
+    assert!(next.session.is_some() && next.text().contains(large.trim()));
+
+    d.ok(
+        "conversations.choose_ai",
+        json!({"id":chat,"previous":cedar,"choice":{"provider_id":"willow","model":MODEL}}),
+    )
+    .await;
+    ask(&d, &chat, "New provider").await;
+    ask(&d, &chat, &large).await;
+    assert_eq!(primary.compactions(), 1);
+    assert_eq!(other.compactions(), 0);
+    assert!(other.last().expect("received the next request").session.is_some());
 }
 
 #[tokio::test(flavor = "multi_thread")]

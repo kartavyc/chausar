@@ -289,8 +289,8 @@ export const hi = {
   "About {n} tokens of recent messages. The model limit is {limit} tokens.":
     "हाल के संदेशों में करीब {n} टोकन हैं। मॉडल की सीमा {limit} टोकन है।",
   "At the automatic summary threshold.": "अपने आप सार बनाने की तय सीमा तक पहुँच गए हैं।",
-  "At {percent}% of a reported context limit, or above about {tokens} tokens of chat history without a saved session.":
-    "बताई गई संदर्भ सीमा के {percent}% पर, या बिना सहेजे गए सेशन में बातचीत का इतिहास करीब {tokens} टोकन से ज़्यादा होने पर।",
+  "Around {percent}% of the context limit the AI reports, or above about {tokens} tokens of chat history without a saved session.":
+    "एआई की बताई संदर्भ सीमा के करीब {percent}% पर, या बिना सहेजे गए सेशन में बातचीत का इतिहास करीब {tokens} टोकन से ज़्यादा होने पर।",
   "{n} of {limit} tokens in context": "संदर्भ में {limit} में से {n} टोकन",
   "{n} tokens in context. Limit unknown.": "संदर्भ में {n} टोकन हैं। सीमा पता नहीं है।",
   "{n} read": "{n} पढ़े",

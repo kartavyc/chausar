@@ -251,6 +251,58 @@ async fn an_idle_summary_can_fold_an_older_exchange_when_the_full_history_exceed
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn measured_pressure_can_prepare_a_summary_below_the_replay_threshold() {
+    for change_timing in [false, true] {
+        let brain = Scripted::new([answer("I have the design.")]);
+        let d = Desk::new(brain).await;
+        d.ok(POLICY, json!({"previous":"standard","timing":"earlier"})).await;
+        toggle(&d, true).await;
+        let chat = d.chat().await;
+        d.brain.uses(Usage {
+            context_tokens: Some(9_000),
+            context_window: Some(20_000),
+            ..Default::default()
+        });
+        turn(&d, &chat, &"Use indigo cloth. ".repeat(1450)).await;
+        assert_eq!(jobs(&d, "queued"), 0);
+        d.brain.uses(Usage {
+            context_tokens: Some(14_000),
+            context_window: Some(20_000),
+            ..Default::default()
+        });
+        d.brain.then([answer("I will keep it.")]);
+        turn(&d, &chat, "Keep the latest request intact.").await;
+        assert_eq!(jobs(&d, "queued"), 1);
+        assert!(summary(&d, &chat).await.is_null());
+
+        if change_timing {
+            for (previous, timing) in [("earlier", "later"), ("later", "earlier")] {
+                d.ok(POLICY, json!({"previous":previous,"timing":timing})).await;
+            }
+            elapsed(&d).await;
+            assert_eq!(d.brain.seen().len(), 2);
+            assert!(summary(&d, &chat).await.is_null());
+            continue;
+        }
+
+        d.brain.then([answer(RESULT)]);
+        elapsed(&d).await;
+        assert_eq!(summary(&d, &chat).await, RESULT);
+        let sample = d.brain.last().expect("prepared summary");
+        assert!(sample.text().contains("Use indigo cloth."));
+        assert!(!sample.text().contains("Keep the latest request intact."));
+        assert!(sample.session.is_none() && sample.tools.is_empty());
+        d.brain.then([answer("Ready.")]);
+        turn(&d, &chat, "What did we choose?").await;
+        let next = d.brain.last().expect("reply used the summary");
+        assert!(next.history.iter().any(|p| p.text.contains(RESULT)));
+        assert!(next.history.iter().any(|p| p.text.contains("Keep the latest request intact.")));
+        assert_eq!(d.brain.seen().len(), 4);
+        assert_eq!(d.said(&chat).await.len(), 6);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_explicit_attempt_supersedes_an_idle_job_even_if_the_summary_is_empty() {
     let d = Desk::new(scripted()).await;
     let chat = history(&d, true).await;

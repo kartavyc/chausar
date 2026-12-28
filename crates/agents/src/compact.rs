@@ -7,7 +7,7 @@ use crate::conversation;
 use crate::forget;
 use crate::mark;
 use crate::message;
-use crate::run::{self, Run, RunState};
+use crate::run::{self, Run, RunKind, RunState};
 use crate::types::*;
 use chausar_kernel::{ById, Ctx, DONE, Error, NewEvent, Op, Result, Setup, Tx, new_id};
 use chausar_providers::{Choice, ProviderHub, Resolved};
@@ -26,7 +26,7 @@ mod reading;
 #[cfg(test)]
 mod tests;
 
-use history::{PendingHistory, pending};
+use history::{PendingHistory, pending, unseen_tokens};
 pub use reading::{ContextUse, ConversationContext};
 
 const COMPACT_DESCRIPTION: &str =
@@ -70,17 +70,46 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
     let chat = &run.conversation_id;
     let policy = c.read(|db| policy::read(db, &run.workspace_id))?;
     let measured = s.reading_route.as_deref() == Some(reading_route(r).as_str());
-    let pressure = measured && policy.at_pressure(s.used, s.window);
     let manual = s.compact_next;
+    let mut pressure = measured && policy.at_pressure(s.used, s.window);
+    if !manual
+        && !pressure
+        && measured
+        && s.used > 0
+        && s.window > 0
+        && s.id.is_some()
+        && run.kind == RunKind::Chat
+    {
+        // A resumed session receives both the new request and any missed posts.
+        // Its last reading alone can leave too little room for either.
+        let unseen = c.read(|db| {
+            let chat = conversation::in_workspace(db, &run.workspace_id, chat)?;
+            if conversation::direct_context(db, &chat)? {
+                unseen_tokens(db, &chat.id, s.seen_upto)
+            } else {
+                Ok(0)
+            }
+        })?;
+        pressure = policy.at_pressure(s.used.saturating_add(unseen), s.window);
+    }
     if !manual
         && !pressure
         && (s.id.is_some() || c.read(|db| Ok(pending_tokens(db, chat)? <= policy.history_tokens))?)
     {
         return Ok(s);
     }
+    let automatic_policy = (!manual).then_some(policy);
     let allowed = c.write(|tx| {
-        if !fresh_run(c, tx, run, r)? || needs_continuity(tx, chat)? {
+        if !fresh_run(c, tx, run, r)? || needs_continuity(tx, chat)?
+            || !policy::still_applies(tx, &run.workspace_id, automatic_policy)?
+        {
             return Ok(false);
+        }
+        if s.id.is_some() {
+            let current = context::session(tx, chat, &a.id, &r.provider_id)?;
+            if current.id != s.id || current.seen_upto != s.seen_upto || current.reading_route != s.reading_route {
+                return Ok(false);
+            }
         }
         // Consume this request before dispatch. A later click is a new request.
         if manual {
@@ -121,7 +150,7 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
             }
         }
     }
-    match summarise(c, run, r, manual, if measured { s.window } else { 0 }, s.id.as_deref()).await {
+    match summarise(c, run, r, automatic_policy, if measured { s.window } else { 0 }, s.id.as_deref()).await {
         Ok(true) => return c.read(|db| context::session(db, chat, &a.id, &r.provider_id)),
         Err(e) => tracing::warn!(run = %run.id, error = ?e, "no summary; keeping existing context"),
         _ => {}
@@ -323,17 +352,21 @@ async fn summarise(
     c: &Ctx,
     run: &Run,
     client: &Resolved,
-    manual: bool,
+    automatic_policy: Option<policy::ContextPolicy>,
     window: u64,
     session: Option<&str>,
 ) -> Result<bool> {
     let chat = &run.conversation_id;
-    let keep = if manual { 0 } else { KEEP.min(summary_budget(window) / 2) };
+    let budget = summary_budget(window);
+    let keep = if automatic_policy.is_some() { KEEP.min(budget / 2) } else { 0 };
     let Some(plan) = c.write(|tx| {
-        if !fresh_run(c, tx, run, client)? || needs_continuity(tx, chat)? {
+        if !fresh_run(c, tx, run, client)?
+            || needs_continuity(tx, chat)?
+            || !policy::still_applies(tx, &run.workspace_id, automatic_policy)?
+        {
             return Ok(None);
         }
-        prepare(tx, chat, None, keep, summary_budget(window))
+        prepare(tx, chat, None, keep, budget)
     })?
     else {
         return Ok(false);
@@ -343,6 +376,7 @@ async fn summarise(
     let summary = summary_text(&thought.text)?;
     c.write(|tx| {
         if !fresh_run(c, tx, run, client)?
+            || !policy::still_applies(tx, &run.workspace_id, automatic_policy)?
             || (session.is_some() && context::session(tx, chat, &run.agent_id, &client.provider_id)?.id.as_deref() != session)
             || !plan.save(tx, &run.workspace_id, chat, &summary)?
         {

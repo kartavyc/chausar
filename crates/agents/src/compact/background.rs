@@ -1,8 +1,8 @@
-//! Prepare a summary only after an ordinary owner reply crossed the workspace
-//! threshold. No live session is touched and no job carries conversation text.
+//! Prepare a summary when an ordinary owner reply leaves its chat under pressure.
+//! No live session is touched and no job carries conversation text.
 use super::{KEEP, policy, prepare, reading_route, summary_budget};
 use crate::{
-    agent, background_review,
+    agent, background_review, context,
     conversation::{self, ConversationKind, ConversationState},
     forget,
     run::{self, Run, RunKind, RunState},
@@ -12,7 +12,7 @@ use chausar_kernel::{
     Actor, Dispatch, JobCtx, JobHandler, MINUTE, Ms, NewEvent, NewJob, Outcome, Result, Setup, Tx, base, hold,
 };
 use chausar_providers::{ProviderHub, Resolved};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -25,6 +25,8 @@ struct Request {
     consent: String,
     client: String,
     threshold: usize,
+    #[serde(default)]
+    measured: bool,
     mark: i64,
     expires: Ms,
 }
@@ -50,7 +52,12 @@ pub(crate) fn consider(tx: &Tx, run: &Run, r: &Resolved, started: i64) -> Result
     if caps.sessions || caps.executes {
         return Ok(());
     }
-    let threshold = policy::read(tx, ws)?.history_tokens;
+    let policy = policy::read(tx, ws)?;
+    let threshold = policy.history_tokens;
+    let client = reading_route(r);
+    let reading = context::session(tx, &run.conversation_id, &run.agent_id, &r.provider_id)?;
+    let measured = reading.reading_route.as_deref() == Some(client.as_str())
+        && policy.at_pressure(reading.used, reading.window);
     // Cheap upper bound on plain text. Leave exact token counting, message
     // decoding and privacy checks to the worker, outside this write lock.
     let changed = tx
@@ -61,17 +68,19 @@ pub(crate) fn consider(tx: &Tx, run: &Run, r: &Resolved, started: i64) -> Result
             .prepare_cached(
                 "SELECT 1 FROM conversations c JOIN messages m ON m.conversation_id=c.id
                  WHERE c.id=? AND c.kind='direct' AND c.state='open' AND m.seq>c.summary_upto
-                 GROUP BY c.id HAVING sum(length(cast(m.text AS BLOB))+1)>? AND count(*) BETWEEN 3 AND 2000",
+                 GROUP BY c.id HAVING (?2 OR sum(length(cast(m.text AS BLOB))+1)>?3)
+                 AND count(*) BETWEEN 3 AND 2000",
             )?
-            .exists(params![run.conversation_id, threshold as i64])?
+            .exists(params![run.conversation_id, measured, threshold as i64])?
     {
         return Ok(());
     }
     let request = Request {
         run: run.id.clone(),
         consent,
-        client: reading_route(r),
+        client,
         threshold,
+        measured,
         mark: forget::mark(tx)?,
         expires: tx.now + 10 * MINUTE,
     };
@@ -87,11 +96,32 @@ pub(crate) fn consider(tx: &Tx, run: &Run, r: &Resolved, started: i64) -> Result
 }
 
 impl Request {
+    fn reading(&self, db: &Connection, run: &Run) -> Result<context::Session> {
+        let provider: Option<String> = db
+            .query_row(
+                "SELECT provider FROM messages WHERE conversation_id=? AND run_id=? AND sender='agent'
+                 AND provider IS NOT NULL ORDER BY seq DESC LIMIT 1",
+                params![run.conversation_id, run.id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(provider) = provider {
+            let reading = context::session(db, &run.conversation_id, &run.agent_id, &provider)?;
+            if reading.reading_route.as_deref() == Some(self.client.as_str()) {
+                return Ok(reading);
+            }
+        }
+        Ok(context::Session::default())
+    }
+
     fn current(&self, db: &Connection, run: &Run, now: Ms) -> Result<bool> {
         let (ws, id) = (&run.workspace_id, &run.conversation_id);
+        let policy = policy::read(db, ws)?;
+        // Workspace update events don't identify individual settings. Check
+        // the event too so switching timing away and back can't revive work.
         if now >= self.expires
             || background_review::stamp(db, ws, &run.agent_id, &run.id)?.as_deref() != Some(&self.consent)
-            || policy::read(db, ws)?.history_tokens != self.threshold
+            || policy.history_tokens != self.threshold
             || base::workspace(db, ws)?.state != base::WorkspaceState::Active
             || hold::is_held(db, ws)?
             || forget::since(db, ws, self.mark)?
@@ -101,12 +131,19 @@ impl Request {
                     "SELECT 1 FROM events WHERE seq>?1 AND
                      ((workspace_id=?2 AND topic='messages' AND json_extract(data,'$.conversation_id')=?3)
                       OR (workspace_id=?2 AND topic='conversations' AND entity_id=?3 AND kind='context_compaction_requested')
+                      OR (workspace_id=?2 AND topic='workspaces' AND entity_id=?2 AND kind='updated')
                       OR (topic='providers' AND entity_id=(
                           SELECT provider FROM messages WHERE run_id=?4 ORDER BY seq DESC LIMIT 1)))",
                 )?
                 .exists(params![self.mark, ws, id, run.id])?
         {
             return Ok(false);
+        }
+        if self.measured {
+            let reading = self.reading(db, run)?;
+            if !policy.at_pressure(reading.used, reading.window) {
+                return Ok(false);
+            }
         }
         let chat = conversation::in_workspace(db, ws, id)?;
         let a = agent::in_workspace(db, ws, &run.agent_id)?;
@@ -183,20 +220,9 @@ async fn sample(job: &JobCtx, request: &Request) -> Result<()> {
         if !request.current(db, &run, job.k.now())? {
             return Ok(None);
         }
-        let window: Option<i64> = db.query_row(
-            "SELECT max(json_extract(s.usage,'$.context_window')) FROM agent_sessions s JOIN messages m
-             ON s.conversation_id=m.conversation_id AND s.agent_id=m.agent_id AND s.provider_id=m.provider
-             WHERE m.run_id=? AND m.conversation_id=? AND json_extract(s.usage,'$.reading_route')=?",
-            params![run.id, id, request.client],
-            |row| row.get(0),
-        )?;
-        prepare(
-            db,
-            id,
-            Some(request.threshold),
-            KEEP,
-            summary_budget(window.and_then(|size| u64::try_from(size).ok()).unwrap_or_default()),
-        )
+        let budget = summary_budget(request.reading(db, &run)?.window);
+        let keep = if request.measured { KEEP.min(budget / 2) } else { KEEP };
+        prepare(db, id, (!request.measured).then_some(request.threshold), keep, budget)
     })?
     else {
         return Ok(());

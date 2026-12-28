@@ -14,7 +14,7 @@ enum Timing {
     Later,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ContextPolicy {
     timing: Timing,
     pub percent: u64,
@@ -42,6 +42,13 @@ impl From<Timing> for ContextPolicy {
 pub(super) fn read(db: &Connection, ws: &str) -> Result<ContextPolicy> {
     let settings = workspace(db, ws)?.settings;
     Ok(serde_json::from_value::<Timing>(settings["chat_summary_timing"].clone()).unwrap_or_default().into())
+}
+
+pub(super) fn still_applies(db: &Connection, ws: &str, expected: Option<ContextPolicy>) -> Result<bool> {
+    Ok(match expected {
+        Some(expected) => read(db, ws)? == expected,
+        None => true,
+    })
 }
 
 #[derive(Deserialize, JsonSchema)]

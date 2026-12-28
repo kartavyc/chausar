@@ -1,4 +1,4 @@
-use crate::types::{Part, Sender};
+use crate::types::{Part, Sender, plain};
 use crate::{agent, context::tokens, forget, message};
 use chausar_kernel::Result;
 use rusqlite::Connection;
@@ -23,6 +23,17 @@ impl PendingHistory {
     pub(super) fn tokens(&self) -> usize {
         self.messages.iter().map(|m| m.tokens).sum()
     }
+}
+
+pub(super) fn unseen_tokens(db: &Connection, conversation: &str, seen: i64) -> Result<u64> {
+    // The regular prompt likewise catches up on at most 200 posts.
+    Ok(message::range(db, conversation, seen, i64::MAX, 200)?
+        .iter()
+        .filter(|m| m.sender != Sender::Chausar || crate::heard::is_note(m))
+        .map(|m| plain(&m.parts))
+        .filter(|text| !text.is_empty())
+        .map(|text| tokens(&text) as u64)
+        .sum())
 }
 
 /// Messages not yet covered by the summary.
