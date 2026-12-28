@@ -5,6 +5,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Entry | Try to break the promise | Test | Minimum | Saved evidence |
 | --- | --- | --- | --- | --- |
 | Start → Look for AI apps | Delay discovery, fail it and retry. Keep the key option available throughout and never claim that a failed scan found no programs. | provider-discovery | 1 | |
+| Settings → Managed Codex copies | Review a simulated update, cancel it and check that switching copies is separate. Test the host with a local fixture and keep controls private. | codex-copies | 3 | codex-copy.png codex-mobile.png progress.png |
 | Start → Choose an AI | Explore without connecting. Restore an unsent draft, its file and intended agent after setup. Check a failed connection first. | first-start | 4 | start.png explore.png resumed.png |
 | Start → Choose a specialist | Skip, edit a template or choose examples from a history file. Verify that only reviewed examples reach the chosen AI after consent and only an edited, confirmed specialist is created. | specialists | 4 | |
 | Start → Join a computer | Ask for the full link on the desktop and accept a short code on the host’s web page. Preview the role and spaces without using the invitation. Test cancellation, reuse and a saved login. | invitation | 4 | invite.png desktop.png |
@@ -36,7 +37,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Interactive examples | Render the form and table from the agent’s own instructions. Confirm a deliberate send and keep the examples out of unrelated tool requests. | chat-reply-protocol | 2 | |
 | Chat → Temporary question | Ask about active work. Refuse an unsupported question, keep the draft editable while open and verify there is no saved exchange or tool use. | chat-controls | 8 | btw.png |
 | Chat → Side question in a group | Keep the question with the chosen agent. Reject the shortcut outside a conversation. | side-chat | 4 | |
-| Chat → Find and pin messages | Step through older matches. Ignore delayed results after changing chat. Open the oldest of 101 pins, unpin it and reload. | find-here | 3 | oldest-pin.png |
+| Chat → Find and pin messages | Step through older matches. Ignore delayed results after changing chat. Revisit a legacy list of 101 pins. Recover from the 20-pin limit and reach the oldest of 5,050 messages. | find-here | 4 | oldest-pin.png recovered-pin.png |
 | Chat → Sidebar | Delay the chat. Focus a button or search, let it load, then type. The new message field must not take focus. | shortcut-contrast | 4 | |
 | Quick switch | Start parallel helpers and open by keyboard on a narrow sidebar. The visible words must work as the spoken button name. | sidebar-activity | 6 | activity.png |
 | Chat → Stop | Stop a slow response. Preserve the queue, allow a correction and leave a newer teammate reply alone. | chat-stop-hold | 3 | |
@@ -102,7 +103,10 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Dashboards → Present figures | Show zero and a long negative figure. Switch to the saved grid and preserve manual positions. | dashboard-presentation | 3 | zero.png positioned.png pair.png grid.png |
 | Dashboards → Read a report | Return newer figures before the page. Preserve the reader’s selection and scroll on identical content. Hide unverified changes. | dashboard-reports | 6 | review-report.png report-1280.png report-390.png |
 | Inbox → Uncertain email | Try a rewritten Outlook identifier and an IMAP header match. Require exact evidence or an explicit owner decision. | inbox-sent | 2 | outlook-unknown.png outlook-confirmed-hi.png imap-review.png |
-| Chat → Post to teammates | Change the readers of a draft while offline. Review who can read it and send a team post without starting a reply, even during another task. | chat-team-post | 3 | team-post.png team-change.png team-post-hi.png |
+| Chat → Post to teammates | Change the readers of a draft while offline. Review who can read it and send a team post without starting a reply, even during another task. Reply with files and reject stale versions. | chat-team-post | 4 | team-post.png team-change.png team-post-hi.png |
+| Chat → Download conversation | Keep team posts, file names and named authors across older pages in English and Hindi. Withhold private reasoning and internal file identifiers. | chat-record | 2 | |
+| Settings → Remove a teammate | Review the affected devices and invitations in a shared workspace and require an up-to-date confirmation before removal. | team-removal | 1 | |
+| Activity → Agent runs | Find a failed run by agent and local calendar day across a clock change. Page through tied timestamps. Check narrow Hindi filters and workspace access. | activity-runs | 2 | |
 | Voice → Use an existing model | Cancel, try an invalid file and change workspaces before the picker returns. Never record during setup. Check Hindi setup and draft privacy at two narrow widths. The test simulates the native chooser. | voice-model | 7 | model-setup.png model-hi.png settings-hi.png typing-hi.png |
 | Content → Preview a tour | Follow room links before saving. Compare the exported page offline. Change room before a picture arrives and try the software fallback. | content-tour | 4 | tile.png tour.png seam.png offline.png narrow-hi.png |
 | Settings → AI sign-in | Explain which programs need a local check. Open the matching sign-in warning in Hindi, then reject a stale notice. | ai-programs | 9 | |
