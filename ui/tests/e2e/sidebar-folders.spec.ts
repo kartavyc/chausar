@@ -308,6 +308,66 @@ test("the agent menu opens the existing Marketplace review for this agent withou
   await expect(app.call("market.submissions", {}, ws)).resolves.toMatchObject({ items: [] });
 });
 
+test("a sidebar submission installs the reviewed agent, not later instructions or private chats", async ({
+  fresh,
+  page,
+  browser,
+}) => {
+  const source = await fresh.workspace("Typesetting");
+  const target = await fresh.workspace("Print room");
+  const name = "Spacing editor";
+  const instructions = "Check the space after each heading.";
+  const { id } = (await fresh.call("agents.create", { name, instructions }, source)) as Agent;
+  await fresh.call("conversations.create", { agent_ids: [id], title: "Private print order" }, source);
+  const receiver = await browser.newPage();
+  for (const screen of [page, receiver]) {
+    await screen.addInitScript(
+      (lookedAround) => localStorage.setItem("chausar.prefs", JSON.stringify({ lookedAround })),
+      [source, target],
+    );
+  }
+  await fresh.open(page, "/chat/new", source);
+  await sidebar(page).choose(name, "More", "Submit to Marketplace");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Release notes").fill("Check a print proof");
+  await dialog.getByRole("button", { name: "Preview files" }).click();
+  await dialog.getByRole("button", { name: "Submit for review" }).click();
+  await expect(dialog).toBeHidden();
+  await fresh.call("agents.update", { id, instructions: "Unpublished changes" }, source);
+
+  await fresh.open(receiver, "/market?view=shared", target);
+  const queue = receiver.getByRole("region", { name: "Review queue" });
+  await queue.getByRole("button", { name: "Review version" }).click();
+  const review = receiver.getByRole("dialog", { name: "Review version" });
+  await review.getByRole("combobox", { name: /^Files \(/ }).click();
+  await receiver.getByRole("option", { name: "instructions.md" }).click();
+  await expect(review.locator("pre")).toHaveText(instructions);
+  await review.getByRole("combobox", { name: "Decision" }).click();
+  await receiver.getByRole("option", { name: "Approve and share" }).click();
+  await review.getByRole("checkbox").check();
+  await review.getByRole("button", { name: "Approve and share" }).click();
+  await expect(review).toBeHidden();
+  await receiver.getByRole("button", { name, exact: true }).click();
+  const install = { name: "Install", exact: true };
+  await receiver.getByRole("button", install).click();
+  await receiver
+    .getByRole("dialog", { name: "Install Spacing editor?" })
+    .getByRole("button", install)
+    .click();
+  await expect(receiver.getByRole("dialog", { name: "Spacing editor is installed" })).toBeVisible();
+  const team = (await fresh.call("agents.list", {}, target)) as Agent[];
+  const copy = team.find((a) => a.name === name)!;
+  expect(copy.id).not.toBe(id);
+  expect(await fresh.call("agents.get", { id: copy.id }, target)).toMatchObject({
+    instructions,
+    autonomy: "prepare",
+  });
+  expect(JSON.stringify(await fresh.call("conversations.list", {}, target))).not.toContain(
+    "Private print order",
+  );
+  await receiver.close();
+});
+
 test("Hindi drawer supports a nested move without clipping or exposing labels on disk", async ({
   app,
   page,
