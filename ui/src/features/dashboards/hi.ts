@@ -311,6 +311,21 @@ export const hi = {
   "Shared by link": "लिंक से साझा",
   "Start from": "यहाँ से शुरू करें",
   "Still getting the page ready": "पेज अभी तैयार हो रहा है",
+  "Update shared copy": "साझा कॉपी अपडेट करें",
+  "Replace the copy at the same link?": "इसी लिंक पर साझा कॉपी बदलें?",
+  "Review all pages, including reports and rows pinned from chat. Later edits stay private.":
+    "रिपोर्ट और चैट से पिन की गई पंक्तियों समेत सभी पेज देखें। बाद के बदलाव निजी रहेंगे।",
+  "Version {n} · Link created {date}": "संस्करण {n} · लिंक {date} को बना",
+  "Anyone with this link can read the new copy until you stop sharing.":
+    "साझा करना बंद करने तक इस लिंक वाला कोई भी व्यक्ति नई कॉपी पढ़ सकता है।",
+  "Readers need the same link and passcode. Access ends {date}.":
+    "पढ़ने के लिए वही लिंक और पासकोड चाहिए। पहुँच {date} को खत्म होगी।",
+  "I reviewed every page for these readers": "मैंने इन पाठकों के लिए हर पेज देख लिया है",
+  "Shared copy updated": "साझा कॉपी अपडेट हो गई",
+  "The dashboard or link changed. Review the new copy before sharing.":
+    "डैशबोर्ड या लिंक बदल गया है। साझा करने से पहले नई कॉपी देखें।",
+  "Several links are open. Stop sharing and create one link to update a single copy.":
+    "कई लिंक खुले हैं। एक ही कॉपी अपडेट करने के लिए साझा करना बंद करके एक लिंक बनाएँ।",
   "Stop sharing by link": "लिंक से साझा करना बंद करें",
   "The numbers changed": "आंकड़े बदल गए",
   "The page as it will be shared": "पेज जैसा साझा होगा",

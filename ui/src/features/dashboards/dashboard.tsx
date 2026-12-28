@@ -36,6 +36,7 @@ import { ChangeInWords } from "./ask";
 import { ReviewBoard, useReview } from "./review";
 import { Comments, Versions } from "./notes";
 import { ShareDialog } from "./share-dialog";
+import { ShareUpdate } from "./share-update";
 import { Widget } from "./widget";
 import { Present, Question } from "./present";
 import { useCan, useOwner } from "@/shell/role";
@@ -282,13 +283,20 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
 function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; openHistory: () => void }) {
   const now = useNow();
   const can = useCan();
-  const [sharing, setSharing] = useState(false);
+  const [sharing, setSharing] = useState<"new" | "update" | null>(null);
+  const closeShare = () => {
+    setSharing(null);
+    refresh();
+  };
   const { share, dialog } = useSendItem();
   const [doing, setDoing] = useState<"words" | "versions" | "talk" | "suggest" | "reviewers" | null>(null);
   const canReview = useReview();
   const hasReviewers = useHasAll(["dashboards.page_reviewers", "dashboards.set_page_reviewer"]);
   const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
-  const manageReviewers = hasReviewers && !me.error && me.data?.host_owner === true;
+  const host = !me.error && me.data?.host_owner === true;
+  const manageReviewers = hasReviewers && host;
+  const hasUpdate = useHasAll(["dashboards.update_link_preview", "dashboards.update_link"]);
+  const activeLink = d.published && (!d.protected_until || d.protected_until > now);
   const { query } = usePlace();
   const page = d.pages.find((p) => p.id === query.get("page")) ?? d.pages[0];
   const pageId = page?.id;
@@ -373,7 +381,16 @@ function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; 
             },
           "separator",
           !d.restricted &&
-            (d.published && (!d.protected_until || d.protected_until > now)
+            activeLink &&
+            canReport &&
+            host &&
+            hasUpdate && {
+              label: t("Update shared copy"),
+              disabled: unpublish.isPending,
+              onSelect: () => setSharing("update"),
+            },
+          !d.restricted &&
+            (activeLink
               ? can("dashboards.unpublish") && {
                   label: t("Stop sharing by link"),
                   hint: d.protected_until
@@ -387,7 +404,7 @@ function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; 
                 can("dashboards.publish_preview") && {
                   label: t("Share a read-only link"),
                   hint: t("Anyone with the link sees today's numbers"),
-                  onSelect: () => setSharing(true),
+                  onSelect: () => setSharing("new"),
                 }),
           can("dashboards.hold") && {
             label: mine ? t("Let agents change it") : t("Only I change it"),
@@ -420,14 +437,9 @@ function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; 
           refresh={refresh}
         />
       )}
-      {sharing && !d.restricted && (
-        <ShareDialog
-          d={d}
-          onClose={() => {
-            setSharing(false);
-            refresh();
-          }}
-        />
+      {sharing === "new" && !d.restricted && <ShareDialog d={d} onClose={closeShare} />}
+      {sharing === "update" && !d.restricted && host && hasUpdate && (
+        <ShareUpdate d={d} onClose={closeShare} />
       )}
     </>
   );

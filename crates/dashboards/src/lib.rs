@@ -9,6 +9,7 @@ mod discussion;
 pub mod doc;
 pub mod draft;
 mod history;
+mod link_update;
 pub mod measures;
 mod page_routine;
 mod question;
@@ -215,6 +216,7 @@ pub async fn page(c: &Ctx, d: &Dashboard) -> Result<(String, String)> {
 enum Stamp {
     Include,
     Omit,
+    Update,
 }
 
 async fn preview(
@@ -236,6 +238,10 @@ async fn preview(
         ));
     }
     let data = data(c, &printable, None).await?;
+    // Keep a working copy in place if any source is unavailable.
+    if matches!(stamp, Stamp::Update) && data.values().any(|v| v.get("error").is_some()) {
+        return Err(Error::invalid("Some widgets do not work yet, so nothing was saved."));
+    }
     let name = c.read(|db| Ok(chausar_kernel::base::workspace(db, &ws)?.name))?;
     let doc = Doc { title: d.title.clone(), pages: printable.pages };
     let mut stable = render::report(&doc, &data, &name, "");
@@ -247,9 +253,12 @@ async fn preview(
     if let Some(protection) = protection {
         stable.push_str(&format!(":passcode:{}", protection.duration()));
     }
-    let content = hash(&stable)[..16].to_string();
+    let mut content = hash(&stable);
+    if !matches!(stamp, Stamp::Update) {
+        content.truncate(16);
+    }
     let html = match stamp {
-        Stamp::Include => render::report(&doc, &data, &name, &when(&c.k, &ws)),
+        Stamp::Include | Stamp::Update => render::report(&doc, &data, &name, &when(&c.k, &ws)),
         Stamp::Omit => {
             stable.truncate(html_len);
             stable
@@ -400,6 +409,7 @@ impl Module for Dashboards {
         reports::register(o);
         reviewers::register(o);
         reader_state::register(o);
+        link_update::register(o);
         discussion::register(o);
         revision::register(o);
         o.add(
