@@ -237,11 +237,11 @@ fn candidates(tree: &Tree) -> Result<(Vec<(String, &Entry)>, usize)> {
     Ok((files, omitted))
 }
 
-async fn tree(
+async fn tree<F: Future<Output = Result<Vec<u8>>> + Send>(
     source: &Source,
     sha: &str,
     recursive: bool,
-    read: &impl AsyncFn(String, usize) -> Result<Vec<u8>>,
+    read: &(impl Fn(String, usize) -> F + Sync),
 ) -> Result<Tree> {
     let query = if recursive { "?recursive=1" } else { "" };
     let payload = read(source.api(&format!("trees/{sha}{query}")), MAX_TREE_BYTES).await?;
@@ -255,9 +255,9 @@ async fn tree(
     Ok(tree)
 }
 
-async fn snapshot(
+async fn snapshot<F: Future<Output = Result<Vec<u8>>> + Send>(
     source: Source,
-    read: &impl AsyncFn(String, usize) -> Result<Vec<u8>>,
+    read: &(impl Fn(String, usize) -> F + Sync),
 ) -> Result<RepositoryPreview> {
     let commit: Commit =
         serde_json::from_slice(&read(source.api(&format!("commits/{}", source.revision)), 256 * 1024).await?)
@@ -323,40 +323,43 @@ async fn preview(c: Ctx, input: RepositorySource) -> Result<RepositoryPreview> {
         .user_agent("Chausar")
         .build()
         .map_err(Error::internal)?;
-    snapshot(source, &async |url, limit| {
-        let unavailable = || {
-            Error::unavailable("Could not read this repository from GitHub.")
-                .recovery("Check that it is public and try again.")
-        };
-        // The only destination is the GitHub API. No redirects, cookies or authentication.
-        let mut response = client
-            .get(url)
-            .header(reqwest::header::ACCEPT, "application/vnd.github+json")
-            .send()
-            .await
-            .map_err(|_| unavailable())?;
-        match response.status().as_u16() {
-            200 => {}
-            404 => {
-                return Err(Error::new(
-                    Code::NotFound,
-                    "GitHub could not find this public repository or revision.",
-                ));
+    snapshot(source, &|url, limit| {
+        let client = &client;
+        async move {
+            let unavailable = || {
+                Error::unavailable("Could not read this repository from GitHub.")
+                    .recovery("Check that it is public and try again.")
+            };
+            // The only destination is the GitHub API. No redirects, cookies or authentication.
+            let mut response = client
+                .get(url)
+                .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+                .send()
+                .await
+                .map_err(|_| unavailable())?;
+            match response.status().as_u16() {
+                200 => {}
+                404 => {
+                    return Err(Error::new(
+                        Code::NotFound,
+                        "GitHub could not find this public repository or revision.",
+                    ));
+                }
+                403 | 429 => {
+                    return Err(Error::new(Code::RateLimited, "GitHub is limiting repository previews.")
+                        .recovery("Wait a few minutes and try again."));
+                }
+                _ => return Err(unavailable()),
             }
-            403 | 429 => {
-                return Err(Error::new(Code::RateLimited, "GitHub is limiting repository previews.")
-                    .recovery("Wait a few minutes and try again."));
+            let mut bytes = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
+                if bytes.len() + chunk.len() > limit {
+                    return Err(large());
+                }
+                bytes.extend_from_slice(&chunk);
             }
-            _ => return Err(unavailable()),
+            Ok(bytes)
         }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
-            if bytes.len() + chunk.len() > limit {
-                return Err(large());
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        Ok(bytes)
     })
     .await
 }
@@ -418,32 +421,35 @@ mod tests {
     async fn preview_reads_only_regular_blobs_from_the_pinned_subtree() {
         let source = Source::parse(input("https://github.com/fictional/tools", COMMIT, "samples")).unwrap();
         let calls = Mutex::new(vec![]);
-        let reviewed = snapshot(source, &async |url: String, _| {
-            let endpoint = url.strip_prefix("https://api.github.com/repos/fictional/tools/git/").unwrap();
-            calls.lock().unwrap().push(endpoint.to_owned());
-            let value = match endpoint {
-                x if x == format!("commits/{COMMIT}") => json!({"sha": COMMIT, "tree": {"sha": ROOT}}),
-                x if x == format!("trees/{ROOT}") => json!({"sha": ROOT, "truncated": false, "tree": [
-                    entry("samples", "tree", "040000", FOLDER),
-                    entry("other", "tree", "040000", "not-read"),
-                ]}),
-                x if x == format!("trees/{FOLDER}?recursive=1") => {
-                    json!({"sha": FOLDER, "truncated": false, "tree": [
-                        entry("skills/dates/SKILL.md", "blob", "100644", BLOB),
-                        entry(".mcp.json", "blob", "100644", BLOB),
-                        entry("skills/dates/linked.md", "blob", "120000", "not-read"),
-                        entry("skills/dates/program.md", "blob", "100755", "not-read"),
-                        entry("skills/dates/hooks/start.md", "blob", "100644", "not-read"),
-                        entry("skills/dates/submodule", "commit", "160000", "not-read"),
-                        entry("skills/dates/../escape.md", "blob", "100644", "not-read"),
-                    ]})
-                }
-                x if x == format!("blobs/{BLOB}") => {
-                    json!({"sha": BLOB, "encoding": "base64", "content": "dGVz\ndA=="})
-                }
-                _ => panic!("unexpected read: {endpoint}"),
-            };
-            Ok(serde_json::to_vec(&value).unwrap())
+        let reviewed = snapshot(source, &|url: String, _| {
+            let calls = &calls;
+            async move {
+                let endpoint = url.strip_prefix("https://api.github.com/repos/fictional/tools/git/").unwrap();
+                calls.lock().unwrap().push(endpoint.to_owned());
+                let value = match endpoint {
+                    x if x == format!("commits/{COMMIT}") => json!({"sha": COMMIT, "tree": {"sha": ROOT}}),
+                    x if x == format!("trees/{ROOT}") => json!({"sha": ROOT, "truncated": false, "tree": [
+                        entry("samples", "tree", "040000", FOLDER),
+                        entry("other", "tree", "040000", "not-read"),
+                    ]}),
+                    x if x == format!("trees/{FOLDER}?recursive=1") => {
+                        json!({"sha": FOLDER, "truncated": false, "tree": [
+                            entry("skills/dates/SKILL.md", "blob", "100644", BLOB),
+                            entry(".mcp.json", "blob", "100644", BLOB),
+                            entry("skills/dates/linked.md", "blob", "120000", "not-read"),
+                            entry("skills/dates/program.md", "blob", "100755", "not-read"),
+                            entry("skills/dates/hooks/start.md", "blob", "100644", "not-read"),
+                            entry("skills/dates/submodule", "commit", "160000", "not-read"),
+                            entry("skills/dates/../escape.md", "blob", "100644", "not-read"),
+                        ]})
+                    }
+                    x if x == format!("blobs/{BLOB}") => {
+                        json!({"sha": BLOB, "encoding": "base64", "content": "dGVz\ndA=="})
+                    }
+                    _ => panic!("unexpected read: {endpoint}"),
+                };
+                Ok(serde_json::to_vec(&value).unwrap())
+            }
         })
         .await
         .unwrap();
@@ -462,7 +468,7 @@ mod tests {
     async fn preview_refuses_a_moved_commit_or_a_truncated_tree() {
         for truncated in [false, true] {
             let source = Source::parse(input("https://github.com/fictional/tools", COMMIT, "")).unwrap();
-            let error = snapshot(source, &async |url: String, _| {
+            let error = snapshot(source, &|url: String, _| async move {
                 let value = if url.ends_with(COMMIT) {
                     json!({"sha": if truncated { COMMIT } else { BLOB }, "tree": {"sha": ROOT}})
                 } else if truncated && url.ends_with("?recursive=1") {
