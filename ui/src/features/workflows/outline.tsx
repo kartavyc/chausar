@@ -8,6 +8,7 @@ import { type Def, type Line, OUT, type Step, outline, portOf } from "./model";
 import type { Names } from "./names";
 import { type RunLook, asks, busy } from "./overlay";
 import { StepIcon } from "./step-icon";
+import { type AgentEdits, agentLabel } from "./agent-focus";
 import { detail, nameOf, stepState } from "./words";
 
 type Props = {
@@ -17,6 +18,7 @@ type Props = {
   problems?: WorkflowProblem[];
   selected: readonly string[];
   agentChanges?: readonly string[];
+  agentEdits?: AgentEdits;
   onSelect: (ids: string[]) => void;
   /** Leave out to look only. */
   onAdd?: (
@@ -121,9 +123,11 @@ function StepRow({
   problems,
   selected,
   agentChanges,
+  agentEdits,
   onSelect,
 }: Props & { step: Step }) {
   const run = look?.steps.get(step.id);
+  const label = agentLabel(step.id, agentChanges, agentEdits);
   const state = run && stepState(run);
   const problem =
     !look &&
@@ -146,16 +150,14 @@ function StepRow({
             : busy(run)
               ? "border-accent"
               : "border-line",
-        agentChanges?.includes(step.id) && "ring-2 ring-accent ring-offset-2",
+        label && "ring-2 ring-accent ring-offset-2",
         look && (!run || run.state === "skipped") && "opacity-55",
       )}
     >
       <StepIcon step={step} className="mt-0.5" />
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">{nameOf(step)}</span>
-        {agentChanges?.includes(step.id) && (
-          <span className="block text-sm text-accent-text">{t("Agent suggests a change")}</span>
-        )}
+        {label && <span className="block text-sm text-accent-text">{label}</span>}
         <span className="line-clamp-2 text-sm text-mute">{detail(step, def, names)}</span>
       </span>
       {state ? (

@@ -43,6 +43,7 @@ import {
 } from "./model";
 import type { Names } from "./names";
 import { type RunLook, asks } from "./overlay";
+import { type AgentEdits, agentLabel } from "./agent-focus";
 import { detail, nameOf } from "./words";
 
 type CardNode = FlowNode<CardData, "card">;
@@ -59,6 +60,7 @@ export type CanvasProps = {
   problems?: WorkflowProblem[];
   selected: readonly string[];
   agentChanges?: readonly string[];
+  agentEdits?: AgentEdits;
   onSelect: (ids: string[]) => void;
   /** Leave out to look only. */
   onChange?: (f: (d: Def) => Def, merge?: string) => void;
@@ -85,6 +87,7 @@ function Board({
   problems,
   selected,
   agentChanges,
+  agentEdits,
   onSelect,
   onChange,
   onAdd,
@@ -112,15 +115,16 @@ function Board({
     const { top, down } = verticalLinks(def);
     return def.nodes.map<CardNode>((step) => {
       const run = look?.steps.get(step.id);
+      const label = agentLabel(step.id, agentChanges, agentEdits);
       return {
         id: step.id,
         type: "card",
         position: step.position ?? { x: 0, y: 0 },
         selected: chosen.has(step.id),
-        ariaLabel: `${nameOf(step)}. ${detail(step, def, names)}${agentChanges?.includes(step.id) ? `. ${t("Agent suggests a change")}` : ""}`,
+        ariaLabel: `${nameOf(step)}. ${detail(step, def, names)}${label ? `. ${label}` : ""}`,
         data: {
           step,
-          agentChanged: agentChanges?.includes(step.id),
+          agentLabel: label,
           top: top.has(step.id),
           down: down.has(step.id),
           ports: waysOut(step).map((p) => ({ ...p, open: !joined.has(`${step.id}:${p.id}`) })),
@@ -131,7 +135,7 @@ function Board({
         },
       };
     });
-  }, [def, names, look, problems, selected, agentChanges]);
+  }, [def, names, look, problems, selected, agentChanges, agentEdits]);
 
   // React Flow measures cards and moves them while they are dragged; the definition has the rest.
   const [nodes, setNodes] = useState<CardNode[]>(built);

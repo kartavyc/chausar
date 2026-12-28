@@ -6,6 +6,7 @@ import { EngineError, asError } from "@/engine/client";
 import { connect } from "@/features/workflows/connections";
 import { judge, listDrafts, readDraft, scopeOf } from "@/features/workflows/drafts";
 import { type Def, defOf, remove } from "@/features/workflows/model";
+import { useAgentEdits } from "@/features/workflows/use-agent-edits";
 import { type Editing, useEditing } from "@/features/workflows/use-editing";
 
 /** A definition whose one visible difference is the trigger's title. */
@@ -21,6 +22,9 @@ const titleOf = (d: Def) => d.nodes[0]?.title;
 class FakeEngine {
   def = def("Saved");
   revision = 1;
+  history: { workflow_id: string; version: number; hash: string; by: string }[] = [];
+  previous?: WorkflowView;
+  canBrowse = true;
   versions: { def: Def; note?: string }[] = [{ def: this.def }];
   asked: string[] = [];
   /** Refuse saves with this code, or lose the answer after doing the work. */
@@ -32,6 +36,10 @@ class FakeEngine {
   view = (): WorkflowView =>
     ({
       id: "wfl_one",
+      workspace_id: workspace.id,
+      version: this.versions.length,
+      shown_version: this.versions.length,
+      hands: this.history.length ? [{ who: "agent:test", part: "wrote", autonomy: "suggest" }] : [],
       revision: this.revision,
       hash: "h" + this.revision,
       definition: structuredClone(this.def),
@@ -85,7 +93,11 @@ vi.mock("@/engine", () => ({
   useStatus: () => status,
   useCurrentServer: () => server,
   useWorkspace: () => workspace,
-  useOp: () => me,
+  useOp: (op: string) => {
+    if (op === "workflows.versions") return { data: engine.history };
+    if (op === "workflows.get") return { data: engine.previous };
+    return me;
+  },
 }));
 
 class Memory {
@@ -140,10 +152,13 @@ async function open() {
   roots.add(root);
   let view = engine.view();
   let editing: Editing;
+  let edits: ReturnType<typeof useAgentEdits>;
   function Probe({ shown }: { shown: WorkflowView }) {
     const value = useEditing(shown);
+    const marks = useAgentEdits(shown, value, engine.canBrowse);
     useEffect(() => {
       editing = value;
+      edits = marks;
     });
     return null;
   }
@@ -151,6 +166,7 @@ async function open() {
   await render();
   return {
     get: () => editing,
+    edits: () => edits,
     render,
     /** What the engine's events do: ask again and show the answer. */
     refresh: () => {
@@ -419,6 +435,83 @@ describe("autosave", () => {
     await act(() => screen.get().redo());
     await screen.wait();
     expect(engine.def.edges).toEqual([]);
+  });
+});
+
+describe("agent saves in an open editor", () => {
+  const entry = (by = "agent:test") => ({
+    workflow_id: "wfl_one",
+    version: engine.versions.length,
+    hash: engine.view().hash,
+    by,
+  });
+
+  it("waits for matching history, then follows new hashes in one version without writing", async () => {
+    engine.history = [entry()];
+    const screen = await open();
+    expect(screen.edits()).toBeUndefined();
+    engine.write(def("Renamed"));
+    await screen.refresh();
+    expect(screen.edits()).toBeUndefined();
+    engine.history = [entry("owner")];
+    await screen.render();
+    expect(screen.edits()).toBeUndefined();
+    engine.history = [entry()];
+    await screen.render();
+    expect(screen.edits()?.marks).toEqual(new Map([["start", "changed"]]));
+    engine.write(defOf({ nodes: [...engine.def.nodes, { id: "end", title: "Finish", kind: "end" }] }));
+    engine.history = [entry()];
+    await screen.refresh();
+    expect(screen.edits()?.marks).toEqual(new Map([["end", "added"]]));
+    engine.write({ ...engine.def, edges: [{ from: "start", to: "end" }] });
+    engine.history = [entry()];
+    await screen.refresh();
+    expect(Array.from(screen.edits()!.marks!.keys())).toEqual(["start", "end"]);
+    engine.write(def("Renamed"));
+    engine.history = [entry()];
+    await screen.refresh();
+    expect(screen.edits()?.message).toContain("An agent removed Finish.");
+    expect(screen.edits()?.marks).toEqual(new Map([["start", "changed"]]));
+    engine.canBrowse = false;
+    await screen.render();
+    expect(screen.edits()).toBeUndefined();
+    expect(saves()).toBe(0);
+  });
+
+  it("never labels the owner's intervening save as the agent's edit", async () => {
+    const screen = await open();
+    engine.write(def("Owner"));
+    const prior = entry("owner");
+    const previous = engine.view();
+    engine.write(defOf({ nodes: [...engine.def.nodes, { id: "end", kind: "end" }] }), "Agent");
+    engine.history = [entry(), prior];
+    await screen.refresh();
+    expect(screen.edits()).toBeUndefined();
+    engine.previous = { ...previous, hash: "stale" };
+    await screen.render();
+    expect(screen.edits()).toBeUndefined();
+    engine.previous = previous;
+    await screen.render();
+    expect(screen.edits()?.marks).toEqual(new Map([["end", "added"]]));
+  });
+
+  it("reports the agent's save separately while the owner's draft stays on screen", async () => {
+    const screen = await open();
+    await screen.type("Mine");
+    engine.write(def("Theirs"), "Agent");
+    engine.history = [entry()];
+    await screen.refresh();
+    expect(screen.edits()?.message).toContain("Your draft is unchanged.");
+    expect(screen.edits()?.marks).toBeUndefined();
+    await screen.wait();
+    expect(screen.get().saving).toBe("clash");
+    expect(titleOf(screen.get().def)).toBe("Mine");
+    expect(titleOf(engine.def)).toBe("Theirs");
+    expect(screen.edits()?.marks).toBeUndefined();
+    await act(() => screen.get().settle("theirs"));
+    expect(screen.edits()?.marks?.get("start")).toBe("changed");
+    await screen.type("A new draft");
+    expect(screen.edits()).toBeUndefined();
   });
 });
 

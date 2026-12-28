@@ -12,7 +12,7 @@ import { nameOf, stepState } from "./words";
 
 export type CardData = {
   step: Step;
-  agentChanged?: boolean;
+  agentLabel?: string;
   ports: (Port & { open: boolean })[];
   detail: string;
   top: boolean;
@@ -64,14 +64,12 @@ export function Card({ data, selected }: NodeProps & { data: CardData }) {
               : working
                 ? "border-accent"
                 : "border-line-strong",
-        data.agentChanged && "ring-2 ring-accent ring-offset-2",
+        data.agentLabel && "ring-2 ring-accent ring-offset-2",
         (idle || run?.state === "skipped") && "opacity-55",
       )}
     >
-      {data.agentChanged && (
-        <p className="border-b border-line px-3 py-1 text-sm text-accent-text">
-          {t("Agent suggests a change")}
-        </p>
+      {data.agentLabel && (
+        <p className="border-b border-line px-3 py-1 text-sm text-accent-text">{data.agentLabel}</p>
       )}
       {canEnter(step) && (
         <Handle

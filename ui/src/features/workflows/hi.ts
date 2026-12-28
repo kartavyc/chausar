@@ -19,6 +19,12 @@ export const hi = {
     "प्रकाशित करने से पहले कदमों और उनकी AI सेटिंग की जाँच करें।",
   "A separate AI needs an agent step outside a chat and only scheduled starts.":
     "अलग AI चुनने के लिए एजेंट का कदम चैट से बाहर हो और वर्कफ़्लो सिर्फ़ तय समय पर शुरू हो।",
+  "Added by an agent": "एजेंट ने जोड़ा",
+  "Changed by an agent": "एजेंट ने बदला",
+  "An agent updated {steps}.": "एजेंट ने {steps} में बदलाव किया है।",
+  "An agent removed {steps}.": "एजेंट ने {steps} हटा दिए हैं।",
+  "An agent updated the workflow.": "एजेंट ने वर्कफ़्लो में बदलाव किया है।",
+  "Your draft is unchanged.": "आपका मसौदा वैसा ही है।",
   "Agent suggests a change": "एजेंट ने बदलाव सुझाया है",
   "Changes the agent is considering": "एजेंट जिन बदलावों पर विचार कर रहा है",
   "The workflow changed while the agent was writing. Ask again to review a fresh suggestion.":

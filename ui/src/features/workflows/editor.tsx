@@ -55,6 +55,7 @@ import { StepPanel, type Tab } from "./step-panel";
 import { TestsSide } from "./tests-side";
 import { problemWords } from "./tool-input-words";
 import type { ToolDrafts } from "./typed-tool-input";
+import { useAgentEdits } from "./use-agent-edits";
 import { useEditing } from "./use-editing";
 import { VersionPreview } from "./version-preview";
 import { VersionsSide } from "./versions-side";
@@ -101,6 +102,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
   const [preview, setPreview] = useState<{ version: number; hash: string; draft: Def } | null>(null);
   const workspace = useWorkspace();
   const canBrowse = useMay("workflows.versions") && w.workspace_id === workspace.id;
+  const edits = useAgentEdits(w, e, canBrowse);
   const canRestore = useMay("workflows.restore") && w.state !== "archived";
   const [palette, setPalette] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -419,6 +421,16 @@ function Editor({ view: w }: { view: WorkflowView }) {
           )}
           <KeptCopies editing={e} />
           {notOwners(w.hands) && <Hands view={w} names={names} />}
+          <p
+            role="status"
+            className={
+              edits?.visible
+                ? "max-h-20 overflow-auto border-b border-line px-4 py-2 text-sm wrap-anywhere"
+                : "sr-only"
+            }
+          >
+            {edits && <span key={w.revision}>{edits.message}</span>}
+          </p>
           {run && (
             <RunStrip
               query={shown}
@@ -440,6 +452,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
                 problems={shownProblems}
                 selected={selected}
                 agentChanges={agentChanges}
+                agentEdits={edits?.marks}
                 onSelect={select}
                 onChange={change}
                 drag={drag}
@@ -455,6 +468,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
                   problems={shownProblems}
                   selected={selected}
                   agentChanges={agentChanges}
+                  agentEdits={edits?.marks}
                   onSelect={select}
                   onAdd={(place, anchor) => setAdding({ def, place, anchor })}
                 />

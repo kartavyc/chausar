@@ -1,4 +1,5 @@
 import type { WorkflowDraft } from "@/contracts";
+import { t } from "@/i18n";
 import { sameValue } from "./drafts";
 import { type Def, find } from "./model";
 
@@ -20,4 +21,13 @@ export function agentFocus(base: Def, current: Def, draft: WorkflowDraft): strin
         .map((c) => c.node as string),
     ),
   ];
+}
+
+export type AgentEdits = ReadonlyMap<string, "added" | "changed">;
+
+export function agentLabel(id: string, suggestions?: readonly string[], edits?: AgentEdits) {
+  if (suggestions?.includes(id)) return t("Agent suggests a change");
+  const edit = edits?.get(id);
+  if (edit === "added") return t("Added by an agent");
+  if (edit === "changed") return t("Changed by an agent");
 }
