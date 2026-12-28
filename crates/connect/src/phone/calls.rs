@@ -199,6 +199,9 @@ fn history(c: &Ctx, l: &PhoneLine, calls: Vec<PhoneCall>) -> Result<PhoneHistory
             |r| r.get(0),
         )?)
     })?;
+    for call in &calls {
+        super::conversation::observed(c, call);
+    }
     Ok(PhoneHistory {
         calls,
         unresolved: unresolved(c)?,
@@ -216,7 +219,10 @@ pub(super) fn unresolved(c: &Ctx) -> Result<bool> {
     c.read(|db| {
         let pending = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=?
-                AND tool IN ('phone.speak','phone.end','phone.reply') AND state IN ('sending','uncertain'))",
+                AND tool IN ('phone.speak','phone.end','phone.reply') AND state IN ('sending','uncertain')
+                AND NOT (tool='phone.speak' AND state='uncertain' AND key LIKE 'verified:phone.speak:%'
+                    AND json_extract(request,'$.incoming_sid') IS NULL
+                    AND json_type(response,'$.abandoned_at') IS 'integer'))",
             [ws],
             |r| r.get(0),
         )?;

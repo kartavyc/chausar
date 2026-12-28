@@ -7,6 +7,7 @@ import { language, t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Input, Load, Select, Time, money } from "@/kit";
 import { useOwner } from "@/shell/role";
+import { PhoneAbandon, usePhoneAbandonAvailable } from "./phone-abandon";
 import {
   ConversationDisclosure,
   type ConversationKey,
@@ -46,12 +47,22 @@ export function PhoneEntry() {
 
 function PhonePanel({ close }: { close: () => void }) {
   const line = useOp("phone.line", {}, { topics: ["phone"] });
+  const canAbandon = usePhoneAbandonAvailable();
   const refresh = () => void line.refetch();
   return (
     <Dialog title={t("Phone calls")} width="lg" open onOpenChange={(v) => !v && close()}>
-      <Load query={line}>
-        {(l) => (l ? <Desk key={l.id} line={l} refresh={refresh} /> : <PhoneSetup refresh={refresh} />)}
-      </Load>
+      <div className="flex flex-col gap-4">
+        {canAbandon && <PhoneAbandon />}
+        <Load query={line}>
+          {(l) =>
+            l ? (
+              <Desk key={l.id} line={l} refresh={refresh} canAbandon={canAbandon} />
+            ) : (
+              <PhoneSetup refresh={refresh} />
+            )
+          }
+        </Load>
+      </div>
     </Dialog>
   );
 }
@@ -79,11 +90,11 @@ function status(s: string) {
 
 const live = (call: PhoneCall) => ["queued", "ringing", "in-progress"].includes(call.status);
 
-function Desk({ line, refresh }: { line: PhoneLine; refresh: () => void }) {
+function Desk({ line, refresh, canAbandon }: { line: PhoneLine; refresh: () => void; canAbandon: boolean }) {
   const [confirm, setConfirm] = useState(false);
   const [answer, reply] = useState<PhoneParties>();
   const [accepted, show] = useState<PhoneCall>();
-  const [conversation, setConversation] = useState<ConversationKey>();
+  const [conversation, setConversation] = useState<ConversationKey & { sid: string }>();
   const watch = accepted && live(accepted) ? accepted.parties : undefined;
   // Phone numbers, watches and live controls should not remain cached when
   // the owner closes the panel or changes which call to follow.
@@ -101,6 +112,12 @@ function Desk({ line, refresh }: { line: PhoneLine; refresh: () => void }) {
   const end = useAction("phone.end", { onSuccess: update, quiet: true });
   const disconnect = useAction("phone.disconnect", { onSuccess: refresh });
   const data = history.data;
+  const verification = data?.recovery?.filter(
+    (offer) => !canAbandon || offer.proof === "ready" || offer.proof === "unavailable",
+  );
+  const callEnded =
+    (accepted && conversation?.sid === accepted.parties.sid && !live(accepted)) ||
+    data?.calls.some((call) => conversation?.sid === call.parties.sid && !live(call));
   const current = data?.calls.find((row) => row.parties.sid === accepted?.parties.sid);
   // Never carry an erased or finished call into the next query. Switch back
   // to the ordinary list before painting stale details or enabling actions.
@@ -161,10 +178,10 @@ function Desk({ line, refresh }: { line: PhoneLine; refresh: () => void }) {
         </Button>
       </div>
       {history.error && <ErrorNote error={history.error} />}
-      {data && !!data.recovery?.length && (
+      {!!verification?.length && (
         <PhoneRecovery
           line={line.id}
-          offers={data.recovery}
+          offers={verification}
           recovered={update}
           refresh={() => void history.refetch()}
         />
@@ -172,7 +189,7 @@ function Desk({ line, refresh }: { line: PhoneLine; refresh: () => void }) {
       {data?.unresolved && !data.recovery?.length && (
         <p role="alert">
           {t(
-            "A phone request has no confirmed result. Check Twilio and the receipt in Activity before trying again.",
+            "A phone request has no confirmed result. Check the receipt in Activity and the call in Twilio.",
           )}
         </p>
       )}
@@ -184,7 +201,8 @@ function Desk({ line, refresh }: { line: PhoneLine; refresh: () => void }) {
       {conversation ? (
         <PhoneConversation
           key={conversation.review_id}
-          target={conversation}
+          target={{ line_id: conversation.line_id, review_id: conversation.review_id }}
+          callEnded={callEnded}
           close={() => setConversation(undefined)}
           updated={update}
         />
@@ -198,7 +216,7 @@ function Desk({ line, refresh }: { line: PhoneLine; refresh: () => void }) {
           update={(call, review) => {
             update(call);
             if (review.conversation_prompts && live(call)) {
-              setConversation({ line_id: line.id, review_id: review.review_id });
+              setConversation({ line_id: line.id, review_id: review.review_id, sid: call.parties.sid });
             }
           }}
         />

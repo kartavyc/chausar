@@ -7,7 +7,8 @@ use super::calls::{PhoneCall, PhoneParties};
 use super::receipt_recovery::{self, Callback};
 use super::review::{self, PhoneLanguage, PhoneMessage, PhoneReview};
 use super::{PhoneLine, changed, line, media, token_name};
-use chausar_kernel::{Code, Ctx, DONE, Done, Empty, Error, Kernel, Ms, Op, Result, SECOND, Setup};
+use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
+use chausar_kernel::{Code, Ctx, DONE, Done, Empty, Error, Kernel, Ms, Op, Result, SECOND, Setup, Tx};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -62,30 +63,26 @@ struct Grant {
 }
 
 impl Grant {
-    async fn allowed(&self, c: &Ctx) -> Result<()> {
-        let ws = c.workspace()?;
-        if c.k.is_forgotten(ws, std::slice::from_ref(&self.message.peer), None)?[0]
-            || review::consent(c, &self.message).await? != self.consent_id
-        {
-            return Err(stale());
-        }
-        Ok(())
-    }
-
-    fn matches(&self, event: &Callback) -> bool {
+    fn callback_matches(&self, event: &Callback) -> bool {
         self.line.account == event.account
-            && self.parties.sid == event.call
+            && (self.parties.sid.is_empty() || self.parties.sid == event.call)
             && self.parties.from == event.from
             && self.parties.to == event.to
+    }
+
+    fn same_parties(&self, other: &PhoneParties) -> bool {
+        self.parties.line_id == other.line_id
+            && self.parties.from == other.from
+            && self.parties.to == other.to
     }
 }
 
 enum Phase {
     Dialing,
     Consent,
-    Listening,
+    Listening { consent: [u8; 32] },
     Finished,
-    Reply { text: String, review_hash: Option<String> },
+    Reply { text: String, speech: [u8; 32], review_hash: Option<String> },
 }
 
 struct Session {
@@ -107,13 +104,45 @@ impl Session {
     }
 
     fn valid(&self, c: &Ctx, ws: &str) -> bool {
-        !self.expired(&c.k)
-            && !c.cancel.is_cancelled()
-            && !c.k.stopping().is_cancelled()
+        !c.k.stopping().is_cancelled()
             && media::workspace_revision(c, ws).is_ok_and(|rev| rev == self.revision)
             && line(c).is_ok_and(|line| line.as_ref() == Some(&self.grant.line))
             && receipt_recovery::origin(c).as_ref() == Some(&self.grant.origin)
             && c.k.vault().get(&token_name(&self.grant.line.id)).is_ok_and(|token| token.is_some())
+            && !self.expired(&c.k)
+    }
+
+    // The exact dial receipt proves the SID even if Twilio's create request
+    // is still waiting for its HTTP acknowledgement.
+    fn proved_call(&self, db: &Connection, ws: &str) -> Result<Option<String>> {
+        let parties = &self.grant.parties;
+        Ok(db
+            .query_row(
+                "SELECT CASE state WHEN 'sending' THEN json_extract(response,'$.callback_sid')
+                               ELSE json_extract(response,'$.parties.sid') END
+             FROM receipts WHERE workspace_id=?1 AND tool='phone.speak' AND key=?2
+                AND json_extract(request,'$.line_id')=?3 AND json_extract(request,'$.callback_review')=?4
+                AND json_extract(request,'$.from')=?5 AND json_extract(request,'$.to')=?6
+                AND json_extract(request,'$.incoming_sid') IS NULL
+                AND ((state='sending' AND json_type(response,'$.callback_sid')='text'
+                        AND json_type(response,'$.callback_conflict') IS NULL)
+                    OR (state='confirmed' AND json_type(response,'$.parties.sid')='text'
+                        AND json_extract(response,'$.status') IN ('queued','ringing','in-progress')))",
+                params![
+                    ws,
+                    format!("verified:phone.speak:{}", self.grant.consent_id),
+                    parties.line_id,
+                    self.review_id,
+                    parties.from,
+                    parties.to,
+                ],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    fn proves_call(&self, db: &Connection, ws: &str, sid: &str) -> Result<bool> {
+        Ok(self.proved_call(db, ws)?.as_deref() == Some(sid))
     }
 }
 
@@ -142,12 +171,47 @@ impl Sessions {
             entries.remove(ws);
             return Err(stale());
         }
+        if c.cancel.is_cancelled() {
+            return Err(stale());
+        }
         f(session)
     }
 
-    fn remove(&self, keep: impl Fn(&str, &Session) -> bool) {
+    async fn authorized<T>(
+        &self,
+        c: &Ctx,
+        key: &ConversationKey,
+        grant: &Grant,
+        f: impl FnOnce(&Tx, &mut Session) -> Result<T>,
+    ) -> Result<T> {
+        let ws = c.workspace()?;
+        match review::with_consent(c, &grant.message, |tx, id| {
+            if id != grant.consent_id {
+                return Err(stale());
+            }
+            Ok(self.change(c, key, |s| {
+                if !s.grant.parties.sid.is_empty() && !s.proves_call(tx, ws, &s.grant.parties.sid)? {
+                    return Ok(None);
+                }
+                f(tx, s).map(Some)
+            }))
+        })
+        .await
+        {
+            Ok(Ok(Some(result))) => Ok(result),
+            Ok(Err(error)) => Err(error),
+            result => {
+                if !c.cancel.is_cancelled() {
+                    self.forget(ws, key);
+                }
+                Err(result.err().unwrap_or_else(stale))
+            }
+        }
+    }
+
+    fn remove(&self, matches: impl Fn(&str, &Session) -> bool) {
         if let Ok(mut entries) = self.lock() {
-            entries.retain(|ws, s| !keep(ws, s));
+            entries.retain(|ws, s| !matches(ws, s));
         }
     }
 
@@ -225,14 +289,19 @@ pub(super) fn dial_result(c: &Ctx, review: &PhoneReview, call: Option<&PhoneCall
     let key =
         ConversationKey { line_id: review.request.line_id.clone(), review_id: review.review_id.clone() };
     if let Some(call) = call
+        && !call.incoming
         && matches!(call.status.as_str(), "queued" | "ringing" | "in-progress")
         && sessions
             .change(c, &key, |session| {
-                if !matches!(session.phase, Phase::Dialing) {
+                let sid = &session.grant.parties.sid;
+                if !session.grant.same_parties(&call.parties) || (!sid.is_empty() && sid != &call.parties.sid)
+                {
                     return Err(stale());
                 }
-                session.grant.parties.sid.clone_from(&call.parties.sid);
-                session.phase = Phase::Consent;
+                if matches!(session.phase, Phase::Dialing) {
+                    session.grant.parties.sid.clone_from(&call.parties.sid);
+                    session.phase = Phase::Consent;
+                }
                 Ok(())
             })
             .is_ok()
@@ -244,7 +313,25 @@ pub(super) fn dial_result(c: &Ctx, review: &PhoneReview, call: Option<&PhoneCall
 
 pub(super) fn completed(k: &Kernel, line: &str, review: &str, event: &Callback) {
     if let Ok(sessions) = Sessions::find(k) {
-        sessions.remove(|_, s| s.grant.line.id == line && s.review_id == review && s.grant.matches(event));
+        sessions.remove(|_, s| {
+            s.grant.line.id == line && s.review_id == review && s.grant.callback_matches(event)
+        });
+    }
+}
+
+// This receives only calls verified by the history operation against this line and workspace.
+pub(super) fn observed(c: &Ctx, call: &PhoneCall) {
+    if call.incoming || matches!(call.status.as_str(), "queued" | "ringing" | "in-progress") {
+        return;
+    }
+    if let (Ok(ws), Ok(sessions)) = (c.workspace(), Sessions::find(&c.k)) {
+        sessions.remove(|workspace, s| {
+            workspace == ws
+                && (s.grant.parties == call.parties
+                    || (s.grant.parties.sid.is_empty()
+                        && s.grant.same_parties(&call.parties)
+                        && c.read(|db| s.proves_call(db, ws, &call.parties.sid)).unwrap_or(false)))
+        });
     }
 }
 

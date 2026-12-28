@@ -4,11 +4,18 @@ use super::calls::{self, PhoneCall, PhoneParties};
 use super::{Api, PhoneLine, changed, load, lock, number, owner};
 use super::{conversation, receipt_recovery};
 use crate::{content_hash, inbox};
-use chausar_kernel::rusqlite::params;
-use chausar_kernel::{Code, Ctx, DAY, Dispatch, Error, Facts, MINUTE, Money, Ms, Result, address, new_id};
+use chausar_kernel::rusqlite::{Connection, params};
+use chausar_kernel::{
+    Code, Ctx, DAY, Dispatch, Error, Facts, MINUTE, Money, Ms, Result, Tx, address, hold, new_id,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::future::{Future, poll_fn};
+use std::pin::pin;
+use std::task::{Context, Poll};
+
+pub(super) const OUTGOING_REVIEW_TTL: Ms = 5 * MINUTE;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -81,40 +88,43 @@ fn stale() -> Error {
     Error::conflict("This call needs a fresh review. Check the number, words and price again.")
 }
 
-fn local_checks(c: &Ctx, m: &PhoneMessage) -> Result<()> {
-    let ws = owner(c)?;
-    if c.k.is_held(ws) {
+fn local_checks(db: &Connection, ws: &str, m: &PhoneMessage, now: Ms) -> Result<()> {
+    if hold::is_held(db, ws)? {
         return Err(Error::new(Code::NotAllowedNow, "Wake this workspace before using phone calls."));
     }
     let key = address::key_in(&m.peer, None)?;
-    c.read(|db| {
-        let settings = inbox::settings(db, ws)?;
-        if m.incoming_sid.is_none()
-            && let Some((from, to)) = settings.quiet_from.zip(settings.quiet_to)
-            && (inbox::rules::Quiet { from, to }).contains(&inbox::timezone(db, ws), c.k.now())
-        {
-            return Err(Error::new(Code::NotAllowedNow, "Quiet hours are on. Review the call later."));
+    let settings = inbox::settings(db, ws)?;
+    if m.incoming_sid.is_none()
+        && let Some((from, to)) = settings.quiet_from.zip(settings.quiet_to)
+        && (inbox::rules::Quiet { from, to }).contains(&inbox::timezone(db, ws), now)
+    {
+        return Err(Error::new(Code::NotAllowedNow, "Quiet hours are on. Review the call later."));
+    }
+    let code = address::calling_code_of(db, ws)?;
+    let mut stmt = db.prepare(
+        "SELECT i.address, i.channel FROM inbox_identities i
+         JOIN inbox_people p ON i.person_id=p.id
+         WHERE p.workspace_id=?1 AND i.workspace_id=?1
+           AND (p.opted_out_at IS NOT NULL OR p.forgotten_at IS NOT NULL)",
+    )?;
+    let rows = stmt.query_map([ws], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    for row in rows {
+        let (raw, channel) = row?;
+        if address::Address::parse_in(&raw, Some(&channel), code).is_ok_and(|a| a.key() == key) {
+            return Err(no_contact());
         }
-        let code = address::calling_code_of(db, ws)?;
-        let mut stmt = db.prepare(
-            "SELECT i.address, i.channel FROM inbox_identities i
-             JOIN inbox_people p ON i.person_id=p.id
-             WHERE p.workspace_id=?1 AND i.workspace_id=?1
-               AND (p.opted_out_at IS NOT NULL OR p.forgotten_at IS NOT NULL)",
-        )?;
-        let rows = stmt.query_map([ws], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-        for row in rows {
-            let (raw, channel) = row?;
-            if address::Address::parse_in(&raw, Some(&channel), code).is_ok_and(|a| a.key() == key) {
-                return Err(no_contact());
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
-pub(super) async fn consent(c: &Ctx, m: &PhoneMessage) -> Result<String> {
-    local_checks(c, m)?;
+struct Consent {
+    id: String,
+    valid_until: Option<Ms>,
+}
+
+async fn consent(c: &Ctx, m: &PhoneMessage) -> Result<Consent> {
+    let ws = owner(c)?;
+    c.read(|db| local_checks(db, ws, m, c.k.now()))?;
     let barred = c.call("suppression.check", json!({"addresses":[m.peer],"channel":"call"})).await?;
     if barred[0]["suppressed"] != false {
         return Err(no_contact());
@@ -133,7 +143,69 @@ pub(super) async fn consent(c: &Ctx, m: &PhoneMessage) -> Result<String> {
             "Record their own agreement to a service call at this number first.",
         ));
     }
-    row["id"].as_str().map(str::to_owned).ok_or_else(stale)
+    Ok(Consent {
+        id: row["id"].as_str().ok_or_else(stale)?.into(),
+        valid_until: serde_json::from_value(row["valid_until"].clone())?,
+    })
+}
+
+// Keep the existing outreach rules. Both operation results must describe the
+// same committed database state, and that state must still hold at the action.
+pub(super) async fn with_consent<T>(
+    c: &Ctx,
+    m: &PhoneMessage,
+    mut action: impl FnOnce(&Tx, &str) -> Result<T>,
+) -> Result<T> {
+    let ws = owner(c)?;
+    let observer = c.k.db().observe_commits()?;
+    for _ in 0..5 {
+        let version = observer.version()?;
+        let proof = consent(c, m).await;
+        match c.k.db().write_as(&c.actor.to_string(), |tx| {
+            if observer.version()? != version {
+                return Ok(Err(action));
+            }
+            let proof = proof?;
+            local_checks(tx, ws, m, c.k.now())?;
+            if c.cancel.is_cancelled()
+                || c.k.stopping().is_cancelled()
+                || proof.valid_until.is_some_and(|until| c.k.now() >= until)
+            {
+                return Err(stale());
+            }
+            Ok(Ok(action(tx, &proof.id)?))
+        })? {
+            Ok(result) => return Ok(result),
+            Err(retry) => action = retry,
+        }
+        tokio::task::yield_now().await;
+    }
+    Err(stale())
+}
+
+pub(super) async fn dispatch(
+    c: &Ctx,
+    m: &PhoneMessage,
+    ready: impl FnOnce(&str) -> Result<()>,
+    send: impl Future<Output = Dispatch>,
+) -> Dispatch {
+    let mut send = pin!(send);
+    let waker = poll_fn(|cx| Poll::Ready(cx.waker().clone())).await;
+    // Admit and start the request while the consent check still holds the
+    // database writer. Await the provider response with the writer released.
+    let mut started = None;
+    let gate = with_consent(c, m, |_, id| {
+        ready(id)?;
+        started = Some(send.as_mut().poll(&mut Context::from_waker(&waker)));
+        Ok(())
+    })
+    .await;
+    // Once polled, a local transaction error cannot prove the request stayed here.
+    match started {
+        Some(Poll::Pending) => send.await,
+        Some(Poll::Ready(result)) => result,
+        None => Dispatch::Rejected(gate.err().unwrap_or_else(stale)),
+    }
 }
 
 fn available(c: &Ctx, consent_id: &str, m: &PhoneMessage) -> Result<()> {
@@ -144,7 +216,8 @@ fn available(c: &Ctx, consent_id: &str, m: &PhoneMessage) -> Result<()> {
     c.read(|db| {
         let used: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=? AND tool='phone.speak'
-              AND ((key IN (?,?) AND (state='confirmed' OR (? AND state='not_done')))
+              AND ((key IN (?,?) AND (state='confirmed' OR (? AND state='not_done')
+                                OR (state='uncertain' AND json_type(response,'$.abandoned_at')='integer')))
                 OR (state='confirmed' AND json_extract(request,'$.incoming_sid')=?)))",
             params![
                 ws,
@@ -161,7 +234,8 @@ fn available(c: &Ctx, consent_id: &str, m: &PhoneMessage) -> Result<()> {
         // A retry or an owner's settlement can confirm an older receipt today.
         let count: i64 = db.query_row(
             "SELECT count(*) FROM receipts WHERE workspace_id=? AND tool='phone.speak'
-              AND state='confirmed' AND updated_at>?",
+              AND (state='confirmed' OR (state='uncertain' AND json_type(response,'$.abandoned_at')='integer'))
+              AND updated_at>?",
             params![ws, c.k.now() - DAY],
             |r| r.get(0),
         )?;
@@ -198,7 +272,7 @@ async fn quote(
             "Enter one different full number starting with + and a single line of up to 300 characters.",
         ));
     }
-    let consent_id = consent(c, &m).await?;
+    let consent_id = consent(c, &m).await?.id;
     available(c, &consent_id, &m)?;
     if api.verify(&l.number, l.incoming).await? != l.number_sid {
         return Err(changed());
@@ -246,7 +320,7 @@ pub(super) async fn review(c: Ctx, m: PhoneMessage) -> Result<PhoneReview> {
     }
     let _guard = lock(&c).await?;
     let (l, api) = load(&c, &m.line_id)?;
-    let q = quote(&c, &l, &api, m, new_id("phr"), c.k.now() + 5 * MINUTE).await?;
+    let q = quote(&c, &l, &api, m, new_id("phr"), c.k.now() + OUTGOING_REVIEW_TTL).await?;
     let ws = owner(&c)?;
     c.write(|tx| {
         if tx.execute(
@@ -344,21 +418,21 @@ pub(super) async fn speak(c: Ctx, q: PhoneReview) -> Result<PhoneCall> {
             &format!("{prefix}:{}", q.consent_id),
             "One automated service message by phone",
             request,
-            || async {
-                // Live checks and the receipt itself can take time. No further network
-                // reads between this final consent check and the one permitted POST.
-                match consent(&c, m).await {
-                    Ok(id) if id == q.consent_id && c.k.now() < q.expires_at => {
-                        if m.listen
-                            && let Err(error) = conversation::reserve(&c, &l, &q)
-                        {
-                            return Dispatch::Rejected(error);
+            || {
+                dispatch(
+                    &c,
+                    m,
+                    |id| {
+                        if id != q.consent_id || c.k.now() >= q.expires_at {
+                            return Err(stale());
                         }
-                        calls::submit(req, &l, &p, false).await
-                    }
-                    Ok(_) => Dispatch::Rejected(stale()),
-                    Err(e) => Dispatch::Rejected(e),
-                }
+                        if m.listen {
+                            conversation::reserve(&c, &l, &q)?;
+                        }
+                        Ok(())
+                    },
+                    calls::submit(req, &l, &p, false),
+                )
             },
         )
         .await;

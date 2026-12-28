@@ -7,10 +7,12 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use chausar_kernel::{Actor, Ctx, Kernel, Result};
+use sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
 
 const HANGUP: &str = "<Response><Hangup/></Response>";
 const WAIT: &str = r#"<Response><Pause length="25"/><Hangup/></Response>"#;
+const PROOF_WAIT: Duration = Duration::from_secs(1);
 
 pub(in crate::phone) fn opening(
     c: &Ctx,
@@ -55,6 +57,33 @@ fn xml(body: impl IntoResponse) -> Response {
         .into_response()
 }
 
+async fn await_dial_proof(
+    c: &Ctx,
+    sessions: &Sessions,
+    key: &ConversationKey,
+    event: &Callback,
+) -> Result<()> {
+    let ws = c.workspace()?;
+    // Gather and the initiated callback are independent provider requests.
+    // Give the receipt a short window to acquire its independent SID evidence.
+    tokio::time::timeout(PROOF_WAIT, async {
+        loop {
+            let proved = sessions.change(c, key, |s| {
+                if !s.grant.callback_matches(event) {
+                    return Err(stale());
+                }
+                c.read(|db| s.proved_call(db, ws))
+            })?;
+            if let Some(sid) = proved {
+                return if sid == event.call { Ok(()) } else { Err(stale()) };
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .map_err(|_| stale())?
+}
+
 async fn receive(
     State(k): State<Kernel>,
     Path((line, review, step)): Path<(String, String, String)>,
@@ -86,58 +115,70 @@ async fn gather(
     let ws = sessions
         .lock()?
         .iter()
-        .find(|(_, s)| s.matches(&key) && s.grant.matches(event))
+        .find(|(_, s)| s.matches(&key) && s.grant.callback_matches(event))
         .map(|(ws, _)| ws.clone())
         .ok_or_else(stale)?;
     // The reviewed grant supplies the workspace and parties. The webhook can
     // read their current consent but cannot choose an operation or its input.
     let c = k.ctx(Actor::Owner, Some(&ws));
-    let grant = sessions.change(&c, &key, |session| match (step, &session.phase) {
-        ("consent", Phase::Consent) | ("reply", Phase::Listening) => Ok(session.grant.clone()),
-        _ => Err(stale()),
-    })?;
-    if let Err(error) = grant.allowed(&c).await {
-        sessions.forget(&ws, &key);
-        return Err(error);
+    let grant = sessions.change(&c, &key, |s| Ok(s.grant.clone()))?;
+    if step == "consent" && grant.parties.sid.is_empty() {
+        await_dial_proof(&c, &sessions, &key, event).await?;
     }
-    let (Ok(digits), Ok(speech)) = (field(body, "Digits"), field(body, "SpeechResult")) else {
-        sessions.forget(&ws, &key);
-        return Err(changed());
-    };
-    if step == "consent" {
-        if digits.as_deref() != Some("1") || speech.is_some() {
-            sessions.forget(&ws, &key);
-            return Ok(xml(HANGUP));
-        }
-        let xml = xml(listen(&c, &key, &grant)?);
-        sessions.change(&c, &key, |s| {
-            if !matches!(s.phase, Phase::Consent) {
+    let fingerprint: [u8; 32] = Sha256::digest(body).into();
+    let (response, deadline) = sessions
+        .authorized(&c, &key, &grant, |tx, s| {
+            if !s.grant.callback_matches(event) {
                 return Err(stale());
             }
-            s.phase = Phase::Listening;
-            Ok(())
-        })?;
-        return Ok(xml);
-    }
+            match (step, &s.phase) {
+                ("consent", Phase::Listening { consent }) if *consent == fingerprint => {
+                    return Ok((listen(&c, &key, &s.grant)?, None));
+                }
+                ("reply", Phase::Reply { speech, .. }) if *speech == fingerprint => {
+                    return Ok((WAIT.into(), None));
+                }
+                ("consent", Phase::Dialing | Phase::Consent) => {
+                    if s.grant.parties.sid.is_empty() && !s.proves_call(tx, &ws, &event.call)? {
+                        return Err(stale());
+                    }
+                }
+                ("reply", Phase::Listening { .. }) => {}
+                _ => return Err(stale()),
+            }
 
-    let Some(text) = speech.as_deref().map(str::trim).filter(|text| {
-        digits.is_none() && !text.contains('\u{fffd}') && PhoneLanguage::valid_words(text, 600)
-    }) else {
+            if let (Ok(digits), Ok(speech)) = (field(body, "Digits"), field(body, "SpeechResult")) {
+                if step == "consent" && digits.as_deref() == Some("1") && speech.is_none() {
+                    let response = listen(&c, &key, &s.grant)?;
+                    s.grant.parties.sid.clone_from(&event.call);
+                    s.phase = Phase::Listening { consent: fingerprint };
+                    return Ok((response, None));
+                }
+                if step == "reply"
+                    && digits.is_none()
+                    && let Some(text) = speech
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|text| !text.contains('\u{fffd}') && PhoneLanguage::valid_words(text, 600))
+                {
+                    s.phase = Phase::Reply { text: text.into(), speech: fingerprint, review_hash: None };
+                    let deadline = Instant::now() + Duration::from_millis(REVIEW_TIME as u64);
+                    s.deadline = s.deadline.min(deadline);
+                    s.expires_at = s.expires_at.min(k.now() + REVIEW_TIME);
+                    return Ok((WAIT.into(), Some(s.deadline)));
+                }
+            }
+            s.phase = Phase::Finished;
+            Ok((HANGUP.into(), None))
+        })
+        .await?;
+    if let Some(deadline) = deadline {
+        sessions.expire(deadline);
+    }
+    if response == HANGUP {
         sessions.forget(&ws, &key);
-        return Ok(xml(HANGUP));
-    };
-    let deadline = sessions.change(&c, &key, |s| {
-        if !matches!(s.phase, Phase::Listening) {
-            return Err(stale());
-        }
-        s.phase = Phase::Reply { text: text.to_owned(), review_hash: None };
-        let deadline = Instant::now() + Duration::from_millis(REVIEW_TIME as u64);
-        s.deadline = s.deadline.min(deadline);
-        s.expires_at = s.expires_at.min(k.now() + REVIEW_TIME);
-        Ok(s.deadline)
-    })?;
-    sessions.expire(deadline);
-    Ok(xml(WAIT))
+    }
+    Ok(xml(response))
 }
 
 pub(in crate::phone) fn routes(k: &Kernel) -> axum::Router {

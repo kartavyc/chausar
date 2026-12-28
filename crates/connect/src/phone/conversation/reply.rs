@@ -1,9 +1,9 @@
 use super::{ConversationKey, Grant, Phase, Sessions, access, stale};
 use crate::content_hash;
 use crate::phone::calls::{self, PhoneCall};
-use crate::phone::review::PhoneLanguage;
+use crate::phone::review::{self, PhoneLanguage};
 use crate::phone::{load, lock};
-use chausar_kernel::{Ctx, Dispatch, Effect, Error, Facts, Ms, Op, Result, Setup, new_id};
+use chausar_kernel::{Code, Ctx, Dispatch, Effect, Error, Facts, Ms, Op, Result, Setup, new_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -19,19 +19,15 @@ enum ConversationStatus {
 }
 
 async fn status(c: Ctx, key: ConversationKey) -> Result<Option<ConversationStatus>> {
-    let ws = access(&c)?;
+    access(&c)?;
     let sessions = Sessions::find(&c.k)?;
     let Ok(grant) = sessions.change(&c, &key, |s| Ok(s.grant.clone())) else { return Ok(None) };
-    if let Err(error) = grant.allowed(&c).await {
-        sessions.forget(ws, &key);
-        return Err(error);
-    }
-    Ok(sessions
-        .change(&c, &key, |s| {
+    let status = sessions
+        .authorized(&c, &key, &grant, |_, s| {
             Ok(match &s.phase {
                 Phase::Dialing | Phase::Finished => None,
                 Phase::Consent => Some(ConversationStatus::WaitingForConsent),
-                Phase::Listening => Some(ConversationStatus::WaitingForReply),
+                Phase::Listening { .. } => Some(ConversationStatus::WaitingForReply),
                 Phase::Reply { text, .. } => Some(ConversationStatus::ReplyReady {
                     text: text.clone(),
                     remaining_ms: (s.deadline.saturating_duration_since(Instant::now()).as_millis() as Ms)
@@ -40,8 +36,11 @@ async fn status(c: Ctx, key: ConversationKey) -> Result<Option<ConversationStatu
                 }),
             })
         })
-        .ok()
-        .flatten())
+        .await;
+    match status {
+        Err(error) if error.code == Code::Conflict => Ok(None),
+        result => result,
+    }
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -61,17 +60,13 @@ struct ReplyReview {
     language: PhoneLanguage,
 }
 
-async fn ready(c: &Ctx, key: &ConversationKey) -> Result<(Arc<Sessions>, Grant)> {
-    let ws = access(c)?;
+fn ready(c: &Ctx, key: &ConversationKey) -> Result<(Arc<Sessions>, Grant)> {
+    access(c)?;
     let sessions = Sessions::find(&c.k)?;
     let grant = sessions.change(c, key, |s| match s.phase {
         Phase::Reply { .. } => Ok(s.grant.clone()),
         _ => Err(stale()),
     })?;
-    if let Err(error) = grant.allowed(c).await {
-        sessions.forget(ws, key);
-        return Err(error);
-    }
     Ok((sessions, grant))
 }
 
@@ -79,19 +74,21 @@ async fn review(c: Ctx, request: ReplyRequest) -> Result<ReplyReview> {
     if !PhoneLanguage::valid_words(&request.message, 300) {
         return Err(Error::invalid("Enter one line of up to 300 characters for the response."));
     }
-    let (sessions, grant) = ready(&c, &request.key).await?;
+    let (sessions, grant) = ready(&c, &request.key)?;
     let review = ReplyReview {
         request,
         id: new_id("phr"),
-        call_id: grant.parties.sid,
-        recipient: grant.parties.to,
-        language: grant.message.language,
+        call_id: grant.parties.sid.clone(),
+        recipient: grant.parties.to.clone(),
+        language: grant.message.language.clone(),
     };
-    sessions.change(&c, &review.request.key, |s| {
-        let Phase::Reply { review_hash, .. } = &mut s.phase else { return Err(stale()) };
-        *review_hash = Some(content_hash(&json!(review)));
-        Ok(())
-    })?;
+    sessions
+        .authorized(&c, &review.request.key, &grant, |_, s| {
+            let Phase::Reply { review_hash, .. } = &mut s.phase else { return Err(stale()) };
+            *review_hash = Some(content_hash(&json!(review)));
+            Ok(())
+        })
+        .await?;
     Ok(review)
 }
 
@@ -99,11 +96,13 @@ async fn answer(c: Ctx, review: ReplyReview) -> Result<PhoneCall> {
     let ws = access(&c)?;
     let _guard = lock(&c).await?;
     let key = &review.request.key;
-    let (sessions, grant) = ready(&c, key).await?;
+    let (sessions, grant) = ready(&c, key)?;
     let digest = content_hash(&json!(review));
     let matches_review =
         |phase: &Phase| matches!(phase, Phase::Reply { review_hash: Some(hash), .. } if hash == &digest);
-    sessions.change(&c, key, |s| matches_review(&s.phase).then_some(()).ok_or_else(stale))?;
+    sessions
+        .authorized(&c, key, &grant, |_, s| matches_review(&s.phase).then_some(()).ok_or_else(stale))
+        .await?;
     if calls::unresolved(&c)? {
         return Err(calls::uncertain());
     }
@@ -122,21 +121,30 @@ async fn answer(c: Ctx, review: ReplyReview) -> Result<PhoneCall> {
             "One reviewed response on a live phone call",
             json!({"parties":grant.parties, "content":content_hash(&json!(review.request.message))}),
             || async {
-                if let Err(error) = grant.allowed(&c).await {
+                let result = review::dispatch(
+                    &c,
+                    &grant.message,
+                    |id| {
+                        if id != grant.consent_id {
+                            return Err(stale());
+                        }
+                        sessions.change(&c, key, |s| {
+                            if !matches_review(&s.phase) {
+                                return Err(stale());
+                            }
+                            s.phase = Phase::Finished;
+                            Ok(())
+                        })?;
+                        sessions.forget(ws, key);
+                        Ok(())
+                    },
+                    calls::submit(request, &line, &grant.parties, false),
+                )
+                .await;
+                if matches!(result, Dispatch::Rejected(_)) && !c.cancel.is_cancelled() {
                     sessions.forget(ws, key);
-                    return Dispatch::Rejected(error);
                 }
-                if let Err(error) = sessions.change(&c, key, |s| {
-                    if !matches_review(&s.phase) {
-                        return Err(stale());
-                    }
-                    s.phase = Phase::Finished;
-                    Ok(())
-                }) {
-                    return Dispatch::Rejected(error);
-                }
-                sessions.forget(ws, key);
-                calls::submit(request, &line, &grant.parties, false).await
+                result
             },
         )
         .await?;

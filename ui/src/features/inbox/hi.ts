@@ -1,7 +1,9 @@
+import { phoneAbandonHi } from "./phone-abandon-hi";
 import { phoneConversationHi } from "./phone-conversation-hi";
 import { phoneMediaHi } from "./phone-media-hi";
 
 export const hi = {
+  ...phoneAbandonHi,
   ...phoneMediaHi,
   ...phoneConversationHi,
   "Couldn’t verify the email’s current folder.": "ईमेल के मौजूदा फ़ोल्डर की पुष्टि नहीं हो सकी।",
@@ -121,8 +123,8 @@ export const hi = {
   "Incoming and outgoing": "आने और जाने वाली कॉल",
   "Outgoing only": "सिर्फ़ की जाने वाली कॉल",
   "Refresh calls": "कॉल फिर जाँचें",
-  "A phone request has no confirmed result. Check Twilio and the receipt in Activity before trying again.":
-    "एक फ़ोन अनुरोध का नतीजा पक्का नहीं है। दोबारा कोशिश करने से पहले Twilio और गतिविधि में रसीद जाँचें।",
+  "A phone request has no confirmed result. Check the receipt in Activity and the call in Twilio.":
+    "एक फ़ोन अनुरोध का नतीजा पक्का नहीं है। गतिविधि में रसीद और Twilio में कॉल जाँचें।",
   "A confirmed outgoing call has no reference. Check Twilio to see or end that call.":
     "की गई कॉल की पुष्टि हो गई है लेकिन उसकी पहचान नहीं मिली। उस कॉल को देखने या समाप्त करने के लिए Twilio खोलें।",
   "Recover an outgoing call": "की गई कॉल की पहचान करें",

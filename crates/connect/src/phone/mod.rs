@@ -174,6 +174,7 @@ pub(super) fn register(s: &mut Setup) {
         Op::new(Effect::Send, "phone.end", "End this phone call").ui_only().facts(calls::facts),
         calls::end,
     );
+    receipt_recovery::register(s);
     media::register(s);
     conversation::register(s);
 }

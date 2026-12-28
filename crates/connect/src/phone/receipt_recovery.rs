@@ -1,19 +1,25 @@
 //! Twilio's per-call callback proves which create request owns a SID. The receipt
-//! keeps that evidence across restarts. Only an explicit check can settle it.
-use super::{PhoneLine, calls::PhoneCall, changed, number, owner, sid, token_name, twilio::Api};
-use crate::Hub;
+//! keeps that evidence across restarts. Only an explicit check can confirm it.
+use super::{PhoneLine, calls::PhoneCall, changed, lock, number, owner, sid, token_name, twilio::Api};
+use crate::{Hub, content_hash};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
-use chausar_kernel::{Code, Ctx, Error, Kernel, Ms, Result, external};
+use chausar_kernel::{
+    ById, Code, Ctx, DONE, Done, Empty, Error, Kernel, Ms, NewEvent, Op, Result, SECOND, Setup, external,
+};
 use hmac::{Hmac, KeyInit, Mac};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use sha2::Sha256;
 
 pub(super) const PATH: &str = "/hooks/connect/phone";
+
+// The request can still reach Twilio after its listener is dropped. Allow for
+// the HTTP timeout, ringing (including Twilio's extra five seconds), and talk time.
+const CALL_WINDOW: Ms = (10 + 25 + 5 + 60) * SECOND;
 
 // This engine must serve PATH on the configured HTTPS origin. Proxies in front
 // of the engine must keep callback query strings out of their access logs.
@@ -73,38 +79,54 @@ async fn receive(
         return StatusCode::FORBIDDEN;
     }
     let Some(event) = Callback::parse(&body) else { return StatusCode::BAD_REQUEST };
-    if url::form_urlencoded::parse(&body).any(|(key, value)| {
+    let terminal = url::form_urlencoded::parse(&body).any(|(key, value)| {
         key == "CallStatus"
             && matches!(value.as_ref(), "completed" | "busy" | "failed" | "canceled" | "no-answer")
-    }) {
-        super::conversation::completed(&k, &line, &review, &event);
-    }
+    });
     match k.db().write_as("phone.callback", |tx| {
         // The line row also ties the receipt to the current workspace and account.
         // A callback can arrive before the REST response, or long after a restart.
-        let row: Option<(String, Option<String>)> = tx
+        let row: Option<(String, String, Option<String>)> = tx
             .query_row(
-                "SELECT r.id, r.response FROM receipts r JOIN phone_lines l ON l.workspace_id=r.workspace_id
+                "SELECT r.id, r.state, r.response FROM receipts r JOIN phone_lines l ON l.workspace_id=r.workspace_id
               WHERE l.id=? AND l.account=? AND l.number=? AND r.tool='phone.speak'
-                AND r.state IN ('sending','uncertain') AND r.key LIKE 'verified:phone.speak:%'
+                AND r.state IN ('sending','uncertain','confirmed') AND r.key LIKE 'verified:phone.speak:%'
                 AND json_extract(r.request,'$.line_id')=l.id AND json_extract(r.request,'$.from')=l.number
                 AND json_extract(r.request,'$.incoming_sid') IS NULL
                 AND json_extract(r.request,'$.to')=? AND json_extract(r.request,'$.callback_review')=?",
                 params![line, event.account, event.from, event.to, review],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        if let Some((receipt, response)) = row {
-            let evidence = match response {
-                None => json!({"callback_sid": event.call}),
-                Some(raw)
-                    if serde_json::from_str::<Value>(&raw).is_ok_and(|v| v["callback_sid"] == event.call) =>
-                {
-                    return Ok(());
-                }
-                Some(_) => json!({"callback_conflict": true}),
-            };
-            tx.execute("UPDATE receipts SET response=? WHERE id=?", params![evidence.to_string(), receipt])?;
+        let Some((receipt, state, raw)) = row else { return Ok(()) };
+        let mut evidence: Map<String, Value> = raw.and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or_default();
+        if state == "confirmed" {
+            if terminal && evidence.get("parties").is_some_and(|parties| parties["sid"] == event.call) {
+                super::conversation::completed(&k, &line, &review, &event);
+            }
+            return Ok(());
+        }
+        let mut changed = false;
+        match evidence.get("callback_sid") {
+            None if !evidence.contains_key("callback_conflict") => {
+                evidence.insert("callback_sid".into(), json!(event.call));
+                changed = true;
+            }
+            Some(first) if first.as_str() != Some(event.call.as_str()) && !evidence.contains_key("callback_conflict") => {
+                evidence.insert("callback_conflict".into(), Value::Bool(true));
+                evidence.insert("conflicting_callback_sid".into(), json!(event.call));
+                changed = true;
+            }
+            _ => {}
+        }
+        let can_finish = !evidence.contains_key("abandoned_at")
+            && !evidence.contains_key("callback_conflict")
+            && evidence.get("callback_sid").and_then(Value::as_str) == Some(event.call.as_str());
+        if changed {
+            tx.execute("UPDATE receipts SET response=? WHERE id=?", params![Value::Object(evidence).to_string(), receipt])?;
+        }
+        if terminal && can_finish {
+            super::conversation::completed(&k, &line, &review, &event);
         }
         Ok(())
     }) {
@@ -156,13 +178,27 @@ pub(super) struct RecoveryOffer {
     proof: Proof,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Clone, Copy, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum Proof {
     Unavailable,
     Waiting,
     Ambiguous,
     Ready,
+}
+
+impl Proof {
+    fn of(request: &Value, response: &Value) -> Self {
+        if request["callback_review"].is_null() {
+            Self::Unavailable
+        } else if response["callback_conflict"] == true {
+            Self::Ambiguous
+        } else if callback_sid(response).is_some() {
+            Self::Ready
+        } else {
+            Self::Waiting
+        }
+    }
 }
 
 pub(super) fn offers(c: &Ctx, l: &PhoneLine) -> Result<Vec<RecoveryOffer>> {
@@ -172,6 +208,7 @@ pub(super) fn offers(c: &Ctx, l: &PhoneLine) -> Result<Vec<RecoveryOffer>> {
             "SELECT id, created_at, request, response FROM receipts WHERE workspace_id=? AND tool='phone.speak'
               AND state='uncertain' AND json_extract(request,'$.line_id')=?
               AND json_extract(request,'$.from')=? AND json_extract(request,'$.incoming_sid') IS NULL
+              AND json_type(response,'$.abandoned_at') IS NOT 'integer'
               AND json_type(request,'$.to')='text' ORDER BY created_at DESC, id LIMIT 10",
         )?;
         let rows = q.query_map(params![ws, l.id, l.number], |r| {
@@ -179,32 +216,42 @@ pub(super) fn offers(c: &Ctx, l: &PhoneLine) -> Result<Vec<RecoveryOffer>> {
             let evidence: Option<String> = r.get(3)?;
             let request: Value = serde_json::from_str(&request).unwrap_or_default();
             let evidence: Value = evidence.and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or_default();
-            let proof = if request["callback_review"].is_null() { Proof::Unavailable }
-            else if evidence["callback_conflict"] == true { Proof::Ambiguous }
-            else if callback_sid(&evidence).is_some() { Proof::Ready }
-            else { Proof::Waiting };
-            Ok(RecoveryOffer { id: r.get(0)?, created_at: r.get(1)?, proof })
+            let proof = Proof::of(&request, &evidence);
+            if !request["to"].as_str().is_some_and(number) {
+                return Ok(None);
+            }
+            Ok(Some(RecoveryOffer { id: r.get(0)?, created_at: r.get(1)?, proof }))
         })?;
-        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?.into_iter().flatten().collect())
     })
 }
 
 fn callback_sid(response: &Value) -> Option<&str> {
-    response["callback_sid"].as_str().filter(|s| sid(s, "CA"))
+    response["callback_sid"].as_str().filter(|s| response["callback_conflict"] != true && sid(s, "CA"))
 }
 
-fn pending(db: &Connection, ws: &str, l: &PhoneLine, receipt_id: &str) -> Result<external::Receipt> {
+fn verified_outgoing(db: &Connection, ws: &str, receipt_id: &str) -> Result<external::Receipt> {
     let r =
         external::get(db, receipt_id).map_err(|e| if e.code == Code::NotFound { changed() } else { e })?;
     if r.workspace_id.as_deref() != Some(ws)
         || r.tool != "phone.speak"
-        || !r.key.starts_with("verified:phone.speak:")
+        || !r.key.strip_prefix("verified:phone.speak:").is_some_and(|s| id(s, "cns_"))
         || r.state != external::ReceiptState::Uncertain
-        || r.request["line_id"] != l.id
-        || r.request["from"] != l.number
+        || !r.request["line_id"].as_str().is_some_and(|s| id(s, "phl_"))
         || !r.request["incoming_sid"].is_null()
         || !r.request["callback_review"].as_str().is_some_and(|s| id(s, "phr_"))
+    {
+        return Err(changed());
+    }
+    Ok(r)
+}
+
+fn pending(db: &Connection, ws: &str, l: &PhoneLine, receipt_id: &str) -> Result<external::Receipt> {
+    let r = verified_outgoing(db, ws, receipt_id)?;
+    if r.request["line_id"] != l.id
+        || r.request["from"] != l.number
         || !r.request["to"].as_str().is_some_and(number)
+        || abandoned_at(&r).is_some()
     {
         return Err(changed());
     }
@@ -238,8 +285,9 @@ pub(super) async fn reconcile(c: &Ctx, l: &PhoneLine, api: &Api, id: &str) -> Re
         let claimed: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=? AND tool='phone.speak' AND id!=?
               AND ((state='confirmed' AND json_extract(response,'$.parties.sid')=?)
-                OR (state IN ('sending','uncertain') AND json_extract(response,'$.callback_sid')=?)))",
-            params![ws, id, call_sid, call_sid],
+                OR (state IN ('sending','uncertain') AND
+                    (json_extract(response,'$.callback_sid')=?3 OR json_extract(response,'$.conflicting_callback_sid')=?3))))",
+            params![ws, id, call_sid],
             |r| r.get(0),
         )?;
         if claimed {
@@ -252,4 +300,151 @@ pub(super) async fn reconcile(c: &Ctx, l: &PhoneLine, api: &Api, id: &str) -> Re
         external::settle(tx, id, true, None)?;
         Ok(call)
     })
+}
+
+fn abandoned_at(r: &external::Receipt) -> Option<Ms> {
+    r.response.as_ref().and_then(|response| response["abandoned_at"].as_i64())
+}
+
+fn host(c: &Ctx) -> Result<&str> {
+    if !c.is_host_owner() {
+        return Err(Error::new(Code::Denied, "Only the owner on this computer can review unverified calls."));
+    }
+    c.workspace()
+}
+
+fn current_line(db: &Connection, ws: &str) -> Result<Option<String>> {
+    Ok(db.query_row("SELECT id FROM phone_lines WHERE workspace_id=?", [ws], |r| r.get(0)).optional()?)
+}
+
+#[derive(Serialize, JsonSchema)]
+struct AbandonOffer {
+    id: String,
+    created_at: Ms,
+    proof: Proof,
+    original_line_connected: bool,
+    review_after: Ms,
+    can_review: bool,
+    abandoned_at: Option<Ms>,
+}
+
+impl AbandonOffer {
+    fn for_receipt(r: &external::Receipt, current_line: Option<&str>, now: Ms) -> Self {
+        let proof = Proof::of(&r.request, r.response.as_ref().unwrap_or(&Value::Null));
+        let original_line_connected = current_line == r.request["line_id"].as_str();
+        let can_verify = proof == Proof::Ready
+            && original_line_connected
+            && r.request["from"].as_str().is_some_and(number)
+            && r.request["to"].as_str().is_some_and(number);
+        let abandoned_at = abandoned_at(r);
+        let review_after = r.updated_at.saturating_add(CALL_WINDOW);
+        let can_review = abandoned_at.is_none() && now >= review_after && !can_verify;
+        Self {
+            id: r.id.clone(),
+            created_at: r.created_at,
+            proof,
+            original_line_connected,
+            review_after,
+            can_review,
+            abandoned_at,
+        }
+    }
+}
+
+async fn recovery_history(c: Ctx, _: Empty) -> Result<Vec<AbandonOffer>> {
+    let ws = host(&c)?;
+    c.read(|db| {
+        let line = current_line(db, ws)?;
+        let now = c.k.now();
+        let mut q = db.prepare(
+            "SELECT id FROM receipts WHERE workspace_id=? AND tool='phone.speak' AND state='uncertain'
+                AND key LIKE 'verified:phone.speak:%' AND json_extract(request,'$.incoming_sid') IS NULL
+                AND json_type(request,'$.callback_review')='text'
+              ORDER BY (json_type(response,'$.abandoned_at') IS 'integer'), updated_at DESC, id LIMIT 10",
+        )?;
+        let ids = q.query_map([ws], |r| r.get::<_, String>(0))?;
+        let mut offers = Vec::new();
+        for id in ids {
+            let r = verified_outgoing(db, ws, &id?)?;
+            offers.push(AbandonOffer::for_receipt(&r, line.as_deref(), now));
+        }
+        Ok(offers)
+    })
+}
+
+#[derive(Serialize, JsonSchema)]
+struct AbandonReview {
+    id: String,
+    created_at: Ms,
+    from: Option<String>,
+    to: Option<String>,
+    proof: Proof,
+    original_line_connected: bool,
+    version: String,
+}
+
+fn abandon_snapshot(db: &Connection, ws: &str, id: &str, now: Ms) -> Result<AbandonReview> {
+    let r = verified_outgoing(db, ws, id)?;
+    let line = current_line(db, ws)?;
+    let offer = AbandonOffer::for_receipt(&r, line.as_deref(), now);
+    if !offer.can_review {
+        return Err(changed());
+    }
+    let party = |key: &str| r.request[key].as_str().filter(|s| number(s)).map(str::to_owned);
+    let version = content_hash(&json!([ws, r.id, r.key, r.attempts, r.request, r.response, line]));
+    Ok(AbandonReview {
+        id: r.id,
+        created_at: r.created_at,
+        from: party("from"),
+        to: party("to"),
+        proof: offer.proof,
+        original_line_connected: offer.original_line_connected,
+        version,
+    })
+}
+
+async fn abandon_review(c: Ctx, i: ById) -> Result<AbandonReview> {
+    let ws = host(&c)?;
+    c.read(|db| abandon_snapshot(db, ws, &i.id, c.k.now()))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Abandon {
+    id: String,
+    version: String,
+}
+
+async fn abandon(c: Ctx, i: Abandon) -> Result<Done> {
+    let ws = host(&c)?;
+    let _guard = lock(&c).await?;
+    c.write(|tx| {
+        let review = abandon_snapshot(tx, ws, &i.id, tx.now)?;
+        if review.version != i.version {
+            return Err(changed());
+        }
+        // Keep the same uncertain receipt and key so neither Activity nor a
+        // later callback can confirm or reissue the attempt or release consent.
+        tx.execute(
+            "UPDATE receipts SET response=json_set(coalesce(response,'{}'),'$.abandoned_at',?) WHERE id=?",
+            params![tx.now, i.id],
+        )?;
+        tx.emit(NewEvent::new(ws, "receipts", "phone_abandoned", &i.id, json!({})))?;
+        Ok(DONE)
+    })
+}
+
+pub(super) fn register(s: &mut Setup) {
+    s.ops.add(
+        Op::read("phone.recovery", "List unverified phone attempts").ui_only().owner_only(),
+        recovery_history,
+    );
+    s.ops.add(
+        Op::read("phone.abandon_review", "Review an unverified phone attempt").ui_only().owner_only(),
+        abandon_review,
+    );
+    s.ops.add(
+        Op::write("phone.abandon", "Abandon an unverified phone attempt").ui_only().owner_only(),
+        abandon,
+    );
 }

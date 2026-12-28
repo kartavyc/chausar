@@ -66,10 +66,12 @@ type View = Status | "loading" | "closed" | "sending" | "sent";
 
 export function PhoneConversation({
   target,
+  callEnded = false,
   close,
   updated,
 }: {
   target: ConversationKey;
+  callEnded?: boolean;
   close: () => void;
   updated: (call: PhoneCall) => void;
 }) {
@@ -86,11 +88,22 @@ export function PhoneConversation({
   const [review, setReview] = useState<ReplyReview>();
   const [error, setError] = useState<EngineError>();
   const [reviewing, setReviewing] = useState(false);
+  const [ended, setEnded] = useState(callEnded);
   const polling = useRef<AbortController | null>(null);
   const action = useRef<AbortController | null>(null);
   const teardown = useRef<
     { invoke: typeof invoke; key: ConversationKey; timer: ReturnType<typeof setTimeout> } | undefined
   >(undefined);
+
+  // A later history response can lag behind the terminal observation.
+  if (callEnded && !ended) {
+    setEnded(true);
+    setReview(undefined);
+    setReviewing(false);
+    setDraft("");
+    setError(undefined);
+    if (view !== "sent") setView("closed");
+  }
 
   useEffect(() => {
     const key = { line_id, review_id };
@@ -103,6 +116,10 @@ export function PhoneConversation({
       clearTimeout(pending.timer);
     }
     teardown.current = undefined;
+    if (ended) {
+      void invoke(ops.close, key).catch(() => {});
+      return;
+    }
     const controller = new AbortController();
     polling.current = controller;
     let timer: ReturnType<typeof setTimeout>;
@@ -113,6 +130,7 @@ export function PhoneConversation({
       controller.abort();
       action.current?.abort();
       setReview(undefined);
+      setReviewing(false);
       setDraft("");
       setView("closed");
       setError(failure);
@@ -156,16 +174,20 @@ export function PhoneConversation({
       const cleanup = setTimeout(() => void invoke(ops.close, key).catch(() => {}), 0);
       teardown.current = { invoke, key, timer: cleanup };
     };
-  }, [invoke, line_id, review_id]);
+  }, [ended, invoke, line_id, review_id]);
 
   async function reviewResponse() {
-    if (action.current || typeof view === "string" || view.state !== "reply_ready") return;
+    if (ended || action.current || typeof view === "string" || view.state !== "reply_ready") return;
     const controller = new AbortController();
     action.current = controller;
     setReviewing(true);
     setError(undefined);
     try {
-      const exact = await invoke<ReplyReview>(ops.review, { key: target, message: draft }, controller.signal);
+      const exact = await invoke<ReplyReview>(
+        ops.review,
+        { key: { line_id, review_id }, message: draft },
+        controller.signal,
+      );
       if (!controller.signal.aborted) setReview(exact);
     } catch (reason) {
       if (!controller.signal.aborted) setError(asError(reason));
@@ -176,7 +198,8 @@ export function PhoneConversation({
   }
 
   async function speakResponse() {
-    if (!review || action.current || typeof view === "string" || view.state !== "reply_ready") return;
+    if (ended || !review || action.current || typeof view === "string" || view.state !== "reply_ready")
+      return;
     polling.current?.abort();
     const controller = new AbortController();
     action.current = controller;
@@ -194,27 +217,28 @@ export function PhoneConversation({
       if (!controller.signal.aborted) {
         setView("closed");
         setError(asError(reason));
-        void invoke(ops.close, target).catch(() => {});
+        void invoke(ops.close, { line_id, review_id }).catch(() => {});
       }
     } finally {
       action.current = null;
     }
   }
 
+  const visibleView = ended && view !== "sent" ? "closed" : view;
   return (
     <section
       aria-label={t("Private phone conversation")}
       className="flex flex-col gap-3 rounded-md border border-line p-4"
     >
       <h3 className="font-medium">{t("Private phone conversation")}</h3>
-      {view === "loading" && <p role="status">{t("Checking the call")}</p>}
-      {view === "sent" && <p role="status">{t("Twilio accepted the response for this call.")}</p>}
-      {view === "closed" && <p role="status">{t("The private reply window has closed.")}</p>}
-      {view === "sending" && <p role="status">{t("Submitting the response to Twilio")}</p>}
-      {error && <ErrorNote error={error} />}
-      {typeof view !== "string" && (
+      {visibleView === "loading" && <p role="status">{t("Checking the call")}</p>}
+      {visibleView === "sent" && <p role="status">{t("Twilio accepted the response for this call.")}</p>}
+      {visibleView === "closed" && <p role="status">{t("The private reply window has closed.")}</p>}
+      {visibleView === "sending" && <p role="status">{t("Submitting the response to Twilio")}</p>}
+      {!ended && error && <ErrorNote error={error} />}
+      {typeof visibleView !== "string" && (
         <ConversationTurn
-          view={view}
+          view={visibleView}
           draft={draft}
           write={setDraft}
           review={review}
@@ -224,7 +248,7 @@ export function PhoneConversation({
           speakResponse={speakResponse}
         />
       )}
-      <Button kind="ghost" className="self-start" disabled={view === "sending"} onClick={close}>
+      <Button kind="ghost" className="self-start" disabled={visibleView === "sending"} onClick={close}>
         {t("Close private reply")}
       </Button>
     </section>

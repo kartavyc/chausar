@@ -1,6 +1,13 @@
 use super::*;
 use chausar_kernel::{Autonomy, SECOND};
 use reqwest::{Client, Url};
+use std::future::{Future, poll_fn};
+use std::pin::{Pin, pin};
+use std::task::Poll;
+use std::time::Duration;
+
+#[path = "conversation/consent_races.rs"]
+mod consent_races;
 
 const CALLER_WORDS: &str = "Fictional caller <script> asks for a new time";
 const OWNER_WORDS: &str = "Fictional answer <Say> & exact wording";
@@ -43,6 +50,10 @@ impl Call {
         let review = f.owner.call("phone.review", offered(f)).await.unwrap();
         assert!(review["conversation_prompts"]["opt_in"].as_str().unwrap().contains('1'));
         let parties = f.owner.call("phone.speak", review.clone()).await.unwrap()["parties"].clone();
+        Self::from_post(f, &review, parties).await
+    }
+
+    async fn from_post(f: &Fixture, review: &Value, parties: Value) -> Self {
         let (opening, status) = {
             let simulator = f.sim.lock().unwrap();
             assert_eq!(simulator.posts.len(), 1);
@@ -102,6 +113,83 @@ impl Call {
     async fn proposal(&self, c: &Ctx) -> Value {
         c.call("phone.reply_review", json!({"key":self.key,"message":OWNER_WORDS})).await.unwrap()
     }
+}
+
+async fn wait_for_create_post(f: &Fixture, mut dial: Pin<&mut impl Future>) {
+    // The simulator runs on this same runtime thread. Leave the create future
+    // unpolled once the provider has received its POST.
+    poll_fn(|cx| {
+        if !f.sim.lock().unwrap().posts.is_empty() {
+            return Poll::Ready(());
+        }
+        assert!(dial.as_mut().poll(cx).is_pending());
+        Poll::Pending
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn signed_status_proof_allows_one_reply_before_the_create_ack() {
+    let f = Fixture::with_recovery(Default::default(), true).await;
+    let c = &f.owner;
+    f.record(true).await;
+    let review = c.call("phone.review", offered(&f)).await.unwrap();
+    let mut dial = pin!(c.call("phone.speak", review.clone()));
+    wait_for_create_post(&f, dial.as_mut()).await;
+    let call = Call::from_post(&f, &review, Value::Null).await;
+    let mut press = pin!(call.opt_in());
+    tokio::select! {
+        _ = &mut press => panic!("Gather responded before the receipt had any call SID proof"),
+        _ = tokio::time::sleep(Duration::from_millis(50)) => {}
+    }
+    assert_eq!(call.event(&call.completion, OUT, &[("CallStatus", "initiated")]).await.status(), 204);
+    let same_number = call.event(&call.press, OTHER_OUT, &[("Digits", "1")]).await.text().await.unwrap();
+    assert_eq!(same_number, "<Response><Hangup/></Response>");
+    let reply = press.await;
+    assert!(call.speak(&reply, CALLER_WORDS).await.contains("<Pause"));
+    assert_eq!(dial.await.unwrap()["parties"]["sid"], OUT);
+    assert_eq!(call.status(c).await["text"], CALLER_WORDS);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn terminal_callback_before_ack_does_not_leave_conversation_authority() {
+    let f = Fixture::with_recovery(Default::default(), true).await;
+    let c = &f.owner;
+    f.record(true).await;
+    let review = c.call("phone.review", offered(&f)).await.unwrap();
+    let mut dial = pin!(c.call("phone.speak", review.clone()));
+    wait_for_create_post(&f, dial.as_mut()).await;
+    let call = Call::from_post(&f, &review, Value::Null).await;
+    assert_eq!(call.event(&call.completion, OUT, &[("CallStatus", "completed")]).await.status(), 204);
+    assert_eq!(dial.await.unwrap()["parties"]["sid"], OUT);
+    assert!(call.status(c).await.is_null());
+    let gather = call.event(&call.press, OUT, &[("Digits", "1")]).await.text().await.unwrap();
+    assert_eq!(gather, "<Response><Hangup/></Response>");
+}
+
+#[tokio::test]
+async fn exact_gather_retries_preserve_one_reply_and_its_original_deadline() {
+    let f = Fixture::with_recovery(Default::default(), true).await;
+    let call = Call::dial(&f).await;
+    let c = &f.owner;
+    let (first, retry) = tokio::join!(call.opt_in(), call.opt_in());
+    assert_eq!(first, retry);
+    let (first_response, again) =
+        tokio::join!(call.speak(&first, CALLER_WORDS), call.speak(&first, CALLER_WORDS));
+    assert!(first_response.contains("<Pause"));
+    assert_eq!(again, first_response);
+    let before = call.status(c).await["remaining_ms"].as_i64().unwrap();
+    c.k.clock().advance(5 * SECOND);
+    assert_eq!(call.speak(&first, CALLER_WORDS).await, first_response);
+    assert_eq!(call.speak(&first, "Different fictional words").await, "<Response><Hangup/></Response>");
+    let status = call.status(c).await;
+    assert_eq!(status["text"], CALLER_WORDS);
+    assert!(status["remaining_ms"].as_i64().unwrap() <= before - 4 * SECOND);
+    let late_consent = call.event(&call.press, OUT, &[("Digits", "1")]).await.text().await.unwrap();
+    assert!(!late_consent.contains("input=\"speech\""));
+    c.k.clock().advance(17 * SECOND);
+    assert_eq!(call.speak(&first, CALLER_WORDS).await, "<Response><Hangup/></Response>");
+    assert!(call.status(c).await.is_null());
 }
 
 #[tokio::test]
@@ -235,7 +323,9 @@ async fn a_private_reply_cannot_be_read_or_answered_at_any_agent_autonomy() {
 
 #[tokio::test]
 async fn answer_grants_fail_closed_on_expiry_close_completion_line_loss_or_withdrawal() {
-    for revoke in ["expire", "close", "completion", "hangup", "disconnect", "withdraw", "archive"] {
+    for revoke in
+        ["expire", "close", "completion", "history", "watch", "hangup", "disconnect", "withdraw", "archive"]
+    {
         let f = Fixture::with_recovery(Default::default(), true).await;
         let c = &f.owner;
         let call = Call::dial(&f).await;
@@ -255,6 +345,23 @@ async fn answer_grants_fail_closed_on_expiry_close_completion_line_loss_or_withd
                     204
                 );
             }
+            "history" | "watch" => {
+                f.sim.lock().unwrap().ended = true;
+                let mut input = json!({"id":f.line["id"]});
+                if revoke == "watch" {
+                    input["watch"] = call.parties.clone();
+                }
+                let history = c.call("phone.recent", input).await.unwrap();
+                assert!(
+                    history["calls"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|row| { row["parties"]["sid"] == OUT && row["status"] == "completed" })
+                );
+                assert!(call.status(c).await.is_null());
+                f.sim.lock().unwrap().ended = false;
+            }
             "hangup" => {
                 c.call("phone.end", call.parties.clone()).await.unwrap();
             }
@@ -272,6 +379,7 @@ async fn answer_grants_fail_closed_on_expiry_close_completion_line_loss_or_withd
         }
         assert!(c.call("phone.reply", review).await.is_err(), "{revoke}");
         assert!(call.status(c).await.is_null());
+        assert!(!call.speak(&url, CALLER_WORDS).await.contains("<Pause"));
         assert!(!f.sim.lock().unwrap().posts.iter().skip(1).any(|(_, form)| form.contains_key("Twiml")));
     }
 }

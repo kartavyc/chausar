@@ -351,6 +351,11 @@ export const hi: Words = {
   "This two-way call needs a fresh review.": "इस दोतरफ़ा कॉल का ब्योरा फिर से देखना होगा।",
   "Two-way audio is unavailable for this phone transport.": "इस फ़ोन सेवा पर दोतरफ़ा आवाज़ उपलब्ध नहीं है।",
   "Check recent phone calls": "हाल की फ़ोन कॉल जाँचें",
+  "Abandon an unverified phone attempt": "पुष्टि न हुई कॉल की कोशिश बंद करें",
+  "List unverified phone attempts": "जिन कॉल कोशिशों की पुष्टि नहीं हुई उन्हें देखें",
+  "Only the owner on this computer can review unverified calls.":
+    "जिन कॉल की पुष्टि नहीं हुई उनकी समीक्षा सिर्फ़ इस कंप्यूटर पर मालिक कर सकते हैं।",
+  "Review an unverified phone attempt": "पुष्टि न हुई कॉल की कोशिश की समीक्षा करें",
   "Check the Twilio credentials and voice permissions.": "Twilio में साइन इन की जानकारी और कॉल की अनुमतियाँ जाँचें।",
   "Check the earlier phone receipt in Activity and Twilio first.":
     "पहले गतिविधि में पिछली कॉल की रसीद और Twilio जाँचें।",
