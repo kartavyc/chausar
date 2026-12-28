@@ -4,6 +4,7 @@ These are the operations other modules build on. Owners implement them exactly; 
 
 ## Calls, rules and approvals (kernel)
 
+- `chausar diagnostics` reports bounded local counts of failed runs, queued work and last known MCP state without probing services. A stopped, checkpointed database can be opened as immutable only while holding the engine lock with no pending journal or WAL data. Unavailable sections remain distinct from a zero count.
 - `permissions.approval_defaults {}` reports the account mode, effective workspace mode, override state and revision. The owner passes `{workspace_id,revision,action,mode?}` to `permissions.set_approval_defaults`. Actions are `set_default`, `customize`, `set_workspace` and `rejoin`. Modes are `standard`, `ask_external` and `ask_changes`. A default cannot relax stricter rules or supply a pending approval.
 - `audit.team_scope {}` reports whether the authenticated reader can see team activity or only their own device's actions. `audit.team_export {before?}` returns a bounded JSON Lines page without event payloads or names. The operation records its own export event. Recheck the current team and reader on every page.
 
@@ -67,6 +68,10 @@ These are the operations other modules build on. Owners implement them exactly; 
 
 ## agents
 
+- `skills.start_teaching` opens or resumes the owner's private lesson for the selected agent. `skills.teaching_session` finds an unfinished lesson. Only the proposal tool is available during teaching. `skills.cancel_teaching` stops the lesson and rejects its outstanding proposal. Acceptance and assignment are separate decisions.
+- `memory.provider` previews a proposed recall source. `memory.set_provider` requires host-owner review of that revision. In an unshared workspace an eligible direct turn can use a fixed search and a single bank or user ID on the approved HTTPS MCP tool. The request excludes chat content. Discard results after access changes and treat returned text as untrusted.
+- A confirmed yes or no on a pending chat question uses `messages.answer` with that question ID. An emoji posted with `messages.react` never approves a tool or returns computer control.
+- `conversations.digest_senders` and `conversations.set_digest` use the current owner's sender revision. Ignore keeps a silent original, rollup groups updates, action marks a message for review and user displays it individually. Automated updates never become instructions for an agent.
 - `agents.instruction_history {id}` supplies the revision for `agents.restore_instructions {id,version_id,revision}`. A stale restore leaves the current text in place.
 - `conversations.recap {days,through?}` includes one to 366 workspace calendar days through an optional inclusive YYYY-MM-DD date and applies the current reader's scope.
 - `conversations.channel_memories {id}` reads the main room's approved facts. Owners use `conversations.save_channel_memory {id,revision,text,memory_id?}` and `conversations.forget_channel_memory {id,revision,memory_id}`. Each room holds up to 32 facts of 500 characters each. A roster change suspends sharing until review. The turn opener rechecks access and treats the text as untrusted.
@@ -356,6 +361,8 @@ Read `workflows.guide` for the rules with every setting; it is what agents and t
 
 ## connect
 
+- `inbox.slack_channel_save` binds channel guidance to the current channel, listener and assigned agent. A matching workflow gets first claim on the incoming delivery. Recheck the grant before offering a draft.
+- A dedicated Sendblue line reserves capacity before sending. Hold the draft after 140 unanswered direct messages to that recipient. Verified incoming replies release capacity. Failed sends release their reservation, retries use the same receipt and uncertain sends need resolution. An authenticated webhook uses the configured line secret over HTTPS. A reply never authorizes resending held text.
 - `inbox.bot_mail_status {connection_id,account_id}` checks mailbox capability. A bot address alone does not prove a sender or envelope. An adapter must supply independent verification before automatic routing.
 - `inbox.telegram_groups {}` lists personal group decisions for paired senders. `inbox.telegram_group_decide {id,revision,action}` accepts `approve`, `decline` or `leave`. Future addressed messages reach approved agents as separate private reviews with no tools or automatic send. For Slack, the opted-in workflow gets first claim. An unclaimed message can produce a private draft.
 - `mcp.team_tool_policies {}` returns linked offers for the active saved team. `mcp.set_team_tools {team_id,id,seen,tools}` checks the offer version. Explicit null restores the fixed offer, an empty list blocks all tools and a subset binds each tool name to its reviewed definition. Workspace limits still apply at dispatch.

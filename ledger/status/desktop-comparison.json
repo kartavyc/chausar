@@ -331,7 +331,7 @@
         "id": "OB-messaging-020",
         "status": "partial",
         "file": "ui/tests/e2e/chat-usage.spec.ts",
-        "note": "Chat shows measured context, reuse and an adjustable threshold. Local engine checks cover bounded whole exchanges, restart, invalidation and consent withdrawal during idle preparation. Native Claude and Codex sessions and Pi and OpenCode still need provider-specific verification."
+        "note": "Local tests cover usage reporting and acknowledgment of Claude session compaction. Native Claude, Codex, Pi and OpenCode sessions still need live provider checks."
       },
       {
         "id": "OB-messaging-021",
@@ -961,7 +961,7 @@
         "id": "OB-marketplace-006",
         "status": "partial",
         "file": "ui/tests/e2e/market-import-skill.spec.ts",
-        "note": "Local pack review and repair preserve nested text assets, references, independent copies and prior revisions. Executable scripts and broader formats remain open."
+        "note": "Nested templates, text, references and a validated PNG restore from a pack, including byte comparison for the image. Other binary formats and executable scripts remain open."
       },
       {
         "id": "OB-marketplace-007",
@@ -1247,9 +1247,9 @@
       },
       {
         "id": "OB-workflows-001",
-        "status": "partial",
-        "file": "ui/tests/e2e/workflow-history.spec.ts",
-        "note": "The editor exposes and restores the latest 50 versions. Engine and desktop tests cover the boundary, pinned runs, stale restores and conflicting drafts. Older content remains stored for published versions and existing runs."
+        "status": "tested",
+        "file": "ui/tests/e2e/workflow-autosave.spec.ts",
+        "note": "Local graph and desktop checks cover port types, condition branches, undo, 400 ms autosave, reconnect, conflict resolution and restoring the latest 50 versions. Older content stays available to existing runs and published versions."
       },
       {
         "id": "OB-workflows-002",
@@ -1777,7 +1777,7 @@
         "id": "OB-desktop_shell-005",
         "status": "partial",
         "file": "ui/tests/e2e/dock.spec.ts",
-        "note": "Tests cover pinned agents, reopening the same chat and compact controls. Screen-question replies in the dock are unverified."
+        "note": "A reviewed screen question returns its reply to the selected agent inside the dock. These desktop tests simulate native capture and window operations. Native verification remains open."
       },
       {
         "id": "OB-desktop_shell-006",
@@ -3456,8 +3456,8 @@
         "area": "Agent work",
         "name": "Choose a memory provider and its recall scope",
         "status": "partial",
-        "file": "crates/connect/src/mcp/memory.rs",
-        "note": "An owner can explicitly search a classified memory tool with a bank or user ID. This does not configure continuous per-bot recall, shared banks or writes to an external provider.",
+        "file": "crates/agents/tests/memory_provider.rs",
+        "note": "Owner-reviewed per-agent recall uses fixed search words and a bank or user ID with an approved MCP tool. Tests cover revocation and isolation. Shared banks, writes and live providers remain unverified.",
         "upstream": [
           "packages/adapters/src/memory/memory-provider-factory.ts",
           "packages/adapters/src/memory/memory-query.ts"
@@ -3467,9 +3467,9 @@
         "id": "RZ-122",
         "area": "Agent work",
         "name": "Deliver selected conversation turns to a memory service and purge them on clear",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/agents/tests/memory_service.rs",
-        "note": "Reviewed delivery and purge to a local memory service are implemented. Four tests passed. Selecting a native agent reply failed because a query read the wrong list of participants. The correction needs retesting.",
+        "note": "Five engine tests and desktop checks cover reviewed delivery to a local memory service, selecting the answering agent, and purging after clearing the conversation. No hosted service was used.",
         "upstream": [
           "packages/adapters/src/memory/conversation-submission.ts",
           "packages/adapters/src/memory/conversation-memory-cleanup.ts",
@@ -3600,8 +3600,8 @@
         "area": "Pages & media",
         "name": "Grant named reviewers access from a particular revision onward",
         "status": "partial",
-        "file": "ui/tests/e2e/dashboard-live.spec.ts",
-        "note": "A paired viewer can lose access when disconnected or removed from the workspace. Verified-email grants with a starting revision for one page are missing.",
+        "file": "ui/tests/e2e/dashboard-page-reviewers.spec.ts",
+        "note": "A paired reviewer can start at a specific revision. Tests cover revocation, earlier snapshots, live pages and locking the whole board until republished. Verified-email grants remain open.",
         "upstream": [
           "apps/api/src/content/page-collaboration.ts",
           "apps/web/src/components/pages/PagePeople.tsx"
@@ -3719,9 +3719,9 @@
         "id": "RZ-143",
         "area": "Conversation",
         "name": "Organize pinned bots into named sidebar sections",
-        "status": "partial",
-        "file": "ui/src/features/chat/conversation-list.tsx",
-        "note": "Chats can be searched, pinned and archived. Dragging bots and groups into custom roster sections is outside the conversation list.",
+        "status": "tested",
+        "file": "ui/tests/e2e/sidebar-pinned-sections.spec.ts",
+        "note": "Signed-in readers can create sections and move pinned agents or groups using drag or keyboard controls. Desktop tests exercise both languages and loss of access.",
         "upstream": [
           "packages/core/src/bots/bot-sections.ts",
           "packages/core/src/bots/roster-drop.ts"
@@ -3755,9 +3755,9 @@
         "id": "RZ-146",
         "area": "Conversation",
         "name": "Mention a group, routine or app in a message",
-        "status": "partial",
-        "file": "ui/src/features/chat/suggest.tsx",
-        "note": "The composer offers teammates, skills and specific tool choices. A single mention picker resolving groups, saved routines and app connections is incomplete.",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-context-mentions.spec.ts",
+        "note": "English and Hindi tests cover groups, connected apps, workflows and routines as references. Drafts preserve IDs, revoked references are rejected, and mentioning a tool does not run it.",
         "upstream": [
           "packages/core/src/composer/composer-mention-picker.ts",
           "docs/bots-and-chats.md"
@@ -3792,8 +3792,8 @@
         "area": "Conversation",
         "name": "React to a question or a takeover request",
         "status": "partial",
-        "file": "crates/agents/src/message/ops.rs",
-        "note": "Emoji can be added and withdrawn. The local reaction operation records an update without interpreting a thumb as an answer or handing back computer control.",
+        "file": "ui/tests/e2e/chat-question-reaction.spec.ts",
+        "note": "English and Hindi tests verify that cancelling a reaction leaves the question unanswered and that confirmation saves one answer across reload. Returning control of a computer still requires the dedicated handoff.",
         "upstream": [
           "apps/api/src/threads/thread-reactions.ts"
         ]
@@ -3815,7 +3815,7 @@
         "name": "Download a chat as Markdown",
         "status": "partial",
         "file": "ui/tests/e2e/chat-record.spec.ts",
-        "note": "Markdown downloads cover author names, pins, questions, files and multiple pages. Unit tests check visible form choices and table cells while omitting defaults and malformed payloads. Other specialized cards need review.",
+        "note": "Markdown exports include visible chart and poster content as well as ordinary messages, forms and tables. Malformed offers, diagrams and HTML show omission markers. Other specialized cards still need review.",
         "upstream": [
           "apps/api/src/threads/chat-export.ts"
         ]
@@ -3897,8 +3897,8 @@
         "area": "Messaging",
         "name": "Let a matching routine answer a team message first",
         "status": "partial",
-        "file": "ui/tests/e2e/workflow-inbox.spec.ts",
-        "note": "Inbox filters can start a workflow once. A single claim shared between a Slack routine and the ordinary answering bot, with fallback after interrupted routing, is unverified.",
+        "file": "crates/engine/tests/slack_routing.rs",
+        "note": "Nine local checks cover claiming a delivery for a matched workflow before offering a draft, cancellation, access loss across restart and current channel guidance. No live Slack workspace was used.",
         "upstream": [
           "apps/api/src/messaging/team-chat-inbound.ts",
           "apps/api/src/messaging/messaging-routine-wakes.ts"
@@ -3982,9 +3982,9 @@
         "id": "RZ-165",
         "area": "Voice",
         "name": "Manage local recordings after access to the chat ends",
-        "status": "partial",
-        "file": "ui/src/features/settings/privacy.tsx",
-        "note": "Privacy settings show the number of local recordings and send the reader to Chat for review. Exporting or deleting recordings after losing chat access remains unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/recording-privacy.spec.ts",
+        "note": "English and Hindi checks cover recovery of a saved local WAV, locking while offline, and a new access check before confirmed deletion after losing access to the chat.",
         "upstream": [
           "apps/web/src/pages/shell/meetings/recording-device.ts",
           "docs/meetings.md"
@@ -4224,8 +4224,8 @@
         "area": "Administration",
         "name": "Notify a callback when a task settles or needs input",
         "status": "partial",
-        "file": "crates/workflows/src/http.rs",
-        "note": "A workflow can make an outbound request. There is no corresponding automatic task callback contract with a stable delivery ID, bounded output and retry handling.",
+        "file": "ui/tests/e2e/client-keys.spec.ts",
+        "note": "Callback approval binds the HTTPS destination to the reviewed scope and owner. Tests cover signing, revocation, opt-in and preventing unapproved transmissions. External delivery remains unverified.",
         "upstream": [
           "packages/adapters/src/tasks/task-callbacks.ts",
           "docs/bot-api.md"
@@ -4235,9 +4235,9 @@
         "id": "RZ-186",
         "area": "Administration",
         "name": "Download an audit log filtered by the reader’s role",
-        "status": "partial",
-        "file": "crates/kernel/src/event.rs",
-        "note": "The event log stores actor, workspace and sequence. A JSON Lines organization export with member-only visibility and records of the export itself remains unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/team-audit.spec.ts",
+        "note": "A team owner downloads JSON Lines for the chosen workspace. A member receives only authorized records. Engine checks cover team scope, export receipts and separate owner-only forwarding.",
         "upstream": [
           "apps/api/src/account/audit-export.ts",
           "packages/db/src/account/audit-events.ts"
@@ -4332,9 +4332,9 @@
         "id": "RZ-194",
         "area": "Desktop",
         "name": "Find bots, pages and actions from the command menu",
-        "status": "partial",
-        "file": "ui/tests/e2e/shell.spec.ts",
-        "note": "The shell fixture covers keyboard actions and search across agents and conversations. Ranking by bot description and preview alongside paginated page results remains unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/command-search.spec.ts",
+        "note": "Search ranks matching descriptions, shows result previews and makes later pages reachable by keyboard. Desktop tests cover paired readers, access changes and results in another workspace.",
         "upstream": [
           "apps/web/src/pages/shell/command-palette.tsx",
           "apps/web/src/pages/shell/use-palette-actions.ts"

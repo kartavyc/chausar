@@ -158,7 +158,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Manage an agent | Reach saved permissions, folders and memory at both widths. Review removal and keep shared conversations. Check the member view after revocation. Check a local voice after reload and remove an email rule while the panel is open. | agent-settings-access | 5 | |
 | Agents → Team queue | In English and Hindi, follow eligible team work through cancellation and back to zero while unread counts remain independent. | agent-channel-work | 2 | |
 | Chat → Copy link | Open a saved server after reconnect, preserve an archived conversation, and refuse unknown or revoked access. | chat-share-links | 3 | |
-| Settings → Client keys | Issue, rotate and revoke scoped keys, change the per-agent hourly limit and protect local owner controls. | client-keys | 2 | |
+| Settings → Client keys | Issue, rotate and revoke scoped keys, change the per-agent hourly limit and protect local owner controls. | client-keys | 3 | |
 | Settings → Agent limit | Lower and reset a server cap across workspaces. Hide its controls from other people in Hindi. | server-agent-limit | 2 | |
 | Agents → Email countdown | Stop an allowed agent email in chat. Let the next message reach a local mailbox exactly once and check both outcomes after reload. | agent-mail-countdown | 1 | |
 | Chat → Member colours | Set and reset a personal colour across paired devices, check the sender and contrast in both themes and reject viewer edits in Hindi. | member-chat-colour | 2 | |
@@ -245,7 +245,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Workflows → Recover edits | Lose the engine, edit from another window and restore an earlier version. Keep unsaved drafts private. Saving and restoring cannot publish or start a run. | workflow-autosave | 10 | |
 | Chat → Switch provider after quota | Review the new provider and corrected request after restart. Keep private notes behind. Check that the completed booking was written once. | chat-quota-recovery | 1 | |
 | Chat → Work record | Follow each assignment to its saved tool status, review and delivered file revision. Verify access, Hindi navigation and reopening after restart. | run-record | 1 | |
-| Search → Commands | Find agents, channels, files, routines, pages and actions. Drop old results immediately on an account change. | command-search | 2 | |
+| Search → Commands | Find agents, channels, files, routines, pages and actions. Drop old results immediately on an account change. | command-search | 3 | |
 | Chat → Forward and set backdrop | Review recipients and attachment revisions before forwarding. Change access, membership or a file before confirmation. Pin an image version locally, switch conversations and remove the file. | chat-message-menu | 5 | |
 | Chat → Incoming calls | Simulate a call on two screens. Only the answering screen should open voice. Decline and expiry leave the microphone off. | incoming-agent-call | 2 | |
 | Settings → Paired agent access | Give a paired device view, chat and management access to different agents. Check the owner's view and reload after granting, narrowing and removing access. | device-agent-access | 1 | |
@@ -261,7 +261,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Order | Reorder discussions across windows and bring an older unread conversation to the front without losing pinned items. | chat-order | 2 | |
 | Inbox → Organize mail | Check the original account and folder before creating, renaming, moving or marking mail. Keep a lost response unconfirmed. | inbox-mail-organization | 5 | |
 | Workflows → Edit tool input | Navigate to the nested input with the wrong type and correct it in the editor. | workflow-typed-tool-input | 1 | |
-| Marketplace → Import skills | Review installed versions and proposed replacements. Keep agent access intact across selective pack imports, conflicts and recovery. | market-import-skill | 11 | |
+| Marketplace → Import skills | Review installed versions and proposed replacements. Keep agent access intact across selective pack imports, conflicts and recovery. | market-import-skill | 12 | |
 | Workflows → Retry a failed step | Review changed inputs, block another attempt while a tool is active, and keep completed work when retrying nested loops after restart. | workflow-current-retry | 6 | |
 | Workflows → Pause a branch | Publish a pause, check the skipped branch and completed sibling, then resume the branch without changing the earlier run. | workflow-branch-pause | 2 | |
 | Sidebar → Copy an agent | Copy the selected ID from the keyboard menu. Review a duplicate in place and discard the review if the original was archived. | sidebar-agent-identity | 3 | |
@@ -311,6 +311,17 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Connections → Team tools | Limit a team to selected tools and restore the original offer. | team-tool-policy | 1 | |
 | Work → Tasks and side chats | Find tasks and side conversations together, then reopen the original item. | work-side-chats | 2 | |
 | Kit → Catalogue | Find and reset sample states, correct invalid text, dismiss a dialog and return focus by keyboard. | kit-catalogue | 1 | |
+| Settings → Team audit log | Download the team record as an owner and a single member’s actions as a paired reader. Keep unrelated workspaces private. | team-audit | 1 | |
+| Dashboard → Page reviewers | Share from a reviewed revision. Reject stale grants and remove both live and historical views immediately when access ends. | dashboard-page-reviewers | 2 | |
+| Chat → Mention a resource | Resolve groups, routines, workflows and apps. Revoke one before sending and keep the draft until the reference is removed. | chat-context-mentions | 2 | |
+| Settings → Saved meetings | Reopen and delete a local recording after losing access to the chat. Check that another reader cannot use the recording. | recording-privacy | 2 | |
+| Chat → Agent dock | Reopen the selected conversation and keep drafts separate. Check the masked screen, destination and reply before changing agents. | dock | 4 | |
+| Dashboard → Live presentation | Refresh a live view, switch workspace and withdraw access to data while a viewer is reading. | dashboard-live | 4 | |
+| Marketplace → Agent templates | Install the skills and paused schedule together, edit the installed agent and open it again without adding a duplicate routine. | market-template | 3 | |
+| Workflows → Incoming messages | Receive a local inbox message, verify a single workflow starts and reopen the editor with its mailbox selected. | workflow-inbox | 1 | |
+| Chat → Answer with a reaction | Cancel a suggested answer, confirm a different one and reload to verify the saved response in English and Hindi. | chat-question-reaction | 2 | |
+| Chat → Automated updates | Change the treatment for each sender. Reopen the room and check ignored messages, flagged updates and grouped originals. | room-digest | 3 | |
+| Agents → Import bot profiles | Review local Rakazo JSON and ZIP profiles and Grok groups. Confirm only the selected details, then check the saved agent. | agent-bot-import | 3 | |
 
 ## Repeat locally
 
