@@ -70,6 +70,7 @@ function Manage({
   const [confirmed, setConfirmed] = useState<FolderResult>();
   const [pending, setPending] = useState<Request>();
   const [error, setError] = useState<EngineError>();
+  const [receiptToCheck, setReceiptToCheck] = useState<string>();
   const active = useRef<Pending>(undefined);
   useLayoutEffect(
     () => () => {
@@ -80,13 +81,15 @@ function Manage({
   );
 
   const busy = pending !== undefined;
+  const deleting = kind === "delete";
   const choices = (catalog ?? [])
-    .filter((f) => (kind === "create" ? f.can_create_inside : f.can_rename))
+    .filter((f) => (kind === "create" ? f.can_create_inside : deleting ? f.can_delete : f.can_rename))
     .map((f) => ({ value: f.id, label: f.path.join(" / ") }));
   const validFolder = !folder && kind === "create" ? true : choices.some((choice) => choice.value === folder);
-  const canReview = !!catalog && !!name.trim() && validFolder;
-  const receipt = error?.get("receipt_id") ?? confirmed?.receipt_id;
+  const canReview = !!catalog && (deleting || !!name.trim()) && validFolder;
+  const receipt = receiptToCheck ?? confirmed?.receipt_id;
   const address = account.account?.email ?? account.label;
+  const deleteReview = review?.change.kind === "delete";
 
   async function run(request: Request, perform: (signal: AbortSignal, pending: Pending) => Promise<void>) {
     if (active.current) return;
@@ -105,6 +108,8 @@ function Manage({
         setFolder(ROOT);
       }
       setError(failure);
+      const receiptId = failure.get("receipt_id");
+      if (receiptId) setReceiptToCheck(receiptId);
     } finally {
       if (active.current === pending) {
         active.current = undefined;
@@ -122,8 +127,9 @@ function Manage({
 
   function requestReview() {
     if (!canReview) return;
-    const change: Change =
-      kind === "rename"
+    const change: Change = deleting
+      ? { kind, folder }
+      : kind === "rename"
         ? { kind, folder, name: name.trim() }
         : { kind, parent: folder || null, name: name.trim() };
     void run("review", async (signal) => {
@@ -141,6 +147,7 @@ function Manage({
       setName("");
       setFolder(ROOT);
       setReview(undefined);
+      setReceiptToCheck(undefined);
       setConfirmed(done);
       pending.request = "catalog";
       setPending("catalog");
@@ -170,8 +177,16 @@ function Manage({
             {review ? t("Back") : t("Close")}
           </Button>
           {review ? (
-            <Button kind="primary" busy={pending === "apply"} onClick={applyReview}>
-              {review.change.kind === "create" ? t("Create folder") : t("Rename folder")}
+            <Button
+              kind={deleteReview ? "danger" : "primary"}
+              busy={pending === "apply"}
+              onClick={applyReview}
+            >
+              {deleteReview
+                ? t("Delete folder")
+                : review.change.kind === "create"
+                  ? t("Create folder")
+                  : t("Rename folder")}
             </Button>
           ) : (
             <Button
@@ -194,15 +209,26 @@ function Manage({
             [t("Current folder"), review?.review.source && <bdi key="from">{review.review.source}</bdi>],
             [
               t("New folder name"),
-              review && review.change.name !== review.review.destination && (
-                <bdi key="name">{review.change.name}</bdi>
-              ),
+              review &&
+                review.change.kind !== "delete" &&
+                review.change.name !== review.review.destination && (
+                  <bdi key="name">{review.change.name}</bdi>
+                ),
             ],
-            [t("Exact new folder"), review && <bdi key="to">{review.review.destination}</bdi>],
+            [
+              t("Exact new folder"),
+              review?.review.destination && <bdi key="to">{review.review.destination}</bdi>,
+            ],
           ]}
         />
         {review ? (
-          <p>{t("This changes the folder on the mail server for this account.")}</p>
+          <p>
+            {deleteReview
+              ? t(
+                  "This permanently deletes the folder from this mailbox. Mail added after the final check could be deleted too. Pause rules and other apps that can add mail to this folder.",
+                )
+              : t("This changes the folder on the mail server for this account.")}
+          </p>
         ) : (
           <>
             <Button size="sm" disabled={busy} onClick={() => void run("catalog", loadFolders)}>
@@ -217,9 +243,10 @@ function Manage({
                     options={[
                       { value: "create", label: t("Create folder") },
                       { value: "rename", label: t("Rename folder") },
+                      { value: "delete", label: t("Delete folder") },
                     ]}
                     onChange={(next) => {
-                      setKind(next === "rename" ? "rename" : "create");
+                      setKind(next === "rename" || next === "delete" ? next : "create");
                       setFolder(ROOT);
                     }}
                   />
@@ -239,34 +266,38 @@ function Manage({
                           : choices
                       }
                       onChange={(next) =>
-                        setFolder(kind === "rename" ? next : next === "root" ? ROOT : next.slice(7))
+                        setFolder(kind !== "create" ? next : next === "root" ? ROOT : next.slice(7))
                       }
                     />
                   </Field>
                 ) : (
-                  <p>{t("There are no regular folders available to rename.")}</p>
+                  <p>
+                    {deleting
+                      ? t("There are no regular folders available to delete.")
+                      : t("There are no regular folders available to rename.")}
+                  </p>
                 )}
-                <Field label={t("New folder name")}>
-                  <Input
-                    disabled={busy}
-                    value={name}
-                    maxLength={512}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </Field>
+                {!deleting && (
+                  <Field label={t("New folder name")}>
+                    <Input
+                      disabled={busy}
+                      value={name}
+                      maxLength={512}
+                      onChange={(e) => setName(e.target.value)}
+                    />
+                  </Field>
+                )}
               </>
             )}
-            <p className="text-sm text-mute">
-              {t(
-                "Use your mail app to delete a folder. IMAP cannot guarantee it will stay empty during deletion.",
-              )}
-            </p>
           </>
         )}
         {busy && <p role="status">{t("Checking folders in this mailbox…")}</p>}
         {confirmed && (
           <p role="status">
-            {t("The mail server confirmed the folder change.")} <bdi>{confirmed.destination}</bdi>
+            {confirmed.destination
+              ? t("The mail server confirmed the folder change.")
+              : t("The mail server confirmed the folder was deleted.")}{" "}
+            <bdi>{confirmed.destination ?? confirmed.source}</bdi>
           </p>
         )}
         {error && (

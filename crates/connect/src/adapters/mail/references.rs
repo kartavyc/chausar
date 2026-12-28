@@ -94,6 +94,10 @@ pub(super) fn resolve(db: &Db, ws: &str, row: &Connection, id: &str) -> Result<S
             if receipt.request["source"].as_str() != current.folder.as_deref() {
                 continue;
             }
+            if receipt.state == ReceiptState::Confirmed && receipt.request["change"]["kind"] == "delete" {
+                // A new folder at the same path cannot inherit the old message's coordinates.
+                return Err(changed());
+            }
             let Some(proof) = receipt.response.as_ref().filter(|_| receipt.state == ReceiptState::Confirmed)
             else {
                 return Err(pending(receipt.id));

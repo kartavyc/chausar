@@ -47,10 +47,12 @@ export const hi: Words = {
     "गतिविधि में रसीद का नतीजा दर्ज करने से पहले मूल मेल खाता जाँचें।",
   "Stop checking this folder for new mail before renaming it.":
     "नाम बदलने से पहले इस फ़ोल्डर में नए ईमेल की जाँच रोकें।",
+  "Stop checking this folder for new mail before deleting it.": "हटाने से पहले इस फ़ोल्डर में नए ईमेल की जाँच रोकें।",
   "This folder name is already set to be checked for new mail.": "इस नाम के फ़ोल्डर में नए ईमेल की जाँच पहले से तय है।",
   "Rename mail folder {source} to {destination} in {account_name}":
     "{account_name} में मेल फ़ोल्डर {source} का नाम बदलकर {destination} करें",
   "Create mail folder {destination} in {account_name}": "{account_name} में मेल फ़ोल्डर {destination} बनाएँ",
+  "Delete mail folder {source} in {account_name}": "{account_name} में मेल फ़ोल्डर {source} हटाएँ",
   "Check the folder names in the original mailbox before settling the receipt in Activity.":
     "गतिविधि में रसीद का नतीजा दर्ज करने से पहले मूल मेल खाते में फ़ोल्डर के नाम जाँचें।",
   "List IMAP folders to manage": "IMAP फ़ोल्डर की सूची देखें",
@@ -64,6 +66,9 @@ export const hi: Words = {
     "मेल सर्वर ने इस फ़ोल्डर को बदलने की अनुमति नहीं दी।",
   "Choose a regular mail folder with no subfolders to rename.":
     "नाम बदलने के लिए एक सामान्य फ़ोल्डर चुनें जिसके अंदर कोई दूसरा फ़ोल्डर न हो।",
+  "Choose a regular mail folder with no subfolders to delete.":
+    "हटाने के लिए एक सामान्य फ़ोल्डर चुनें जिसके अंदर कोई दूसरा फ़ोल्डर न हो।",
+  "Empty this mail folder before deleting it.": "हटाने से पहले इस मेल फ़ोल्डर को खाली करें।",
   "That folder name is reserved or already exists.": "यह फ़ोल्डर नाम आरक्षित है या पहले से मौजूद है।",
   "This email's current mail folder could not be verified.": "ईमेल के मौजूदा फ़ोल्डर की पुष्टि नहीं हो सकी।",
   "Check the original mailbox and the receipt in Activity.": "मूल मेल खाते और गतिविधि में रसीद जाँचें।",

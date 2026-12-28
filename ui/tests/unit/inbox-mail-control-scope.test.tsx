@@ -71,7 +71,25 @@ vi.mock("@/kit", () => ({
   },
   Load: ({ query, children }: { query: { data: boolean }; children: (supported: boolean) => ReactNode }) =>
     children(query.data),
-  Select: () => null,
+  Select: ({
+    options,
+    onChange,
+    disabled,
+  }: {
+    options: { value: string; label: string }[];
+    onChange: (value: string) => void;
+    disabled: boolean;
+  }) =>
+    options.map((option) => (
+      <button
+        key={option.value}
+        aria-label={`Select ${option.value}`}
+        disabled={disabled}
+        onClick={() => onChange(option.value)}
+      >
+        {option.label}
+      </button>
+    )),
 }));
 
 beforeEach(() => {
@@ -155,7 +173,9 @@ const mailbox: Connection = {
 const change = { kind: "create", parent: null, name: "Plans" };
 const reviewed = { destination: "Plans", seen: "a".repeat(64) };
 const target = { connection_id: "connection", account_id: "account" };
-const catalog = [{ id: "Prior", path: ["Prior"], can_create_inside: true, can_rename: true }];
+const catalog = [
+  { id: "Prior", path: ["Prior"], can_create_inside: true, can_rename: true, can_delete: true },
+];
 
 it("shows the controls only when the engine advertises every required operation", async () => {
   const controls = () => (
@@ -426,4 +446,82 @@ it("shows a confirmed folder change and allows closing while its catalog refresh
   await act(() => refresh.resolve(catalog));
   expect(button("View receipt")).toBeUndefined();
   expect(calls.one).toHaveBeenCalledTimes(4);
+});
+
+const deleteChoice = { kind: "delete", folder: "Prior" };
+const deleteReview = { source: "Prior", destination: null, seen: "b".repeat(64) };
+
+it("requires confirmation for one exact folder deletion and refreshes the chosen mailbox on success", async () => {
+  const applied = Promise.withResolvers<object>();
+  const protectedFolder = { ...catalog[0], id: "Inbox", can_delete: false };
+  calls.one
+    .mockResolvedValueOnce([...catalog, protectedFolder])
+    .mockResolvedValueOnce(deleteReview)
+    .mockReturnValueOnce(applied.promise)
+    .mockResolvedValueOnce([protectedFolder]);
+  await show(<MailFolderManager account={mailbox} />);
+  await click(manager);
+  await click("Load folders");
+  await click("Select delete");
+  expect(button("Select Inbox")).toBeUndefined();
+  expect(button("Delete folder")).toBeUndefined();
+  await click("Select Prior");
+  await click(folderReview);
+  expect(calls.one).toHaveBeenLastCalledWith(
+    "connections.mail_folder_review",
+    { ...target, change: deleteChoice },
+    expect.any(AbortSignal),
+  );
+  expect(page.body.textContent).toContain("mailbox@example.test");
+  expect(page.body.textContent).toContain("Prior");
+  expect(page.body.textContent).toContain("This permanently deletes the folder from this mailbox.");
+  expect(calls.one).toHaveBeenCalledTimes(2);
+  await click("Delete folder", 2);
+  expect(calls.one).toHaveBeenCalledTimes(3);
+  expect(calls.one).toHaveBeenLastCalledWith(
+    "connections.mail_folder_change",
+    { ...target, change: deleteChoice, review: deleteReview, key: expect.any(String) },
+    expect.any(AbortSignal),
+  );
+  await act(() => applied.resolve({ source: "Prior", destination: null, receipt_id: "delete-receipt" }));
+  expect(calls.one).toHaveBeenLastCalledWith(
+    "connections.mail_folder_catalog",
+    target,
+    expect.any(AbortSignal),
+  );
+  expect(page.body.textContent).toContain("The mail server confirmed the folder was deleted. Prior");
+  expect(button("Select Prior")).toBeUndefined();
+  expect(button("View receipt")).toBeDefined();
+});
+
+it("keeps an uncertain deletion receipt after a read-only folder refresh", async () => {
+  calls.one
+    .mockResolvedValueOnce(catalog)
+    .mockResolvedValueOnce(deleteReview)
+    .mockRejectedValueOnce(
+      new EngineError({
+        code: "uncertain",
+        message: "Check the original mailbox.",
+        data: { receipt_id: "lost" },
+      }),
+    )
+    .mockResolvedValueOnce([]);
+  await show(<MailFolderManager account={mailbox} />);
+  await click(manager);
+  await click("Load folders");
+  await click("Select delete");
+  await click("Select Prior");
+  await click(folderReview);
+  await click("Delete folder");
+  expect(page.body.textContent).toContain("Check the original mailbox.");
+  expect(page.body.textContent).not.toContain("The mail server confirmed");
+  expect(button("Delete folder")).toBeUndefined();
+  await click("Load folders");
+  expect(calls.one).toHaveBeenCalledTimes(4);
+  expect(calls.one).toHaveBeenLastCalledWith(
+    "connections.mail_folder_catalog",
+    target,
+    expect.any(AbortSignal),
+  );
+  expect(button("View receipt")).toBeDefined();
 });

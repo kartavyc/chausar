@@ -15,10 +15,32 @@ pub(super) struct Catalog {
 pub(super) struct Identity {
     pub validity: u32,
     mailbox_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    empty_uid_next: Option<u32>,
 }
 
 fn unavailable() -> Error {
     Error::new(Code::NotAllowedNow, "This server did not identify the mail folder safely.")
+}
+
+fn require_empty(rows: &Lines) -> Result<()> {
+    let mut counts = rows.iter().filter_map(|(line, literal)| {
+        let mut parts = line.split_ascii_whitespace();
+        let (Some("*"), Some(count), Some(kind)) = (parts.next(), parts.next(), parts.next()) else {
+            return None;
+        };
+        kind.eq_ignore_ascii_case("EXISTS").then(|| {
+            if literal.is_some() || parts.next().is_some() || !count.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(unavailable());
+            }
+            count.parse::<u32>().map_err(|_| unavailable())
+        })
+    });
+    match (counts.next(), counts.next()) {
+        (Some(Ok(0)), None) => Ok(()),
+        (Some(Ok(_)), None) => Err(Error::conflict("Empty this mail folder before deleting it.")),
+        _ => Err(unavailable()),
+    }
 }
 
 async fn entries(m: &mut Imap, cmd: &str) -> Result<BTreeMap<String, folders::Listed>> {
@@ -190,6 +212,20 @@ impl Catalog {
             && f.delimiter.is_none_or(|d| !self.has_children(&f.id, d))
     }
 
+    pub(super) fn deletable(&self, f: &folders::Listed) -> bool {
+        let valid_part =
+            |part: &str| !part.is_empty() && (self.utf8 || folders::display_name(part).is_some());
+        self.renameable(f)
+            && f.delimiter
+                .map_or_else(|| valid_part(&f.id), |delimiter| f.id.split(delimiter).all(valid_part))
+            && self.entries.keys().filter(|id| id.eq_ignore_ascii_case(&f.id)).count() == 1
+    }
+
+    pub(super) fn absent(&self, id: &str, delimiter: Option<char>) -> bool {
+        !self.entries.keys().chain(&self.special).any(|other| other.eq_ignore_ascii_case(id))
+            && delimiter.is_none_or(|d| !self.has_children(id, d))
+    }
+
     fn exact(&self, id: &str) -> Result<&folders::Listed> {
         if !folders::valid_id(id) || id.chars().any(restricted_char) {
             return Err(stale());
@@ -220,7 +256,19 @@ impl Catalog {
     }
 
     pub(super) async fn identity(&self, m: &mut Imap, id: &str) -> Result<Identity> {
-        let (rows, completion) = m.command(&format!("EXAMINE {}", quote(id))).await?;
+        self.examine(m, id, false).await
+    }
+
+    async fn examine(&self, m: &mut Imap, id: &str, empty: bool) -> Result<Identity> {
+        let command = format!("EXAMINE {}", quote(id));
+        let (rows, completion) =
+            if empty { inbound::control(m, &command).await? } else { m.command(&command).await? };
+        let empty_uid_next = if empty {
+            require_empty(&rows)?;
+            Some(folders::examined(&rows, &completion, "UIDNEXT")?)
+        } else {
+            None
+        };
         let validity = folders::examined(&rows, &completion, "UIDVALIDITY")?;
         let mailbox_id = if self.object_id {
             let mut ids = rows
@@ -246,14 +294,14 @@ impl Catalog {
         } else {
             None
         };
-        Ok(Identity { validity, mailbox_id })
+        Ok(Identity { validity, mailbox_id, empty_uid_next })
     }
 
     pub(super) async fn prepare(
         &self,
         m: &mut Imap,
         change: &Edit,
-    ) -> Result<(Option<String>, String, Option<char>, Option<Identity>)> {
+    ) -> Result<(Option<String>, Option<String>, Option<char>, Option<Identity>)> {
         let (source, name, parent, delimiter) = match change {
             Edit::Create { parent: Some(parent), name } => {
                 let row = self.exact(parent)?;
@@ -277,6 +325,15 @@ impl Catalog {
                 }
                 let parent = row.delimiter.and_then(|d| row.id.rsplit_once(d).map(|(p, _)| p));
                 (Some(folder.as_str()), name, parent, row.delimiter)
+            }
+            Edit::Delete { folder } => {
+                let row = self.exact(folder)?;
+                if !self.deletable(row) {
+                    return Err(Error::invalid("Choose a regular mail folder with no subfolders to delete."));
+                }
+                self.rights(m, folder, 'x').await?;
+                let identity = self.examine(m, folder, true).await?;
+                return Ok((Some(folder.clone()), None, row.delimiter, Some(identity)));
             }
         };
         let leaf = encode_name(name, delimiter, self.utf8)?;
@@ -302,6 +359,6 @@ impl Catalog {
             Some(id) => Some(self.identity(m, id).await?),
             None => None,
         };
-        Ok((source.map(str::to_owned), destination, delimiter, identity))
+        Ok((source.map(str::to_owned), Some(destination), delimiter, identity))
     }
 }

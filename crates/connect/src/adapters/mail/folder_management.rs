@@ -1,5 +1,5 @@
 //! User-initiated folder changes. A separate review binds the operation to one account and one
-//! observed mailbox. Base IMAP has no conditional empty-folder delete.
+//! observed mailbox.
 
 use super::*;
 use chausar_kernel::{
@@ -24,6 +24,7 @@ struct Account {
 enum Edit {
     Create { parent: Option<String>, name: String },
     Rename { folder: String, name: String },
+    Delete { folder: String },
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -36,8 +37,14 @@ struct ReviewInput {
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq, JsonSchema)]
 struct Review {
     source: Option<String>,
-    destination: String,
+    destination: Option<String>,
     seen: String,
+}
+
+struct Prepared {
+    review: Review,
+    identity: Option<catalog::Identity>,
+    delimiter: Option<char>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -56,12 +63,13 @@ struct FolderChoice {
     path: Vec<String>,
     can_create_inside: bool,
     can_rename: bool,
+    can_delete: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
 struct FolderResult {
     source: Option<String>,
-    destination: String,
+    destination: Option<String>,
     receipt_id: String,
 }
 
@@ -121,13 +129,14 @@ fn pending_error(id: String) -> Error {
         .data(json!({"receipt_id": id}))
 }
 
-/// Synchronization enrollment and a MOVE must see an in-flight RENAME before using its names.
-pub(crate) fn check_rename(db: &Db, c: &Conn, folder: &str) -> Result<()> {
+/// Synchronization enrollment and MOVE must see in-flight folder changes before using their names.
+pub(crate) fn check_folder_change(db: &Db, c: &Conn, folder: &str) -> Result<()> {
     let pending = db
         .query_row(
             "SELECT id FROM receipts WHERE workspace_id=? AND tool=? AND state IN ('sending','uncertain')
              AND json_extract(request,'$.connection_id')=?
-             AND (json_extract(request,'$.source')=? OR json_extract(request,'$.destination')=?) LIMIT 1",
+             AND (json_extract(request,'$.source')=? COLLATE NOCASE
+                  OR json_extract(request,'$.destination')=? COLLATE NOCASE) LIMIT 1",
             params![c.row.workspace_id, CHANGE, c.row.id, folder, folder],
             |r| r.get(0),
         )
@@ -142,7 +151,8 @@ fn check_pending(c: &Conn, key: &str, review: &Review) -> Result<()> {
                 "SELECT id FROM receipts WHERE workspace_id=? AND key<>? AND state IN ('sending','uncertain')
                  AND json_extract(request,'$.connection_id')=?
                  AND (tool=? OR (tool='mail.move' AND
-                   (json_extract(request,'$.destination')=? OR json_extract(request,'$.destination')=?)))
+                   (json_extract(request,'$.destination')=? COLLATE NOCASE
+                    OR json_extract(request,'$.destination')=? COLLATE NOCASE)))
                  LIMIT 1",
                 params![c.row.workspace_id, key, c.row.id, CHANGE, review.source, review.destination],
                 |r| r.get(0),
@@ -161,30 +171,38 @@ async fn choices(c: &Conn) -> Result<Vec<FolderChoice>> {
             .values()
             .filter(|f| f.selectable() && folders::valid_id(&f.id))
             .map(|f| {
+                let checking = checking(db, c, &f.id)?;
                 Ok(FolderChoice {
                     id: f.id.clone(),
                     path: list.path(f),
                     can_create_inside: !list.protected(f) && f.delimiter.is_some() && !f.has("\\NOINFERIORS"),
-                    can_rename: list.renameable(f) && !checking(db, c, &f.id)?,
+                    can_rename: list.renameable(f) && !checking,
+                    can_delete: list.deletable(f) && !checking,
                 })
             })
             .collect()
     })
 }
 
-async fn prepare(c: &Conn, m: &mut Imap, change: &Edit) -> Result<(Review, Option<catalog::Identity>)> {
+async fn prepare(c: &Conn, m: &mut Imap, change: &Edit) -> Result<Prepared> {
     let list = Catalog::load(c, m).await?;
     let (source, destination, delimiter, identity) = list.prepare(m, change).await?;
     verify_account(c)?;
     if let Some(folder) = &source
         && c.ctx.read(|db| checking(db, c, folder))?
     {
-        return Err(Error::conflict("Stop checking this folder for new mail before renaming it."));
+        return Err(if matches!(change, Edit::Delete { .. }) {
+            Error::conflict("Stop checking this folder for new mail before deleting it.")
+        } else {
+            Error::conflict("Stop checking this folder for new mail before renaming it.")
+        });
     }
-    if c.ctx.read(|db| checking(db, c, &destination))? {
+    if let Some(folder) = &destination
+        && c.ctx.read(|db| checking(db, c, folder))?
+    {
         return Err(Error::conflict("This folder name is already set to be checked for new mail."));
     }
-    let seen = crate::content_hash(&json!([
+    let facts = json!([
         email::binding(&c.row),
         c.row.updated_at,
         c.row.config,
@@ -193,16 +211,38 @@ async fn prepare(c: &Conn, m: &mut Imap, change: &Edit) -> Result<(Review, Optio
         destination,
         delimiter,
         identity
-    ]));
-    Ok((Review { source, destination, seen }, identity))
+    ]);
+    let seen = if let Edit::Delete { folder } = change {
+        // Settling an uncertain attempt permits a new review. It cannot revive the old one.
+        let settled: Option<String> = c.ctx.read(|db| {
+            Ok(db
+                .query_row(
+                    "SELECT id FROM receipts WHERE workspace_id=? AND tool=?
+                 AND (state IN ('confirmed','not_done') OR attempts>1)
+                 AND json_extract(request,'$.connection_id')=? AND json_extract(request,'$.binding')=?
+                 AND json_extract(request,'$.change.kind')='delete' AND json_extract(request,'$.source')=?
+                 ORDER BY rowid DESC LIMIT 1",
+                    params![c.row.workspace_id, CHANGE, c.row.id, email::binding(&c.row), folder],
+                    |r| r.get(0),
+                )
+                .optional()?)
+        })?;
+        crate::content_hash(&json!([facts, settled]))
+    } else {
+        crate::content_hash(&facts)
+    };
+    Ok(Prepared { review: Review { source, destination, seen }, identity, delimiter })
 }
 
 async fn apply(ctx: &Ctx, c: &Conn, input: Apply) -> Result<FolderResult> {
     let review = input.review;
+    let deleting = matches!(&input.change, Edit::Delete { .. });
     if input.key.is_empty()
         || input.key.len() > 80
         || !input.key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        || !folders::valid_id(&review.destination)
+        || review.destination.as_deref().is_some_and(|destination| !folders::valid_id(destination))
+        || (deleting != review.destination.is_none())
+        || (deleting && review.source.is_none())
         || review.source.as_deref().is_some_and(|source| !folders::valid_id(source))
         || review.seen.len() != 64
         || !review.seen.bytes().all(|b| b.is_ascii_hexdigit())
@@ -210,57 +250,97 @@ async fn apply(ctx: &Ctx, c: &Conn, input: Apply) -> Result<FolderResult> {
         return Err(stale());
     }
     let key = format!("imap-folder:{}:{}", c.row.id, input.key);
+    if deleting
+        && ctx.read(|db| {
+            Ok(db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=? AND key=? AND state IN ('failed','not_done'))",
+                params![c.row.workspace_id, key],
+                |r| r.get::<_, bool>(0),
+            )?)
+        })?
+    {
+        return Err(stale());
+    }
     let binding = email::binding(&c.row);
     let request = json!({
         "connection_id": c.row.id, "binding": binding, "source": review.source,
         "destination": review.destination, "change": input.change, "review": review.seen
     });
     let account_name = crate::who::account_name(&c.row);
-    let destination = &review.destination;
-    let summary = if let Some(source) = &review.source {
-        format!("Rename mail folder {source} to {destination} in {account_name}")
-    } else {
-        format!("Create mail folder {destination} in {account_name}")
+    let summary = match (review.source.as_deref(), review.destination.as_deref()) {
+        (Some(source), Some(destination)) => {
+            format!("Rename mail folder {source} to {destination} in {account_name}")
+        }
+        (None, Some(destination)) => format!("Create mail folder {destination} in {account_name}"),
+        (Some(source), None) => format!("Delete mail folder {source} in {account_name}"),
+        (None, None) => return Err(stale()),
     };
     let receipt = ctx
         .external(CHANGE, &key, &summary, request.clone(), || async {
             let ready = async {
                 check_pending(c, &key, &review)?;
+                if deleting
+                    && !ctx.read(|db| {
+                        Ok(db.query_row(
+                            "SELECT attempts=1 FROM receipts WHERE workspace_id=? AND key=?",
+                            params![c.row.workspace_id, key],
+                            |r| r.get::<_, bool>(0),
+                        )?)
+                    })?
+                {
+                    return Err(stale());
+                }
                 let mut m = open_account(c).await?;
-                let (current, identity) = prepare(c, &mut m, &input.change).await?;
-                if current != review {
+                let prepared = prepare(c, &mut m, &input.change).await?;
+                if prepared.review != review {
                     return Err(stale());
                 }
                 check_pending(c, &key, &review)?;
                 verify_account(c)?;
-                Ok((m, identity))
+                Ok((m, prepared))
             }
             .await;
-            let (mut m, identity) = match ready {
+            let (mut m, prepared) = match ready {
                 Ok(ready) => ready,
                 Err(e) => return Dispatch::Rejected(e),
             };
-            let dest = quote(&review.destination);
-            let command = if let Some(source) = &review.source {
-                format!("RENAME {} {dest}", quote(source))
-            } else {
-                format!("CREATE {dest}")
+            // EXAMINE is read-only. IMAP has no atomic empty-folder DELETE, so send the exact
+            // command immediately after rechecking. Never empty the mailbox or fall back to moving it.
+            let sent = match (review.source.as_deref(), review.destination.as_deref()) {
+                (Some(source), Some(destination)) => {
+                    m.cmd(&format!("RENAME {} {}", quote(source), quote(destination))).await.is_ok()
+                }
+                (None, Some(destination)) => m.cmd(&format!("CREATE {}", quote(destination))).await.is_ok(),
+                (Some(source), None) => {
+                    inbound::control(&mut m, &format!("DELETE {}", quote(source))).await.is_ok()
+                }
+                (None, None) => return Dispatch::Rejected(stale()),
             };
-            if m.cmd(&command).await.is_ok()
-                && let Ok(observed) = Catalog::load(c, &mut m).await
-                && observed.entries.get(&review.destination).is_some_and(|f| f.selectable())
-                && review.source.as_ref().is_none_or(|src| !observed.entries.contains_key(src))
-            {
-                let source_uid_validity = review.source.as_ref().and(identity.as_ref()).map(|id| id.validity);
-                let preserved = if let (Some(_), Some(id)) = (&review.source, identity) {
-                    observed.identity(&mut m, &review.destination).await.is_ok_and(|now| now == id)
-                } else {
-                    false
-                };
-                return Dispatch::Confirmed(json!({
-                    "source": review.source, "destination": review.destination,
-                    "source_uid_validity": source_uid_validity, "preserved": preserved
-                }));
+            if sent && let Ok(observed) = Catalog::load(c, &mut m).await {
+                if let (Some(source), None) = (&review.source, &review.destination)
+                    && observed.absent(source, prepared.delimiter)
+                    && verify_account(c).is_ok()
+                {
+                    return Dispatch::Confirmed(
+                        json!({"source": source, "destination": null, "deleted": true}),
+                    );
+                }
+                if let Some(destination) = &review.destination
+                    && observed.entries.get(destination).is_some_and(|f| f.selectable())
+                    && review.source.as_ref().is_none_or(|src| !observed.entries.contains_key(src))
+                {
+                    let source_uid_validity =
+                        review.source.as_ref().and(prepared.identity.as_ref()).map(|id| id.validity);
+                    let preserved = if let (Some(_), Some(id)) = (&review.source, prepared.identity) {
+                        observed.identity(&mut m, destination).await.is_ok_and(|now| now == id)
+                    } else {
+                        false
+                    };
+                    return Dispatch::Confirmed(json!({
+                        "source": review.source, "destination": destination,
+                        "source_uid_validity": source_uid_validity, "preserved": preserved
+                    }));
+                }
             }
             const UNCERTAIN: &str =
                 "Check the folder names in the original mailbox before settling the receipt in Activity.";
@@ -287,8 +367,7 @@ pub(crate) fn register(s: &mut Setup) {
         |ctx: Ctx, i: ReviewInput| async move {
             let c = account(&ctx, &i.connection_id, &i.account_id)?;
             let mut m = open_account(&c).await?;
-            let (review, _) = prepare(&c, &mut m, &i.change).await?;
-            Ok(review)
+            Ok(prepare(&c, &mut m, &i.change).await?.review)
         },
     );
     s.ops.add(

@@ -16,9 +16,26 @@ const CHANGE: &str = "connections.mail_folder_change";
 
 struct State {
     folders: BTreeMap<String, u32>,
+    messages: BTreeMap<String, u32>,
+    uid_next: u32,
+    exists: Exists,
     commands: Vec<String>,
     deny_rename: bool,
     lose_reply: bool,
+    delete_reply: DeleteReply,
+}
+
+enum Exists {
+    Count,
+    Missing,
+    Contradictory,
+}
+
+enum DeleteReply {
+    Normal,
+    LostBeforeDelete,
+    LostAfterDelete,
+    AcknowledgedButStillListed,
 }
 
 async fn imap() -> (u16, Arc<Mutex<State>>) {
@@ -28,8 +45,16 @@ async fn imap() -> (u16, Arc<Mutex<State>>) {
         .into_iter()
         .map(|(name, n)| (name.to_string(), n))
         .collect();
-    let state =
-        Arc::new(Mutex::new(State { folders, commands: vec![], deny_rename: false, lose_reply: false }));
+    let state = Arc::new(Mutex::new(State {
+        folders,
+        messages: BTreeMap::new(),
+        uid_next: 5,
+        exists: Exists::Count,
+        commands: vec![],
+        deny_rename: false,
+        lose_reply: false,
+        delete_reply: DeleteReply::Normal,
+    }));
     let server = state.clone();
     tokio::spawn(async move {
         while let Ok((socket, _)) = listener.accept().await {
@@ -77,7 +102,20 @@ fn reply(cmd: &str, state: &mut State) -> (String, &'static str, bool) {
         _ if cmd.starts_with("EXAMINE ") => {
             let folder = cmd[8..].trim_matches('"');
             match state.folders.get(folder) {
-                Some(n) => (format!("* OK [UIDVALIDITY {n}] current\r\n"), ok),
+                Some(n) => {
+                    let count = match state.exists {
+                        Exists::Count => format!("* {} EXISTS\r\n", state.messages.get(folder).unwrap_or(&0)),
+                        Exists::Missing => String::new(),
+                        Exists::Contradictory => "* 0 EXISTS\r\n* 1 EXISTS\r\n".into(),
+                    };
+                    (
+                        format!(
+                            "{count}* OK [UIDVALIDITY {n}] current\r\n* OK [UIDNEXT {}] next\r\n",
+                            state.uid_next
+                        ),
+                        ok,
+                    )
+                }
                 None => (String::new(), "NO missing"),
             }
         }
@@ -92,6 +130,16 @@ fn reply(cmd: &str, state: &mut State) -> (String, &'static str, bool) {
             let n = state.folders.remove(from.trim_start_matches('"')).unwrap();
             assert!(state.folders.insert(to.trim_end_matches('"').to_owned(), n).is_none());
             return (String::new(), ok, state.lose_reply);
+        }
+        _ if cmd.starts_with("DELETE ") => {
+            let folder = cmd[7..].trim_matches('"');
+            assert_eq!(state.messages.get(folder).copied().unwrap_or_default(), 0);
+            if matches!(state.delete_reply, DeleteReply::Normal | DeleteReply::LostAfterDelete) {
+                assert!(state.folders.remove(folder).is_some());
+            }
+            let lost =
+                matches!(state.delete_reply, DeleteReply::LostBeforeDelete | DeleteReply::LostAfterDelete);
+            return (String::new(), ok, lost);
         }
         _ => (String::new(), "BAD unexpected"),
     };
@@ -172,7 +220,6 @@ async fn stale_identity_protected_folders_and_revoked_rights_refuse_before_writi
         json!({"kind":"create","name":"Inbox"}),
         json!({"kind":"create","name":"Path/child"}),
         json!({"kind":"create","name":"wild%card"}),
-        json!({"kind":"delete","folder":"Reports"}),
     ] {
         assert!(owner.call(REVIEW, edit(account.clone(), change)).await.is_err());
     }
@@ -211,6 +258,173 @@ async fn stale_identity_protected_folders_and_revoked_rights_refuse_before_writi
     assert_eq!(owner.call(CHANGE, request).await.unwrap_err().code, Code::Conflict);
     assert!(state.lock().unwrap().commands.iter().all(|cmd| !cmd.starts_with("RENAME ")));
     k.shutdown().await;
+}
+
+fn deletes(state: &Arc<Mutex<State>>) -> Vec<String> {
+    state.lock().unwrap().commands.iter().filter(|cmd| cmd.starts_with("DELETE ")).cloned().collect()
+}
+
+#[tokio::test]
+async fn owner_deletes_one_reviewed_empty_leaf_and_replay_returns_the_same_receipt() {
+    let (port, state) = imap().await;
+    let k = common::kernel(None).await;
+    let owner = testkit::owner(&k);
+    let account = add_account(&k, "desk@example.test", port);
+    let delete = edit(account.clone(), json!({"kind":"delete","folder":"Orders/Old"}));
+    let reviewed = owner.call(REVIEW, delete.clone()).await.unwrap();
+    assert_eq!(reviewed["source"], "Orders/Old");
+    assert!(reviewed["destination"].is_null());
+    let request = apply(delete, reviewed, "delete-leaf");
+    let ws = testkit::first_workspace(&k);
+    for actor in [
+        testkit::agent(&k, "desk").actor,
+        Actor::Person { device_id: "test-device".into(), role: Role::Viewer },
+        Actor::system("test"),
+    ] {
+        assert!(k.ctx(actor, Some(&ws)).call(CHANGE, request.clone()).await.is_err());
+    }
+    assert!(deletes(&state).is_empty());
+    let mut forged = request.clone();
+    forged["change"]["folder"] = json!("Reports");
+    assert_eq!(owner.call(CHANGE, forged).await.unwrap_err().code, Code::Conflict);
+    let result = owner.call(CHANGE, request.clone()).await.unwrap();
+    assert_eq!(result["source"], "Orders/Old");
+    assert!(result["destination"].is_null());
+    let receipt = owner.call("receipts.get", json!({"id":result["receipt_id"]})).await.unwrap();
+    assert_eq!(receipt["state"], "confirmed");
+    assert_eq!(receipt["response"]["deleted"], true);
+    assert_eq!(owner.call(CHANGE, request).await.unwrap(), result);
+    assert_eq!(deletes(&state), ["DELETE \"Orders/Old\""]);
+    let folders = owner.call(CATALOG, account).await.unwrap();
+    let folders = folders.as_array().unwrap();
+    assert!(folders.iter().all(|folder| folder["id"] != "Orders/Old"));
+    assert!(folders.iter().any(|folder| folder["id"] == "Orders" && folder["can_delete"] == true));
+    assert!(state.lock().unwrap().commands.iter().all(|cmd| {
+        ["CAPABILITY", "LIST ", "MYRIGHTS ", "EXAMINE ", "DELETE "]
+            .iter()
+            .any(|prefix| cmd.starts_with(*prefix))
+    }));
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn deletion_refuses_protected_ambiguous_enrolled_and_changed_folders() {
+    let (port, state) = imap().await;
+    let k = common::kernel(None).await;
+    let owner = testkit::owner(&k);
+    let account = add_account(&k, "desk@example.test", port);
+    let delete = |folder: &str| edit(account.clone(), json!({"kind":"delete","folder":folder}));
+    for folder in ["INBOX", "Orders", "Envoy&AOk-s", "reports", "unknown"] {
+        assert!(owner.call(REVIEW, delete(folder)).await.is_err());
+    }
+    state.lock().unwrap().folders.insert("reports".into(), 22);
+    let catalog = owner.call(CATALOG, account.clone()).await.unwrap();
+    for folder in catalog.as_array().unwrap() {
+        if ["INBOX", "Orders", "Envoy&AOk-s", "Reports", "reports"].contains(&folder["id"].as_str().unwrap())
+        {
+            assert_eq!(folder["can_delete"], false);
+        }
+    }
+    assert!(owner.call(REVIEW, delete("Reports")).await.is_err());
+    state.lock().unwrap().folders.remove("reports");
+
+    let mut choose = account.clone();
+    choose["folder_id"] = json!("Reports");
+    choose["enabled"] = json!(true);
+    owner.call("connections.mail_choose_folder", choose.clone()).await.unwrap();
+    assert_eq!(owner.call(REVIEW, delete("Reports")).await.unwrap_err().code, Code::Conflict);
+    choose["enabled"] = json!(false);
+    owner.call("connections.mail_choose_folder", choose).await.unwrap();
+
+    for count in [Exists::Missing, Exists::Contradictory] {
+        state.lock().unwrap().exists = count;
+        assert_eq!(owner.call(REVIEW, delete("Reports")).await.unwrap_err().code, Code::NotAllowedNow);
+    }
+    {
+        let mut state = state.lock().unwrap();
+        state.exists = Exists::Count;
+        state.messages.insert("Reports".into(), 1);
+    }
+    assert_eq!(owner.call(REVIEW, delete("Reports")).await.unwrap_err().code, Code::Conflict);
+    state.lock().unwrap().messages.clear();
+    let review = owner.call(REVIEW, delete("Reports")).await.unwrap();
+    let attempt = |key| apply(delete("Reports"), review.clone(), key);
+    state.lock().unwrap().folders.insert("Reports/Later".into(), 42);
+    assert!(owner.call(CHANGE, attempt("new-subfolder")).await.is_err());
+    state.lock().unwrap().folders.remove("Reports/Later");
+    state.lock().unwrap().messages.insert("Reports".into(), 1);
+    assert_eq!(owner.call(CHANGE, attempt("new-mail")).await.unwrap_err().code, Code::Conflict);
+    {
+        let mut state = state.lock().unwrap();
+        state.messages.clear();
+        state.uid_next += 1;
+    }
+    assert_eq!(owner.call(CHANGE, attempt("new-checkpoint")).await.unwrap_err().code, Code::Conflict);
+    state.lock().unwrap().uid_next -= 1;
+    state.lock().unwrap().folders.insert("Reports".into(), 99);
+    assert_eq!(owner.call(CHANGE, attempt("new-identity")).await.unwrap_err().code, Code::Conflict);
+    state.lock().unwrap().folders.insert("Reports".into(), 9);
+    state.lock().unwrap().deny_rename = true;
+    assert_eq!(owner.call(CHANGE, attempt("revoked-right")).await.unwrap_err().code, Code::Denied);
+    assert!(deletes(&state).is_empty());
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn uncertain_deletion_is_checked_without_resending_and_needs_a_new_review_after_settlement() {
+    for (reply, present) in [
+        (DeleteReply::LostBeforeDelete, true),
+        (DeleteReply::AcknowledgedButStillListed, true),
+        (DeleteReply::LostAfterDelete, false),
+    ] {
+        let (port, state) = imap().await;
+        let k = common::kernel(None).await;
+        let owner = testkit::owner(&k);
+        let account = add_account(&k, "desk@example.test", port);
+        let delete = edit(account.clone(), json!({"kind":"delete","folder":"Reports"}));
+        let review = owner.call(REVIEW, delete.clone()).await.unwrap();
+        let request = apply(delete.clone(), review.clone(), "delete-uncertain");
+        state.lock().unwrap().delete_reply = reply;
+        let failure = owner.call(CHANGE, request.clone()).await.unwrap_err();
+        assert_eq!(failure.code, Code::Uncertain);
+        let id = failure.data.unwrap()["receipt_id"].clone();
+        let same = owner.call(CHANGE, request.clone()).await.unwrap_err();
+        assert_eq!(same.code, Code::Uncertain);
+        assert_eq!(same.data.unwrap()["receipt_id"], id);
+        let other = apply(delete.clone(), review.clone(), "delete-bypass");
+        let blocked = owner.call(CHANGE, other.clone()).await.unwrap_err();
+        assert_eq!(blocked.code, Code::Conflict);
+        assert_eq!(blocked.data.unwrap()["receipt_id"], id);
+
+        let folders = owner.call(CATALOG, account.clone()).await.unwrap();
+        assert_eq!(folders.as_array().unwrap().iter().any(|folder| folder["id"] == "Reports"), present);
+        if present {
+            let mut choose = account;
+            choose["folder_id"] = json!("Reports");
+            choose["enabled"] = json!(true);
+            let blocked = owner.call("connections.mail_choose_folder", choose).await.unwrap_err();
+            assert_eq!(blocked.code, Code::Conflict);
+            assert_eq!(blocked.data.unwrap()["receipt_id"], id);
+        }
+        assert_eq!(deletes(&state), ["DELETE \"Reports\""]);
+        let receipt = owner.call("receipts.get", json!({"id":id})).await.unwrap();
+        assert_eq!(receipt["state"], "uncertain");
+        let settled =
+            owner.call("receipts.settle", json!({"id":id,"happened":!present,"attempt":1})).await.unwrap();
+        assert_eq!(settled["state"], if present { "not_done" } else { "confirmed" });
+        for retry in [request, other] {
+            assert_eq!(owner.call(CHANGE, retry).await.unwrap_err().code, Code::Conflict);
+        }
+        assert_eq!(deletes(&state), ["DELETE \"Reports\""]);
+        if present {
+            let new_review = owner.call(REVIEW, delete.clone()).await.unwrap();
+            assert_ne!(new_review, review);
+            state.lock().unwrap().delete_reply = DeleteReply::Normal;
+            owner.call(CHANGE, apply(delete, new_review, "delete-new-review")).await.unwrap();
+            assert_eq!(deletes(&state), ["DELETE \"Reports\"", "DELETE \"Reports\""]);
+        }
+        k.shutdown().await;
+    }
 }
 
 #[tokio::test]

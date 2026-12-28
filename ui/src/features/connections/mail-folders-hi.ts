@@ -12,9 +12,11 @@ export const mailFoldersHi = {
   "Top level": "सबसे ऊपर",
   "New folder name": "फ़ोल्डर का नया नाम",
   "There are no regular folders available to rename.": "नाम बदलने के लिए कोई सामान्य फ़ोल्डर उपलब्ध नहीं है।",
-  "Use your mail app to delete a folder. IMAP cannot guarantee it will stay empty during deletion.":
-    "फ़ोल्डर हटाने के लिए अपना मेल ऐप इस्तेमाल करें। IMAP यह सुनिश्चित नहीं कर सकता कि हटाते समय फ़ोल्डर खाली रहेगा।",
+  "There are no regular folders available to delete.": "हटाने के लिए कोई सामान्य फ़ोल्डर उपलब्ध नहीं है।",
+  "This permanently deletes the folder from this mailbox. Mail added after the final check could be deleted too. Pause rules and other apps that can add mail to this folder.":
+    "इससे फ़ोल्डर इस मेल खाते से हमेशा के लिए हट जाएगा। आखिरी जाँच के बाद फ़ोल्डर में आए ईमेल भी हट सकते हैं। इस फ़ोल्डर में ईमेल डाल सकने वाले नियमों और दूसरे ऐप की गतिविधि रोकें।",
   "The mail server confirmed the folder change.": "मेल सर्वर ने फ़ोल्डर में बदलाव की पुष्टि की।",
+  "The mail server confirmed the folder was deleted.": "मेल सर्वर ने फ़ोल्डर हटाए जाने की पुष्टि की।",
   "Outlook folder sync": "Outlook फ़ोल्डर सिंक",
   "IMAP folder sync": "IMAP फ़ोल्डर सिंक",
   "Choose additional folders to bring new mail into {workspace}. People with Inbox access can read it, and matching workflows can start. The first check records where to start.":

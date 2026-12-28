@@ -111,7 +111,7 @@ fn verify(c: &Conn, input: &Move, p: &Plan) -> Result<()> {
 // recording our own intent, so concurrent overlapping selections cannot slip by.
 fn overlap(c: &Conn, key: &str, input: &Move) -> Result<()> {
     let pending: Option<String> = c.ctx.read(|db| {
-        super::folder_management::check_rename(db, c, &input.destination)?;
+        super::folder_management::check_folder_change(db, c, &input.destination)?;
         Ok(db
             .query_row(
                 "SELECT r.id FROM receipts r WHERE r.workspace_id=? AND r.tool='mail.move' AND r.key<>?

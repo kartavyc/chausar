@@ -250,7 +250,7 @@ async fn choose(ctx: &Ctx, provider: Provider, input: Choose) -> Result<Vec<Sele
         verify(tx, &c)?;
         if let Some(folder) = folder {
             if provider == Provider::Imap {
-                crate::adapters::mail::folder_management::check_rename(tx, &c, &folder.id)?;
+                crate::adapters::mail::folder_management::check_folder_change(tx, &c, &folder.id)?;
             }
             let prior: Option<String> = tx
                 .query_row(
