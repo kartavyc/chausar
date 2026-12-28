@@ -8,6 +8,7 @@ const URL: &str = "http://127.0.0.1:8000/sample";
 struct Outline {
     loader: AtomicUsize,
     changed: AtomicBool,
+    inputs: AtomicUsize,
 }
 
 fn ax(id: u32, role: &str, name: &str) -> Value {
@@ -17,6 +18,9 @@ fn ax(id: u32, role: &str, name: &str) -> Value {
 #[async_trait::async_trait]
 impl Cdp for Outline {
     async fn call(&self, session: Option<&str>, method: &str, params: Value) -> Result<Value> {
+        if method.starts_with("Input.") || method == "DOM.focus" {
+            self.inputs.fetch_add(1, Ordering::SeqCst);
+        }
         let loader = self.loader.load(Ordering::SeqCst).to_string();
         Ok(match method {
             "Target.attachToTarget" => json!({"sessionId":params["targetId"]}),
@@ -194,4 +198,25 @@ async fn snapshot_bases_are_scoped_to_the_tab_agent_run_document_and_grant() {
     assert!(lock(&first.refs).delivered.is_none());
     owner.call("browser.hand_back", json!({"tab":first.id})).await.unwrap();
     assert!(snapshot(&agent, &first, &permitted, false).await["changes"].is_null());
+}
+
+#[tokio::test]
+async fn click_and_type_reject_refs_from_another_tab_or_document_before_input() {
+    let (k, cdp, first, second) = sample().await;
+    let owner = testkit::owner(&k);
+    let original = snapshot(&owner, &first, &Value::Null, false).await;
+    let reference = reference(text(&original), "Keep this control");
+    snapshot(&owner, &second, &Value::Null, false).await;
+    cdp.loader.fetch_add(1, Ordering::SeqCst);
+    snapshot(&owner, &first, &original, false).await;
+
+    for tab in [&first.id, &second.id] {
+        let click = owner.call("browser.click", json!({"tab":tab,"ref":reference})).await;
+        let typed = owner.call("browser.type", json!({"tab":tab,"ref":reference,"text":"Sample"})).await;
+        for result in [click, typed] {
+            assert_eq!(result.unwrap_err().code, Code::NotFound);
+        }
+    }
+    assert_eq!(cdp.inputs.load(Ordering::SeqCst), 0);
+    k.shutdown().await;
 }

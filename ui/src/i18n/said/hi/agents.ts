@@ -6,6 +6,15 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 export const hi: Words = {
   ...agentMessageQuotesHi,
   ...agentMessageSidesHi,
+  "Supply {to} only. Remove {from}.": "सिर्फ़ {to} दें। {from} हटाएँ।",
+  "Check the browser tool's {key} field.": "ब्राउज़र टूल का {key} फ़ील्ड जाँचें।",
+  "Send the browser tool's arguments as an object with the fields from its description.":
+    "ब्राउज़र टूल के विवरण में दिए गए फ़ील्ड एक ऑब्जेक्ट में भेजें।",
+  "Use the element ref from the latest browser snapshot.": "ब्राउज़र के सबसे नए स्नैपशॉट से एलिमेंट का रेफ़ इस्तेमाल करें।",
+  "Give one browser click target using a ref, a role and name, or both x and y.":
+    "ब्राउज़र में क्लिक करने के लिए एक ही लक्ष्य दें। रेफ़, भूमिका और नाम, या x और y दोनों दें।",
+  "Give one browser typing target using a ref or a role and name.":
+    "ब्राउज़र में टाइप करने के लिए एक ही लक्ष्य दें। रेफ़ या भूमिका और नाम दें।",
   "See your agent notification preference": "एजेंट की सूचनाओं के लिए अपनी पसंद देखें",
   "Save your agent notification preference": "एजेंट की सूचनाओं के लिए अपनी पसंद सहेजें",
   "Stopped.": "रोक दिया गया।",

@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
+mod browser_input;
 mod calls;
 mod review;
 mod scope;
@@ -643,6 +644,9 @@ impl ToolHost for Toolbox {
         }
         // Do not run even a tool's preflight after its permission has been removed.
         self.check_tool(&name)?;
+        if self.ctx.k.ops().get(&name).is_some() {
+            input = browser_input::repair(&name, input)?;
+        }
         let (spec, facts) = self.ctx.facts(&name, &input).await?;
         let effect = facts.effect.map_or(spec.effect, |e| e.max(spec.effect));
         if !self.callable(&spec) || self.read_only && effect != Effect::Read {
