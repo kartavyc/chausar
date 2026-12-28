@@ -7824,6 +7824,8 @@ export type LiftForgotten = {
 export type Limit = {
   name: string;
   used_percent: number;
+  /** Only the account plan can report this. It neither lifts a spend limit nor grants unattended work permission to use paid capacity. */
+  credits_available?: boolean | null;
   window_minutes?: number | null;
   resets_at?: number | null;
 };
