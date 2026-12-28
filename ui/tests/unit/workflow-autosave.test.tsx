@@ -542,6 +542,32 @@ describe("going back to a version", () => {
     expect(written).toHaveLength(1);
   });
 
+  it("reports a stale restore even when the latest draft cannot be loaded", async () => {
+    engine.write(def("Second"), "Named");
+    const screen = await open();
+    const review = { hash: "reviewed-version-1", draft: screen.get().def };
+    const conflict = new EngineError({ code: "conflict", message: "The reviewed workflow changed." });
+    const callEngine = engine.call;
+    let raced = false;
+    vi.spyOn(engine, "call").mockImplementation(async (op, input) => {
+      if (op === "workflows.restore") {
+        raced = true;
+        engine.write(def("Edited elsewhere"), "Remote");
+        throw conflict;
+      }
+      if (op === "workflows.get" && raced) {
+        throw new EngineError({ code: "unavailable", message: "Connection lost." });
+      }
+      return callEngine(op, input);
+    });
+    await act(async () => {
+      await expect(screen.get().restore(1, review)).rejects.toBe(conflict);
+    });
+    expect(screen.get().def).toBe(review.draft);
+    expect(titleOf(engine.def)).toBe("Edited elsewhere");
+    expect(saves()).toBe(0);
+  });
+
   it("saves what is on screen first, and undo returns to it", async () => {
     engine.write(def("Second"), "Named");
     const screen = await open();

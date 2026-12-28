@@ -476,8 +476,9 @@ export function useEditing(view: WorkflowView): Editing {
           await call("workflows.restore", request);
         } catch (error) {
           if (currentSession() && asError(error).code === "conflict") {
-            const v = await call("workflows.get", { id });
-            if (!currentSession()) throw error;
+            // The review is stale even if the latest draft cannot be loaded.
+            const v = await call("workflows.get", { id }).catch(() => undefined);
+            if (!v || !currentSession()) throw error;
             const current = baseOf(v);
             if (sameValue(current.def, kept.current.def)) {
               kept.current = { ...current, def: kept.current.def };
