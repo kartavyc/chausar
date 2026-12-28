@@ -476,11 +476,7 @@ pub async fn detail(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> Result<Marke
             if p.manifest.kind == PackageKind::Playbook {
                 // A business someone shared: started through its own preview, from these files
                 // as they arrived, after the same checks as any package from a stranger.
-                let folder: BTreeMap<&String, &String> = p
-                    .files
-                    .iter()
-                    .filter(|(k, _)| k.as_str() != package::MANIFEST && k.as_str() != package::SIGNATURE)
-                    .collect();
+                let folder = super::content::playbook_files(p);
                 if let Some(text) = p.files.get("playbook.yaml")
                     && let Ok(manifest) = serde_norway::from_str::<Value>(text)
                 {

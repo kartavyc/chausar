@@ -623,6 +623,11 @@ async fn a_shared_playbook_needs_the_same_published_edition_at_install() {
     let other = d.k.ctx(chausar_kernel::Actor::Owner, Some(ws));
     let lookup = json!({"kind":"playbook","id":s["package_id"],"source":s["source"]});
     let p = ok(&other, "market.get", lookup.clone()).await;
+    assert!(e["files"]["package.yaml"].is_string());
+    assert!(p["about"]["files"]["playbook.yaml"].is_string());
+    for metadata in ["package.yaml", "package.sig"] {
+        assert!(p["about"]["files"].get(metadata).is_none());
+    }
     let source = json!({"files":p["about"]["files"]});
     let mut ask = source.clone();
     ask["answers"] = json!({

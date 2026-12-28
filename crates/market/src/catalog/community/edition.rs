@@ -2,7 +2,7 @@
 //! package bytes. A submit always rebuilds the preview, including current privacy checks.
 use super::{MarketDraft, MarketRevision, changed, owner, pending, source};
 use crate::catalog::{
-    custom,
+    content, custom,
     package::{self, Change, Package, PackageKind},
     powers, preview, share, sign,
     sources::Entry,
@@ -55,7 +55,7 @@ pub(super) async fn inspect(c: &Ctx, p: Package, stream: String) -> Result<Marke
         ));
     }
     if entry.kind == PackageKind::Playbook {
-        let pb = crate::install::run::parse(&p.files)?;
+        let pb = crate::install::run::parse(&content::playbook_files(p))?;
         if !crate::install::grants::problems(&c.k, &pb).is_empty() {
             return Err(Error::invalid("This playbook asks for permissions it cannot use."));
         }

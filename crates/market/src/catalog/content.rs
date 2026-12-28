@@ -171,14 +171,18 @@ pub fn check(p: &Package) -> Result<()> {
     }
 }
 
-/// A business someone shared is read by the same playbook reader as the ones Chausar ships.
-fn playbook(p: &Package) -> Result<()> {
-    let files: BTreeMap<String, String> = p
-        .files
+/// Package metadata stays in the signed edition. Only its contents belong to the playbook.
+pub(super) fn playbook_files(p: &Package) -> BTreeMap<String, String> {
+    p.files
         .iter()
         .filter(|(k, _)| k.as_str() != package::MANIFEST && k.as_str() != package::SIGNATURE)
         .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
+        .collect()
+}
+
+/// A business someone shared is read by the same playbook reader as the ones Chausar ships.
+fn playbook(p: &Package) -> Result<()> {
+    let files = playbook_files(p);
     let mut r = crate::report::Report::default();
     let read = crate::load::load(&files, &mut r);
     let first = r.problems.iter().find(|x| x.level == crate::report::Level::Error);
