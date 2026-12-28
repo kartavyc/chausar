@@ -8,7 +8,7 @@ import { t } from "@/i18n";
 import { Value } from "../records/value";
 
 export function actions(kind: TypeDef, fields: FieldDef[]) {
-  if (kind.builtin || kind.managed || kind.managed_by || kind.change_with || kind.schema_agent_id) return [];
+  if (kind.builtin || kind.managed || kind.managed_by || kind.change_with) return [];
   return fields.filter((f) => f.kind === "boolean" || (f.kind === "select" && f.options?.length));
 }
 

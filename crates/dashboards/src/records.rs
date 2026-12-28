@@ -42,8 +42,8 @@ pub async fn read(c: &Ctx, w: &Widget) -> Result<Value> {
         }
         keys.push(key);
     }
-    // The author can select a field to expose in the editor, never a command
-    // or a value. Each edit still goes through the reader's objects.update.
+    // The binding names one field. Agent ownership protects the schema.
+    // Row edits still go through the reader's objects.update.
     if let Some(action) = w.options.get("change") {
         let change = action.as_str().ok_or_else(bad)?;
         let field = fields.iter().find(|f| f["key"] == change).ok_or_else(bad)?;
@@ -52,7 +52,6 @@ pub async fn read(c: &Ctx, w: &Widget) -> Result<Value> {
             || kind["builtin"] == true
             || !kind["managed_by"].is_null()
             || !kind["change_with"].is_null()
-            || !kind["schema_agent_id"].is_null()
             || !(field["kind"] == "boolean"
                 || (field["kind"] == "select" && field["options"].as_array().is_some_and(|a| !a.is_empty())))
         {
