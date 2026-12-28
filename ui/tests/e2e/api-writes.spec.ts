@@ -4,11 +4,30 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Approval, Conversation, McpServer, RequestedTool } from "../../src/contracts";
-import { KEYS, expect, test } from "./fixtures";
+import type { Approval, Conversation, McpServer, Receipt, RequestedTool } from "../../src/contracts";
+import { type Stage, KEYS, expect, test } from "./fixtures";
 import { closeLocal, listenLocal } from "./loopback";
 
 const bridge = fileURLToPath(new URL("../../../apps/api-tools/bridge.mjs", import.meta.url));
+
+async function installBridge(app: Stage, ws: string, name: string, config: object): Promise<McpServer> {
+  const raw = JSON.stringify(config);
+  // Keep the pinned inputs separate from changing workspace data.
+  const dir = mkdtempSync(join(app.home, "chausar-" + name + "-"));
+  const settings = join(dir, "settings.json");
+  const path = join(dir, "import.json");
+  writeFileSync(settings, raw);
+  execFileSync(process.execPath, [
+    bridge,
+    "install",
+    settings,
+    path,
+    createHash("sha256").update(raw).digest("hex"),
+  ]);
+  await app.call("mcp.import", { path, names: [name] }, ws);
+  const [server] = (await app.call("mcp.list", {}, ws)) as McpServer[];
+  return (await app.call("mcp.test", { id: server!.id }, ws)) as McpServer;
+}
 
 for (const kind of ["OpenAPI", "GraphQL"]) {
   test(
@@ -66,24 +85,8 @@ for (const kind of ["OpenAPI", "GraphQL"]) {
                 },
               },
             };
-        const raw = JSON.stringify(config);
-        // Setup keeps the pinned program inputs separate from changing workspace data.
-        const dir = mkdtempSync(join(app.home, "chausar-stock-"));
-        const settings = join(dir, "settings.json");
-        const path = join(dir, "import.json");
-        writeFileSync(settings, raw);
-        execFileSync(process.execPath, [
-          bridge,
-          "install",
-          settings,
-          path,
-          createHash("sha256").update(raw).digest("hex"),
-        ]);
-        await app.call("mcp.import", { path, names: [name] }, ws);
-        const [server] = (await app.call("mcp.list", {}, ws)) as McpServer[];
-        const id = server!.id;
-        const tested = (await app.call("mcp.test", { id }, ws)) as McpServer;
-        expect(tested.tools).toMatchObject([{ effect: "send", hint: "destructive", name: "revise" }]);
+        const { id, tools } = await installBridge(app, ws, name, config);
+        expect(tools).toMatchObject([{ effect: "send", hint: "destructive", name: "revise" }]);
         await app.call("mcp.classify", { id, tool: "revise", effect: "send" }, ws);
         const chat = (await app.call("conversations.create", { title: "Inventory" }, ws)) as Conversation;
         const agent_id = chat.agent_ids[0]!;
@@ -154,6 +157,191 @@ for (const kind of ["OpenAPI", "GraphQL"]) {
   );
 }
 
+test("OpenAPI multipart sends the exact form and file once after owner review", async ({
+  fresh: app,
+  page,
+}) => {
+  const calls: {
+    method?: string;
+    url?: string;
+    contentType?: string;
+    hasCredentials: boolean;
+    body: Buffer;
+  }[] = [];
+  const service = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    calls.push({
+      method: req.method,
+      url: req.url,
+      contentType: req.headers["content-type"],
+      hasCredentials: Boolean(req.headers.authorization || req.headers.cookie),
+      body: Buffer.concat(chunks),
+    });
+    res.writeHead(200, { "Content-Type": "application/json" }).end('{"ok":true}');
+  });
+  const port = await listenLocal(service, 0);
+  try {
+    const ws = await app.workspace("Sample uploads");
+    await app.call("providers.connect", { id: "openai", base_url: app.ai.url, key: KEYS.good });
+    const name = "attachments";
+    const base = "http://127.0.0.1:" + port + "/v1";
+    const route = "/items/{item}/attachments";
+    const media = "multipart/form-data";
+    const { id, tools } = await installBridge(app, ws, name, {
+      name,
+      base,
+      writes: [{ path: route, method: "POST", operationId: "attach" }],
+      spec: {
+        openapi: "3.1.0",
+        paths: {
+          [route]: {
+            post: {
+              operationId: "attach",
+              parameters: [{ in: "path", name: "item", required: true, schema: { type: "integer" } }],
+              requestBody: {
+                content: {
+                  [media]: {
+                    schema: {
+                      type: "object",
+                      properties: {
+                        caption: { type: "string" },
+                        attachment: { type: "string", format: "binary" },
+                      },
+                      required: ["caption", "attachment"],
+                    },
+                    encoding: { attachment: { contentType: "text/plain" } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    expect(tools).toMatchObject([
+      {
+        name: "attach",
+        effect: "send",
+        hint: "destructive",
+        description: `WRITE · POST ${base}${route} · ${media}`,
+      },
+    ]);
+    const tool = tools[0]!.tool;
+    await app.call("mcp.classify", { id, tool: "attach", effect: "send" }, ws);
+    const chat = (await app.call(
+      "conversations.create",
+      { title: "Review sample attachments" },
+      ws,
+    )) as Conversation;
+    const agent_id = chat.agent_ids[0]!;
+    await app.call("agents.update", { id: agent_id, autonomy: "suggest" }, ws);
+    const choices = (await app.call("messages.tool_choices", { agent_id }, ws)) as RequestedTool[];
+    const choice = choices.find((row) => row.server_id === id && row.tool === tool)!;
+    const decisions = async () => (await app.call("approvals.list", {}, ws)) as Approval[];
+    const attachmentFor = (item: number) => ({
+      filename: `sample-${item}.txt`,
+      media_type: "text/plain",
+      text: `Units: ${item} चाय`,
+    });
+    const captionFor = (item: number) => `Sample inventory for item ${item}`;
+
+    for (const item of [4, 7]) {
+      const decline = item === 4;
+      const when = `Propose an attachment for sample item ${item}`;
+      const attachment = attachmentFor(item);
+      const input = { item, caption: captionFor(item), attachment };
+      let asked = false;
+      app.ai.turns.push({
+        when,
+        steps: [
+          () => {
+            if (asked) return { text: "Already proposed" };
+            asked = true;
+            return { tool: { name: tool, input } };
+          },
+          () => ({ text: "Awaiting review" }),
+        ],
+      });
+      await app.call("messages.send", { conversation_id: chat.id, text: when, requested_tool: choice }, ws);
+      await expect
+        .poll(async () => (await decisions()).filter((a) => a.state === "pending").map((a) => a.tool))
+        .toEqual([tool]);
+      const pending = (await decisions()).find((a) => a.state === "pending")!;
+      expect(pending.effect).toBe("send");
+      expect(pending.input).toEqual(input);
+      expect(pending.facts.bound).toEqual(expect.any(String));
+
+      await app.open(page, "/approvals", ws);
+      const button = page.getByRole("button", { name: decline ? "No" : "Send it", exact: true });
+      const review = page.getByRole("article").filter({ has: button }).getByRole("group", {
+        name: "As written by whoever asks, not read by Chausar from your records",
+      });
+      const fileReview = `Filename: ${attachment.filename}\nMedia type: ${attachment.media_type}\nText: ${attachment.text}`;
+      await expect(review.getByText("“Item”", { exact: true })).toBeVisible();
+      await expect(review.getByText(String(item), { exact: true })).toBeVisible();
+      await expect(review.getByText("“Caption”", { exact: true })).toBeVisible();
+      await expect(review.getByText(input.caption, { exact: true })).toBeVisible();
+      await expect(review.getByText("“Attachment”", { exact: true })).toBeVisible();
+      await expect(review.getByText(fileReview, { exact: true })).toBeVisible();
+
+      if (!decline) {
+        const id = pending.id;
+        const changed = "This has changed since you opened it";
+        await expect(app.call("approvals.answer", { id, approve: true }, ws)).rejects.toThrow(changed);
+        await expect(
+          app.call(
+            "approvals.answer",
+            {
+              id,
+              approve: true,
+              seen: pending.facts.bound,
+              input: { ...input, attachment: { ...attachment, text: "Different file bytes" } },
+            },
+            ws,
+          ),
+        ).rejects.toThrow(changed);
+        expect((await decisions()).find((a) => a.id === id)).toMatchObject({ state: "pending", input });
+      }
+      expect(calls).toEqual([]);
+      await button.click();
+      await expect
+        .poll(async () => (await decisions()).find((a) => a.id === pending.id)?.state)
+        .toBe(decline ? "declined" : "done");
+      if (decline) expect(calls).toEqual([]);
+    }
+
+    await page.reload();
+    await expect(page.getByRole("main").first()).toBeVisible();
+    const receipts = (await app.call("receipts.list", {}, ws)) as Receipt[];
+    expect(receipts.filter((r) => r.tool === tool)).toMatchObject([{ state: "confirmed", attempts: 1 }]);
+    expect(calls).toHaveLength(1);
+    const [request] = calls;
+    expect(request).toMatchObject({
+      method: "POST",
+      url: "/v1/items/7/attachments",
+      contentType: expect.stringMatching(/^multipart\/form-data; boundary=\S+$/),
+      hasCredentials: false,
+    });
+    const form = await new Response(new Uint8Array(request!.body), {
+      headers: { "Content-Type": request!.contentType! },
+    }).formData();
+    expect(Array.from(form.keys())).toEqual(["caption", "attachment"]);
+    expect(form.get("caption")).toBe(captionFor(7));
+    const file = form.get("attachment");
+    expect(file).toBeInstanceOf(File);
+    if (!(file instanceof File)) throw new Error("Expected a multipart file part");
+    const approved = attachmentFor(7);
+    expect({ filename: file.name, media_type: file.type }).toEqual({
+      filename: approved.filename,
+      media_type: approved.media_type,
+    });
+    expect(Buffer.from(await file.arrayBuffer())).toEqual(Buffer.from(approved.text));
+  } finally {
+    await closeLocal(service);
+  }
+});
+
 test("OpenAPI DELETE needs the owner's decision on the exact item even with autonomous Send access", async ({
   fresh: app,
   page,
@@ -173,7 +361,7 @@ test("OpenAPI DELETE needs the owner's decision on the exact item even with auto
     const name = "inventory";
     const base = "http://127.0.0.1:" + port + "/v1";
     const route = "/items/{id}";
-    const raw = JSON.stringify({
+    const { id, tools } = await installBridge(app, ws, name, {
       name,
       base,
       deletes: [{ path: route, method: "DELETE", operationId: "remove" }],
@@ -189,24 +377,9 @@ test("OpenAPI DELETE needs the owner's decision on the exact item even with auto
         },
       },
     });
-    const dir = mkdtempSync(join(app.home, "chausar-delete-"));
-    const settings = join(dir, "settings.json");
-    const path = join(dir, "import.json");
-    writeFileSync(settings, raw);
-    execFileSync(process.execPath, [
-      bridge,
-      "install",
-      settings,
-      path,
-      createHash("sha256").update(raw).digest("hex"),
-    ]);
-    await app.call("mcp.import", { path, names: [name] }, ws);
-    const [server] = (await app.call("mcp.list", {}, ws)) as McpServer[];
-    const id = server!.id;
-    const tested = (await app.call("mcp.test", { id }, ws)) as McpServer;
     const wire = "chausar_api_delete_remove";
-    expect(tested.tools).toMatchObject([{ name: wire, effect: "send", hint: "destructive" }]);
-    const tool = tested.tools[0]!.tool;
+    expect(tools).toMatchObject([{ name: wire, effect: "send", hint: "destructive" }]);
+    const tool = tools[0]!.tool;
     // Even the owner cannot call it directly or smuggle in a confirmation.
     await expect(app.call(tool, { id: 7 }, ws)).rejects.toThrow("separate owner review");
     await expect(app.call(tool, { id: 7, _chausarReviewedDelete: base + "/items/7" }, ws)).rejects.toThrow();
