@@ -28,7 +28,7 @@ use tower::ServiceExt;
 mod download_access;
 use download_access::DownloadAccess;
 mod result_revision;
-pub use result_revision::ResultRevision;
+pub use result_revision::{ResultRevision, check_result_reader};
 
 /// A link that was made and is still open. It remembers who made it: at every opening the person,
 /// device, agent or workflow is asked again whether they could read this file now.
@@ -389,26 +389,35 @@ async fn serve(k: Kernel, id: String, q: DownloadQ, req: Request) -> Result<Resp
     let f = crate::blocking(move || {
         let source = k.ext::<Sources>().and_then(|s| s.find(&id));
         let found = match (&result, &source) {
-            (Some(result), _) => result.served(&store, &ws),
-            (None, Some(s)) => s.open(&k, &ws, &id, version),
-            (None, None) => file_served(&store, &ws, &id, version),
+            (Some(result), _) => result.served(&store, &ws).map(|(f, size, body)| (f, Some((size, body)))),
+            (None, Some(s)) => s.open(&k, &ws, &id, version).map(|f| (f, None)),
+            (None, None) => file_served(&store, &ws, &id, version).map(|f| (f, None)),
         };
-        let f = found.map_err(|e| if via_link || e.code == Code::NotFound { nothing() } else { e })?;
+        let (f, body) =
+            found.map_err(|e| if via_link || e.code == Code::NotFound { nothing() } else { e })?;
         if f.workspace_id != ws || (via_link && !f.live) {
             return Err(nothing());
         }
-        Ok(f)
+        Ok((f, body))
     })
     .await;
     access.check()?;
-    let f = f?;
+    let (f, body) = f?;
     let mime: mime_type::Mime = f.mime.parse().unwrap_or(mime_type::APPLICATION_OCTET_STREAM);
     let get = req.method() == axum::http::Method::GET;
-    let mut res = tower_http::services::ServeFile::new_with_mime(&f.path, &mime)
-        .oneshot(req)
-        .await
-        .map_err(Error::internal)?
-        .map(Body::new);
+    let mut res = if let Some((size, body)) = body {
+        Response::builder()
+            .header(header::CONTENT_TYPE, mime.as_ref())
+            .header(header::CONTENT_LENGTH, size)
+            .body(if get { body } else { Body::empty() })
+            .map_err(Error::internal)?
+    } else {
+        tower_http::services::ServeFile::new_with_mime(&f.path, &mime)
+            .oneshot(req)
+            .await
+            .map_err(Error::internal)?
+            .map(Body::new)
+    };
     let disp = if f.attachment || q.download.is_some() || issued.as_ref().is_some_and(|i| i.download) {
         "attachment"
     } else {

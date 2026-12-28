@@ -24,6 +24,32 @@ function filePath(id: string, version?: number | null) {
   return "/files/" + encodeURIComponent(id) + (version == null ? "" : "?v=" + version);
 }
 
+async function readLink(server: Server, workspace: string, link: string, signal: AbortSignal) {
+  const url = new URL(link, server.url);
+  if (
+    url.origin !== server.url ||
+    !url.pathname.startsWith("/files/") ||
+    url.searchParams.get("ws") !== workspace ||
+    !["link", "sig", "exp", "v"].every((key) => url.searchParams.get(key))
+  )
+    throw new EngineError({ code: "not_found", message: "There is no such file." });
+  const response = await engineFetch(server.url, url.pathname + url.search, {
+    headers: headers(server, workspace),
+    cache: "no-store",
+    redirect: "error",
+    signal,
+  });
+  if (!response.ok) throw await failed(response);
+  return response.blob();
+}
+
+function download(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 type Transfer = {
   attempt: { id: string; path?: string };
   expectedAccess?: string;
@@ -120,10 +146,12 @@ export function useFiles() {
     },
     fetch: read,
     async save(id: string, name: string, version?: number | null) {
-      const url = URL.createObjectURL(await read(id, version));
-      const a = Object.assign(document.createElement("a"), { href: url, download: name });
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      download(await read(id, version), name);
+    },
+    async saveLink(link: string, name: string, signal: AbortSignal) {
+      const blob = await readLink(server, workspace, link, signal);
+      signal.throwIfAborted();
+      download(blob, name);
     },
   };
 }
@@ -132,22 +160,28 @@ export function useFiles() {
 export function useFileUrl(
   id: string | null,
   version?: number | null,
+  link?: string,
 ): { url: string | null; error: boolean } {
   const server = useCurrentServer();
   const workspace = useWorkspace().id;
-  const key = JSON.stringify([server.id, workspace, id, version]);
+  const key = JSON.stringify([server.id, workspace, id, version, link]);
   const [state, setState] = useState<{ key: string; url: string | null; error: boolean } | null>(null);
   useEffect(() => {
     if (!id) return;
     const stop = new AbortController();
     let made: string | null = null;
-    engineFetch(server.url, filePath(id, version), {
-      headers: headers(server, workspace),
-      signal: stop.signal,
-    })
-      .then(async (r) => {
-        if (!r.ok) throw await failed(r);
-        const data = await r.blob();
+    const pending =
+      link === undefined
+        ? engineFetch(server.url, filePath(id, version), {
+            headers: headers(server, workspace),
+            signal: stop.signal,
+          }).then(async (r) => {
+            if (!r.ok) throw await failed(r);
+            return r.blob();
+          })
+        : readLink(server, workspace, link, stop.signal);
+    pending
+      .then((data) => {
         if (stop.signal.aborted) return;
         made = URL.createObjectURL(data);
         setState({ key, url: made, error: false });
@@ -159,6 +193,6 @@ export function useFileUrl(
       stop.abort();
       if (made) URL.revokeObjectURL(made);
     };
-  }, [id, server, workspace, key, version]);
+  }, [id, server, workspace, key, version, link]);
   return state && state.key === key ? state : { url: null, error: false };
 }

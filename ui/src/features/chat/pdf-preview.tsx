@@ -6,8 +6,17 @@ import { Button, Waiting } from "@/kit";
 
 // Older engines only return extracted text. Never open the preview link as a PDF document.
 type PdfPreviewData = Preview & { pdf_layout?: boolean | null; pdf_png?: string | null };
+export type ReadPdfPage = (page: number, signal: AbortSignal) => Promise<Preview>;
 
-export function PdfPreview({ file, preview }: { file: FilePart; preview: PdfPreviewData }) {
+export function PdfPreview({
+  file,
+  preview,
+  readPage,
+}: {
+  file: FilePart;
+  preview: PdfPreviewData;
+  readPage?: ReadPdfPage;
+}) {
   const text = preview.text?.trim();
   const [showImages, setShowImages] = useState(!text);
   const canShowImages = preview.pdf_layout === true && file.version != null;
@@ -28,7 +37,7 @@ export function PdfPreview({ file, preview }: { file: FilePart; preview: PdfPrev
       )}
       {canShowImages && showImages ? (
         <>
-          <PageImages file={file} preview={preview} />
+          <PageImages file={file} preview={preview} readPage={readPage} />
           {!text && <p className="text-sm text-fg2">{t("There’s no text to preview in this PDF.")}</p>}
         </>
       ) : (
@@ -72,7 +81,15 @@ export function pdfPageImage(reply: PdfPreviewData, file: FilePart, workspace: s
   return { src: `data:image/png;base64,${png}`, pages };
 }
 
-function PageImages({ file, preview }: { file: FilePart; preview: PdfPreviewData }) {
+function PageImages({
+  file,
+  preview,
+  readPage,
+}: {
+  file: FilePart;
+  preview: PdfPreviewData;
+  readPage?: ReadPdfPage;
+}) {
   const call = useCall();
   const [page, go] = useState(1);
   const [attempt, setAttempt] = useState(0);
@@ -98,12 +115,13 @@ function PageImages({ file, preview }: { file: FilePart; preview: PdfPreviewData
       if (image) setTotal(image.pages);
       setResult({ call, page, attempt, image });
     };
-    void call("files.preview", request, cancel.signal).then(
+    const pending = readPage ? readPage(page, cancel.signal) : call("files.preview", request, cancel.signal);
+    void pending.then(
       (reply) => show(pdfPageImage(reply, file, workspace, page)),
       () => show(null),
     );
     return () => cancel.abort();
-  }, [attempt, call, file, page, workspace]);
+  }, [attempt, call, file, page, readPage, workspace]);
 
   const current =
     result?.call === call && result.page === page && result.attempt === attempt ? result : undefined;

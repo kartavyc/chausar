@@ -5,7 +5,7 @@ use crate::{
     view::{ChartKind, Column, Series, TextSize, View},
 };
 use chausar_files::{
-    http::ResultRevision,
+    http::{ResultRevision, check_result_reader},
     preview::{self, Preview},
 };
 use chausar_kernel::{Actor, Ctx, Kernel, Op, Result, Setup, forget::GONE, people};
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-#[derive(Clone, Deserialize, JsonSchema)]
+#[derive(Deserialize, JsonSchema)]
 struct OpenResult {
     conversation_id: String,
     message_id: String,
@@ -46,9 +46,7 @@ pub(super) fn register(s: &mut Setup) {
             .ui_only()
             .describe("Read one selected result from a current agent reply."),
         |c: Ctx, input: OpenResult| async move {
-            if !message::human_reader(&c.actor)
-                || (c.is_paired() && c.authenticated_device().is_none() && c.actor == Actor::Owner)
-            {
+            if !message::human_reader(&c.actor) {
                 return Err(people::nothing_here());
             }
             if let ArtifactTarget::File { id, version, sha256, .. } = &input.target {
@@ -70,15 +68,7 @@ pub(super) fn register(s: &mut Setup) {
                 let ws = c.workspace()?;
                 let view = c.read(|db| {
                     let snapshot = db.unchecked_transaction()?;
-                    if let Some(device) = c.authenticated_device().or_else(|| match &c.actor {
-                        Actor::Person { device_id, .. } => Some(device_id.as_str()),
-                        _ => None,
-                    }) && (!chausar_server::teammates::theirs(&snapshot, device)?
-                        .is_some_and(|scope| scope.contains(ws))
-                        || c.k.scope_in(&snapshot, device, ws)?.is_some())
-                    {
-                        return Err(people::nothing_here());
-                    }
+                    check_result_reader(&c, &snapshot).map_err(|_| people::nothing_here())?;
                     let source = input.source(&c.k, &snapshot, &c.actor, ws)?;
                     input.project(&snapshot, &source)
                 })?;

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Conversation, File, Me, Part } from "../../src/contracts";
@@ -49,6 +50,25 @@ function reply(
   return id;
 }
 
+const attachment = (file: File): Part => ({
+  type: "file",
+  file_id: file.id,
+  name: file.name,
+  mime: file.mime,
+  size: file.size,
+  version: file.version,
+  sha256: file.sha256,
+});
+
+function assignFile(db: DatabaseSync, file: File, agent: string) {
+  db.prepare("UPDATE file_versions SET by=?,at=? WHERE file_id=? AND version=?").run(
+    `agent:${agent}`,
+    start,
+    file.id,
+    file.version,
+  );
+}
+
 function table(title: string, batch: string): Part {
   return {
     type: "view",
@@ -85,28 +105,24 @@ test("Files finds results across chats and opens the saved outputs for a filtere
 
   const batchReply = seedReplies(app, (db) => {
     // The saved revision and its bytes come from Files. Attribute that revision to its fixture author.
-    db.prepare("UPDATE file_versions SET by=?,at=? WHERE file_id=? AND version=?").run(
-      `agent:${proofreader}`,
-      start,
-      file.id,
-      file.version,
-    );
+    assignFile(db, file, proofreader);
     reply(db, batches, start - 1, table("Previous day tally", "Copper labels"));
-    reply(db, proofs, start, {
-      type: "file",
-      file_id: file.id,
-      name: file.name,
-      mime: file.mime,
-      size: file.size,
-      version: file.version,
-      sha256: file.sha256,
-    });
+    reply(db, proofs, start, attachment(file));
     reply(db, batches, start + 60_000, table("Owner's own tally", "Owner labels"), "owner");
     const selected = reply(db, batches, nextDay - 1, table("Batch tally", "Violet labels"));
     reply(db, batches, nextDay, table("Next day tally", "Amber labels"));
     return selected;
   });
 
+  const operations: string[] = [];
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const engine = socket.connectToServer();
+    socket.onMessage((raw) => {
+      const request = JSON.parse(raw.toString());
+      if (typeof request.op === "string") operations.push(request.op);
+      engine.send(raw);
+    });
+  });
   await app.open(page, "/files", ws);
   await page.getByRole("link", { name: "Agent results", exact: true }).click();
   const results = page.getByRole("list", { name: "Agent results", exact: true });
@@ -129,6 +145,15 @@ test("Files finds results across chats and opens the saved outputs for a filtere
   await expect(filePreview.getByText(original, { exact: true })).toBeVisible();
   await expect(filePreview).toContainText("Version 1");
   await expect(filePreview).not.toContainText(latest);
+  const transfer = page.waitForRequest((request) => new URL(request.url()).pathname === `/files/${file.id}`);
+  const download = page.waitForEvent("download");
+  await filePreview.getByRole("button", { name: "Download this version" }).click();
+  const requested = new URL((await transfer).url());
+  expect(requested.searchParams.get("link")).toBeTruthy();
+  expect(requested.searchParams.get("v")).toBe(String(file.version));
+  const saved = await download;
+  expect(saved.suggestedFilename()).toBe(path);
+  expect(await readFile(await saved.path(), "utf8")).toBe(original);
   await page.keyboard.press("Escape");
   await expect(filePreview).toBeHidden();
   await expect(rows).toHaveCount(2);
@@ -137,6 +162,9 @@ test("Files finds results across chats and opens the saved outputs for a filtere
   const tablePreview = page.getByRole("dialog", { name: "Batch tally", exact: true });
   await expect(tablePreview.getByRole("cell", { name: "Violet labels", exact: true })).toBeVisible();
   await expect(tablePreview).not.toContainText(/Copper labels|Amber labels|Owner labels/);
+  expect(operations).toContain("files.agent_result");
+  expect(operations).not.toContain("messages.get");
+  expect(operations).not.toContain("files.preview");
   await tablePreview.getByRole("link", { name: "Go to source message in Batch review" }).click();
   await expect(page).toHaveURL(`${app.url}/chat/${batches.id}?message=${batchReply}`);
   await expect(page.locator(`article#${batchReply}`)).toContainText("Results from the print review.");
@@ -192,6 +220,9 @@ test("Files respects the workspace, private chat audience, and selected-agent gr
   );
   await page.getByRole("button", { name: "Clear filters", exact: true }).click();
   await expect(results).toContainText("Shared proof tally");
+  await results.getByRole("button", { name: "Open result Shared proof tally" }).click();
+  const preview = page.getByRole("dialog", { name: "Shared proof tally" });
+  await expect(preview.getByRole("cell", { name: "Green labels" })).toBeVisible();
 
   const me = (await member.call("people.me", {}, ws)) as Me;
   await app.call("devices.set_agents", {
@@ -203,6 +234,84 @@ test("Files respects the workspace, private chat audience, and selected-agent gr
     "Agent assignments do not include this action.",
   );
   await expect(page.getByText("Agent results are unavailable here.", { exact: true })).toBeVisible();
+  await expect(preview).toHaveCount(0);
   await expect(results).toHaveCount(0);
   await expect(page.getByPlaceholder("Search result names")).toHaveCount(0);
 });
+
+for (const revoked of ["workspace", "privacy"] as const) {
+  test(`Files refuses a result download after ${revoked} access changes`, async ({ app, page, request }) => {
+    const ws = await app.workspace("Proof delivery fixture");
+    const other = await app.workspace("Separate delivery fixture");
+    const { id: reviewer } = (await app.call("agents.create", { name: "Press reviewer" }, ws)) as {
+      id: string;
+    };
+    const { id: subject } = (await app.call(
+      "objects.create",
+      { type: "person", fields: { name: "Mira Fixture", email: "mira@example.test" } },
+      ws,
+    )) as { id: string };
+    const proof = await chat(app, ws, reviewer, "Proof delivery");
+    const name = "Violet label proofs.txt";
+    const original = "Proof plate approved for a short run.";
+    const file = (await app.call("files.write", { path: name, text: original }, ws)) as File;
+    seedReplies(app, (db) => {
+      db.prepare("UPDATE conversations SET about=? WHERE id=?").run(
+        JSON.stringify({ type: "person", id: subject }),
+        proof.id,
+      );
+      assignFile(db, file, reviewer);
+      reply(db, proof, start, attachment(file));
+    });
+
+    const member = await pairMember(app, ws);
+    const me = (await member.call("people.me", {}, ws)) as Me;
+    await page.addInitScript(([host, id]) => sessionStorage.setItem("chausar.window-workspace." + host, id), [
+      new URL(app.url).host,
+      ws,
+    ] as const);
+    await page.goto(`${app.url}/#token=${member.token}`);
+    await expect(page.getByRole("main").first()).toBeVisible();
+    await page.goto(`${app.url}/files`);
+    await page.getByRole("link", { name: "Agent results", exact: true }).click();
+    await page.getByRole("button", { name: `Open result ${name}`, exact: true }).click();
+    const preview = page.getByRole("dialog", { name, exact: true });
+    await expect(preview.getByText(original, { exact: true })).toBeVisible();
+
+    // Hold the byte request on the wire while the owner changes access in the real engine.
+    const downloads: string[] = [];
+    page.on("download", (download) => downloads.push(download.suggestedFilename()));
+    const path = `/files/${file.id}`;
+    const headers = { authorization: `Bearer ${member.token}`, "x-chausar-workspace": ws };
+    let status: number | undefined;
+    await page.route(
+      (url) => url.pathname === path,
+      async (route) => {
+        try {
+          const url = route.request().url();
+          expect(new URL(url).searchParams.get("link")).toBeTruthy();
+          if (revoked === "workspace")
+            await app.call("devices.set_workspaces", { id: me.device_id, workspaces: [other] });
+          else await app.call("privacy.forget", { subject }, ws);
+          // The browser may cancel after receiving the change. Check the server with the same
+          // request URL and reader regardless of whether the browser is still waiting.
+          const response = await request.get(url, { headers });
+          status = response.status();
+        } finally {
+          await route.abort().catch(() => {});
+        }
+      },
+      { times: 1 },
+    );
+    await preview.getByRole("button", { name: "Download this version" }).click();
+    await expect.poll(() => status).toBe(404);
+    await expect(preview).toHaveCount(0);
+    await expect(page.getByText(original, { exact: true })).toHaveCount(0);
+    expect(downloads).toEqual([]);
+    if (revoked === "privacy") {
+      const generic = await request.get(`${app.url}${path}?v=${file.version}`, { headers });
+      expect(generic.ok()).toBe(true);
+      expect(await generic.text()).toBe(original);
+    }
+  });
+}

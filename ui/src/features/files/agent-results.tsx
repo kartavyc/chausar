@@ -32,7 +32,11 @@ import { agentResultInput, emptyResultFilters, type ResultFilters } from "./agen
 import { type AgentArtifact, ArtifactPreview } from "./agent-result-preview";
 
 const op = "files.agent_results";
-const topics = ["messages", "conversations", "agents", "devices", "privacy", "workspaces"];
+const topics = ["messages", "conversations", "agents", "devices", "privacy", "workspaces", "files"];
+
+function resultSelection(item: AgentArtifact) {
+  return JSON.stringify([item.key, item.name, item.target]);
+}
 
 export default function AgentResultsScreen() {
   const workspace = useWorkspace().id;
@@ -131,21 +135,32 @@ function ResultsList({ input, filtered }: { input: OpInput<typeof op>; filtered:
   const engine = useEngine();
   const workspace = useWorkspace().id;
   const can = useCan();
-  const mayPreview = useHas("files.preview") && can("files.preview");
+  const mayPreview = useHas("files.agent_result") && can("files.agent_result");
   const mayReadSource = useHas("messages.get") && can("messages.get");
   const mayOpenChat = useHas("conversations.get") && can("conversations.get");
-  const [selected, select] = useState<string>();
+  const [selected, select] = useState<AgentArtifact>();
   const [revision, setRevision] = useState(0);
   useEvents((event) => {
-    if (
+    const invalidated =
       event.topic === "devices" ||
       (event.workspace_id === workspace &&
-        (event.topic === "privacy" ||
+        (["privacy", "workspaces"].includes(event.topic) ||
           (["messages", "conversations", "files", "agents"].includes(event.topic) &&
-            event.kind === "deleted")))
-    ) {
+            event.kind === "deleted")));
+    if (invalidated) {
       select(undefined);
       setRevision((value) => value + 1);
+    } else if (
+      event.workspace_id === workspace &&
+      selected &&
+      ((event.topic === "messages" && event.entity_id === selected.message_id) ||
+        (event.topic === "conversations" && event.entity_id === selected.conversation_id) ||
+        (event.topic === "agents" && event.entity_id === selected.agent_id) ||
+        (event.topic === "files" &&
+          selected.target.kind === "file" &&
+          event.entity_id === selected.target.id))
+    ) {
+      select(undefined);
     }
   });
   const options = opQuery(engine, workspace, op, input, topics);
@@ -166,8 +181,7 @@ function ResultsList({ input, filtered }: { input: OpInput<typeof op>; filtered:
   if (results.isPending || results.isRefetching) return <Waiting />;
 
   const items = results.data?.pages.flatMap((page) => page.items) ?? [];
-  const active = items.find((item) => item.key === selected);
-  const previewable = (item: AgentArtifact) => mayReadSource && (item.target.kind !== "file" || mayPreview);
+  const active = selected && items.find((item) => resultSelection(item) === resultSelection(selected));
   if (!items.length)
     return (
       <Empty
@@ -201,11 +215,11 @@ function ResultsList({ input, filtered }: { input: OpInput<typeof op>; filtered:
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {previewable(item) && (
+                {mayPreview && (
                   <Button
                     size="sm"
                     aria-label={t("Open result {name}", { name })}
-                    onClick={() => select(item.key)}
+                    onClick={() => select(item)}
                   >
                     {t("Open result")}
                   </Button>
@@ -227,12 +241,12 @@ function ResultsList({ input, filtered }: { input: OpInput<typeof op>; filtered:
           {t("Load more results")}
         </Button>
       )}
-      {active && previewable(active) && (
+      {active && mayPreview && (
         <ArtifactPreview
-          key={active.key}
+          key={resultSelection(active)}
           item={active}
           close={() => select(undefined)}
-          sourceLink={mayOpenChat && <SourceLink item={active} />}
+          sourceLink={mayReadSource && mayOpenChat && <SourceLink item={active} />}
           topics={topics}
         />
       )}

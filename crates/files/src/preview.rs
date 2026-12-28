@@ -195,11 +195,11 @@ pub async fn result(
     pdf_page: Option<u32>,
 ) -> Result<Preview> {
     let store = Store::new(issuer.k.clone());
-    let mut out = crate::blocking({
+    let (mut out, path) = crate::blocking({
         let (issuer, revision) = (issuer.clone(), revision.clone());
         move || {
             revision.check_issuer(&issuer)?;
-            let (file, path) = revision.open(&store, issuer.workspace()?)?;
+            let (file, path) = revision.preview(&store, issuer.workspace()?)?;
             let kind = kind(&file);
             let preview = empty_preview(file, kind, String::new());
             if pdf_page.is_some() {
@@ -214,15 +214,15 @@ pub async fn result(
     })
     .await?;
     if let Some(page) = pdf_page
-        && let Some((pages, png)) = pdf::render(&out.1, page).await?
+        && let Some((pages, png)) = pdf::render(&path, page).await?
     {
-        out.0.pages = Some(pages);
-        out.0.pdf_png = Some(png);
+        out.pages = Some(pages);
+        out.pdf_png = Some(png);
     }
     crate::blocking(move || {
         revision.check_issuer(&issuer)?;
-        out.0.url = crate::http::links(&issuer.k)?.issue_result(&issuer, revision)?;
-        Ok(out.0)
+        out.url = crate::http::links(&issuer.k)?.issue_result(&issuer, revision)?;
+        Ok(out)
     })
     .await
 }

@@ -11,15 +11,16 @@ const fixture = vi.hoisted(() => ({
   supported: new Set<string>(),
   refetching: false,
   read: vi.fn(),
-  reply: undefined as unknown,
-  preview: undefined as unknown,
+  result: undefined as unknown,
+  resultError: undefined as unknown,
 }));
 
 vi.mock("@/engine", () => ({
   useWorkspace: () => ({ id: "studio" }),
   useHas: (op: string) => fixture.supported.has(op),
   useEngine: () => ({}),
-  useFiles: () => ({ save: vi.fn() }),
+  useFiles: () => ({ saveLink: vi.fn() }),
+  useCall: () => vi.fn(),
   useEvents: () => undefined,
   opQuery: (_engine: unknown, workspace: string, op: string, input: unknown) => {
     fixture.read(workspace, op, input);
@@ -38,9 +39,7 @@ vi.mock("@/features/chat/file-preview", () => ({
 }));
 vi.mock("@tanstack/react-query", async (original) => ({
   ...(await original<typeof import("@tanstack/react-query")>()),
-  useQuery: ({ queryKey }: { queryKey: string[] }) => ({
-    data: queryKey[0] === "messages.get" ? fixture.reply : fixture.preview,
-  }),
+  useQuery: () => ({ data: fixture.result, error: fixture.resultError, isFetching: fixture.refetching }),
   useInfiniteQuery: () => ({
     data: {
       pages: [
@@ -75,7 +74,7 @@ vi.mock("@tanstack/react-query", async (original) => ({
               conversation_title: "Inventory",
               message_id: "msg_stock",
               created_at: Date.UTC(2024, 2, 10, 8),
-              target: { kind: "chart", part: 0, path: [] },
+              target: { kind: "chart", part: 0, path: [], sha256: "chart-hash" },
             },
           ],
         },
@@ -110,15 +109,15 @@ const originalPrefs = prefs.get();
 beforeEach(() => {
   fixture.allowed = new Set([
     "files.agent_results",
-    "files.preview",
+    "files.agent_result",
     "agents.list",
     "messages.get",
     "conversations.get",
   ]);
   fixture.supported = new Set(fixture.allowed);
   fixture.refetching = false;
-  fixture.reply = undefined;
-  fixture.preview = undefined;
+  fixture.result = undefined;
+  fixture.resultError = undefined;
   fixture.read.mockClear();
   prefs.set({ ...originalPrefs, language: "en" });
   return () => prefs.set(originalPrefs);
@@ -171,9 +170,9 @@ describe("Agent results", () => {
   });
 
   it("hides unavailable actions, revalidating rows and unsupported or forbidden index reads", () => {
-    fixture.allowed.delete("files.preview");
+    fixture.allowed.delete("files.agent_result");
     expect(screen()).not.toContain('aria-label="Open result Budget.csv"');
-    expect(screen()).toContain('aria-label="Open result Stock by week"');
+    expect(screen()).not.toContain('aria-label="Open result Stock by week"');
     fixture.refetching = true;
     expect(screen()).not.toContain("Budget.csv");
     fixture.allowed.delete("files.agent_results");
@@ -213,31 +212,31 @@ describe("Agent results", () => {
         size: 30,
       },
     };
-    const message = {
-      state: "complete",
-      id: item.message_id,
-      conversation_id: item.conversation_id,
-      workspace_id: "studio",
-      sender: { kind: "agent", agent_id: item.agent_id },
-      parts: [{ type: "file", file_id: "file_budget", version: 1, sha256: "first", name: item.name }],
-    };
-    fixture.reply = message;
-    fixture.preview = {
+    const filePreview = {
       kind: "markdown",
       text: "First saved copy",
-      file: { id: "file_budget", workspace_id: "studio", state: "live", version: 2, sha256: "later" },
+      url: "/files/file_budget?ws=studio&v=1&link=reviewed",
+      file: { id: "file_budget", workspace_id: "studio", state: "live", version: 1, sha256: "first" },
     };
+    fixture.result = { kind: "file", preview: filePreview };
     const preview = () => renderToStaticMarkup(<ArtifactPreview item={item} topics={[]} close={vi.fn()} />);
     expect(preview()).toContain("First saved copy");
-    expect(fixture.read).toHaveBeenCalledWith("studio", "files.preview", {
-      id: "file_budget",
-      version: 1,
-      reviewed_sha256: "first",
+    expect(fixture.read).toHaveBeenCalledExactlyOnceWith("studio", "files.agent_result", {
+      key: item.key,
+      name: item.name,
+      agent_id: item.agent_id,
+      conversation_id: item.conversation_id,
+      message_id: item.message_id,
+      target: item.target,
     });
 
-    fixture.read.mockClear();
-    fixture.reply = { ...message, parts: [{ type: "note", text: "[forgotten]" }] };
+    fixture.refetching = true;
+    expect(preview()).not.toContain("First saved copy");
+    fixture.refetching = false;
+    fixture.result = {
+      kind: "file",
+      preview: { ...filePreview, file: { ...filePreview.file, version: 2, sha256: "later" } },
+    };
     expect(preview()).toContain("This result is no longer available.");
-    expect(fixture.read.mock.calls.some(([, op]) => op === "files.preview")).toBe(false);
   });
 });

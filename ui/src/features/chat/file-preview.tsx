@@ -4,18 +4,26 @@ import type { FilePart } from "@/engine";
 import { useFileUrl } from "@/engine/files";
 import { t } from "@/i18n";
 import { Button, Code, FileMarkdown, Waiting } from "@/kit";
-import { PdfPreview } from "./pdf-preview";
+import { PdfPreview, type ReadPdfPage } from "./pdf-preview";
 
-export function FilePreview({ file, preview }: { file: FilePart; preview: Preview }) {
+export function FilePreview({
+  file,
+  preview,
+  result,
+}: {
+  file: FilePart;
+  preview: Preview;
+  result?: { mediaLink: string; readPage: ReadPdfPage };
+}) {
   const [source, showSource] = useState(false);
   const { kind, text } = preview;
   switch (kind) {
     case "image":
     case "video":
     case "audio":
-      return <Media file={file} kind={kind} />;
+      return <Media file={file} kind={kind} link={result?.mediaLink} />;
     case "pdf":
-      return <PdfPreview file={file} preview={preview} />;
+      return <PdfPreview file={file} preview={preview} readPage={result?.readPage} />;
     case "html":
     case "markdown":
       if (text == null) break;
@@ -58,8 +66,8 @@ export function FilePreview({ file, preview }: { file: FilePart; preview: Previe
 
 const rates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
-function Media({ file, kind }: { file: FilePart; kind: "image" | "video" | "audio" }) {
-  const { url, error } = useFileUrl(file.file_id, file.version);
+function Media({ file, kind, link }: { file: FilePart; kind: "image" | "video" | "audio"; link?: string }) {
+  const { url, error } = useFileUrl(file.file_id, file.version, link);
   const [broken, fail] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const [rate, setRate] = useState(1);
