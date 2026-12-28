@@ -12,6 +12,13 @@ use crate::types::*;
 use chausar_kernel::Result;
 use chausar_providers::runtime::TurnEvent;
 use serde_json::{Value, json};
+use std::path::PathBuf;
+
+pub(super) enum ToolStep {
+    Started { call: String, name: String, title: String, input: Value },
+    Ended { call: String, ok: bool, output: Value },
+    Changed { paths: Vec<PathBuf> },
+}
 
 impl Turn<'_> {
     fn name(&self, raw: &str, title: &str) -> (String, String) {
@@ -102,20 +109,7 @@ impl Turn<'_> {
                 if name == "messages.ask" && crate::own::private_input::sensitive(&input) {
                     return Ok(());
                 }
-                live::signal(self.k, &self.run, Some(title.clone()));
-                if !UNSEEN.contains(&name.as_str()) {
-                    let key = toolbox::call_key(&name, &input);
-                    let part = Part::Tool {
-                        call: call.clone(),
-                        name,
-                        title,
-                        summary: None,
-                        state: ToolState::Running,
-                        input: Some(short(&redact::value(&input))),
-                        output: None,
-                    };
-                    self.writer.step(&call, &key, part)?;
-                }
+                self.tool_step(ToolStep::Started { call, name, title, input })?;
             }
             TurnEvent::Helper { call, report } => {
                 use chausar_providers::helper::Status;
@@ -146,9 +140,64 @@ impl Turn<'_> {
             }
             TurnEvent::ToolOutput { .. } => {}
             TurnEvent::ToolEnded { call, ok, output } => {
-                if self.private_calls.contains(&call) {
-                    return Ok(());
+                if !self.private_calls.contains(&call) {
+                    self.tool_step(ToolStep::Ended { call, ok, output })?;
                 }
+            }
+            TurnEvent::Plan { steps } => {
+                self.k.db().write(|tx| flow::set_json(tx, &self.run.id, "plan", &steps))?;
+                self.writer.item("plan", Part::Plan { steps })?;
+            }
+            TurnEvent::Changed { paths } => {
+                self.changed = true;
+                self.tool_step(ToolStep::Changed { paths })?;
+            }
+            TurnEvent::Usage(u) => self.usage = u,
+            TurnEvent::Notice { text } => self.writer.add(None, Part::Note { text })?,
+        }
+        Ok(())
+    }
+
+    fn tool_step(&mut self, step: ToolStep) -> Result<()> {
+        if let Some(pending) = &mut self.pending_tool_steps {
+            pending.push(step);
+            return Ok(());
+        }
+        self.write_tool_step(step)
+    }
+
+    pub(super) fn finish_tool_steps(&mut self) -> Result<()> {
+        let Some(pending) = self.pending_tool_steps.take() else { return Ok(()) };
+        // On ACP, a provider's ID, title and kind cannot tie an observation to a host call.
+        // Once the tool lease has ended, a private host receipt makes the whole set ambiguous.
+        // The host records its own calls separately and ties each receipt to the actual dispatch.
+        if !pending.is_empty() && !self.k.db().read(|db| self.private_project(db))? {
+            for step in pending {
+                self.write_tool_step(step)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn write_tool_step(&self, step: ToolStep) -> Result<()> {
+        match step {
+            ToolStep::Started { call, name, title, input } => {
+                live::signal(self.k, &self.run, Some(title.clone()));
+                if !UNSEEN.contains(&name.as_str()) {
+                    let key = toolbox::call_key(&name, &input);
+                    let part = Part::Tool {
+                        call: call.clone(),
+                        name,
+                        title,
+                        summary: None,
+                        state: ToolState::Running,
+                        input: Some(short(&redact::value(&input))),
+                        output: None,
+                    };
+                    self.writer.step(&call, &key, part)?;
+                }
+            }
+            ToolStep::Ended { call, ok, output } => {
                 if let Some(Part::Tool { name, title, summary, input, .. }) = self.writer.part(&call) {
                     let text = output.to_string();
                     let waiting =
@@ -172,12 +221,7 @@ impl Turn<'_> {
                     )?;
                 }
             }
-            TurnEvent::Plan { steps } => {
-                self.k.db().write(|tx| flow::set_json(tx, &self.run.id, "plan", &steps))?;
-                self.writer.item("plan", Part::Plan { steps })?;
-            }
-            TurnEvent::Changed { paths } => {
-                self.changed = true;
+            ToolStep::Changed { paths } => {
                 let root = agent::files_root(self.k.home(), &self.run.workspace_id)?;
                 let names: Vec<String> = paths
                     .iter()
@@ -194,8 +238,6 @@ impl Turn<'_> {
                 };
                 self.writer.add(None, part)?;
             }
-            TurnEvent::Usage(u) => self.usage = u,
-            TurnEvent::Notice { text } => self.writer.add(None, Part::Note { text })?,
         }
         Ok(())
     }
@@ -204,16 +246,20 @@ impl Turn<'_> {
         let first = self.private_calls.is_empty();
         self.private_calls.insert(call);
         if first {
-            self.k.db().write(|tx| {
-                crate::session::release_private(
-                    tx,
-                    &self.run,
-                    &self.r.provider_id,
-                    self.provider_session.as_deref(),
-                )
-            })?;
+            self.release_private_session()?;
         }
         Ok(())
+    }
+
+    pub(super) fn release_private_session(&self) -> Result<()> {
+        self.k.db().write(|tx| {
+            crate::session::release_private(
+                tx,
+                &self.run,
+                &self.r.provider_id,
+                self.provider_session.as_deref(),
+            )
+        })
     }
 }
 

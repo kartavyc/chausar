@@ -121,6 +121,7 @@ struct State {
     forgotten: Vec<String>,
     usage: Usage,
     capabilities: Capabilities,
+    unattributed_tool_steps: bool,
 }
 pub struct Scripted(Mutex<State>);
 
@@ -165,6 +166,7 @@ impl Scripted {
                 structured: true,
                 executes: false,
             },
+            unattributed_tool_steps: false,
         })))
     }
     fn state(&self) -> MutexGuard<'_, State> {
@@ -182,6 +184,12 @@ impl Scripted {
     }
     pub fn can(&self, capabilities: Capabilities) -> &Self {
         self.state().capabilities = capabilities;
+        self
+    }
+    /// Keep scripted observations separate from host dispatches, like an ACP program.
+    /// Use `Step::Emit` for any reported tool steps.
+    pub fn with_unattributed_tool_steps(&self) -> &Self {
+        self.state().unattributed_tool_steps = true;
         self
     }
     /// Every turn so far, oldest first.
@@ -212,30 +220,37 @@ impl Scripted {
         tools: &Arc<dyn ToolHost>,
         events: &mpsc::Sender<TurnEvent>,
     ) {
+        let report_steps = !self.unattributed_tool_steps();
         let mut running = Vec::new();
         for (name, input) in calls {
             *n += 1;
             let id = format!("call_{n}");
-            let _ = events
-                .send(TurnEvent::ToolStarted {
-                    call: id.clone(),
-                    name: name.clone(),
-                    title: name.clone(),
-                    input: input.clone(),
-                })
-                .await;
+            if report_steps {
+                let _ = events
+                    .send(TurnEvent::ToolStarted {
+                        call: id.clone(),
+                        name: name.clone(),
+                        title: name.clone(),
+                        input: input.clone(),
+                    })
+                    .await;
+            }
             running.push(async move { (id, tools.call(&name, input).await) });
         }
         for (id, result) in futures::future::join_all(running).await {
-            let output = match &result {
-                Ok(v) => v.clone(),
-                Err(e) => {
-                    json!({ "error": { "code": e.code, "message": e.message, "recovery": e.recovery } })
-                }
-            };
-            let ok = result.is_ok();
+            let end = report_steps.then(|| {
+                let output = match &result {
+                    Ok(v) => v.clone(),
+                    Err(e) => {
+                        json!({ "error": { "code": e.code, "message": e.message, "recovery": e.recovery } })
+                    }
+                };
+                TurnEvent::ToolEnded { call: id, ok: result.is_ok(), output }
+            });
             self.note(at, |s| s.results.push(result));
-            let _ = events.send(TurnEvent::ToolEnded { call: id, ok, output }).await;
+            if let Some(event) = end {
+                let _ = events.send(event).await;
+            }
         }
     }
 }
@@ -251,6 +266,9 @@ async fn stream(text: &str, item: &str, last: bool, events: &mpsc::Sender<TurnEv
 impl Runtime for Scripted {
     fn capabilities(&self) -> Capabilities {
         self.state().capabilities.clone()
+    }
+    fn unattributed_tool_steps(&self) -> bool {
+        self.state().unattributed_tool_steps
     }
     fn supports_one_request(&self) -> bool {
         true

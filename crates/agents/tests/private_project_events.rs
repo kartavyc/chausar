@@ -128,3 +128,133 @@ async fn unidentified_wrapper_failure_discards_the_session_and_error_payload() {
     assert!(!bound(&d, &chat));
     assert!(disposal_queued(&d, &chat, "scripted_0"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_successful_turn_cannot_bind_a_session_with_an_unidentified_wrapper() {
+    let brain = Scripted::new([
+        Step::Emit(TurnEvent::UnidentifiedTool { call: "wrapped".into(), acted: false }),
+        answer("I could not identify that request."),
+    ]);
+    let d = Desk::new(brain).await;
+    let (run, chat) = ask(&d).await;
+    d.until(&run, "done").await;
+    assert!(!bound(&d, &chat));
+    assert!(disposal_queued(&d, &chat, "scripted_0"));
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_project_receipt_hides_generic_provider_observations() {
+    use chausar_kernel::{Clock, testkit};
+    use chausar_providers::PrivateDir;
+    use chausar_providers::testkit::{call, say};
+    use common::{id, inside};
+    use std::{fs, sync::Arc, time::Duration};
+    use tokio::sync::broadcast::error::TryRecvError;
+
+    let brain = Scripted::replying(|_| vec![answer("Acknowledged.")]);
+    brain.with_unattributed_tool_steps();
+    let (home, clock, world) = (testkit::temp_home(), Clock::manual(testkit::START), Arc::default());
+    let mut modules = common::modules(&brain, &world);
+    modules.push(Box::new(chausar_files::FilesModule::default()));
+    let k = testkit::open(home.clone(), clock.clone(), modules);
+    k.start().await.unwrap();
+    let d = Desk { k, home, clock, world, brain: brain.clone() };
+    let chat = id(&d
+        .ok(
+            "conversations.create",
+            json!({"kind":"group","title":"Sample project",
+        "agent_ids":[id(&d.lead().await)]}),
+        )
+        .await);
+    let disk = PrivateDir::new().unwrap();
+    let folder = disk.path().join("sample-project");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join(ARGUMENT), RESULT).unwrap();
+    let before = d.ok("conversations.channel_folders", json!({"id":chat})).await;
+    let mut review = json!({"id":chat,"revision":before["revision"],"paths":[folder]});
+    review["review"] = d.ok("conversations.review_channel_folders", review.clone()).await["review"].clone();
+    let saved = d.ok("conversations.set_channel_folders", review).await;
+    let input = json!({"folder_id":saved["folders"][0]["id"],"path":ARGUMENT});
+
+    let read = |input| {
+        Step::Emit(TurnEvent::ToolStarted {
+            call: "provider-read".into(),
+            name: "read_file".into(),
+            title: "Read file".into(),
+            input,
+        })
+    };
+    let result = |output| Step::Emit(TurnEvent::ToolEnded { call: "provider-read".into(), ok: true, output });
+    let assert_hidden = |surface: &str| {
+        for canary in [ARGUMENT, RESULT, "Read file", "provider-read", input["folder_id"].as_str().unwrap()] {
+            assert!(!surface.contains(canary), "{surface}");
+        }
+    };
+    for (state, end) in [
+        ("done", answer("The project check is done.")),
+        ("failed", Step::Fail(Error::new(Code::Unavailable, ARGUMENT).detail(RESULT))),
+    ] {
+        let mut live = d.k.signals();
+        brain.then([
+            read(input.clone()),
+            say("Checking the sample."),
+            Step::AwaitSteer,
+            call(READ, input.clone()),
+            result(json!(RESULT)),
+            Step::Emit(TurnEvent::Changed { paths: vec![folder.join(ARGUMENT)] }),
+            end,
+        ]);
+        let run = text(&d.say(&chat, "Check the project.").await, "run_id");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let event = live.recv().await.unwrap();
+                if event.channel != chat {
+                    continue;
+                }
+                assert_hidden(&event.data.to_string());
+                if event.kind == "part" && event.data["part"]["text"] == "Checking the sample." {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the runtime paused before dispatch");
+        assert_eq!(d.ok("runs.calls", json!({"id":run})).await, json!([]));
+        let guide = d.ok("runs.steer", json!({"id":run,"text":"Continue checking."})).await;
+        assert_eq!(guide["delivery"], "steered");
+        let finished = d.until(&run, state).await;
+        let seen = brain.last().unwrap();
+        assert!(seen.had_mcp);
+        assert_eq!(inside(seen.results[0].as_ref().unwrap())["text"], RESULT);
+
+        let calls = d.ok("runs.calls", json!({"id":run})).await;
+        assert_eq!(calls.as_array().unwrap().len(), 1);
+        assert_eq!(calls[0]["name"], READ);
+        assert_eq!(calls[0]["input"], json!({}));
+        assert!(calls[0]["output"].is_null());
+        assert!(!bound(&d, &chat));
+
+        let messages = d.ok("messages.list", json!({"conversation_id":chat})).await;
+        assert_hidden(&messages.to_string());
+        assert_hidden(&finished.to_string());
+        loop {
+            match live.try_recv() {
+                Ok(event) if event.channel == chat || event.channel == run => {
+                    assert_hidden(&event.data.to_string())
+                }
+                Ok(_) => {}
+                Err(TryRecvError::Empty) => break,
+                Err(err) => panic!("could not check live events: {err}"),
+            }
+        }
+    }
+
+    brain.then([read(json!({"path":"example.txt"})), result(json!("Public sample")), answer("Checked.")]);
+    let run = text(&d.say(&chat, "Check the public sample.").await, "run_id");
+    d.until(&run, "done").await;
+    let messages = d.ok("messages.list", json!({"conversation_id":chat})).await.to_string();
+    assert!(messages.contains("Read file") && messages.contains("Public sample"));
+    assert!(bound(&d, &chat));
+    d.k.shutdown().await;
+}

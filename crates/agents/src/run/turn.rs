@@ -13,15 +13,15 @@ use crate::plan::{self, free::Free};
 use crate::session;
 use crate::toolbox::{Toolbox, project_called};
 use crate::types::*;
-use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Result, Tx, kernel::WorkflowForm};
-use chausar_providers::runtime::{Ended, Input, ToolHost, TurnEvent, TurnRequest, Usage};
+use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Result, ToolSpec, Tx, kernel::WorkflowForm};
+use chausar_providers::runtime::{Ended, Input, OwnAct, Permit, ToolHost, TurnEvent, TurnRequest, Usage};
 use chausar_providers::{PrivateDir, ProviderHub, Resolved, RunUsage};
 use rusqlite::params;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -71,6 +71,8 @@ struct Turn<'a> {
     /// Names as runtimes write them, back to ours.
     names: HashMap<String, (String, String)>,
     private_calls: HashSet<String>,
+    pending_tool_steps: Option<Vec<events::ToolStep>>,
+    unsettled_host_call: bool,
     provider_session: Option<String>,
     last_words: Option<String>,
     /// A session is on record for this turn.
@@ -78,6 +80,30 @@ struct Turn<'a> {
     codex: Option<super::codex::Origin>,
     reopen: Option<String>,
     supervised_excerpt: bool,
+}
+
+/// An MCP request may already hold the host when its lease is dropped. Stop admitting calls
+/// before deciding whether the dispatch records are complete enough to publish observations.
+struct TurnTools {
+    host: Arc<dyn ToolHost>,
+    calls: Semaphore,
+}
+
+#[async_trait::async_trait]
+impl ToolHost for TurnTools {
+    async fn tools(&self) -> Result<Vec<ToolSpec>> {
+        self.host.tools().await
+    }
+
+    async fn call(&self, name: &str, input: Value) -> Result<Value> {
+        let _call =
+            self.calls.try_acquire().map_err(|_| Error::new(Code::Cancelled, "This work was stopped."))?;
+        self.host.call(name, input).await
+    }
+
+    async fn permit(&self, act: &OwnAct) -> Result<Permit> {
+        self.host.permit(act).await
+    }
 }
 
 pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationToken) -> Result<()> {
@@ -211,6 +237,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         Arc::new(Toolbox::new(ctx.clone(), a.clone(), &run, Some(writer.clone()))?)
     };
     let none = answer_only || run.tools.as_ref().is_some_and(Vec::is_empty);
+    let tracked_tools = (!none && r.runtime.unattributed_tool_steps())
+        .then(|| Arc::new(TurnTools { host: tools.clone(), calls: Semaphore::new(Semaphore::MAX_PERMITS) }));
+    let tools: Arc<dyn ToolHost> = tracked_tools.as_ref().map_or(tools, |host| host.clone());
     let lease = if none { None } else { Some(crate::mcp::lend(k, tools.clone()).await?) };
     // ACP gives the runtime its working directory even when its own tools are off.
     let private = answer_only.then(PrivateDir::new).transpose()?;
@@ -273,6 +302,8 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         accepted: false,
         names,
         private_calls: HashSet::new(),
+        pending_tool_steps: tracked_tools.is_some().then(Vec::new),
+        unsettled_host_call: false,
         provider_session: s.id.clone(),
         last_words: None,
         had: s.id.is_some(),
@@ -400,6 +431,14 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         // It would not end by itself and is being killed as a group: that takes a moment.
         tokio::time::sleep(plan::free::KILLED).await;
     }
+    if let Some(host) = tracked_tools {
+        host.calls.close();
+        if host.calls.available_permits() != Semaphore::MAX_PERMITS {
+            t.unsettled_host_call = true;
+            t.tool_activity = true;
+            t.release_private_session()?;
+        }
+    }
     drop((lease, free)); // the program is gone
     let delivered =
         live.close(&t.run.id, result.as_ref().ok().map(|e| e.leftover.as_slice()), receipts.as_ref());
@@ -473,6 +512,12 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     // an engine restart. Never let the retry path submit that work again.
     if lost_codex && over.is_none() && super::codex::recover(k, &t.run).await? {
         return Ok(());
+    }
+    if let Err(e) = t.finish_tool_steps() {
+        if e.code == Code::Cancelled {
+            return t.let_go(result.as_ref().ok().and_then(|end| end.session.as_deref()), &e.message);
+        }
+        return Err(e);
     }
     match result {
         Ok(e) => match t.ended(&hub, &e, &told, &delivered) {
@@ -587,7 +632,9 @@ impl Turn<'_> {
         self.k.db().read(|c| super::holds(c, &self.run.id, self.run.turn))
     }
     fn private_project(&self, db: &rusqlite::Connection) -> Result<bool> {
-        Ok(!self.private_calls.is_empty() || project_called(db, &self.run.id, self.run.turn)?)
+        Ok(self.unsettled_host_call
+            || !self.private_calls.is_empty()
+            || project_called(db, &self.run.id, self.run.turn)?)
     }
     fn used(&self) -> Used {
         Used {

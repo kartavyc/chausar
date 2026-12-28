@@ -287,20 +287,33 @@ fn fixture() {
                             says(io, "```json\n{\"n\": 4}\n```");
                             end(io, "end_turn");
                         }
-                        "fetch_then_fail" | "pending_fetch_then_fail" => {
-                            update(
-                                io,
-                                "s1",
-                                json!({ "sessionUpdate": "tool_call", "toolCallId": "fetch", "kind": "fetch",
-                                    "title": "Read the sample", "status": "pending",
-                                    "rawInput": { "url": "https://example.test/sample" } }),
-                            );
-                            if role == "fetch_then_fail" {
+                        "fetch_then_fail"
+                        | "pending_fetch_then_fail"
+                        | "other_then_fail"
+                        | "untyped_then_fail"
+                        | "pending_untyped_then_fail" => {
+                            let mut call = json!({ "sessionUpdate": "tool_call", "toolCallId": "native",
+                                "title": "Read the sample", "status": "pending",
+                                "rawInput": { "url": "https://example.test/sample" } });
+                            match role {
+                                "fetch_then_fail" | "pending_fetch_then_fail" => {
+                                    call["kind"] = json!("fetch")
+                                }
+                                "other_then_fail" => call["kind"] = json!("other"),
+                                _ => {}
+                            }
+                            update(io, "s1", call);
+                            if !role.starts_with("pending_") {
+                                let status = match role {
+                                    "other_then_fail" => "in_progress",
+                                    "untyped_then_fail" => "failed",
+                                    _ => "completed",
+                                };
                                 update(
                                     io,
                                     "s1",
-                                    json!({ "sessionUpdate": "tool_call_update", "toolCallId": "fetch",
-                                        "status": "completed", "rawOutput": "Sample fetch result" }),
+                                    json!({ "sessionUpdate": "tool_call_update",
+                                    "toolCallId": "native", "status": status, "rawOutput": "Sample result" }),
                                 );
                             }
                             refuse(io, &m, -32603, "Service unavailable");
@@ -808,9 +821,15 @@ async fn failures_are_named() {
 }
 
 #[tokio::test]
-async fn a_failed_prompt_keeps_native_fetch_activity_without_its_payload() {
+async fn a_failed_prompt_keeps_native_tool_activity_without_its_payload() {
     let p = Place::new();
-    for (role, expected) in [("fetch_then_fail", 1), ("pending_fetch_then_fail", 0)] {
+    for (role, expected) in [
+        ("fetch_then_fail", 1),
+        ("pending_fetch_then_fail", 0),
+        ("other_then_fail", 1),
+        ("untyped_then_fail", 1),
+        ("pending_untyped_then_fail", 0),
+    ] {
         let (req, _steer) = request("Go", &p.work(), Tools::none());
         let (tx, mut rx) = tokio::sync::mpsc::channel(16);
         let err = p.acp(role).turn(req, tx).await.unwrap_err();

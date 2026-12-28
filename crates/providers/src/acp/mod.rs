@@ -292,6 +292,9 @@ impl Runtime for Acp {
         // Before it was ever started, promise little.
         self.able(&self.known().hello.unwrap_or_default())
     }
+    fn unattributed_tool_steps(&self) -> bool {
+        true
+    }
     async fn models(&self) -> Result<Vec<ModelInfo>> {
         Ok(self.known().models)
     }

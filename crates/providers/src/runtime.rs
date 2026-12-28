@@ -334,6 +334,10 @@ pub enum SessionRemoval {
 #[async_trait]
 pub trait Runtime: Send + Sync {
     fn capabilities(&self) -> Capabilities;
+    /// Whether tool observations lack a reliable link to the calls the host dispatched.
+    fn unattributed_tool_steps(&self) -> bool {
+        false
+    }
     async fn models(&self) -> Result<Vec<ModelInfo>>;
     /// Run one turn to its end. Errors are structured: `auth_required`, `rate_limited` (with
     /// `data.retry_at` in Unix milliseconds when the provider says), `budget_exceeded`,
