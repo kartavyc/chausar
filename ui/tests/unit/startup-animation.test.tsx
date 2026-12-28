@@ -408,6 +408,7 @@ describe("ThisDevice startup animation setting and search (en / hi)", () => {
       useStore,
       cx: (...names: unknown[]) => names.filter(Boolean).join(" "),
     }));
+    vi.doMock("@/features/settings/local-engines", () => ({ LocalEngines: () => null }));
     vi.doMock("@/features/settings/activity-strip", () => ({ ActivityStrip: () => null }));
     vi.doMock("@/features/settings/awake", () => ({ Awake: () => null }));
     vi.doMock("@/features/settings/palette", () => ({ PaletteSettings: () => null }));
