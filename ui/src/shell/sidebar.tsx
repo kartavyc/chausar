@@ -42,7 +42,7 @@ import { type Area, togglePin, useAreas } from "./areas";
 import type { Group } from "./feature";
 import { openSearch, ui } from "./layout";
 import { Link, go, usePlace } from "./router";
-import { useMay, useOwner } from "./role";
+import { useCan, useMay, useOwner } from "./role";
 import { ActivityButton } from "./activity-switcher";
 import { SidebarAgents } from "./sidebar-agents";
 import { WorkspaceDialog } from "./workspace-dialog";
@@ -66,7 +66,13 @@ export function NavContent({
   rail?: boolean;
   settingsShortcuts?: boolean;
 }) {
-  const areas = useAreas();
+  const { data: operations } = useOperations();
+  const can = useCan();
+  // Engine support alone does not make a page readable on a restricted login.
+  // A viewer can still open a page whose editing operations are unavailable.
+  const areas = useAreas().filter((area) =>
+    area.needs.every((op) => operations?.get(op)?.effect !== "read" || can(op)),
+  );
   const commands = useCommands();
   const shortcut = (id: string) => commands.find((c) => c.id === id)?.shortcut;
   const group = (g: Group) => areas.filter((a) => a.group === g);
