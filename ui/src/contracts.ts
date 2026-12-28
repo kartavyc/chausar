@@ -19370,6 +19370,12 @@ export type WatchOffer = {
   version: string;
 };
 
+export type WatchPaths = {
+  agent_id: string;
+  /** One to twenty file or folder paths relative to this agent's folder. */
+  paths: string[];
+};
+
 export type WatchSave = {
   /** What to call it: "Sharma Tailors", "Saree prices in Pune". */
   subject: string;
@@ -19405,6 +19411,13 @@ export type Watched = {
   /** Why the last look found nothing, or could not look, in plain words. */
   last_note?: string | null;
   created_at: number;
+};
+
+export type WatchedPaths = {
+  folder: string;
+  paths: string[];
+  files: number;
+  fingerprint: string;
 };
 
 export type WebAnswer = {
@@ -22270,6 +22283,8 @@ export interface Ops {
   "files.usage": { input: Empty; output: Usage };
   /** List a file's versions (read) */
   "files.versions": { input: IdIn; output: Version2[] };
+  /** Check an agent’s files for changes (read) */
+  "files.watch_paths": { input: WatchPaths; output: WatchedPaths };
   /** Write a file (write) */
   "files.write": { input: WriteIn; output: File };
   /** Change your follow-up (write) */

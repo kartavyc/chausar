@@ -2965,6 +2965,10 @@
       "crate": "content"
     },
     {
+      "text": "Chat channel",
+      "crate": "connect"
+    },
+    {
       "text": "Chat kept",
       "crate": "agents"
     },
@@ -3313,6 +3317,10 @@
       "crate": "browser"
     },
     {
+      "text": "Check an agent’s files for changes",
+      "crate": "files"
+    },
+    {
       "text": "Check an empty mail folder for deletion",
       "crate": "connect"
     },
@@ -3499,6 +3507,10 @@
     {
       "text": "Check the address.",
       "crate": "net"
+    },
+    {
+      "text": "Check the agent and its folder, then resume the routine.",
+      "crate": "files"
     },
     {
       "text": "Check the agent and task message.",
@@ -3989,6 +4001,10 @@
       "crate": "connect"
     },
     {
+      "text": "Choose a change check without other conditions.",
+      "crate": "workflows"
+    },
+    {
       "text": "Choose a confirmed team member device and a different email account already verified on this server.",
       "crate": "server"
     },
@@ -4023,6 +4039,10 @@
     {
       "text": "Choose a different AI for this agent, then start the task again.",
       "crate": "providers"
+    },
+    {
+      "text": "Choose a different check or run Chausar on a Mac or Linux computer.",
+      "crate": "files"
     },
     {
       "text": "Choose a different conversation origin.",
@@ -4521,6 +4541,10 @@
       "crate": "server"
     },
     {
+      "text": "Choose between 1 and 20 files or folders.",
+      "crate": "files"
+    },
+    {
       "text": "Choose between 1 and 25 received emails to move.",
       "crate": "connect"
     },
@@ -4751,6 +4775,10 @@
     {
       "text": "Choose the project folder itself.",
       "crate": "agents"
+    },
+    {
+      "text": "Choose the same agent for the file check and its recurring prompt.",
+      "crate": "workflows"
     },
     {
       "text": "Choose the subject of exactly one sent sandbox email.",
@@ -6754,6 +6782,10 @@
     },
     {
       "text": "File",
+      "crate": "files"
+    },
+    {
+      "text": "File checks need a Mac or Linux host.",
       "crate": "files"
     },
     {
@@ -9637,6 +9669,10 @@
       "crate": "careers"
     },
     {
+      "text": "MCP action",
+      "crate": "connect"
+    },
+    {
       "text": "MCP address",
       "crate": "connect"
     },
@@ -9957,6 +9993,10 @@
       "crate": "connect"
     },
     {
+      "text": "Message fields",
+      "crate": "connect"
+    },
+    {
       "text": "Message from a person",
       "crate": "business"
     },
@@ -10015,6 +10055,10 @@
     {
       "text": "Missed times",
       "crate": "workflows"
+    },
+    {
+      "text": "Missing files or folders: {names}.",
+      "crate": "files"
     },
     {
       "text": "Model",
@@ -14055,6 +14099,10 @@
     {
       "text": "Restore the key from a backup, or remove it and enter your passwords again.",
       "crate": "cli"
+    },
+    {
+      "text": "Restore the missing paths or edit the routine, then resume it.",
+      "crate": "files"
     },
     {
       "text": "Restore the original folder and remove any shortcuts in its place.",
@@ -18869,6 +18917,10 @@
       "crate": "agents"
     },
     {
+      "text": "The agent’s working folder is unavailable.",
+      "crate": "files"
+    },
+    {
       "text": "The amounts match. Verify the transfer before linking.",
       "crate": "business"
     },
@@ -19855,6 +19907,10 @@
     {
       "text": "The message changed. Open its menu again to review the new text.",
       "crate": "agents"
+    },
+    {
+      "text": "The message tool or its account changed. Review a new request.",
+      "crate": "connect"
     },
     {
       "text": "The message, channel or access changed. Check them before forwarding.",
@@ -22345,6 +22401,10 @@
       "crate": "workflows"
     },
     {
+      "text": "This folder is too large to check. Choose a smaller folder.",
+      "crate": "files"
+    },
+    {
       "text": "This folder name is already set to be checked for new mail.",
       "crate": "connect"
     },
@@ -24087,6 +24147,10 @@
     {
       "text": "Use between 1 and 60 frames a second.",
       "crate": "content"
+    },
+    {
+      "text": "Use different relative paths inside the agent’s folder.",
+      "crate": "files"
     },
     {
       "text": "Use every tool Chausar has",
