@@ -1,0 +1,18 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: accepted-pilot
+    title: Accepted homestay pilot
+    every: once
+    for: {type: hs_listing, bill_to: customer, if: "state == 'verified' and not empty(fields.handoff_ref)"}
+    components: [pilot]
+    message: invoice-note
+    approval: true
+terms: Quote and agree the fixed pilot fee before work. Draft after the accepted handoff for the single listing in scope and issue only after checking the scope and amount.
+late:
+  - Follow up in the agreed billing conversation after checking the issued invoice and payment ledger.
+disputes: Compare the signed-off scope and handoff against the charge. The owner decides whether to adjust their service invoice.
+tax: Use the service business accountant's confirmed treatment for this fee. Guest booking proceeds and lodging charges stay in the host's books.

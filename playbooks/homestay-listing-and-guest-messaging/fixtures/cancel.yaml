@@ -1,0 +1,40 @@
+note: Fictional homestay and pending stay used to prove that cancellation invalidates a prepared reply.
+records:
+  - ref: moonfern
+    type: hs_property
+    state: active
+    fields:
+      property_name: Moonfern Ridge Rooms
+      host_name: Elin Ash
+      host_email: elin@moonfern.example
+      listing_ref: Trail Portal MR-6
+      duty_host: Moonfern duty host
+      authority_ref: MR-CHANNEL-20
+      scope_ref: MR-PILOT-2
+      outside_scope: false
+  - ref: fern-window
+    type: hs_window
+    fields: {window_name: Moonfern Top Room, property: moonfern}
+  - ref: fern-case
+    type: hs_case
+    state: stay_reply
+    fields:
+      source_ref: MR-MSG-903
+      property: moonfern
+      guest_email: iris@fixture-stay.example
+      channel: email
+      received_at: "2026-12-16T08:00:00Z"
+      window: fern-window
+  - ref: move-window
+    type: hs_window
+    fields: {window_name: Moonfern Garden Room, property: moonfern}
+  - ref: move-case
+    type: hs_case
+    state: stay_reply
+    fields:
+      source_ref: MR-MSG-909
+      property: moonfern
+      guest_email: lotus@fixture-stay.example
+      channel: email
+      received_at: "2026-12-16T08:35:00Z"
+      window: move-window

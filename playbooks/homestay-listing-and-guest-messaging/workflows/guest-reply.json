@@ -1,0 +1,1305 @@
+{
+  "id": "guest-reply",
+  "title": "Review a guest reply",
+  "summary": "Prepare at most one reviewed reply for an original message. Carry stale evidence and exceptions to the duty host.",
+  "main": true,
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [
+      {
+        "id": "case_id",
+        "label": "Guest message case ID",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Review a guest reply",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "case",
+        "kind": "tool",
+        "title": "Read the guest message case",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.case_id }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "right_type",
+        "kind": "condition",
+        "title": "Guest message case selected",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.case.output.type }}",
+              "op": "eq",
+              "to": "hs_case"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "route",
+        "kind": "switch",
+        "title": "Select the owner-reviewed guest disposition",
+        "config": {
+          "value": "{{ nodes.case.output.state }}",
+          "cases": [
+            {
+              "id": "question",
+              "label": "Availability enquiry",
+              "op": "eq",
+              "to": "enquiry"
+            },
+            {
+              "id": "stay",
+              "label": "Confirmed-stay question",
+              "op": "eq",
+              "to": "stay_reply"
+            },
+            {
+              "id": "fact",
+              "label": "Property amenity question",
+              "op": "eq",
+              "to": "amenity_reply"
+            },
+            {
+              "id": "pending",
+              "label": "Awaiting triage",
+              "op": "eq",
+              "to": "received"
+            }
+          ]
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        }
+      },
+      {
+        "id": "property",
+        "kind": "tool",
+        "title": "Load the responsible property",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.case.output.fields.property }}"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "gate",
+        "kind": "tool",
+        "title": "Run ready case",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "ready_case",
+            "record": "{{ nodes.case.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Does this property and channel allow an email reply?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.gate.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 170
+        }
+      },
+      {
+        "id": "triage_hold",
+        "kind": "condition",
+        "title": "Was a host escalation recorded?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.case.output.fields.handoff_reason }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 170
+        }
+      },
+      {
+        "id": "path",
+        "kind": "switch",
+        "title": "Select the evidence type",
+        "config": {
+          "value": "{{ nodes.case.output.state }}",
+          "cases": [
+            {
+              "id": "question",
+              "label": "Availability question",
+              "op": "eq",
+              "to": "enquiry"
+            },
+            {
+              "id": "stay",
+              "label": "Existing booking",
+              "op": "eq",
+              "to": "stay_reply"
+            },
+            {
+              "id": "fact",
+              "label": "Amenity evidence",
+              "op": "eq",
+              "to": "amenity_reply"
+            }
+          ]
+        },
+        "position": {
+          "x": 960,
+          "y": 170
+        }
+      },
+      {
+        "id": "window",
+        "kind": "tool",
+        "title": "Read the linked calendar observations",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.case.output.fields.window }}"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "calendar",
+        "kind": "code",
+        "title": "Check freshness and distinguish an enquiry from a confirmed booking",
+        "config": {
+          "code": "function validDay(day) {\n  return /^\\d{4}-\\d{2}-\\d{2}$/.test(day) &&\n    Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;\n}\nfunction opaque(value) { return /^[A-Za-z0-9._-]{1,48}$/.test(value); }\n\nconst {snapshot, property, sourceProperty, sender, state, now} = input;\nconst evidence = JSON.parse(snapshot);\nif (!Array.isArray(evidence) || evidence.length !== 13 || evidence[0] !== property || property !== sourceProperty)\n  return {allowed: false, reason: 'The calendar observations do not identify this property.'};\nconst [, room, arrival, departure, ledgerProof, calendarProof, ledger, calendar, booking, mirrored, guest, outcome, checked] = evidence;\nif (!opaque(room) || !validDay(arrival) || !validDay(departure) || arrival >= departure ||\n    !opaque(ledgerProof) || !opaque(calendarProof) || ledgerProof === calendarProof ||\n    !Number.isSafeInteger(checked) || Date.parse(now) - checked < 0 || Date.parse(now) - checked > 86400000)\n  return {allowed: false, reason: 'The room, dates or observations need a fresh check.'};\nif (ledger === 'cancelled' || outcome === 'cancelled') return {allowed: false, reason: 'The host ledger shows a cancellation.'};\nif (state === 'stay_reply') {\n  if (outcome !== 'confirmed' || ledger !== 'confirmed' || !['blocked', 'confirmed'].includes(calendar) ||\n      !opaque(booking) || booking !== mirrored || guest !== sender.toLowerCase())\n    return {allowed: false, reason: 'A current confirmed booking does not match the calendar and guest address.'};\n} else if (!(outcome === 'open' && ledger === 'open' && calendar === 'open' && !booking && !mirrored)) {\n  return {allowed: false, reason: 'These observations do not agree on an open window for the enquiry.'};\n}\nconst months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];\nfunction format(day) {\n  const [year, month, date] = day.split('-').map(Number);\n  return date + ' ' + months[month - 1] + ' ' + year;\n}\nreturn {allowed: true, arrival: format(arrival), departure: format(departure)};",
+          "input": {
+            "snapshot": "{{ nodes.window.output.fields.snapshot }}",
+            "property": "{{ nodes.case.output.fields.property }}",
+            "sourceProperty": "{{ nodes.window.output.fields.property }}",
+            "sender": "{{ nodes.case.output.fields.guest_email }}",
+            "state": "{{ nodes.case.output.state }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "calendar_ready",
+        "kind": "condition",
+        "title": "Does the current evidence support this route?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.calendar.output.result.allowed }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 340
+        }
+      },
+      {
+        "id": "booking",
+        "kind": "condition",
+        "title": "Is the guest asking about a separately confirmed stay?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.case.output.state }}",
+              "op": "eq",
+              "to": "stay_reply"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 340
+        }
+      },
+      {
+        "id": "proof",
+        "kind": "tool",
+        "title": "Read the exact amenity proof selected for this property",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.case.output.fields.amenity }}"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "amenity",
+        "kind": "code",
+        "title": "Resolve only a verified property-wide claim",
+        "config": {
+          "code": "const claimWords = {\n  wifi: ['Guest Wi-Fi is available at the property.', 'Guest Wi-Fi is unavailable at the property.'],\n  parking: ['There is on-site guest parking at the property.', 'There is no on-site guest parking at the property.'],\n  breakfast: ['Breakfast is available at the property.', 'Breakfast is unavailable at the property.']\n};\n\nconst {snapshot, property, sourceProperty, today} = input;\nconst proof = JSON.parse(snapshot);\nif (!Array.isArray(proof) || proof.length !== 5 || proof[0] !== property || property !== sourceProperty)\n  throw new Error('The amenity evidence belongs to a different property.');\nconst [, feature, finding, reference, observed] = proof;\nconst age = Date.parse(today) - Date.parse(observed);\nif (!Object.hasOwn(claimWords, feature) || !['available', 'unavailable'].includes(finding) ||\n    !/^[A-Za-z0-9._-]{1,48}$/.test(reference) || !(age >= 0 && age <= 90 * 86400000))\n  throw new Error('Ask the host for a current observation of the amenity.');\nreturn {claim: claimWords[feature][finding === 'available' ? 0 : 1], reference};",
+          "input": {
+            "snapshot": "{{ nodes.proof.output.fields.snapshot }}",
+            "property": "{{ nodes.case.output.fields.property }}",
+            "sourceProperty": "{{ nodes.proof.output.fields.property }}",
+            "today": "{{ now | date('%Y-%m-%d', workspace.timezone) }}"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "text_enquiry",
+        "kind": "tool",
+        "title": "Render guest-enquiry",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "guest-enquiry",
+            "record": "{{ nodes.case.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 510
+        }
+      },
+      {
+        "id": "words_enquiry",
+        "kind": "tool",
+        "title": "Run guest words",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "guest_words",
+            "record": "{{ nodes.case.output.id }}",
+            "text": "{{ nodes.text_enquiry.output.body }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 510
+        }
+      },
+      {
+        "id": "clear_enquiry",
+        "kind": "condition",
+        "title": "May this exact text go into an approval?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.words_enquiry.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 510
+        }
+      },
+      {
+        "id": "existing_enquiry",
+        "kind": "tool",
+        "title": "Look for an earlier reply about this original message",
+        "config": {
+          "tool": "outreach.about",
+          "input": {
+            "type": "hs_case",
+            "id": "{{ nodes.case.output.id }}",
+            "purpose": "reply"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 510
+        }
+      },
+      {
+        "id": "fresh_enquiry",
+        "kind": "condition",
+        "title": "Does a reply already exist?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.existing_enquiry.output.sequences | length }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 510
+        }
+      },
+      {
+        "id": "prepare_enquiry",
+        "kind": "tool",
+        "title": "Queue exact wording for approval from the property mailbox",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "channel": "email",
+              "address": "{{ nodes.case.output.fields.guest_email }}"
+            },
+            "from": {
+              "whose": {
+                "type": "hs_property",
+                "id": "{{ nodes.case.output.fields.property }}"
+              }
+            },
+            "about": {
+              "type": "hs_case",
+              "id": "{{ nodes.case.output.id }}"
+            },
+            "basis": {
+              "type": "hs_case",
+              "id": "{{ nodes.case.output.id }}"
+            },
+            "approval": "each",
+            "purpose": "reply",
+            "steps": [
+              {
+                "subject": "{{ nodes.text_enquiry.output.subject }}",
+                "text": "{{ nodes.text_enquiry.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ nodes.case.output.id }}",
+                    "field": "state",
+                    "is": "{{ nodes.case.output.state }}",
+                    "words": "The reviewed guest disposition is still current"
+                  },
+                  {
+                    "id": "{{ nodes.case.output.id }}",
+                    "field": "guest_email",
+                    "is": "{{ nodes.case.output.fields.guest_email }}",
+                    "words": "The verified guest recipient is unchanged"
+                  },
+                  {
+                    "id": "{{ nodes.case.output.id }}",
+                    "field": "window",
+                    "is": "{{ nodes.case.output.fields.window }}",
+                    "words": "The same proof still backs this reply"
+                  },
+                  {
+                    "id": "{{ nodes.window.output.id }}",
+                    "field": "snapshot",
+                    "is": "{{ nodes.window.output.fields.snapshot }}",
+                    "words": "The reviewed evidence has not changed"
+                  },
+                  {
+                    "id": "{{ nodes.property.output.id }}",
+                    "field": "state",
+                    "is": "active",
+                    "words": "The property is still active for this desk"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 680
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "text_stay",
+        "kind": "tool",
+        "title": "Render guest-stay",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "guest-stay",
+            "record": "{{ nodes.case.output.id }}",
+            "with": {
+              "arrival": "{{ nodes.calendar.output.result.arrival }}",
+              "departure": "{{ nodes.calendar.output.result.departure }}"
+            }
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 680
+        }
+      },
+      {
+        "id": "words_stay",
+        "kind": "tool",
+        "title": "Run guest words",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "guest_words",
+            "record": "{{ nodes.case.output.id }}",
+            "text": "{{ nodes.text_stay.output.body }}"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 680
+        }
+      },
+      {
+        "id": "clear_stay",
+        "kind": "condition",
+        "title": "May this exact text go into an approval?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.words_stay.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 960,
+          "y": 680
+        }
+      },
+      {
+        "id": "existing_stay",
+        "kind": "tool",
+        "title": "Look for an earlier reply about this original message",
+        "config": {
+          "tool": "outreach.about",
+          "input": {
+            "type": "hs_case",
+            "id": "{{ nodes.case.output.id }}",
+            "purpose": "reply"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 680
+        }
+      },
+      {
+        "id": "fresh_stay",
+        "kind": "condition",
+        "title": "Does a reply already exist?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.existing_stay.output.sequences | length }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 850
+        }
+      },
+      {
+        "id": "prepare_stay",
+        "kind": "tool",
+        "title": "Queue exact wording for approval from the property mailbox",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "channel": "email",
+              "address": "{{ nodes.case.output.fields.guest_email }}"
+            },
+            "from": {
+              "whose": {
+                "type": "hs_property",
+                "id": "{{ nodes.case.output.fields.property }}"
+              }
+            },
+            "about": {
+              "type": "hs_case",
+              "id": "{{ nodes.case.output.id }}"
+            },
+            "basis": {
+              "type": "hs_case",
+              "id": "{{ nodes.case.output.id }}"
+            },
+            "approval": "each",
+            "purpose": "reply",
+            "steps": [
+              {
+                "subject": "{{ nodes.text_stay.output.subject }}",
+                "text": "{{ nodes.text_stay.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ nodes.case.output.id }}",
+                    "field": "state",
+                    "is": "{{ nodes.case.output.state }}",
+                    "words": "The reviewed guest disposition is still current"
+                  },
+                  {
+                    "id": "{{ nodes.case.output.id }}",
+                    "field": "guest_email",
+                    "is": "{{ nodes.case.output.fields.guest_email }}",
+                    "words": "The verified guest recipient is unchanged"
+                  },
+                  {
+                    "id": "{{ nodes.case.output.id }}",
+                    "field": "window",
+                    "is": "{{ nodes.case.output.fields.window }}",
+                    "words": "The same proof still backs this reply"
+                  },
+                  {
+                    "id": "{{ nodes.window.output.id }}",
+                    "field": "snapshot",
+                    "is": "{{ nodes.window.output.fields.snapshot }}",
+                    "words": "The reviewed evidence has not changed"
+                  },
+                  {
+                    "id": "{{ nodes.property.output.id }}",
+                    "field": "state",
+                    "is": "active",
+                    "words": "The property is still active for this desk"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 850
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "text_amenity",
+        "kind": "tool",
+        "title": "Render guest-amenity",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "guest-amenity",
+            "record": "{{ nodes.case.output.id }}",
+            "with": {
+              "claim": "{{ nodes.amenity.output.result.claim }}"
+            }
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 850
+        }
+      },
+      {
+        "id": "words_amenity",
+        "kind": "tool",
+        "title": "Run guest words",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "guest_words",
+            "record": "{{ nodes.case.output.id }}",
+            "text": "{{ nodes.text_amenity.output.body }}"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 850
+        }
+      },
+      {
+        "id": "clear_amenity",
+        "kind": "condition",
+        "title": "May this exact text go into an approval?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.words_amenity.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 850
+        }
+      },
+      {
+        "id": "existing_amenity",
+        "kind": "tool",
+        "title": "Look for an earlier reply about this original message",
+        "config": {
+          "tool": "outreach.about",
+          "input": {
+            "type": "hs_case",
+            "id": "{{ nodes.case.output.id }}",
+            "purpose": "reply"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 1020
+        }
+      },
+      {
+        "id": "fresh_amenity",
+        "kind": "condition",
+        "title": "Does a reply already exist?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.existing_amenity.output.sequences | length }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 1020
+        }
+      },
+      {
+        "id": "prepare_amenity",
+        "kind": "tool",
+        "title": "Queue exact wording for approval from the property mailbox",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "channel": "email",
+              "address": "{{ nodes.case.output.fields.guest_email }}"
+            },
+            "from": {
+              "whose": {
+                "type": "hs_property",
+                "id": "{{ nodes.case.output.fields.property }}"
+              }
+            },
+            "about": {
+              "type": "hs_case",
+              "id": "{{ nodes.case.output.id }}"
+            },
+            "basis": {
+              "type": "hs_case",
+              "id": "{{ nodes.case.output.id }}"
+            },
+            "approval": "each",
+            "purpose": "reply",
+            "steps": [
+              {
+                "subject": "{{ nodes.text_amenity.output.subject }}",
+                "text": "{{ nodes.text_amenity.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ nodes.case.output.id }}",
+                    "field": "state",
+                    "is": "{{ nodes.case.output.state }}",
+                    "words": "The reviewed guest disposition is still current"
+                  },
+                  {
+                    "id": "{{ nodes.case.output.id }}",
+                    "field": "guest_email",
+                    "is": "{{ nodes.case.output.fields.guest_email }}",
+                    "words": "The verified guest recipient is unchanged"
+                  },
+                  {
+                    "id": "{{ nodes.case.output.id }}",
+                    "field": "amenity",
+                    "is": "{{ nodes.case.output.fields.amenity }}",
+                    "words": "The same proof still backs this reply"
+                  },
+                  {
+                    "id": "{{ nodes.proof.output.id }}",
+                    "field": "snapshot",
+                    "is": "{{ nodes.proof.output.fields.snapshot }}",
+                    "words": "The reviewed evidence has not changed"
+                  },
+                  {
+                    "id": "{{ nodes.property.output.id }}",
+                    "field": "state",
+                    "is": "active",
+                    "words": "The property is still active for this desk"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 1020
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "hold_route",
+        "kind": "tool",
+        "title": "Record the reason the duty host owns this case",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.case.output.id }}",
+            "version": "{{ nodes.case.output.version }}",
+            "fields": {
+              "handoff_reason": "The authorized property, original email channel or route is missing. Use the duty host or original platform."
+            }
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 1020
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "hold_calendar",
+        "kind": "tool",
+        "title": "Record the reason the duty host owns this case",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.case.output.id }}",
+            "version": "{{ nodes.case.output.version }}",
+            "fields": {
+              "handoff_reason": "The stay dates, guest match or current calendar evidence are unresolved. Check cancellation and overlaps in the host booking ledger."
+            }
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 1020
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "hold_amenity",
+        "kind": "tool",
+        "title": "Record the reason the duty host owns this case",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.case.output.id }}",
+            "version": "{{ nodes.case.output.version }}",
+            "fields": {
+              "handoff_reason": "The amenity evidence is missing, expired, withdrawn or for another property. The duty host should verify the property before answering."
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 1190
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "hold_words",
+        "kind": "tool",
+        "title": "Record the reason the duty host owns this case",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.case.output.id }}",
+            "version": "{{ nodes.case.output.version }}",
+            "fields": {
+              "handoff_reason": "The guest wording requires review. Keep access, payments and unverified claims out of the reply."
+            }
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 1190
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "hold_channel",
+        "kind": "tool",
+        "title": "Record the reason the duty host owns this case",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.case.output.id }}",
+            "version": "{{ nodes.case.output.version }}",
+            "fields": {
+              "handoff_reason": "The property mailbox or reply approval could not be prepared. Check the original conversation and existing Outreach status."
+            }
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 1190
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "calendar_problem",
+        "kind": "tool",
+        "title": "Record what changed in the calendar review",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.case.output.id }}",
+            "version": "{{ nodes.case.output.version }}",
+            "fields": {
+              "handoff_reason": "{{ nodes.calendar.output.result.reason }}"
+            }
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 1190
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "escalate",
+        "kind": "tool",
+        "title": "Put the case on the duty-host queue",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.case.output.id }}",
+            "event": "escalate"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 1190
+        }
+      },
+      {
+        "id": "leave",
+        "kind": "end",
+        "title": "No new approval prepared",
+        "config": {
+          "result": {
+            "action": "Review the current case and any earlier sequence in Outreach."
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 1360
+        }
+      },
+      {
+        "id": "queued",
+        "kind": "end",
+        "title": "Review the exact queued text in Outreach",
+        "config": {
+          "result": {
+            "action": "Check the original guest thread and current proof before approving."
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 1360
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "case",
+        "to": "leave",
+        "port": "error"
+      },
+      {
+        "from": "right_type",
+        "to": "route",
+        "port": "yes"
+      },
+      {
+        "from": "right_type",
+        "to": "leave",
+        "port": "no"
+      },
+      {
+        "from": "property",
+        "to": "hold_route",
+        "port": "error"
+      },
+      {
+        "from": "eligible",
+        "to": "path",
+        "port": "yes"
+      },
+      {
+        "from": "eligible",
+        "to": "hold_route",
+        "port": "no"
+      },
+      {
+        "from": "triage_hold",
+        "to": "escalate",
+        "port": "yes"
+      },
+      {
+        "from": "triage_hold",
+        "to": "leave",
+        "port": "no"
+      },
+      {
+        "from": "window",
+        "to": "hold_calendar",
+        "port": "error"
+      },
+      {
+        "from": "calendar",
+        "to": "hold_calendar",
+        "port": "error"
+      },
+      {
+        "from": "calendar_ready",
+        "to": "booking",
+        "port": "yes"
+      },
+      {
+        "from": "calendar_ready",
+        "to": "calendar_problem",
+        "port": "no"
+      },
+      {
+        "from": "booking",
+        "to": "text_stay",
+        "port": "yes"
+      },
+      {
+        "from": "booking",
+        "to": "text_enquiry",
+        "port": "no"
+      },
+      {
+        "from": "proof",
+        "to": "hold_amenity",
+        "port": "error"
+      },
+      {
+        "from": "amenity",
+        "to": "hold_amenity",
+        "port": "error"
+      },
+      {
+        "from": "clear_enquiry",
+        "to": "existing_enquiry",
+        "port": "yes"
+      },
+      {
+        "from": "clear_enquiry",
+        "to": "hold_words",
+        "port": "no"
+      },
+      {
+        "from": "fresh_enquiry",
+        "to": "prepare_enquiry",
+        "port": "yes"
+      },
+      {
+        "from": "fresh_enquiry",
+        "to": "leave",
+        "port": "no"
+      },
+      {
+        "from": "prepare_enquiry",
+        "to": "hold_channel",
+        "port": "error"
+      },
+      {
+        "from": "text_enquiry",
+        "to": "words_enquiry"
+      },
+      {
+        "from": "words_enquiry",
+        "to": "clear_enquiry"
+      },
+      {
+        "from": "existing_enquiry",
+        "to": "fresh_enquiry"
+      },
+      {
+        "from": "prepare_enquiry",
+        "to": "queued"
+      },
+      {
+        "from": "clear_stay",
+        "to": "existing_stay",
+        "port": "yes"
+      },
+      {
+        "from": "clear_stay",
+        "to": "hold_words",
+        "port": "no"
+      },
+      {
+        "from": "fresh_stay",
+        "to": "prepare_stay",
+        "port": "yes"
+      },
+      {
+        "from": "fresh_stay",
+        "to": "leave",
+        "port": "no"
+      },
+      {
+        "from": "prepare_stay",
+        "to": "hold_channel",
+        "port": "error"
+      },
+      {
+        "from": "text_stay",
+        "to": "words_stay"
+      },
+      {
+        "from": "words_stay",
+        "to": "clear_stay"
+      },
+      {
+        "from": "existing_stay",
+        "to": "fresh_stay"
+      },
+      {
+        "from": "prepare_stay",
+        "to": "queued"
+      },
+      {
+        "from": "clear_amenity",
+        "to": "existing_amenity",
+        "port": "yes"
+      },
+      {
+        "from": "clear_amenity",
+        "to": "hold_words",
+        "port": "no"
+      },
+      {
+        "from": "fresh_amenity",
+        "to": "prepare_amenity",
+        "port": "yes"
+      },
+      {
+        "from": "fresh_amenity",
+        "to": "leave",
+        "port": "no"
+      },
+      {
+        "from": "prepare_amenity",
+        "to": "hold_channel",
+        "port": "error"
+      },
+      {
+        "from": "text_amenity",
+        "to": "words_amenity"
+      },
+      {
+        "from": "words_amenity",
+        "to": "clear_amenity"
+      },
+      {
+        "from": "existing_amenity",
+        "to": "fresh_amenity"
+      },
+      {
+        "from": "prepare_amenity",
+        "to": "queued"
+      },
+      {
+        "from": "hold_route",
+        "to": "leave",
+        "port": "error"
+      },
+      {
+        "from": "hold_route",
+        "to": "escalate"
+      },
+      {
+        "from": "hold_calendar",
+        "to": "leave",
+        "port": "error"
+      },
+      {
+        "from": "hold_calendar",
+        "to": "escalate"
+      },
+      {
+        "from": "hold_amenity",
+        "to": "leave",
+        "port": "error"
+      },
+      {
+        "from": "hold_amenity",
+        "to": "escalate"
+      },
+      {
+        "from": "hold_words",
+        "to": "leave",
+        "port": "error"
+      },
+      {
+        "from": "hold_words",
+        "to": "escalate"
+      },
+      {
+        "from": "hold_channel",
+        "to": "leave",
+        "port": "error"
+      },
+      {
+        "from": "hold_channel",
+        "to": "escalate"
+      },
+      {
+        "from": "calendar_problem",
+        "to": "leave",
+        "port": "error"
+      },
+      {
+        "from": "calendar_problem",
+        "to": "escalate"
+      },
+      {
+        "from": "start",
+        "to": "case"
+      },
+      {
+        "from": "case",
+        "to": "right_type"
+      },
+      {
+        "from": "route",
+        "to": "property",
+        "port": "question"
+      },
+      {
+        "from": "route",
+        "to": "property",
+        "port": "stay"
+      },
+      {
+        "from": "route",
+        "to": "property",
+        "port": "fact"
+      },
+      {
+        "from": "route",
+        "to": "triage_hold",
+        "port": "pending"
+      },
+      {
+        "from": "route",
+        "to": "leave",
+        "port": "other"
+      },
+      {
+        "from": "property",
+        "to": "gate"
+      },
+      {
+        "from": "gate",
+        "to": "eligible"
+      },
+      {
+        "from": "path",
+        "to": "window",
+        "port": "question"
+      },
+      {
+        "from": "path",
+        "to": "window",
+        "port": "stay"
+      },
+      {
+        "from": "path",
+        "to": "proof",
+        "port": "fact"
+      },
+      {
+        "from": "path",
+        "to": "leave",
+        "port": "other"
+      },
+      {
+        "from": "window",
+        "to": "calendar"
+      },
+      {
+        "from": "calendar",
+        "to": "calendar_ready"
+      },
+      {
+        "from": "proof",
+        "to": "amenity"
+      },
+      {
+        "from": "amenity",
+        "to": "text_amenity"
+      }
+    ]
+  }
+}

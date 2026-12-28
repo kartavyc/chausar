@@ -1,0 +1,266 @@
+{
+  "id": "intake-case",
+  "title": "Record one guest message",
+  "summary": "Capture an original inbox message after verifying the property, source and channel. Leave the guest words in the original inbox.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [
+      {
+        "id": "property_id",
+        "label": "Hosted property record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "message_ref",
+        "label": "Original message ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "channel",
+        "label": "Original channel: email or platform",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "received_at",
+        "label": "Original received timestamp with numeric UTC offset",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "guest_email",
+        "label": "Verified email for email cases only",
+        "kind": "text",
+        "required": false
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Record one guest message",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "property",
+        "kind": "tool",
+        "title": "Read the property named by the inbox",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.property_id }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "active",
+        "kind": "condition",
+        "title": "Accept intake only for an active property",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.property.output.type }}",
+              "op": "eq",
+              "to": "hs_property"
+            },
+            {
+              "value": "{{ nodes.property.output.state }}",
+              "op": "eq",
+              "to": "active"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "source",
+        "kind": "code",
+        "title": "Check original channel, receipt time and minimal address",
+        "config": {
+          "code": "const {channel, ref, email, receivedAt, now} = input;\nconst received = Date.parse(receivedAt);\nif (!['email', 'platform'].includes(channel) ||\n    !/^[A-Za-z0-9._:-]{1,120}$/.test(ref) ||\n    !/T.*(?:Z|[+-]\\d{2}:\\d{2})$/.test(receivedAt) ||\n    !(received <= Date.parse(now)) ||\n    (channel === 'email' && !/^[^\\s@]+@[^\\s@]+$/.test(email)) ||\n    (channel === 'platform' && email)) {\n  throw new Error('Check the message ID, date and original channel. Use an email address only when the guest originally wrote by email.');\n}\nreturn {received, email: email ? email.toLowerCase() : null};",
+          "input": {
+            "channel": "{{ trigger.channel }}",
+            "ref": "{{ trigger.message_ref }}",
+            "email": "{{ trigger.guest_email | default('', true) }}",
+            "receivedAt": "{{ trigger.received_at }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "earlier",
+        "kind": "tool",
+        "title": "Find the same original message",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "hs_case",
+            "where": [
+              {
+                "field": "property",
+                "op": "eq",
+                "value": "{{ nodes.property.output.id }}"
+              },
+              {
+                "field": "source_ref",
+                "op": "eq",
+                "value": "{{ trigger.message_ref }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        }
+      },
+      {
+        "id": "new",
+        "kind": "condition",
+        "title": "Was this message recorded already?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.earlier.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Record the inbound message",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "hs_case",
+            "fields": {
+              "source_ref": "{{ trigger.message_ref }}",
+              "property": "{{ nodes.property.output.id }}",
+              "guest_email": "{{ nodes.source.output.result.email }}",
+              "channel": "{{ trigger.channel }}",
+              "received_at": "{{ nodes.source.output.result.received }}"
+            }
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "duplicate",
+        "kind": "end",
+        "title": "Case already present",
+        "config": {
+          "result": {
+            "action": "Open the existing case and review the original thread."
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 170
+        }
+      },
+      {
+        "id": "unusable",
+        "kind": "end",
+        "title": "Intake held",
+        "config": {
+          "result": {
+            "action": "Confirm the active property, message ID, channel and verified sender."
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 170
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "property",
+        "to": "unusable",
+        "port": "error"
+      },
+      {
+        "from": "active",
+        "to": "source",
+        "port": "yes"
+      },
+      {
+        "from": "active",
+        "to": "unusable",
+        "port": "no"
+      },
+      {
+        "from": "source",
+        "to": "unusable",
+        "port": "error"
+      },
+      {
+        "from": "new",
+        "to": "create",
+        "port": "yes"
+      },
+      {
+        "from": "new",
+        "to": "duplicate",
+        "port": "no"
+      },
+      {
+        "from": "create",
+        "to": "unusable",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "property"
+      },
+      {
+        "from": "property",
+        "to": "active"
+      },
+      {
+        "from": "source",
+        "to": "earlier"
+      },
+      {
+        "from": "earlier",
+        "to": "new"
+      }
+    ]
+  }
+}

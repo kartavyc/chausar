@@ -1,0 +1,335 @@
+{
+  "id": "find-hosts",
+  "title": "Review requested host introductions",
+  "summary": "Check local association or referral requests and prepare one reply to the named host after reviewing permission.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Review requested host introductions",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "waiting",
+        "kind": "tool",
+        "title": "Find hosts who requested a reply",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "hs_referral",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "waiting"
+              }
+            ],
+            "limit": 12
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Review new introduction requests",
+        "config": {
+          "items": "{{ nodes.waiting.output.rows }}"
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "permission",
+        "kind": "condition",
+        "title": "Does this referral name an explicit request?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ item.fields.inquiry_ref }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        }
+      },
+      {
+        "id": "lookup",
+        "kind": "tool",
+        "title": "Find an existing relationship for this host and property",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "hs_property",
+            "where": [
+              {
+                "field": "host_email",
+                "op": "eq",
+                "value": "{{ item.fields.host_email }}"
+              },
+              {
+                "field": "property_name",
+                "op": "eq",
+                "value": "{{ item.fields.property_name }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        }
+      },
+      {
+        "id": "new",
+        "kind": "condition",
+        "title": "Is this a new host relationship?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.lookup.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "approve",
+        "kind": "human",
+        "title": "Confirm the host requested one introduction",
+        "config": {
+          "question": "Has the host asked for a reply at this address?",
+          "details": "Check {{ item.fields.inquiry_ref }} and the address {{ item.fields.host_email }} against the original request.",
+          "choices": [
+            {
+              "id": "accept",
+              "label": "Confirm the evidence"
+            },
+            {
+              "id": "hold",
+              "label": "Hold for the host"
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 170
+        }
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Record the permissioned host lead",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "hs_property",
+            "fields": {
+              "property_name": "{{ item.fields.property_name }}",
+              "host_name": "{{ item.fields.host_name }}",
+              "host_email": "{{ item.fields.host_email }}",
+              "inquiry_ref": "{{ item.fields.inquiry_ref }}",
+              "lead_source": "{{ item.fields.lead_source }}"
+            }
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 170
+        }
+      },
+      {
+        "id": "intro",
+        "kind": "tool",
+        "title": "Render host-intro",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "host-intro",
+            "record": "{{ nodes.create.output.id }}"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 170
+        }
+      },
+      {
+        "id": "prepare",
+        "kind": "tool",
+        "title": "Prepare the requested introduction",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "channel": "email",
+              "address": "{{ nodes.create.output.fields.host_email }}"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "hs_property",
+              "id": "{{ nodes.create.output.id }}"
+            },
+            "basis": {
+              "type": "hs_property",
+              "id": "{{ nodes.create.output.id }}"
+            },
+            "purpose": "reply",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.intro.output.subject }}",
+                "text": "{{ nodes.intro.output.body }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "processed",
+        "kind": "tool",
+        "title": "Mark this referral considered",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "process"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 340
+        }
+      },
+      {
+        "id": "leave",
+        "kind": "end",
+        "title": "No introduction released",
+        "config": {
+          "result": {
+            "action": "Review the permission evidence and desk mailbox if needed."
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 340
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Introduction review finished",
+        "config": {},
+        "position": {
+          "x": 640,
+          "y": 340
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "permission",
+        "to": "lookup",
+        "port": "yes"
+      },
+      {
+        "from": "permission",
+        "to": "leave",
+        "port": "no"
+      },
+      {
+        "from": "new",
+        "to": "approve",
+        "port": "yes"
+      },
+      {
+        "from": "new",
+        "to": "processed",
+        "port": "no"
+      },
+      {
+        "from": "approve",
+        "to": "create",
+        "port": "accept"
+      },
+      {
+        "from": "approve",
+        "to": "leave",
+        "port": "hold"
+      },
+      {
+        "from": "prepare",
+        "to": "leave",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "waiting"
+      },
+      {
+        "from": "waiting",
+        "to": "each"
+      },
+      {
+        "from": "each",
+        "to": "permission",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "lookup",
+        "to": "new"
+      },
+      {
+        "from": "create",
+        "to": "intro"
+      },
+      {
+        "from": "intro",
+        "to": "prepare"
+      },
+      {
+        "from": "prepare",
+        "to": "processed"
+      }
+    ]
+  }
+}

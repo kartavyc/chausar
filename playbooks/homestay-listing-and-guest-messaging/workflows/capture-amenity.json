@@ -1,0 +1,236 @@
+{
+  "id": "capture-amenity",
+  "title": "Record property amenity proof",
+  "summary": "Bind one property-wide claim to a current host observation, or withdraw the existing claim.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [
+      {
+        "id": "proof_id",
+        "label": "Property amenity proof record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "feature",
+        "label": "Feature: wifi, parking or breakfast",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "finding",
+        "label": "Finding: available, unavailable or withdrawn",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "source",
+        "label": "Dated evidence reference",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "observed_on",
+        "label": "Local observation date (YYYY-MM-DD)",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Record property amenity proof",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "proof",
+        "kind": "tool",
+        "title": "Read the amenity proof",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.proof_id }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "right_type",
+        "kind": "condition",
+        "title": "Property amenity selected",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.proof.output.type }}",
+              "op": "eq",
+              "to": "hs_amenity"
+            },
+            {
+              "value": "{{ nodes.proof.output.fields.property }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "validate",
+        "kind": "code",
+        "title": "Validate the evidence scope and date",
+        "config": {
+          "code": "function validDay(day) {\n  return /^\\d{4}-\\d{2}-\\d{2}$/.test(day) &&\n    Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;\n}\nfunction opaque(value) { return /^[A-Za-z0-9._-]{1,48}$/.test(value); }\nconst claimWords = {\n  wifi: ['Guest Wi-Fi is available at the property.', 'Guest Wi-Fi is unavailable at the property.'],\n  parking: ['There is on-site guest parking at the property.', 'There is no on-site guest parking at the property.'],\n  breakfast: ['Breakfast is available at the property.', 'Breakfast is unavailable at the property.']\n};\n\nconst {property, feature, finding, source, observed_on, today} = input;\nif (!Object.hasOwn(claimWords, feature) || !['available', 'unavailable', 'withdrawn'].includes(finding) ||\n    !opaque(source) || !validDay(observed_on) || observed_on > today) {\n  throw new Error('Use a supported fact, a property evidence reference and a valid observation date.');\n}\nreturn {snapshot: JSON.stringify([property, feature, finding, source, observed_on])};",
+          "input": {
+            "property": "{{ nodes.proof.output.fields.property }}",
+            "today": "{{ now | date('%Y-%m-%d', workspace.timezone) }}",
+            "feature": "{{ trigger.feature }}",
+            "finding": "{{ trigger.finding }}",
+            "source": "{{ trigger.source }}",
+            "observed_on": "{{ trigger.observed_on }}"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "attest",
+        "kind": "human",
+        "title": "Confirm the claim at the property",
+        "config": {
+          "question": "Does the source identify this property and support the exact finding?",
+          "details": "{{ nodes.proof.output.title }}. Observed {{ trigger.observed_on }}. Feature: {{ trigger.feature }}. Finding: {{ trigger.finding }}. Source: {{ trigger.source }}. Check the observation date and whether this statement applies to this property as a whole.",
+          "choices": [
+            {
+              "id": "accept",
+              "label": "Confirm the evidence"
+            },
+            {
+              "id": "hold",
+              "label": "Hold for the host"
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        }
+      },
+      {
+        "id": "capture",
+        "kind": "tool",
+        "title": "Replace the amenity revision",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.proof.output.id }}",
+            "version": "{{ nodes.proof.output.version }}",
+            "fields": {
+              "snapshot": "{{ nodes.validate.output.result.snapshot }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Claim update held",
+        "config": {
+          "result": {
+            "action": "Ask the host to confirm the scope. Withdraw a claim already in doubt."
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 170
+        }
+      },
+      {
+        "id": "unusable",
+        "kind": "end",
+        "title": "Evidence needs a correction",
+        "config": {
+          "result": {
+            "action": "Check the property, observation date and current record version."
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 170
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "proof",
+        "to": "unusable",
+        "port": "error"
+      },
+      {
+        "from": "right_type",
+        "to": "validate",
+        "port": "yes"
+      },
+      {
+        "from": "right_type",
+        "to": "unusable",
+        "port": "no"
+      },
+      {
+        "from": "validate",
+        "to": "unusable",
+        "port": "error"
+      },
+      {
+        "from": "attest",
+        "to": "capture",
+        "port": "accept"
+      },
+      {
+        "from": "attest",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "capture",
+        "to": "unusable",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "proof"
+      },
+      {
+        "from": "proof",
+        "to": "right_type"
+      },
+      {
+        "from": "validate",
+        "to": "attest"
+      }
+    ]
+  }
+}

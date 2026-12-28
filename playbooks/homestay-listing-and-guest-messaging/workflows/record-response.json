@@ -1,0 +1,250 @@
+{
+  "id": "record-response",
+  "title": "Reconcile a guest reply",
+  "summary": "Record the time and receipt of the first confirmed reply. A queued or uncertain message receives no response credit.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Reconcile a guest reply",
+        "config": {
+          "on": "event",
+          "topic": "outreach",
+          "event": "sent",
+          "where": [
+            {
+              "field": "about.type",
+              "op": "eq",
+              "value": "hs_case"
+            },
+            {
+              "field": "purpose",
+              "op": "eq",
+              "value": "reply"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "case",
+        "kind": "tool",
+        "title": "Read the case that the sequence addressed",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.data.about.id }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "sequence",
+        "kind": "tool",
+        "title": "Read the exact Outreach receipt",
+        "config": {
+          "tool": "outreach.get",
+          "input": {
+            "id": "{{ trigger.data.sequence_id }}"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "confirmed",
+        "kind": "condition",
+        "title": "Is the first guest reply confirmed and unreconciled?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.sequence.output.steps.0.state }}",
+              "op": "eq",
+              "to": "sent"
+            },
+            {
+              "value": "{{ nodes.sequence.output.steps.0.receipt_id }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.sequence.output.steps.0.sent_at }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.case.output.fields.sent_at }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        }
+      },
+      {
+        "id": "timing",
+        "kind": "code",
+        "title": "Calculate the actual elapsed time",
+        "config": {
+          "code": "const {received, sent} = input;\nif (![received, sent].every(Number.isSafeInteger) || sent < received)\n  throw new Error('Check the original inbox timestamp before crediting this response.');\nreturn {minutes: Math.floor((sent - received) / 60000), within: sent - received <= 24 * 3600000};",
+          "input": {
+            "received": "{{ nodes.case.output.fields.received_at }}",
+            "sent": "{{ nodes.sequence.output.steps.0.sent_at }}"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "record",
+        "kind": "tool",
+        "title": "Keep the receipt and actual response time",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.case.output.id }}",
+            "version": "{{ nodes.case.output.version }}",
+            "fields": {
+              "sent_at": "{{ nodes.sequence.output.steps.0.sent_at }}",
+              "receipt_ref": "{{ nodes.sequence.output.steps.0.receipt_id }}",
+              "reply_minutes": "{{ nodes.timing.output.result.minutes }}",
+              "within_target": "{{ nodes.timing.output.result.within }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "ready",
+        "kind": "condition",
+        "title": "Is this still a first-reply case?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.case.output.state }}",
+              "op": "in",
+              "to": [
+                "enquiry",
+                "stay_reply",
+                "amenity_reply"
+              ]
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 170
+        }
+      },
+      {
+        "id": "answered",
+        "kind": "tool",
+        "title": "Record a confirmed first reply",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.case.output.id }}",
+            "event": "record_send"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 170
+        }
+      },
+      {
+        "id": "leave",
+        "kind": "end",
+        "title": "Leave existing guest disposition in place",
+        "config": {
+          "result": {
+            "action": "Use the original receipt and case history to resolve discrepancies."
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 170
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "case",
+        "to": "leave",
+        "port": "error"
+      },
+      {
+        "from": "confirmed",
+        "to": "timing",
+        "port": "yes"
+      },
+      {
+        "from": "confirmed",
+        "to": "leave",
+        "port": "no"
+      },
+      {
+        "from": "timing",
+        "to": "leave",
+        "port": "error"
+      },
+      {
+        "from": "record",
+        "to": "leave",
+        "port": "error"
+      },
+      {
+        "from": "ready",
+        "to": "answered",
+        "port": "yes"
+      },
+      {
+        "from": "ready",
+        "to": "leave",
+        "port": "no"
+      },
+      {
+        "from": "start",
+        "to": "case"
+      },
+      {
+        "from": "case",
+        "to": "sequence"
+      },
+      {
+        "from": "sequence",
+        "to": "confirmed"
+      },
+      {
+        "from": "timing",
+        "to": "record"
+      },
+      {
+        "from": "record",
+        "to": "ready"
+      }
+    ]
+  }
+}

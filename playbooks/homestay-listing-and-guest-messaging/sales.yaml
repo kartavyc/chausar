@@ -1,0 +1,97 @@
+channels:
+  - id: host-referrals
+    title: Introductions from independent hosts and local photographers
+    why: A host hears from a trusted contact when changing a cover photo or opening a new booking season.
+    steps:
+      - Ask existing contacts to share an invitation to request a review.
+      - Record a host's affirmative request and a private reply address in the introduction queue.
+    limits:
+      - Obtain a clear request from each host. Leave silent referrals alone.
+      - Use the original agreed contact route and prepare at most one introduction for the property and host.
+    needs: [mail]
+    messages: [host-intro]
+  - id: hosting-workshop
+    title: Hosting associations and practical workshops
+    why: Hosts attending a booking-calendar session already have a specific problem to describe.
+    steps:
+      - Offer a short listing and inbox review through an organizer who permits the invitation.
+      - Record the listing concern and introduction only when the attendee asks to be contacted.
+    limits:
+      - Keep the event's attendance list out of the workspace and exclude personal profile scraping.
+      - Follow event rules and stop when the host declines or opts out.
+    needs: [mail]
+    messages: [host-intro]
+research:
+  - id: permission
+    step: Collect the host's own request and proposed contact channel.
+    source: A host's message or explicit referral note.
+    fills: [hs_referral.property_name, hs_referral.host_name, hs_referral.host_email, hs_referral.inquiry_ref, hs_referral.lead_source]
+    rule: A colleague can pass along a request only when the host agreed.
+  - id: listing-target
+    step: Identify the listing that receives the most repeated questions and the evidence the host can share.
+    source: The named host and the dated listing capture they provide.
+    fills: [hs_property.listing_ref]
+    rule: An amenity reported at another address needs evidence at this property.
+  - id: scope-owner
+    step: Identify who manages bookings and handles guest complaints and agree what the desk may prepare.
+    source: The host's scope confirmation and duty rota.
+    fills: [hs_property.authority_ref, hs_property.duty_host, hs_property.scope_ref, hs_property.outside_scope]
+    rule: Turn away requests for credentials, off-platform payment collection or unsupported listing claims.
+qualification:
+  type: hs_property
+  rules:
+    - {id: target, when: "not empty(fields.listing_ref)", points: 3, reason: The host can identify the target listing.}
+    - {id: coverage, when: "not empty(fields.duty_host)", points: 2, reason: A named host can handle changes or complaints.}
+    - {id: authority, when: "not empty(fields.authority_ref)", points: 2, reason: Use of the original guest channel and evidence is agreed.}
+  disqualify:
+    - {id: excluded, when: "fields.outside_scope", reason: "The request requires access instructions, reservation authority, payments or invented claims."}
+  tiers:
+    - {id: ready, min: 7, action: Agree coverage and quote one property pilot.}
+    - {id: discuss, min: 3, action: Identify the responsible host and channel before accepting work.}
+    - {id: wait, min: 0, action: Hold the pilot until the host can identify the property and owner.}
+process:
+  - id: introduction
+    state: hs_property.lead
+    goal: Identify the property and the original problem the host wants help with.
+    owner: owner
+    actions: [Review each recorded introduction and confirm what the host asked for.]
+    messages: [host-intro, intake]
+    wait_days: 7
+    exit: Record the accepted scope and host authority or close the request.
+  - id: pilot
+    state: hs_property.active
+    goal: Verify the listing and give the host reviewable replies and an owned queue.
+    owner: owner
+    actions: [Reconcile the calendar, property evidence and approval queue on the agreed coverage schedule.]
+    messages: [listing-packet, invoice-note]
+    wait_days: 14
+    exit: Agree the handoff or close the relationship after assigning open guest cases.
+  - id: handoff
+    state: hs_property.closed
+    goal: Complete any already agreed transfer of unresolved cases to the host.
+    owner: owner
+    actions: [Check that no draft remains active for this property and confirm which inbox the host owns.]
+    messages: []
+    wait_days: 0
+    exit: Record that the host accepted the handoff and stop further contact unless they ask again.
+onboarding:
+  type: hs_property
+  message: intake
+  form:
+    - {field: listing_ref, label: Platform and listing identifier, valid: "not empty(value)", sample: Trail Portal PP-381, missing: Name the guest-facing listing.}
+    - {field: duty_host, label: Duty host and backup, valid: "not empty(value)", sample: Property manager and shift manager, missing: Name the person who handles refunds and urgent issues.}
+    - {field: authority_ref, label: Original channel and host permissions, valid: "not empty(value)", sample: PP-CHANNEL-4, missing: Record the host's approval reference for the channel and mailbox.}
+    - {field: scope_ref, label: Accepted property and pilot terms, valid: "not empty(value)", sample: PP-PILOT-4, missing: Agree the desk hours and fee before beginning.}
+  required:
+    - {id: listing-proof, what: Dated listing baseline and a property-specific amenity observation., why: The draft must be traceable to the exact property., how: Keep the evidence in the agreed private workspace and record its reference., until: Listing edits remain unapproved.}
+    - {id: calendar-sources, what: Booking ledger and second calendar under host control., why: An inbox message or generic block alone cannot establish a guest's stay., how: Have the owner check both calendar views and authorize the reply route., until: Booked-stay replies remain with the duty host.}
+retention:
+  - id: next-peak
+    when: "state == 'active'"
+    every: month
+    action: Review repeated guest questions and the last queue handoff. Agree an updated property fact sheet before the next busy period.
+upsell:
+  - id: second-season
+    when: "state == 'active' and not empty(fields.scope_ref)"
+    every: once
+    action: Offer a separate seasonal review using measured pilot time and a new scope. Collect new proof before adding a second property.

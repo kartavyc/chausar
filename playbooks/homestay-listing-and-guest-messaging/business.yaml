@@ -1,0 +1,78 @@
+customer:
+  who: Independent hosts who manage the listing and guest inbox for a small homestay.
+  size: One property per pilot, with one representative room and one named host or duty contact.
+  where: Indian leisure and heritage destinations where the owner can verify the actual property.
+  buyer: The host who controls the listing and can verify reservation status and published information.
+  signals:
+    - Enquiries arrive during turnovers and remain unanswered until the host is free.
+    - Two booking channels disagree after a date change and the host has to explain what is actually reserved.
+    - A listing copied from a sister property claims a facility that is only available at the other address.
+  not_for:
+    - Hosts who cannot identify the live listing, an approved guest channel and a person on duty for urgent cases.
+    - Hosts who ask the desk to handle entry details, collect booking money or fabricate amenities or reviews.
+problem:
+  statement: A guest enquiry, a reservation and a calendar block can look similar in a busy inbox. An accurate listing and an early reply both depend on keeping those records straight.
+  cost: The host repeats calendar checks, answers duplicate messages and deals with avoidable disappointment on arrival.
+  alternatives:
+    - Staff the inbox and maintain a property fact sheet personally.
+    - Hire a co-host or use a shared inbox and channel manager. Compare coverage, property access and payout arrangements with the host using the cohost-payouts and shared-inbox sources.
+outcome:
+  statement: Give the host a listing correction they can verify, a reply queue with recorded outcomes and a named route for exceptions.
+  measured_by: [verified_listings, confirmed_windows, recorded_replies, owner_cases, within_target]
+offer:
+  name: Homestay listing and inbox pilot
+  summary: Agree the inbox coverage, one listing and the questions handled. Review one wording and photo change with property proof, and help the host clear routine messages for the agreed pilot.
+  deliverables:
+    - {what: A before and after listing packet with a property-specific claim, photo caption, owner decision and dated customer-view evidence., by: [listing, verify]}
+    - {what: Reviewed responses and an exception queue that distinguishes enquiries, confirmed dates and calendar disputes., by: [intake, calendar, prepare, reconcile]}
+  includes:
+    - {what: A private handoff showing messages that are evidenced, waiting on the host or outside the staffed queue., by: [reconcile]}
+  excludes:
+    - Booking or changing stays, refunds, payouts, taking payments, emergency dispatch and handling entry instructions or credentials.
+    - Changing live listings or synchronizing platform calendars, ranking work, around-the-clock coverage and occupancy forecasts.
+  cycle: Quote a fixed pilot for one named property and listing. Set coverage hours, endpoint and volume in writing. Close after the listing outcome is evidenced and guest cases are reconciled or assigned to the host.
+  pilot: Review one listing and replay an enquiry, a cancelled stay and a complaint with the host before handling guest email.
+pricing:
+  model: One fixed, owner-quoted pilot fee for the agreed property scope.
+  components:
+    - {id: pilot, label: Listing and guest inbox pilot, kind: fixed, price: pilot_fee}
+  guidance:
+    - Quote the agreed inbox volume and staffed hours before the host accepts. Requote any added property or coverage.
+    - The host retains any platform payment, deposit, charge or refund decision.
+economics:
+  assumptions:
+    - {id: conversations, label: In-scope inbox cases, value: 14, unit: count, source: estimate, note: Count distinct incoming messages triaged for the agreed pilot.}
+    - {id: minutes_each, label: Review minutes for a case, value: 6, unit: minutes, source: estimate, note: Log preparation and evidence checks separately from approval wait.}
+    - {id: listing_minutes, label: "Listing, proof and handoff time", value: 110, unit: minutes, source: estimate, note: "Time the copy review, customer-view check and handoff separately."}
+    - {id: labour_hour, label: Loaded staff cost per hour, value: 450, unit: INR, source: estimate, note: Use measured owner and staff costs from the first two pilots.}
+    - {id: tools, label: Allocated mailbox and workspace cost, value: 180, unit: INR, source: estimate, note: Use actual cost divided by active properties.}
+  formulas:
+    - {id: review_minutes, label: Staff minutes for the pilot, expr: "a.conversations * a.minutes_each + a.listing_minutes", unit: minutes}
+    - {id: direct_cost, label: Direct pilot cost, expr: "f.review_minutes * a.labour_hour / 60 + a.tools", unit: INR}
+    - {id: contribution, label: Pilot contribution before tax and overhead, expr: "params.pilot_fee - f.direct_cost", unit: INR}
+  sensitivity:
+    - Measure time on a conflicting booking separately. Several held cases can consume more duty time than the ordinary queue.
+    - Budget a second public-view check when a platform review process delays the change.
+limits:
+  - id: reservation-authority
+    kind: professional
+    rule: The host's booking ledger is the confirmation source. An enquiry or a blocked calendar does not authorize a booking or payment.
+    handling: Compare two current observations for that stay and defer any conflict, cancellation or missed identity match to the duty host.
+    sources: [response-guide]
+    enforced_by: [ready_case]
+  - id: property-proof
+    kind: ethics
+    rule: Mention an amenity only where dated evidence identifies the same property and supports the wording.
+    handling: Keep the evidence reference; review the photo and any limitations with the host before publishing.
+    sources: [host-ranking]
+    enforced_by: [listing_ready, listing_review]
+  - id: reply-channel
+    kind: platform
+    rule: Reply in the approved original channel. Only a verified property mailbox may be used for email.
+    handling: Hold messages that belong in a platform portal for the host and keep payment instructions and access details out of guest drafts.
+    sources: [response-guide, cohost-payouts]
+    enforced_by: [ready_case, guest_words]
+check_before_relying:
+  - The research discusses Airbnb response measures. The host checks its current platform targets, portal terms and mailbox permissions directly before taking on inbox work.
+  - Check any local registration, tax and guest-data obligations with the relevant authority or adviser. The pilot provides operational records and no compliance advice.
+  - Pricing and queue volumes in the installation example are estimates or owner inputs. Local co-host costs and Booking.com terms were not established by the supplied research.

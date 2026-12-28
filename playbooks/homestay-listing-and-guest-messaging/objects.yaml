@@ -1,0 +1,142 @@
+types:
+  - name: hs_referral
+    title: Host introduction request
+    plural: Host introduction requests
+    icon: mail
+    title_field: property_name
+    description: An owner-requested introduction from a private referral or permitted workshop.
+    fields:
+      - {name: property_name, title: Property name, kind: text, required: true}
+      - {name: host_name, title: Host name, kind: text, required: true, sensitive: true}
+      - {name: host_email, title: Host reply address, kind: email, required: true, sensitive: true}
+      - {name: inquiry_ref, title: Where the host requested a reply, kind: text}
+      - {name: lead_source, title: Source of the request, kind: select, options: [referral, workshop], required: true}
+    states:
+      states:
+        - {name: waiting, explain: The request is waiting for the desk to validate it.}
+        - {name: considered, explain: The desk has handled the introduction request., final: true}
+      transitions:
+        - {from: waiting, event: process, to: considered, by: [owner, system]}
+  - name: hs_property
+    title: Hosted property
+    plural: Hosted properties
+    icon: house
+    title_field: property_name
+    description: One property with its own host authority and guest mailbox.
+    fields:
+      - {name: property_name, title: Property name, kind: text, required: true}
+      - {name: host_name, title: Host contact, kind: text, sensitive: true}
+      - {name: host_email, title: Private reply address, kind: email, sensitive: true}
+      - {name: inquiry_ref, title: Reference for the requested introduction, kind: text}
+      - {name: lead_source, title: How the introduction arrived, kind: select, options: [referral, workshop]}
+      - {name: listing_ref, title: Property listing identifier, kind: text}
+      - {name: duty_host, title: Duty host and backup role, kind: text}
+      - {name: authority_ref, title: Agreed access and original reply channel, kind: text}
+      - {name: scope_ref, title: Accepted pilot scope and fee, kind: text}
+      - {name: outside_scope, title: Requires excluded work, kind: boolean}
+    states:
+      states:
+        - {name: lead, explain: The host asked about a pilot.}
+        - {name: active, explain: Scope and property authority are recorded.}
+        - {name: closed, explain: The service ended or the host declined., final: true}
+      transitions:
+        - {from: lead, event: engage, to: active, by: [owner], guard: "not fields.outside_scope and not empty(fields.listing_ref) and not empty(fields.duty_host) and not empty(fields.authority_ref) and not empty(fields.scope_ref)"}
+        - {from: lead, event: decline, to: closed, by: [owner]}
+        - {from: active, event: close, to: closed, by: [owner]}
+  - name: hs_window
+    title: Stay calendar evidence
+    plural: Stay calendar evidence
+    icon: calendar
+    title_field: window_name
+    description: One room and date window with an atomically replaced snapshot of both calendar observations and booking evidence.
+    fields:
+      - {name: window_name, title: Working name for the stay window, kind: text, required: true}
+      - {name: property, title: Property checked, kind: relation, to: hs_property, required: true}
+      - {name: snapshot, title: Reviewed calendar observations, kind: text, sensitive: true}
+      - {name: outcome, title: Reconciled status at observation, kind: select, options: [open, blocked, confirmed, conflict, cancelled]}
+  - name: hs_amenity
+    title: Property amenity proof
+    plural: Property amenity proofs
+    icon: clipboard
+    title_field: proof_name
+    description: A host-observed property claim. The captured revision is replaced as one value whenever proof changes.
+    fields:
+      - {name: proof_name, title: Working name for the evidence, kind: text, required: true}
+      - {name: property, title: Property observed, kind: relation, to: hs_property, required: true}
+      - {name: snapshot, title: Exact amenity evidence revision, kind: text}
+  - name: hs_case
+    title: Guest message case
+    plural: Guest message cases
+    icon: mail
+    title_field: source_ref
+    description: One original inbound message. A stay is confirmed only by separate calendar and booking evidence.
+    fields:
+      - {name: source_ref, title: Original inbox message ID, kind: text, required: true}
+      - {name: property, title: Property addressed by the guest, kind: relation, to: hs_property, required: true}
+      - {name: guest_email, title: Verified original reply address, kind: email, sensitive: true}
+      - {name: channel, title: Original channel, kind: select, options: [email, platform], required: true}
+      - {name: received_at, title: Inbound message received at, kind: datetime, required: true}
+      - {name: window, title: Calendar and reservation evidence, kind: relation, to: hs_window}
+      - {name: amenity, title: Proof for the requested amenity, kind: relation, to: hs_amenity}
+      - {name: handoff_reason, title: Why the duty host must take over, kind: text}
+      - {name: sent_at, title: First confirmed reply sent at, kind: datetime}
+      - {name: receipt_ref, title: Outreach send receipt, kind: text}
+      - {name: reply_minutes, title: Minutes to confirmed reply, kind: number}
+      - {name: within_target, title: Confirmed reply recorded within 24 hours, kind: boolean}
+    states:
+      states:
+        - {name: received, explain: The owner checks the source and chooses a disposition.}
+        - {name: enquiry, explain: An availability question can receive a holding reply.}
+        - {name: stay_reply, explain: A matched booking is needed before stating dates.}
+        - {name: amenity_reply, explain: The reply must use evidence for this property.}
+        - {name: owner_queue, explain: This case needs the duty host.}
+        - {name: answered, explain: A confirmed send was reconciled.}
+        - {name: closed, explain: The owner reconciled the final outcome., final: true}
+      transitions:
+        - {from: received, event: route_enquiry, to: enquiry, by: [owner]}
+        - {from: received, event: route_stay, to: stay_reply, by: [owner]}
+        - {from: received, event: route_amenity, to: amenity_reply, by: [owner]}
+        - {from: received, event: escalate, to: owner_queue, by: [owner, system]}
+        - {from: enquiry, event: escalate, to: owner_queue, by: [owner, system]}
+        - {from: stay_reply, event: escalate, to: owner_queue, by: [owner, system]}
+        - {from: amenity_reply, event: escalate, to: owner_queue, by: [owner, system]}
+        - {from: enquiry, event: record_send, to: answered, by: [owner, system], guard: "not empty(fields.sent_at)"}
+        - {from: stay_reply, event: record_send, to: answered, by: [owner, system], guard: "not empty(fields.sent_at)"}
+        - {from: amenity_reply, event: record_send, to: answered, by: [owner, system], guard: "not empty(fields.sent_at)"}
+        - {from: owner_queue, event: close, to: closed, by: [owner]}
+        - {from: answered, event: close, to: closed, by: [owner]}
+        - {from: received, event: close, to: closed, by: [owner]}
+  - name: hs_listing
+    title: Listing review
+    plural: Listing reviews
+    icon: file
+    title_field: review_name
+    description: One named platform listing change reviewed against the property and later compared with the customer view.
+    fields:
+      - {name: review_name, title: Listing review name, kind: text, required: true}
+      - {name: property, title: Property of this listing, kind: relation, to: hs_property, required: true}
+      - {name: amenity, title: Proof for the proposed listing claim, kind: relation, to: hs_amenity, required: true}
+      - {name: customer, title: Billing customer for the accepted pilot, kind: relation, to: organisation}
+      - {name: listing_id, title: Platform and listing ID, kind: text, required: true}
+      - {name: before_ref, title: Original listing capture reference, kind: text, required: true}
+      - {name: before_title, title: Original title, kind: text, required: true}
+      - {name: proposed_title, title: Proposed title, kind: text, required: true}
+      - {name: hero_ref, title: Property cover photo reference, kind: text, required: true}
+      - {name: hero_caption, title: Proposed cover photo caption, kind: text, required: true}
+      - {name: approved_claim, title: Exact amenity words approved, kind: text}
+      - {name: approved_scope, title: Approved listing version and source, kind: text}
+      - {name: after_ref, title: Observed customer-view capture reference, kind: text}
+      - {name: observed_at, title: When the changed listing was observed, kind: datetime}
+      - {name: handoff_ref, title: Reference for pilot handoff and accepted exclusions, kind: text}
+    states:
+      states:
+        - {name: draft, explain: The host has supplied a baseline and proposed wording.}
+        - {name: reviewed, explain: The host accepted this exact packet for manual portal editing.}
+        - {name: verified, explain: The observed customer view matched and the host acknowledged the pilot handoff., final: true}
+        - {name: held, explain: The packet or public view requires a new review.}
+      transitions:
+        - {from: draft, event: approve, to: reviewed, by: [owner, system], guard: "not empty(fields.approved_scope) and not empty(fields.approved_claim)"}
+        - {from: draft, event: hold, to: held, by: [owner, system]}
+        - {from: reviewed, event: hold, to: held, by: [owner, system]}
+        - {from: held, event: reopen, to: draft, by: [owner]}
+        - {from: reviewed, event: verify, to: verified, by: [owner, system], guard: "not empty(fields.after_ref) and not empty(fields.observed_at) and not empty(fields.handoff_ref)"}

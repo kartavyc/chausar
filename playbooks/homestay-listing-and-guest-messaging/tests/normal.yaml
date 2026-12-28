@@ -1,0 +1,118 @@
+id: paperbark-pilot
+title: Review a listing and distinguish an enquiry, a booking and a property fact from one inbox
+kind: normal
+fixtures: [fixtures/paperbark.yaml]
+steps:
+  - economics: {expect: {review_minutes: 194, direct_cost: 1635, contribution: 1965}}
+  - qualify: {record: paperbark, expect: {tier: ready, points: 7}}
+  - render: {message: intake, record: paperbark, expect: {contains: [Paperbark Porch, "₹3,600", "duty host"]}}
+  - call: {op: sandbox.connect, input: {ids: [con_fern_desk, con_paperbark]}, expect: {}}
+  - call: {op: sandbox.belongs, input: {id: con_paperbark, to: {type: hs_property, id: "$fixture:paperbark"}}, expect: {}}
+  - workflow: {id: find-hosts, choices: {approve: accept}, expect: {}}
+  - approve: {expect: 1, to: arun@pippin.example}
+  - sent: {expect: 1}
+  - workflow:
+      id: capture-calendar
+      input: {window_id: "$fixture:enquiry-window", room: Birch, arrival: "2026-12-21", departure: "2026-12-23", ledger_proof: PP-L-01, calendar_proof: PP-C-01, ledger_status: open, calendar_status: open}
+      choices: {attest: accept}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:enquiry-window"}, expect: {output: {fields: {outcome: open}}}}
+  - workflow:
+      id: intake-case
+      input: {property_id: "$fixture:paperbark", message_ref: PP-ENQUIRY-702, channel: email, guest_email: birch@synthetic-stay.example, received_at: "2026-12-16T09:15:00Z"}
+      expect: {}
+  - workflow:
+      id: intake-case
+      input: {property_id: "$fixture:paperbark", message_ref: PP-ENQUIRY-702, channel: email, guest_email: birch@synthetic-stay.example, received_at: "2026-12-16T09:15:00Z"}
+      expect: {}
+  - call: {op: objects.query, input: {type: hs_case, where: [{field: source_ref, op: eq, value: PP-ENQUIRY-702}]}, expect: {output: {total: 1}}}
+  - call: {op: objects.update, input: {id: "$record:hs_case:PP-ENQUIRY-702", fields: {window: "$fixture:enquiry-window"}}, expect: {}}
+  - call: {op: objects.move, input: {id: "$record:hs_case:PP-ENQUIRY-702", event: route_enquiry}, expect: {output: {state: enquiry}}}
+  - check: {id: ready_case, record: booked, expect: pass}
+  - workflow: {id: guest-reply, input: {case_id: "$record:hs_case:PP-ENQUIRY-702"}, expect: {}}
+  - sent: {expect: 1}
+  - approve: {expect: 1, to: birch@synthetic-stay.example}
+  - workflow: {id: guest-reply, input: {case_id: "$record:hs_case:PP-ENQUIRY-702"}, expect: {}}
+  - next_hours: {hours: 1}
+  - workflow: {id: guest-reply, input: {case_id: "$record:hs_case:PP-ENQUIRY-702"}, expect: {}}
+  - sent: {expect: 2}
+  - call: {op: sandbox.outbox, input: {to: birch@synthetic-stay.example, contains: "Your dates are not reserved."}, expect: {output: {count: 1}}}
+  - call: {op: sandbox.outbox, input: {to: birch@synthetic-stay.example, contains: "checked your reservation"}, expect: {output: {count: 0}}}
+  - call: {op: objects.get, input: {id: "$record:hs_case:PP-ENQUIRY-702"}, expect: {output: {state: answered, fields: {within_target: true}}}}
+  - workflow:
+      id: capture-calendar
+      input: {window_id: "$fixture:booked-window", room: Cedar, arrival: "2026-12-23", departure: "2026-12-26", ledger_proof: PP-L-31, calendar_proof: PP-C-31, ledger_status: confirmed, calendar_status: blocked, ledger_booking: PP-BOOK-31, calendar_booking: PP-BOOK-31, verified_email: fern@synthetic-stay.example}
+      choices: {attest: accept}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:booked-window"}, expect: {output: {fields: {outcome: confirmed}}}}
+  - workflow: {id: guest-reply, input: {case_id: "$fixture:booked"}, expect: {}}
+  - approve: {expect: 1, to: fern@synthetic-stay.example}
+  - call: {op: sandbox.outbox, input: {to: fern@synthetic-stay.example, contains: "23 December 2026"}, expect: {output: {count: 1}}}
+  - call: {op: sandbox.outbox, input: {to: fern@synthetic-stay.example, contains: "PP-BOOK-31"}, expect: {output: {count: 0}}}
+  - workflow:
+      id: capture-amenity
+      input: {proof_id: "$fixture:paperbark-wifi", feature: wifi, finding: available, source: PP-WIFI-16, observed_on: "2026-12-16"}
+      choices: {attest: accept}
+      expect: {}
+  - check: {id: guest_words, message: guest-amenity, record: paperbark-faq, with: {claim: Guest Wi-Fi is available at the property.}, expect: pass}
+  - workflow: {id: guest-reply, input: {case_id: "$fixture:paperbark-faq"}, expect: {}}
+  - approve: {expect: 1, to: wifi@synthetic-stay.example}
+  - call: {op: sandbox.outbox, input: {to: wifi@synthetic-stay.example, contains: "Guest Wi-Fi is available at the property."}, expect: {output: {count: 1}}}
+  - check: {id: listing_ready, record: paperbark-listing, expect: pass}
+  - workflow:
+      id: review-listing
+      input: {listing_id: "$fixture:paperbark-listing"}
+      choices: {approve: accept}
+      expect:
+        output:
+          steps:
+            - node_id: packet
+              output:
+                subject: Proposed listing change for Paperbark Porch
+                body: |
+                  # Listing change for Paperbark Porch
+
+                  | Item | Proposed change |
+                  | --- | --- |
+                  | Target listing | Trail Portal PP-381 |
+                  | Existing title | Good Rooms A1 |
+                  | Guest-view capture | PP-BEFORE-16 |
+                  | New title | Paperbark Porch guest rooms and garden |
+                  | Cover photo | PP-PHOTO-PORCH-2 |
+                  | Cover caption | The garden path leading to the covered porch. |
+                  | Amenity wording | Guest Wi-Fi is available at the property. |
+                  | Evidence reference | PP-WIFI-16 |
+
+                  Check that the cover shows this property and that the caption describes what guests can actually see. Review the title and amenity claim in your platform's editor. After you apply the approved changes, open the customer view, capture it and compare the title, photo, caption and wording before handing back the result.
+  - call: {op: objects.get, input: {id: "$fixture:paperbark-listing"}, expect: {output: {state: reviewed, fields: {approved_claim: Guest Wi-Fi is available at the property.}}}}
+  - call: {op: objects.create, input: {type: organisation, fields: {name: Paperbark Porch Hosting, address: "14 Example Steps, Pinecross 110011"}}, expect: {}}
+  - call: {op: objects.update, input: {id: "$fixture:paperbark-listing", fields: {customer: "$record:organisation:Paperbark Porch Hosting"}}, expect: {}}
+  - workflow:
+      id: verify-listing
+      input: {listing_id: "$fixture:paperbark-listing", seen_listing: Trail Portal PP-382, seen_title: Paperbark Porch guest rooms and garden, seen_photo: PP-PHOTO-PORCH-2, seen_caption: The garden path leading to the covered porch., seen_claim: Guest Wi-Fi is available at the property., after_ref: PP-WRONG-LISTING, handoff_ref: PP-UNVERIFIED}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:paperbark-listing"}, expect: {output: {state: held}}}
+  - call: {op: objects.move, input: {id: "$fixture:paperbark-listing", event: reopen}, expect: {output: {state: draft}}}
+  - workflow: {id: review-listing, input: {listing_id: "$fixture:paperbark-listing"}, choices: {approve: accept}, expect: {}}
+  - workflow:
+      id: verify-listing
+      input: {listing_id: "$fixture:paperbark-listing", seen_listing: Trail Portal PP-381, seen_title: Paperbark Porch guest rooms and garden, seen_photo: PP-PHOTO-PORCH-2, seen_caption: The garden path leading to the covered porch., seen_claim: Guest Wi-Fi is available at the property., after_ref: PP-AFTER-16, handoff_ref: PP-HANDOFF-16}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:paperbark-listing"}, expect: {output: {state: verified, fields: {after_ref: PP-AFTER-16, handoff_ref: PP-HANDOFF-16}}}}
+  - next_day: {days: 16}
+  - workflow: {id: draft-pilot-invoice, input: {listing_id: "$fixture:paperbark-listing"}, expect: {}}
+  - workflow: {id: draft-pilot-invoice, input: {listing_id: "$fixture:paperbark-listing"}, expect: {}}
+  - call: {op: objects.query, input: {type: invoice, where: [{field: state, op: eq, value: draft}]}, expect: {output: {total: 1, rows: [{fields: {total: {minor: 360000, currency: INR}}}]}}}
+  - call:
+      op: playbooks.render
+      input: {installation: "$installation", message: invoice-note, record: "$fixture:paperbark-listing"}
+      expect:
+        output:
+          subject: Pilot invoice for Paperbark Porch
+          body: |
+            The agreed pilot covered listing Trail Portal PP-381 and the guest queue for Paperbark Porch. We recorded the customer-view evidence under PP-AFTER-16 and the agreed handoff under PP-HANDOFF-16.
+
+            Please use the invoice number, total and due date on the issued invoice. If a line on it needs checking, refer to the pilot scope when you write to us.
+  - call: {op: playbooks.metric, input: {installation: "$installation", metric: recorded_replies}, expect: {output: {value: 3}}}
+  - call: {op: playbooks.metric, input: {installation: "$installation", metric: verified_listings}, expect: {output: {value: 1}}}
+  - sent: {expect: 4}

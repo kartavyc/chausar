@@ -1,0 +1,64 @@
+note: Fictional properties, host referrals, booking references, evidence and mailbox addresses for the local check.
+records:
+  - ref: paperbark
+    type: hs_property
+    state: active
+    fields:
+      property_name: Paperbark Porch
+      host_name: Asha Reed
+      host_email: asha@paperbark.example
+      listing_ref: Trail Portal PP-381
+      duty_host: Paperbark duty host
+      authority_ref: PP-MAIL-4
+      scope_ref: PP-PILOT-4
+      outside_scope: false
+  - ref: enquiry-window
+    type: hs_window
+    fields: {window_name: Paperbark Birch 21 December, property: paperbark}
+  - ref: booked-window
+    type: hs_window
+    fields: {window_name: Paperbark Cedar 23 December, property: paperbark}
+  - ref: booked
+    type: hs_case
+    state: stay_reply
+    fields:
+      source_ref: PP-CEDAR-784
+      property: paperbark
+      guest_email: fern@synthetic-stay.example
+      channel: email
+      received_at: "2026-12-16T09:00:00Z"
+      window: booked-window
+  - ref: paperbark-wifi
+    type: hs_amenity
+    fields: {proof_name: Paperbark guest Wi-Fi, property: paperbark}
+  - ref: paperbark-faq
+    type: hs_case
+    state: amenity_reply
+    fields:
+      source_ref: PP-FAQ-793
+      property: paperbark
+      guest_email: wifi@synthetic-stay.example
+      channel: email
+      received_at: "2026-12-16T08:05:00Z"
+      amenity: paperbark-wifi
+  - ref: paperbark-listing
+    type: hs_listing
+    state: draft
+    fields:
+      review_name: Paperbark winter listing
+      property: paperbark
+      amenity: paperbark-wifi
+      listing_id: Trail Portal PP-381
+      before_ref: PP-BEFORE-16
+      before_title: Good Rooms A1
+      proposed_title: Paperbark Porch guest rooms and garden
+      hero_ref: PP-PHOTO-PORCH-2
+      hero_caption: The garden path leading to the covered porch.
+  - ref: pippin-referral
+    type: hs_referral
+    fields:
+      property_name: Pippin Court
+      host_name: Arun Vale
+      host_email: arun@pippin.example
+      inquiry_ref: PIPPIN-WORKSHOP-16
+      lead_source: workshop

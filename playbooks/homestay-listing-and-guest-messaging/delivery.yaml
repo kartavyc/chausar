@@ -1,0 +1,120 @@
+steps:
+  - id: intake
+    title: Verify the original guest message and route it
+    owner: owner
+    consumes: [hs_property.authority_ref, hs_property.duty_host]
+    produces: [hs_case.source_ref, hs_case.property, hs_case.guest_email, hs_case.channel, hs_case.received_at, hs_case.window, hs_case.amenity, hs_case.handoff_reason]
+    workflow: intake-case#create
+    how: In the original inbox, match the property, conversation and sender. Enter the original message ID and date, then link only the evidence for that request. Route an email to enquiry, confirmed-stay or amenity review as appropriate. Put complaints, refunds, cancellations and all platform-only responses with the duty host.
+    if_fails: Record the mismatch for the duty host. Leave the original thread in its own inbox and keep it out of the reply queue.
+  - id: calendar
+    title: Reconcile the same room and stay on both calendars
+    owner: owner
+    consumes: [hs_window.property]
+    produces: [hs_window.window_name, hs_window.property, hs_window.snapshot, hs_window.outcome]
+    workflow: capture-calendar#capture
+    approval: true
+    how: Check check-in and check-out dates in the property's local time. Compare the booking ledger with the second calendar for every night in scope. Capture new evidence on the same record as soon as a conflict, date move or cancellation is known, even when the second calendar has yet to catch up.
+    if_fails: Ask the duty host to reconcile the official booking and both calendars. Pause the case so its earlier draft cannot leave while the sources disagree.
+  - id: listing
+    title: Review a property-backed listing change
+    owner: owner
+    consumes: [hs_property.listing_ref]
+    produces: [hs_amenity.proof_name, hs_amenity.property, hs_amenity.snapshot, hs_listing.review_name, hs_listing.property, hs_listing.amenity, hs_listing.customer, hs_listing.listing_id, hs_listing.before_ref, hs_listing.before_title, hs_listing.proposed_title, hs_listing.hero_ref, hs_listing.hero_caption, hs_listing.approved_claim, hs_listing.approved_scope]
+    workflow: review-listing#approve
+    checks: [listing_ready, listing_review]
+    approval: true
+    how: Capture dated property proof, then compare the proposed title, cover and caption with the original listing. Share the exact wording with the host and obtain their acceptance before they edit their portal.
+    if_fails: Put that revision on hold and get a new observation from the named property. Use the platform's own editor to check the title and caption constraints.
+  - id: prepare
+    title: Prepare and review the exact reply in the property mailbox
+    owner: owner
+    consumes: [intake, calendar]
+    produces: [hs_case.handoff_reason]
+    workflow: guest-reply#prepare_stay
+    checks: [ready_case, guest_words]
+    approval: true
+    how: Check the latest original message, exact recipient and mailbox before approving. Recheck linked proof for the same property and room where applicable. A dated calendar snapshot is a record of observation and must be refreshed after new source activity.
+    if_fails: Put the reason on the duty queue and use the original channel to resolve it. If a reply might already have gone, reconcile the receipt and Sent folder before proceeding.
+  - id: reconcile
+    title: Reconcile guest queue outcomes and staffed coverage
+    owner: owner
+    consumes: [prepare]
+    produces: [hs_case.sent_at, hs_case.receipt_ref, hs_case.reply_minutes, hs_case.within_target]
+    workflow: record-response#record
+    how: Compare confirmed sends with original message times and the inbox. On handoff, review the dashboard and tell the host which cases and blocked drafts need a decision. Confirm the owner has taken each open exception.
+    if_fails: Reconcile receipts first. Keep uncertain or portal replies separate from the confirmed email figures and agree who follows up.
+  - id: verify
+    title: Match the guest view and close the pilot handoff
+    owner: owner
+    consumes: [listing, reconcile]
+    produces: [hs_listing.after_ref, hs_listing.observed_at, hs_listing.handoff_ref]
+    workflow: verify-listing#verified
+    approval: true
+    how: After the host's manual edit, open the correct customer listing and compare its title, cover, caption and amenity copy with the approved packet. Record a dated after capture and the host's acknowledgment of the pilot handoff before drafting the invoice.
+    if_fails: Leave the review held, retain the observed evidence and work with the host on the rejected or mismatched change before invoicing.
+checks:
+  - id: ready_case
+    title: The case belongs to an active property and a verified email conversation
+    applies_to: hs_case
+    kind: rule
+    rule: "property.state == 'active' and not empty(property.authority_ref) and fields.channel == 'email' and not empty(fields.guest_email) and empty(fields.handoff_reason) and ((in(state, ['enquiry', 'stay_reply']) and not empty(fields.window)) or (state == 'amenity_reply' and not empty(fields.amenity)))"
+    severity: block
+    fail: Identify the original channel and verified guest before drafting. Ask the host to handle any uncertain channel or evidence.
+  - id: listing_ready
+    title: The baseline and proposed change target the authorized listing
+    applies_to: hs_listing
+    kind: rule
+    rule: "property.state == 'active' and not empty(property.authority_ref) and fields.listing_id == property.listing_ref and not empty(fields.before_ref) and not empty(fields.hero_ref) and not empty(fields.hero_caption) and not empty(fields.proposed_title)"
+    severity: block
+    fail: Ask the host for authority, the matching listing and its dated baseline.
+  - id: guest_words
+    title: Guest wording stays within the authorized reply scope
+    applies_to: message
+    kind: rule
+    rule: "not any_of(lower(text), ['https://', 'http://', 'refund approved', 'will issue a refund', 'upi', 'keybox', 'lockbox', 'access code', 'entry code', 'door code', 'password', 'guaranteed']) and not contains(lower(text), lower(fields.guest_email))"
+    severity: block
+    fail: Keep instructions for payment, entry and special exceptions with the host. Use the approved wording only.
+  - id: listing_review
+    title: The public copy and cover accurately describe this property
+    applies_to: hs_listing
+    kind: judge
+    severity: warn
+    rubric:
+      - Check the image, room or property shown, caption and title against the current property evidence.
+      - Confirm the amenity wording fits the observed property scope and that important limitations have not been lost.
+    fail: Ask the host to review the proposal with the dated photograph and amenity evidence before editing the live listing.
+evidence:
+  - {id: reservation-evidence, kind: record, what: Two observation references and a booking match for the exact property and room dates., proves: Why the desk replied about confirmed dates or handed the case to the host., required_for: [calendar, prepare]}
+  - {id: listing-evidence, kind: file, what: Dated before and after customer views plus a property proof reference., proves: Which listing the host edited and which public values the desk verified., required_for: [listing, verify]}
+  - {id: send-receipt, kind: receipt, what: Confirmed first reply timestamp and Outreach receipt for the underlying case., proves: The original authorized email received a reply and when it was sent., required_for: [reconcile]}
+exceptions:
+  - id: calendar-disagreement
+    when: The second calendar shows a conflicting reservation, open dates or a block with no matching booking.
+    handled_by: owner
+    action: Reconcile both sources with the duty host. Record the conflict on the same calendar evidence record so any queued reply is blocked.
+    detect: {type: hs_window, if: "fields.outcome == 'conflict'"}
+  - id: cancelled-stay
+    when: A host cancels a stay after its reply has been drafted.
+    handled_by: owner
+    action: Capture the cancellation on the same evidence record and rerun guest review. Check whether the message reached the guest before deciding how to correct the original conversation.
+    detect: {type: hs_window, if: "fields.outcome == 'cancelled'"}
+  - id: duty-handoff
+    when: A complaint, urgent safety concern, booking dispute, refund request or portal conversation needs the duty host.
+    handled_by: owner
+    action: Contact the duty host or backup immediately using the agreed rota. Give the original thread reference and the reason. The host chooses the response and records their decision.
+    detect: {type: hs_case, state: owner_queue}
+  - id: ageing-enquiry
+    when: A guest availability enquiry has no confirmed reply after the operating target.
+    handled_by: owner
+    action: Check the original inbox and blocked approvals. Review what the guest needs and who can respond before the next handoff.
+    detect: {type: hs_case, state: enquiry, if: "empty(fields.sent_at) and hours_until(fields.received_at) <= -24"}
+  - id: wrong-amenity
+    when: Proof is stale, missing, withdrawn or belongs to a different property.
+    handled_by: owner
+    action: Hold the listing or guest draft until the host supplies a current, property-specific source.
+first_delivery:
+  - Confirm one property, the pilot scope, the duty rota and the original guest channel. Mark the dedicated guest email mailbox as belonging to the property.
+  - Capture the existing listing and select a single dated amenity observation and property cover photo for the review.
+  - Rehearse the confirmed booking, a conflicting calendar update and a guest complaint. Verify that a held or unapproved reply leaves the sandbox outbox empty.
+  - Hand the host the approved listing draft and compare the live result once the host applies it. Reconcile the guest queue and agree each open case before billing.

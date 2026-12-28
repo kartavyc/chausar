@@ -1,0 +1,6 @@
+routines:
+  - id: host-introduction-review
+    title: Review new host introduction requests
+    schedule: {weekly: wednesday, at: "11:00"}
+    do: {workflow: find-hosts}
+    why: Review permissioned referrals once a week while the original request is still relevant.

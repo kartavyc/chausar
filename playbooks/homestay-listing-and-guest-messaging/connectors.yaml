@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Dedicated property and desk mailboxes
+    why: The desk answers a host's requested introduction from its own address. Guest emails use only the mailbox that belongs to the corresponding hosted property.
+    tools: []
+    optional: true
+    manual: The host handles unanswered guest email in the original property mailbox until it is connected and marked as theirs. The desk handles a referral in its original agreed channel if its own mailbox is unavailable.

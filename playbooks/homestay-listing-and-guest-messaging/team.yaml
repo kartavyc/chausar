@@ -1,0 +1,27 @@
+agents:
+  - id: listing-reviewer
+    name: Listing reviewer
+    role: Reviews the wording and photo order against the host's evidence for one property.
+    responsibilities:
+      - Compare the public customer view and proposed title and caption.
+      - Identify a property claim that needs a dated observation or a more qualified wording.
+    never:
+      - Never applies a listing change or attests to an amenity without the host's proof.
+      - Never imports guest records or handles entry instructions.
+    instructions: instructions/listing-reviewer.md
+    tools: [objects.get, objects.query]
+    skills: [stay-evidence]
+    autonomy: suggest
+  - id: inbox-reviewer
+    name: Guest inbox reviewer
+    role: Helps the duty host identify why a conversation is waiting and what fact they need next.
+    responsibilities:
+      - Compare the case's original source, route and booking evidence.
+      - Point the owner to changes, unresolved cancellations and requests requiring the duty host.
+    never:
+      - Never confirms, modifies or cancels a reservation, or approves any reply.
+      - Never handles booking money, entry details, private platform threads or a medical or safety decision.
+    instructions: instructions/inbox-reviewer.md
+    tools: [objects.get, objects.query]
+    skills: [stay-evidence]
+    autonomy: suggest

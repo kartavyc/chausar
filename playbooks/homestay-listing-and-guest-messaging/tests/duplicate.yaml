@@ -1,0 +1,46 @@
+id: cancellation-invalidates-a-draft
+title: A cancellation and a conflicting calendar change retire earlier drafts
+kind: duplicate
+fixtures: [fixtures/cancel.yaml]
+steps:
+  - call: {op: sandbox.connect, input: {ids: [con_moonfern]}, expect: {}}
+  - call: {op: sandbox.belongs, input: {id: con_moonfern, to: {type: hs_property, id: "$fixture:moonfern"}}, expect: {}}
+  - workflow:
+      id: capture-calendar
+      input: {window_id: "$fixture:fern-window", room: Top, arrival: "2026-12-29", departure: "2027-01-02", ledger_proof: MR-L-58, calendar_proof: MR-C-58, ledger_status: confirmed, calendar_status: blocked, ledger_booking: MR-BOOK-58, calendar_booking: MR-BOOK-58, verified_email: iris@fixture-stay.example}
+      choices: {attest: accept}
+      expect: {}
+  - workflow: {id: guest-reply, input: {case_id: "$fixture:fern-case"}, expect: {}}
+  - workflow: {id: guest-reply, input: {case_id: "$fixture:fern-case"}, expect: {}}
+  - call: {op: outreach.about, input: {type: hs_case, id: "$fixture:fern-case", purpose: reply}, expect: {output: {waiting: 1, sent: 0}}}
+  - workflow:
+      id: capture-calendar
+      input: {window_id: "$fixture:fern-window", room: Top, arrival: "2026-12-29", departure: "2027-01-02", ledger_proof: MR-L-CANCEL-58, calendar_proof: MR-C-58, ledger_status: cancelled, calendar_status: blocked, ledger_booking: MR-BOOK-58, calendar_booking: MR-BOOK-58}
+      choices: {attest: accept}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:fern-window"}, expect: {output: {fields: {outcome: cancelled}}}}
+  - call: {op: outreach.prepared, input: {}, expect: {output: {messages: [{checks: {blocks: [{code: condition_changed}]}}]}}}
+  - approve: {expect: 1, to: iris@fixture-stay.example}
+  - next_hours: {hours: 2}
+  - workflow: {id: guest-reply, input: {case_id: "$fixture:fern-case"}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:fern-case"}, expect: {output: {state: owner_queue, fields: {handoff_reason: The host ledger shows a cancellation.}}}}
+  - call: {op: sandbox.outbox, input: {to: iris@fixture-stay.example}, expect: {output: {count: 0}}}
+  - workflow:
+      id: capture-calendar
+      input: {window_id: "$fixture:move-window", room: Garden, arrival: "2027-01-05", departure: "2027-01-08", ledger_proof: MR-L-62, calendar_proof: MR-C-62, ledger_status: confirmed, calendar_status: confirmed, ledger_booking: MR-BOOK-62, calendar_booking: MR-BOOK-62, verified_email: lotus@fixture-stay.example}
+      choices: {attest: accept}
+      expect: {}
+  - workflow: {id: guest-reply, input: {case_id: "$fixture:move-case"}, expect: {}}
+  - call: {op: outreach.about, input: {type: hs_case, id: "$fixture:move-case", purpose: reply}, expect: {output: {waiting: 1, sent: 0}}}
+  - workflow:
+      id: capture-calendar
+      input: {window_id: "$fixture:move-window", room: Garden, arrival: "2027-01-05", departure: "2027-01-08", ledger_proof: MR-L-62, calendar_proof: MR-C-MOVED-62, ledger_status: confirmed, calendar_status: open, ledger_booking: MR-BOOK-62, verified_email: lotus@fixture-stay.example}
+      choices: {attest: accept}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:move-window"}, expect: {output: {fields: {outcome: conflict}}}}
+  - call: {op: outreach.prepared, input: {}, expect: {output: {messages: [{recipient: {address: lotus@fixture-stay.example}, checks: {blocks: [{code: condition_changed}]}}]}}}
+  - approve: {expect: 1, to: lotus@fixture-stay.example}
+  - workflow: {id: guest-reply, input: {case_id: "$fixture:move-case"}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:move-case"}, expect: {output: {state: owner_queue, fields: {handoff_reason: A current confirmed booking does not match the calendar and guest address.}}}}
+  - call: {op: sandbox.outbox, input: {to: lotus@fixture-stay.example}, expect: {output: {count: 0}}}
+  - sent: {expect: 0}

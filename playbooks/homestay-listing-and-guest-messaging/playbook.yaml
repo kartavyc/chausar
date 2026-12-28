@@ -1,0 +1,54 @@
+format: 1
+id: homestay-listing-and-guest-messaging
+version: 1.0.0
+title: Homestay listing and guest messaging
+summary: Verify listing claims for a named property, reconcile calendar observations and prepare owner-reviewed guest replies.
+category: local-business
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+icon: house
+currency: INR
+requires: {engine: ">=0.1", modules: [business, agents, workflows, outreach, dashboards]}
+parameters:
+  - {id: desk_name, kind: text, question: What name should the service desk use in introductions?, sample: Fern Path Hosting Desk, shareable: false}
+  - {id: desk_mailbox, kind: connection, question: Which desk mailbox answers owners who requested an introduction?, sample: con_fern_desk, shareable: false}
+  - {id: pilot_fee, kind: money, question: What fixed fee do you quote for the agreed listing and guest inbox pilot?, sample: "3600"}
+  - {id: due_days, kind: integer, question: How many days may the host take to pay your service invoice?, default: 7}
+  - {id: tax_treatment, kind: select, question: What treatment did your accountant confirm for your service fee?, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, kind: percent, question: What GST rate did your accountant confirm?, required: false, sample: "18"}
+  - {id: service_code, kind: text, question: What service code did your accountant confirm?, required: false}
+  - {id: reverse_charge, kind: boolean, question: Does reverse charge apply to your service invoice?, default: false}
+permissions:
+  - id: reviewed-email
+    title: Review each introduction and guest reply
+    why: The owner checks the exact addressee, property and wording before Outreach releases an email.
+    rule: ask
+    tools: [outreach.start]
+sources:
+  - id: response-guide
+    title: Why it's so important to respond quickly to guests
+    publisher: Airbnb
+    url: https://www.airbnb.com/resources/hosting-homes/a/why-its-so-important-to-respond-quickly-to-guests-374
+    review_by: "2027-06-30"
+    supports: The supplied research cites this host guide for tracking responses to new requests and enquiries.
+  - id: host-ranking
+    title: Search ranking tips for hosts
+    publisher: Airbnb
+    url: https://www.airbnb.com/e/search-ranking-tips
+    review_by: "2027-06-30"
+    supports: The research identifies listing presentation and accuracy as areas to review with the host.
+  - id: cohost-payouts
+    title: Co-host payout options
+    publisher: Airbnb
+    url: https://www.airbnb.co.in/help/article/3389
+    review_by: "2027-06-30"
+    supports: The supplied research describes several owner-set arrangements. Comparable local rates are unknown.
+  - id: shared-inbox
+    title: Chatwoot shared inbox
+    publisher: Chatwoot
+    url: https://github.com/chatwoot/chatwoot
+    review_by: "2027-06-30"
+    supports: The research identifies this MIT-licensed shared inbox as a possible tool for a host who already manages an inbox.
+changes:
+  - "1.0.0: separate guest and calendar records, property-scoped proof and guarded reply drafts."

@@ -1,0 +1,91 @@
+note: Synthetic properties and cases covering wrong-property proof, a conflict, a cancelled stay and duty-host escalation.
+records:
+  - ref: bell
+    type: hs_property
+    state: active
+    fields:
+      property_name: Bell Heather House
+      host_name: Lina Bracken
+      host_email: lina@bellheather.example
+      listing_ref: Trail Portal BH-23
+      duty_host: Bell Heather duty host
+      authority_ref: BH-CHANNEL-12
+      scope_ref: BH-PILOT-5
+      outside_scope: false
+  - ref: alder
+    type: hs_property
+    state: active
+    fields:
+      property_name: Alder Heather Cottage
+      host_name: Lina Bracken
+      host_email: lina@alderheather.example
+      listing_ref: Trail Portal AH-25
+      duty_host: Alder Heather duty host
+      authority_ref: AH-CHANNEL-4
+      scope_ref: AH-PILOT-6
+      outside_scope: false
+  - ref: alder-wifi
+    type: hs_amenity
+    fields: {proof_name: Alder cottage Wi-Fi, property: alder}
+  - ref: wrong-listing
+    type: hs_listing
+    fields:
+      review_name: Bell winter update
+      property: bell
+      amenity: alder-wifi
+      listing_id: Trail Portal BH-23
+      before_ref: BH-BEFORE-7
+      before_title: Rooms at Bell Heather
+      proposed_title: Bell Heather rooms by the orchard
+      hero_ref: BH-ORCHARD-6
+      hero_caption: The orchard path beside the house.
+  - ref: crossing
+    type: hs_window
+    fields: {window_name: Bell Rowan on 27 December, property: bell}
+  - ref: bell-booked
+    type: hs_case
+    state: stay_reply
+    fields:
+      source_ref: BH-MSG-27
+      property: bell
+      guest_email: rowan@fixture-guest.example
+      channel: email
+      received_at: "2026-12-16T09:15:00Z"
+      window: crossing
+  - ref: wrong-proof
+    type: hs_case
+    state: amenity_reply
+    fields:
+      source_ref: BH-MSG-28
+      property: bell
+      guest_email: amenity@fixture-guest.example
+      channel: email
+      received_at: "2026-12-16T08:15:00Z"
+      amenity: alder-wifi
+  - ref: complaint
+    type: hs_case
+    fields:
+      source_ref: BH-PLATFORM-19
+      property: bell
+      channel: platform
+      received_at: "2026-12-16T09:30:00Z"
+      handoff_reason: Guest reported a problem during the stay and requested a refund. Contact duty host now.
+  - ref: no-window
+    type: hs_case
+    state: enquiry
+    fields:
+      source_ref: BH-MSG-29
+      property: bell
+      guest_email: dates@fixture-guest.example
+      channel: email
+      received_at: "2026-12-16T09:35:00Z"
+  - ref: wrong-mailbox
+    type: hs_case
+    state: amenity_reply
+    fields:
+      source_ref: AH-MSG-31
+      property: alder
+      guest_email: alder@fixture-guest.example
+      channel: email
+      received_at: "2026-12-16T08:20:00Z"
+      amenity: alder-wifi

@@ -1,0 +1,297 @@
+{
+  "id": "capture-calendar",
+  "title": "Reconcile the stay calendars",
+  "summary": "Capture and compare evidence for one room and date window. The host writes any booking change in the source system first.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [
+      {
+        "id": "window_id",
+        "label": "Stay calendar evidence record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "room",
+        "label": "Room ID in both observations",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "arrival",
+        "label": "Arrival date in property time (YYYY-MM-DD)",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "departure",
+        "label": "Departure date in property time (YYYY-MM-DD)",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "ledger_proof",
+        "label": "Dated booking-ledger evidence reference",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "calendar_proof",
+        "label": "Dated second-calendar evidence reference",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "ledger_status",
+        "label": "Ledger status: open, blocked, confirmed, cancelled, unknown",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "calendar_status",
+        "label": "Second calendar status: open, blocked, confirmed, cancelled, unknown",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "ledger_booking",
+        "label": "Booking-ledger reference for confirmed or cancelled stay",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "calendar_booking",
+        "label": "Matching reference for a confirmed or booked-out second calendar",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "verified_email",
+        "label": "Reservation email already verified in the original guest thread",
+        "kind": "text",
+        "required": false
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Reconcile the stay calendars",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "window",
+        "kind": "tool",
+        "title": "Read the window before capturing evidence",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.window_id }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "right_type",
+        "kind": "condition",
+        "title": "Calendar window selected",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.window.output.type }}",
+              "op": "eq",
+              "to": "hs_window"
+            },
+            {
+              "value": "{{ nodes.window.output.fields.property }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "compare",
+        "kind": "code",
+        "title": "Compare the two observed statuses for the same dates",
+        "config": {
+          "code": "function validDay(day) {\n  return /^\\d{4}-\\d{2}-\\d{2}$/.test(day) &&\n    Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;\n}\nfunction opaque(value) { return /^[A-Za-z0-9._-]{1,48}$/.test(value); }\n\nconst {property, room, arrival, departure, ledger_proof, calendar_proof, ledger_status,\n       calendar_status, ledger_booking, calendar_booking, verified_email, checkedAt} = input;\nconst statuses = ['open', 'blocked', 'confirmed', 'cancelled', 'unknown'];\nif (!opaque(room) || !validDay(arrival) || !validDay(departure) || arrival >= departure ||\n    !opaque(ledger_proof) || !opaque(calendar_proof) || ledger_proof === calendar_proof ||\n    !statuses.includes(ledger_status) || !statuses.includes(calendar_status) ||\n    (ledger_booking && !opaque(ledger_booking)) || (calendar_booking && !opaque(calendar_booking)) ||\n    (verified_email && !/^[^\\s@]{1,64}@[^\\s@]{1,64}$/.test(verified_email))) {\n  throw new Error('Check the room, local dates, separate evidence references and booking details.');\n}\nconst matchingBooking = ledger_booking && ledger_booking === calendar_booking;\nlet outcome = 'conflict';\nif (ledger_status === 'cancelled') {\n  outcome = 'cancelled';\n} else if (ledger_status === 'confirmed' && matchingBooking && verified_email &&\n           ['confirmed', 'blocked'].includes(calendar_status)) {\n  outcome = 'confirmed';\n} else if (ledger_status === 'open' && calendar_status === 'open' && !ledger_booking && !calendar_booking) {\n  outcome = 'open';\n} else if (ledger_status === 'blocked' && calendar_status === 'blocked' && !ledger_booking && !calendar_booking) {\n  outcome = 'blocked';\n}\nconst snapshot = JSON.stringify([property, room, arrival, departure, ledger_proof, calendar_proof,\n  ledger_status, calendar_status, ledger_booking, calendar_booking, verified_email.toLowerCase(), outcome, Date.parse(checkedAt)]);\nif (snapshot.length > 440) throw new Error('Shorten the evidence references without dropping their identity.');\nreturn {snapshot, outcome};",
+          "input": {
+            "property": "{{ nodes.window.output.fields.property }}",
+            "checkedAt": "{{ now }}",
+            "room": "{{ trigger.room }}",
+            "arrival": "{{ trigger.arrival }}",
+            "departure": "{{ trigger.departure }}",
+            "ledger_proof": "{{ trigger.ledger_proof }}",
+            "calendar_proof": "{{ trigger.calendar_proof }}",
+            "ledger_status": "{{ trigger.ledger_status }}",
+            "calendar_status": "{{ trigger.calendar_status }}",
+            "ledger_booking": "{{ trigger.ledger_booking | default('', true) }}",
+            "calendar_booking": "{{ trigger.calendar_booking | default('', true) }}",
+            "verified_email": "{{ trigger.verified_email | default('', true) }}"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "attest",
+        "kind": "human",
+        "title": "Confirm both observations",
+        "config": {
+          "question": "Have you checked both source calendars for this room and these local dates?",
+          "details": "Room {{ trigger.room }}, {{ trigger.arrival }} to {{ trigger.departure }}. Ledger {{ trigger.ledger_proof }} shows {{ trigger.ledger_status }}. Second calendar {{ trigger.calendar_proof }} shows {{ trigger.calendar_status }}. Desk result: {{ nodes.compare.output.result.outcome }}. Compare the booking references and verified guest address with the original inbox before recording.",
+          "choices": [
+            {
+              "id": "accept",
+              "label": "Confirm the evidence"
+            },
+            {
+              "id": "hold",
+              "label": "Hold for the host"
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        }
+      },
+      {
+        "id": "capture",
+        "kind": "tool",
+        "title": "Replace the calendar evidence atomically",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.window.output.id }}",
+            "version": "{{ nodes.window.output.version }}",
+            "fields": {
+              "snapshot": "{{ nodes.compare.output.result.snapshot }}",
+              "outcome": "{{ nodes.compare.output.result.outcome }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "unusable",
+        "kind": "end",
+        "title": "Calendar input or version needs review",
+        "config": {
+          "result": {
+            "action": "Check dates, property and both source references. Reload before retrying."
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 170
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "The current observation was not accepted",
+        "config": {
+          "result": {
+            "action": "Stop any draft that uses this window until the host has checked the evidence."
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 170
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Calendar decision stored",
+        "config": {
+          "result": {
+            "outcome": "{{ nodes.compare.output.result.outcome }}"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 170
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "window",
+        "to": "unusable",
+        "port": "error"
+      },
+      {
+        "from": "right_type",
+        "to": "compare",
+        "port": "yes"
+      },
+      {
+        "from": "right_type",
+        "to": "unusable",
+        "port": "no"
+      },
+      {
+        "from": "compare",
+        "to": "unusable",
+        "port": "error"
+      },
+      {
+        "from": "attest",
+        "to": "capture",
+        "port": "accept"
+      },
+      {
+        "from": "attest",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "capture",
+        "to": "unusable",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "window"
+      },
+      {
+        "from": "window",
+        "to": "right_type"
+      },
+      {
+        "from": "compare",
+        "to": "attest"
+      },
+      {
+        "from": "capture",
+        "to": "done"
+      }
+    ]
+  }
+}

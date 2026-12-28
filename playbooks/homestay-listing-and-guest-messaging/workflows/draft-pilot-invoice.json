@@ -1,0 +1,208 @@
+{
+  "id": "draft-pilot-invoice",
+  "title": "Prepare the agreed pilot invoice",
+  "summary": "Draft the fixed fee after verified delivery. Review and issue it in Money.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [
+      {
+        "id": "listing_id",
+        "label": "Listing review record ID",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Prepare the agreed pilot invoice",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "listing",
+        "kind": "tool",
+        "title": "Read the accepted handoff",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.listing_id }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "delivered",
+        "kind": "condition",
+        "title": "Has the host verified the listing and agreed the handoff?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.listing.output.type }}",
+              "op": "eq",
+              "to": "hs_listing"
+            },
+            {
+              "value": "{{ nodes.listing.output.state }}",
+              "op": "eq",
+              "to": "verified"
+            },
+            {
+              "value": "{{ nodes.listing.output.fields.handoff_ref }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.listing.output.fields.customer }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Draft the agreed service fee",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "rule": "accepted-pilot",
+            "record": "{{ nodes.listing.output.id }}"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "drafted",
+        "kind": "condition",
+        "title": "Is there an invoice draft or an issued invoice to review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.bill.output.installations.0.problems }}",
+              "op": "empty"
+            },
+            {
+              "value": "{{ nodes.bill.output.installations.0.to_go_on }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        }
+      },
+      {
+        "id": "cover",
+        "kind": "tool",
+        "title": "Render invoice-note",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "invoice-note",
+            "record": "{{ nodes.listing.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "waiting",
+        "kind": "end",
+        "title": "Invoice not ready",
+        "config": {
+          "result": {
+            "action": "Check the billing results and the customer details. The billing engine reads completed months."
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 170
+        }
+      },
+      {
+        "id": "leave",
+        "kind": "end",
+        "title": "Supply the verified handoff and billing customer",
+        "config": {
+          "result": {
+            "action": "Check the accepted scope before drafting the pilot fee."
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 170
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "listing",
+        "to": "leave",
+        "port": "error"
+      },
+      {
+        "from": "delivered",
+        "to": "bill",
+        "port": "yes"
+      },
+      {
+        "from": "delivered",
+        "to": "leave",
+        "port": "no"
+      },
+      {
+        "from": "bill",
+        "to": "leave",
+        "port": "error"
+      },
+      {
+        "from": "drafted",
+        "to": "cover",
+        "port": "yes"
+      },
+      {
+        "from": "drafted",
+        "to": "waiting",
+        "port": "no"
+      },
+      {
+        "from": "start",
+        "to": "listing"
+      },
+      {
+        "from": "listing",
+        "to": "delivered"
+      },
+      {
+        "from": "bill",
+        "to": "drafted"
+      }
+    ]
+  }
+}

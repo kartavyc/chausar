@@ -1,0 +1,65 @@
+metrics:
+  - id: verified_listings
+    title: Listings verified in the guest view
+    definition: Approved pilot listing revisions with matching dated customer-view evidence and a recorded host handoff.
+    query: {type: hs_listing, where: [{field: state, op: eq, value: verified}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: confirmed_windows
+    title: Calendar windows reconciled as confirmed
+    definition: Windows whose last recorded calendar review matched a confirmed reservation. This counts local evidence and does not report current platform availability.
+    query: {type: hs_window, where: [{field: outcome, op: eq, value: confirmed}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: recorded_replies
+    title: First emails with confirmed receipts
+    definition: Distinct guest message cases with a confirmed Outreach send.
+    query: {type: hs_case, where: [{field: sent_at, op: not_empty}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: within_target
+    title: First emails sent in 24 hours or less
+    definition: Confirmed first email replies where elapsed time from original receipt is at most 24 hours. Portal replies and uncertain sends are outside this count.
+    query: {type: hs_case, where: [{field: within_target, op: eq, value: true}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: owner_cases
+    title: Cases with the duty host
+    definition: Unresolved guest cases assigned to the duty host for a decision or response.
+    query: {type: hs_case, where: [{field: state, op: eq, value: owner_queue}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+dashboards:
+  - id: homestay-desk
+    title: Homestay listing and guest desk
+    pages:
+      - id: owners
+        title: Listings and guest queue
+        widgets:
+          - {id: listings, title: Verified listings, kind: stat, metric: verified_listings, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: sent, title: Confirmed first replies, kind: stat, metric: recorded_replies, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: prompt, title: First replies in 24 hours, kind: stat, metric: within_target, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: duty, title: With duty host, kind: stat, metric: owner_cases, layout: {x: 9, y: 0, w: 3, h: 2}}
+          - id: guest-queue
+            title: Enquiries, drafts and escalations
+            kind: queue
+            query: {type: hs_case, where: [{field: state, op: in, value: [received, enquiry, stay_reply, amenity_reply, owner_queue]}], sort: [{field: received_at, dir: asc}]}
+            layout: {x: 0, y: 2, w: 12, h: 4}
+          - id: calendar-queue
+            title: Calendar changes to check
+            kind: queue
+            query: {type: hs_window, where: [{field: outcome, op: in, value: [conflict, cancelled]}], sort: [{field: updated_at, dir: desc}]}
+            layout: {x: 0, y: 6, w: 12, h: 4}
+improvement:
+  - id: response-review
+    cadence: weekly
+    reads: [recorded_replies, within_target, owner_cases]
+    question: Which waiting cases came from gaps in coverage and which needed a booking decision from the host?
+    who: owner
+    may_change: [Adjust the agreed first-review hours and duty rota for the next pilot.]
+  - id: listing-review
+    cadence: after each pilot
+    reads: [verified_listings, confirmed_windows]
+    question: Did the host and desk use the same room and listing identifiers, and did guests keep asking about a fact missing from the listing?
+    who: owner
+    may_change: [Add a separately verified property fact to the next listing review.]

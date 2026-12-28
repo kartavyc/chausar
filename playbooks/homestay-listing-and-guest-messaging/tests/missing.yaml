@@ -1,0 +1,35 @@
+id: wrong-property-and-calendar-conflict
+title: Missing dates, different bookings and proof from another cottage stay with the owner
+kind: missing_information
+fixtures: [fixtures/holds.yaml]
+steps:
+  - call: {op: sandbox.connect, input: {ids: [con_bell]}, expect: {}}
+  - call: {op: sandbox.belongs, input: {id: con_bell, to: {type: hs_property, id: "$fixture:bell"}}, expect: {}}
+  - workflow:
+      id: capture-calendar
+      input: {window_id: "$fixture:crossing", room: Rowan, arrival: "2026-12-27", departure: "2026-12-29", ledger_proof: BH-L-33, calendar_proof: BH-C-33, ledger_status: confirmed, calendar_status: confirmed, ledger_booking: BH-UP-33, calendar_booking: BH-OTHER-7, verified_email: rowan@fixture-guest.example}
+      choices: {attest: accept}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:crossing"}, expect: {output: {fields: {outcome: conflict}}}}
+  - workflow: {id: guest-reply, input: {case_id: "$fixture:bell-booked"}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:bell-booked"}, expect: {output: {state: owner_queue}}}
+  - workflow:
+      id: capture-amenity
+      input: {proof_id: "$fixture:alder-wifi", feature: wifi, finding: available, source: ALDER-WIFI-6, observed_on: "2026-12-16"}
+      choices: {attest: accept}
+      expect: {}
+  - workflow: {id: guest-reply, input: {case_id: "$fixture:wrong-proof"}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:wrong-proof"}, expect: {output: {state: owner_queue}}}
+  - workflow: {id: review-listing, input: {listing_id: "$fixture:wrong-listing"}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:wrong-listing"}, expect: {output: {state: held}}}
+  - check: {id: ready_case, record: no-window, expect: fail}
+  - workflow: {id: guest-reply, input: {case_id: "$fixture:no-window"}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:no-window"}, expect: {output: {state: owner_queue}}}
+  - workflow: {id: guest-reply, input: {case_id: "$fixture:complaint"}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:complaint"}, expect: {output: {state: owner_queue}}}
+  - workflow: {id: guest-reply, input: {case_id: "$fixture:wrong-mailbox"}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:wrong-mailbox"}, expect: {output: {state: owner_queue}}}
+  - call: {op: sandbox.outbox, input: {to: alder@fixture-guest.example}, expect: {output: {count: 0}}}
+  - check: {id: guest_words, message: guest-amenity, record: wrong-proof, with: {claim: Ask the host for the entry code.}, expect: fail}
+  - approve: {expect: 0}
+  - sent: {expect: 0}

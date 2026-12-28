@@ -1,0 +1,432 @@
+{
+  "id": "review-listing",
+  "title": "Review the listing change",
+  "summary": "Show the before capture, proposed title, cover photo and property-specific amenity claim for the host to review.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [
+      {
+        "id": "listing_id",
+        "label": "Listing review record ID",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Review the listing change",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "listing",
+        "kind": "tool",
+        "title": "Read the listing revision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.listing_id }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "draft",
+        "kind": "condition",
+        "title": "Is this an open listing draft?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.listing.output.type }}",
+              "op": "eq",
+              "to": "hs_listing"
+            },
+            {
+              "value": "{{ nodes.listing.output.state }}",
+              "op": "eq",
+              "to": "draft"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "gate",
+        "kind": "tool",
+        "title": "Run listing ready",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "listing_ready",
+            "record": "{{ nodes.listing.output.id }}"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope_valid",
+        "kind": "condition",
+        "title": "Does the host authorize the listed scope?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.gate.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        }
+      },
+      {
+        "id": "proof",
+        "kind": "tool",
+        "title": "Read the amenity reference",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.listing.output.fields.amenity }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "claim",
+        "kind": "code",
+        "title": "Check the claim applies to this property",
+        "config": {
+          "code": "const claimWords = {\n  wifi: ['Guest Wi-Fi is available at the property.', 'Guest Wi-Fi is unavailable at the property.'],\n  parking: ['There is on-site guest parking at the property.', 'There is no on-site guest parking at the property.'],\n  breakfast: ['Breakfast is available at the property.', 'Breakfast is unavailable at the property.']\n};\n\nconst {snapshot, property, sourceProperty, today} = input;\nconst proof = JSON.parse(snapshot);\nif (!Array.isArray(proof) || proof.length !== 5 || proof[0] !== property || property !== sourceProperty)\n  throw new Error('The amenity evidence belongs to a different property.');\nconst [, feature, finding, reference, observed] = proof;\nconst age = Date.parse(today) - Date.parse(observed);\nif (!Object.hasOwn(claimWords, feature) || !['available', 'unavailable'].includes(finding) ||\n    !/^[A-Za-z0-9._-]{1,48}$/.test(reference) || !(age >= 0 && age <= 90 * 86400000))\n  throw new Error('Ask the host for a current observation of the amenity.');\nreturn {claim: claimWords[feature][finding === 'available' ? 0 : 1], reference};",
+          "input": {
+            "snapshot": "{{ nodes.proof.output.fields.snapshot }}",
+            "property": "{{ nodes.listing.output.fields.property }}",
+            "sourceProperty": "{{ nodes.proof.output.fields.property }}",
+            "today": "{{ now | date('%Y-%m-%d', workspace.timezone) }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "basis",
+        "kind": "code",
+        "title": "Fix the exact listing revision and proof for review",
+        "config": {
+          "code": "const {listing, snapshot} = input;\nconst {property, amenity, listing_id, before_ref, before_title, proposed_title, hero_ref, hero_caption} = listing;\nif ([before_title, proposed_title, hero_caption].some(value =>\n    !value || /[\\n\\r]/.test(value) || /https?:|password|pin code|entry code|keybox|lockbox|upi|door code/i.test(value)))\n  throw new Error('Check the proposed listing copy for sensitive or unrelated instructions.');\nreturn {basis: JSON.stringify([property, amenity, listing_id, before_ref, before_title, proposed_title, hero_ref, hero_caption, snapshot])};",
+          "input": {
+            "listing": "{{ nodes.listing.output.fields }}",
+            "snapshot": "{{ nodes.proof.output.fields.snapshot }}"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "packet",
+        "kind": "tool",
+        "title": "Render listing-packet",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "listing-packet",
+            "record": "{{ nodes.listing.output.id }}",
+            "with": {
+              "claim": "{{ nodes.claim.output.result.claim }}",
+              "proof_ref": "{{ nodes.claim.output.result.reference }}"
+            }
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 170
+        }
+      },
+      {
+        "id": "approve",
+        "kind": "human",
+        "title": "Review the exact change with the host",
+        "config": {
+          "question": "Has the host accepted these exact values for this listing?",
+          "details": "{{ nodes.packet.output.body }}",
+          "choices": [
+            {
+              "id": "accept",
+              "label": "Confirm the evidence"
+            },
+            {
+              "id": "hold",
+              "label": "Hold for the host"
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 170
+        }
+      },
+      {
+        "id": "proof_again",
+        "kind": "tool",
+        "title": "Check amenity proof has not changed during approval",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.listing.output.fields.amenity }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "unchanged",
+        "kind": "condition",
+        "title": "Does the approved evidence still match?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.proof_again.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.proof.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 340
+        }
+      },
+      {
+        "id": "record",
+        "kind": "tool",
+        "title": "Store the exact accepted text and sources",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.listing.output.id }}",
+            "version": "{{ nodes.listing.output.version }}",
+            "fields": {
+              "approved_claim": "{{ nodes.claim.output.result.claim }}",
+              "approved_scope": "{{ nodes.basis.output.result.basis }}"
+            }
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "reviewed",
+        "kind": "tool",
+        "title": "Mark the draft accepted for the host to apply",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.listing.output.id }}",
+            "event": "approve"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 340
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "tool",
+        "title": "Hold the listing for correction",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.listing.output.id }}",
+            "event": "hold"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 340
+        }
+      },
+      {
+        "id": "leave",
+        "kind": "end",
+        "title": "No listing approval recorded",
+        "config": {
+          "result": {
+            "action": "Open the listing and confirm its current state before reviewing."
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 510
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Approved packet ready for manual publication",
+        "config": {
+          "result": {
+            "packet": "{{ nodes.packet.output.body }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 510
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "listing",
+        "to": "leave",
+        "port": "error"
+      },
+      {
+        "from": "draft",
+        "to": "gate",
+        "port": "yes"
+      },
+      {
+        "from": "draft",
+        "to": "leave",
+        "port": "no"
+      },
+      {
+        "from": "scope_valid",
+        "to": "proof",
+        "port": "yes"
+      },
+      {
+        "from": "scope_valid",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "proof",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "claim",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "basis",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "approve",
+        "to": "proof_again",
+        "port": "accept"
+      },
+      {
+        "from": "approve",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "proof_again",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "unchanged",
+        "to": "record",
+        "port": "yes"
+      },
+      {
+        "from": "unchanged",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "record",
+        "to": "leave",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "listing"
+      },
+      {
+        "from": "listing",
+        "to": "draft"
+      },
+      {
+        "from": "gate",
+        "to": "scope_valid"
+      },
+      {
+        "from": "proof",
+        "to": "claim"
+      },
+      {
+        "from": "claim",
+        "to": "basis"
+      },
+      {
+        "from": "basis",
+        "to": "packet"
+      },
+      {
+        "from": "packet",
+        "to": "approve"
+      },
+      {
+        "from": "proof_again",
+        "to": "unchanged"
+      },
+      {
+        "from": "record",
+        "to": "reviewed"
+      },
+      {
+        "from": "reviewed",
+        "to": "done"
+      }
+    ]
+  }
+}
