@@ -143,6 +143,7 @@ pub(super) struct Seen<'a> {
     pub usage: Option<&'a Usage>,
     pub had: bool,
     pub workspace_rules_revision: i64,
+    pub reading_route: &'a str,
 }
 
 /// Remember the session of a turn. `had` says one was on record when the turn began: if it is gone
@@ -164,7 +165,7 @@ pub(super) fn save(tx: &Tx, run: &Run, provider: &str, seen: Seen<'_>) -> Result
     // version while it ran. Older bindings stay in history for normal removal.
     tx.execute(
         "INSERT INTO agent_sessions(conversation_id,agent_id,provider_id,session,seen_upto,usage,updated_at)
-         VALUES(?1,?2,?3,?4,?5,json_set(coalesce(?6,'{}'),'$.workspace_rules_revision',?7),?8)
+         VALUES(?1,?2,?3,?4,?5,json_set(coalesce(?6,'{}'),'$.workspace_rules_revision',?7,'$.reading_route',?9),?8)
          ON CONFLICT DO UPDATE SET session=excluded.session, seen_upto=excluded.seen_upto,
          usage=CASE WHEN ?6 IS NULL AND coalesce(usage->>'$.workspace_rules_revision',0)=?7
                     THEN usage ELSE excluded.usage END, updated_at=excluded.updated_at",
@@ -176,7 +177,8 @@ pub(super) fn save(tx: &Tx, run: &Run, provider: &str, seen: Seen<'_>) -> Result
             seen.upto,
             seen.usage.map(serde_json::to_string).transpose()?,
             seen.workspace_rules_revision,
-            tx.now
+            tx.now,
+            seen.reading_route,
         ],
     )?;
     Ok(())

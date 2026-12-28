@@ -797,6 +797,7 @@ impl Turn<'_> {
                 usage,
                 had: self.had,
                 workspace_rules_revision: told.workspace_rules_revision,
+                reading_route: &compact::reading_route(&self.r),
             },
         )
     }

@@ -40,7 +40,7 @@ test("inspect actual context and reuse, set summary timing, and wait for the nex
   const select = popup.getByRole("combobox", { name: "Summary timing for this workspace" });
   await select.click();
   await page.getByRole("option", { name: "Earlier", exact: true }).click();
-  await expect(popup.getByText(/At 65% of a reported session limit/)).toBeVisible();
+  await expect(popup.getByText(/At 65% of a reported context limit/)).toBeVisible();
   const saved = async () =>
     ((await app.call("conversations.context_policy", {}, ws)) as ContextPolicy).timing;
   await expect.poll(saved).toBe("earlier");
@@ -67,6 +67,7 @@ test("small chats can inspect history without a made-up limit or a new request",
   const ws = await app.workspace("Empty desk");
   const chat = (await app.call("conversations.create", { title: "New plan" }, ws)) as Conversation;
   await app.open(page, "/chat/" + chat.id, ws);
+  await expect(page.getByRole("button", { name: "Chat history and AI usage" })).toBeVisible();
   await page.getByRole("button", { name: "More for this conversation" }).click();
   await page.getByRole("menuitem", { name: "Chat history and AI usage" }).click();
   const popup = page.getByRole("dialog", { name: "Chat history and AI usage" });
@@ -76,5 +77,5 @@ test("small chats can inspect history without a made-up limit or a new request",
   await page.keyboard.press("Escape");
   await app.open(page, "/settings/ai", ws);
   await page.locator("summary").filter({ hasText: "Automatic summaries" }).click();
-  await expect(page.getByText(/At 80% of a reported session limit/)).toBeVisible();
+  await expect(page.getByText(/At 80% of a reported context limit/)).toBeVisible();
 });

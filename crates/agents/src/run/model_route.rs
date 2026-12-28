@@ -62,7 +62,7 @@ pub(crate) fn clear(tx: &Tx, id: &str) -> Result<()> {
 pub(crate) fn detach_idle_sessions(tx: &Tx, id: &str) -> Result<()> {
     tx.execute(
         "UPDATE agent_sessions AS s SET session=NULL, seen_upto=0, usage='{}', updated_at=?2
-         WHERE s.agent_id=?1 AND s.session IS NOT NULL
+         WHERE s.agent_id=?1
            AND EXISTS(SELECT 1 FROM conversations c WHERE c.id=s.conversation_id
                       AND c.kind IN ('direct','side') AND c.ai_choice IS NULL)
            AND NOT EXISTS(SELECT 1 FROM runs r WHERE r.agent_id=s.agent_id AND r.conversation_id=s.conversation_id

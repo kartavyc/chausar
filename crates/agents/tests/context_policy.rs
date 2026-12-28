@@ -155,3 +155,72 @@ async fn an_empty_summary_keeps_the_working_session() {
     assert!(d.brain.last().expect("turn").session.is_some());
     assert!(d.ok("conversations.context", json!({"id":chat})).await["summary"].is_null());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stateless_provider_can_shorten_at_measured_pressure_before_the_history_threshold() {
+    let d = Desk::new(Scripted::replying(|s| {
+        vec![answer(if s.system.contains(SUMMARY) { "Fit the amber lining first." } else { "OK." })]
+    }))
+    .await;
+    d.brain.can(Capabilities { sessions: false, compact: false, ..d.brain.capabilities() });
+    d.brain.uses(Usage { context_tokens: Some(10_400), context_window: Some(16_000), ..Default::default() });
+    let chat = d.chat().await;
+    let q = json!({"id":chat});
+    ask(&d, &chat, &"Use the amber lining. ".repeat(950)).await;
+    let row = &d.ok("conversations.context", q.clone()).await["agents"][0];
+    assert_eq!(row["percent"], 65);
+    assert_eq!(row["session"], false);
+
+    d.ok(SET, json!({"previous":"standard","timing":"earlier"})).await;
+    ask(&d, &chat, "Please check the latest measurements.").await;
+    let seen = d.brain.seen();
+    assert_eq!(seen.len(), 3);
+    assert!(seen[1].system.contains(SUMMARY));
+    assert!(seen[1].text().contains("Use the amber lining."));
+    assert!(!seen[1].text().contains("latest measurements"));
+    assert!(seen[2].history.iter().any(|p| p.text.contains("Fit the amber lining first.")));
+    assert!(seen[2].text().contains("Please check the latest measurements."));
+    assert_eq!(d.ok("conversations.context", q).await["summary"], "Fit the amber lining first.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn partial_and_zero_usage_never_invent_pressure_and_old_model_usage_is_hidden() {
+    let d = Desk::new(Scripted::echo()).await;
+    let chat = d.chat().await;
+    let q = json!({"id":chat});
+    d.brain.uses(Usage { context_tokens: Some(90_000), ..Default::default() });
+    ask(&d, &chat, "One").await;
+    let row = &d.ok("conversations.context", q.clone()).await["agents"][0];
+    assert_eq!(row["reported"], true);
+    assert_eq!(row["used_tokens"], 90_000);
+    assert!(row["window_tokens"].is_null() && row["percent"].is_null());
+
+    d.brain.uses(Usage { context_tokens: Some(0), context_window: Some(100_000), ..Default::default() });
+    ask(&d, &chat, "Two").await;
+    let row = &d.ok("conversations.context", q.clone()).await["agents"][0];
+    assert_eq!(row["reported"], false);
+    assert_eq!(row["window_tokens"], 100_000);
+    assert!(row["percent"].is_null());
+
+    d.brain.uses(Usage { context_tokens: Some(90_000), context_window: Some(100_000), ..Default::default() });
+    ask(&d, &chat, "Three").await;
+    assert_eq!(d.ok("conversations.context", q.clone()).await["agents"][0]["percent"], 90);
+    d.ok("conversations.choose_ai", json!({"id":chat,"choice":{"provider_id":PROVIDER,"model":"another"}}))
+        .await;
+    let row = &d.ok("conversations.context", q).await["agents"][0];
+    assert!(row["window_tokens"].is_null() && row["percent"].is_null());
+    ask(&d, &chat, "Four").await;
+    assert_eq!(d.brain.compactions(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_capped_chat_run_does_not_start_an_extra_compaction_request() {
+    let d = Desk::new(Scripted::echo()).await;
+    d.brain.uses(Usage { context_tokens: Some(90_000), context_window: Some(100_000), ..Default::default() });
+    let chat = d.chat().await;
+    ask(&d, &chat, "Remember the turn before the budget was set.").await;
+    d.ok("agents.update", json!({"id":d.lead().await["id"],"budget":{"tokens":1000}})).await;
+    ask(&d, &chat, "Use the budget for this reply.").await;
+    assert_eq!(d.brain.seen().len(), 2);
+    assert_eq!(d.brain.compactions(), 0);
+}

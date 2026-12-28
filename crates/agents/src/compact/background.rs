@@ -1,6 +1,6 @@
 //! Prepare a summary only after an ordinary owner reply crossed the workspace
 //! threshold. No live session is touched and no job carries conversation text.
-use super::{policy, prepare};
+use super::{KEEP, policy, prepare, reading_route, summary_budget};
 use crate::{
     agent, background_review,
     conversation::{self, ConversationKind, ConversationState},
@@ -15,7 +15,6 @@ use chausar_providers::{Choice, ProviderHub, Resolved};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 
 const JOB: &str = "agents.background_summary";
 const TURN: u32 = 500_000;
@@ -28,11 +27,6 @@ struct Request {
     threshold: usize,
     mark: i64,
     expires: Ms,
-}
-
-fn client(r: &Resolved) -> String {
-    let identity = json!([r.provider_id, r.client_id, r.model, r.effort]);
-    hex::encode(Sha256::digest(identity.to_string()))
 }
 
 fn eligible(run: &Run) -> bool {
@@ -76,7 +70,7 @@ pub(crate) fn consider(tx: &Tx, run: &Run, r: &Resolved, started: i64) -> Result
     let request = Request {
         run: run.id.clone(),
         consent,
-        client: client(r),
+        client: reading_route(r),
         threshold,
         mark: forget::mark(tx)?,
         expires: tx.now + 10 * MINUTE,
@@ -106,6 +100,7 @@ impl Request {
                 .prepare_cached(
                     "SELECT 1 FROM events WHERE seq>?1 AND
                      ((workspace_id=?2 AND topic='messages' AND json_extract(data,'$.conversation_id')=?3)
+                      OR (workspace_id=?2 AND topic='conversations' AND entity_id=?3 AND kind='context_compaction_requested')
                       OR (topic='providers' AND entity_id=(
                           SELECT provider FROM messages WHERE run_id=?4 ORDER BY seq DESC LIMIT 1)))",
                 )?
@@ -192,7 +187,14 @@ async fn sample(job: &JobCtx, request: &Request) -> Result<()> {
         if !request.current(db, &run, job.k.now())? {
             return Ok(None);
         }
-        prepare(db, id, Some(request.threshold))
+        let window: Option<u64> = db.query_row(
+            "SELECT max(json_extract(s.usage,'$.context_window')) FROM agent_sessions s JOIN messages m
+             ON s.conversation_id=m.conversation_id AND s.agent_id=m.agent_id AND s.provider_id=m.provider
+             WHERE m.run_id=? AND m.conversation_id=? AND json_extract(s.usage,'$.reading_route')=?",
+            params![run.id, id, request.client],
+            |row| row.get(0),
+        )?;
+        prepare(db, id, Some(request.threshold), KEEP, summary_budget(window.unwrap_or(0)))
     })?
     else {
         return Ok(());
@@ -224,7 +226,7 @@ async fn sample(job: &JobCtx, request: &Request) -> Result<()> {
         || async {
             match background_review::sample(job, thought, &request.consent, &run.id, |tx| {
                 Ok(request.current(tx, &run, tx.now)?
-                    && hub.resolve_in(tx, ws, &run.choice).is_ok_and(|r| client(&r) == request.client))
+                    && hub.resolve_in(tx, ws, &run.choice).is_ok_and(|r| reading_route(&r) == request.client))
             })
             .await
             {
@@ -242,7 +244,7 @@ async fn sample(job: &JobCtx, request: &Request) -> Result<()> {
     }) else {
         return Ok(());
     };
-    if !hub.resolve(&job.k, ws, &run.choice).is_ok_and(|r| client(&r) == request.client) {
+    if !hub.resolve(&job.k, ws, &run.choice).is_ok_and(|r| reading_route(&r) == request.client) {
         return Ok(());
     }
     job.write(|tx| {

@@ -183,9 +183,14 @@ async fn one_idle_summary_survives_restart_and_is_used_by_the_next_turn() {
     let chat = history(&d, true).await;
     assert_eq!(jobs(&d, "queued"), 1);
     assert!(summary(&d, &chat).await.is_null());
+    let q = json!({"id":chat});
+    assert!(d.ok("conversations.context", q.clone()).await["agents"][0]["percent"].is_number());
     d.brain.then([answer(RESULT)]);
     elapsed(&d).await;
     assert_eq!(summary(&d, &chat).await, RESULT);
+    let view = d.ok("conversations.context", q).await;
+    assert!(view["agents"][0]["percent"].is_null());
+    assert_eq!(view["agents"][0]["input_tokens"], 100);
     let sample = d.brain.last().unwrap();
     assert_eq!(sample.model.as_deref(), Some(MODEL));
     assert!(sample.system.contains("You keep the memory"));
@@ -216,6 +221,20 @@ async fn one_idle_summary_survives_restart_and_is_used_by_the_next_turn() {
     turn(&d, &chat, "What colour did we choose?").await;
     assert_eq!(d.brain.seen().len(), 4);
     assert!(d.brain.last().unwrap().history.iter().any(|p| p.text.contains(RESULT)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_explicit_attempt_supersedes_an_idle_job_even_if_the_summary_is_empty() {
+    let d = Desk::new(scripted()).await;
+    let chat = history(&d, true).await;
+    assert_eq!(jobs(&d, "queued"), 1);
+    d.brain.then([answer("")]);
+    assert!(d.call("conversations.compact_now", json!({"id":chat})).await.is_err());
+    assert_eq!(d.brain.seen().len(), 3);
+
+    elapsed(&d).await;
+    assert_eq!(d.brain.seen().len(), 3);
+    assert!(summary(&d, &chat).await.is_null());
 }
 
 #[tokio::test(flavor = "multi_thread")]

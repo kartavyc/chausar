@@ -2,7 +2,7 @@ import { useComputers } from "@/features/agents/computers";
 import { useCorrectComputer } from "@/features/agents/open-computer";
 import { ReplySide, useReplySpace } from "./reply-side";
 import { TeamRooms } from "./team-rooms";
-import { MessagesSquare, PanelRightOpen, Plus } from "lucide-react";
+import { Gauge, MessagesSquare, PanelRightOpen, Plus } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { type Conversation, useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
@@ -142,16 +142,29 @@ function ChatActions({ c, find }: { c: Conversation; find: ChatFind }) {
   const context = useOp(
     "conversations.context",
     { id: c.id },
-    { enabled: canRead, topics: ["messages", "runs", "workspaces"] },
+    { enabled: canRead, topics: ["agents", "conversations", "messages", "providers", "runs", "workspaces"] },
   );
-  const full = Math.max(0, ...(context.data?.agents.map((a) => a.percent ?? 0) ?? []));
+  const readings = context.data?.agents.flatMap(({ percent }) => (percent == null ? [] : [percent])) ?? [];
+  const full = readings.length ? Math.max(...readings) : undefined;
+  const pressure = full != null && context.data?.policy && full >= context.data.policy.percent;
   return (
     <>
       <AgentModel chat={c} />
-      {canRead && full >= 50 && (
+      {canRead && full == null && (
+        <IconButton
+          className="narrow:hidden"
+          icon={Gauge}
+          label={t("Chat history and AI usage")}
+          onClick={() => show(c.id)}
+        />
+      )}
+      {canRead && full != null && (
         <button
           type="button"
-          className="nums whitespace-nowrap rounded-md px-1 py-2 text-sm text-fg2 hover:bg-soft hover:text-fg narrow:hidden"
+          className={cx(
+            "nums whitespace-nowrap rounded-md px-1 py-2 text-sm hover:bg-soft hover:text-fg narrow:hidden",
+            pressure ? "font-semibold text-warn" : "text-fg2",
+          )}
           onClick={() => show(c.id)}
           title={t("Chat history and AI usage")}
         >

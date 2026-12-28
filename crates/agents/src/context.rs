@@ -200,6 +200,7 @@ pub struct Session {
     pub seen_upto: i64,
     pub used: u64,
     pub window: u64,
+    pub reading_route: Option<String>,
     pub compact_next: bool,
 }
 pub fn session(c: &Connection, conversation: &str, agent: &str, provider: &str) -> Result<Session> {
@@ -220,6 +221,7 @@ pub fn session(c: &Connection, conversation: &str, agent: &str, provider: &str) 
                 seen_upto: r.get(1)?,
                 used: u["context_tokens"].as_u64().unwrap_or(0),
                 window: u["context_window"].as_u64().unwrap_or(0),
+                reading_route: u["reading_route"].as_str().map(str::to_owned),
                 compact_next,
             })
         },

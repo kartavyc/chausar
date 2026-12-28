@@ -1,7 +1,10 @@
 mod common;
 
 use chausar_kernel::Code;
-use chausar_providers::testkit::{Scripted, Step, answer, call};
+use chausar_providers::{
+    runtime::Usage,
+    testkit::{Scripted, Step, answer, call},
+};
 use common::*;
 use serde_json::json;
 
@@ -100,4 +103,38 @@ async fn compact_now_saves_a_real_summary_without_a_new_chat_message() {
             .iter()
             .any(|p| p.text.contains("Old plan before reset") || p.text.contains(earlier.trim()))
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn compact_now_covers_only_the_contiguous_prefix_that_fits() {
+    let d = Desk::new(Scripted::replying(|s| {
+        vec![answer(if s.system.contains("You keep the memory") {
+            "The opening plan is recorded."
+        } else {
+            "Received."
+        })]
+    }))
+    .await;
+    d.brain.uses(Usage { context_tokens: Some(1_000), context_window: Some(16_000), ..Default::default() });
+    let chat = d.chat().await;
+    let by_id = json!({"id":chat});
+    let first = "Use the original maple panel. ".repeat(720);
+    let second = "Keep the second message intact. ".repeat(680);
+    reply(&d, &chat, &first).await;
+    reply(&d, &chat, &second).await;
+    reply(&d, &chat, "Keep the final measurements.").await;
+
+    d.ok("conversations.compact_now", by_id.clone()).await;
+    let summary = d.brain.last().unwrap();
+    assert!(summary.text().contains(first.trim()));
+    assert!(!summary.text().contains("second message") && !summary.text().contains("final measurements"));
+    let view = d.ok("conversations.context", by_id).await;
+    assert_eq!(view["messages_summarised"], 2);
+    assert!(view["agents"][0]["percent"].is_null());
+
+    reply(&d, &chat, "What is left to do?").await;
+    let next = d.brain.last().unwrap();
+    assert!(next.history.iter().any(|p| p.text.contains("The opening plan is recorded.")));
+    assert!(next.history.iter().any(|p| p.text.contains(second.trim())));
+    assert!(next.history.iter().any(|p| p.text.contains("Keep the final measurements.")));
 }

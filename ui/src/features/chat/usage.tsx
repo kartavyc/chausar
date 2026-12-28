@@ -6,26 +6,31 @@ import { agentName } from "@/features/agents/names";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { ChatSummarySettings } from "@/features/ai/chat-summary-settings";
 import { Plan } from "@/features/ai/provider-row";
-import { t } from "@/i18n";
+import { locale, t } from "@/i18n";
 import { Button, Dialog, Load } from "@/kit";
 import { useConversationAccess, useMay, useOwner } from "@/shell/role";
 
-function Reading({ row }: { row: ContextUse }) {
-  const used = row.used_tokens.toLocaleString();
+export function ContextReading({ row }: { row: ContextUse }) {
+  const format = (tokens: number) => tokens.toLocaleString(locale());
+  const used = format(row.used_tokens);
+  const limit = row.window_tokens ? format(row.window_tokens) : undefined;
   return (
     <div className="nums text-sm text-fg2">
       {!row.reported
-        ? t("About {n} tokens of recent messages. The AI did not report a context size.", { n: used })
-        : row.window_tokens
-          ? t("{n} of {limit} tokens in context", { n: used, limit: row.window_tokens.toLocaleString() })
+        ? limit
+          ? t("About {n} tokens of recent messages. The model limit is {limit} tokens.", { n: used, limit })
+          : t("About {n} tokens of recent messages. The AI did not report a context size.", { n: used })
+        : limit
+          ? t("{n} of {limit} tokens in context", { n: used, limit })
           : t("{n} tokens in context. Limit unknown.", { n: used })}
       {(row.input_tokens || row.output_tokens) && (
         <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-mute">
-          {row.input_tokens && <span>{t("{n} read", { n: row.input_tokens.toLocaleString() })}</span>}
+          <span>{t("Last reply")}</span>
+          {row.input_tokens && <span>{t("{n} read", { n: format(row.input_tokens) })}</span>}
           {row.cached_tokens && (
-            <span>{t("{n} of those reused from cache", { n: row.cached_tokens.toLocaleString() })}</span>
+            <span>{t("{n} of those reused from cache", { n: format(row.cached_tokens) })}</span>
           )}
-          {row.output_tokens && <span>{t("{n} written", { n: row.output_tokens.toLocaleString() })}</span>}
+          {row.output_tokens && <span>{t("{n} written", { n: format(row.output_tokens) })}</span>}
         </div>
       )}
     </div>
@@ -55,7 +60,7 @@ export function ChatUsage({
   const q = useOp(
     "conversations.context",
     { id },
-    { topics: ["conversations", "messages", "runs", "workspaces"] },
+    { topics: ["agents", "conversations", "messages", "providers", "runs", "workspaces"] },
   );
   const ask = useAction("conversations.compact");
   const shorten = useAction(compactNow, { onSuccess: () => void q.refetch() });
@@ -105,7 +110,7 @@ export function ChatUsage({
                     {row.percent != null && (
                       <div aria-hidden className="relative h-1.5 rounded-full bg-line">
                         <div className="h-full rounded-full bg-accent" style={{ width: row.percent + "%" }} />
-                        {row.session && data.policy && (
+                        {data.policy && (
                           <span
                             className="absolute -top-0.5 h-2.5 w-0.5 bg-fg"
                             style={{ left: data.policy.percent + "%" }}
@@ -113,12 +118,18 @@ export function ChatUsage({
                         )}
                       </div>
                     )}
-                    <Reading row={row} />
+                    <ContextReading row={row} />
                     {row.compact_next && (
                       <p className="text-fg2">
                         {t("Waiting for the next fresh request on this connection.")}
                       </p>
                     )}
+                    {!row.compact_next &&
+                      row.percent != null &&
+                      data.policy &&
+                      row.percent >= data.policy.percent && (
+                        <p className="text-fg2">{t("At the automatic summary threshold.")}</p>
+                      )}
                   </div>
                 );
               })}
@@ -144,7 +155,7 @@ export function ChatUsage({
               {hasCompactNow &&
                 mayCompactNow &&
                 access("chat") &&
-                (data as typeof data & { can_compact_now?: boolean }).can_compact_now && (
+                (data.can_compact_now || shorten.isPending) && (
                   <div className="grid gap-2">
                     <p className="text-xs text-mute">
                       {t("Summarize earlier messages now. This can use AI credits.")}
@@ -164,7 +175,7 @@ export function ChatUsage({
                   {t("History shortened. Your messages stay here.")}
                 </p>
               )}
-              {mayRequest && data.can_compact && (
+              {mayRequest && access("chat") && data.can_compact && (
                 <div className="grid gap-2">
                   <p className="text-xs text-mute">
                     {t(

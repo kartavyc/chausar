@@ -44,7 +44,7 @@ export function ChatSummarySettings({ current }: { current?: ContextPolicy }) {
       )}
       <p className="nums">
         {t(
-          "At {percent}% of a reported session limit, or above about {tokens} tokens of chat history without a session.",
+          "At {percent}% of a reported context limit, or above about {tokens} tokens of chat history without a saved session.",
           { percent: p.percent, tokens: p.history_tokens.toLocaleString() },
         )}
       </p>

@@ -21,6 +21,12 @@ pub struct ContextPolicy {
     pub history_tokens: usize,
 }
 
+impl ContextPolicy {
+    pub(super) fn at_pressure(self, used: u64, window: u64) -> bool {
+        window > 0 && u128::from(used) * 100 >= u128::from(window) * u128::from(self.percent)
+    }
+}
+
 impl From<Timing> for ContextPolicy {
     fn from(timing: Timing) -> Self {
         // Stay below the 40k replay budget, even when the runtime gives no size.
