@@ -123,6 +123,7 @@ impl Module for ServerModule {
             Migration { module: "server", version: 20, sql: include_str!("server_20.sql") },
             Migration { module: "server", version: 21, sql: include_str!("server_21.sql") },
             Migration { module: "server", version: 22, sql: include_str!("server_22.sql") },
+            Migration { module: "server", version: 23, sql: include_str!("server_23.sql") },
             Migration { module: "follow_ups", version: 1, sql: follow_ups::MIGRATION },
         ]
     }
@@ -133,6 +134,7 @@ impl Module for ServerModule {
         devices::register(s, self.sessions.clone(), self.reach.clone());
         account::register(s);
         audit_forwarding::register(s);
+        mcp_client::callback::register(s);
         follow_ups::register(s);
         resources::register(s);
         routine_feed::register(s);

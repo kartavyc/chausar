@@ -1,6 +1,8 @@
 //! A task ID is the run ID returned by submit_task. Only its issuing key may follow it.
 //! Never relay raw engine events, provider errors, approvals or other chat participants.
-use super::{Client, Credential, MCP_REQUEST_PREFIX, Run, Submitted, auth, task_agent, unavailable};
+use super::{
+    Client, Credential, MCP_REQUEST_PREFIX, Run, Submitted, auth, callback, task_agent, unavailable,
+};
 use crate::{
     MODEL_CHAT_PREFIX,
     devices::{Sessions, hash},
@@ -21,6 +23,7 @@ use std::{convert::Infallible, time::Duration};
 
 pub(in crate::mcp_client) fn routes() -> Router<Kernel> {
     Router::new()
+        .route("/api/v1/tasks", post(create))
         .route("/api/v1/tasks/{id}", get(read))
         .route("/api/v1/tasks/{id}/events", get(events))
         .route("/api/v1/tasks/{id}/messages", post(message))
@@ -67,10 +70,10 @@ impl FromRequestParts<Kernel> for Client {
     }
 }
 
-struct Snapshot {
-    run: Run,
-    question: Option<Value>,
-    view: Value,
+pub(super) struct Snapshot {
+    pub(super) run: Run,
+    pub(super) question: Option<Value>,
+    pub(super) view: Value,
 }
 
 fn stale() -> Error {
@@ -78,7 +81,7 @@ fn stale() -> Error {
 }
 
 impl Client {
-    async fn snapshot(&self, id: &str) -> Result<Snapshot> {
+    pub(super) async fn snapshot(&self, id: &str) -> Result<Snapshot> {
         let run = self.run(id).await?;
         let mut question = None;
         let mut output = String::new();
@@ -166,6 +169,48 @@ impl Client {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Create {
+    bot: String,
+    input: String,
+    callback_url: Option<String>,
+}
+
+async fn create(client: Client, body: Result<Json<Create>, JsonRejection>) -> Response {
+    let input = match body {
+        Ok(Json(i))
+            if i.bot.starts_with("agt_")
+                && i.bot.len() <= 104
+                && !i.input.trim().is_empty()
+                && i.input.len() <= 400_000 =>
+        {
+            i
+        }
+        Ok(_) => return StatusCode::BAD_REQUEST.into_response(),
+        Err(e) => return e.status().into_response(),
+    };
+    let result = async {
+        let grant = match input.callback_url {
+            Some(url) => Some(callback::authorize(&client, &input.bot, &url).await?),
+            None => None,
+        };
+        let sent = client.start(input.bot, input.input, grant.clone()).await?;
+        let mut task = client.snapshot(&sent.run_id).await?.view;
+        if let Some(id) = grant {
+            let secret = callback::secret(&client, &id)?;
+            task["callback_secret"] = json!(secret.expose());
+        }
+        client.current()?;
+        Ok(task)
+    }
+    .await;
+    match result {
+        Ok(view) => (StatusCode::CREATED, Json(view)).into_response(),
+        Err(e) => failure(e),
+    }
+}
+
 async fn read(client: Client, Path(id): Path<String>) -> Response {
     match client.snapshot(&id).await {
         Ok(task) => Json(task.view).into_response(),
@@ -237,7 +282,7 @@ struct Reply {
 
 impl Snapshot {
     // This runs inside the same transaction as messages.answer or messages.send.
-    fn verify(&self, k: &Kernel, db: &Connection, key: &Credential) -> Result<()> {
+    pub(super) fn verify(&self, k: &Kernel, db: &Connection, key: &Credential) -> Result<()> {
         let run = &self.run;
         if task_agent(k, db, key, &run.id)? != run.agent_id {
             return Err(unavailable());
@@ -291,7 +336,12 @@ impl Client {
         let text = json!({"previous_output":reviewed.view["output"],"follow_up":reply.input}).to_string();
         let agent = reviewed.run.agent_id.clone();
         let prefix = format!("{MCP_REQUEST_PREFIX}{}:follow:{}:", key.id, reply.revision);
-        let request = format!("{prefix}{}", hash(&text));
+        let mut request = format!("{prefix}{}", hash(&text));
+        // Retain the original authorization identity even if the owner withdrew it.
+        // The retry key stays stable and a new enrollment cannot inherit old work.
+        if let Some(grant) = self.k.db().read(|db| callback::binding(db, &key.workspace_id, id))? {
+            callback::bind(&mut request, &grant);
+        }
         let pattern = format!("{MODEL_CHAT_PREFIX}{prefix}*");
         let ctx = ctx.with_model_request(request.clone()).with_write_check(move |db| {
             reviewed.verify(&k, db, &key)?;

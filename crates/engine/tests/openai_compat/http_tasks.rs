@@ -261,3 +261,52 @@ async fn task_stream_and_reply_require_the_original_local_grant() {
     assert_eq!(events(&desk, &sibling, &second).send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
     desk.k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn task_callbacks_require_separate_owner_and_client_opt_in_before_work_starts() {
+    let brain = Scripted::new([answer("Only the ordinary request ran.")]);
+    let desk = Desk::start_clients(brain.clone(), false, true).await;
+    let ws = testkit::first_workspace(&desk.k);
+    let owner = desk.ctx(&ws);
+    let agent = bot(&owner, "Fictional guide").await;
+    let (member, device) = desk.pair(&ws, "member").await;
+    let (key, id) = issue(&desk, &device, &ws, &[&agent]).await;
+    let (sibling, _) = issue(&desk, &device, &ws, &[&agent]).await;
+    let url = "https://receiver.invalid/fixture";
+    let create = |token: &str| desk.http.post(format!("{}/api/v1/tasks", desk.url)).bearer_auth(token);
+    let task = |address: &str| json!({"bot":agent, "input":"Never started", "callback_url":address});
+    let enable = json!({"key_id":id,"callback_url":url});
+    assert_eq!(create(&member).json(&task(url)).send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(create(&key).json(&task(url)).send().await.unwrap().status(), StatusCode::NOT_FOUND);
+    owner.call("devices.mcp_callback_enable", enable).await.unwrap();
+    // Every case fails before DNS resolution, including a second key for the same member.
+    for (token, address, expected) in [
+        (&sibling, url, StatusCode::NOT_FOUND),
+        (&key, "https://receiver.invalid/other", StatusCode::NOT_FOUND),
+        (&key, "https://127.0.0.1", StatusCode::BAD_REQUEST),
+        (&key, "https://receiver.invalid:8443/fixture", StatusCode::BAD_REQUEST),
+    ] {
+        let r = create(token).json(&task(address)).send().await.unwrap();
+        assert_eq!(r.status(), expected);
+        assert!(!r.text().await.unwrap().contains(address));
+    }
+    assert!(brain.seen().is_empty());
+    let r = create(&key).json(&json!({"bot":agent,"input":"Ordinary task"})).send().await.unwrap();
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let plain = created(r).await;
+    assert!(plain.get("callback_secret").is_none());
+    let run = plain["id"].as_str().unwrap();
+    let frames = tasks(&events(&desk, &key, run).send().await.unwrap().text().await.unwrap());
+    assert_eq!(frames.last().unwrap()["output"], "Only the ordinary request ran.");
+    assert_eq!(brain.seen().len(), 1);
+    assert!(
+        !owner
+            .read(|db| Ok(db
+                .prepare("SELECT 1 FROM runs WHERE id=? AND key GLOB '*:callback:*'")?
+                .exists([run])?))
+            .unwrap()
+    );
+    owner.call("devices.mcp_callback_disable", json!({"key_id":id})).await.unwrap();
+    assert_eq!(create(&key).json(&task(url)).send().await.unwrap().status(), StatusCode::NOT_FOUND);
+    desk.k.shutdown().await;
+}

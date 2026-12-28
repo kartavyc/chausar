@@ -1,3 +1,4 @@
+pub(crate) mod callback;
 pub(super) mod http;
 
 use super::{MCP_REQUEST_PREFIX, McpTaskWork};
@@ -79,6 +80,10 @@ impl Client {
             .and_then(|h| h.strip_prefix("Bearer "))
             .ok_or_else(auth)?;
         let key = Credential::admit(&k, token, Audience::Mcp)?.ok_or_else(auth)?;
+        Self::connect(k, key)
+    }
+
+    fn connect(k: Kernel, key: Credential) -> Result<Self> {
         let member = connections::track(&k, &key.device_id)?;
         let grant = connections::watch(&k, &key.id)?;
         let client = Self { k, key, member, grant };
@@ -133,15 +138,25 @@ impl Client {
     }
 
     pub(super) async fn submit(&self, agent: String, message: String) -> Result<Value> {
-        self.k.db().read(|db| check_agent(&self.k, db, &self.key, &agent))?;
-        let request = format!("{MCP_REQUEST_PREFIX}{}:{}", self.key.id, new_id("req"));
-        let (k, key, target) = (self.k.clone(), self.key.clone(), agent.clone());
-        let ctx = self
-            .ctx()
-            .with_model_request(request)
-            .with_write_check(move |db| check_agent(&k, db, &key, &target));
-        let sent: Submitted = self.call(&ctx, "messages.send", json!({"to":[agent], "text":message})).await?;
+        let sent = self.start(agent, message, None).await?;
         Ok(json!({"run_id":sent.run_id}))
+    }
+
+    async fn start(&self, agent: String, message: String, grant: Option<String>) -> Result<Submitted> {
+        self.k.db().read(|db| check_agent(&self.k, db, &self.key, &agent))?;
+        let mut request = format!("{MCP_REQUEST_PREFIX}{}:{}", self.key.id, new_id("req"));
+        if let Some(id) = &grant {
+            callback::bind(&mut request, id);
+        }
+        let (k, key, target) = (self.k.clone(), self.key.clone(), agent.clone());
+        let ctx = self.ctx().with_model_request(request).with_write_check(move |db| {
+            check_agent(&k, db, &key, &target)?;
+            if let Some(id) = &grant {
+                callback::check_grant(db, &key, id)?;
+            }
+            Ok(())
+        });
+        self.call(&ctx, "messages.send", json!({"to":[agent], "text":message})).await
     }
 
     async fn run(&self, id: &str) -> Result<Run> {

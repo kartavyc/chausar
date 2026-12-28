@@ -89,6 +89,18 @@ export const hi: Words = {
   "Use the shared workspace naming control to change this name.":
     "यह नाम बदलने के लिए साझा कार्यक्षेत्र के नाम का नियंत्रण इस्तेमाल करें।",
   "View shared workspace naming": "साझा कार्यक्षेत्र के नाम बदलने की अनुमति देखें",
+  "Allow task callbacks for an MCP client key": "MCP क्लाइंट कुंजी के लिए कार्य की सूचनाएँ भेजने दें",
+  "Turn off task callbacks for an MCP client key": "MCP क्लाइंट कुंजी के लिए कार्य की सूचनाएँ भेजना बंद करें",
+  "Share output and questions from opted-in tasks and their follow-ups with this address until access ends.":
+    "जिन कार्यों के लिए आपने अनुमति दी है, उनके और उनसे जुड़े अगले कार्यों के नतीजे और सवाल इस पते पर भेजें। पहुँच खत्म होने पर सूचनाएँ रुक जाएँगी।",
+  "Use a public HTTPS address on port 443 without credentials, a query or a fragment.":
+    "पोर्ट 443 पर सार्वजनिक HTTPS पता दें। इसमें लॉगिन की जानकारी, क्वेरी या फ़्रैगमेंट न जोड़ें।",
+  "Turn off task callbacks for this key before choosing a new address.":
+    "नया पता चुनने से पहले इस कुंजी से कार्य की सूचनाएँ भेजना बंद करें।",
+  "The task callback address could not be verified.": "कार्य की सूचना भेजने के पते की पुष्टि नहीं हो सकी।",
+  "Send one task update": "कार्य की स्थिति की एक सूचना भेजें",
+  "The receiver did not accept the task update.": "प्राप्तकर्ता ने कार्य की सूचना स्वीकार नहीं की।",
+  "The receiver did not confirm the task update.": "प्राप्तकर्ता ने कार्य की सूचना मिलने की पुष्टि नहीं की।",
   "Issue an MCP client key": "MCP क्लाइंट की नई कुंजी बनाएँ",
   "List MCP client keys": "MCP क्लाइंट की कुंजियाँ देखें",
   "Revoke an MCP client key": "MCP क्लाइंट की कुंजी रद्द करें",

@@ -93,6 +93,8 @@ export const SCOPED = [
   { file: "agents/src/gone.rs", calls: {}, lets: [], constants: ["PROVIDER_HISTORY"] },
   { file: "agents/src/session.rs", calls: {}, lets: ["text"] },
   { file: "agents/src/queue/openai.rs", calls: {}, lets: [], constants: ["CLIENT_TITLE", "DISCONNECTED"] },
+  { file: "server/src/mcp_client/tasks/callback.rs", calls: { ".describe": [0] }, lets: [] },
+  { file: "server/src/mcp_client/tasks/callback/delivery.rs", calls: {}, lets: [], constants: ["UNCONFIRMED"] },
   { file: "server/src/audit_forwarding.rs", calls: {}, lets: [], constants: ["FORWARDING_DESCRIPTION", "DELIVERY_UNCONFIRMED"] },
   { file: "server/src/account/handoff.rs", calls: {}, lets: [], states: ["OfferState"] },
   {

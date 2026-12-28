@@ -1,5 +1,6 @@
 //! The local task interface for independently authorized MCP clients.
 
+pub(crate) use tasks::callback;
 mod protocol;
 mod tasks;
 

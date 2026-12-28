@@ -356,6 +356,7 @@ pub const FATES: &[(&str, Fate)] = &[
         },
     ),
     ("market_submissions", THIS_COMPUTER),
+    ("mcp_callbacks", THIS_COMPUTER),
     // A server set up from an offer travels, but stays cut off where the offer was never made.
     ("mcp_offer_workspaces", THIS_COMPUTER),
     ("mcp_offers", THIS_COMPUTER),
@@ -748,7 +749,7 @@ impl Plan {
         };
         Some(match table {
             "jobs" => format!(
-                "{belongs} AND kind NOT IN ('agents.leave_session','agents.route_channel','agents.compact_chat')"
+                "{belongs} AND kind NOT IN ('agents.leave_session','agents.route_channel','agents.compact_chat','kernel.task_callback')"
             ),
             _ => belongs,
         })

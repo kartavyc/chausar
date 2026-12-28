@@ -78,6 +78,7 @@ struct Listed {
     created_at: i64,
     revoked_at: Option<i64>,
     reader_grant_active: bool,
+    callback_enabled: bool,
 }
 
 #[derive(Clone, Default)]
@@ -243,7 +244,10 @@ fn issue(c: &Ctx, i: Issue, audience: Audience) -> Result<Issued> {
 fn list(db: &Connection, audience: Audience, workspace: Option<&str>) -> Result<Vec<Listed>> {
     let mut q = db.prepare(
         "SELECT k.id,k.name,k.device_id,d.name AS device_name,k.workspace_id,k.bot_ids,k.reader_grant,
-                k.created_at,k.revoked_at FROM model_client_keys k JOIN devices d ON d.id=k.device_id
+                k.created_at,k.revoked_at,
+                EXISTS(SELECT 1 FROM mcp_callbacks cb WHERE cb.key_id=k.id AND cb.workspace_id=k.workspace_id
+                    AND k.audience='mcp' AND k.revoked_at IS NULL) AS callback_enabled
+         FROM model_client_keys k JOIN devices d ON d.id=k.device_id
          WHERE k.audience=?1 AND (?2 IS NULL OR k.workspace_id=?2) ORDER BY k.created_at DESC, k.id",
     )?;
     let mut rows = q.query(params![audience.name(), workspace])?;
@@ -261,6 +265,7 @@ fn list(db: &Connection, audience: Audience, workspace: Option<&str>) -> Result<
             created_at: row.get("created_at")?,
             revoked_at: row.get("revoked_at")?,
             reader_grant_active,
+            callback_enabled: reader_grant_active && row.get("callback_enabled")?,
         });
     }
     Ok(list)
@@ -302,16 +307,20 @@ fn settings(c: &Ctx, reach: &Reach) -> Result<ClientKeySettings> {
     })
 }
 
-pub(crate) fn mcp_run_current(tx: &Tx, id: &str, ws: &str, agent: &str) -> Result<bool> {
-    let mut q = tx.prepare_cached(
+pub(crate) fn mcp_credential(db: &Connection, id: &str, ws: &str) -> Result<Option<Credential>> {
+    let mut q = db.prepare_cached(
         "SELECT id, device_id, workspace_id, bot_ids, reader_grant FROM model_client_keys
          WHERE id=? AND workspace_id=? AND audience='mcp' AND revoked_at IS NULL",
     )?;
     let mut rows = q.query(params![id, ws])?;
-    let Some(row) = rows.next()? else { return Ok(false) };
+    let Some(row) = rows.next()? else { return Ok(None) };
     let key = credential(row, Audience::Mcp)?;
-    Ok(key.reader_current(tx)?
-        && key.bot_ids.contains(agent)
+    Ok(key.reader_current(db)?.then_some(key))
+}
+
+pub(crate) fn mcp_run_current(tx: &Tx, id: &str, ws: &str, agent: &str) -> Result<bool> {
+    let Some(key) = mcp_credential(tx, id, ws)? else { return Ok(false) };
+    Ok(key.bot_ids.contains(agent)
         && tx
             .agent_scope(&key.device_id, &key.workspace_id)?
             .is_none_or(|s| s.level(agent) >= AgentLevel::Chat))
@@ -365,10 +374,11 @@ pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>
                         params![tx.now, i.id, audience.name(), i.workspace_id],
                     )?;
                     if count > 0 {
-                        if matches!(audience, Audience::Mcp)
-                            && let Some(work) = c.k.ext::<crate::McpTaskWork>()
-                        {
-                            (work.revoke)(tx, &i.id)?;
+                        if matches!(audience, Audience::Mcp) {
+                            crate::mcp_client::callback::revoke(tx, &i.id)?;
+                            if let Some(work) = c.k.ext::<crate::McpTaskWork>() {
+                                (work.revoke)(tx, &i.id)?;
+                            }
                         }
                         changed(tx, "revoked", &i.id)?;
                     }
