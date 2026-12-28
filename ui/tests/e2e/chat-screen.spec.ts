@@ -168,7 +168,7 @@ test("the system shortcut starts off and a conflict leaves it off", async ({ pag
               return Promise.reject("conflict");
             }
             if (args) enabled = args.enabled;
-            return { enabled, combo: "mod+alt+shift+s" };
+            return { enabled, combo: "alt+space" };
           },
         },
       },
@@ -199,6 +199,7 @@ test("the global screen keys can change while off and roll back when a replaceme
         core: {
           invoke: async (name: string, args?: Partial<Shortcut>) => {
             if (name !== "screen_shortcut") throw new Error(name);
+            // Simulate an existing installation with the previous Mac shortcut.
             const old = JSON.parse(
               localStorage.getItem("test-screen-settings") ?? '{"combo":"mod+alt+shift+s","enabled":false}',
             ) as Shortcut;
@@ -260,16 +261,16 @@ test("the global screen keys can change while off and roll back when a replaceme
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await page.getByRole("button", { name: "Reset all shortcuts" }).click();
-  await expect(record.locator("kbd")).toHaveText("⌘⌥⇧S");
+  await expect(record.locator("kbd")).toHaveText("⌥Space");
   await page.reload();
-  await expect(record.locator("kbd")).toHaveText("⌘⌥⇧S");
+  await expect(record.locator("kbd")).toHaveText("⌥Space");
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   expect(await calls()).toEqual([
     { combo: "mod+alt+shift+j" },
     { enabled: true },
     { combo: "mod+alt+shift+g" },
     { enabled: false },
-    { combo: "mod+alt+shift+s" },
+    { combo: "alt+space" },
   ]);
 });
 

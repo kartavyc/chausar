@@ -2,9 +2,15 @@ use std::fs;
 use std::path::Path;
 
 #[cfg(target_os = "macos")]
-const DEFAULT: &str = "mod+alt+shift+s";
+const DEFAULT: &str = "alt+space";
 #[cfg(not(target_os = "macos"))]
 const DEFAULT: &str = "alt+q";
+// A bare "on" opted into the original fixed key. An upgrade must never
+// start intercepting a different key without an explicit change or reset.
+#[cfg(target_os = "macos")]
+const ORIGINAL: &str = "mod+alt+shift+s";
+#[cfg(not(target_os = "macos"))]
+const ORIGINAL: &str = "alt+q";
 const PREF: &str = "screen-shortcut-v1";
 #[cfg(target_os = "macos")]
 const COMMAND: u32 = 1 << 8;
@@ -34,9 +40,8 @@ impl Binding {
 
     pub fn load(dir: &Path) -> Self {
         let Ok(saved) = fs::read_to_string(dir.join(PREF)) else { return Self::default() };
-        // The first version stored just the opt-in, with one fixed combination.
         if saved == "on" {
-            return Self { enabled: true, ..Self::default() };
+            return Self { enabled: true, combo: ORIGINAL.into() };
         }
         match saved.split_once('\n') {
             Some((mode @ ("on" | "off"), combo)) if Combination::parse(combo).is_some() => {
@@ -254,9 +259,11 @@ mod tests {
     #[cfg(target_os = "macos")]
     fn canonical_keys_map_to_the_same_accelerator_and_mac_key() {
         let key = Combination::parse(DEFAULT).unwrap();
-        assert_eq!(key.accelerator, "Cmd+Alt+Shift+s");
-        assert_eq!((key.key_code, key.modifiers), (1, 256 | 2048 | 512));
-        assert_eq!(Combination::parse("alt+space").unwrap().key_code, 49);
+        assert_eq!(key.accelerator, "Alt+space");
+        assert_eq!((key.key_code, key.modifiers), (49, OPTION));
+        let original = Combination::parse(ORIGINAL).unwrap();
+        assert_eq!(original.accelerator, "Cmd+Alt+Shift+s");
+        assert_eq!((original.key_code, original.modifiers), (1, COMMAND | OPTION | SHIFT));
         assert_eq!(Combination::parse("f20").unwrap().key_code, 90);
         assert_eq!(Combination::parse("mod+shift+/").unwrap().key_code, 44);
         for combo in [
@@ -328,17 +335,22 @@ mod tests {
     fn the_opt_in_and_selected_keys_survive_restart_independently() {
         let dir = std::env::temp_dir().join(format!("chausar-screen-shortcut-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
-        assert_eq!(Binding::load(&dir), Binding::default());
+        let mut fresh = Binding::load(&dir);
+        assert_eq!(fresh, Binding { enabled: false, combo: DEFAULT.into() });
+        fresh.restore(|_| panic!("must opt in first"), |_| panic!()).unwrap();
         fs::write(dir.join(PREF), "on").unwrap();
         let mut active = Binding::load(&dir);
-        assert_eq!(active, Binding { enabled: true, ..Binding::default() });
+        active.restore(|key| key == ORIGINAL, |_| panic!()).unwrap();
+        assert!(active.accepts(ORIGINAL));
+        active.save(&dir).unwrap();
+        assert_eq!(Binding::load(&dir), active);
 
         let disabled = Binding { enabled: false, ..active.clone() };
         assert_eq!(
             active.change(disabled, |_| panic!(), |_| false, |value| value.save(&dir).is_ok()),
             Err("release")
         );
-        assert!(!active.accepts(DEFAULT));
+        assert!(!active.accepts(ORIGINAL));
         let custom = Binding { combo: "mod+shift+j".into(), enabled: false };
         active.change(custom.clone(), |_| panic!(), |_| panic!(), |value| value.save(&dir).is_ok()).unwrap();
         let mut restored = Binding::load(&dir);

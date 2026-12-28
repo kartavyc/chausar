@@ -2,7 +2,10 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { AskScreen, DockScreenDestination } from "@/features/chat/ask-screen";
+import { toast } from "@/kit";
 import { Document, dispatch } from "./fake-dom";
+
+const platform = vi.hoisted(() => ({ mac: false }));
 
 vi.mock("@/engine", () => ({ useWorkspace: () => ({ id: "one", name: "Test" }) }));
 vi.mock("@/shell/commands", () => ({ useCommands: () => [] }));
@@ -12,7 +15,9 @@ vi.mock("@/i18n", () => ({
     key.replace(/\{(\w+)\}/g, (match, field: string) => values?.[field] ?? match),
 }));
 vi.mock("@/kit", () => ({
-  isMac: false,
+  get isMac() {
+    return platform.mac;
+  },
   toast: vi.fn(),
   Button: ({ children, onClick }: React.ComponentProps<"button">) => (
     <button onClick={onClick}>{children}</button>
@@ -30,22 +35,26 @@ vi.mock("@/kit", () => ({
 }));
 
 afterEach(() => {
+  platform.mac = false;
+  vi.clearAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-async function mount(available: boolean, shortcut = false, prompt = false) {
+async function mount(available: boolean, shortcut = false, prompt = false, decodeError = false) {
   vi.useFakeTimers();
   const page = Object.assign(new Document(), { hasFocus: vi.fn(() => true) });
   const decode = vi.fn(async () => {});
+  if (decodeError) decode.mockRejectedValueOnce(new Error());
   const exportImage = vi.fn((done: (blob: Blob) => void) => done(new Blob(["flattened"])));
   const create = page.createElement.bind(page);
   const draw = vi.fn();
+  const cover = vi.fn();
   page.createElement = (name) => {
     const node = create(name);
     if (name === "canvas")
       Object.assign(node, {
-        getContext: () => ({ drawImage: draw }),
+        getContext: () => ({ drawImage: draw, fillRect: cover }),
         toBlob: exportImage,
       });
     return node;
@@ -96,6 +105,7 @@ async function mount(available: boolean, shortcut = false, prompt = false) {
     host,
     invoke,
     draw,
+    cover,
     attach,
     click,
     render,
@@ -150,15 +160,19 @@ it("waits for an explicit area selection in the tray conversation", async () => 
   await screen.close();
 });
 
-it("drops a preview on focus loss without adding it to the draft", async () => {
-  const screen = await mount(true, true);
-  expect(screen.host.textContent).toContain("Add to message");
-  await act(async () => void window.dispatchEvent(new Event("blur")));
-  expect(screen.host.textContent).not.toContain("Add to message");
-  expect(screen.attach).not.toHaveBeenCalled();
-  expect(screen.invoke).toHaveBeenCalledOnce();
-  await screen.close();
-});
+it.each([false, true])(
+  "drops a preview on focus loss without adding it to the draft (Mac %s)",
+  async (mac) => {
+    platform.mac = mac;
+    const screen = await mount(true, true);
+    expect(screen.host.textContent).toContain("Add to message");
+    await act(async () => void window.dispatchEvent(new Event("blur")));
+    expect(screen.host.textContent).not.toContain("Add to message");
+    expect(screen.attach).not.toHaveBeenCalled();
+    expect(screen.invoke).toHaveBeenCalledOnce();
+    await screen.close();
+  },
+);
 
 it("discards a pending dock capture when access changes and reviews the next destination", async () => {
   const screen = await mount(true);
@@ -260,5 +274,82 @@ it.each([
   await screen.click("Select an area again");
   expect(screen.draw).toHaveBeenCalledOnce();
   expect(screen.attach).not.toHaveBeenCalled();
+  await screen.close();
+});
+
+it("does not attach a late export after the dock changes directly to another agent", async () => {
+  const screen = await mount(true);
+  await screen.render({ agent: "Meera", server: "Studio" });
+  await screen.click("Ask about screen");
+  let finish!: (blob: Blob) => void;
+  screen.exportImage.mockImplementationOnce((done) => {
+    finish = done;
+  });
+  await screen.click("Add to message");
+  await screen.render({ agent: "Ira", server: "Studio" });
+  await act(async () => finish(new Blob(["late"])));
+  expect(screen.attach).not.toHaveBeenCalled();
+  expect(screen.host.textContent).not.toContain("Add to message");
+  await screen.click("Ask about screen");
+  expect(screen.host.textContent).toContain("Agent: Ira");
+  await screen.close();
+});
+
+it("offers a manual retry for a broken shortcut image without claiming the selection expired", async () => {
+  const screen = await mount(true, true, false, true);
+  expect(screen.invoke).toHaveBeenCalledExactlyOnceWith("take_screen_selection");
+  expect(toast).not.toHaveBeenCalled();
+  expect(screen.host.textContent).toContain("unlocked local X11 session");
+  expect(screen.draw).not.toHaveBeenCalled();
+  await screen.click("Select an area again");
+  expect(screen.invoke.mock.calls).toEqual([["take_screen_selection"], ["select_screen"]]);
+  expect(screen.draw).toHaveBeenCalledOnce();
+  expect(screen.attach).not.toHaveBeenCalled();
+  await screen.close();
+});
+
+it.each(["exception", "empty"])("keeps review usable after a canvas export failure (%s)", async (failure) => {
+  const screen = await mount(true, true);
+  screen.exportImage.mockImplementationOnce((done) => {
+    if (failure === "exception") throw new Error();
+    done(new Blob());
+  });
+  await screen.click("Add to message");
+  expect(screen.attach).not.toHaveBeenCalled();
+  expect(toast).toHaveBeenCalledWith("Could not prepare this image. Select a smaller area.");
+  expect(screen.host.textContent).toContain("Add to message");
+  await screen.click("Add to message");
+  expect(screen.attach).toHaveBeenCalledOnce();
+  expect(screen.invoke).toHaveBeenCalledExactlyOnceWith("take_screen_selection");
+  await screen.close();
+});
+
+it("rounds a reverse drag outwards over every touched pixel in a scaled preview", async () => {
+  const screen = await mount(true, true);
+  const canvas = screen.host.find((node) => node.tagName === "CANVAS")[0]!;
+  Object.assign(canvas, {
+    width: Number(canvas.getAttribute("width")),
+    height: Number(canvas.getAttribute("height")),
+    getBoundingClientRect: () => ({ left: 10, top: 5, width: 16, height: 8 }),
+    setPointerCapture: vi.fn(),
+    hasPointerCapture: () => true,
+  });
+  const drag = (type: string, clientX: number, clientY: number) =>
+    act(
+      async () =>
+        void dispatch(screen.host, canvas, type, {
+          isPrimary: true,
+          button: 0,
+          pointerId: 1,
+          clientX,
+          clientY,
+        }),
+    );
+  await drag("pointerdown", 22.25, 10.25);
+  await drag("pointerup", 13.75, 7.75);
+  // The 32 x 16 image needs the full [7, 25) by [5, 11) cover.
+  expect(screen.cover).toHaveBeenLastCalledWith(7, 5, 18, 6);
+  await screen.click("Add to message");
+  expect(screen.attach).toHaveBeenCalledOnce();
   await screen.close();
 });

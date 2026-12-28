@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { canPickScreen } from "@/shell/screen-picker";
 import { isMac } from "@/kit";
 
-export const defaultScreenShortcut = isMac ? "mod+alt+shift+s" : "alt+q";
+export const defaultScreenShortcut = isMac ? "alt+space" : "alt+q";
 export const screenShortcutName = "Ask about screen from any app";
 type Status = { combo: string; enabled: boolean };
 type Shell = { core?: { invoke: (command: string, args?: Partial<Status>) => Promise<Status> } };

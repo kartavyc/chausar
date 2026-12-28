@@ -119,6 +119,14 @@ describe("shortcut preferences", () => {
       expect(screenShortcutProblem(key, false), key).toBeTruthy();
   });
 
+  it("records Option+Space even when the Mac layout types a nonbreaking space", () => {
+    for (const key of [" ", "\u00a0"]) {
+      const event = { key, code: "Space", altKey: true } as KeyboardEvent;
+      expect(comboOf(event, true)).toBe("alt+space");
+      expect(screenShortcutProblem(comboOf(event, true), true)).toBeUndefined();
+    }
+  });
+
   it("validates Mac screen shortcut chords before asking the operating system for them", () => {
     expect(screenShortcutProblem("mod+shift+space")).toBe("Agent dock");
     expect(screenShortcutProblem("mod+alt+shift+r")).toBe("Read selected text");

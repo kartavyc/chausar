@@ -39,7 +39,7 @@ type AskScreenProps = {
 export const DockScreenDestination = createContext<Destination | null | undefined>(undefined);
 
 function canReview() {
-  return isMac || (!document.hidden && document.hasFocus());
+  return !document.hidden && document.hasFocus();
 }
 
 function point(e: PointerEvent<HTMLCanvasElement>): Point {
@@ -66,7 +66,14 @@ function paint(ctx: CanvasRenderingContext2D, image: HTMLImageElement, masks: Ma
 export function AskScreen(props: AskScreenProps) {
   const destination = use(DockScreenDestination);
   if (destination === null) return null;
-  return <ScreenSelection {...props} destination={destination} />;
+  // Never carry a pending capture or export into a different dock preview.
+  return (
+    <ScreenSelection
+      key={JSON.stringify([destination?.server, destination?.agent])}
+      {...props}
+      destination={destination}
+    />
+  );
 }
 
 function ScreenSelection({
@@ -107,7 +114,7 @@ function ScreenSelection({
   // including the gaps while the image decodes and the canvas exports.
   const discardPreview = useEffectEvent(() => reset());
   useLayoutEffect(() => {
-    if (isMac || !invoke || !canPickScreen()) return;
+    if (!invoke || !canPickScreen()) return;
     const discard = () => {
       if (reviewing.current) discardPreview();
     };
@@ -181,31 +188,37 @@ function ScreenSelection({
       }
     } catch {
       if (current === ticket.current) {
-        reviewing.current = false;
-        if (fromShortcut) toast(t("This selection expired. Select the area again."));
+        // An expired handoff has no pixels. A decode failure needs a smaller
+        // selection, even when the request started outside this window.
+        if (fromShortcut && !reviewing.current) toast(t("This selection expired. Select the area again."));
         else setHelp(true);
+        reviewing.current = false;
       }
     } finally {
       if (current === ticket.current) setBusy(false);
     }
   }
-  function flatten() {
+  async function flatten() {
     const c = canvas.current;
-    if (!c || !image || disabled || busy || drag || !c.getContext("2d")) return;
+    if (!c || !image || disabled || busy || drag) return;
+    if (!canReview()) return reset();
     const current = ticket.current;
     setBusy(true);
-    c.toBlob((blob) => {
+    try {
+      if (!c.getContext("2d")) throw new Error();
+      const blob = await new Promise<Blob | null>((resolve) => c.toBlob(resolve, "image/png"));
       if (current !== ticket.current) return;
       if (!canReview()) return reset();
-      if (!blob) {
-        setBusy(false);
-        toast(t("Could not prepare this image. Select a smaller area."));
-        return;
-      }
+      if (!blob?.size) throw new Error();
       // Re-encoding discards capture metadata as well as the hidden pixels.
       attach(new File([blob], "Screen selection.png", { type: "image/png" }), question.trim());
       reset();
-    }, "image/png");
+    } catch {
+      if (current === ticket.current) {
+        setBusy(false);
+        toast(t("Could not prepare this image. Select a smaller area."));
+      }
+    }
   }
   return (
     <>
@@ -273,9 +286,7 @@ function ScreenSelection({
                   </span>
                 </>
               )}
-              {!isMac && (
-                <span className="block">{t("Switching windows discards this selection and question.")}</span>
-              )}
+              <span className="block">{t("Switching windows discards this selection and question.")}</span>
               {t(
                 "Drag over private details to cover them. Only the edited image goes to your workspace when you send.",
               )}

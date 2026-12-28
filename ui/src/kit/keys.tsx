@@ -30,7 +30,8 @@ export function comboOf(e: KeyboardEvent, mac = isMac): string {
   const mod = mac ? e.metaKey : e.ctrlKey;
   let key = e.key.toLowerCase();
   if (key.startsWith("arrow")) key = key.slice(5);
-  else if (key === " ") key = "space";
+  // Option+Space can report a nonbreaking space on Mac.
+  else if (key === " " || (mac && e.altKey && e.code === "Space")) key = "space";
   else if ((e.altKey || !/^[a-z]$/.test(key)) && /^Key[A-Z]$/.test(e.code))
     key = e.code.slice(3).toLowerCase();
   else if (/^Digit\d$/.test(e.code)) key = e.code.slice(5);

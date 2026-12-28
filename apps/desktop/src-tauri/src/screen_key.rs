@@ -402,13 +402,22 @@ pub mod desktop {
                 Ok(data) if data.is_empty() => return,
                 Ok(data) => data,
                 Err(()) => {
-                    return warn(
-                        &app,
-                        state.t(
-                            "Unlock this computer, check screen access and select a smaller area.",
-                            "इस कंप्यूटर का लॉक खोलें, स्क्रीन की अनुमति जाँचें और छोटा हिस्सा चुनें।",
-                        ),
+                    #[cfg(target_os = "macos")]
+                    let message = state.t(
+                        "Check Screen & System Audio Recording in Privacy & Security on this Mac, then select a smaller area.",
+                        "इस Mac पर गोपनीयता और सुरक्षा में स्क्रीन और सिस्टम ऑडियो रिकॉर्डिंग की अनुमति जाँचें, फिर छोटा हिस्सा चुनें।",
                     );
+                    #[cfg(windows)]
+                    let message = state.t(
+                        "Unlock this computer and check that Windows PowerShell is available. Press Tab to switch screens before dragging over a smaller area.",
+                        "कंप्यूटर का लॉक खोलें और जाँचें कि Windows PowerShell उपलब्ध है। स्क्रीन बदलने के लिए Tab दबाएँ, फिर खींचकर छोटा हिस्सा चुनें।",
+                    );
+                    #[cfg(target_os = "linux")]
+                    let message = state.t(
+                        "Use an unlocked local X11 session with loginctl, slop and maim. Select a smaller area on one screen. Wayland is not supported.",
+                        "स्थानीय X11 सत्र का लॉक खोलें और जाँचें कि loginctl, slop और maim उपलब्ध हैं। एक ही स्क्रीन पर छोटा हिस्सा चुनें। Wayland पर यह सुविधा उपलब्ध नहीं है।",
+                    );
+                    return warn(&app, message);
                 }
             };
             let label = format!("main-{}", crate::WINDOWS.fetch_add(1, Ordering::Relaxed));
