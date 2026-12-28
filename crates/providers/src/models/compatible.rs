@@ -26,10 +26,14 @@ pub(crate) async fn read(response: Response, key: Option<&Secret>, limit: usize)
 
 fn parse(body: &[u8], key: Option<&Secret>, limit: usize) -> Option<Vec<ModelInfo>> {
     let page: Value = serde_json::from_slice(body).ok()?;
+    // Some gateways answer failures with HTTP 200 and include diagnostic data beside the error.
+    if !page["error"].is_null() {
+        return None;
+    }
     // A compatible model catalogue must use one of the list envelopes we already understand.
     page.get("data").or_else(|| page.get("models"))?.as_array()?;
     let key = key.map(Secret::expose).filter(|key| !key.is_empty());
-    let contains_key = |text: &str| key.is_some_and(|key| text.contains(key));
+    let contains_key = |text: &str| key.is_some_and(|key| fault::contains_key(text, key));
     let mut seen = HashSet::new();
     Some(
         Chat(Flavour::Other)
@@ -63,14 +67,17 @@ mod tests {
             {"id": "preferred", "name": key.expose()},
             {"id": "preferred"},
             {"id": key.expose()},
+            {"id": "fixture%2dunprefixed%2Dkey"},
+            {"id": "other", "name": "fixture%2Dunprefixed-key"},
             {"id": "bad\nname"},
-            {"id": "usual"},
-            {"id": "other"}
+            {"id": "usual"}
         ]});
         let list = parse(body.to_string().as_bytes(), Some(&key), usize::MAX).unwrap();
         assert_eq!(list.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["preferred", "other"]);
         assert_eq!(list[0].name, "preferred");
+        assert_eq!(list[1].name, "other");
         assert!(parse(br#"{"status":"ok"}"#, None, usize::MAX).is_none());
+        assert!(parse(br#"{"error":"fixture","data":[{"id":"not-a-model"}]}"#, None, 200).is_none());
         let data: Vec<_> = (0..300).map(|i| json!({"id": format!("model-{i}")})).collect();
         assert_eq!(parse(json!({"data":data}).to_string().as_bytes(), None, 200).unwrap().len(), 200);
     }

@@ -358,7 +358,11 @@ pub fn apply(tx: &Tx, id: &str, h: &Health, how: Look) -> Result<Provider> {
     let gone = matches!(to, ProviderState::NotInstalled | ProviderState::NeedsSignIn);
     let keep =
         |new: &Option<String>, old: &Option<String>| new.clone().or_else(|| old.clone().filter(|_| !gone));
-    let models = if h.models.is_empty() && !gone { &before.models } else { &h.models };
+    // A custom server's list belongs to this check and credential. An empty or failed check
+    // must not keep advertising routes from an earlier address or key.
+    let checked_custom_server = how == Look::Check && before.custom && before.kind == ProviderKind::Local;
+    let models =
+        if h.models.is_empty() && !gone && !checked_custom_server { &before.models } else { &h.models };
     let keep_limits = h.limits.is_empty() && h.found == Found::Unproven;
     let limits = if keep_limits { &before.limits } else { &h.limits };
     // Keep the existing limits for ordinary provider health. A full check

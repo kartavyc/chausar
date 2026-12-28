@@ -227,6 +227,30 @@ pub fn why(e: &Error) -> Option<&str> {
     e.data.as_ref()?.get("reason").and_then(Value::as_str)
 }
 
+/// Check for a known key, including the spelling used when it is echoed in a URL.
+pub(crate) fn contains_key(text: &str, key: &str) -> bool {
+    if text.contains(key) {
+        return true;
+    }
+    if !text.contains('%') {
+        return false;
+    }
+    let mut bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    while let [first, rest @ ..] = bytes {
+        if let [b'%', high, low, tail @ ..] = bytes
+            && let (Some(high), Some(low)) = (char::from(*high).to_digit(16), char::from(*low).to_digit(16))
+        {
+            decoded.push((high * 16 + low) as u8);
+            bytes = tail;
+        } else {
+            decoded.push(*first);
+            bytes = rest;
+        }
+    }
+    decoded.windows(key.len()).any(|part| part == key.as_bytes())
+}
+
 /// Remove anything that looks like a credential from text headed for a log or an error detail.
 pub fn scrub(text: &str) -> String {
     let secret = |w: &str| {
@@ -254,7 +278,16 @@ pub fn scrub(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::scrub;
+    use super::{contains_key, scrub};
+
+    #[test]
+    fn recognizes_a_key_in_plain_or_percent_encoded_text() {
+        let key = "fixture/key+value";
+        assert!(contains_key("echo: fixture/key+value", key));
+        assert!(contains_key("/fixture%2fkey%2Bvalue/%bad", key));
+        assert!(!contains_key("fixture%2Fmodel%2Bvalue", key));
+    }
+
     #[test]
     fn scrub_hides_credentials_only() {
         let s = scrub(

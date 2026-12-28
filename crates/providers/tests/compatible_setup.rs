@@ -5,21 +5,84 @@ use axum::{
     Json, Router,
     routing::{get, post},
 };
-use chausar_kernel::{Actor, Code, testkit};
+use chausar_kernel::{Actor, Code, Kernel, testkit};
 use chausar_providers::{Choice, ProviderHub, manage::Providers, models::Kind};
 use serde_json::{Value, json};
-use std::{sync::Arc, time::Duration};
+use std::{
+    fmt::{Debug, Write},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
 use support::{
-    api::{Say, Server, says, speak},
+    api::{Say, Server, says, speak, sse},
     desk::op,
 };
 use tokio::sync::Notify;
+use tracing::{
+    Event, Metadata, Subscriber,
+    field::{Field, Visit},
+    span::{Attributes, Id, Record},
+};
 
 const A_KEY: &str = "fixture-studio-token";
 const B_KEY: &str = "fixture-ollama-token";
+const ECHO: &str = "fixture private complaint";
 
 fn ready(model: &str) -> Say {
     Say::Stream(speak(Kind::Compatible, &says("ready")).replace("acme/large", model))
+}
+
+fn assert_no_echo_in_diagnostics(k: &Kernel) {
+    let diagnostics = k
+        .db()
+        .read(|db| {
+            let mut q = db.prepare(
+                "SELECT request || COALESCE(response, '') || COALESCE(error, '') FROM receipts
+             UNION ALL SELECT models || setup || COALESCE(reason, '') || COALESCE(fix, '') FROM providers
+             UNION ALL SELECT data FROM events WHERE topic = 'providers'
+             UNION ALL SELECT COALESCE(reason, '') FROM transitions WHERE machine IN ('provider', 'receipt')
+             UNION ALL SELECT COALESCE(model, '') FROM usage_records",
+            )?;
+            Ok(q.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?)
+        })
+        .unwrap();
+    for text in diagnostics {
+        assert!(![A_KEY, B_KEY, ECHO, "fixture%2Dstudio-token"].iter().any(|marker| text.contains(*marker)));
+    }
+}
+
+#[derive(Clone, Default)]
+struct LogCapture {
+    text: Arc<Mutex<String>>,
+    spans: Arc<AtomicU64>,
+}
+
+impl Subscriber for LogCapture {
+    fn enabled(&self, meta: &Metadata<'_>) -> bool {
+        *meta.level() <= tracing::Level::DEBUG
+    }
+
+    fn new_span(&self, _: &Attributes<'_>) -> Id {
+        Id::from_u64(self.spans.fetch_add(1, Ordering::Relaxed) + 1)
+    }
+
+    fn record(&self, _: &Id, _: &Record<'_>) {}
+    fn record_follows_from(&self, _: &Id, _: &Id) {}
+    fn enter(&self, _: &Id) {}
+    fn exit(&self, _: &Id) {}
+
+    fn event(&self, event: &Event<'_>) {
+        struct Fields<'a>(&'a mut String);
+        impl Visit for Fields<'_> {
+            fn record_debug(&mut self, field: &Field, value: &dyn Debug) {
+                writeln!(self.0, "{}={value:?}", field.name()).unwrap();
+            }
+        }
+        event.record(&mut Fields(&mut self.text.lock().unwrap()));
+    }
 }
 
 #[tokio::test]
@@ -28,7 +91,8 @@ async fn tests_the_selected_model_and_keeps_each_server_catalogue_and_key_in_sco
         "/v1/models",
         200,
         json!({"data":[
-            {"id":"studio-only"}, {"id":"shared","name":A_KEY}, {"id":A_KEY}
+            {"id":"studio-only"}, {"id":"shared","name":"fixture%2Dstudio-token"},
+            {"id":A_KEY}, {"id":"fixture%2Dstudio-token"}
         ]}),
     );
     let b = Server::start(vec![ready("shared")]).await.page(
@@ -75,12 +139,8 @@ async fn tests_the_selected_model_and_keeps_each_server_catalogue_and_key_in_sco
         studio.call("providers.test", json!({"id":a_id,"model":"studio-only"})).await.unwrap()["ok"],
         true
     );
-    let details: String = k.db().read(|db| Ok(db.query_row(
-        "SELECT group_concat(request || COALESCE(response, '') || COALESCE(error, '')) FROM receipts WHERE tool='providers.add'",
-        [], |r| r.get(0),
-    )?)).unwrap();
+    assert_no_echo_in_diagnostics(&k);
     for key in [A_KEY, B_KEY] {
-        assert!(!details.contains(key));
         assert!(!first.to_string().contains(key));
         assert!(!second.to_string().contains(key));
     }
@@ -146,14 +206,17 @@ async fn first_setup_uses_the_tested_model_and_preserves_a_concurrent_usual_choi
 
 #[tokio::test]
 async fn stale_selection_and_redirects_do_not_send_a_key_or_leave_an_account() {
+    let logs = LogCapture::default();
+    let _logging = tracing::subscriber::set_default(logs.clone());
     let other = Server::start(vec![]).await.page("/v1/models", 200, json!({"data":[{"id":"shared"}]}));
     let selected = Server::start(vec![
         Say::Fail(
             307,
-            vec![("location", format!("{}/v1/chat/completions", other.url))],
+            vec![("location", format!("{}/v1/chat/completions?echo={A_KEY}", other.url))],
             json!({"error":{"code": A_KEY,"message": A_KEY}}),
         ),
-        Say::Fail(400, vec![], json!({"error":{"code": A_KEY,"message": A_KEY}})),
+        Say::Fail(400, vec![], json!({"error":{"code": A_KEY,"message": format!("{ECHO}: {A_KEY}")}})),
+        Say::Stream(sse(&[json!({"error":{"code": format!("model_not_found-{A_KEY}"),"message": ECHO}})])),
     ])
     .await
     .page("/v1/models", 200, json!({"data":[{"id":"shared"}]}));
@@ -163,13 +226,94 @@ async fn stale_selection_and_redirects_do_not_send_a_key_or_leave_an_account() {
     assert_eq!(stale.code, Code::Conflict);
     assert_eq!(stale.data.unwrap()["need"], "fresh_model_list");
     assert_eq!(selected.count(), 0);
-    for _ in 0..2 {
+    for code in [Code::InvalidInput, Code::InvalidInput, Code::NotFound] {
         let error = op(&k, "providers.add", add("shared")).await.unwrap_err();
-        assert!(!format!("{error:?}").contains(A_KEY));
+        assert_eq!(error.code, code);
+        assert!(error.detail.as_deref().unwrap().contains("custom server response omitted"));
+        tracing::debug!(error = ?error, "selected provider test failed");
     }
-    assert_eq!(selected.count(), 2);
+    assert_eq!(selected.count(), 3);
     assert_eq!(other.count(), 0);
     assert!(other.asked.lock().unwrap().is_empty());
     assert_eq!(op(&k, "providers.list", json!({})).await.unwrap(), json!([]));
+    let receipts: i64 = k
+        .db()
+        .read(|db| {
+            Ok(db.query_row(
+                "SELECT COUNT(*) FROM receipts WHERE tool='providers.add' AND error IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(receipts, 3);
+    assert_no_echo_in_diagnostics(&k);
+    k.shutdown().await;
+    let logged = logs.text.lock().unwrap();
+    assert!(logged.contains("custom server response omitted"));
+    assert!(!logged.contains(A_KEY) && !logged.contains(ECHO));
+}
+
+#[tokio::test]
+async fn saving_and_refreshing_a_catalogue_never_load_a_model() {
+    let server = Server::start(vec![
+        Say::Fail(
+            404,
+            vec![],
+            json!({"error":{"code": "model_not_found", "message": format!("{ECHO}: {A_KEY}")}}),
+        ),
+        ready("only-old"),
+    ])
+    .await
+    .page("/old/models", 200, json!({"data":[{"id":"only-old"}]}))
+    .page("/new/models", 200, json!({"data":[]}));
+    let k = testkit::kernel(vec![Box::new(Providers::known(&[]))]).await;
+    let added = op(
+        &k,
+        "providers.add",
+        json!({"name":"Fixture","base_url":format!("{}/old", server.url),"key":A_KEY}),
+    )
+    .await
+    .unwrap();
+    let id = &added["id"];
+    assert_eq!(added["models"][0]["id"], "only-old");
+    assert!(added["answered_at"].is_null());
+    assert_eq!(server.count(), 0);
+
+    let pasted_key = "fixture%2Dstudio-token";
+    for (operation, input) in [
+        ("providers.connect", json!({"id":id, "manual_model":pasted_key})),
+        ("providers.test", json!({"id":id, "model":pasted_key})),
+    ] {
+        let failure = op(&k, operation, input).await.unwrap_err();
+        assert_eq!(failure.code, Code::InvalidInput);
+        assert!(!format!("{failure:?}").contains(pasted_key));
+    }
+    assert_eq!(server.count(), 0);
+    let test = json!({"id":id,"model":"only-old"});
+    let failed = op(&k, "providers.test", test.clone()).await.unwrap();
+    assert_eq!(failed["ok"], false);
+    assert!(failed["provider"]["reason"].as_str().unwrap().contains("This model is not available"));
+    assert_no_echo_in_diagnostics(&k);
+    assert_eq!(op(&k, "providers.test", test).await.unwrap()["ok"], true);
+    assert_eq!(server.count(), 2);
+
+    let moved =
+        op(&k, "providers.connect", json!({"id":id,"base_url":format!("{}/new", server.url)})).await.unwrap();
+    assert!(moved["answered_at"].is_null());
+    assert_eq!(moved["models"], json!([]));
+    let after = op(&k, "providers.detect", json!({"id":id})).await.unwrap();
+    assert_eq!(after[0]["models"], json!([]));
+    assert_eq!(server.count(), 2);
+    let asked = server.asked.lock().unwrap().clone();
+    assert!(asked.iter().any(|r| r.path == "/new/models"));
+    for request in asked {
+        match request.path.as_str() {
+            "/old/models" => assert_eq!(request.headers["authorization"], format!("Bearer {A_KEY}")),
+            "/new/models" => assert!(!request.headers.contains_key("authorization")),
+            path => panic!("unexpected catalogue path {path}"),
+        }
+    }
+    assert_no_echo_in_diagnostics(&k);
     k.shutdown().await;
 }

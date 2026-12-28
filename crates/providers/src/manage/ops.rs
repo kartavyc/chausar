@@ -143,6 +143,7 @@ impl Desk {
         let p = c.read(|db| store::get(db, &i.id))?;
         let listed = self.listed(&p).ok_or_else(|| Error::not_found("provider", &i.id))?;
         let local = matches!(listed.api(), Some(models::Kind::Ollama | models::Kind::LmStudio));
+        let compatible = listed.api() == Some(models::Kind::Compatible);
         let guard = if local { self.hub.entry(&p.id) } else { None };
         let _one = guard
             .as_ref()
@@ -158,7 +159,7 @@ impl Desk {
         if p.service.is_some() && i.base_url.is_some() {
             return Err(Error::invalid("A named account uses its provider’s own address."));
         }
-        if i.manual_model.is_some() && listed.api() != Some(models::Kind::Compatible) {
+        if i.manual_model.is_some() && !compatible {
             return Err(Error::invalid("Enter a model name only for a custom server."));
         }
         let Some(api) = listed.api() else {
@@ -191,9 +192,6 @@ impl Desk {
             Some(u) => models::address(u)?,
         };
         let moved = base != p.reach.base_url;
-        if key.is_some() && !base.is_empty() {
-            chausar_net::secret::may_carry_text(&base)?;
-        }
         let manual = match &i.manual_model {
             Some(id) => super::service::model_id(id)?,
             None if moved => None,
@@ -210,6 +208,16 @@ impl Desk {
             (None, true) => roster::this_key(None),
             (None, false) => roster::saved_key(&c.k, &listed, &p.reach),
         };
+        if compatible {
+            let credential = source()?;
+            super::service::safe_label(
+                credential.as_ref().map(Secret::expose),
+                &[&base, manual.as_deref().unwrap_or_default()],
+            )?;
+        }
+        if key.is_some() && !base.is_empty() {
+            chausar_net::secret::may_carry_text(&base)?;
+        }
         let mut reach = Reach { base_url: base, manual_model: manual.clone(), ..p.reach.clone() };
         let old_url = p.base_url.as_deref().unwrap_or(api.address());
         let new_url =
@@ -278,7 +286,8 @@ impl Desk {
         let proof = if let Some(model) = &test_model {
             c.read(unchanged)?;
             Some(Self::probe_selected(c, &workspace, &p.id, model.clone(), candidate).await?)
-        } else if manual.is_some() || (p.reach.scoped && p.answered_at.is_some() && replacing) {
+        } else if manual.is_some() || (!compatible && p.reach.scoped && p.answered_at.is_some() && replacing)
+        {
             Some(Self::probe(&c.k, &workspace, &p.id, manual.clone(), candidate).await?)
         } else {
             None
@@ -338,7 +347,7 @@ impl Desk {
         self.install(&c.k, &p, &reach, backend)?;
         // Connecting a model server discloses its list, not consent to load a
         // possibly paid model. Wait for a choice and a separate, explicit test.
-        if local || exact_test {
+        if local || compatible {
             return c.read(|db| store::get(db, &p.id));
         }
         // An accepted key may still have no credit, or no right to the model.
@@ -528,6 +537,12 @@ pub fn register(s: &mut Setup, desk: Desk) {
             let before = c.read(|db| store::get(db, &i.id))?;
             if before.reach.scoped && (!matches!(c.actor,Actor::Owner) || !c.read(|db|store::granted(db,&i.id,c.workspace()?))?) {
                 return Err(fault::no_access(&i.id));
+            }
+            if let Some(model) = &i.model
+                && let Some(listed) = d.listed(&before).filter(|l| l.api() == Some(models::Kind::Compatible))
+            {
+                let key = roster::saved_key(&c.k, &listed, &before.reach)()?;
+                super::service::safe_label(key.as_ref().map(Secret::expose), &[model])?;
             }
             let r = d.try_out(&c.k, &payer(&c)?, &i.id, i.model).await;
             let message = r.as_ref().err().map(|e| match (why::explain(&before, e), &e.recovery) {

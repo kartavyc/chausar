@@ -15,13 +15,13 @@ use std::time::Duration;
 pub(super) struct Scan {}
 
 #[derive(Clone, Copy)]
-struct Target<'a> {
-    name: &'a str,
-    base_url: &'a str,
+struct Target {
+    name: &'static str,
+    port: u16,
 }
 
-const OLLAMA: Target<'static> = Target { name: "Ollama", base_url: "http://127.0.0.1:11434/v1" };
-const LM_STUDIO: Target<'static> = Target { name: "LM Studio", base_url: "http://127.0.0.1:1234/v1" };
+const OLLAMA: Target = Target { name: "Ollama", port: 11434 };
+const LM_STUDIO: Target = Target { name: "LM Studio", port: 1234 };
 
 #[derive(Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -41,8 +41,12 @@ pub(super) struct LocalServer {
 }
 
 pub(super) async fn scan(c: &Ctx, _: Scan) -> Result<Vec<LocalServer>> {
+    scan_targets(c, OLLAMA, LM_STUDIO).await
+}
+
+async fn scan_targets(c: &Ctx, ollama: Target, studio: Target) -> Result<Vec<LocalServer>> {
     require_owner(c)?;
-    let (ollama, studio) = tokio::join!(probe(OLLAMA), probe(LM_STUDIO));
+    let (ollama, studio) = tokio::join!(probe(ollama), probe(studio));
     Ok(vec![ollama, studio])
 }
 
@@ -53,16 +57,16 @@ fn require_owner(c: &Ctx) -> Result<()> {
     Ok(())
 }
 
-async fn probe(target: Target<'_>) -> LocalServer {
+async fn probe(target: Target) -> LocalServer {
     let mut result = LocalServer {
         name: target.name.into(),
-        base_url: target.base_url.into(),
+        base_url: format!("http://127.0.0.1:{}/v1", target.port),
         status: Status::Unavailable,
         models: Vec::new(),
     };
     // No proxy, redirects, retries, saved keys or settings. Only a GET to a fixed numeric loopback.
     if let Ok(response) = http::one_request_client(true)
-        .get(format!("{}/models", target.base_url))
+        .get(format!("{}/models", result.base_url))
         .header(reqwest::header::ACCEPT, "application/json")
         .timeout(Duration::from_secs(2))
         .send()

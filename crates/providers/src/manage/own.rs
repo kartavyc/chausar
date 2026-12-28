@@ -101,13 +101,17 @@ impl Desk {
                 }
                 Reach { service: Some(s), scoped: true, custom: true, ..Reach::default() }
             }
-            (None, Some(u), None) if server => Reach {
-                base_url: models::address(u)?,
-                manual_model: service::model_id(i.manual_model.as_deref().unwrap_or_default())?,
-                scoped: true,
-                custom: true,
-                ..Reach::default()
-            },
+            (None, Some(u), None) if server => {
+                let base_url = models::address(u)?;
+                service::safe_label(i.key.as_deref(), &[&base_url])?;
+                Reach {
+                    base_url,
+                    manual_model: service::model_id(i.manual_model.as_deref().unwrap_or_default())?,
+                    scoped: true,
+                    custom: true,
+                    ..Reach::default()
+                }
+            }
             (None, None, Some(cmd)) if i.key.is_none() && i.manual_model.is_none() => Reach {
                 command: cmd.clone(),
                 args: good_args(&i.args)?,

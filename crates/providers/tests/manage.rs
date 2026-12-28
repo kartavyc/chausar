@@ -334,8 +334,10 @@ async fn a_server_of_the_owners_own() {
     let id = p["id"].as_str().unwrap().to_string();
     assert_eq!(
         (&p["state"], &p["custom"], &p["models"][0]["id"]),
-        (&json!("ready"), &json!(true), &json!("house-model"))
+        (&json!("unhealthy"), &json!(true), &json!("house-model"))
     );
+    assert_eq!(s.count(), 0);
+    assert_eq!(op(&k, "providers.test", json!({"id":id,"model":"house-model"})).await.unwrap()["ok"], true);
     assert!(!p.to_string().contains(KEY) && !database(&k).contains(KEY), "the key is nowhere to be read");
 
     assert!(database(&k).contains("House"), "and this would have found it");
@@ -365,8 +367,7 @@ async fn a_server_of_the_owners_own() {
     op(&k, "providers.connect", json!({ "id": id, "base_url": elsewhere.url })).await.unwrap();
     op(&k, "providers.detect", json!({ "id": id })).await.unwrap();
     assert!(elsewhere.asked.lock().unwrap().iter().all(|a| !a.headers.contains_key("authorization")));
-    assert_eq!((s.count(), elsewhere.count()), (1, 1), "each address had to answer once");
-    assert!(!elsewhere.seen.lock().unwrap()[0].headers.contains_key("authorization"));
+    assert_eq!((s.count(), elsewhere.count()), (1, 0), "the replacement has only been checked");
 
     op(&k, "providers.remove", json!({ "id": id })).await.unwrap();
     let left: i64 =

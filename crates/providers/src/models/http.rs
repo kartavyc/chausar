@@ -168,6 +168,9 @@ pub async fn check(r: Response, p: Peer<'_>, now: Ms) -> Result<Response, Troubl
     if status.is_success() {
         return Ok(r);
     }
+    if p.private && status.is_redirection() {
+        return Err(sort(Some(status), &Complaint::default(), None, p, now));
+    }
     let wait = retry_after(r.headers(), now);
     let body = if p.private {
         limited_body(r).await.map(|v| String::from_utf8_lossy(&v).into_owned()).unwrap_or_default()
@@ -197,7 +200,7 @@ pub fn sort(
     let detail = if p.private {
         format!("{n} {}", p.detail(""))
     } else {
-        format!("{n} {code}: {}", fault::scrub(&c.message))
+        format!("{n} {}: {}", fault::scrub(&c.code), fault::scrub(&c.message))
     };
     let last = |e: Error| Trouble { error: e.detail(&detail), again: None, said: Some(c.message.clone()) };
 
@@ -231,7 +234,7 @@ pub fn sort(
         return last(fault::bad_key(p.id, p.name));
     }
     if n == 404 && said(&["model"]) || said(&["model_not_found", "not a valid model"]) {
-        return last(fault::no_model(p.id, p.name, p.model));
+        return last(fault::no_model(p.id, p.name, p.model.filter(|_| !p.private)));
     }
     if said(&[
         "content_policy",

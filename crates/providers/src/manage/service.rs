@@ -46,8 +46,8 @@ pub fn model_id(value: &str) -> Result<Option<String>> {
 
 /// Catch keys pasted into the wrong field before a label or a server address is persisted.
 pub fn safe_label(key: Option<&str>, fields: &[&str]) -> Result<()> {
-    if let Some(k) = key.map(str::trim).filter(|k| k.len() >= 6)
-        && fields.iter().any(|v| v.contains(k))
+    if let Some(k) = key.map(str::trim).filter(|k| !k.is_empty())
+        && fields.iter().any(|&v| v == k || (k.len() >= 6 && crate::fault::contains_key(v, k)))
     {
         return Err(Error::invalid("Put the key only in the key field."));
     }

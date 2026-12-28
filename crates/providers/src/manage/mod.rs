@@ -242,8 +242,10 @@ impl Desk {
         }
         let wanted =
             |p: &Provider| only.is_none_or(|id| p.id == id) && !p.disabled && self.hub.entry(&p.id).is_some();
-        let scan = |list: Vec<Provider>, keys: bool| async move {
-            let on = list.iter().filter(|p| (p.kind == ProviderKind::Api) == keys && wanted(p));
+        let uses_program =
+            |p: &Provider| p.kind == ProviderKind::Program || (p.kind == ProviderKind::Local && !p.custom);
+        let scan = |list: Vec<Provider>, programs: bool| async move {
+            let on = list.iter().filter(|p| uses_program(p) == programs && wanted(p));
             let checks = on.map(|p| {
                 let listing_local = only.is_none() && p.kind == ProviderKind::Local && !p.connected;
                 let how =
@@ -256,17 +258,17 @@ impl Desk {
             Ok(())
         };
 
-        // Key checks need no shell. Re-read the other providers after the search:
+        // HTTP endpoint checks need no shell. Re-read providers that use a program after the search:
         // someone may have disconnected one while the login shell was starting.
-        if !all.iter().any(|p| p.kind != ProviderKind::Api && wanted(p)) {
-            return scan(all, true).await;
+        if !all.iter().any(|p| uses_program(p) && wanted(p)) {
+            return scan(all, false).await;
         }
         let programs = async {
             crate::paths::refresh(only.is_some()).await;
-            scan(k.db().read(store::list)?, false).await
+            scan(k.db().read(store::list)?, true).await
         };
-        let (keys, others) = tokio::join!(scan(all, true), programs);
-        keys.and(others)
+        let (endpoints, others) = tokio::join!(scan(all, false), programs);
+        endpoints.and(others)
     }
     /// What the owner has to agree to before anything of this provider is started.
     fn must_agree(&self, p: &Provider) -> Option<String> {
