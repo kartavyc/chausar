@@ -1,6 +1,8 @@
+import { useRef } from "react";
 import { UsageChoice } from "@/features/privacy/controls";
 import { SpecialistPicker } from "@/features/specialists/picker";
 import { Example } from "./example";
+import { ComputerPicker } from "@/features/agents/computer-picker";
 import { WelcomeInvites } from "@/shell/join";
 import { Choices } from "./choices";
 import { LocalModelOffer, useLocalSetupAvailable } from "./local-model";
@@ -40,6 +42,7 @@ export function useFirstStart(): boolean | undefined {
 export function First() {
   const ws = useWorkspace().id;
   const { url } = useCurrentServer();
+  const choices = useRef<HTMLHeadingElement>(null);
   const language = useStore(prefs, (p) => p.language);
   const start = (to = "/") => {
     prefs.set((p) => ({ ...p, lookedAround: [...new Set([...p.lookedAround, ws])] }));
@@ -64,9 +67,27 @@ export function First() {
             ]}
           />
         </header>
-        <h1 className="mb-2 mt-12 text-[2rem] leading-tight font-semibold tracking-[-.04em] text-balance narrow:mt-8 narrow:text-2xl">
-          {t("Which AI should do the work?")}
+        <h1 className="mt-9 mb-3 text-xl font-semibold tracking-tight narrow:mt-6">
+          {t("Where should Chausar run?")}
         </h1>
+        <div className="flex flex-wrap gap-2">
+          <WelcomeInvites
+            key={url}
+            current={url}
+            onContinue={() => {
+              choices.current?.focus();
+              choices.current?.scrollIntoView({ block: "start" });
+            }}
+          />
+          <ComputerPicker setupOnly />
+        </div>
+        <h2
+          ref={choices}
+          tabIndex={-1}
+          className="mt-8 mb-2 scroll-mt-6 text-xl font-semibold tracking-tight"
+        >
+          {t("Which AI should do the work?")}
+        </h2>
         <section
           aria-labelledby="start-protections"
           className="mt-3 mb-5 space-y-2 rounded-lg border border-line p-4 text-sm text-fg2"
@@ -92,9 +113,6 @@ export function First() {
             <Button onClick={() => start()}>{t("Look around first")}</Button>
             <Example onChoose={() => start("/?setup=ai")} />
             <SpecialistPicker onCreated={(id) => start(`/agents/${id}`)} />
-          </div>
-          <div className="[&>div]:mb-0">
-            <WelcomeInvites />
           </div>
         </div>
         <Button

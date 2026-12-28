@@ -51,16 +51,19 @@ servers.subscribe(() => {
 });
 
 export type Link = { url: string; token: string; name?: string };
-export function addServer(s: Link, open = true): Server {
-  const url = new URL(s.url).origin;
+export function isOwnComputer(url: string) {
   // Only our own engine is "This computer". Another one here could be anybody's program.
   const ours = url === here() || url === window.__CHAUSAR__?.url;
-  const local = ours && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(url).hostname);
+  return ours && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(url).hostname);
+}
+
+export function addServer(s: Link, open = true): Server {
+  const url = new URL(s.url).origin;
   const server = {
     id: idOf(url),
     url,
     token: s.token,
-    name: s.name || (local ? "This computer" : idOf(url)),
+    name: s.name || (isOwnComputer(url) ? "This computer" : idOf(url)),
   };
   servers.set((v) => ({
     current: open ? server.id : v.current,

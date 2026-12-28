@@ -223,3 +223,32 @@ async function openai(call: (op: string) => Promise<unknown>): Promise<Openai> {
   if (!p) throw new Error("OpenAI is not in the list");
   return p;
 }
+
+test("first launch offers the current computer, an invitation and guided setup before connecting", async ({
+  page,
+  fresh,
+}) => {
+  fresh.ai.asked = [];
+  await page.setViewportSize({ width: 360, height: 720 });
+  await fresh.open(page);
+  await expect(page.getByRole("heading", { name: "Where should Chausar run?" })).toBeVisible();
+  await page.getByRole("button", { name: "This computer", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Which AI should do the work?" })).toBeFocused();
+  await page.getByText("हिन्दी", { exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Chausar कहाँ चलाएँ?" })).toBeVisible();
+  const setup = page.getByRole("button", { name: "Linux सर्वर सेट अप करें" });
+  await setup.press("Enter");
+  const guide = page.getByRole("dialog", { name: "Linux सर्वर सेट अप करें" });
+  await expect(guide).toContainText("127.0.0.1:4690");
+  await guide.getByRole("button", { name: "निमंत्रण से जुड़ें" }).press("Enter");
+  const join = page.getByRole("dialog", { name: "निमंत्रण से जुड़ें" });
+  await expect(join.getByLabel("एक बार इस्तेमाल होने वाला निमंत्रण लिंक")).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(setup).toBeFocused();
+  await expect(page.getByRole("button", { name: "निमंत्रण से जुड़ें" })).toBeVisible();
+  await page.getByRole("button", { name: "यह कंप्यूटर", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "काम कौन सा AI करे?" })).toBeFocused();
+  expect(await page.locator("main").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(fresh.ai.asked).toEqual([]);
+  expect(await fresh.call("devices.list", {})).toEqual([]);
+});

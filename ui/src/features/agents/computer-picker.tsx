@@ -8,14 +8,12 @@ import { LinuxServerSetup } from "./linux-server-setup";
 export function ComputerPicker({
   name,
   local,
-  busy,
+  busy = false,
+  setupOnly,
   children,
-}: {
-  name: string;
-  local: boolean;
-  busy: boolean;
-  children?: ReactNode;
-}) {
+}:
+  | { setupOnly: true; name?: never; local?: never; busy?: never; children?: never }
+  | { setupOnly?: false; name: string; local: boolean; busy: boolean; children?: ReactNode }) {
   const [view, show] = useState<"pick" | "setup" | "join" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const setup = useRef<HTMLButtonElement>(null);
@@ -28,7 +26,7 @@ export function ComputerPicker({
     }
   }, [view]);
   const close = () => show(null);
-  const Icon = children ? (local ? Laptop : Server) : Plus;
+  const Icon = setupOnly ? Server : children ? (local ? Laptop : Server) : Plus;
   return (
     <>
       <button
@@ -36,7 +34,7 @@ export function ComputerPicker({
         type="button"
         onClick={() => {
           handingOff.current = false;
-          show("pick");
+          show(setupOnly ? "setup" : "pick");
         }}
         aria-haspopup="dialog"
         className="flex min-w-0 max-w-full items-center gap-2 rounded-md px-2 py-1 text-sm text-fg2 hover:bg-hover hover:text-fg"
@@ -50,7 +48,7 @@ export function ComputerPicker({
           </>
         )}
         <span className="shrink-0 font-medium text-accent-text">
-          {children ? t("All computers") : t("Add a computer")}
+          {setupOnly ? t("Set up a Linux server") : children ? t("All computers") : t("Add a computer")}
         </span>
       </button>
       {(view === "pick" || view === "setup") && (
@@ -85,6 +83,7 @@ export function ComputerPicker({
                 <Button
                   kind="ghost"
                   onClick={() => {
+                    if (setupOnly) return close();
                     back.current = true;
                     show("pick");
                   }}

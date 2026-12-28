@@ -1,24 +1,27 @@
 import { type RefObject, useState } from "react";
-import { Link2 } from "lucide-react";
+import { Laptop, Link2, Server } from "lucide-react";
 import { canConnect, usePrivateOnly } from "@/engine/network";
 import { PrivateNetwork } from "./private-network";
-import { addServer, openServer, servers } from "@/engine/servers";
+import { addServer, isOwnComputer, openServer, servers } from "@/engine/servers";
 import { inspectInvitation, invitation, joinInvitation, type Review } from "@/engine/invitation";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Input, useNow, useStore } from "@/kit";
 import { go } from "./router";
 
-export function WelcomeInvites() {
+export function WelcomeInvites({ current, onContinue }: { current: string; onContinue: () => void }) {
   const [open, set] = useState(false);
   const saved = useStore(servers);
   usePrivateOnly();
   const others = window.__CHAUSAR__
-    ? saved.servers.filter(
-        (s) => s.url !== window.__CHAUSAR__?.url && s.id !== saved.current && canConnect(s.url),
-      )
+    ? saved.servers.filter((s) => s.url !== current && canConnect(s.url))
     : [];
   return (
-    <div className="mb-6 flex flex-wrap gap-2">
+    <>
+      <Button kind="primary" icon={isOwnComputer(current) ? Laptop : Server} onClick={onContinue}>
+        {isOwnComputer(current)
+          ? t("This computer")
+          : t("Continue on {host}", { host: new URL(current).host })}
+      </Button>
       <Button icon={Link2} onClick={() => set(true)}>
         {t("Join by invitation")}
       </Button>
@@ -30,11 +33,11 @@ export function WelcomeInvites() {
             openServer(s.id);
           }}
         >
-          {t("Open {name}", { name: s.name })}
+          {isOwnComputer(s.url) ? t("This computer") : t("Open {name}", { name: s.name })}
         </Button>
       ))}
       {open && <Join onClose={() => set(false)} />}
-    </div>
+    </>
   );
 }
 

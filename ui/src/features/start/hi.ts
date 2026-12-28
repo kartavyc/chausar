@@ -25,6 +25,8 @@ export const hi = {
     "AI जोड़ने के बाद होम पर अपने शेड्यूल के लिए अनुरोध की समीक्षा करें।",
   "Find a business to start": "शुरू करने के लिए कोई कारोबार चुनें",
   Language: "भाषा",
+  "Where should Chausar run?": "Chausar कहाँ चलाएँ?",
+  "Continue on {host}": "{host} पर आगे बढ़ें",
   "Which AI should do the work?": "काम कौन सा AI करे?",
   "Use a model you already have": "अपना मौजूदा मॉडल इस्तेमाल करें",
   "If Ollama or LM Studio is running on this computer with a model that works without a key, you can connect without signing in.":
