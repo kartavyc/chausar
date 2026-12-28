@@ -1,22 +1,17 @@
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { ChannelSettings } from "@/contracts";
 import { useAction, useOp } from "@/engine";
-import { centre, localPicture, pictureUrl, saveCrop } from "@/features/agents/portrait-pixels";
 import { ChannelAlertDefault } from "@/features/channel-alerts/control";
 import { Button, Checkbox, ErrorNote, Field, Input } from "@/kit";
 import { t } from "@/i18n";
 import { useCan } from "@/shell/role";
+import { ChannelPictureField, ChannelPurposeField, useChannelPicture } from "./channel-metadata-fields";
 
 export type TeamChatSettings = ChannelSettings & {
   active_limit?: number | null;
   handoff_limit?: number | null;
   automatic_routing?: boolean | null;
 };
-
-export function ChannelPicture({ pixels }: { pixels?: string | null }) {
-  const url = useMemo(() => pixels && pictureUrl(pixels), [pixels]);
-  return url ? <img className="size-7 shrink-0 rounded-lg" src={url} alt="" /> : null;
-}
 
 export function EditChannelSettings({
   initial,
@@ -36,8 +31,7 @@ export function EditChannelSettings({
   children: (fields: ReactNode, actions: ReactNode) => ReactNode;
 }) {
   const [value, change] = useState(initial);
-  const [busy, setBusy] = useState(false);
-  const [error, failed] = useState(false);
+  const picture = useChannelPicture(initial.picture);
   const [path, browse] = useState(initial.folder);
   const [active, setActive] = useState(String(initial.active_limit ?? ""));
   const [handoffs, setHandoffs] = useState(String(initial.handoff_limit ?? ""));
@@ -53,41 +47,18 @@ export function EditChannelSettings({
   const can = useCan();
   const folders = useOp("files.list", { path: path || null }, { enabled: can("files.list") });
   const save = useAction("conversations.set_channel", { quiet: true });
-  const picture = async (file: File) => {
-    setBusy(true);
-    failed(false);
-    try {
-      const bitmap = await localPicture(file);
-      if (!bitmap) throw Error();
-      try {
-        const picture = saveCrop(bitmap, centre);
-        if (!picture) throw Error();
-        change((v) => ({ ...v, picture }));
-      } finally {
-        bitmap.close();
-      }
-    } catch {
-      failed(true);
-    } finally {
-      setBusy(false);
-    }
-  };
   const changed = current !== undefined && current.revision !== initial.revision;
   const conflict = changed || save.error?.code === "conflict";
+  const blocked = picture.busy || picture.error || refreshing || conflict || (limits && !valid);
   const saveSettings = () => {
-    if (busy || error || refreshing || conflict || save.isPending || (limits && !valid)) return;
+    if (blocked || save.isPending) return;
     const reviewed = limits ? { ...value, active_limit: activeLimit, handoff_limit: handoffLimit } : value;
-    save.mutate(reviewed, { onSuccess: onSaved });
+    save.mutate({ ...reviewed, picture: picture.pixels }, { onSuccess: onSaved });
   };
   const actions = (
     <>
       <Button onClick={close}>{t("Cancel")}</Button>
-      <Button
-        kind="primary"
-        disabled={busy || error || refreshing || conflict || (limits && !valid)}
-        busy={save.isPending}
-        onClick={saveSettings}
-      >
+      <Button kind="primary" disabled={blocked} busy={save.isPending} onClick={saveSettings}>
         {t("Save")}
       </Button>
     </>
@@ -95,13 +66,7 @@ export function EditChannelSettings({
   return children(
     <>
       <div className="space-y-4">
-        <Field label={t("Purpose")}>
-          <Input
-            maxLength={280}
-            value={value.purpose}
-            onChange={(e) => change({ ...value, purpose: e.target.value })}
-          />
-        </Field>
+        <ChannelPurposeField value={value.purpose} change={(purpose) => change({ ...value, purpose })} />
         {value.automatic_routing != null && (
           <div className="space-y-1">
             <Checkbox
@@ -152,40 +117,7 @@ export function EditChannelSettings({
             </Field>
           </div>
         )}
-        <div className="flex flex-wrap gap-2 items-center">
-          <ChannelPicture pixels={value.picture} />
-          <label className="min-w-0 text-sm">
-            {t("Team picture")}
-            <input
-              className="block w-full max-w-60"
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              disabled={busy}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void picture(file);
-                e.target.value = "";
-              }}
-            />
-          </label>
-          {value.picture && (
-            <Button
-              size="sm"
-              disabled={busy}
-              onClick={() => {
-                failed(false);
-                change({ ...value, picture: null });
-              }}
-            >
-              {t("Remove picture")}
-            </Button>
-          )}
-          {error && (
-            <p role="alert">
-              {t("Choose a readable picture up to 24 megapixels and 8,192 pixels per side.")}
-            </p>
-          )}
-        </div>
+        <ChannelPictureField picture={picture} />
         {can("files.list") && (
           <section className="space-y-2">
             <p className="text-sm wrap-anywhere">

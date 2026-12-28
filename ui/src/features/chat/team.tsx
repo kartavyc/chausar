@@ -1,7 +1,7 @@
 import { Search, Users } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ActiveRun, Conversation } from "@/contracts";
-import { useAction } from "@/engine";
+import { useAction, useOperations } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
 import { ChannelRoster, rosterLimit } from "@/features/channel-roster/roster";
@@ -14,8 +14,9 @@ import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, IconButton, Input, List, Load, Row, StateLabel } from "@/kit";
 import { useAsleep } from "@/shell/asleep";
 import { openPanel } from "@/shell/panel";
-import { useAgentAccess, useCan, useConversationAccess } from "@/shell/role";
+import { useAgentAccess, useCan, useConversationAccess, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
+import { ChannelPictureField, ChannelPurposeField, useChannelPicture } from "./channel-metadata-fields";
 import { progress, progressLabel } from "./progress";
 
 /** The first agent answers unless the message names a teammate. Each linked task has its own owner. */
@@ -46,8 +47,19 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
   const can = useCan();
   const access = useAgentAccess();
   const chatAccess = useConversationAccess(c);
+  const owner = useOwner();
+  const schema = useOperations().data?.get("conversations.create")?.input_schema;
+  const properties = schema && typeof schema === "object" && "properties" in schema && schema.properties;
+  const canSetDetails =
+    owner === true &&
+    !!properties &&
+    typeof properties === "object" &&
+    "purpose" in properties &&
+    "picture" in properties;
   const { team, lead, byId, query } = useAgents();
   const [name, setName] = useState("");
+  const [purpose, setPurpose] = useState("");
+  const picture = useChannelPicture();
   const choices = team.filter((a) => access([a.id], "chat"));
   const [original] = useState(c?.agent_ids ?? (lead && choices.includes(lead) ? [lead.id] : []));
   const [ids, setIds] = useState(original);
@@ -68,6 +80,7 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
   const displayedIds = editing ? ids : (c?.agent_ids ?? []);
   const disabled = !editing || busy || waiting;
   const active = c?.active.map((run) => run.agent_id) ?? [];
+  const detailsReady = !picture.busy && !picture.error && (canSetDetails || (!purpose && !picture.pixels));
   // Discussions can have active work that the main chat does not list.
   const removed = group ? original.filter((id) => !ids.includes(id)) : [];
   const valid =
@@ -76,13 +89,19 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
     ids.length <= rosterLimit &&
     access(ids, "chat") &&
     (group || active.every((id) => ids.includes(id))) &&
-    (c ? changed : name.trim().length > 0);
+    (c ? changed : name.trim().length > 0 && detailsReady);
   const submit = () => {
     if (!valid) return;
     if (c) saving.mutate({ id: c.id, agent_ids: ids, expected_agents: original }, { onSuccess: close });
     else
       starting.mutate(
-        { title: name.trim(), kind: "group", agent_ids: ids },
+        {
+          title: name.trim(),
+          kind: "group",
+          agent_ids: ids,
+          ...(purpose && { purpose }),
+          ...(picture.pixels && { picture: picture.pixels }),
+        },
         {
           onSuccess: (created) => {
             close();
@@ -172,8 +191,20 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
       <div className="space-y-5" hidden={review}>
         {!c && (
           <Field label={t("Chat name")}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoFocus />
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={120}
+              disabled={busy}
+              autoFocus
+            />
           </Field>
+        )}
+        {!c && canSetDetails && (
+          <>
+            <ChannelPurposeField value={purpose} change={setPurpose} optional disabled={busy} />
+            <ChannelPictureField picture={picture} optional disabled={busy} />
+          </>
         )}
         <div className="space-y-2">
           {displayedIds.length > 1 && (

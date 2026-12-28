@@ -341,6 +341,10 @@ pub struct ConversationCreate {
     /// For a side conversation: the one it sits beside. It starts knowing what was said there.
     pub parent_id: Option<String>,
     pub origin: Option<String>,
+    /// The owner's optional purpose for a new main team chat.
+    pub purpose: Option<String>,
+    /// The owner's optional 96 × 96 RGBA picture in lowercase hexadecimal.
+    pub picture: Option<String>,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
@@ -522,7 +526,11 @@ pub fn create(tx: &Tx, ws: &str, i: ConversationCreate) -> Result<Conversation> 
         origin: i.origin.unwrap_or_else(|| tx.actor().into()),
     };
     let id = insert(tx, ws, new)?;
-    get(tx, &id)
+    let chat = get(tx, &id)?;
+    if i.purpose.is_some() || i.picture.is_some() {
+        channel::initialize(tx, &chat, i.purpose.as_deref().unwrap_or_default(), i.picture.as_deref())?;
+    }
+    Ok(chat)
 }
 
 fn branch(
@@ -785,6 +793,9 @@ pub(crate) fn register(s: &mut Setup) {
             .describe("Open a conversation with one agent or a group. Nothing is sent until messages.send."),
         |c: Ctx, i: ConversationCreate| async move {
             let ws = c.workspace()?.to_string();
+            if i.purpose.is_some() || i.picture.is_some() {
+                channel::settings_owner(&c)?;
+            }
             c.write(|tx| create(tx, &ws, i))
         },
     );

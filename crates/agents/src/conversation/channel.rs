@@ -18,12 +18,15 @@ struct StartDiscussion {
     title: String,
 }
 
+fn is_root(chat: &Conversation) -> bool {
+    chat.kind == ConversationKind::Group
+        && chat.channel_id.is_none()
+        && chat.parent_id.is_none()
+        && chat.origin != "history_import"
+}
+
 fn root(chat: &Conversation) -> Result<()> {
-    if chat.kind != ConversationKind::Group
-        || chat.channel_id.is_some()
-        || chat.parent_id.is_some()
-        || chat.origin == "history_import"
-    {
+    if !is_root(chat) {
         return Err(Error::invalid("Choose a team chat to start a discussion."));
     }
     Ok(())
@@ -199,13 +202,38 @@ fn settings(db: &Connection, ws: &str, id: &str) -> Result<ChannelSettings> {
     )?)
 }
 
-fn save(c: Ctx, i: ChannelSettings) -> Result<ChannelSettings> {
-    let ws = c.workspace()?;
+pub(super) fn settings_owner(c: &Ctx) -> Result<()> {
     if c.actor != Actor::Owner || c.approval().is_some() || c.model_request().is_some() {
         return Err(chausar_kernel::people::nothing_here());
     }
-    if i.purpose.chars().count() > 280
-        || i.purpose.chars().any(char::is_control)
+    Ok(())
+}
+
+fn valid_purpose(purpose: &str) -> bool {
+    purpose.chars().count() <= 280 && !purpose.chars().any(char::is_control)
+}
+
+pub(super) fn initialize(tx: &Tx, chat: &Conversation, purpose: &str, picture: Option<&str>) -> Result<()> {
+    if !is_root(chat) {
+        return Err(Error::invalid("Only a main team chat can have a purpose or picture."));
+    }
+    if !valid_purpose(purpose) {
+        return Err(Error::invalid("Use a purpose of up to 280 characters on one line."));
+    }
+    if let Some(rgba) = picture {
+        crate::agent::portrait::validate(rgba)?;
+    }
+    tx.execute(
+        "UPDATE conversations SET channel_purpose=?, channel_picture=? WHERE id=?",
+        params![purpose.trim(), picture, chat.id],
+    )?;
+    Ok(())
+}
+
+fn save(c: Ctx, i: ChannelSettings) -> Result<ChannelSettings> {
+    let ws = c.workspace()?;
+    settings_owner(&c)?;
+    if !valid_purpose(&i.purpose)
         || i.folder.len() > 1024
         || i.folder.contains(['\\', ':'])
         || i.folder.chars().any(char::is_control)

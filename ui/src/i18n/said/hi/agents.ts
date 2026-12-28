@@ -460,6 +460,9 @@ export const hi: Words = {
     "एक साथ चलने वाले कामों के लिए 1 से 16 और अपने आप काम सौंपने के लिए 0 से 32 तक चुनें।",
   "Only the owner can continue a handoff that reached its limit.": "सीमा पर रुका काम केवल मालिक आगे सौंप सकते हैं।",
   "Choose a team chat to start a discussion.": "चर्चा शुरू करने के लिए टीम की बातचीत चुनें।",
+  "Only a main team chat can have a purpose or picture.":
+    "उद्देश्य या तस्वीर सिर्फ़ टीम की मुख्य बातचीत में जोड़ सकते हैं।",
+  "Use a purpose of up to 280 characters on one line.": "उद्देश्य एक पंक्ति में, ज़्यादा से ज़्यादा 280 अक्षरों में लिखें।",
   "Change the team in the main chat.": "मुख्य बातचीत में टीम बदलें।",
   "Remove the discussions before deleting this team chat.": "टीम की यह बातचीत मिटाने से पहले इसकी चर्चाएँ हटाएँ।",
   "Restore the team chat and discussion before writing.": "लिखने से पहले टीम की बातचीत और चर्चा बहाल करें।",
