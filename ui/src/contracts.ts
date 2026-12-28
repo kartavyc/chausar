@@ -2738,6 +2738,12 @@ export type CheckInput2 = {
   with?: Record<string, unknown> | null;
 };
 
+export type CheckMailFolder = {
+  /** Use the exact connection and folder ID from mail.folders. */
+  connection_id: string;
+  folder: string;
+};
+
 export type CheckOutcome = "never" | "checking" | "succeeded" | "failed" | "interrupted";
 
 export type CheckReport = {
@@ -7969,6 +7975,14 @@ export type MailFolder = {
   id: string;
   name: string;
   path: string[];
+};
+
+export type MailFolderDeletion = {
+  connection_id: string;
+  account_id: string;
+  folder: string;
+  /** The exact reference from mail.review_folder_deletion. */
+  review: string;
 };
 
 export type Mailbox = {
@@ -13535,6 +13549,10 @@ export type ReadRules = {
   id: string;
 };
 
+export type ReadScratchpad = {
+  scope: ScratchpadScope;
+};
+
 export type ReaderBlock = {
   /** Heading level 1 to 6, or zero for body text. */
   level: number;
@@ -15607,6 +15625,14 @@ export type ScopedEvent = {
   delivery_id: string;
   body: unknown;
 };
+
+export type Scratchpad = {
+  scope: ScratchpadScope;
+  revision: string;
+  text: string;
+};
+
+export type ScratchpadScope = "shared" | "private";
 
 export type Scroll = {
   id: string;
@@ -20785,6 +20811,7 @@ export type Yes = {
 export const fixedApprovalTools: ReadonlySet<string> = new Set([
   "agents.propose_profile",
   "computer.sandbox_create",
+  "mail.delete_folder",
   "messages.request_side_work",
   "money.bank_confirm",
   "money.bank_link",
@@ -22357,6 +22384,10 @@ export interface Ops {
   "jobs.list": { input: Empty; output: Job[] };
   /** Try background work again (write) */
   "jobs.retry": { input: ById; output: JobState };
+  /** Delete one empty mail folder (delete) */
+  "mail.delete_folder": { input: MailFolderDeletion; output: FolderResult };
+  /** Check an empty mail folder for deletion (fetch) */
+  "mail.review_folder_deletion": { input: CheckMailFolder; output: MailFolderDeletion };
   /** Share as a file (read) */
   "market.export": { input: MarketExport; output: MarketExported };
   /** See what sharing a business would put in the file (read) */
@@ -23373,6 +23404,10 @@ export interface Ops {
   "tasks.restore": { input: ById; output: Task };
   /** Restore a task to the Work board (write) */
   "tasks.restore_set_aside": { input: ById; output: Done };
+  /** Save a workspace scratchpad (write) */
+  "tasks.save_scratchpad": { input: Scratchpad; output: Scratchpad };
+  /** Read a workspace scratchpad (read) */
+  "tasks.scratchpad": { input: ReadScratchpad; output: Scratchpad };
   /** Change automatic task set-aside settings (admin) */
   "tasks.set_aside_configure": { input: SetAsideSetting; output: SetAsideSetting };
   /** See automatic task set-aside settings (read) */

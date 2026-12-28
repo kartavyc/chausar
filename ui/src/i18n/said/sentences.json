@@ -1813,6 +1813,10 @@
       "crate": "connect"
     },
     {
+      "text": "Approve only if you created this folder and want to delete it permanently.",
+      "crate": "connect"
+    },
+    {
       "text": "Approve or turn down a website's texts",
       "crate": "content"
     },
@@ -2311,6 +2315,10 @@
     {
       "text": "Before",
       "crate": "outreach"
+    },
+    {
+      "text": "Before deleting",
+      "crate": "connect"
     },
     {
       "text": "Before it sends, publishes, deletes, pays or changes what Chausar may do, unless a standing permission covers that.",
@@ -3037,6 +3045,10 @@
       "crate": "files"
     },
     {
+      "text": "Chausar checks that the folder is still empty just before deletion. IMAP cannot lock it between the check and deletion. New mail or a replacement folder could be deleted in that gap.",
+      "crate": "connect"
+    },
+    {
       "text": "Chausar checks this list again before deleting the agent.",
       "crate": "agents"
     },
@@ -3299,6 +3311,10 @@
     {
       "text": "Check an agent’s default browser profile",
       "crate": "browser"
+    },
+    {
+      "text": "Check an empty mail folder for deletion",
+      "crate": "connect"
     },
     {
       "text": "Check another engine",
@@ -5778,6 +5794,10 @@
     },
     {
       "text": "Delete mail folder {source} in {account_name}",
+      "crate": "connect"
+    },
+    {
+      "text": "Delete one empty mail folder",
       "crate": "connect"
     },
     {
@@ -8669,6 +8689,10 @@
       "crate": "agents"
     },
     {
+      "text": "Keep the scratchpad within 4,000 characters.",
+      "crate": "agents"
+    },
+    {
       "text": "Keep the version you have.",
       "crate": "market"
     },
@@ -10921,6 +10945,10 @@
       "crate": "agents"
     },
     {
+      "text": "Only an agent can request this folder review.",
+      "crate": "connect"
+    },
+    {
       "text": "Only an agent or a workflow can run a set of browser steps.",
       "crate": "browser"
     },
@@ -12985,6 +13013,10 @@
       "crate": "files"
     },
     {
+      "text": "Read a workspace scratchpad",
+      "crate": "agents"
+    },
+    {
       "text": "Read an MCP resource",
       "crate": "connect"
     },
@@ -13743,6 +13775,10 @@
     {
       "text": "Remove conversations",
       "crate": "connect"
+    },
+    {
+      "text": "Remove internal record IDs from the scratchpad.",
+      "crate": "agents"
     },
     {
       "text": "Remove internal record links and IDs before sending a direct message.",
@@ -14687,6 +14723,10 @@
     {
       "text": "Save a workflow",
       "crate": "workflows"
+    },
+    {
+      "text": "Save a workspace scratchpad",
+      "crate": "agents"
     },
     {
       "text": "Save credentials in the MCP connection before choosing an event.",
@@ -22939,6 +22979,10 @@
     {
       "text": "This saved sign-in changed, or is no longer available in this profile.",
       "crate": "browser"
+    },
+    {
+      "text": "This scratchpad changed. Review the latest text before saving.",
+      "crate": "agents"
     },
     {
       "text": "This secret was already shown.",
