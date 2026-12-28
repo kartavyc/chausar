@@ -75,12 +75,16 @@ test("changing default skills keeps unrelated playbooks out and removing the las
   await expect(skills.getByText("No skills are available to this agent.")).toBeVisible();
   const restore = skills.getByRole("button", { name: "Use default skills" });
   await restore.click();
-  await expect(page.getByText(/This gives access to all current/)).toBeVisible();
+  await expect(
+    page.getByText(/Skills from playbooks and teaching sessions require an explicit selection/),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
   expect((await get()).skills).toEqual(["@none"]);
   // Another owner changes the list while the first is reviewing the old one.
   await restore.click();
-  await expect(page.getByText(/This gives access to all current/)).toBeVisible();
+  await expect(
+    page.getByText(/Skills from playbooks and teaching sessions require an explicit selection/),
+  ).toBeVisible();
   await app.call("agents.update", { id: helper.id, skills: [specialized.id] }, ws);
   await page
     .getByRole("alertdialog")

@@ -97,6 +97,10 @@ for (const language of ["en", "hi"] as const) {
       .getByRole("button", { name: language === "en" ? "Install" : "इंस्टॉल करें", exact: true })
       .click();
     const ref = { kind: "agent", id: "front-desk", source: "chausar" };
+    const dialog = page.getByRole("dialog");
+    const apps = dialog.getByRole("region", { name: language === "en" ? "Apps to set up" : "जोड़ने के लिए ऐप" });
+    await expect(apps.getByRole("button")).toHaveCount(2);
+    await expect(apps).toContainText(language === "en" ? "Connected" : "जुड़ गया");
     const installed = (await app.call("market.get", ref, ws)) as MarketDetail;
     const details = (await app.call(
       "market.installation",
@@ -105,10 +109,6 @@ for (const language of ["en", "hi"] as const) {
     )) as MarketInstalled;
     const agentId = details.items.find((item) => item.kind === "agent")?.id;
     expect(agentId).toBeTruthy();
-    const dialog = page.getByRole("dialog");
-    const apps = dialog.getByRole("region", { name: language === "en" ? "Apps to set up" : "जोड़ने के लिए ऐप" });
-    await expect(apps.getByRole("button")).toHaveCount(2);
-    await expect(apps).toContainText(language === "en" ? "Connected" : "जुड़ गया");
     await apps.getByRole("button").first().click();
     const review = page.getByRole("dialog").last();
     await expect(
@@ -117,7 +117,8 @@ for (const language of ["en", "hi"] as const) {
     await review
       .getByRole("button", { name: language === "en" ? "Set up a direct account" : "खाता सीधे जोड़ें" })
       .click();
-    const signIn = page.getByRole("dialog").last();
+    const signIn = page.getByRole("dialog", { name: language === "en" ? /^Connect / : / जोड़ें$/ });
+    await expect(signIn).toBeVisible();
     await signIn.getByRole("button", { name: language === "en" ? "Close" : "बंद करें", exact: true }).click();
     await review
       .getByRole("button", { name: language === "en" ? "Back to agent" : "एजेंट पर वापस जाएँ" })
