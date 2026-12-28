@@ -14,6 +14,7 @@ import { currentServer, servers } from "@/engine/servers";
 import { locale, t } from "@/i18n";
 import { Button, Field, Input } from "@/kit";
 import {
+  hasSigninRevision,
   localSigninOwner,
   savedSigninsSession,
   signinOrigin,
@@ -188,10 +189,16 @@ function SigninEntries({
   lockButton: RefObject<HTMLButtonElement | null>;
 }) {
   const [edit, setEdit] = useState<Edit>();
+  const [targetChanged, setTargetChanged] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const add = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const focusAfterEdit = useRef(false);
+  // Drop the editor in the same render as the new list, so its inputs can be cleared on unmount.
+  if (edit?.target && !hasSigninRevision(entries, edit.target)) {
+    setEdit(undefined);
+    setTargetChanged(true);
+  }
 
   useLayoutEffect(() => {
     const node = area.current;
@@ -202,11 +209,19 @@ function SigninEntries({
   }, [lockButton]);
   useLayoutEffect(() => {
     if (edit?.kind === "delete") cancel.current?.focus();
-    if (!edit && !pending && focusAfterEdit.current) {
+    if (
+      !edit &&
+      !pending &&
+      (focusAfterEdit.current || (targetChanged && document.activeElement === document.body))
+    ) {
       focusAfterEdit.current = false;
       add.current?.focus();
     }
-  }, [edit, pending]);
+  }, [edit, pending, targetChanged]);
+  function startEditing(next: Edit) {
+    setTargetChanged(false);
+    setEdit(next);
+  }
   function stopEditing() {
     focusAfterEdit.current = true;
     setEdit(undefined);
@@ -215,6 +230,11 @@ function SigninEntries({
   const format = new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" });
   return (
     <div ref={area} className="grid gap-3" aria-busy={pending}>
+      {targetChanged && (
+        <p role="status" className="text-sm text-fg2">
+          {t("That saved sign-in changed or was deleted. Check the updated list.")}
+        </p>
+      )}
       {entries.length ? (
         <ul className="divide-y divide-line">
           {entries.map((entry) => (
@@ -230,7 +250,7 @@ function SigninEntries({
                   size="sm"
                   disabled={pending || !!edit}
                   aria-label={t("Replace sign-in for {site}", { site: entry.origin })}
-                  onClick={() => setEdit({ kind: "save", target: entry })}
+                  onClick={() => startEditing({ kind: "save", target: entry })}
                 >
                   {t("Replace")}
                 </Button>
@@ -238,7 +258,7 @@ function SigninEntries({
                   size="sm"
                   disabled={pending || !!edit}
                   aria-label={t("Delete sign-in for {site}", { site: entry.origin })}
-                  onClick={() => setEdit({ kind: "delete", target: entry })}
+                  onClick={() => startEditing({ kind: "delete", target: entry })}
                 >
                   {t("Delete")}
                 </Button>
@@ -250,7 +270,7 @@ function SigninEntries({
         <p className="text-sm text-fg2">{t("No saved sign-ins in this profile.")}</p>
       )}
       <div>
-        <Button ref={add} disabled={pending || !!edit} onClick={() => setEdit({ kind: "save" })}>
+        <Button ref={add} disabled={pending || !!edit} onClick={() => startEditing({ kind: "save" })}>
           {t("Add sign-in")}
         </Button>
       </div>

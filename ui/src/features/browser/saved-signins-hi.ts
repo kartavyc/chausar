@@ -20,6 +20,8 @@ export const savedSigninsHi = {
   "Replace sign-in for {site}": "{site} का साइन-इन बदलें",
   "Delete sign-in for {site}": "{site} का साइन-इन मिटाएँ",
   "No saved sign-ins in this profile.": "इस प्रोफ़ाइल में कोई सहेजा गया साइन-इन नहीं है।",
+  "That saved sign-in changed or was deleted. Check the updated list.":
+    "वह सहेजा गया साइन-इन बदल गया है या मिटा दिया गया है। नई सूची देखें।",
   "Add sign-in": "साइन-इन जोड़ें",
   "Delete the saved sign-in for {site}?": "{site} का सहेजा गया साइन-इन मिटाएँ?",
   "Delete saved sign-in": "सहेजा गया साइन-इन मिटाएँ",

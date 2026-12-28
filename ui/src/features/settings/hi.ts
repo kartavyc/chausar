@@ -791,8 +791,10 @@ export const hi = {
   "Backup from {when}": "{when} का बैकअप",
   "Check it": "जाँचें",
   "Bring back the backup from {when}?": "{when} का बैकअप वापस लाएँ?",
-  "A backup of how things are now is made first, so you can come back to it.":
-    "पहले अभी की हालत का बैकअप बनेगा, ताकि आप उस पर लौट सकें।",
+  "A backup of your current data and files is made first, so you can go back to it.":
+    "पहले आपके मौजूदा डेटा और फ़ाइलों का बैकअप बनेगा, ताकि आप उन्हें वापस ला सकें।",
+  "This permanently deletes saved browser sign-ins across all workspaces on the computer running Chausar. Backups cannot recover them. You will need to enter the usernames and passwords again.":
+    "जिस कंप्यूटर पर Chausar चलता है, उसके सभी कार्यस्थानों से सहेजे गए ब्राउज़र साइन-इन हमेशा के लिए मिट जाएँगे। उन्हें बैकअप से वापस नहीं लाया जा सकता। आपको उपयोगकर्ता नाम और पासवर्ड फिर से भरने होंगे।",
   "Bring this back": "इसे वापस लाएँ",
   Size: "आकार",
   "Damaged: it cannot be brought back.": "ख़राब है: इसे वापस नहीं लाया जा सकता।",
@@ -807,19 +809,17 @@ export const hi = {
   "Bringing the backup back. Chausar stops and starts again; this takes a moment.":
     "बैकअप वापस आ रहा है। Chausar रुककर फिर शुरू होता है; इसमें थोड़ा समय लगता है।",
   "Your data is as it was on {when}.": "आपका डेटा वैसा है जैसा {when} को था।",
-  "What you had just before is kept as a backup, to go back to.":
-    "इससे ठीक पहले जो था वह बैकअप में रखा है, ताकि आप लौट सकें।",
+  "Your data and files from just before the restore are kept in a backup.":
+    "बैकअप वापस लाने से ठीक पहले का आपका डेटा और फ़ाइलें एक बैकअप में रखी गई हैं।",
   "The backup was not brought back": "बैकअप वापस नहीं आया",
   "Nothing was changed.": "कुछ नहीं बदला।",
   "Go back to how it was just before?": "ठीक पहले जैसा था, वैसा कर दें?",
-  "Everything changes back to how it was before the backup was brought back.":
-    "सब कुछ वैसा हो जाएगा जैसा बैकअप लाने से पहले था।",
+  "This brings back the backup made just before the last restore.":
+    "इससे वह बैकअप वापस आएगा जो पिछला बैकअप वापस लाने से ठीक पहले बना था।",
   "Go back to how it was": "पहले जैसा कर दें",
   "Go back": "वापस जाएँ",
-  "One change made since then will be gone. A backup of how things are now is made first, so you can come back to it.":
-    "तब से हुआ एक बदलाव चला जाएगा। पहले अभी की हालत का बैकअप बनेगा, ताकि आप उस पर लौट सकें।",
-  "{n} changes made since then will be gone. A backup of how things are now is made first, so you can come back to it.":
-    "तब से हुए {n} बदलाव चले जाएँगे। पहले अभी की हालत का बैकअप बनेगा, ताकि आप उस पर लौट सकें।",
+  "One change made since then will be gone.": "तब से हुआ एक बदलाव चला जाएगा।",
+  "{n} changes made since then will be gone.": "तब से हुए {n} बदलाव चले जाएँगे।",
   "One change was made after this backup.": "इस बैकअप के बाद एक बदलाव हुआ।",
   "{n} changes were made after this backup.": "इस बैकअप के बाद {n} बदलाव हुए।",
   "One other change": "एक और बदलाव",

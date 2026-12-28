@@ -7,6 +7,10 @@ export type InvokeSignins = (
   args: { op: `browser.saved_signins_${Op}`; workspace: string; input: Record<string, string> },
 ) => Promise<unknown>;
 export type SigninEntry = { id: string; revision: string; origin: string; updated_at: number };
+export function hasSigninRevision(entries: readonly SigninEntry[], target: SigninEntry) {
+  return entries.some(({ id, revision }) => id === target.id && revision === target.revision);
+}
+
 type Credentials = { origin: string; username: string; password: string };
 type Problem = "expired" | "conflict" | "invalid" | "limit" | "unavailable";
 type State = {
@@ -259,7 +263,9 @@ export function savedSigninsSession(
         return;
       checking = current;
       try {
-        await list();
+        const entries = await list();
+        // A lock or mutation advances the generation, even while this read is in flight.
+        if (valid(current)) publish({ ...state, entries });
       } catch (reason) {
         if (valid(current)) reset(reason === "expired" ? reason : "unavailable");
       } finally {
@@ -276,10 +282,7 @@ export function savedSigninsSession(
     ) {
       if (state.phase !== "unlocked" || state.pending || !valid(generation)) return;
       const { target } = change;
-      if (
-        target &&
-        !state.entries.some(({ id, revision }) => id === target.id && revision === target.revision)
-      ) {
+      if (target && !hasSigninRevision(state.entries, target)) {
         publish({ ...state, problem: "conflict" });
         return;
       }

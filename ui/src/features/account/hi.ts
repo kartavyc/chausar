@@ -5,6 +5,8 @@ export const hi = {
     "इससे खाता, उसके कोड और उसकी पासकी हमेशा के लिए मिट जाएँगे। सभी डिवाइस पर इस खाते से साइन आउट हो जाएगा।",
   "You have 1 active session.": "आपका 1 सत्र चालू है।",
   "You have {n} active sessions.": "आपके {n} सत्र चालू हैं।",
+  "If you delete this account as the owner on the computer running Chausar, or delete the email account signed in there from a paired device, you permanently delete saved browser sign-ins in every workspace on that computer. You will need to enter the usernames and passwords again. Deleting a different email account from a paired device leaves those sign-ins in place.":
+    "अगर आप Chausar चलाने वाले कंप्यूटर पर मालिक के तौर पर यह खाता मिटाते हैं, या उस कंप्यूटर पर साइन इन किया हुआ ईमेल खाता किसी जुड़े डिवाइस से मिटाते हैं, तो उस कंप्यूटर के सभी कार्यस्थानों से सहेजे गए ब्राउज़र साइन-इन हमेशा के लिए मिट जाएँगे। आपको उपयोगकर्ता नाम और पासवर्ड फिर से भरने होंगे। किसी जुड़े डिवाइस से कोई दूसरा ईमेल खाता मिटाने पर ये साइन-इन बने रहेंगे।",
   "Workspaces, files, device access, other accounts, subscriptions and credits stay as they are.":
     "कार्यस्थान, फ़ाइलें, डिवाइस की पहुँच, दूसरे खाते, सदस्यताएँ और क्रेडिट वैसे ही रहेंगे।",
   "This does not erase backups or records held by email and verification providers. The server keeps delivery receipts and short-term limits on code requests.":

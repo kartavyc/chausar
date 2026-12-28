@@ -89,6 +89,10 @@ it("names the exact account, every device and exclusions in both languages befor
     "reader+one@example.test",
     "every device",
     "2 active sessions",
+    "email account signed in there from a paired device",
+    "saved browser sign-ins in every workspace",
+    "enter the usernames and passwords again",
+    "Deleting a different email account from a paired device leaves those sign-ins in place.",
     "Workspaces",
     "credits",
     "backups",
@@ -97,7 +101,16 @@ it("names the exact account, every device and exclusions in both languages befor
     expect(en).toContain(words);
   prefs.set({ ...original, language: "hi" });
   const hi = view();
-  for (const words of ["reader+one@example.test", "सभी डिवाइस", "2 सत्र", "बैकअप", "क्रेडिट"])
+  for (const words of [
+    "reader+one@example.test",
+    "सभी डिवाइस",
+    "2 सत्र",
+    "सभी कार्यस्थानों से सहेजे गए ब्राउज़र साइन-इन हमेशा के लिए मिट जाएँगे",
+    "उपयोगकर्ता नाम और पासवर्ड फिर से भरने होंगे",
+    "कोई दूसरा ईमेल खाता मिटाने पर ये साइन-इन बने रहेंगे",
+    "बैकअप",
+    "क्रेडिट",
+  ])
     expect(hi).toContain(words);
   expect(state.call).not.toHaveBeenCalled();
 });
@@ -109,11 +122,24 @@ it("waits for the final answer and sends only the reviewed proof after confirmat
   state.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   await confirmDeletion(call, email, proof);
   expect(state.confirm).toHaveBeenCalledWith(
-    expect.objectContaining({ about: expect.stringContaining(email), danger: true }),
+    expect.objectContaining({
+      about: expect.stringContaining(
+        `This deletes ${email} on this server and ends all its sessions. You cannot undo this.`,
+      ),
+      danger: true,
+    }),
+  );
+  expect(state.confirm.mock.lastCall?.[0].about).toContain("enter the usernames and passwords again");
+  expect(state.confirm.mock.lastCall?.[0].about).toContain(
+    "email account signed in there from a paired device",
   );
   expect(call).not.toHaveBeenCalled();
   expect(state.toast).not.toHaveBeenCalled();
+  prefs.set({ ...original, language: "hi" });
   await confirmDeletion(call, email, proof);
+  expect(state.confirm.mock.lastCall?.[0].about).toContain("इसे वापस नहीं लिया जा सकता");
+  expect(state.confirm.mock.lastCall?.[0].about).toContain("उपयोगकर्ता नाम और पासवर्ड फिर से भरने होंगे");
+  expect(state.confirm.mock.lastCall?.[0].about).toContain("किसी जुड़े डिवाइस से मिटाते हैं");
   expect(call).toHaveBeenCalledExactlyOnceWith("account.delete", { ...proof, confirm: true });
   expect(state.toast).toHaveBeenCalledOnce();
 });

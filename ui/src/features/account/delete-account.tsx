@@ -12,6 +12,12 @@ type Props = {
   run: (action: () => Promise<void>) => Promise<void>;
 };
 
+function savedSigninsLoss() {
+  return t(
+    "If you delete this account as the owner on the computer running Chausar, or delete the email account signed in there from a paired device, you permanently delete saved browser sign-ins in every workspace on that computer. You will need to enter the usernames and passwords again. Deleting a different email account from a paired device leaves those sign-ins in place.",
+  );
+}
+
 export function Consequences({ email, count }: { email: string; count: number }) {
   return (
     <div className="space-y-2 break-words">
@@ -22,6 +28,7 @@ export function Consequences({ email, count }: { email: string; count: number })
         )}{" "}
         {tn(count, "You have 1 active session.", "You have {n} active sessions.")}
       </p>
+      <p>{savedSigninsLoss()}</p>
       <p>
         {t("Workspaces, files, device access, other accounts, subscriptions and credits stay as they are.")}
       </p>
@@ -41,9 +48,12 @@ export async function confirmDeletion(
 ) {
   const confirmed = await confirm({
     title: t("Permanently delete this account?"),
-    about: t("This deletes {email} on this server and ends all its sessions. You cannot undo this.", {
-      email,
-    }),
+    about: [
+      t("This deletes {email} on this server and ends all its sessions. You cannot undo this.", {
+        email,
+      }),
+      savedSigninsLoss(),
+    ].join(" "),
     action: t("Delete email account permanently"),
     danger: true,
   });

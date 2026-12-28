@@ -230,21 +230,75 @@ it("refreshes a conflict without keeping typed values or restarting the idle tim
 it("only extends the idle deadline after a successful mutation", async () => {
   vi.useFakeTimers();
   const { native, session } = setup();
+  const updated = { ...sample, revision: "second" };
   native
     .mockResolvedValueOnce(done)
     .mockResolvedValueOnce(listed())
     .mockResolvedValueOnce({ ok: sample })
-    .mockResolvedValueOnce(listed(sample))
+    .mockResolvedValueOnce(listed({ ...credentials, ...updated }))
     .mockResolvedValue(done);
   await session.unlock();
   await vi.advanceTimersByTimeAsync(240_000);
   await session.change({ kind: "save", credentials });
   await vi.advanceTimersByTimeAsync(240_000);
   await session.check();
-  expect(session.getState().phase).toBe("unlocked");
+  expect(session.getState()).toEqual({ phase: "unlocked", entries: [updated] });
   await vi.advanceTimersByTimeAsync(60_000);
   expect(session.getState().phase).toBe("locked");
   expect(session.getState().entries).toEqual([]);
+});
+
+it.each([
+  ["old metadata", listed(sample)],
+  ["a locked result", { ok: { locked: true, entries: [] } }],
+])("ignores a pending check returning %s after a local mutation", async (_, response) => {
+  const { native, session } = setup();
+  const late = Promise.withResolvers<unknown>();
+  const updated = { ...sample, revision: "second" };
+  native
+    .mockResolvedValueOnce(done)
+    .mockResolvedValueOnce(listed(sample))
+    .mockReturnValueOnce(late.promise)
+    .mockResolvedValueOnce({ ok: updated })
+    .mockResolvedValueOnce(listed(updated))
+    .mockResolvedValue(done);
+  try {
+    await session.unlock();
+    const check = session.check();
+    await session.change({ kind: "save", target: sample, credentials });
+    await session.check();
+    late.resolve(response);
+    await check;
+    expect(session.getState()).toEqual({ phase: "unlocked", entries: [updated] });
+    expect(native.mock.calls.map(([, args]) => args.op)).toEqual(
+      ["unlock", "list", "list", "update", "list"].map(method),
+    );
+  } finally {
+    session.lock();
+  }
+});
+
+it("rejects a target removed by a refresh and discards later checks after locking", async () => {
+  const { native, session } = setup();
+  const late = Promise.withResolvers<unknown>();
+  native
+    .mockResolvedValueOnce(done)
+    .mockResolvedValueOnce(listed(sample))
+    .mockResolvedValueOnce(listed())
+    .mockReturnValueOnce(late.promise)
+    .mockResolvedValue(done);
+  await session.unlock();
+  await session.check();
+  await session.change({ kind: "delete", target: sample });
+  expect(session.getState()).toEqual({ phase: "unlocked", entries: [], problem: "conflict" });
+  const check = session.check();
+  session.lock();
+  late.resolve(listed(sample));
+  await check;
+  expect(session.getState()).toEqual({ phase: "locked", entries: [], problem: undefined });
+  expect(native.mock.calls.map(([, args]) => args.op)).toEqual(
+    ["unlock", "list", "list", "list", "lock"].map(method),
+  );
 });
 
 it("discards a response after the profile editor closes and locks before reopening that scope", async () => {
@@ -297,14 +351,8 @@ it("cannot restore mutation metadata after a disconnect or context change", asyn
   expect(native.mock.calls.filter(([, args]) => args.op === method("unlock"))).toHaveLength(1);
 });
 
-it("clears live inputs before an Enter submission and when another profile replaces the editor", async () => {
-  prefs.set({ ...prefs.get(), language: "hi" });
-  const dom = new Document();
-  const native = vi
-    .fn<InvokeSignins>()
-    .mockResolvedValueOnce(done)
-    .mockResolvedValueOnce(listed())
-    .mockResolvedValue(done);
+function mountSignins(native: InvokeSignins) {
+  const dom = Object.assign(new Document(), { hasFocus: () => true });
   const shell = Object.assign(new EventTarget(), {
     HTMLIFrameElement: class {},
     location: page,
@@ -341,6 +389,17 @@ it("clears live inputs before an Enter submission and when another profile repla
   function inputs() {
     return dom.body.find((node) => node.tagName === "INPUT") as (Element & { value: string })[];
   }
+  return { dom, shell, root, show, click, inputs };
+}
+
+it("clears live inputs before an Enter submission and when another profile replaces the editor", async () => {
+  prefs.set({ ...prefs.get(), language: "hi" });
+  const native = vi
+    .fn<InvokeSignins>()
+    .mockResolvedValueOnce(done)
+    .mockResolvedValueOnce(listed())
+    .mockResolvedValue(done);
+  const { dom, root, show, click, inputs } = mountSignins(native);
   try {
     await show("profile-ui-one");
     await click("सहेजे गए साइन-इन");
@@ -395,6 +454,60 @@ it("clears live inputs before an Enter submission and when another profile repla
     await click("सहेजे गए साइन-इन अनलॉक करें");
     expect(dom.body.textContent).toContain("इस डेस्कटॉप पर सहेजे गए साइन-इन उपलब्ध नहीं हैं");
     expect(inputs()).toHaveLength(0);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("refreshes on focus and periodically, clearing only an editor whose target changed", async () => {
+  vi.useFakeTimers();
+  const other = { ...sample, id: "other", origin: "https://other.example.test" };
+  const updated = { ...sample, revision: "second" };
+  const native = vi
+    .fn<InvokeSignins>()
+    .mockResolvedValueOnce(done)
+    .mockResolvedValueOnce(listed(sample))
+    .mockResolvedValueOnce(listed(sample, other))
+    .mockResolvedValueOnce(listed(updated, other))
+    .mockResolvedValueOnce(listed(other))
+    .mockResolvedValue(done);
+  const { dom, shell, root, show, click, inputs } = mountSignins(native);
+  const focus = () => act(async () => void shell.dispatchEvent(new Event("focus")));
+  try {
+    await show("profile-ui-refresh");
+    await click("Saved sign-ins");
+    await click("Unlock saved sign-ins");
+    await click("Replace");
+    const [origin, username, password] = inputs();
+    const fields = [origin!, username!, password!];
+    username!.value = credentials.username;
+    password!.value = credentials.password;
+    password!.focus();
+
+    await focus();
+    expect(dom.body.textContent).toContain(other.origin);
+    expect(inputs()).toEqual(fields);
+    expect(fields.map((field) => field.value)).toEqual([
+      sample.origin,
+      credentials.username,
+      credentials.password,
+    ]);
+    expect(dom.activeElement).toBe(password);
+
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(inputs()).toHaveLength(0);
+    expect(fields.map((field) => field.value)).toEqual(["", "", ""]);
+    expect(dom.activeElement.textContent).toBe("Add sign-in");
+    expect(dom.body.textContent).toContain("That saved sign-in changed or was deleted.");
+
+    await click("Delete");
+    expect(dom.body.textContent).toContain(`Delete the saved sign-in for ${sample.origin}?`);
+    await focus();
+    expect(dom.body.textContent).not.toContain(sample.origin);
+    expect(dom.body.textContent).not.toContain("Delete saved sign-in");
+    expect(native.mock.calls.map(([, args]) => args.op)).toEqual(
+      ["unlock", "list", "list", "list", "list"].map(method),
+    );
   } finally {
     await act(async () => root.unmount());
   }

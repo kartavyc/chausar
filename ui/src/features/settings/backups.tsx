@@ -1,8 +1,7 @@
 /**
  * Backups, and bringing one back. Only the owner sees this: a backup holds every workspace's data
- * and files (never the engine key or sign-ins; docs/operations.md, "Backup and recovery"). The
- * plain list first; opening one says what would be lost and offers to bring it back. The engine
- * makes a backup of now before it does, so there is always a way back.
+ * and files (see docs/operations.md, "Backup and recovery"). Opening a backup explains what
+ * would be lost. Before restoring, the engine makes a backup of the current data and files.
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -54,6 +53,12 @@ const looks: StateWords = {
   damaged: ["trouble", "Damaged"],
 };
 const stateOf = (b: BackupCopy) => (b.problem ? "damaged" : b.checked_at ? "checked" : "unchecked");
+
+function savedSigninsLoss() {
+  return t(
+    "This permanently deletes saved browser sign-ins across all workspaces on the computer running Chausar. Backups cannot recover them. You will need to enter the usernames and passwords again.",
+  );
+}
 
 export function Backups() {
   const owner = useOwner();
@@ -164,10 +169,12 @@ function OneBackup({ b, onClose }: { b: BackupCopy; onClose: () => void }) {
                   lost
                     ? tn(
                         lost,
-                        "One change made since then will be gone. A backup of how things are now is made first, so you can come back to it.",
-                        "{n} changes made since then will be gone. A backup of how things are now is made first, so you can come back to it.",
+                        "One change made since then will be gone.",
+                        "{n} changes made since then will be gone.",
                       )
-                    : t("A backup of how things are now is made first, so you can come back to it."),
+                    : false,
+                  t("A backup of your current data and files is made first, so you can go back to it."),
+                  savedSigninsLoss(),
                   t("Any phone or browser paired since then has to be paired again."),
                 ]
                   .filter(Boolean)
@@ -286,7 +293,7 @@ function LastRestore() {
             })}
           </h3>
           <p className="mt-0.5 text-fg2">
-            {t("What you had just before is kept as a backup, to go back to.")} <Time at={r.at} />
+            {t("Your data and files from just before the restore are kept in a backup.")} <Time at={r.at} />
           </p>
         </>
       ) : (
@@ -308,7 +315,10 @@ function LastRestore() {
             onClick={async () => {
               const yes = await confirm({
                 title: t("Go back to how it was just before?"),
-                about: t("Everything changes back to how it was before the backup was brought back."),
+                about: [
+                  t("This brings back the backup made just before the last restore."),
+                  savedSigninsLoss(),
+                ].join(" "),
                 action: t("Go back"),
                 danger: true,
               });
