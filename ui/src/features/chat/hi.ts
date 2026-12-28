@@ -629,6 +629,7 @@ export const hi = {
   "This selection expired. Select the area again.": "इस चयन का समय बीत गया। हिस्सा फिर चुनें।",
   Discard: "हटाएँ",
   "Ask about screen": "स्क्रीन के बारे में पूछें",
+  "Select an area": "स्क्रीन का हिस्सा चुनें",
   "Screen selection": "चुना हुआ स्क्रीन का हिस्सा",
   "Add a question": "सवाल जोड़ें",
   "Undo cover": "पिछला पर्दा हटाएँ",

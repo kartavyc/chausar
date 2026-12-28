@@ -30,7 +30,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mount(available: boolean, shortcut = false) {
+async function mount(available: boolean, shortcut = false, prompt = false) {
   vi.useFakeTimers();
   const page = new Document();
   const create = page.createElement.bind(page);
@@ -76,7 +76,9 @@ async function mount(available: boolean, shortcut = false) {
     expect(button).toBeDefined();
     await act(async () => void dispatch(host, button, "click", { button: 0 }));
   };
-  await act(async () => root.render(<AskScreen shortcut={shortcut} disabled={false} attach={attach} />));
+  await act(async () =>
+    root.render(<AskScreen shortcut={shortcut} prompt={prompt} disabled={false} attach={attach} />),
+  );
   await act(async () => vi.advanceTimersByTimeAsync(1));
   return { host, invoke, draw, attach, click, close: () => act(() => root.unmount()) };
 }
@@ -110,6 +112,17 @@ it("cancels and discards locally without retrying or calling Mac permission cont
   await screen.click("Ask about screen");
   await screen.click("Discard");
   expect(screen.invoke.mock.calls).toEqual([["select_screen"], ["select_screen"]]);
+  expect(screen.attach).not.toHaveBeenCalled();
+  await screen.close();
+});
+
+it("waits for an explicit area selection in the tray conversation", async () => {
+  const screen = await mount(true, false, true);
+  expect(screen.invoke).not.toHaveBeenCalled();
+  expect(screen.attach).not.toHaveBeenCalled();
+  await screen.click("Select an area");
+  expect(screen.invoke.mock.calls).toEqual([["select_screen"]]);
+  await screen.click("Discard");
   expect(screen.attach).not.toHaveBeenCalled();
   await screen.close();
 });

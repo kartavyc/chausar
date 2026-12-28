@@ -49,10 +49,12 @@ function paint(ctx: CanvasRenderingContext2D, image: HTMLImageElement, masks: Ma
 
 export function AskScreen({
   shortcut,
+  prompt,
   disabled,
   attach,
 }: {
   shortcut: boolean;
+  prompt?: boolean;
   disabled: boolean;
   attach: (file: File, question: string) => void;
 }) {
@@ -179,14 +181,20 @@ export function AskScreen({
       {command && new URLSearchParams(location.search).get("compact") === "1" && (
         <CommandKey command={command} />
       )}
-      <IconButton
-        data-screen-selection=""
-        icon={Scan}
-        shortcut={command?.shortcut}
-        label={t("Ask about screen")}
-        disabled={disabled || busy}
-        onClick={() => void pick()}
-      />
+      {prompt ? (
+        <Button data-screen-selection="" icon={Scan} disabled={disabled || busy} onClick={() => void pick()}>
+          {t("Select an area")}
+        </Button>
+      ) : (
+        <IconButton
+          data-screen-selection=""
+          icon={Scan}
+          shortcut={command?.shortcut}
+          label={t("Ask about screen")}
+          disabled={disabled || busy}
+          onClick={() => void pick()}
+        />
+      )}
       {help && (
         <Dialog
           open

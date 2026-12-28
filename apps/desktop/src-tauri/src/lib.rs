@@ -460,7 +460,10 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Opti
                 (0, 0, 0) => "Nothing running".to_string(),
                 _ => format!("{running} running, {queued} waiting, {needs} need you"),
             };
+            let checked = std::time::Instant::now();
+            let connection = e.connection();
             let sessions = e.call("computer.sessions", json!({}));
+            tray::observe(&app, connection, sessions.as_ref(), checked);
             #[cfg(target_os = "macos")]
             if let Some(reading) = sessions.as_ref() {
                 activity::mac::sharing(&app, reading);
@@ -510,6 +513,7 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Opti
             }
             round = round.wrapping_add(1);
         } else {
+            tray::observe(&app, None, None, std::time::Instant::now());
             #[cfg(target_os = "macos")]
             activity::mac::publish(&app, None);
         }
@@ -599,9 +603,9 @@ pub fn run() {
             app.manage(awake::mac::Control::new(&app.state::<Arc<Engine>>().home));
             let status = MenuItem::with_id(app, "status", "Starting", false, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "Open Chausar", true, None::<&str>)?;
-            #[cfg(desktop)]
             let screen =
                 MenuItem::with_id(app, "ask-screen", "Ask about screen…", screen::available(), None::<&str>)?;
+            let sessions = tray::install(app.handle(), screen.clone())?;
             let new = MenuItem::with_id(app, "new", "New window", true, None::<&str>)?;
             let compact = MenuItem::with_id(app, "compact", "Agent dock", true, Some(SHORTCUT))?;
             #[cfg(desktop)]
@@ -631,7 +635,6 @@ pub fn run() {
                     &sep()?,
                     &open,
                     &new,
-                    #[cfg(desktop)]
                     &screen,
                     &compact,
                     &sep()?,
@@ -646,6 +649,7 @@ pub fn run() {
             screen_key::desktop::install(app.handle(), &menu)?;
             #[cfg(target_os = "macos")]
             activity::mac::install(app.handle(), &menu, &app.state::<Arc<Engine>>().home)?;
+            menu.insert(&sessions, 2)?;
             let login2 = login.clone();
             TrayIconBuilder::with_id("chausar")
                 .icon_templated(tray::idle_icon())
@@ -656,7 +660,7 @@ pub fn run() {
                     #[cfg(desktop)]
                     "screen-key" => screen_key::desktop::toggle(app),
                     #[cfg(desktop)]
-                    "ask-screen" => screen_key::desktop::ask(app),
+                    "ask-screen" => tray::ask(app),
                     #[cfg(target_os = "macos")]
                     "strip" => activity::mac::toggle(app),
                     "stop-computer" => computer::stop(app),
@@ -674,10 +678,12 @@ pub fn run() {
                             let _ = login2.set_checked(a.is_enabled().unwrap_or(!on));
                         }
                     }
-                    #[cfg(target_os = "macos")]
-                    id => selection_reader::menu_event(app, id),
-                    #[cfg(not(target_os = "macos"))]
-                    _ => {}
+                    id => {
+                        if !tray::open_session(app, id) {
+                            #[cfg(target_os = "macos")]
+                            selection_reader::menu_event(app, id);
+                        }
+                    }
                 })
                 .build(app)?;
             #[cfg(desktop)]

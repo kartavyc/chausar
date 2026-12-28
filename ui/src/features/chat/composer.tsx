@@ -149,10 +149,11 @@ export function Composer({
   const areaKey = draftArea.startsWith("new:") ? "new" : draftArea;
   const privateSide = isMessageSide(conversation);
   const sideStatusId = useId();
-  // A shortcut opens its own question. Never merge it with an existing draft,
+  // A screen question opens its own draft. Never merge it with an existing draft,
   // or copy the question to shared storage before the owner decides to send.
+  const trayScreen = areaKey === "new" && !!window.__CHAUSAR_TRAY_SCREEN__;
   const [scratch] = useState(() =>
-    privateSide || (areaKey === "new" && window.__CHAUSAR_SCREEN__) ? draftStore(null) : null,
+    privateSide || (areaKey === "new" && window.__CHAUSAR_SCREEN__) || trayScreen ? draftStore(null) : null,
   );
   const draftSource = scratch ?? draftStore(draftKey);
   const draft = useStore(draftSource);
@@ -1044,7 +1045,13 @@ export function Composer({
                   />
                 </>
               )}
-              <AskScreen shortcut={!!scratch} key={draftKey} disabled={sending} attach={attachSelection} />
+              <AskScreen
+                shortcut={!!scratch && !trayScreen}
+                prompt={trayScreen}
+                key={draftKey}
+                disabled={sending}
+                attach={attachSelection}
+              />
               {owner && !scratch && (
                 <ElementPicker
                   key={"element" + draftKey}

@@ -27,6 +27,7 @@ pub fn desktop_menu(window: tauri::WebviewWindow, available: Available) -> Resul
             return Err("local");
         }
         if available.desk {
+            crate::tray::language(&window, available.hindi);
             crate::recovery::language(window.app_handle(), available.hindi);
             crate::activity::mac::language(window.app_handle(), available.hindi);
             crate::selection_reader::language(window.app_handle(), available.hindi);
@@ -39,6 +40,9 @@ pub fn desktop_menu(window: tauri::WebviewWindow, available: Available) -> Resul
     {
         if crate::dock::is_dock(window.label()) || !window.is_focused().unwrap_or(false) {
             return Err("local");
+        }
+        if available.desk {
+            crate::tray::language(&window, available.hindi);
         }
         crate::screen_key::desktop::menu(&window, available.hindi, available.recording);
         Ok(())

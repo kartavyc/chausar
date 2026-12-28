@@ -35,7 +35,6 @@ type MenuBridge = {
 };
 
 function bridge() {
-  if (!isMac && !canPickScreen()) return;
   const api = window.__TAURI__ as MenuBridge | undefined;
   const label = api?.webview?.getCurrentWebview().label;
   if (!label || !/^main(-\d+)?$/.test(label) || !api?.core || !api.event?.listen) return;

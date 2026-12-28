@@ -6,6 +6,7 @@ import { watchPrefs } from "./kit/prefs";
 import { App } from "./shell/app";
 import { Broken, Catch } from "./shell/broken";
 import { listenToDesktop } from "./shell/desktop";
+import { openDesktopTray } from "./shell/desktop-tray";
 import { loadFeatures } from "./shell/features";
 import "./styles/base.css";
 
@@ -13,8 +14,9 @@ const root = document.getElementById("root");
 // A start that breaks, or a shell that throws while drawing, shows plain words and a way on,
 // never an empty window.
 try {
-  boot();
+  boot({ windowOnly: window.__CHAUSAR_TRAY_WINDOW__ });
   watchPrefs();
+  openDesktopTray();
   listenToDesktop(rememberBeforeChatLink);
   await loadFeatures();
   if (root)

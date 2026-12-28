@@ -26,6 +26,7 @@ export function NewChat() {
 }
 
 function ComposeTo() {
+  const trayScreen = !!window.__CHAUSAR_TRAY_SCREEN__;
   const { team, lead, query, picked, setPicked, area } = useNewChat();
   const [text, setText] = useQueryValue("text");
   const key = useDraftKey(area);
@@ -83,15 +84,17 @@ function ComposeTo() {
     >
       <div className="mx-auto my-auto w-full max-w-[42rem] py-5 [&_textarea]:min-h-20">
         <h2 className="mb-5 text-[2rem] leading-tight tracking-tight font-semibold text-balance narrow:px-1">
-          {only && !only.lead
-            ? t("What should {name} work on?", { name: agentName(only) })
-            : t("What should we work on?")}
+          {trayScreen
+            ? t("Ask about screen")
+            : only && !only.lead
+              ? t("What should {name} work on?", { name: agentName(only) })
+              : t("What should we work on?")}
         </h2>
         <div className="flex flex-wrap items-center justify-between gap-1">
           <Audience />
           {writes && <ImportChat agents={chosen} />}
         </div>
-        {writes && (
+        {writes && !trayScreen && (
           <DraftOffer
             area={area}
             after={(file) => {
@@ -125,6 +128,7 @@ function ComposeTo() {
           />
         )}
         {writes &&
+          !trayScreen &&
           showStarters &&
           (only && !only.lead ? (
             <FirstTask

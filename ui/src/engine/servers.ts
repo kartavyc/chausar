@@ -151,7 +151,7 @@ function takePaired() {
   localStorage.removeItem(PAIRED);
 }
 
-export function boot() {
+export function boot({ windowOnly = false } = {}) {
   // Earlier built-in pages kept private health and approval snapshots here.
   for (const key of ["health", "approvals"]) localStorage.removeItem("chausar.cache." + key);
   takePaired();
@@ -160,7 +160,8 @@ export function boot() {
     const dock = new URLSearchParams(window.location.search).get("compact") === "1";
     // A blocked choice still belongs to the other window. Opening the dock
     // must not make its workspace path resolve on a different engine.
-    addServer(window.__CHAUSAR__, !dock || !selectedServer(servers.get()));
+    const host = addServer(window.__CHAUSAR__, !windowOnly && (!dock || !selectedServer(servers.get())));
+    if (windowOnly) selectComputer(host);
   }
   // Out of the address bar and the history at once, whatever comes of it.
   if (new URLSearchParams(window.location.search).has(chatLinkParameter)) {
