@@ -10,13 +10,14 @@ import {
 } from "react";
 import { screenAccess, ScreenAccess, ScreenHint } from "../settings/media-access";
 import { useWorkspace } from "@/engine";
+import { canPickScreen } from "@/shell/screen-picker";
 import { CommandKey, useCommands } from "@/shell/commands";
 import { t } from "@/i18n";
 import { Button, Dialog, IconButton, isMac, toast } from "@/kit";
 
 declare global {
   interface Window {
-    /** Only the new local window the Mac shortcut opened, never a URL parameter. */
+    /** Only the new local window the desktop shortcut opened, never a URL parameter. */
     __CHAUSAR_SCREEN__?: boolean;
   }
 }
@@ -81,9 +82,26 @@ export function AskScreen({
     [drag, image, masks],
   );
 
+  // The native picker itself takes focus. Only start guarding the preview
+  // once it is open. A lock, minimize or app switch also cancels a pending export.
+  const discardPreview = useEffectEvent(() => reset());
+  useEffect(() => {
+    if (isMac || !image) return;
+    const discard = () => discardPreview();
+    const visibility = () => {
+      if (document.hidden) discard();
+    };
+    window.addEventListener("blur", discard);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      window.removeEventListener("blur", discard);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [image]);
+
   const loadSelection = useEffectEvent(() => pick(true));
   useEffect(() => {
-    if (!shortcut || !invoke || !isMac || !window.__CHAUSAR_SCREEN__) return;
+    if (!shortcut || !invoke || !canPickScreen() || !window.__CHAUSAR_SCREEN__) return;
     // Wait for React to finish mounting before consuming a one-use selection.
     const timer = window.setTimeout(() => {
       if (!window.__CHAUSAR_SCREEN__) return;
@@ -93,7 +111,7 @@ export function AskScreen({
     return () => window.clearTimeout(timer);
   }, [shortcut, invoke]);
 
-  if (!invoke || !isMac) return null;
+  if (!invoke || !canPickScreen()) return null;
   function reset() {
     ticket.current++;
     setBusy(false);
@@ -115,7 +133,8 @@ export function AskScreen({
       if (!data.byteLength) {
         // Escape normally returns an empty selection. Mac permission failures
         // can look the same. Never repeat the capture or assume access failed.
-        if (!fromShortcut && (await screenAccess()) === false && current === ticket.current) setHelp(true);
+        if (isMac && !fromShortcut && (await screenAccess()) === false && current === ticket.current)
+          setHelp(true);
         return;
       }
       const url = URL.createObjectURL(new Blob([data], { type: "image/png" }));
@@ -172,7 +191,11 @@ export function AskScreen({
         <Dialog
           open
           title={t("Ask about screen")}
-          about={t("Could not select that area. Check Mac screen recording access or try a smaller area.")}
+          about={
+            isMac
+              ? t("Could not select that area. Check Mac screen recording access or try a smaller area.")
+              : t("Unlock this computer and drag over a smaller area on one screen.")
+          }
           onOpenChange={(open) => {
             if (!open) reset();
           }}

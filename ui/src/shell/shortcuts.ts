@@ -53,7 +53,18 @@ export function shortcutProblem(id: string, combo: string, { mac, desktop }: Pla
     return "reserved";
 }
 
-export function screenShortcutProblem(combo: string) {
+export function screenShortcutProblem(combo: string, mac = true) {
+  if (!mac) {
+    const problem = shortcutProblem("screen.global", combo, { mac, desktop: true });
+    if (problem) return problem;
+    // Ctrl+Alt can be AltGr. Leave Ctrl alone for editing and Alt+Space for the window menu.
+    if (
+      !/^((mod|alt)\+)?(shift\+)?f([1-9]|1\d|20)$/.test(combo) &&
+      !/^(alt\+(shift\+)?|mod\+shift\+)[a-z]$/.test(combo)
+    )
+      return "invalid";
+    return;
+  }
   if (combo === "mod+alt+shift+r") return "Read selected text";
   if (["mod+space", "ctrl+space", "mod+ctrl+space"].includes(combo)) return "reserved";
   const problem = shortcutProblem("screen.global", combo, { mac: true, desktop: true });

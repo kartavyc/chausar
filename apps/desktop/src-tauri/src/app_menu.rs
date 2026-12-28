@@ -29,12 +29,20 @@ pub fn desktop_menu(window: tauri::WebviewWindow, available: Available) -> Resul
         if available.desk {
             crate::activity::mac::language(window.app_handle(), available.hindi);
             crate::selection_reader::language(window.app_handle(), available.hindi);
-            crate::screen_key::mac::language(window.app_handle(), available.hindi);
+            crate::screen_key::desktop::language(window.app_handle(), available.hindi);
         }
         window.state::<mac::Items>().set(available);
         Ok(())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(target_os = "linux", windows))]
+    {
+        if crate::dock::is_dock(window.label()) || !window.is_focused().unwrap_or(false) {
+            return Err("local");
+        }
+        crate::screen_key::desktop::menu(&window, available.hindi, available.recording);
+        Ok(())
+    }
+    #[cfg(not(desktop))]
     {
         let _ = (window, available);
         Err("unsupported")
@@ -192,7 +200,7 @@ pub mod mac {
                 match id {
                     "mac-quit" => quit(app),
                     "mac-stop" => computer::stop(app),
-                    "mac-screen" => screen_key::mac::ask(app),
+                    "mac-screen" => screen_key::desktop::ask(app),
                     "mac-open" => show_main(app),
                     "mac-window" => new_window(app, WebviewUrl::default()),
                     "mac-larger" | "mac-smaller" | "mac-reset" => app.state::<Items>().zoom(app, id),

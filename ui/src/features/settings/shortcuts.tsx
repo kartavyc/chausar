@@ -121,7 +121,7 @@ export function Shortcuts() {
     if (!screen.status || screen.busy) return;
     const combo = args.combo ?? screen.status.combo;
     if (args.enabled !== false) {
-      const reason = screenShortcutProblem(combo);
+      const reason = screenShortcutProblem(combo, isMac);
       if (reason) return showProblem(globalId, issue(reason));
       const other = commands.find((c) => (resetAll ? c.defaultShortcut : c.shortcut) === combo);
       if (other) return showProblem(globalId, usedBy(other.title));
@@ -141,7 +141,7 @@ export function Shortcuts() {
             ? t("Quit Chausar to release this shortcut.")
             : reason === "invalid"
               ? invalid()
-              : t("The shortcut setting could not be saved on this Mac."),
+              : t("The shortcut setting could not be saved on this computer."),
       );
     }
   };

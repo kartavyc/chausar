@@ -101,6 +101,24 @@ describe("shortcut preferences", () => {
     expect(shortcutProblem("chat.screen", "mod+shift+j", mac)).toBeUndefined();
   });
 
+  it("allows Alt+Q on Windows and X11 while protecting AltGr, dock, stop and window keys", () => {
+    expect(screenShortcutProblem("alt+q", true)).toBeTruthy();
+    for (const key of ["alt+q", "alt+shift+j", "mod+shift+j", "f20", "mod+f7"])
+      expect(screenShortcutProblem(key, false), key).toBeUndefined();
+    for (const key of [
+      "alt+f4",
+      "alt+shift+s",
+      "mod+shift+space",
+      "mod+alt+q",
+      "mod+c",
+      "ctrl+q",
+      "q",
+      "f21",
+      "alt+space",
+    ])
+      expect(screenShortcutProblem(key, false), key).toBeTruthy();
+  });
+
   it("validates Mac screen shortcut chords before asking the operating system for them", () => {
     expect(screenShortcutProblem("mod+shift+space")).toBe("Agent dock");
     expect(screenShortcutProblem("mod+alt+shift+r")).toBe("Read selected text");

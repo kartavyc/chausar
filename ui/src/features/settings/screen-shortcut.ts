@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import { canPickScreen } from "@/shell/screen-picker";
 import { isMac } from "@/kit";
 
-export const defaultScreenShortcut = "mod+alt+shift+s";
+export const defaultScreenShortcut = isMac ? "mod+alt+shift+s" : "alt+q";
 export const screenShortcutName = "Ask about screen from any app";
 type Status = { combo: string; enabled: boolean };
 type Shell = { core?: { invoke: (command: string, args?: Partial<Status>) => Promise<Status> } };
@@ -12,13 +13,13 @@ function isStatus(value: unknown): value is Status {
   return typeof status.combo === "string" && typeof status.enabled === "boolean";
 }
 
-/** The Mac owns this device preference, including changes from the menu and other windows. */
+/** The desktop owns this device preference, including changes from the menu and other windows. */
 export function useScreenShortcut() {
   const invoke = (window.__TAURI__ as Shell | undefined)?.core?.invoke;
   const [status, setStatus] = useState<Status>();
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!isMac || !invoke) return;
+    if (!canPickScreen() || !invoke) return;
     let closed = false;
     const accept = (value: unknown) => {
       if (!closed && isStatus(value)) setStatus(value);
@@ -43,7 +44,7 @@ export function useScreenShortcut() {
   }, [invoke]);
 
   const change = async (args: Partial<Status>) => {
-    if (!invoke || !status || !isMac) return;
+    if (!invoke || !status || !canPickScreen()) return;
     setBusy(true);
     try {
       const next = await invoke("screen_shortcut", args);

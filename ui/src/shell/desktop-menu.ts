@@ -3,6 +3,7 @@ import { useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { dismissToast, toast } from "@/kit/toast";
 import { prefs } from "@/kit/prefs";
+import { canPickScreen } from "@/shell/screen-picker";
 import { isMac } from "@/kit/format";
 import { store, useStore } from "@/kit/store";
 import type { Command } from "./feature";
@@ -34,7 +35,7 @@ type MenuBridge = {
 };
 
 function bridge() {
-  if (!isMac) return;
+  if (!isMac && !canPickScreen()) return;
   const api = window.__TAURI__ as MenuBridge | undefined;
   const label = api?.webview?.getCurrentWebview().label;
   if (!label || !/^main(-\d+)?$/.test(label) || !api?.core || !api.event?.listen) return;
@@ -45,7 +46,7 @@ function bridge() {
 const recording = store(null, { on: false });
 export function useMenuKeyCapture(on: boolean) {
   useEffect(() => {
-    if (!on || !isMac) return;
+    if (!on || (!isMac && !canPickScreen())) return;
     recording.set({ on: true });
     return () => recording.set({ on: false });
   }, [on]);
@@ -141,7 +142,7 @@ export function useDesktopMenu(commands: Command[]) {
   }, [path]);
   useEffect(() => {
     const shell = bridge();
-    if (!shell) return;
+    if (!shell || !isMac) return;
     let closed = false;
     const stop = shell
       .listen(

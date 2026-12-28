@@ -1,11 +1,18 @@
 use std::fs;
 use std::path::Path;
 
+#[cfg(target_os = "macos")]
 const DEFAULT: &str = "mod+alt+shift+s";
+#[cfg(not(target_os = "macos"))]
+const DEFAULT: &str = "alt+q";
 const PREF: &str = "screen-shortcut-v1";
+#[cfg(target_os = "macos")]
 const COMMAND: u32 = 1 << 8;
+#[cfg(target_os = "macos")]
 const SHIFT: u32 = 1 << 9;
+#[cfg(target_os = "macos")]
 const OPTION: u32 = 1 << 11;
+#[cfg(target_os = "macos")]
 const CONTROL: u32 = 1 << 12;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,11 +99,54 @@ impl Binding {
 
 pub(super) struct Combination {
     pub accelerator: String,
+    #[cfg(target_os = "macos")]
     pub key_code: u32,
+    #[cfg(target_os = "macos")]
     pub modifiers: u32,
 }
 
 impl Combination {
+    #[cfg(not(target_os = "macos"))]
+    pub fn parse(combo: &str) -> Option<Self> {
+        // Ctrl+Alt can produce text via AltGr. Keep Ctrl alone for editing.
+        let (prefix, key) = combo.rsplit_once('+').unwrap_or(("", combo));
+        let native = match prefix {
+            "" => "",
+            "mod" => "Ctrl+",
+            "shift" => "Shift+",
+            "mod+shift" => "Ctrl+Shift+",
+            "alt" => "Alt+",
+            "alt+shift" => "Alt+Shift+",
+            _ => return None,
+        };
+        let function = key
+            .strip_prefix('f')
+            .and_then(|n| n.parse::<u8>().ok())
+            .is_some_and(|n| (1..=20).contains(&n) && key == format!("f{n}"));
+        let letter =
+            matches!(prefix, "alt" | "alt+shift" | "mod+shift") && matches!(key.as_bytes(), [b'a'..=b'z']);
+        if (!function && !letter)
+            || combo.starts_with('+')
+            || matches!(
+                combo,
+                "alt+f4"
+                    | "alt+shift+s"
+                    | "mod+shift+c"
+                    | "mod+shift+g"
+                    | "mod+shift+q"
+                    | "mod+shift+r"
+                    | "mod+shift+t"
+                    | "mod+shift+v"
+                    | "mod+shift+w"
+                    | "mod+shift+z"
+            )
+        {
+            return None;
+        }
+        Some(Self { accelerator: format!("{native}{key}") })
+    }
+
+    #[cfg(target_os = "macos")]
     pub fn parse(combo: &str) -> Option<Self> {
         // The renderer records one base key and canonical modifiers. Keep the native
         // input narrow, including when reading an old or hand-edited preference.
@@ -179,6 +229,29 @@ mod tests {
     use std::cell::RefCell;
 
     #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn physical_keys_on_windows_and_x11_keep_dock_stop_and_editing_available() {
+        assert_eq!(Combination::parse(DEFAULT).unwrap().accelerator, "Alt+q");
+        assert_eq!(Combination::parse("mod+shift+j").unwrap().accelerator, "Ctrl+Shift+j");
+        for combo in [
+            "q",
+            "+f3",
+            "ctrl+q",
+            "alt+f4",
+            "alt+shift+s",
+            "mod+shift+space",
+            "mod+alt+j",
+            "mod+c",
+            "alt+q\n",
+            "f01",
+            "f21",
+        ] {
+            assert!(Combination::parse(combo).is_none(), "{combo}");
+        }
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
     fn canonical_keys_map_to_the_same_accelerator_and_mac_key() {
         let key = Combination::parse(DEFAULT).unwrap();
         assert_eq!(key.accelerator, "Cmd+Alt+Shift+s");

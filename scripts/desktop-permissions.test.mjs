@@ -17,7 +17,7 @@ test("only the app windows can subscribe, unsubscribe and read notification perm
     read("capabilities/default.json"),
   );
   assert.equal(identifier, "default");
-  assert.deepEqual(windows.sort(), ["compact", "main", "main-*"]);
+  assert.deepEqual(windows.sort(), ["compact", "compact-*", "main", "main-*"]);
   // The notification plugin reads permission on startup. Native Rust code
   // handles delivery, dialogs, shortcut setup, opening links and updating.
   assert.deepEqual(permissions.sort(), [

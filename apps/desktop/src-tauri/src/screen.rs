@@ -1,24 +1,43 @@
 //! A local file picker for pixels. No supplied path, rectangle, or noninteractive capture.
 //! The webview draws opaque masks and attaches the flattened result only on request.
-#[tauri::command]
-pub async fn select_screen(window: tauri::WebviewWindow) -> Result<tauri::ipc::Response, ()> {
+#[cfg(any(target_os = "linux", windows))]
+mod area;
+#[cfg(any(target_os = "linux", windows))]
+pub use area::{available, unlocked};
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn available() -> bool {
+    cfg!(target_os = "macos")
+}
+
+#[cfg(desktop)]
+pub fn select(app: &tauri::AppHandle, source: Option<&tauri::WebviewWindow>) -> Result<Vec<u8>, ()> {
     #[cfg(target_os = "macos")]
     {
-        let url = window.url().map_err(|_| ())?;
-        if url.scheme() != "tauri"
-            || url.host_str() != Some("localhost")
+        let _ = source;
+        mac::select(app)
+    }
+    #[cfg(any(target_os = "linux", windows))]
+    area::select(app, source)
+}
+
+#[tauri::command]
+pub async fn select_screen(window: tauri::WebviewWindow) -> Result<tauri::ipc::Response, ()> {
+    #[cfg(desktop)]
+    {
+        use tauri::Manager;
+        if !crate::permissions::local(window.label(), &window.url().map_err(|_| ())?)
             || !window.is_focused().unwrap_or(false)
+            || !window.is_visible().unwrap_or(false)
+            || window.is_minimized().unwrap_or(true)
         {
             return Err(());
         }
-        use tauri::Manager;
-        let app = window.app_handle().clone();
-        tauri::async_runtime::spawn_blocking(move || mac::select(&app))
+        tauri::async_runtime::spawn_blocking(move || select(window.app_handle(), Some(&window)))
             .await
             .map_err(|_| ())?
             .map(tauri::ipc::Response::new)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(desktop))]
     {
         let _ = window;
         Err(())

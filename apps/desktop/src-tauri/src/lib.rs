@@ -69,9 +69,10 @@ fn init_script(app: &AppHandle) -> String {
     let engine = app.state::<Arc<Engine>>();
     let link = engine.conn().map(|c| desktop_link(&engine, c));
     permissions::local_script(&format!(
-        "var s=sessionStorage.getItem('chausar.link');var l=s?JSON.parse(s):{};if(l)window.__CHAUSAR__=l;window.__CHAUSAR_ELEMENT_PICKER__={};",
+        "var s=sessionStorage.getItem('chausar.link');var l=s?JSON.parse(s):{};if(l)window.__CHAUSAR__=l;window.__CHAUSAR_ELEMENT_PICKER__={};window.__CHAUSAR_SCREEN_PICKER__={};",
         link.map(|l| l.to_string()).unwrap_or_else(|| "null".into()),
-        cfg!(target_os = "macos")
+        cfg!(target_os = "macos"),
+        screen::available()
     ))
 }
 fn window<'a>(
@@ -592,8 +593,9 @@ pub fn run() {
             app.manage(awake::mac::Control::new(&app.state::<Arc<Engine>>().home));
             let status = MenuItem::with_id(app, "status", "Starting", false, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "Open Chausar", true, None::<&str>)?;
-            #[cfg(target_os = "macos")]
-            let screen = MenuItem::with_id(app, "ask-screen", "Ask about screen…", true, None::<&str>)?;
+            #[cfg(desktop)]
+            let screen =
+                MenuItem::with_id(app, "ask-screen", "Ask about screen…", screen::available(), None::<&str>)?;
             let new = MenuItem::with_id(app, "new", "New window", true, None::<&str>)?;
             let compact = MenuItem::with_id(app, "compact", "Agent dock", true, Some(SHORTCUT))?;
             #[cfg(desktop)]
@@ -623,7 +625,7 @@ pub fn run() {
                     &sep()?,
                     &open,
                     &new,
-                    #[cfg(target_os = "macos")]
+                    #[cfg(desktop)]
                     &screen,
                     &compact,
                     &sep()?,
@@ -634,8 +636,8 @@ pub fn run() {
                     &quit_item,
                 ],
             )?;
-            #[cfg(target_os = "macos")]
-            screen_key::mac::install(app.handle(), &menu)?;
+            #[cfg(desktop)]
+            screen_key::desktop::install(app.handle(), &menu)?;
             #[cfg(target_os = "macos")]
             activity::mac::install(app.handle(), &menu, &app.state::<Arc<Engine>>().home)?;
             let login2 = login.clone();
@@ -645,10 +647,10 @@ pub fn run() {
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(move |app, ev| match ev.id().as_ref() {
-                    #[cfg(target_os = "macos")]
-                    "screen-key" => screen_key::mac::toggle(app),
-                    #[cfg(target_os = "macos")]
-                    "ask-screen" => screen_key::mac::ask(app),
+                    #[cfg(desktop)]
+                    "screen-key" => screen_key::desktop::toggle(app),
+                    #[cfg(desktop)]
+                    "ask-screen" => screen_key::desktop::ask(app),
                     #[cfg(target_os = "macos")]
                     "strip" => activity::mac::toggle(app),
                     "stop-computer" => computer::stop(app),
@@ -721,8 +723,9 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 {
                     picture::mac::end_source(window.label());
-                    screen_key::mac::close(window);
                 }
+                #[cfg(desktop)]
+                screen_key::desktop::close(window);
             }
             // Closing the main window hides it: work carries on and the menu bar item stays.
             WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {

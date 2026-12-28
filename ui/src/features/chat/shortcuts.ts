@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp, Search, SquarePen } from "lucide-react";
+import { canPickScreen } from "@/shell/screen-picker";
 import { isMac } from "@/kit/format";
 import { typing } from "@/kit/keys";
 import type { Command } from "@/shell/feature";
@@ -100,7 +101,7 @@ const screenCommand: Command = {
   run: () => screenSelection()?.click(),
 };
 export const chatActions: Command[] = [
-  ...(typeof window !== "undefined" && window.__TAURI__ && isMac ? [screenCommand] : []),
+  ...(canPickScreen() ? [screenCommand] : []),
   {
     id: "voice.field",
     title: "Dictate into this field",

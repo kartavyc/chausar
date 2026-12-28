@@ -3,10 +3,10 @@
 use tauri::WebviewWindow;
 
 fn local(window: &WebviewWindow) -> bool {
-    window.url().is_ok_and(|u| u.scheme() == "tauri" && u.host_str() == Some("localhost"))
+    window.url().is_ok_and(|u| crate::permissions::local(window.label(), &u))
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(desktop)]
 mod binding;
 
 #[derive(Clone, serde::Serialize)]
@@ -21,7 +21,7 @@ pub async fn screen_shortcut(
     enabled: Option<bool>,
     combo: Option<String>,
 ) -> Result<ShortcutStatus, &'static str> {
-    #[cfg(target_os = "macos")]
+    #[cfg(desktop)]
     {
         use tauri::{Manager, async_runtime};
         let (send, mut receive) = async_runtime::channel(1);
@@ -30,18 +30,21 @@ pub async fn screen_shortcut(
             .run_on_main_thread(move || {
                 let result = if !local(&source)
                     || (enabled.is_some() || combo.is_some())
-                        && (crate::dock::is_dock(source.label()) || !source.is_focused().unwrap_or(false))
+                        && (crate::dock::is_dock(source.label())
+                            || !source.is_focused().unwrap_or(false)
+                            || !source.is_visible().unwrap_or(false)
+                            || source.is_minimized().unwrap_or(true))
                 {
                     Err("local")
                 } else {
-                    mac::configure(source.app_handle(), enabled, combo)
+                    desktop::configure(source.app_handle(), enabled, combo)
                 };
                 let _ = send.try_send(result);
             })
             .map_err(|_| "local")?;
         receive.recv().await.ok_or("local")?
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(desktop))]
     {
         let _ = (window, enabled, combo);
         Err("unsupported")
@@ -49,25 +52,36 @@ pub async fn screen_shortcut(
 }
 
 #[tauri::command]
-pub fn take_screen_selection(window: WebviewWindow) -> Result<tauri::ipc::Response, ()> {
+pub async fn take_screen_selection(window: WebviewWindow) -> Result<tauri::ipc::Response, ()> {
     if !local(&window) {
         return Err(());
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(desktop)]
     {
         use tauri::Manager;
         let app = window.app_handle();
-        let bytes = app.state::<mac::Switch>().take(window.label()).ok_or(())?;
+        #[cfg(any(target_os = "linux", windows))]
+        if !tauri::async_runtime::spawn_blocking(crate::screen::unlocked).await.unwrap_or(false)
+            || !window.is_visible().unwrap_or(false)
+            || window.is_minimized().unwrap_or(true)
+            || !local(&window)
+        {
+            drop(app.state::<desktop::Switch>().take(window.label()));
+            return Err(());
+        }
+        // Check expiry and revocation after the session probe, which can take time.
+        let bytes = app.state::<desktop::Switch>().take(window.label()).ok_or(())?;
         Ok(tauri::ipc::Response::new(bytes))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(desktop))]
     Err(())
 }
 
-#[cfg(target_os = "macos")]
-pub mod mac {
+#[cfg(desktop)]
+pub mod desktop {
     use super::ShortcutStatus;
     use super::binding::{Binding, Combination};
+    #[cfg(target_os = "macos")]
     use std::ffi::c_void;
     use std::path::PathBuf;
     use std::sync::Mutex;
@@ -104,6 +118,8 @@ pub mod mac {
         dir: Option<PathBuf>,
         binding: Mutex<Binding>,
         hindi: AtomicBool,
+        #[cfg(any(target_os = "linux", windows))]
+        recording: Mutex<Option<String>>,
         pending: Mutex<Pending>,
         // Invalidate selections started with a binding that has been disabled or replaced.
         generation: AtomicU64,
@@ -122,6 +138,10 @@ pub mod mac {
 
         fn reflect(&self, binding: &Binding) {
             let title = self.t("Ask about screen from any app", "किसी भी ऐप से स्क्रीन के बारे में पूछें");
+            #[cfg(any(target_os = "linux", windows))]
+            let keys =
+                binding.combo.replace("mod+", "Ctrl+").replace("shift+", "Shift+").replace("alt+", "Alt+");
+            #[cfg(target_os = "macos")]
             let keys: String = binding
                 .combo
                 .split('+')
@@ -155,7 +175,7 @@ pub mod mac {
             app,
             "screen-key",
             "Ask about screen from any app",
-            true,
+            crate::screen::available(),
             false,
             None::<&str>,
         )?;
@@ -167,10 +187,15 @@ pub mod mac {
             dir,
             binding: Mutex::new(Binding { enabled: false, ..binding.clone() }),
             hindi: AtomicBool::new(false),
+            #[cfg(any(target_os = "linux", windows))]
+            recording: Mutex::default(),
             pending: Mutex::default(),
             generation: AtomicU64::new(0),
         });
         let state = app.state::<Switch>();
+        if !crate::screen::available() {
+            binding.enabled = false;
+        }
         if let Err(reason) = binding.restore(|key| register(app, key), |saved| state.save(saved)) {
             warn_setting(app, reason);
         }
@@ -187,11 +212,23 @@ pub mod mac {
         }
     }
 
+    #[cfg(any(target_os = "linux", windows))]
+    pub fn menu(window: &tauri::WebviewWindow, hindi: bool, recording: bool) {
+        language(window.app_handle(), hindi);
+        *window.state::<Switch>().recording.lock().unwrap() = recording.then(|| window.label().to_owned());
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    fn recording(app: &AppHandle) -> bool {
+        let label = app.state::<Switch>().recording.lock().unwrap().clone();
+        label.and_then(|id| app.get_webview_window(&id)).is_some_and(|w| w.is_focused().unwrap_or(false))
+    }
+
     pub fn toggle(app: &AppHandle) {
         let state = app.state::<Switch>();
         let next = !state.binding().enabled;
         if let Err(reason) = configure(app, Some(next), None) {
-            // macOS checks the menu item on click, before the shortcut is registered.
+            // The tray checks the menu item on click, before the shortcut is registered.
             let _ = state.menu.set_checked(state.binding().enabled);
             warn_setting(app, reason);
         }
@@ -208,8 +245,8 @@ pub mod mac {
                 state.t("Quit Chausar to release the shortcut.", "शॉर्टकट को खाली करने के लिए Chausar बंद करें।")
             }
             _ => state.t(
-                "The shortcut setting could not be saved on this Mac.",
-                "इस Mac पर शॉर्टकट की सेटिंग सहेजी नहीं जा सकी।",
+                "The shortcut setting could not be saved on this computer.",
+                "इस कंप्यूटर पर शॉर्टकट की सेटिंग सहेजी नहीं जा सकी।",
             ),
         };
         warn(app, message);
@@ -222,12 +259,14 @@ pub mod mac {
 
     // The plugin's normal Carbon registration can share a binding with another process.
     // Probe with Carbon's exclusive option first, then let the plugin own the callback.
+    #[cfg(target_os = "macos")]
     #[repr(C)]
     struct HotKeyId {
         signature: u32,
         id: u32,
     }
 
+    #[cfg(target_os = "macos")]
     unsafe extern "C" {
         #[link_name = "GetApplicationEventTarget"]
         fn application_event_target() -> *mut c_void;
@@ -244,6 +283,7 @@ pub mod mac {
         fn unregister_event_hot_key(reference: *mut c_void) -> i32;
     }
 
+    #[cfg(target_os = "macos")]
     fn available(key: &Combination) -> bool {
         const EXCLUSIVE: u32 = 1;
         let mut reference = std::ptr::null_mut();
@@ -266,7 +306,11 @@ pub mod mac {
         let Some(key) = Combination::parse(combo) else { return false };
         let Ok(shortcut) = key.accelerator.parse::<Shortcut>() else { return false };
         let manager = app.global_shortcut();
-        if manager.is_registered(shortcut) || !available(&key) {
+        if manager.is_registered(shortcut) {
+            return false;
+        }
+        #[cfg(target_os = "macos")]
+        if !available(&key) {
             return false;
         }
         let combo = combo.to_owned();
@@ -275,7 +319,9 @@ pub mod mac {
                 if event.state != ShortcutState::Pressed {
                     return;
                 }
-                if app.state::<Switch>().binding().accepts(&combo) && !crate::app_menu::mac::recording(app) {
+                #[cfg(target_os = "macos")]
+                use crate::app_menu::mac::recording;
+                if app.state::<Switch>().binding().accepts(&combo) && !recording(app) {
                     start(app, true);
                 }
             })
@@ -289,6 +335,9 @@ pub mod mac {
         combo: Option<String>,
     ) -> Result<ShortcutStatus, &'static str> {
         let state = app.state::<Switch>();
+        if !crate::screen::available() && enabled != Some(false) {
+            return Err("unsupported");
+        }
         let previous = state.binding();
         if enabled.is_none() && combo.is_none() {
             return Ok(previous.into());
@@ -344,7 +393,7 @@ pub mod mac {
             {
                 return;
             }
-            let selected = crate::screen::mac::select(&app);
+            let selected = crate::screen::select(&app, None);
             if generation != state.generation.load(Ordering::SeqCst)
                 || (from_shortcut && !state.binding().enabled)
             {
@@ -356,7 +405,10 @@ pub mod mac {
                 Err(()) => {
                     return warn(
                         &app,
-                        "Could not select that area. Check Mac screen recording access or try a smaller area.",
+                        state.t(
+                            "Unlock this computer, check screen access and select a smaller area.",
+                            "इस कंप्यूटर का लॉक खोलें, स्क्रीन की अनुमति जाँचें और छोटा हिस्सा चुनें।",
+                        ),
                     );
                 }
             };
@@ -372,16 +424,15 @@ pub mod mac {
                     Some(Selection { label: label.clone(), expires: Instant::now() + TTL, pixels: bytes });
             }
             let result = crate::window(&app, &label, WebviewUrl::default())
-                .initialization_script(
+                .initialization_script(crate::permissions::local_script(
                     r#"
-                    if(location.protocol==='tauri:' && location.hostname==='localhost' &&
-                        !sessionStorage.getItem('chausar.screen.started')) {
+                    if(!sessionStorage.getItem('chausar.screen.started')) {
                         sessionStorage.setItem('chausar.screen.started','1');
                         history.replaceState(null,'','/chat/new');
                         window.__CHAUSAR_SCREEN__=true;
                     }
                 "#,
-                )
+                ))
                 .inner_size(860.0, 720.0)
                 .min_inner_size(380.0, 480.0)
                 .build();
@@ -391,7 +442,13 @@ pub mod mac {
                 }
                 Err(_) => {
                     drop(state.take(&label));
-                    return warn(&app, "Could not open a new conversation. Your selection was discarded.");
+                    return warn(
+                        &app,
+                        state.t(
+                            "Could not open a new conversation. Your selection was discarded.",
+                            "नई बातचीत नहीं खुल सकी। चुना हुआ हिस्सा हटा दिया गया।",
+                        ),
+                    );
                 }
             }
             // The owner might never reach a usable composer, for example during first setup.

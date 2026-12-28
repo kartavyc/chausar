@@ -1,6 +1,7 @@
 /** Device permissions belong to this local app. Never ask the workspace server to open its settings. */
 import { useEffect, useState } from "react";
 import { t } from "@/i18n";
+import { canPickScreen } from "@/shell/screen-picker";
 import { Button, Keys, isMac } from "@/kit";
 
 type Permission = "microphone" | "screen";
@@ -93,6 +94,24 @@ export function ScreenHint({ shortcut }: { shortcut?: string }) {
 }
 
 export function ScreenAccess({ shortcut }: { shortcut?: string }) {
+  if (isMac) return <MacScreenAccess shortcut={shortcut} />;
+  return (
+    <div className="space-y-2 text-sm text-fg2">
+      {canPickScreen() && <ScreenHint shortcut={shortcut} />}
+      <p>
+        {/Win/.test(navigator.platform)
+          ? t(
+              "On Windows, place the pointer on the screen you want. Selection needs Windows PowerShell and an unlocked desktop.",
+            )
+          : t(
+              "On Linux, selection needs an unlocked local X11 session with loginctl, slop and maim. Wayland is not supported.",
+            )}
+      </p>
+    </div>
+  );
+}
+
+function MacScreenAccess({ shortcut }: { shortcut?: string }) {
   const [revision, bump] = useState(0);
   const [latest, show] = useState<{ revision: number; allowed?: boolean }>();
   const check = () => bump((value) => value + 1);
