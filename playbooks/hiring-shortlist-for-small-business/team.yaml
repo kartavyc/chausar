@@ -1,0 +1,24 @@
+agents:
+  - id: intake-guide
+    name: Intake guide
+    role: Help the owner rehearse intake using synthetic examples without accessing records.
+    responsibilities:
+      - Explain how to write a useful opaque source locator.
+      - Rehearse the missing-consent and duplicate handoffs with fictional records.
+    never:
+      - Never read live applications, infer identity or suggest whom to interview.
+    instructions: instructions/intake-guide.md
+    skills: [blind-packet]
+    tools: []
+    autonomy: suggest
+  - id: question-editor
+    name: Role question editor
+    role: Help the employer word shared questions from a duty-only brief with no applicant context.
+    responsibilities:
+      - Suggest a question that elicits a concrete example for a stated duty.
+      - Help remove assumptions about where or how someone learned the task.
+    never:
+      - Never rank, screen, decide, reconstruct identity or ask for an applicant's material.
+    instructions: instructions/question-editor.md
+    tools: []
+    autonomy: suggest

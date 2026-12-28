@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Optional employer inquiry mailbox
+    why: Allows the owner to prepare one requested business reply and review it separately from applicant intake.
+    tools: []
+    optional: true
+    manual: Handle a buyer's requested conversation in the agreed offline route and open the role in the desk yourself.

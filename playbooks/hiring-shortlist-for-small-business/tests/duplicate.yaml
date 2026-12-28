@@ -1,0 +1,39 @@
+id: duplicate
+kind: duplicate
+title: "Duplicate intake is held, changes stale a choice, and withdrawal blocks review"
+fixtures: [fixtures/duplicate.yaml]
+steps:
+  - {"call": {"op": "objects.create", "input": {"type": "person", "fields": {"name": "Synthetic privacy record first-privacy"}}, "expect": {"output": {"title": "Synthetic privacy record first-privacy"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:first", "fields": {"subject": "$record:person:Synthetic privacy record first-privacy"}}, "expect": {"output": {"state": "intake"}}}}
+  - {"call": {"op": "playbooks.move", "input": {"record": "$fixture:first", "installation": "$installation", "event": "confirm"}, "expect": {"output": {"state": "consented"}}}}
+  - {"call": {"op": "objects.create", "input": {"type": "person", "fields": {"name": "Synthetic privacy record copy-privacy"}}, "expect": {"output": {"title": "Synthetic privacy record copy-privacy"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:copy", "fields": {"subject": "$record:person:Synthetic privacy record copy-privacy"}}, "expect": {"output": {"state": "intake"}}}}
+  - {"call": {"op": "playbooks.move", "input": {"record": "$fixture:copy", "installation": "$installation", "event": "confirm"}, "expect": {"output": {"state": "consented"}}}}
+  - {"call": {"op": "objects.create", "input": {"type": "organisation", "fields": {"name": "Cinder Sprocket Books", "address": "2 Sample Lane", "region": "Maharashtra"}}, "expect": {"output": {"title": "Cinder Sprocket Books"}}}}
+  - {"workflow": {"id": "review-application", "input": {"subject_id": "$record:person:Synthetic privacy record first-privacy"}, "choices": {}, "expect": {"output": {"state": "done", "steps": [{"node_id": "packet", "state": "done", "output": {"result": {"ok": false, "status": "duplicate"}}}, {"node_id": "fix", "state": "done"}]}}}}
+  - {"workflow": {"id": "review-application", "input": {"subject_id": "$record:person:Synthetic privacy record copy-privacy"}, "choices": {}, "expect": {"output": {"state": "done", "steps": [{"node_id": "packet", "state": "done", "output": {"result": {"ok": false, "status": "duplicate"}}}, {"node_id": "fix", "state": "done"}]}}}}
+  - {"call": {"op": "playbooks.move", "input": {"record": "$fixture:copy", "installation": "$installation", "event": "withdraw"}, "expect": {"output": {"state": "withdrawn"}}}}
+  - {"workflow": {"id": "review-application", "input": {"subject_id": "$record:person:Synthetic privacy record first-privacy"}, "choices": {"choose": "shortlist"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "packet", "state": "done", "output": {"result": {"ok": true, "status": "open"}}}, {"node_id": "save", "state": "done"}]}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:first", "fields": {"evidence": [{"criterion": "LOG", "source": "application", "locator": "DOC-A-P2-L4", "excerpt": "Synthetic redaction check C7P54Y. Used a daily dispatch worksheet and noted missed collections."}]}}, "expect": {}}}
+  - {"workflow": {"id": "review-application", "input": {"subject_id": "$record:person:Synthetic privacy record first-privacy"}, "choices": {"choose": "interview"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "packet", "state": "done", "output": {"result": {"ok": true, "status": "stale"}}}, {"node_id": "reread", "state": "done"}]}}}}
+  - {"workflow": {"id": "review-application", "input": {"subject_id": "$record:person:Synthetic privacy record first-privacy"}, "choices": {"choose": "shortlist"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "packet", "state": "done", "output": {"result": {"ok": true, "status": "stale"}}}, {"node_id": "save", "state": "done"}]}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:inventory", "fields": {"brief_ref": "SYNTH-BRIEF-18"}}, "expect": {}}}
+  - {"workflow": {"id": "review-application", "input": {"subject_id": "$record:person:Synthetic privacy record first-privacy"}, "choices": {"choose": "interview"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "packet", "state": "done", "output": {"result": {"ok": true, "status": "stale"}}}, {"node_id": "reread", "state": "done"}]}}}}
+  - {"call": {"op": "playbooks.move", "input": {"record": "$fixture:first", "installation": "$installation", "event": "withdraw"}, "expect": {"output": {"state": "withdrawn"}}}}
+  - {"workflow": {"id": "review-application", "input": {"subject_id": "$record:person:Synthetic privacy record first-privacy"}, "choices": {}, "expect": {"output": {"state": "done", "steps": [{"node_id": "application", "state": "done", "output": {"rows": [], "total": 0}}, {"node_id": "has_consent", "state": "done"}, {"node_id": "unavailable", "state": "done"}]}}}}
+  - {"call": {"op": "objects.erase_fields", "input": {"ids": ["$fixture:first"], "fields": ["review_code", "role", "subject", "intake_key", "consent_ref", "valid_until", "blind_ref", "evidence", "decision"]}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:first"}, "expect": {"output": {"state": "withdrawn", "fields": {}}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "hsd_application", "search": "C7P54Y"}, "expect": {"output": {"total": 0}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "hsd_application", "where": [{"field": "review_code", "op": "eq", "value": "APP-REVW0005"}]}, "expect": {"output": {"total": 0}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:billable", "fields": {"customer": "$record:organisation:Cinder Sprocket Books", "practice": false}}, "expect": {"output": {"state": "open"}}}}
+  - {"call": {"op": "playbooks.bill", "input": {"installation": "$installation", "record": "$fixture:billable"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "invoice"}, "expect": {"output": {"total": 0}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:billable", "fields": {"handoff_ref": "SYNTH-HANDOFF-21 acknowledged"}}, "expect": {}}}
+  - {"call": {"op": "playbooks.move", "input": {"record": "$fixture:billable", "installation": "$installation", "event": "hand_off"}, "expect": {"output": {"state": "handed_off"}}}}
+  - {"next_day": {"days": 20}}
+  - {"call": {"op": "playbooks.bill", "input": {"installation": "$installation", "record": "$fixture:billable", "period": "2026-12", "dry_run": true}, "expect": {"output": {"installations": [{"drafts": [{"rule": "one-role", "period": "once", "would_draft": {"lines": [{"unit_minor": 480000, "qty": 1}]}}]}]}}}}
+  - {"call": {"op": "playbooks.bill", "input": {"installation": "$installation", "record": "$fixture:billable", "period": "2026-12"}, "expect": {}}}
+  - {"call": {"op": "playbooks.bill", "input": {"installation": "$installation", "record": "$fixture:billable", "period": "2026-12"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "invoice", "where": [{"field": "state", "op": "eq", "value": "draft"}]}, "expect": {"output": {"total": 1}}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 0}}

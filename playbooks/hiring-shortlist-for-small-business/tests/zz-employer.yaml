@@ -1,0 +1,17 @@
+id: zz-employer
+kind: edge
+title: A synthetic business reply stays behind approval and an opt-out blocks it
+steps:
+  - {"call": {"op": "objects.create", "input": {"type": "hsd_inquiry", "fields": {"employer": "Paper Cam Workshop", "buyer_email": "paper-cam@example.invalid", "permission": "asked", "reply_permission": "SYNTH-REQUEST-PAPER-1"}}, "expect": {"output": {"state": "new"}}}}
+  - {"workflow": {"id": "review-employer-inquiries", "choices": {"review": "hold"}, "expect": {"output": {"state": "done"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:hsd_inquiry:Paper Cam Workshop"}, "expect": {"output": {"state": "new"}}}}
+  - {"approve": {"expect": 0}}
+  - {"workflow": {"id": "review-employer-inquiries", "choices": {"review": "prepare"}, "expect": {"output": {"state": "done"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:hsd_inquiry:Paper Cam Workshop"}, "expect": {"output": {"state": "handled"}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "hsd_role", "where": [{"field": "employer", "op": "eq", "value": "Paper Cam Workshop"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "outreach.prepared", "input": {}, "expect": {"output": {"messages": [{"recipient": {"address": "paper-cam@example.invalid"}}]}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:hsd_inquiry:Paper Cam Workshop", "fields": {"permission": "withdrawn"}}, "expect": {"output": {"fields": {"permission": "withdrawn"}}}}}
+  - {"call": {"op": "outreach.prepared", "input": {}, "expect": {"output": {"messages": [{"recipient": {"address": "paper-cam@example.invalid"}, "checks": {"blocks": [{"code": "condition_changed"}]}}]}}}}
+  - {"workflow": {"id": "review-employer-inquiries", "expect": {"output": {"state": "done"}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "hsd_role", "where": [{"field": "employer", "op": "eq", "value": "Paper Cam Workshop"}]}, "expect": {"output": {"total": 1}}}}
+  - {"sent": {"expect": 0}}

@@ -1,0 +1,17 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: one-role
+    title: Completed review desk engagement
+    every: once
+    for: {type: hsd_role, bill_to: customer, if: "state == 'handed_off' and fields.practice == false and not empty(fields.accepted_quote) and not empty(fields.handoff_ref)"}
+    components: [desk_fee]
+    message: invoice-note
+terms: The employer pays the accepted fixed fee after private handoff by the due date on the invoice.
+late:
+  - Review the Money ledger with the employer through your agreed business contact route.
+disputes: Reconcile the accepted role and batch scope with the private handoff and draft. Resolve adjustments in Money with the employer.
+tax: Confirm the invoice treatment and service code with the business's accountant before issuing it.

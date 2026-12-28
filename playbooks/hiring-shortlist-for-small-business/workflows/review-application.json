@@ -1,0 +1,496 @@
+{
+  "id": "review-application",
+  "title": "Review one blind application",
+  "summary": "Organise checked evidence by the employer's role tasks and record only an explicit employer choice.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start by hand",
+        "config": {
+          "on": "manual"
+        },
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "anchor",
+        "kind": "tool",
+        "title": "Find the application for this privacy record",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "hsd_application",
+            "where": [
+              {
+                "field": "subject",
+                "op": "eq",
+                "value": "{{ trigger.subject_id }}"
+              }
+            ],
+            "measures": [
+              {
+                "fn": "count",
+                "as": "count"
+              }
+            ],
+            "group_by": [
+              {
+                "field": "id"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {"x": 265, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "one",
+        "kind": "condition",
+        "title": "Exactly one application on this privacy record?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.anchor.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {"x": 530, "y": 0}
+      },
+      {
+        "id": "application",
+        "kind": "tool",
+        "title": "Read the selected blind application",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "hsd_application",
+            "limit": 1,
+            "where": [
+              {
+                "field": "id",
+                "op": "eq",
+                "value": "{{ nodes.anchor.output.groups.0.key.id }}"
+              },
+              {
+                "field": "subject",
+                "op": "eq",
+                "value": "{{ trigger.subject_id }}"
+              },
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "consented"
+              },
+              {
+                "field": "consent_ref",
+                "op": "not_empty"
+              },
+              {
+                "field": "blind_ref",
+                "op": "not_empty"
+              },
+              {
+                "field": "valid_until",
+                "op": "gt",
+                "value": "{{ now }}"
+              }
+            ]
+          }
+        },
+        "position": {"x": 795, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "has_consent",
+        "title": "The application is still consented and within its cutoff?",
+        "kind": "condition",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.application.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {"x": 1060, "y": 0}
+      },
+      {
+        "id": "intake",
+        "kind": "code",
+        "title": "Check consent, blinding and the review deadline",
+        "config": {
+          "code": "const app = input.application;\nconst a = app.fields;\nconst code = /^APP-[A-Z0-9]{8}$/;\nconst present = value => typeof value === 'string' && value.trim().length > 0;\nconst cutoff = Number(a.valid_until);\nconst now = Date.parse(input.now);\nreturn {\n  ok: app.type === 'hsd_application' && app.state === 'consented' && !app.archived &&\n    a.subject === input.subject && code.test(a.review_code ?? '') && code.test(a.intake_key ?? '') &&\n    present(a.role) && present(a.consent_ref) && present(a.blind_ref) &&\n    Number.isFinite(cutoff) && now < cutoff\n};",
+          "input": {
+            "application": "{{ nodes.application.output.rows.0 }}",
+            "subject": "{{ trigger.subject_id }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {"x": 1325, "y": 0}
+      },
+      {
+        "id": "permission",
+        "kind": "condition",
+        "title": "Consent and blinding are current?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.intake.output.result.ok }}",
+              "op": "is_true",
+              "to": null
+            }
+          ]
+        },
+        "position": {"x": 1590, "y": 0}
+      },
+      {
+        "id": "role",
+        "kind": "tool",
+        "title": "Read the employer's agreed role brief",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.application.output.rows.0.fields.role }}"
+          }
+        },
+        "position": {"x": 1855, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "duplicates",
+        "kind": "tool",
+        "title": "Count active copies for this role and intake token",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "hsd_application",
+            "where": [
+              {
+                "field": "role",
+                "op": "eq",
+                "value": "{{ nodes.application.output.rows.0.fields.role }}"
+              },
+              {
+                "field": "intake_key",
+                "op": "eq",
+                "value": "{{ nodes.application.output.rows.0.fields.intake_key }}"
+              },
+              {
+                "field": "state",
+                "op": "in",
+                "value": [
+                  "intake",
+                  "consented"
+                ]
+              }
+            ],
+            "measures": [
+              {
+                "fn": "count",
+                "as": "count"
+              }
+            ]
+          }
+        },
+        "position": {"x": 0, "y": 210},
+        "on_error": "branch"
+      },
+      {
+        "id": "packet",
+        "kind": "code",
+        "title": "Assemble a blind worksheet with source pointers",
+        "config": {
+          "code": "const role = input.role;\nconst app = input.app;\nconst r = role.fields;\nconst a = app.fields;\nif (input.copies !== 1) return {ok: false, status: 'duplicate'};\nif (role.type !== 'hsd_role' || role.state !== 'open' || role.archived ||\n    r.mandate !== 'desk_only' || !r.brief_ref?.trim() || !r.reviewer?.trim()) {\n  return {ok: false, status: 'brief_unavailable'};\n}\nconst clean = (value, max) => typeof value === 'string' && value.trim().length > 0 &&\n  value.length <= max && !/[@<>\\r\\n\\[\\]]|https?:|(?:\\d[ .()+-]*){9}/i.test(value);\nconst exact = (value, keys) => value && typeof value === 'object' &&\n  Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));\nif (!clean(role.title, 140)) return {ok: false, status: 'invalid_brief'};\nconst criteria = r.criteria;\nif (!Array.isArray(criteria) || criteria.length !== 3 ||\n    !criteria.every(c => exact(c, ['key', 'task', 'question']) && /^[A-Z][A-Z0-9]{0,7}$/.test(c.key) &&\n      clean(c.task, 140) && clean(c.question, 240)) ||\n    new Set(criteria.map(c => c.key)).size !== criteria.length) {\n  return {ok: false, status: 'invalid_brief'};\n}\nconst rows = a.evidence ?? [];\nif (!Array.isArray(rows) || rows.length > 12 ||\n    !rows.every(row => exact(row, ['criterion', 'source', 'locator', 'excerpt']) &&\n      criteria.some(c => c.key === row.criterion) && ['application', 'answer', 'work_sample'].includes(row.source) &&\n      /^[A-Z][A-Z0-9-]{0,23}$/.test(row.locator) && clean(row.excerpt, 450))) {\n  return {ok: false, status: 'invalid_evidence'};\n}\nconst decision = a.decision;\nconst current = decision?.application_version === app.version && decision?.role_version === role.version;\nconst status = current && decision.interview ? 'interview_recorded' :\n  current && decision.shortlist ? 'shortlisted' : decision ? 'stale' : 'open';\nconst labels = {\n  open: 'No choice recorded for this application.',\n  stale: 'The previous choice is stale. Review the current worksheet before making a new choice.',\n  shortlisted: 'A shortlist choice is current. The interview choice is separate.',\n  interview_recorded: 'Both human choices are current. Scheduling stays with the employer.'\n};\nconst worksheet = [\n  'Blind application ' + a.review_code + ' / ' + role.title,\n  'Role brief version ' + role.version + '. Application version ' + app.version + '.',\n  labels[status],\n  'Observations are applicant-provided and require human verification.'\n];\nfor (const c of criteria) {\n  worksheet.push('', c.key + ' ' + c.task);\n  const evidence = rows.filter(row => row.criterion === c.key);\n  const distinct = new Map();\n  for (const row of evidence) {\n    const key = JSON.stringify([row.source, row.locator, row.excerpt]);\n    distinct.set(key, row);\n  }\n  if (distinct.size === 0) {\n    worksheet.push('Evidence gap. Clarify this task in the same way for any applicant.');\n  } else {\n    for (const row of distinct.values()) {\n      worksheet.push(row.source + ' ' + row.locator + '. ' + row.excerpt);\n    }\n    if (distinct.size > 1) worksheet.push('Multiple passages. Check their context and resolve any differences yourself.');\n  }\n  worksheet.push('Interview question', c.question);\n}\nreturn {ok: true, status, worksheet: worksheet.join('\\n')};",
+          "input": {
+            "role": "{{ nodes.role.output }}",
+            "app": "{{ nodes.application.output.rows.0 }}",
+            "copies": "{{ nodes.duplicates.output.total }}"
+          }
+        },
+        "position": {"x": 265, "y": 210}
+      },
+      {
+        "id": "ready",
+        "kind": "condition",
+        "title": "Worksheet ready for human review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.packet.output.result.ok }}",
+              "op": "is_true",
+              "to": null
+            }
+          ]
+        },
+        "position": {"x": 530, "y": 210}
+      },
+      {
+        "id": "choose",
+        "kind": "human",
+        "title": "Review the blind worksheet and record your own choice",
+        "config": {
+          "question": "Verify the cited passages and the shared questions. Record your shortlist choice, record your interview choice after a current shortlist, or leave the application unchanged. Missing evidence calls for clarification.",
+          "details": "{{ nodes.packet.output.result.worksheet }}",
+          "choices": [
+            {
+              "id": "shortlist",
+              "label": "Record my shortlist choice"
+            },
+            {
+              "id": "interview",
+              "label": "Record my interview choice"
+            },
+            {
+              "id": "hold",
+              "label": "Leave unchanged"
+            }
+          ]
+        },
+        "position": {"x": 795, "y": 210}
+      },
+      {
+        "id": "latest_app",
+        "kind": "tool",
+        "title": "Reload consent, blinding and the application version",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "hsd_application",
+            "limit": 1,
+            "where": [
+              {
+                "field": "id",
+                "op": "eq",
+                "value": "{{ nodes.application.output.rows.0.id }}"
+              },
+              {
+                "field": "subject",
+                "op": "eq",
+                "value": "{{ trigger.subject_id }}"
+              },
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "consented"
+              },
+              {
+                "field": "consent_ref",
+                "op": "not_empty"
+              },
+              {
+                "field": "blind_ref",
+                "op": "not_empty"
+              },
+              {
+                "field": "valid_until",
+                "op": "gt",
+                "value": "{{ now }}"
+              }
+            ]
+          }
+        },
+        "position": {"x": 1060, "y": 210},
+        "on_error": "branch"
+      },
+      {
+        "id": "still_consented",
+        "title": "The application is still consented and within its cutoff?",
+        "kind": "condition",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.latest_app.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {"x": 1325, "y": 210}
+      },
+      {
+        "id": "latest_role",
+        "kind": "tool",
+        "title": "Reload the role and approved task version",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.role.output.id }}"
+          }
+        },
+        "position": {"x": 1590, "y": 210},
+        "on_error": "branch"
+      },
+      {
+        "id": "latest_copies",
+        "kind": "tool",
+        "title": "Recheck duplicates before recording the human choice",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "hsd_application",
+            "where": [
+              {
+                "field": "role",
+                "op": "eq",
+                "value": "{{ nodes.application.output.rows.0.fields.role }}"
+              },
+              {
+                "field": "intake_key",
+                "op": "eq",
+                "value": "{{ nodes.application.output.rows.0.fields.intake_key }}"
+              },
+              {
+                "field": "state",
+                "op": "in",
+                "value": [
+                  "intake",
+                  "consented"
+                ]
+              }
+            ],
+            "measures": [
+              {
+                "fn": "count",
+                "as": "count"
+              }
+            ]
+          }
+        },
+        "position": {"x": 1855, "y": 210},
+        "on_error": "branch"
+      },
+      {
+        "id": "receipt",
+        "kind": "code",
+        "title": "Validate the human choice against current versions",
+        "config": {
+          "code": "const {app, role, reviewed, choice, copies, appVersion, roleVersion} = input;\nif (choice.by !== 'owner') return {ok: false, reason: 'owner_required'};\nif (app.version !== appVersion || role.version !== roleVersion || app.archived || role.archived ||\n    app.state !== 'consented' || role.state !== 'open' || copies !== 1 ||\n    !(Date.parse(input.now) < Number(app.fields.valid_until))) {\n  return {ok: false, reason: 'changed_while_waiting'};\n}\nconst event = {by: choice.by, at: choice.at};\nconst anchor = {application_version: app.version + 1, role_version: role.version};\nif (choice.choice === 'shortlist' && ['open', 'stale'].includes(reviewed)) {\n  return {ok: true, decision: {...anchor, shortlist: event}};\n}\nif (choice.choice === 'interview' && reviewed === 'shortlisted') {\n  return {ok: true, decision: {...anchor, shortlist: app.fields.decision.shortlist, interview: event}};\n}\nreturn {ok: false, reason: 'choice_not_available'};",
+          "input": {
+            "app": "{{ nodes.latest_app.output.rows.0 }}",
+            "role": "{{ nodes.latest_role.output }}",
+            "reviewed": "{{ nodes.packet.output.result.status }}",
+            "choice": "{{ nodes.choose.output }}",
+            "copies": "{{ nodes.latest_copies.output.total }}",
+            "appVersion": "{{ nodes.application.output.rows.0.version }}",
+            "roleVersion": "{{ nodes.role.output.version }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {"x": 0, "y": 420}
+      },
+      {
+        "id": "unchanged",
+        "kind": "condition",
+        "title": "The owner made an available choice on the current packet?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.receipt.output.result.ok }}",
+              "op": "is_true",
+              "to": null
+            }
+          ]
+        },
+        "position": {"x": 265, "y": 420}
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Record the human choice with an application version check",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.latest_app.output.rows.0.id }}",
+            "version": "{{ nodes.latest_app.output.rows.0.version }}",
+            "fields": {
+              "decision": "{{ nodes.receipt.output.result.decision }}"
+            }
+          }
+        },
+        "position": {"x": 530, "y": 420},
+        "on_error": "branch"
+      },
+      {
+        "id": "unavailable",
+        "kind": "end",
+        "title": "Review unavailable. Check the private record, active role and consent before trying again",
+        "config": {},
+        "position": {"x": 795, "y": 420}
+      },
+      {
+        "id": "fix",
+        "kind": "end",
+        "title": "Worksheet held. Resolve duplicate intake, brief or evidence details in the review run",
+        "config": {},
+        "position": {"x": 1060, "y": 420}
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Application unchanged by the reviewer",
+        "config": {},
+        "position": {"x": 1325, "y": 420}
+      },
+      {
+        "id": "reread",
+        "kind": "end",
+        "title": "Choice left unchanged. Check for a current shortlist or review a fresh worksheet",
+        "config": {},
+        "position": {"x": 1590, "y": 420}
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Human choice recorded. Use a fresh worksheet before the next action",
+        "config": {},
+        "position": {"x": 1855, "y": 420}
+      }
+    ],
+    "edges": [
+      {"from": "start", "to": "anchor"},
+      {"from": "anchor", "to": "one"},
+      {"from": "anchor", "to": "unavailable", "port": "error"},
+      {"from": "one", "to": "application", "port": "yes"},
+      {"from": "one", "to": "unavailable", "port": "no"},
+      {"from": "application", "to": "has_consent"},
+      {"from": "application", "to": "unavailable", "port": "error"},
+      {"from": "intake", "to": "permission"},
+      {"from": "permission", "to": "role", "port": "yes"},
+      {"from": "permission", "to": "unavailable", "port": "no"},
+      {"from": "role", "to": "duplicates"},
+      {"from": "role", "to": "unavailable", "port": "error"},
+      {"from": "duplicates", "to": "packet"},
+      {"from": "duplicates", "to": "unavailable", "port": "error"},
+      {"from": "packet", "to": "ready"},
+      {"from": "ready", "to": "choose", "port": "yes"},
+      {"from": "ready", "to": "fix", "port": "no"},
+      {"from": "choose", "to": "latest_app", "port": "shortlist"},
+      {"from": "choose", "to": "latest_app", "port": "interview"},
+      {"from": "choose", "to": "hold", "port": "hold"},
+      {"from": "latest_app", "to": "still_consented"},
+      {"from": "latest_app", "to": "reread", "port": "error"},
+      {"from": "latest_role", "to": "latest_copies"},
+      {"from": "latest_role", "to": "reread", "port": "error"},
+      {"from": "latest_copies", "to": "receipt"},
+      {"from": "latest_copies", "to": "reread", "port": "error"},
+      {"from": "receipt", "to": "unchanged"},
+      {"from": "unchanged", "to": "save", "port": "yes"},
+      {"from": "unchanged", "to": "reread", "port": "no"},
+      {"from": "save", "to": "done"},
+      {"from": "save", "to": "reread", "port": "error"},
+      {"from": "has_consent", "to": "intake", "port": "yes"},
+      {"from": "has_consent", "to": "unavailable", "port": "no"},
+      {"from": "still_consented", "to": "latest_role", "port": "yes"},
+      {"from": "still_consented", "to": "reread", "port": "no"}
+    ],
+    "settings": {
+      "timeout_minutes": 480
+    }
+  },
+  "main": true
+}

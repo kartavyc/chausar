@@ -1,0 +1,49 @@
+metrics:
+  - id: open_roles
+    title: Open role briefs
+    definition: Roles with an open evidence desk scope.
+    query: {type: hsd_role, where: [{field: state, op: eq, value: open}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: review_intake
+    title: Consented intake records
+    definition: Applications marked consented. Every review checks the deadline, duplicates and versions independently.
+    query: {type: hsd_application, where: [{field: state, op: eq, value: consented}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: withdrawals
+    title: Withdrawn records pending erasure check
+    definition: Withdrawn intakes whose owner erasure procedure is still open.
+    query: {type: hsd_application, where: [{field: state, op: eq, value: withdrawn}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: handoffs
+    title: Employer-acknowledged handoffs
+    definition: Review engagements with a dated acknowledgment.
+    query: {type: hsd_role, where: [{field: state, op: eq, value: handed_off}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+dashboards:
+  - id: desk
+    title: Hiring review operations
+    pages:
+      - id: activity
+        title: Scope, intake and retention
+        widgets:
+          - {id: roles, kind: stat, title: Open briefs, metric: open_roles, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: intake, kind: stat, title: Consented intake, metric: review_intake, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: removals, kind: stat, title: Erasure checks pending, metric: withdrawals, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: deliveries, kind: stat, title: Handoffs, metric: handoffs, layout: {x: 9, y: 0, w: 3, h: 2}}
+improvement:
+  - id: preparation
+    cadence: monthly
+    reads: [open_roles, review_intake, handoffs]
+    question: Which evidence sources or tasks caused clarification and how much staff time did they take in the pilot?
+    who: owner
+    may_change: [The intake instructions and the batch size agreed for future roles.]
+  - id: retention-review
+    cadence: monthly
+    reads: [withdrawals, handoffs]
+    question: Were erasure checks completed and did the employer reconcile any separate copies?
+    who: owner
+    may_change: [The private handoff checklist and the contact route for consent changes.]

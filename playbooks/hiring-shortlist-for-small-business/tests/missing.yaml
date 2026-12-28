@@ -1,0 +1,23 @@
+id: missing
+kind: missing_information
+title: "Missing or expired consent, out-of-scope mandate and obvious identifiers stop review"
+fixtures: [fixtures/missing.yaml]
+steps:
+  - {"call": {"op": "objects.create", "input": {"type": "person", "fields": {"name": "Synthetic privacy record no-consent-privacy"}}, "expect": {"output": {"title": "Synthetic privacy record no-consent-privacy"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:no-consent", "fields": {"subject": "$record:person:Synthetic privacy record no-consent-privacy"}}, "expect": {"output": {"state": "intake"}}}}
+  - {"call": {"op": "objects.create", "input": {"type": "person", "fields": {"name": "Synthetic privacy record expired-privacy"}}, "expect": {"output": {"title": "Synthetic privacy record expired-privacy"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:expired", "fields": {"subject": "$record:person:Synthetic privacy record expired-privacy"}}, "expect": {"output": {"state": "intake"}}}}
+  - {"call": {"op": "playbooks.move", "input": {"record": "$fixture:expired", "installation": "$installation", "event": "confirm"}, "expect": {"output": {"state": "consented"}}}}
+  - {"call": {"op": "objects.create", "input": {"type": "person", "fields": {"name": "Synthetic privacy record injected-privacy"}}, "expect": {"output": {"title": "Synthetic privacy record injected-privacy"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:injected", "fields": {"subject": "$record:person:Synthetic privacy record injected-privacy"}}, "expect": {"output": {"state": "intake"}}}}
+  - {"call": {"op": "playbooks.move", "input": {"record": "$fixture:injected", "installation": "$installation", "event": "confirm"}, "expect": {"output": {"state": "consented"}}}}
+  - {"check": {"id": "consented_intake", "record": "no-consent", "expect": "fail"}}
+  - {"workflow": {"id": "review-application", "input": {"subject_id": "$record:person:Synthetic privacy record no-consent-privacy"}, "choices": {}, "expect": {"output": {"state": "done", "steps": [{"node_id": "application", "state": "done", "output": {"rows": [], "total": 0}}, {"node_id": "has_consent", "state": "done"}, {"node_id": "unavailable", "state": "done"}]}}}}
+  - {"workflow": {"id": "review-application", "input": {"subject_id": "$record:person:Synthetic privacy record expired-privacy"}, "choices": {}, "expect": {"output": {"state": "done", "steps": [{"node_id": "application", "state": "done", "output": {"rows": [], "total": 0}}, {"node_id": "has_consent", "state": "done"}, {"node_id": "unavailable", "state": "done"}]}}}}
+  - {"workflow": {"id": "review-application", "input": {"subject_id": "$record:person:Synthetic privacy record injected-privacy"}, "choices": {}, "expect": {"output": {"state": "done", "steps": [{"node_id": "packet", "state": "done", "output": {"result": {"ok": false, "status": "invalid_evidence"}}}, {"node_id": "fix", "state": "done"}]}}}}
+  - {"qualify": {"record": "improper", "expect": {"disqualified": "unsafe-service"}}}
+  - {"check": {"id": "scoped_desk", "record": "improper", "expect": "fail"}}
+  - {"transition": {"record": "improper", "event": "open", "expect": "refused"}}
+  - {"render": {"message": "scope-note", "record": "limited", "expect": {"contains": ["4,800"], "absent": []}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 0}}

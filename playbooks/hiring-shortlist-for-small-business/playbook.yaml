@@ -1,0 +1,34 @@
+format: 1
+id: hiring-shortlist-for-small-business
+version: 0.1.0
+title: Hiring review desk for small businesses
+summary: Organise consented application evidence in a blind worksheet and record the employer's explicit shortlist and interview choices.
+category: recruitment
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+icon: clipboard
+currency: INR
+requires: {engine: ">=0.1", modules: [business, agents, workflows, outreach, dashboards]}
+parameters:
+  - {id: desk_name, kind: text, question: What name should appear on the employer scope note?, sample: Lantern Desk, shareable: false}
+  - {id: buyer_mailbox, kind: connection, question: Which optional mailbox can prepare a requested business reply?, required: false, sample: con_hiring_buyers, shareable: false}
+  - {id: role_fee, kind: money, question: What fixed fee will you quote for the agreed batch?, sample: "4800", shareable: false}
+  - {id: due_days, kind: integer, question: How many days does the employer have to pay?, default: 7}
+  - {id: tax_treatment, kind: select, question: What GST treatment has your accountant confirmed?, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, kind: percent, question: What GST rate applies if your accountant confirmed GST?, required: false, sample: "18"}
+  - {id: service_code, kind: text, question: Which service code has your accountant confirmed?, required: false, sample: "998399"}
+  - {id: reverse_charge, kind: boolean, question: Has your accountant confirmed reverse charge?, default: false}
+permissions:
+  - id: requested-business-reply
+    title: Review an opted-in employer reply
+    why: An optional buyer message is held for approval after the owner checks who requested it.
+    rule: ask
+    tools: [outreach.start]
+sources:
+  - {id: employer-pain, title: Common hiring challenges, publisher: Indeed, url: "https://au.indeed.com/hire/c/info/top-3-hiring-challenges", review_by: "2027-06-30", supports: "The supplied research describes a small employer survey on the work involved in reviewing a high volume of applications."}
+  - {id: alternatives, title: Recruitment agency fees in India, publisher: Weekday, url: "https://www.weekday.works/post/recruitment-agency-fees-india", review_by: "2027-06-30", supports: "The supplied research uses vendor descriptions to distinguish contingent recruitment from a scoped evidence desk."}
+  - {id: employment-boundary, title: Employment rights for transgender persons in India, publisher: LiveLaw, url: "https://www.livelaw.in/articles/beyond-binary-employment-rights-transgender-persons-india-552149", review_by: "2027-06-30", supports: "The supplied research cites this discussion for risks of personal-characteristic filters in employment."}
+  - {id: privacy-research, title: Report on the data protection rules rollout, publisher: The Tribune, url: "https://www.tribuneindia.com/news/business/govt-notifies-digital-personal-data-protection-rules-rollout-in-phases-specified-obligations-for-data-fiduciaries", review_by: "2027-06-30", supports: "The supplied research cites this secondary summary for notice, data minimisation and retention considerations."}
+changes:
+  - "0.1.0: owner-reviewed blinding, source-linked packets, version-bound decisions and owner deletion."

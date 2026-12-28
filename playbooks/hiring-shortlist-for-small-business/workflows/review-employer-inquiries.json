@@ -1,0 +1,275 @@
+{
+  "id": "review-employer-inquiries",
+  "title": "Review requested employer introductions",
+  "summary": "Prepare one separately approved reply to an opted-in business buyer in the optional mailbox path.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start by hand",
+        "config": {
+          "on": "manual"
+        },
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "mailbox",
+        "kind": "condition",
+        "title": "An employer-reply mailbox is configured?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ settings.params.buyer_mailbox | default('') }}",
+              "op": "not_empty",
+              "to": null
+            }
+          ]
+        },
+        "position": {"x": 265, "y": 0}
+      },
+      {
+        "id": "inquiries",
+        "kind": "tool",
+        "title": "Find at most five requested employer replies",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "hsd_inquiry",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "new"
+              },
+              {
+                "field": "permission",
+                "op": "eq",
+                "value": "asked"
+              },
+              {
+                "field": "reply_permission",
+                "op": "not_empty"
+              },
+              {
+                "field": "buyer_email",
+                "op": "not_empty"
+              }
+            ],
+            "limit": 5
+          }
+        },
+        "position": {"x": 530, "y": 0}
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Review each employer request",
+        "config": {
+          "items": "{{ nodes.inquiries.output.rows }}"
+        },
+        "position": {"x": 795, "y": 0}
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Render the employer's reply",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "message": "employer-reply"
+          }
+        },
+        "position": {"x": 1060, "y": 0}
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Did this employer request this reply?",
+        "config": {
+          "question": "Check the dated request and the buyer address. Confirm that the address belongs to the employer contact and that it is for the single reply they requested.",
+          "details": "{{ nodes.note.output.body }}",
+          "choices": [
+            {
+              "id": "prepare",
+              "label": "Prepare for separate approval"
+            },
+            {
+              "id": "hold",
+              "label": "Leave the request waiting"
+            }
+          ]
+        },
+        "position": {"x": 1325, "y": 0}
+      },
+      {
+        "id": "known",
+        "kind": "tool",
+        "title": "Check for a role engagement already opened from the inquiry",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "hsd_role",
+            "where": [
+              {
+                "field": "inquiry",
+                "op": "eq",
+                "value": "{{ item.id }}"
+              }
+            ],
+            "limit": 1
+          }
+        },
+        "position": {"x": 1590, "y": 0}
+      },
+      {
+        "id": "new_role",
+        "kind": "condition",
+        "title": "No role intake exists for this inquiry?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.known.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {"x": 1855, "y": 0}
+      },
+      {
+        "id": "prepare",
+        "kind": "tool",
+        "title": "Prepare one business reply for a separate owner approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ item.fields.buyer_email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.buyer_mailbox }}"
+            },
+            "about": {
+              "type": "hsd_inquiry",
+              "id": "{{ item.id }}"
+            },
+            "purpose": "sales",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.note.output.subject }}",
+                "text": "{{ nodes.note.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "permission",
+                    "is": "asked",
+                    "words": "The employer's permission still stands"
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "buyer_email",
+                    "is": "{{ item.fields.buyer_email }}",
+                    "words": "The address is the one the buyer supplied"
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "reply_permission",
+                    "is": "{{ item.fields.reply_permission }}",
+                    "words": "The same dated permission is on file"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {"x": 0, "y": 210},
+        "on_error": "branch"
+      },
+      {
+        "id": "claim",
+        "kind": "tool",
+        "title": "Record the handled inquiry before opening the role intake",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "handle"
+          }
+        },
+        "position": {"x": 265, "y": 210},
+        "on_error": "branch"
+      },
+      {
+        "id": "open_case",
+        "kind": "tool",
+        "title": "Open the employer's role intake",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "hsd_role",
+            "fields": {
+              "role_label": "Role scope to agree",
+              "employer": "{{ item.fields.employer }}",
+              "inquiry": "{{ item.id }}"
+            }
+          }
+        },
+        "position": {"x": 530, "y": 210},
+        "on_error": "branch"
+      },
+      {
+        "id": "offline",
+        "kind": "end",
+        "title": "Employer correspondence stays manual without a configured mailbox",
+        "config": {},
+        "position": {"x": 795, "y": 210}
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Employer inquiry review complete",
+        "config": {},
+        "position": {"x": 1060, "y": 210}
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Employer request left for the owner",
+        "config": {},
+        "position": {"x": 1325, "y": 210}
+      },
+      {
+        "id": "check",
+        "kind": "end",
+        "title": "Check the employer inquiry and any existing draft or intake before retrying",
+        "config": {},
+        "position": {"x": 1590, "y": 210}
+      }
+    ],
+    "edges": [
+      {"from": "start", "to": "mailbox"},
+      {"from": "mailbox", "to": "inquiries", "port": "yes"},
+      {"from": "mailbox", "to": "offline", "port": "no"},
+      {"from": "inquiries", "to": "each"},
+      {"from": "each", "to": "note", "port": "item"},
+      {"from": "each", "to": "done", "port": "done"},
+      {"from": "note", "to": "review"},
+      {"from": "review", "to": "known", "port": "prepare"},
+      {"from": "review", "to": "hold", "port": "hold"},
+      {"from": "known", "to": "new_role"},
+      {"from": "new_role", "to": "prepare", "port": "yes"},
+      {"from": "new_role", "to": "check", "port": "no"},
+      {"from": "prepare", "to": "claim"},
+      {"from": "prepare", "to": "check", "port": "error"},
+      {"from": "claim", "to": "open_case"},
+      {"from": "claim", "to": "check", "port": "error"},
+      {"from": "open_case", "to": "check", "port": "error"}
+    ]
+  }
+}

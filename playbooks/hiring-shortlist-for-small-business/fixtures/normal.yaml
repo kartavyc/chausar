@@ -1,0 +1,40 @@
+note: Only synthetic role scopes, privacy anchors, consent references and application material.
+records:
+  - ref: pending-inquiry
+    type: hsd_inquiry
+    state: new
+    fields:
+      employer: "Cinder Sprocket Works"
+      buyer_email: "desk-buyer@example.invalid"
+      permission: "withdrawn"
+      reply_permission: "SYNTH-REQUEST-WITHDRAWN"
+  - ref: dispatch
+    type: hsd_role
+    state: open
+    fields:
+      role_label: "Workshop dispatch coordinator"
+      employer: "Cinder Sprocket Works"
+      reviewer: "Dispatch manager"
+      criteria:
+        - {"key": "LOG", "task": "Maintain a dispatch log", "question": "Tell us how you record a dispatch and spot a missing pickup entry."}
+        - {"key": "COUNT", "task": "Reconcile stock counts at handover", "question": "Walk us through what you check when the physical count and register differ."}
+        - {"key": "PACK", "task": "Prepare a route handover", "question": "What would you tell the incoming shift about an uncollected parcel?"}
+      mandate: "desk_only"
+      accepted_quote: "SYNTH-QUOTE-17"
+      brief_ref: "SYNTH-BRIEF-17"
+      practice: true
+  - ref: one
+    type: hsd_application
+    state: intake
+    fields:
+      role: "dispatch"
+      review_code: "APP-REVW0001"
+      intake_key: "APP-INTK0001"
+      consent_ref: "SYNTH-CONSENT-0001"
+      blind_ref: "SYNTH-BLIND-0001"
+      valid_until: "2026-12-31T12:00:00Z"
+      evidence:
+        - {"criterion": "LOG", "source": "application", "locator": "DOC-A-P2-L4", "excerpt": "Recorded outgoing parcels on a shift dispatch sheet and checked unsigned pickups at close."}
+        - {"criterion": "COUNT", "source": "answer", "locator": "ANS-Q2", "excerpt": "Compared shelf counts against open consignments and noted a discrepancy for the next shift."}
+        - {"criterion": "COUNT", "source": "work_sample", "locator": "SAMPLE-A-R3", "excerpt": "Listed two unchecked quantities for a second count before handover."}
+        - {"criterion": "LOG", "source": "application", "locator": "DOC-A-P2-L4", "excerpt": "Recorded outgoing parcels on a shift dispatch sheet and checked unsigned pickups at close."}

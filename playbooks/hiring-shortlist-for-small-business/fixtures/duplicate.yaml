@@ -1,0 +1,59 @@
+note: Only synthetic role scopes, privacy anchors, consent references and application material.
+records:
+  - ref: inventory
+    type: hsd_role
+    state: open
+    fields:
+      role_label: "Inventory runner"
+      employer: "Cinder Sprocket Works"
+      reviewer: "Dispatch manager"
+      criteria:
+        - {"key": "LOG", "task": "Maintain a dispatch log", "question": "Tell us how you record a dispatch and spot a missing pickup entry."}
+        - {"key": "COUNT", "task": "Reconcile stock counts at handover", "question": "Walk us through what you check when the physical count and register differ."}
+        - {"key": "PACK", "task": "Prepare a route handover", "question": "What would you tell the incoming shift about an uncollected parcel?"}
+      mandate: "desk_only"
+      accepted_quote: "SYNTH-QUOTE-17"
+      brief_ref: "SYNTH-BRIEF-17"
+      practice: true
+  - ref: first
+    type: hsd_application
+    state: intake
+    fields:
+      role: "inventory"
+      review_code: "APP-REVW0005"
+      intake_key: "APP-INTK0005"
+      consent_ref: "SYNTH-CONSENT-0005"
+      blind_ref: "SYNTH-BLIND-0005"
+      valid_until: "2026-12-31T12:00:00Z"
+      evidence:
+        - {"criterion": "LOG", "source": "application", "locator": "DOC-A-P2-L4", "excerpt": "Recorded outgoing parcels on a shift dispatch sheet and checked unsigned pickups at close."}
+        - {"criterion": "LOG", "source": "application", "locator": "DOC-A-P2-L4", "excerpt": "Recorded outgoing parcels on a shift dispatch sheet and checked unsigned pickups at close."}
+  - ref: copy
+    type: hsd_application
+    state: intake
+    fields:
+      role: "inventory"
+      review_code: "APP-REVW0006"
+      intake_key: "APP-INTK0005"
+      consent_ref: "SYNTH-CONSENT-0006"
+      blind_ref: "SYNTH-BLIND-0006"
+      valid_until: "2026-12-31T12:00:00Z"
+      evidence:
+        - {"criterion": "LOG", "source": "application", "locator": "DOC-A-P2-L4", "excerpt": "Recorded outgoing parcels on a shift dispatch sheet and checked unsigned pickups at close."}
+        - {"criterion": "COUNT", "source": "answer", "locator": "ANS-Q2", "excerpt": "Compared shelf counts against open consignments and noted a discrepancy for the next shift."}
+        - {"criterion": "COUNT", "source": "work_sample", "locator": "SAMPLE-A-R3", "excerpt": "Listed two unchecked quantities for a second count before handover."}
+  - ref: billable
+    type: hsd_role
+    state: open
+    fields:
+      role_label: "Stores handoff"
+      employer: "Cinder Sprocket Works"
+      reviewer: "Dispatch manager"
+      criteria:
+        - {"key": "LOG", "task": "Maintain a dispatch log", "question": "Tell us how you record a dispatch and spot a missing pickup entry."}
+        - {"key": "COUNT", "task": "Reconcile stock counts at handover", "question": "Walk us through what you check when the physical count and register differ."}
+        - {"key": "PACK", "task": "Prepare a route handover", "question": "What would you tell the incoming shift about an uncollected parcel?"}
+      mandate: "desk_only"
+      accepted_quote: "SYNTH-QUOTE-17"
+      brief_ref: "SYNTH-BRIEF-17"
+      practice: true

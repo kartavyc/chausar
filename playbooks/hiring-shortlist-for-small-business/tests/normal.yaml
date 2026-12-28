@@ -1,0 +1,26 @@
+id: normal
+kind: normal
+title: "The employer records two independent choices from a blind packet"
+fixtures: [fixtures/normal.yaml]
+steps:
+  - {"call": {"op": "objects.create", "input": {"type": "person", "fields": {"name": "Synthetic privacy record one-privacy"}}, "expect": {"output": {"title": "Synthetic privacy record one-privacy"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:one", "fields": {"subject": "$record:person:Synthetic privacy record one-privacy"}}, "expect": {"output": {"state": "intake"}}}}
+  - {"call": {"op": "playbooks.move", "input": {"record": "$fixture:one", "installation": "$installation", "event": "confirm"}, "expect": {"output": {"state": "consented"}}}}
+  - {"economics": {"expect": {"delivery_cost": 2025, "contribution": 2775}}}
+  - {"check": {"id": "scoped_desk", "record": "dispatch", "expect": "pass"}}
+  - {"call": {"op": "playbooks.run_check", "input": {"installation": "$installation", "record": "$fixture:one", "check": "consented_intake"}, "expect": {"output": {"pass": true}}}}
+  - {"qualify": {"record": "dispatch", "expect": {"tier": "scope", "points": 3}}}
+  - {"render": {"message": "employer-reply", "record": "pending-inquiry", "expect": {"contains": ["Cinder Sprocket Works", "Keep CVs and applicant details"], "absent": []}}}
+  - {"render": {"message": "scope-note", "record": "dispatch", "expect": {"contains": ["4,800", "fixed fee", "Your reviewer makes"], "absent": ["GST of"]}}}
+  - {"render": {"message": "intake-note", "record": "dispatch", "expect": {"contains": ["permission for this specific review", "opaque locator"], "absent": []}}}
+  - {"render": {"message": "invoice-note", "record": "dispatch", "expect": {"contains": ["Workshop dispatch coordinator"], "absent": []}}}
+  - {"workflow": {"id": "review-employer-inquiries", "input": {}, "choices": {}, "expect": {"output": {"state": "done", "steps": [{"node_id": "done", "state": "done"}]}}}}
+  - {"workflow": {"id": "review-application", "input": {"subject_id": "$record:person:Synthetic privacy record one-privacy"}, "choices": {"choose": "interview"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "packet", "state": "done", "output": {"result": {"ok": true, "status": "open", "worksheet": "Blind application APP-REVW0001 / Workshop dispatch coordinator\nRole brief version 3. Application version 3.\nNo choice recorded for this application.\nObservations are applicant-provided and require human verification.\n\nLOG Maintain a dispatch log\napplication DOC-A-P2-L4. Recorded outgoing parcels on a shift dispatch sheet and checked unsigned pickups at close.\nInterview question\nTell us how you record a dispatch and spot a missing pickup entry.\n\nCOUNT Reconcile stock counts at handover\nanswer ANS-Q2. Compared shelf counts against open consignments and noted a discrepancy for the next shift.\nwork_sample SAMPLE-A-R3. Listed two unchecked quantities for a second count before handover.\nMultiple passages. Check their context and resolve any differences yourself.\nInterview question\nWalk us through what you check when the physical count and register differ.\n\nPACK Prepare a route handover\nEvidence gap. Clarify this task in the same way for any applicant.\nInterview question\nWhat would you tell the incoming shift about an uncollected parcel?"}}}, {"node_id": "receipt", "state": "done", "output": {"result": {"ok": false, "reason": "choice_not_available"}}}, {"node_id": "reread", "state": "done"}]}}}}
+  - {"workflow": {"id": "review-application", "input": {"subject_id": "$record:person:Synthetic privacy record one-privacy"}, "choices": {"choose": "shortlist"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "save", "state": "done", "output": {"fields": {"decision": {"shortlist": {"by": "owner"}}}}}, {"node_id": "done", "state": "done"}]}}}}
+  - {"workflow": {"id": "review-application", "input": {"subject_id": "$record:person:Synthetic privacy record one-privacy"}, "choices": {"choose": "shortlist"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "packet", "state": "done", "output": {"result": {"ok": true, "status": "shortlisted"}}}, {"node_id": "reread", "state": "done"}]}}}}
+  - {"approve": {"expect": 0}}
+  - {"next_day": {"days": 1}}
+  - {"workflow": {"id": "review-application", "input": {"subject_id": "$record:person:Synthetic privacy record one-privacy"}, "choices": {"choose": "interview"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "packet", "state": "done", "output": {"result": {"ok": true, "status": "shortlisted"}}}, {"node_id": "save", "state": "done", "output": {"fields": {"decision": {"shortlist": {"by": "owner"}, "interview": {"by": "owner"}}}}}]}}}}
+  - {"workflow": {"id": "review-application", "input": {"subject_id": "$record:person:Synthetic privacy record one-privacy"}, "choices": {"choose": "interview"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "packet", "state": "done", "output": {"result": {"ok": true, "status": "interview_recorded"}}}, {"node_id": "reread", "state": "done"}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:one"}, "expect": {"output": {"state": "consented", "fields": {"decision": {"shortlist": {"by": "owner"}, "interview": {"by": "owner"}}}}}}}
+  - {"sent": {"expect": 0}}

@@ -1,0 +1,68 @@
+customer:
+  who: A small employer with one defined vacancy, applications already in hand and no dedicated recruiter.
+  size: One role and one designated reviewer. Agree the batch size after a timed sample.
+  where: India, starting with routine shop, workshop and office operations.
+  buyer: The employer who can approve the role brief and personally make interview choices.
+  signals:
+    - A vacancy has been posted and the owner has a backlog of applications to read.
+    - Managers are comparing applicants using different notes and want one agreed set of questions.
+  not_for:
+    - Employers asking for automated screening decisions, demographic filters, applicant fees or background investigations.
+    - Roles requiring the desk to verify licences or practise a regulated profession.
+problem:
+  statement: Application materials arrive in different formats and rarely point directly to the tasks the owner needs someone to perform.
+  cost: The employer spends time rereading CVs and checking where a claim came from. The pilot logs that work against the time spent reviewing a blind packet.
+  alternatives:
+    - Use the job board's existing inbox and review each CV in it.
+    - Have a manager prepare the same role questions and evidence notes manually.
+    - Compare the scope of a recruitment agency engagement when sourcing is also needed.
+outcome:
+  statement: A review packet with traceable evidence, explicit gaps and consistent interview questions, plus a record of the employer's choices.
+  measured_by: [open_roles, review_intake, withdrawals, handoffs]
+offer:
+  name: Blind application review desk
+  summary: Organise an agreed batch of consented applications around the duties of one role, for the employer to review.
+  deliverables:
+    - {what: "A blind worksheet with job-related evidence locators, unresolved gaps and shared interview questions.", by: [prepare, review-application]}
+    - {what: "A versioned record of explicit shortlist and interview choices made by the employer.", by: [decision]}
+  includes:
+    - {what: "A correction pass for disputed or unreadable evidence and an agreed withdrawal and retention handoff.", by: [intake, removal]}
+  excludes:
+    - Applicant sourcing, scoring, ranking, rejection, candidate fees, reference checking, interview booking and applicant correspondence.
+  cycle: One signed role brief, one agreed batch and one review handoff. Reopen the brief when duties or questions change.
+  pilot: Time a small batch. Compare how long it takes the employer to find three cited passages in a worksheet versus opening the originals.
+pricing:
+  model: One fixed fee charged to the employer for the agreed role and batch after handoff.
+  components:
+    - {id: desk_fee, label: Completed role review desk, kind: fixed, price: role_fee}
+  guidance:
+    - Agree the fee, batch size and included correction pass in writing before intake. Quote again when the employer wants another batch, role or materially different brief.
+economics:
+  assumptions:
+    - {id: intake_hours, label: Preparation time per role, value: 2, unit: hours, source: estimate, note: "Log consent checks, blinding and source-locator work separately on three trial roles."}
+    - {id: owner_hours, label: Review and handoff time per role, value: 1, unit: hours, source: estimate, note: "Measure actual reviewer and handoff time, including correction holds."}
+    - {id: labour_rate, label: Loaded labour cost per hour, value: 650, unit: INR, source: estimate, note: Divide actual delivery labour cost by productive hours in the pilot.}
+    - {id: storage_cost, label: Incremental tools and storage per role, value: 75, unit: INR, source: estimate, note: Reconcile actual local storage and redaction expenses against each role.}
+  formulas:
+    - {id: labour_cost, label: Labour per role, expr: "(a.intake_hours + a.owner_hours) * a.labour_rate", unit: INR}
+    - {id: delivery_cost, label: Total variable delivery cost, expr: "f.labour_cost + a.storage_cost", unit: INR}
+    - {id: contribution, label: Contribution before overhead, expr: "params.role_fee - f.delivery_cost", unit: INR}
+  sensitivity:
+    - Scanned files and disputes raise preparation time. Test a sample before agreeing an intake batch or expanded scope.
+    - A changed brief can require fresh review for everyone. Count that work explicitly when quoting a revised batch.
+check_before_relying:
+  - The intake research uses a secondary privacy summary and reports phased commencement. Confirm current obligations, notices and retention with the employer's adviser before taking real data.
+  - Vendor fee descriptions and survey samples are background. Confirm current offers locally and base your own pilot quote on the measured work.
+limits:
+  - id: human-control
+    kind: ethics
+    rule: The employer owns the criteria and each shortlist or interview choice. The desk may organise role evidence and gaps.
+    handling: Refuse the service request if it asks you to decide for the employer or use a personal characteristic. Present the same role questions for all applicants.
+    sources: [employment-boundary, employer-pain]
+    enforced_by: [scoped_desk, evidence_review]
+  - id: applicant-data
+    kind: privacy
+    rule: Use only consented and human-redacted excerpts for the agreed role and retention period.
+    handling: Hold any application with unclear permission or blinding. Keep originals, consent proofs and the alias mapping with the employer. Withdraw immediately and use the owner deletion procedure when due.
+    sources: [privacy-research]
+    enforced_by: [consented_intake, evidence_review]

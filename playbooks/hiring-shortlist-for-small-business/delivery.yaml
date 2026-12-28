@@ -1,0 +1,97 @@
+steps:
+  - id: brief
+    title: Sign the job-related scope
+    owner: owner
+    consumes: [employer's vacancy brief and accepted quote]
+    produces: [hsd_role.criteria, hsd_role.brief_ref, hsd_role.mandate, hsd_role.reviewer, hsd_role.accepted_quote, hsd_role.practice, hsd_role.customer]
+    checks: [scoped_desk]
+    how: Agree three specific duties and neutral questions, the reviewer, the fixed fee and the batch size. Read the draft with the employer and record a dated approval before opening the role.
+    if_fails: Rewrite vague duties with the employer. If the employer insists on personal filters, applicant charges or delegating their decisions, close the service inquiry.
+  - id: intake
+    title: Confirm permission and prepare blind evidence
+    owner: client
+    consumes: [employer-held applicant source and role-specific permission]
+    produces: [hsd_application.review_code, hsd_application.role, hsd_application.subject, hsd_application.intake_key, hsd_application.consent_ref, hsd_application.valid_until, hsd_application.blind_ref, hsd_application.evidence]
+    checks: [consented_intake]
+    how: Use one stable intake token across copies of the same application, a distinct review code and one dedicated pseudonymous person record. Confirm permission, cut off review at the earlier of the consent or retention deadlines, and keep a blind excerpt with an opaque locator for each useful passage.
+    if_fails: Leave permission unconfirmed and keep the applicant's materials outside the desk if the scope is unclear. Reconcile copies and unreadable pages privately, with missing material marked as a gap.
+  - id: prepare
+    title: Assemble the private review worksheet
+    owner: owner
+    workflow: review-application#packet
+    consumes: [current role brief, consent and redacted passages]
+    produces: [per-duty worksheet and shared questions]
+    how: Start Review one blind application with the dedicated privacy record ID. Compare the source pointers with the originals in the employer's system and review each gap before using the worksheet.
+    if_fails: Go to the record identified by the run and fix the brief shape, blinding, duplicate intake or evidence shape. Ask the employer to resolve ambiguities. Start a fresh worksheet after any amendment.
+  - id: decision
+    title: Record the reviewer's own shortlist and interview choices
+    owner: owner
+    workflow: review-application#choose
+    consumes: [the exact blind worksheet and explicit owner answer]
+    produces: [hsd_application.decision]
+    checks: [evidence_review]
+    approval: true
+    how: The employer uses the workflow question to record the shortlist choice. Open a fresh worksheet and use the separate interview choice only when the shortlist is current. Use Leave unchanged while you investigate a gap.
+    if_fails: Check the current worksheet whenever the role, application, deadline or consent changes. Use a new explicit choice on the current version before relying on an old one or arranging an interview.
+  - id: handoff
+    title: Acknowledge delivery and bill the employer
+    owner: owner
+    consumes: [employer acknowledgment and agreed fee]
+    produces: [hsd_role.handoff_ref]
+    how: Walk the employer through the current blind worksheets in a private review. Record receipt with a dated reference, use Hand off on the role and review the resulting single draft in Money.
+    if_fails: Keep the role open until the employer acknowledges receipt. Resolve a scope or fee disagreement before issuing a bill.
+  - id: removal
+    title: Stop work and review the erasure receipt
+    owner: owner
+    consumes: [withdrawal, retention cutoff or deletion request]
+    produces: [withdrawn status and minimal erasure history]
+    approval: true
+    how: Move the application to Withdrawn immediately. Preview and forget only its dedicated pseudonymous person record to clear the workflow copies. Erase the listed fields on the application and verify the employer’s removal of the original, mapping and exported copies where required.
+    if_fails: Keep the application withdrawn, cancel open review questions and escalate any unexpected preview scope to the employer's privacy owner before trying again.
+checks:
+  - id: scoped_desk
+    title: Open role has a signed evidence desk mandate
+    applies_to: hsd_role
+    kind: rule
+    rule: "state == 'open' and fields.mandate == 'desk_only' and not empty(fields.brief_ref) and not empty(fields.reviewer) and not empty(fields.criteria)"
+    severity: block
+    fail: Agree the employer's evidence desk scope and signed job-related criteria before opening review.
+  - id: consented_intake
+    title: Intake has scoped permission and a blinding check
+    applies_to: hsd_application
+    kind: rule
+    rule: "state == 'consented' and not empty(fields.consent_ref) and not empty(fields.valid_until) and not empty(fields.blind_ref) and not empty(fields.subject)"
+    severity: block
+    fail: Leave this application out of review until the employer can confirm role-specific permission and blinding.
+  - id: evidence_review
+    title: A human reviews the same duties and neutral questions
+    applies_to: hsd_application
+    kind: judge
+    rubric:
+      - Compare each redacted excerpt against the consented original at the cited locator. Keep gaps and conflicts visible as questions.
+      - Confirm the application code and the three neutral duties and questions. Scan for direct identifiers, identifying context and criteria unrelated to the job.
+      - Check that the worksheet carries the current role and application versions and record choices only after the employer personally reviews it.
+    severity: block
+    fail: Ask the employer to correct the evidence or role brief and restore a current packet before recording a choice.
+evidence:
+  - {id: scope, what: Dated employer brief and task question set, proves: The employer defined the same job-related tasks for this role, kind: record, required_for: [brief, prepare]}
+  - {id: trace, what: Blinding statement and opaque source pointers, proves: The reviewer can trace each excerpt while the employer controls original material, kind: record, required_for: [intake, prepare]}
+  - {id: decisions, what: Explicit owner choices with versions and timestamps, proves: Which packet the human reviewed and which choices were recorded, kind: record, required_for: [decision]}
+exceptions:
+  - {id: no-permission, when: "The link between consent and the chosen role is unclear or the recorded cutoff passed.", handled_by: owner, action: "Pause review and check the employer's dated authority. Follow the agreed cleanup process when the cutoff passes."}
+  - {id: duplicate, when: "The same role and intake token appear in two active applications.", handled_by: owner, action: "Review originals with the employer, reconcile any contradictory passages and withdraw the extra intake. Keep the retained application and rerun from its own privacy record."}
+  - {id: unreadable, when: "A scan, attachment or response does not support a usable excerpt.", handled_by: owner, action: "Leave the duty without a passage and ask the employer to clarify through their approved process."}
+  - {id: version-changed, when: "The application or role version changes after the worksheet opens.", handled_by: owner, action: "Leave the old answer in the audit trail as stale, refresh the worksheet and ask the reviewer to choose on the new version."}
+  - id: deletion-due
+    when: The employer withdrew the intake or agreed to erase it.
+    handled_by: owner
+    action: Cancel waiting questions, preview the pseudonymous person's deletion and complete the owner erasure steps. Check the employer's separate originals and alias mapping.
+    detect: {type: hsd_application, if: "state == 'withdrawn'"}
+    raise_after_hours: 1
+  - {id: improper-brief, when: "An employer asks for a personal characteristic filter or delegated decisions.", handled_by: owner, action: "Mark the request out of scope. Explain the evidence desk scope and close the commercial request if the employer keeps the requirement."}
+first_delivery:
+  - Walk a fictional role and two pseudonymous application records through the process before accepting an employer batch.
+  - Confirm the signed role brief, accepted employer fee, review owner and separate storage and retention arrangements.
+  - Check the intake tokens for duplicates, attest blinding and consent, then review the evidence worksheet with the employer.
+  - Have the owner record any shortlist and interview choices in separate review passes and acknowledge the private handoff.
+  - Dry-run withdrawal and erasure on a synthetic record. Review the private handoff and invoice draft separately.

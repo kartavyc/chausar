@@ -1,0 +1,6 @@
+routines:
+  - id: requested-employer-replies
+    title: Review employer requests for one reply
+    schedule: {weekly: tuesday, at: "10:30"}
+    do: {workflow: review-employer-inquiries}
+    why: Surface locally entered, opted-in employer business inquiries for human review. Applicant material is outside this workflow.

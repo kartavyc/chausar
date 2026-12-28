@@ -1,0 +1,53 @@
+channels:
+  - id: referrals
+    title: Employer-authorised introductions from trade advisers
+    why: A bookkeeper or workshop association hears when the owner has applications waiting and needs review time.
+    steps:
+      - Offer the fictional worksheet to advisers and ask them to share it privately with interested employers.
+      - Record the employer's request for one reply, then review it in the employer inquiry workflow or reply at the requested meeting.
+    limits:
+      - Use one employer-requested reply. Keep jobseekers and job-board exports out of the buyer queue.
+    messages: [employer-reply, scope-note]
+  - id: office-hours
+    title: Opt-in owner clinics with a local trade association
+    why: Owners can see what a checked source pointer and common interview question look like before buying.
+    steps:
+      - When invited, use a fictional operations role to demonstrate a blind packet and offer a private scoping call.
+      - Keep only requests made by the businesses that ask to continue.
+    limits:
+      - Leave attendance lists with the host and use only the follow-up route the employer requested.
+    messages: [scope-note]
+research:
+  - {id: invitation, step: Identify who asked for a reply and what address they gave for it., source: Employer-authorised introduction or requested office hours follow-up., fills: [hsd_inquiry.employer, hsd_inquiry.buyer_email, hsd_inquiry.reply_permission, hsd_inquiry.permission], rule: Retain a dated permission reference and remove permission immediately if the buyer changes their mind.}
+  - {id: role, step: Find the specific vacancy and the manager who owns the decision., source: The employer's vacancy description and scope call., fills: [hsd_role.employer, hsd_role.role_label, hsd_role.reviewer], rule: Confirm one real role and an available designated reviewer before quoting.}
+  - {id: boundaries, step: Establish what the employer intends to hand over and which decisions they will take., source: The employer's account of their current intake and review process., fills: [hsd_role.mandate, hsd_role.brief_ref, hsd_role.accepted_quote], rule: "Accept the evidence desk scope only if the employer can supply redacted, consented material and keep the decision with a human."}
+qualification:
+  type: hsd_role
+  rules:
+    - {id: vacancy, when: "not empty(fields.role_label)", points: 1, reason: A defined vacancy makes the scope concrete.}
+    - {id: owner, when: "not empty(fields.reviewer)", points: 1, reason: A named reviewer can make the choices and attend the handoff.}
+    - {id: mandate, when: "fields.mandate == 'desk_only'", points: 1, reason: The employer requests an evidence desk.}
+  disqualify:
+    - {id: unsafe-service, when: "fields.mandate == 'out_of_scope'", reason: The requested service falls outside an employer-run evidence desk.}
+  tiers:
+    - {id: scope, min: 3, action: "Agree the brief, batch size, privacy handling and fixed fee."}
+    - {id: clarify, min: 0, action: Ask who owns the vacancy and what service the business wants.}
+process:
+  - {id: inquiry, state: hsd_role.inquiry, goal: Verify who asked about the service and for which role., actions: ["Talk to the employer contact and confirm who decides. Do not ask for applications yet."], owner: owner, messages: [employer-reply], wait_days: 7, exit: Scope the role or close the business request.}
+  - {id: scope, state: hsd_role.scoping, goal: "Agree the tasks, batch, fee and handling of each copy.", actions: ["Ask the employer to review three specific duties and questions and share a dated sign-off."], owner: owner, messages: [scope-note], wait_days: 7, exit: Open only after the employer signed the brief and accepted the quote.}
+  - {id: intake, state: hsd_role.open, goal: Start the blind review with full permission., actions: ["Agree how a consented correction or withdrawal will reach the reviewer."], owner: owner, messages: [intake-note], wait_days: 7, exit: Acknowledge private handoff when the worksheets are ready and the employer has received them.}
+onboarding:
+  type: hsd_role
+  message: intake-note
+  form:
+    - {field: role_label, label: Which single role are you filling?, sample: Workshop dispatch coordinator, missing: Give the vacancy title.}
+    - {field: employer, label: Which business employs the person you hire?, sample: Cinder Sprocket Works, missing: Give the employer name.}
+    - {field: reviewer, label: Who is the designated human reviewer?, sample: Dispatch manager, missing: Name the authorised reviewer or role.}
+    - {field: brief_ref, label: Where is the signed role brief and batch size recorded?, sample: BRIEF-C21 dated 2026-12-16, missing: Record the signed brief reference.}
+    - {field: accepted_quote, label: Where is the accepted fee recorded?, sample: QUOTE-C21 dated 2026-12-16, missing: Record the employer's written acceptance.}
+  required:
+    - {id: intake-go-ahead, what: "Employer-approved duties, questions, fee, batch size and retention process", why: These facts govern what the desk reads and when it stops., how: Walk through the scope note and confirm it in writing before opening a role., until: "Keep the role in scoping."}
+retention:
+  - {id: debrief, type: hsd_role, when: "state == 'handed_off'", every: once, action: Ask the employer which questions were useful and record preparation time in an aggregate pilot log without applicant details.}
+upsell:
+  - {id: next-role, type: hsd_role, when: "state == 'handed_off'", every: once, action: Scope and quote a distinct role if the employer asks. Ask for a fresh brief and permission for that role.}

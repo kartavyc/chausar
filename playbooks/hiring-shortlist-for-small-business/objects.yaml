@@ -1,0 +1,81 @@
+types:
+  - name: hsd_inquiry
+    title: Employer inquiry
+    plural: Employer inquiries
+    icon: inbox
+    description: A business buyer's request for one reply, kept apart from applicants.
+    title_field: employer
+    fields:
+      - {name: employer, title: Business name, kind: text, required: true}
+      - {name: buyer_email, title: Buyer reply address, kind: email, sensitive: true}
+      - {name: reply_permission, title: Dated opt-in reference for one business reply, kind: text, sensitive: true}
+      - {name: permission, title: Reply permission, kind: select, options: [asked, withdrawn]}
+    states:
+      states:
+        - {name: new, explain: A request is waiting for the desk owner's review.}
+        - {name: handled, explain: The request was handled in person or one reply was prepared., final: true}
+        - {name: closed, explain: The business inquiry was closed., final: true}
+      transitions:
+        - {from: new, event: handle, to: handled, by: [owner, system]}
+        - {from: new, event: close, to: closed, by: [owner]}
+  - name: hsd_role
+    title: Role review engagement
+    plural: Role review engagements
+    icon: clipboard
+    description: The employer engagement, job-related brief, private handoff and fixed fee scope.
+    title_field: role_label
+    fields:
+      - {name: role_label, title: Vacancy title, kind: text, required: true}
+      - {name: employer, title: Employer, kind: text, required: true}
+      - {name: inquiry, title: Original employer inquiry, kind: relation, to: hsd_inquiry}
+      - {name: customer, title: Billing organisation, kind: relation, to: organisation}
+      - {name: mandate, title: Owner-reviewed service request, kind: select, options: [desk_only, out_of_scope]}
+      - {name: reviewer, title: Designated employer reviewer, kind: text}
+      - {name: criteria, title: Three approved role tasks and questions, kind: json, sensitive: true}
+      - {name: brief_ref, title: Dated employer brief and agreed batch reference, kind: text, sensitive: true}
+      - {name: accepted_quote, title: Accepted quote reference, kind: text, sensitive: true}
+      - {name: practice, title: Synthetic practice role, kind: boolean}
+      - {name: handoff_ref, title: Employer acknowledgment of private handoff, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: inquiry, explain: The request is waiting for the owner to confirm scope.}
+        - {name: scoping, explain: "The owner is agreeing duties, questions, fee and data handling."}
+        - {name: open, explain: The signed brief is available for applicant reviews.}
+        - {name: handed_off, explain: The employer acknowledged receipt of the review work. Leadership retains the hiring decisions.}
+        - {name: closed, explain: The role engagement is closed., final: true}
+      transitions:
+        - {from: inquiry, event: scope, to: scoping, by: [owner]}
+        - {from: inquiry, event: close, to: closed, by: [owner]}
+        - {from: scoping, event: open, to: open, by: [owner], guard: "fields.mandate == 'desk_only' and not empty(fields.reviewer) and not empty(fields.criteria) and not empty(fields.brief_ref) and not empty(fields.accepted_quote)"}
+        - {from: scoping, event: close, to: closed, by: [owner]}
+        - {from: open, event: revise, to: scoping, by: [owner]}
+        - {from: open, event: hand_off, to: handed_off, by: [owner], guard: "fields.mandate == 'desk_only' and not empty(fields.handoff_ref)"}
+        - {from: open, event: close, to: closed, by: [owner]}
+        - {from: handed_off, event: close, to: closed, by: [owner]}
+  - name: hsd_application
+    title: Blind application
+    plural: Blind applications
+    icon: file-text
+    description: One pseudonymous intake linked to a role and a dedicated, pseudonymous privacy record.
+    title_field: review_code
+    fields:
+      - {name: review_code, title: Blind application code, kind: text, sensitive: true, help: Use a random code of the form APP-XXXXXXXX. Keep the identity mapping in the employer's system.}
+      - {name: role, title: Engaged role, kind: relation, to: hsd_role}
+      - {name: subject, title: Dedicated pseudonymous person record, kind: relation, to: person, sensitive: true}
+      - {name: intake_key, title: Employer-issued deduplication token, kind: text, sensitive: true, help: Use a stable opaque APP-style code per person and role across source copies.}
+      - {name: consent_ref, title: Dated role-specific permission reference, kind: text, sensitive: true}
+      - {name: valid_until, title: Consent and retention cutoff in UTC, kind: datetime, sensitive: true}
+      - {name: blind_ref, title: Human redaction check reference, kind: text, sensitive: true}
+      - {name: evidence, title: Redacted evidence observations, kind: json, sensitive: true}
+      - {name: decision, title: Human choice and reviewed record versions, kind: json, sensitive: true}
+    states:
+      states:
+        - {name: intake, explain: "A human is checking permission, duplicates and blinding."}
+        - {name: consented, explain: The owner confirmed permission and checked the excerpts for identity clues.}
+        - {name: withdrawn, explain: Processing is stopped and the owner must check the deletion request.}
+        - {name: erased, explain: The owner checked deletion of the application fields and workflow copies., final: true}
+      transitions:
+        - {from: intake, event: confirm, to: consented, by: [owner], guard: "not empty(fields.review_code) and not empty(fields.role) and not empty(fields.subject) and not empty(fields.intake_key) and not empty(fields.consent_ref) and not empty(fields.valid_until) and not empty(fields.blind_ref)"}
+        - {from: intake, event: withdraw, to: withdrawn, by: [owner]}
+        - {from: consented, event: withdraw, to: withdrawn, by: [owner]}
+        - {from: withdrawn, event: mark_erased, to: erased, by: [owner], guard: "empty(fields.review_code) and empty(fields.role) and empty(fields.subject) and empty(fields.intake_key) and empty(fields.consent_ref) and empty(fields.valid_until) and empty(fields.blind_ref) and empty(fields.evidence) and empty(fields.decision)"}
