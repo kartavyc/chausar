@@ -33,6 +33,9 @@ struct BillingConnection {
     origin: String,
     account: String,
     server: String,
+    /// Hint from the last verified snapshot. Review always reads fresh terms.
+    #[serde(default)]
+    commercial_plans: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -168,11 +171,12 @@ async fn connect(c: Ctx, i: BillingSetup) -> Result<Done> {
         return Err(Error::new(Code::Denied, "Connect a local billing provider on this computer."));
     }
     let token = Secret::new(i.token);
-    let connection = BillingConnection {
+    let mut connection = BillingConnection {
         id: new_id("billing"),
         origin: url.origin().ascii_serialization(),
         account: i.account,
         server: i.server,
+        commercial_plans: false,
     };
     let reply = fetch(&c, &grant, &connection, &token, None).await;
     c.write(|tx| {
@@ -182,6 +186,7 @@ async fn connect(c: Ctx, i: BillingSetup) -> Result<Done> {
         }
         let mut snapshot = reply?;
         snapshot.verify(&connection, tx.now)?;
+        connection.commercial_plans = snapshot.commercial_plans();
         let s = Saved { connection, revision: snapshot.revision, fingerprint: snapshot.fingerprint()? };
         save(&c, tx, &s)?;
         c.k.vault().put(tx, &token_name(&s.connection.id), &token)?;
@@ -217,6 +222,11 @@ async fn snapshot(c: &Ctx, id: &str, after: Option<i64>) -> Result<(BillingConne
             managed.local = Some(managed::status(c, tx, &latest.connection)?);
         }
         if view.revision > latest.revision {
+            let available = view.commercial_plans();
+            if available != latest.connection.commercial_plans {
+                latest.connection.commercial_plans = available;
+                notify(tx)?;
+            }
             latest.revision = view.revision;
             latest.fingerprint = fingerprint;
             save(c, tx, &latest)?;

@@ -62,6 +62,9 @@ pub struct BillingPlan {
     interval: BillingInterval,
     /// Included in price. Absent when the provider has not calculated tax.
     included_tax: Option<Money>,
+    /// Optional paid service from the provider. This never changes the software licence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commercial_service: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -232,6 +235,19 @@ impl BillingSnapshot {
             return Err(invalid());
         }
         Ok(())
+    }
+
+    /// Offer a reminder only when the owner can actually review an optional plan.
+    pub(super) fn commercial_plans(&self) -> bool {
+        self.current_plan.is_none()
+            && matches!(self.subscription, SubscriptionStatus::None | SubscriptionStatus::Cancelled)
+            && self.plans.iter().any(|p| {
+                p.commercial_service == Some(true)
+                    && self
+                        .actions
+                        .iter()
+                        .any(|a| a.kind == BillingActionKind::Checkout && a.plan.as_ref() == Some(&p.id))
+            })
     }
 
     /// A provider cannot change the terms under an unchanged revision.

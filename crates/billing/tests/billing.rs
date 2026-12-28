@@ -493,3 +493,46 @@ async fn a_storage_offer_cannot_shrink_the_disk_or_move_the_server() {
     }
     assert!(p.orders.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_commercial_service_needs_verified_terms_and_a_review_route() {
+    let (c, p, setup) = fixture().await;
+    {
+        let mut v = p.data.lock().unwrap();
+        v["subscription"] = json!("none");
+        v["current_plan"] = Value::Null;
+        v["period_end"] = Value::Null;
+        v["plans"][0]["commercial_service"] = json!(true);
+    }
+    let id = connect(&c, &setup).await;
+    let available = async || {
+        c.call("billing.connection", json!({})).await.unwrap()["commercial_plans"].as_bool().unwrap()
+    };
+    assert!(available().await);
+    let query = json!({"connection":id});
+    p.data.lock().unwrap()["plans"][0]["commercial_service"] = json!(false);
+    assert!(c.call("billing.snapshot", query.clone()).await.is_err());
+    assert!(available().await);
+    for (n, (flag, checkout, subscribed, expected)) in [
+        (false, true, false, false),
+        (true, false, false, false),
+        (true, true, false, true),
+        (true, true, true, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        {
+            let mut v = p.data.lock().unwrap();
+            v["revision"] = json!(n + 2);
+            v["plans"][0]["commercial_service"] = json!(flag);
+            v["actions"] = if checkout { sample()["actions"].clone() } else { json!([]) };
+            if subscribed {
+                v["subscription"] = json!("active");
+                v["current_plan"] = json!("test");
+            }
+        }
+        c.call("billing.snapshot", query.clone()).await.unwrap();
+        assert_eq!(available().await, expected);
+    }
+}
