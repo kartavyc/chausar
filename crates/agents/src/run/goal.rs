@@ -409,7 +409,13 @@ pub async fn judge(k: &Kernel, run: &Run, cancel: &CancellationToken) -> Result<
             Ok(r) => r,
             Err(e) => {
                 // Honest about not knowing: it is neither called done nor called wrong.
-                let why = format!("The work is finished but could not be checked: {}", e.message);
+                let why = if e.code == Code::NotAllowedNow
+                    && e.data.as_ref().is_some_and(|d| d["need"] == "review_isolation")
+                {
+                    e.message
+                } else {
+                    format!("The work is finished but could not be checked: {}", e.message)
+                };
                 message::note(tx, &run.workspace_id, &run.conversation_id, vec![Part::note(why.clone())])?;
                 tx.execute("UPDATE runs SET stuck=? WHERE id=?", params![why, run.id])?;
                 return flow::end(tx, &run.id, RunEvent::Block, Some(&why));

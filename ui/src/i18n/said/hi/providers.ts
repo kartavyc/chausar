@@ -107,6 +107,8 @@ export const hi: Words = {
     "सेटिंग, AI में पता जाँचें, और यह भी कि उसके पीछे का प्रोग्राम चल रहा है।",
   "Check your internet connection. If other sites open, the trouble is with {name}: try again later.":
     "अपना इंटरनेट कनेक्शन जाँचें। अगर दूसरी साइटें खुलती हैं, तो दिक्कत {name} में है: बाद में फिर कोशिश करें।",
+  "Choose a different AI for this agent, then start the task again.":
+    "इस एजेंट के लिए कोई दूसरा AI चुनें, फिर काम दोबारा शुरू करें।",
   "Choose Codex, Claude Code or a model by its key for this.":
     "इसके लिए Codex, Claude Code या कुंजी वाला कोई मॉडल चुनें।",
   "Choose another model in Settings, AI.": "सेटिंग, AI में कोई और मॉडल चुनें।",
@@ -189,6 +191,10 @@ export const hi: Words = {
   "Try again. The conversation continues where it was.": "फिर कोशिश करें। बातचीत वहीं से आगे बढ़ती है जहाँ थी।",
   "Update {name} and Chausar, then try again.": "{name} और Chausar को अपडेट करें, फिर कोशिश करें।",
   "Update {name}, then try again.": "{name} को अपडेट करें, फिर कोशिश करें।",
+  "Use a different AI to check this goal because this computer cannot isolate {name}.":
+    "यह कंप्यूटर {name} को सुरक्षित सीमाओं में नहीं चला सकता। इस लक्ष्य की जाँच के लिए कोई दूसरा AI चुनें।",
+  "Use a different AI to check this goal because {name} works through a background service.":
+    "{name} पृष्ठभूमि में चलने वाली सेवा के ज़रिए काम करता है। इस लक्ष्य की जाँच के लिए कोई दूसरा AI चुनें।",
   "Use an address such as https://example.com/v1.": "https://example.com/v1 जैसा पता इस्तेमाल करें।",
   "Wait for the limit to reset, or choose another provider.": "सीमा खुलने का इंतज़ार करें, या कोई और प्रदाता चुनें।",
   "Your ChatGPT sign-in has expired.": "आपका ChatGPT साइन-इन खत्म हो गया है।",

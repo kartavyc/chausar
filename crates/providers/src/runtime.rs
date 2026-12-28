@@ -399,6 +399,11 @@ pub trait Runtime: Send + Sync {
     /// `unavailable` and so on, so the harness can wait, fall back or ask. The session from
     /// `Started` stays usable after an error.
     async fn turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended>;
+    /// A replayable goal review with the supplied read-only tools. Runtimes that need extra
+    /// isolation must establish it before dispatching the review.
+    async fn goal_review_turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        self.turn(req, events).await
+    }
     /// Only runtimes that can stop after one model request may opt in.
     fn supports_one_request(&self) -> bool {
         false

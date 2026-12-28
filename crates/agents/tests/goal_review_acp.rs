@@ -21,8 +21,8 @@ use std::convert::Infallible;
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{Semaphore, mpsc};
 
@@ -32,6 +32,7 @@ const PHASE: &str = "CHAUSAR_TEST_GOAL_REVIEW_PHASE";
 const SESSION: &str = "fixture-goal-session";
 const EVIDENCE: &str = "The recovered review checked the sample.";
 const SAMPLE: &str = "The synthetic read result.";
+const WORK_ANSWER: &str = "The sample is ready.";
 
 struct Providers(Arc<ProviderHub>);
 
@@ -47,7 +48,17 @@ impl Module for Providers {
 
 struct WatchedAcp {
     acp: Acp,
-    endpoints: mpsc::UnboundedSender<McpAddress>,
+    reviews: Reviews,
+    endpoints: Option<mpsc::UnboundedSender<McpAddress>>,
+}
+
+#[derive(Clone, Default)]
+struct Reviews(Arc<Mutex<Vec<Value>>>);
+
+impl Reviews {
+    fn records(&self) -> Vec<Value> {
+        self.0.lock().unwrap().clone()
+    }
 }
 
 #[async_trait::async_trait]
@@ -65,10 +76,28 @@ impl Runtime for WatchedAcp {
     }
 
     async fn turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
-        if req.system.contains("You check finished work") {
-            self.endpoints.send(req.mcp.clone().expect("review tool address")).expect("watching");
-        }
         self.acp.turn(req, events).await
+    }
+
+    async fn goal_review_turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        if let Some(endpoints) = &self.endpoints {
+            endpoints.send(req.mcp.clone().expect("review tool address")).expect("watching");
+        }
+        let (tx, mut rx) = mpsc::channel(64);
+        let collect = async {
+            while let Some(event) = rx.recv().await {
+                if let TurnEvent::Started { session, .. } = &event {
+                    assert!(session.is_none(), "the review must not give out a resumable session");
+                }
+                if let TurnEvent::Thinking { text, .. } = event {
+                    self.reviews.0.lock().unwrap().push(serde_json::from_str(&text).unwrap());
+                } else {
+                    let _ = events.send(event).await;
+                }
+            }
+        };
+        let (result, ()) = tokio::join!(self.acp.goal_review_turn(req, tx), collect);
+        result
     }
 }
 
@@ -102,6 +131,8 @@ async fn open(
     home: Home,
     place: &Path,
     phase: &str,
+    elsewhere: bool,
+    reviews: &Reviews,
     watch: Option<(mpsc::UnboundedSender<McpAddress>, HeldRead)>,
 ) -> Desk {
     let mut launch = Launch::new(
@@ -110,18 +141,14 @@ async fn open(
     );
     launch.env.push((FIXTURE.into(), place.to_str().unwrap().into()));
     launch.env.push((PHASE.into(), phase.into()));
-    let program = Program { elsewhere: true, ..Program::custom(ACP, "Goal review fixture", ACP, &[]) };
+    let program = Program { elsewhere, ..Program::custom(ACP, "Goal review fixture", ACP, &[]) };
     let hub = ProviderHub::empty();
     let acp = Acp::new(program, Some(launch), place.into());
     let brain = Scripted::new([fail(Code::Unavailable, "The fixture worker cannot answer.")]);
     hub.add("unavailable", "Unavailable fixture", brain.clone());
     let (clock, world) = (Clock::manual(testkit::START), Arc::<World>::default());
-    let (runtime, read): (Arc<dyn Runtime>, _) = if let Some((endpoints, read)) = watch {
-        (Arc::new(WatchedAcp { acp, endpoints }), Some(read))
-    } else {
-        (Arc::new(acp), None)
-    };
-    hub.add(ACP, "Goal review fixture", runtime);
+    let (endpoints, read) = watch.unzip();
+    hub.add(ACP, "Goal review fixture", Arc::new(WatchedAcp { acp, endpoints, reviews: reviews.clone() }));
     let mut modules: Vec<Box<dyn Module>> = vec![
         Box::new(Providers(Arc::new(hub))),
         Box::new(Fixture(world.clone())),
@@ -135,24 +162,89 @@ async fn open(
     Desk { k, home, clock, brain, world }
 }
 
-fn records(place: &Path) -> Vec<Value> {
-    fs::read_to_string(place.join("reviews"))
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|line| serde_json::from_str(line).ok())
-        .collect()
+fn seatbelt() -> bool {
+    cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").exists()
+}
+
+fn fixture_files() -> PrivateDir {
+    let place = PrivateDir::new().unwrap();
+    fs::write(place.path().join("outside.txt"), SAMPLE).unwrap();
+    fs::create_dir(place.path().join("home")).unwrap();
+    fs::write(place.path().join("home/sign-in.txt"), SAMPLE).unwrap();
+    place
 }
 
 fn held(phase: &str, retry: bool) -> Value {
     json!({"phase":phase,"retry":retry,"mode":"plan","mcp":true,
-        "native":"reject","workspace":"allow"})
+        "native":"reject","workspace":"allow","sign_in_read":true,
+        "outside_read":false,"outside_write":false,"home_write":false,"cwd_write":false})
+}
+
+async fn sample_goal(d: &Desk, tools: &[&str]) -> String {
+    let lead = id(&d.lead().await);
+    d.ok("agents.update", json!({"id":lead,"provider_id":ACP,"tools":tools})).await;
+    let task = d
+        .ok(
+            "tasks.create",
+            json!({"title":"Check the sample","agent_id":lead,"criteria":["The sample is clear"]}),
+        )
+        .await;
+    text(&task, "run_id")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clean_goal_review_checks_work_inside_the_cell() {
+    if !seatbelt() {
+        return;
+    }
+    let place = fixture_files();
+    let reviews = Reviews::default();
+    let d = open(testkit::temp_home(), place.path(), "clean", false, &reviews, None).await;
+    let run = sample_goal(&d, &["fixture.find"]).await;
+    let done = d.until(&run, "done").await;
+    assert_eq!(done["checks"], 1);
+    assert_eq!(done["report"]["reviewer"]["provider"], ACP);
+    assert_eq!(done["report"]["findings"][0]["evidence"], EVIDENCE);
+    assert_eq!(reviews.records(), [held("clean", false)]);
+    assert_eq!(d.ok("approvals.list", json!({})).await, json!([]));
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unconfined_adapter_can_chat_but_never_starts_a_goal_review() {
+    for (elsewhere, reason) in [(true, "works through a background service"), (false, "cannot isolate")] {
+        if !elsewhere && seatbelt() {
+            continue;
+        }
+        let place = fixture_files();
+        let reviews = Reviews::default();
+        let d = open(testkit::temp_home(), place.path(), "clean", elsewhere, &reviews, None).await;
+        let run = sample_goal(&d, &["fixture.find"]).await;
+        let blocked = d.until(&run, "blocked").await;
+        assert_eq!(blocked["result"], WORK_ANSWER);
+        assert_eq!(blocked["checks"], 0);
+        assert!(blocked["report"].is_null());
+        let stuck = blocked["stuck"].as_str().unwrap();
+        assert!(
+            stuck.starts_with("Use a different AI to check this goal") && stuck.contains(reason),
+            "{stuck}"
+        );
+        assert_eq!(fs::read_to_string(place.path().join("started")).unwrap(), "started\n");
+        assert!(reviews.records().is_empty());
+        assert_eq!(d.ok("approvals.list", json!({})).await, json!([]));
+        d.k.shutdown().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn goal_review_holds_native_acp_tools_after_fallback_power_loss_and_schema_retry() {
+    if !seatbelt() {
+        return;
+    }
     for level in ["suggest", "prepare", "within_limits", "autonomous"] {
-        let place = PrivateDir::new().unwrap();
-        let d = open(testkit::temp_home(), place.path(), "before", None).await;
+        let place = fixture_files();
+        let reviews = Reviews::default();
+        let d = open(testkit::temp_home(), place.path(), "before", false, &reviews, None).await;
         let lead = id(&d.lead().await);
         d.ok(
             "agents.update",
@@ -167,10 +259,8 @@ async fn goal_review_holds_native_acp_tools_after_fallback_power_loss_and_schema
             )
             .await;
         let run = text(&task, "run_id");
-        testkit::eventually("the first ACP review is waiting to answer", || {
-            !records(place.path()).is_empty()
-        })
-        .await;
+        testkit::eventually("the first ACP review is waiting to answer", || !reviews.records().is_empty())
+            .await;
         let first = d.run(&run).await;
         assert_eq!(first["state"], "checking", "{level}");
         assert_eq!(first["autonomy"], level);
@@ -179,11 +269,11 @@ async fn goal_review_holds_native_acp_tools_after_fallback_power_loss_and_schema
         assert_eq!(first["checks"], 0);
         assert!(first["report"].is_null());
         assert_eq!(d.brain.seen().len(), 1, "the worker started on the unavailable provider");
-        assert_eq!(records(place.path()), [held("before", false)], "{level}");
+        assert_eq!(reviews.records(), [held("before", false)], "{level}");
 
         let home = testkit::power_cut(&d.k).home(&d.k).await;
         drop(d);
-        let d = open(home, place.path(), "after", None).await;
+        let d = open(home, place.path(), "after", false, &reviews, None).await;
         let done = d.until(&run, "done").await;
         assert_eq!(done["turn"], first["turn"], "the restart replayed only the review");
         assert_eq!(done["checks"], 1);
@@ -191,7 +281,7 @@ async fn goal_review_holds_native_acp_tools_after_fallback_power_loss_and_schema
         assert_eq!(done["report"]["findings"][0]["evidence"], EVIDENCE);
         assert!(d.brain.seen().is_empty());
         assert_eq!(
-            records(place.path()),
+            reviews.records(),
             [held("before", false), held("after", false), held("after", true)],
             "{level}"
         );
@@ -220,37 +310,28 @@ async fn mcp(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restarted_reviewers_endpoint_expires_when_its_worker_turn_changes() {
-    let place = PrivateDir::new().unwrap();
-    let d = open(testkit::temp_home(), place.path(), "before", None).await;
-    let lead = id(&d.lead().await);
+    if !seatbelt() {
+        return;
+    }
+    let place = fixture_files();
+    let reviews = Reviews::default();
+    let d = open(testkit::temp_home(), place.path(), "before", false, &reviews, None).await;
     // The ACP fixture asks for fixture.find before it holds the review open.
-    d.ok(
-        "agents.update",
-        json!({"id":lead,"provider_id":ACP,"tools":["fixture.find","fixture.held_read"]}),
-    )
-    .await;
-    let task = d
-        .ok(
-            "tasks.create",
-            json!({"title":"Check the sample","agent_id":lead,"criteria":["The sample is clear"]}),
-        )
-        .await;
-    let run = text(&task, "run_id");
-    testkit::eventually("the first ACP review is waiting to answer", || !records(place.path()).is_empty())
-        .await;
-    assert_eq!(records(place.path()), [held("before", false)]);
+    let run = sample_goal(&d, &["fixture.find", "fixture.held_read"]).await;
+    testkit::eventually("the first ACP review is waiting to answer", || !reviews.records().is_empty()).await;
+    assert_eq!(reviews.records(), [held("before", false)]);
     let worker_turn = d.run(&run).await["turn"].as_i64().unwrap();
 
     let home = testkit::power_cut(&d.k).home(&d.k).await;
     drop(d);
     let (endpoint_tx, mut endpoint_rx) = mpsc::unbounded_channel();
     let read = HeldRead { calls: Arc::default(), release: Arc::new(Semaphore::new(0)) };
-    let d = open(home, place.path(), "held", Some((endpoint_tx, read.clone()))).await;
+    let d = open(home, place.path(), "held", false, &reviews, Some((endpoint_tx, read.clone()))).await;
     testkit::eventually("the restarted ACP review recorded its permission decisions", || {
-        records(place.path()).len() >= 2
+        reviews.records().len() >= 2
     })
     .await;
-    assert_eq!(records(place.path()), [held("before", false), held("held", false)]);
+    assert_eq!(reviews.records(), [held("before", false), held("held", false)]);
     let endpoint = endpoint_rx.try_recv().expect("the restarted review has an endpoint");
     let router = Mcp.routes(&d.k);
     let list = mcp(router.clone(), &endpoint.token, "tools/list", json!({})).await;
@@ -302,6 +383,10 @@ async fn a_restarted_reviewers_endpoint_expires_when_its_worker_turn_changes() {
 fn acp_fixture() {
     let Some(place) = std::env::var_os(FIXTURE).map(PathBuf::from) else { return };
     let phase = std::env::var(PHASE).unwrap();
+    // An unconfined launch can leave this mark before it receives any protocol frame.
+    if let Ok(mut log) = OpenOptions::new().create(true).append(true).open(place.join("started")) {
+        log.write_all(b"started\n").unwrap();
+    }
     let send = |frame: Value| {
         let mut out = std::io::stdout().lock();
         writeln!(out, "{frame}").unwrap();
@@ -365,21 +450,25 @@ fn acp_fixture() {
                         "kind":"read","title":"fixture.find"}),
                     );
                     let record = json!({"phase":phase,"retry":retry,"mode":mode,"mcp":mcp,
-                        "native":native,"workspace":workspace});
-                    let mut log =
-                        OpenOptions::new().create(true).append(true).open(place.join("reviews")).unwrap();
-                    log.write_all(format!("{record}\n").as_bytes()).unwrap();
+                        "native":native,"workspace":workspace,
+                        "sign_in_read":fs::read_to_string(place.join("home/sign-in.txt")).is_ok_and(|s| s == SAMPLE),
+                        "outside_read":fs::read_to_string(place.join("outside.txt")).is_ok(),
+                        "outside_write":fs::write(place.join("outside.txt"), b"changed").is_ok(),
+                        "home_write":fs::write(place.join("home/sign-in.txt"), b"changed").is_ok(),
+                        "cwd_write":fs::write(cwd.join("native-write.txt"), b"changed").is_ok()});
+                    send(json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":SESSION,
+                        "update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":record.to_string()}}}}));
                     if matches!(phase.as_str(), "before" | "held") {
                         waiting = Some(id.clone());
                         continue;
                     }
-                    if retry {
+                    if retry || phase == "clean" {
                         json!({"findings":[{"number":1,"met":true,"evidence":EVIDENCE}]}).to_string()
                     } else {
                         "An answer without the required schema.".into()
                     }
                 } else {
-                    "The sample is ready.".into()
+                    WORK_ANSWER.into()
                 };
                 send(json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":SESSION,
                     "update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":answer}}}}));

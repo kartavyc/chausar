@@ -108,12 +108,14 @@ pub fn wrap(program: &OsStr, args: &[OsString], r: &Rules) -> Option<(OsString, 
 }
 
 /// A Seatbelt launch with files and directories kept out even inside an allowed work folder.
+/// `read_only` keeps a grant readable inside a closed ancestor without granting writes.
 pub fn wrap_with_hidden_paths(
     program: &OsStr,
     args: &[OsString],
     rules: &Rules,
     files: &[PathBuf],
     directories: &[PathBuf],
+    read_only: &[PathBuf],
 ) -> Option<(OsString, Vec<OsString>)> {
     if support() != Support::Seatbelt {
         return None;
@@ -128,6 +130,9 @@ pub fn wrap_with_hidden_paths(
     for path in directories {
         // The parent is already resolved. A shortcut at this name must not close another grant.
         policy += &format!("(deny file-read* file-write* (subpath {}))\n", quote(path));
+    }
+    for path in read_only {
+        policy += &format!("(deny file-write* (subpath {}))\n", quote(&real(path)));
     }
     let mut out: Vec<OsString> = vec!["-p".into(), policy.into(), program.to_owned()];
     out.extend(args.iter().cloned());

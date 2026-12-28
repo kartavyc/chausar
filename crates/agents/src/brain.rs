@@ -47,6 +47,7 @@ pub struct Thought {
 
 enum Mode {
     Ordinary,
+    GoalReview,
     OneRequest,
     Background,
 }
@@ -55,7 +56,7 @@ enum Mode {
 pub(crate) async fn review_goal(c: &Ctx, t: Think, worker_turn: u32) -> Result<Thought> {
     let (ctx, id) = (c.clone(), t.run_id.clone());
     let guard: PromptGuard = Arc::new(move || crate::toolbox::check_review(&ctx, &id, worker_turn));
-    run(c, t, Some(guard), 2, None, Mode::Ordinary).await
+    run(c, t, Some(guard), 2, None, Mode::GoalReview).await
 }
 /// A single sample cannot inherit local programs or tools from the source run.
 pub(crate) async fn text_only(c: &Ctx, mut t: Think) -> Result<Thought> {
@@ -112,7 +113,7 @@ async fn run(
             None => hub.resolve(&c.k, c.workspace()?, &t.choice)?,
         };
         let cancel = c.cancel.child_token();
-        // An empty folder: whatever this runtime can do by itself, there is nothing here to touch.
+        // A review has its own empty folder, away from the worker's workspace.
         let scratch = scratch::Scratch::new(c)?;
         let native = !bounded && r.runtime.capabilities().structured;
         let ask = match &t.schema {
@@ -161,6 +162,7 @@ async fn run(
         let out = tokio::time::timeout(Duration::from_secs(600), async {
             match mode {
                 Mode::Ordinary => r.runtime.turn(req, events).await,
+                Mode::GoalReview => r.runtime.goal_review_turn(req, events).await,
                 Mode::OneRequest => r.runtime.turn_once(req, events).await,
                 Mode::Background => r.runtime.review_turn(req, events).await,
             }

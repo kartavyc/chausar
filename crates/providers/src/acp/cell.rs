@@ -25,6 +25,7 @@ pub fn can() -> bool {
 /// What goes with the work of one start.
 #[derive(Default)]
 pub struct Errand {
+    pub goal_review: bool,
     pub cwd: Option<PathBuf>,
     pub extra_dirs: Vec<PathBuf>,
     /// Copies of what was attached, which it opens itself.
@@ -72,6 +73,8 @@ pub async fn shut_in(mut l: Launch, home: &Path, hosts: &[String], e: Errand) ->
     // editor can also have a draft or interrupted save under the recovery directory.
     let hidden = crate::workspace_rules::NAMES.map(|name| work.join(name));
     let recovery = [work.join(crate::workspace_rules::STAGE)];
+    // The review may read the provider's sign-in, but must leave the ordinary chat's state alone.
+    let read_only = if e.goal_review { vec![work.clone(), home.clone()] } else { vec![] };
     let rules = Rules {
         work: [vec![work, home.clone()], e.extra_dirs].concat(),
         read,
@@ -82,9 +85,15 @@ pub async fn shut_in(mut l: Launch, home: &Path, hosts: &[String], e: Errand) ->
         listen: false,
     };
     let args: Vec<OsString> = l.args.iter().map(OsString::from).collect();
-    let (program, args) =
-        chausar_confine::wrap_with_hidden_paths(l.program.as_os_str(), &args, &rules, &hidden, &recovery)
-            .ok_or_else(|| Error::missing("confinement", "This computer cannot shut a program in."))?;
+    let (program, args) = chausar_confine::wrap_with_hidden_paths(
+        l.program.as_os_str(),
+        &args,
+        &rules,
+        &hidden,
+        &recovery,
+        &read_only,
+    )
+    .ok_or_else(|| Error::missing("confinement", "This computer cannot shut a program in."))?;
     let text = |s: &OsStr| s.to_str().map(str::to_string);
     let words: Option<Vec<String>> = args.iter().map(|a| text(a)).collect();
     l.program = program.into();

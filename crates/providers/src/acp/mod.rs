@@ -70,8 +70,9 @@ struct Live {
     hello: Value,
     /// Chausar's tools, at the address it can reach.
     tools: Option<McpAddress>,
+    goal_review: bool,
     /// Goes with the program.
-    _cell: Option<Cell>,
+    cell: Option<Cell>,
 }
 /// Request shutdown even if the future driving the program is dropped.
 impl Drop for Live {
@@ -144,20 +145,56 @@ impl Acp {
         fault::not_installed(&self.about.id, &self.about.name)
     }
 
+    fn review_isolation_error(&self) -> Error {
+        let name = &self.about.name;
+        let error = if self.about.elsewhere {
+            Error::new(
+                Code::NotAllowedNow,
+                format!("Use a different AI to check this goal because {name} works through a background service."),
+            )
+            .data(json!({"provider": self.about.id, "need": "review_isolation", "reason": "background_service"}))
+        } else {
+            Error::new(
+                Code::NotAllowedNow,
+                format!("Use a different AI to check this goal because this computer cannot isolate {name}."),
+            )
+            .data(json!({"provider": self.about.id, "need": "review_isolation", "reason": "confinement_unavailable"}))
+        };
+        error.recovery("Choose a different AI for this agent, then start the task again.")
+    }
+
+    fn confinement(&self, goal_review: bool, available: bool) -> Result<bool> {
+        let confined = !self.about.elsewhere && available;
+        if goal_review && !confined {
+            return Err(self.review_isolation_error());
+        }
+        Ok(confined)
+    }
+
     async fn start(&self, mut errand: Errand) -> Result<Live> {
+        let goal_review = errand.goal_review;
+        let confined = self.confinement(goal_review, cell::can())?;
         let mut l = self.launch().await.ok_or_else(|| self.missing())?;
         l.cwd = errand.cwd.clone().or(l.cwd);
         let (mut tools, mut cell) = (errand.tools.clone(), None);
-        if self.shut_in() {
+        let confinement_error = |err: Error| {
+            if goal_review {
+                let detail = err.detail.as_deref().unwrap_or(&err.message);
+                return self.review_isolation_error().detail(fault::scrub(detail));
+            }
+            err
+        };
+        if confined {
             errand.bridge = self.bridge.as_ref().map(|b| b.program.clone());
-            let (inside, c) = cell::shut_in(l, &self.home(), &self.about.hosts, errand).await?;
+            let (inside, c) =
+                cell::shut_in(l, &self.home(), &self.about.hosts, errand).await.map_err(confinement_error)?;
             (l, tools, cell) = (inside, c.gate.tools(), Some(c));
         }
         let (peer, news) = Peer::start(&l, true).map_err(|e| match e.code {
-            Code::Missing => self.missing(),
-            _ => e,
+            Code::Missing if !goal_review => self.missing(),
+            _ => confinement_error(e),
         })?;
-        Ok(Live { peer, news, hello: Value::Null, tools, _cell: cell })
+        Ok(Live { peer, news, hello: Value::Null, tools, goal_review, cell })
     }
 
     /// Start it and introduce ourselves. No session, no account, no effects.
@@ -229,6 +266,9 @@ impl Acp {
             CallError::Gone => {
                 live.peer.ended().await;
                 let words = live.peer.last_words();
+                if live.goal_review && words.lines().any(|line| line.starts_with("sandbox-exec:")) {
+                    return self.review_isolation_error().detail(fault::scrub(&words));
+                }
                 let low = words.to_lowercase();
                 let e = if low.contains("not logged in")
                     || low.contains("please log in")
@@ -315,7 +355,16 @@ impl Runtime for Acp {
     async fn turn(&self, mut req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
         crate::jail::extra_folders(&mut req, &events).await;
         let seen = Seen::default();
-        self.work(req, events, &seen).await.map_err(|e| self.or_shut_out(e, &seen))
+        self.work(req, events, &seen, false).await.map_err(|e| self.or_shut_out(e, &seen))
+    }
+
+    async fn goal_review_turn(&self, mut req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        req.own_tools = false;
+        req.network = false;
+        req.extra_dirs.clear();
+        req.session = None;
+        let seen = Seen::default();
+        self.work(req, events, &seen, true).await.map_err(|e| self.or_shut_out(e, &seen))
     }
 
     async fn forget(&self, session: &str) -> Result<bool> {
@@ -331,6 +380,32 @@ impl Runtime for Acp {
             Ok(_) => Ok(true),
             Err(CallError::Refused(e)) if e.code == -32002 => Ok(true),
             Err(e) => Err(self.explain(&live, e).await),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_goal_review_requires_available_local_confinement() {
+        for elsewhere in [false, true] {
+            let program = Program { elsewhere, ..Program::custom("fixture", "Fixture", "fixture", &[]) };
+            let acp = Acp::new(program, None, PathBuf::new());
+            for available in [false, true] {
+                let confined = available && !elsewhere;
+                assert_eq!(acp.confinement(false, available).unwrap(), confined);
+                if confined {
+                    assert!(acp.confinement(true, available).unwrap());
+                } else {
+                    let error = acp.confinement(true, available).unwrap_err();
+                    let reason = if elsewhere { "background_service" } else { "confinement_unavailable" };
+                    assert_eq!(error.code, Code::NotAllowedNow);
+                    assert_eq!(error.data.unwrap()["reason"], reason);
+                    assert!(error.recovery.is_some());
+                }
+            }
         }
     }
 }

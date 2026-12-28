@@ -197,6 +197,10 @@ impl Acp {
         if req.cancel.is_cancelled() {
             return Err(fault::stopped());
         }
+        if let Some(what) = &story.broke_out {
+            return Err(fault::no_restraint(&self.about.id, &self.about.name)
+                .detail(format!("it did \"{what}\" although it was told not to act")));
+        }
         let end = match answer {
             Ok(v) => v,
             Err(e) => return Err(self.explain(live, e).await),
@@ -324,12 +328,18 @@ impl Acp {
         mut req: TurnRequest,
         events: mpsc::Sender<TurnEvent>,
         seen: &Seen,
+        goal_review: bool,
     ) -> Result<Ended> {
         std::fs::create_dir_all(&req.cwd)?;
         // Links in the path would make our own folder look like another.
         req.cwd = req.cwd.canonicalize()?;
         let attached = Private::new()?;
-        let errand = Errand { read: vec![attached.path().into()], seen: seen.clone(), ..Errand::of(&req) };
+        let errand = Errand {
+            goal_review,
+            read: vec![attached.path().into()],
+            seen: seen.clone(),
+            ..Errand::of(&req)
+        };
         // Starting may yield while preparing confinement. Once spawned, the child comes straight back here.
         let mut live = tokio::select! {
             biased;
@@ -380,12 +390,13 @@ impl Acp {
         };
         let told = mark(&req.system) + if req.own_tools { "" } else { HELD };
         let able = self.able(&live.hello);
-        let keep = able.sessions.then(|| format!("{id}#{told}"));
+        // The review lives in this cell only, so nothing resumes it or opens it later to delete it.
+        let keep = (able.sessions && !live.goal_review).then(|| format!("{id}#{told}"));
         let _ = events.send(TurnEvent::Started { session: keep.clone(), model: model.clone() }).await;
 
         let mut story = Story::default();
         story.network = req.network;
-        story.confined = self.shut_in();
+        story.confined = live.cell.is_some();
         story.program.clone_from(&self.about.name);
         if let Some(mode) = mode {
             story.held = true;
@@ -453,7 +464,8 @@ impl Acp {
             let _ = events.send(e).await;
         }
         // Only the gate sees whether it ever came for them.
-        if self.shut_in() && !knows && !story.ours.is_empty() && !seen.took_tools() {
+        if live.cell.is_some() && !live.goal_review && !knows && !story.ours.is_empty() && !seen.took_tools()
+        {
             let text =
                 format!("{} did not take Chausar's tools, so it worked with its own.", self.about.name);
             let _ = events.send(TurnEvent::Notice { text }).await;
