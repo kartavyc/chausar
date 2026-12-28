@@ -15003,10 +15003,12 @@ export type RoutineOnPage = {
 
 export type RoutineOutcome = "done" | "failed" | "stopped" | "completed" | "cutoff" | "started" | "nothing_new" | "quiet" | "skipped" | "missed";
 
-/** Exactly one of `cron`, `every` and `at`. */
+/** Exactly one of `cron`, `crons`, `every` and `at`. */
 export type RoutinePreview = {
   /** Five fields: minute, hour, day of month, month, day of week. `0 9 * * 1-5` is 9:00 on weekdays. */
   cron?: string | null;
+  /** One to eight independent cron expressions (up to 256 bytes each) in the same time zone. If several match at once, the routine runs once. */
+  crons?: string[] | null;
   /** `15m`, `2h`, `1d` or `1w`, counted from when it was switched on. */
   every?: string | null;
   /** Once, at this date and time, for example `2026-03-01T09:00`. */
@@ -20400,10 +20402,12 @@ export type WorkflowSaved = {
   problems: WorkflowProblem[];
 };
 
-/** Exactly one of `cron`, `every` and `at`. */
+/** Exactly one of `cron`, `crons`, `every` and `at`. */
 export type WorkflowSchedule = {
   /** Five fields: minute, hour, day of month, month, day of week. `0 9 * * 1-5` is 9:00 on weekdays. */
   cron?: string | null;
+  /** One to eight independent cron expressions (up to 256 bytes each) in the same time zone. If several match at once, the routine runs once. */
+  crons?: string[] | null;
   /** `15m`, `2h`, `1d` or `1w`, counted from when it was switched on. */
   every?: string | null;
   /** Once, at this date and time, for example `2026-03-01T09:00`. */

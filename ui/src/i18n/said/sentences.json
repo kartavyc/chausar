@@ -4533,6 +4533,10 @@
       "crate": "business"
     },
     {
+      "text": "Choose between 1 and 8 recurring times.",
+      "crate": "workflows"
+    },
+    {
       "text": "Choose between one and four pictures.",
       "crate": "content"
     },
@@ -6123,6 +6127,10 @@
     {
       "text": "Duplicate an agent",
       "crate": "agents"
+    },
+    {
+      "text": "Each cron expression can be at most 256 bytes long.",
+      "crate": "workflows"
     },
     {
       "text": "Each invoice can appear once in a split.",
@@ -24203,6 +24211,10 @@
     {
       "text": "Use the layout of this client, or the workspace's own.",
       "crate": "business"
+    },
+    {
+      "text": "Use the list of recurring times on its own.",
+      "crate": "workflows"
     },
     {
       "text": "Use the original document if you saved a copy.",
