@@ -158,6 +158,14 @@ export const destinations = [
     needs: ["providers.list", "providers.connect", "providers.choices", "providers.set_default"],
   },
   {
+    id: "agent-limit",
+    title: "Agents on this server",
+    section: "servers",
+    words: "server agent count maximum cap limit एजेंट सर्वर सीमा संख्या",
+    owner: true,
+    needs: ["servers.list", "agents.server_limit", "agents.set_server_limit"],
+  },
+  {
     id: "experiments",
     title: "Background reviews",
     section: "servers",

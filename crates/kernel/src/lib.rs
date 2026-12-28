@@ -1,6 +1,7 @@
 //! Chausar's kernel. Read `docs/architecture.md` first; then `op`, `kernel`, `job` and `external`.
 
 pub mod address;
+pub mod agent_limit;
 pub mod approval;
 pub mod base;
 pub mod browser_excerpt;

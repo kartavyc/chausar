@@ -458,6 +458,9 @@ pub fn create(tx: &Tx, ws: &str, i: AgentCreate, lead: bool) -> Result<Agent> {
     let some = |o: Option<String>| o.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let mut profile = Profile { dir: folder_name(tx, ws, &name)?, ..profile_of(&i) };
     check(tx, ws, &name, &mut profile)?;
+    if !lead {
+        chausar_kernel::agent_limit::admit_agent(tx)?;
+    }
     let id = new_id("agt");
     let position: i64 =
         tx.query_row("SELECT coalesce(max(position),0)+1 FROM agents WHERE workspace_id=?", [ws], |r| {

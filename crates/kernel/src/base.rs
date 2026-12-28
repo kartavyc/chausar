@@ -946,7 +946,8 @@ pub(crate) fn register(s: &mut Setup) {
     );
 
     o.add(Op::read("settings.get", "Read a setting").ui_only(), |c: Ctx, i: SettingKey| async move {
-        if i.key.starts_with(crate::check_in::SIGN_IN_EXPIRY_PREFIX)
+        if i.key == crate::agent_limit::KEY
+            || i.key.starts_with(crate::check_in::SIGN_IN_EXPIRY_PREFIX)
             || i.key == crate::review::BUDGET_KEY
             || i.key == crate::mark::browser_signins::GENERATION
             || i.key.starts_with("account:")
@@ -966,7 +967,8 @@ pub(crate) fn register(s: &mut Setup) {
         c.read(|db| Ok(setting(db, &i.key)?.unwrap_or(Value::Null)))
     });
     o.add(Op::write("settings.set", "Change a setting").ui_only(), |c: Ctx, i: Setting| async move {
-        if i.key.starts_with(crate::check_in::SIGN_IN_EXPIRY_PREFIX)
+        if i.key == crate::agent_limit::KEY
+            || i.key.starts_with(crate::check_in::SIGN_IN_EXPIRY_PREFIX)
             || i.key == crate::review::BUDGET_KEY
             || i.key == crate::mark::browser_signins::GENERATION
             || i.key.starts_with("account:")

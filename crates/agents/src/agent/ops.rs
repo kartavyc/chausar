@@ -305,8 +305,10 @@ async fn refresh_requested_programs(
 
 pub(crate) fn register(s: &mut Setup) {
     s.provide(std::sync::Arc::new(chausar_kernel::base::WorkspaceLead(|tx, ws| {
+        chausar_kernel::agent_limit::admit_workspace(tx)?;
         super::lead(tx, ws).map(|_| ())
     })));
+    chausar_kernel::agent_limit::register(s);
     super::defaults::register(s);
     super::guidance::register(s);
     super::workspace_rules::register(s);

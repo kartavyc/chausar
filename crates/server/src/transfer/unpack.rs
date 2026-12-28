@@ -12,7 +12,7 @@ use super::bytes::{self, Store};
 use super::pack::{Attachment, Entry, FORMAT, Header, Manifest, schema};
 use super::plan::{OFF, Plan, Route, SHARED};
 use chausar_kernel::rusqlite::{self, OptionalExtension, params, params_from_iter};
-use chausar_kernel::{Code, Error, Kernel, Result, Tx, hold};
+use chausar_kernel::{Code, Error, Kernel, Result, Tx, agent_limit, hold};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -271,6 +271,7 @@ pub fn bring_in(
     let h = &ck.header;
     let ws = h.workspace_id.as_str();
     let plan = Plan::of(tx)?;
+    let occupied_before = plan.get("agents").map(|_| agent_limit::occupied(tx)).transpose()?;
     // A move between the owner's own engines carries the ticket this engine gave for it.
     let moving = match &h.ticket {
         Some(t) => {
@@ -589,6 +590,11 @@ pub fn bring_in(
             )?;
         }
         out.added.insert(table, n);
+    }
+    // Bulk workspace arrivals write the rows directly. Check the completed allocation before
+    // placing anything on disk, so a refusal also rolls back ticket consumption and replacement.
+    if let Some(before) = occupied_before {
+        agent_limit::check_growth(tx, before, agent_limit::occupied(tx)?)?;
     }
     // No arriving record may point at another workspace's.
     let mut q = tx.prepare("SELECT m.name FROM sqlite_master m WHERE m.type='table' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='id') AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='workspace_id')")?;

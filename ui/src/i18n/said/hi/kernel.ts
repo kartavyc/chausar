@@ -2,6 +2,12 @@ import type { Words } from "../../said-match";
 
 /** What the kernel crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "This server has reached its agent limit.": "इस सर्वर पर एजेंटों की सीमा पूरी हो गई है।",
+  "Only the owner can manage the server’s agent limit.": "सर्वर की एजेंट सीमा सिर्फ़ मालिक तय कर सकते हैं।",
+  "See the server’s agent limit": "सर्वर की एजेंट सीमा देखें",
+  "Change the server’s agent limit": "सर्वर की एजेंट सीमा बदलें",
+  "Enter a whole number from 1 to 500.": "1 से 500 तक की पूर्ण संख्या लिखें।",
+  "The agent limit changed. Reload it before saving.": "एजेंट सीमा बदल गई है। सहेजने से पहले उसे फिर से लोड करें।",
   "Remove this email permission before replacing it.": "नई अनुमति देने से पहले यह ईमेल अनुमति हटाएँ।",
   "Choose one agent and a valid scope for this email rule.": "इस ईमेल नियम के लिए एक एजेंट और मान्य दायरा चुनें।",
   "This agent’s email permission changed. Review the email before sending.":

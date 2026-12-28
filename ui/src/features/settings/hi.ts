@@ -5,6 +5,13 @@ import { paletteHi } from "./palette-hi";
 import { clientKeysHi } from "./client-keys-hi";
 import { legacyErasureHi } from "./legacy-erasure-hi";
 export const hi = {
+  "Agents on this server": "इस सर्वर पर एजेंट",
+  "Maximum agents": "एजेंटों की अधिकतम संख्या",
+  "{count} of {limit} agent places in use": "एजेंटों के लिए {limit} में से {count} जगह इस्तेमाल में हैं",
+  "The limit includes leads and archived agents in every workspace. Lowering it keeps existing agents and stops new ones when the server is full.":
+    "इस सीमा में सभी कार्यक्षेत्रों के मुख्य और संग्रह में रखे गए एजेंट शामिल हैं। सीमा घटाने पर मौजूदा एजेंट बने रहते हैं। सर्वर भर जाने पर नए एजेंट नहीं जुड़ते।",
+  "Reset to default ({limit})": "डिफ़ॉल्ट सीमा ({limit}) फिर से लागू करें",
+  "Save limit": "सीमा सहेजें",
   "Show agent steps": "एजेंट के चरण दिखाएँ",
   "Expand the steps and tool calls in agent replies by default.":
     "एजेंट के जवाबों में चरणों और टूल कॉल की सूची अपने आप खोलें।",
