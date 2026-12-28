@@ -33,7 +33,7 @@ import { SkillProposals, SkillWindow } from "./skills";
 import { activeSkill, hasSkill, skillMode, useSkillAccess } from "./skill-access";
 import { kinds } from "@/features/permissions/lines";
 import { agentName } from "./names";
-import { autonomy as levels, autonomyOptions, everyEffect, levelAllows } from "./words";
+import { autonomy as levels, autonomyNotice, autonomyOptions, everyEffect, levelAllows } from "./words";
 
 const DAY = 24 * 60 * 60 * 1000;
 /** "Reading, looking things up": one capital, as in a sentence. */
@@ -108,11 +108,7 @@ function Level({ a, save }: { a: Agent; save: Save }) {
   const asks = everyEffect.filter((e) => !alone.includes(e));
   return (
     <Section title={t("How far it goes alone")}>
-      <p className="mb-3 text-sm text-fg2">
-        {t(
-          "The permissions below govern Chausar’s tools. Some AI programs use their own tools and may act without a prompt from Chausar.",
-        )}
-      </p>
+      <p className="mb-3 text-sm text-fg2">{autonomyNotice()}</p>
       {save ? (
         <div className="-mx-2">
           <Choices

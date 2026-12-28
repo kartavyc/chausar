@@ -3,10 +3,10 @@ import { ChevronLeft } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { type AgentCreate, type AgentTemplate, useAction, useOp, useHas } from "@/engine";
 import { t } from "@/i18n";
-import { Avatar, Button, Choices, Dialog, ErrorNote, Field, Input, List, Row } from "@/kit";
+import { Avatar, Button, Choices, Dialog, ErrorNote, Field, Input, List, Row, confirm } from "@/kit";
 import { go } from "@/shell/router";
 import { StartingChoices } from "./defaults";
-import { autonomyOptions } from "./words";
+import { autonomy, autonomyNotice, autonomyOptions } from "./words";
 
 /** Say what is needed, or start from a common job; then check it and add. */
 export function NewAgent({ onClose }: { onClose: () => void }) {
@@ -48,9 +48,25 @@ export function NewAgent({ onClose }: { onClose: () => void }) {
         <form
           id="agent"
           className="flex flex-col gap-4"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            if (!waiting) create.mutate(values ? { ...draft, ...values } : draft);
+            if (waiting || create.isPending) return;
+            const input = values ? { ...draft, ...values } : draft;
+            if (
+              input.autonomy === "autonomous" &&
+              !(await confirm({
+                title: t("Add {name} with these permissions?", { name: input.name?.trim() || t("agent") }),
+                about: (
+                  <>
+                    {t(autonomy.autonomous.about)}
+                    <span className="mt-3 block">{autonomyNotice()}</span>
+                  </>
+                ),
+                action: t("Allow and add"),
+              }))
+            )
+              return;
+            create.mutate(input);
           }}
         >
           {create.error && <ErrorNote error={create.error} />}
@@ -75,6 +91,7 @@ export function NewAgent({ onClose }: { onClose: () => void }) {
           </Field>
           <div>
             <p className="mb-1 font-medium">{t("How far it goes alone")}</p>
+            <p className="mb-2 text-sm text-fg2">{autonomyNotice()}</p>
             <Choices
               label={t("How far it goes alone")}
               value={draft.autonomy ?? "prepare"}

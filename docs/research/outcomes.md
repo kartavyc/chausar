@@ -152,7 +152,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Agents → Powers | Cancel an increase and retry. Preserve the cost limit until the owner approves removing it. | agent-powers | 1 | |
 | Start → Program access | Ask again before connecting after cancellation, failure or disconnection in English and Hindi. | first-program-consent | 2 | |
 | Agents → Personal alerts | Override the default for one reader, restore inheritance and close the editor after access is withdrawn. | agent-member-notification-preference | 3 | |
-| Chat → Manage an agent | Reach saved permissions, folders and memory at both widths. Review removal and keep shared conversations. Check the member view after revocation. | agent-settings-access | 4 | |
+| Chat → Manage an agent | Reach saved permissions, folders and memory at both widths. Review removal and keep shared conversations. Check the member view after revocation. Check a local voice after reload and remove an email rule while the panel is open. | agent-settings-access | 5 | |
 | Chat → Agent alerts | Use the keyboard to mute and restore notifications in English and Hindi. | agent-settings-notifications | 2 | |
 | Chat → Agent picture | Choose who gets a generated portrait. Save the reviewed crop and discard it on loss of owner access. | chat-agent-portrait | 3 | |
 | Chat → Tool names | Filter repeated calls by exact name without showing arguments. Keep the choice on the device. | chat-tool-names | 1 | trace.png steps.png |
@@ -164,6 +164,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Review agent edits | Inspect proposed changes in chat and reject a proposal that is out of date. | agent-profile-chat | 2 | |
 | Agents → Edit profile | Compare versions and prevent an outdated or unguarded edit from replacing newer details. | agent-profile-edit | 3 | compare.png |
 | Agents → Transfer | Preview and import a restricted helper. Review and reimport a single exported agent. Reject ambiguous files. | agent-transfer | 2 | |
+| Agents → Autonomy | Cancel and confirm independent sending before creation. Check defaults and preserve permissions when moving a peer. | agent-permission-consent | 1 | |
 | Agents → Settings | Review changes to groups and defaults, stopping work and requiring approval before a plan runs. | agent-settings | 3 | |
 | Agents → Notifications | Mute an agent while keeping its request available in the approval list. | agent-notifications | 3 | |
 | Chat → Open an alert | Return to the original conversation and check access again. Keep private details out of browser notifications. | notice-routing | 2 | |

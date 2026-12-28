@@ -436,7 +436,7 @@ it("describes native tools when an owner raises autonomy and keeps the save behi
   confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   call.mockResolvedValue({ ...agent, autonomy: "prepare" });
   await render(<Powers a={agent} />);
-  expect(host.textContent).toContain("The permissions below govern Chausar’s tools.");
+  expect(host.textContent).toContain("read or change files and run commands without a prompt from Chausar.");
   await click("Prepares, then asks");
   expect(renderToStaticMarkup(confirm.mock.calls[0]![0].about)).toContain("Codex or Claude Code");
   expect(call).not.toHaveBeenCalled();

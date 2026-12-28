@@ -243,6 +243,10 @@ export const hi = {
   "Runs it alone": "अकेले सँभालता है",
   "Sends and publishes by itself. Still asks before paying, deleting or getting new permissions.":
     "खुद भेजता और प्रकाशित करता है। भुगतान, हटाने या नई अनुमति से पहले फिर भी पूछता है।",
+  "These choices govern Chausar’s tools. Some AI programs can use their own tools to read or change files and run commands without a prompt from Chausar.":
+    "ये विकल्प Chausar के औज़ारों पर लागू होते हैं। कुछ AI प्रोग्राम Chausar की ओर से आपसे पूछे बिना अपने औज़ारों से फ़ाइलें पढ़ या बदल सकते हैं और कमांड चला सकते हैं।",
+  "Add {name} with these permissions?": "{name} को इन अनुमतियों के साथ जोड़ें?",
+  "Allow and add": "अनुमति दें और जोड़ें",
   "{name} (agent)": "{name} (एजेंट)",
   "What it may do": "यह क्या कर सकता है",
   "Let {name} do more?": "{name} को और करने दें?",

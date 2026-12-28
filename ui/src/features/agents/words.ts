@@ -2,6 +2,11 @@ import type { Effect } from "@/contracts";
 import type { Agent, Autonomy } from "@/engine";
 import { t } from "@/i18n";
 
+export const autonomyNotice = () =>
+  t(
+    "These choices govern Chausar’s tools. Some AI programs can use their own tools to read or change files and run commands without a prompt from Chausar.",
+  );
+
 /** How far an agent goes alone, from the least to the most. The engine enforces these, not the words. */
 export const autonomy: Record<Autonomy, { title: string; about: string }> = {
   suggest: {
