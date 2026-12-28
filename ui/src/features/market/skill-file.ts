@@ -1,23 +1,22 @@
 import type { SkillFile } from "@/contracts";
 import { t } from "@/i18n";
 import { checkText } from "../agents/exchange";
+import { followLinks, malformed, parentOf, relativePath, resolvePath } from "./skill-links";
 
 export type ImportPlan = {
   name: string;
   instructions: (name: string) => string;
   files: SkillFile[];
+  /** Files from outside the skill's folder: those copied into it, and those it does not link to. */
+  shared?: { copied: string[]; unlinked: string[] };
 };
 
-const malformed = () =>
-  new Error(
-    t("Choose a SKILL.md with a name and description between two --- lines, followed by the instructions."),
-  );
 const unsafe = () =>
   new Error(t("Use plain text only. Remove scripts, private files and sign-in details first."));
 const large = () =>
   new Error(t("Use one SKILL.md up to 200 KB and up to 50 supporting files totalling 1 MB."));
-const missing = () =>
-  new Error(t("A reference is missing. Choose the whole skill folder with its supporting files."));
+const clash = () =>
+  new Error(t("This skill has a file with the same path as a shared file. Rename one of them first."));
 
 export function skillName(name: string) {
   return [
@@ -58,7 +57,7 @@ function check(text: string) {
 
 // Only rewrite the name line. The engine remains responsible for parsing the
 // complete Markdown, including metadata and folded descriptions.
-function plan(text: string, files: SkillFile[]): ImportPlan {
+function plan(text: string, files: SkillFile[], shared?: ImportPlan["shared"]): ImportPlan {
   const content = text.replace(/\r\n/g, "\n").trimStart();
   const end = content.indexOf("\n---", 4);
   if (
@@ -99,6 +98,7 @@ function plan(text: string, files: SkillFile[]): ImportPlan {
   return {
     name: skillName(original),
     files,
+    shared,
     instructions: (name) => {
       if (!name || name !== skillName(name)) throw malformed();
       const header = lines.map((line, i) => (i === index ? "name: " + name : line)).join("\n");
@@ -107,10 +107,39 @@ function plan(text: string, files: SkillFile[]): ImportPlan {
   };
 }
 
-export type SkillFolder = { name: string; files: File[]; folder: string };
+const plainPath = (path: string) =>
+  path
+    .split("/")
+    .every(
+      (p) => /^[\p{L}\p{N}_-][\p{L}\p{N}\p{M}_. -]*$/u.test(p) && !/[. ]$/.test(p) && !/^scripts$/i.test(p),
+    );
+function checkPath(path: string) {
+  check(path);
+  if (
+    /(?:^|[/_. -])(?:credentials?|cookies?|secrets?|passwords?|tokens?|private[_-]?key)(?:[_. -]|$)/i.test(
+      path,
+    )
+  )
+    throw unsafe();
+}
+const plainFile = /\.(?:md|txt|csv|json)$/i;
+const packNote = /^(?:readme\.md|licen[cs]e(?:\.txt|\.md)?)$/i;
+const pathKey = (path: string) => path.normalize().toLowerCase();
+
+/** `shared` holds files outside every skill folder, by their path in the pack. */
+export type SkillFolder = {
+  name: string;
+  files: File[];
+  folder: string;
+  shared?: ReadonlyMap<string, File>;
+};
 export const maxPackFiles = 512;
 const packError = () =>
-  new Error(t("Choose one skill folder or a pack with one folder per skill and no shared files."));
+  new Error(
+    t(
+      "Choose one skill folder or a pack with one folder per skill. Shared files must be Markdown, TXT, JSON or CSV.",
+    ),
+  );
 
 // Inspect names only. Reading the contents of a sibling before a choice could
 // reveal a private document from a different folder.
@@ -123,6 +152,7 @@ export function skillFolders(input: FileList | File[]): SkillFolder[] {
   const root = main[0]!.webkitRelativePath.split("/")[0]!;
   const paths = new Set<string>();
   const groups = new Map<string, SkillFolder>();
+  const shared = new Map<string, File>();
   for (const file of main) {
     const folder = file.webkitRelativePath.slice(0, -"/SKILL.md".length);
     if (!folder.startsWith(root + "/") || folder.length > 260 || folder.split("/").length > 8)
@@ -132,10 +162,10 @@ export function skillFolders(input: FileList | File[]): SkillFolder[] {
       throw packError();
     const name = folder.slice(root.length + 1);
     check(name);
-    const key = folder.normalize().toLowerCase();
+    const key = pathKey(folder);
     if (paths.has(key)) throw packError();
     paths.add(key);
-    groups.set(folder, { name, folder, files: [] });
+    groups.set(folder, { name, folder, files: [], shared });
   }
   for (const file of files) {
     const path = file.webkitRelativePath;
@@ -146,19 +176,45 @@ export function skillFolders(input: FileList | File[]): SkillFolder[] {
       const group = groups.get(parts.slice(0, i).join("/"));
       return group ? [group] : [];
     });
-    // A pack may have a cover note or license. Anything else outside
-    // a skill could be a required shared reference, so decline the pack.
-    if (!matches.length && /^(?:readme\.md|licen[cs]e(?:\.txt|\.md)?)$/i.test(path.slice(root.length + 1)))
+    // Hold a file outside every skill without reading it. It is only read
+    // for a skill that links to it. Decline the pack if it is not plain text.
+    if (!matches.length) {
+      const name = path.slice(root.length + 1);
+      if (packNote.test(name) && !plainFile.test(name)) continue;
+      if (parts.length > 10 || !plainPath(name) || !plainFile.test(name) || paths.has(pathKey(path)))
+        throw packError();
+      checkPath(name);
+      paths.add(pathKey(path));
+      shared.set(name, file);
       continue;
+    }
     if (matches.length !== 1) throw packError();
     matches[0]!.files.push(file);
   }
   return Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+async function readText(file: File) {
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+  } catch {
+    throw unsafe();
+  }
+  check(text);
+  return text;
+}
+// Skills in a pack often link to the same file. Read and hold its text once.
+const sharedText = new WeakMap<File, Promise<string>>();
+function readShared(file: File) {
+  const text = sharedText.get(file) ?? readText(file);
+  sharedText.set(file, text);
+  return text;
+}
+
 export async function readSkill(
   input: File[],
-  options: { folder?: string; keep?: SkillFile[] } = {},
+  options: Partial<Omit<SkillFolder, "files">> & { keep?: SkillFile[] } = {},
 ): Promise<ImportPlan> {
   if (!input.length) throw malformed();
   if (input.length > 51) throw large();
@@ -169,26 +225,13 @@ export async function readSkill(
     const relative = file.webkitRelativePath || file.name;
     if (relative.length > 320 || (root ? !relative.startsWith(root + "/") : !!file.webkitRelativePath))
       throw unsafe();
-    const parts = relative.split("/");
-    if (
-      parts.length > 10 ||
-      parts.some(
-        (p) => !/^[\p{L}\p{N}_-][\p{L}\p{N}\p{M}_. -]*$/u.test(p) || /[. ]$/.test(p) || /^scripts$/i.test(p),
-      )
-    )
-      throw unsafe();
+    if (relative.split("/").length > 10 || !plainPath(relative)) throw unsafe();
     const path = root ? relative.slice(root.length + 1) : relative;
-    check(path);
-    if (
-      /(?:^|[/_. -])(?:credentials?|cookies?|secrets?|passwords?|tokens?|private[_-]?key)(?:[_. -]|$)/i.test(
-        path,
-      )
-    )
-      throw unsafe();
-    if (seen.has(path.normalize().toLowerCase())) throw unsafe();
-    seen.add(path.normalize().toLowerCase());
+    checkPath(path);
+    if (seen.has(pathKey(path))) throw unsafe();
+    seen.add(pathKey(path));
     const main = /^skill\.md$/i.test(path);
-    if (!main && (!/\.(?:md|txt|csv|json)$/i.test(path) || /\/skill\.md$/i.test(path))) throw unsafe();
+    if (!main && (!plainFile.test(path) || /\/skill\.md$/i.test(path))) throw unsafe();
     if (main ? file.size > 200000 : (total += file.size) > 1000000) throw large();
     return { file, path, main };
   });
@@ -196,13 +239,7 @@ export async function readSkill(
   const files: SkillFile[] = [];
   let entry = "";
   for (const { file, path, main } of selected) {
-    let text;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
-    } catch {
-      throw unsafe();
-    }
-    check(text);
+    const text = await readText(file);
     if (main) entry = text;
     else files.push({ path, text });
   }
@@ -215,40 +252,45 @@ export async function readSkill(
     }
   }
   if (files.length > 50) throw large();
-  const paths = new Set(files.map((file) => file.path));
-  verifyLinks(entry, paths);
-  for (const file of files) {
-    if (/\.md$/i.test(file.path)) {
-      const parent = file.path.slice(0, file.path.lastIndexOf("/") + 1);
-      verifyLinks(file.text, paths, parent);
-    }
-  }
-  return plan(entry, files);
-}
 
-function verifyLinks(entry: string, paths: Set<string>, parent = "") {
-  if (/(?:^|[\s('<"/\x60])(?:\.\.[/\\]|file:\/{1,3}|[a-z]:[/\\]|~\/)/iu.test(entry)) throw missing();
-  const selected = (path: string) => paths.has(parent + path) || (!parent && /^skill\.md$/i.test(path));
-  // Check inline links and reference definitions. A local path must resolve inside this skill.
-  for (const match of entry.matchAll(
-    /(?:\]\(\s*|^ {0,3}\[[^\]\n]+\]:[ \t]*)(?:<([^<>\n]+)>|([^\s<>)]+))/gmu,
-  )) {
-    const link = (match[1] ?? match[2] ?? "").split(/[?#]/)[0]!;
-    let path: string;
-    try {
-      path = decodeURIComponent(link);
-    } catch {
-      throw malformed();
-    }
-    if (/^(?:file:|[a-z]:[/\\]|[/\\]|~\/)/i.test(path) || /\\|(?:^|\/)\.\.(?:\/|$)/.test(path))
-      throw missing();
-    if (!path || /^[a-z][a-z\d+.-]*:/i.test(path)) continue;
-    path = path.replace(/^\.\//, "");
-    if (!selected(path)) throw missing();
+  const own = new Set(files.map((file) => file.path));
+  const { name = "", shared = new Map<string, File>() } = options;
+  const copied = new Set<string>();
+  // A shared file is copied into the skill at its path in the pack, so shared files still find
+  // each other. Only links from the skill's own files need to point to the copy.
+  const link = (at: string, text: string) =>
+    followLinks(text, (path) => {
+      const local = resolvePath(parentOf(at), path);
+      if (local !== undefined && (own.has(local) || /^skill\.md$/i.test(local))) return path;
+      const target = resolvePath(name + "/" + parentOf(at), path);
+      if (target === undefined || !shared.has(target)) return undefined;
+      if (seen.has(pathKey(target))) throw clash();
+      copied.add(target);
+      return relativePath(parentOf(at), target);
+    });
+  const instructions = link("SKILL.md", entry);
+  const linked = files.map((file) =>
+    /\.md$/i.test(file.path) ? { ...file, text: link(file.path, file.text) } : file,
+  );
+  // Files found on the way join the end of the set and are visited too.
+  for (const path of copied) {
+    const file = shared.get(path)!;
+    if (files.length + copied.size > 50 || (total += file.size) > 1000000) throw large();
+    const text = await readShared(file);
+    if (/\.md$/i.test(path))
+      followLinks(text, (to) => {
+        const target = resolvePath(parentOf(path), to);
+        if (target === undefined || !shared.has(target)) return undefined;
+        if (seen.has(pathKey(target))) throw clash();
+        copied.add(target);
+        return to;
+      });
+    linked.push({ path, text });
   }
-  for (const match of entry.matchAll(
-    /(?:^|[\s('"\x60])((?:(?:references|assets|examples|templates)\/|\.\/)[\p{L}\p{N}\p{M}_./-]+\.[a-z0-9]+)/giu,
-  )) {
-    if (match[1] && !selected(match[1].replace(/^\.\//, ""))) throw missing();
-  }
+  const unlinked = Array.from(shared.keys()).filter((path) => !copied.has(path) && !packNote.test(path));
+  return plan(
+    instructions,
+    linked,
+    copied.size || unlinked.length ? { copied: Array.from(copied), unlinked } : undefined,
+  );
 }

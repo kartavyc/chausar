@@ -10,7 +10,7 @@ import { SkillWindow } from "../agents/skills";
 import { useAgents } from "../agents/use-agents";
 import { PackReview } from "./skill-pack-review";
 import { fileSkillOrigin as origin, readPack, type PackEntry } from "./skill-pack";
-import { Inspect, Plain, Revision } from "./skill-revision";
+import { Inspect, Plain, Revision, SharedFiles } from "./skill-revision";
 import { readSkill, safeName, skillFolders, type SkillFolder, type ImportPlan } from "./skill-file";
 
 const topics = ["skills", "skill_versions"];
@@ -172,7 +172,7 @@ function Picker({
         }
       }
       const preview = await readSkill(pack ? input.files : Array.from(input), {
-        folder: pack ? input.folder : undefined,
+        ...(pack && { name: input.name, folder: input.folder, shared: input.shared }),
         keep: base?.current?.files,
       });
       if (current === ticket.current) setPlan(preview);
@@ -240,8 +240,12 @@ function Picker({
       >
         <p className="mb-3 text-fg2">
           {base
-            ? t("Only the chosen folder will be read. Other skills and pack notes stay on this device.")
-            : t("Choose one folder or review all skill folders together. Pack notes stay on this device.")}
+            ? t(
+                "Only the chosen folder and shared files it links to will be read. Everything else stays on this device.",
+              )
+            : t(
+                "Choose one folder or review all skill folders together. Shared files are only read when a skill links to them.",
+              )}
         </p>
         <List>
           {folders.map((f) => (
@@ -407,6 +411,7 @@ function Review({
         <div>
           <p className="mb-1 text-sm font-medium">{t("Instructions to install")}</p>
           <Plain text={plan.instructions(slug || plan.name || "skill")} />
+          <SharedFiles plan={plan} />
           {plan.files.map((f) => (
             <details key={f.path} className="border-b border-line py-2">
               <summary className="cursor-pointer break-all text-sm font-medium">{f.path}</summary>

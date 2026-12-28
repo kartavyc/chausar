@@ -16,13 +16,22 @@ export const fileSkillHi = {
     "भरोसेमंद SKILL.md, कौशल फ़ोल्डर या पैक चुनें। इंस्टॉल करने से पहले आप कौशल जाँचेंगे।",
   "Choose SKILL.md to keep supporting files, or a whole folder to replace them. You’ll review all changes first.":
     "सहायक फ़ाइलें रखने के लिए SKILL.md चुनें या उन्हें बदलने के लिए पूरा फ़ोल्डर चुनें। पहले आप सारे बदलाव देखेंगे।",
-  "Choose one skill folder or a pack with one folder per skill and no shared files.":
-    "एक कौशल फ़ोल्डर या ऐसा पैक चुनें जिसमें हर कौशल का अलग फ़ोल्डर हो और कोई साझा फ़ाइल न हो।",
+  "Choose one skill folder or a pack with one folder per skill. Shared files must be Markdown, TXT, JSON or CSV.":
+    "एक कौशल फ़ोल्डर या ऐसा पैक चुनें जिसमें हर कौशल का अलग फ़ोल्डर हो। साझा फ़ाइलें Markdown, TXT, JSON या CSV होनी चाहिए।",
+  "A reference points to a file outside this skill. Choose the whole pack and keep that file outside the other skill folders.":
+    "एक ज़रूरी फ़ाइल इस कौशल के फ़ोल्डर से बाहर है। पूरा पैक चुनें और उस फ़ाइल को दूसरे कौशलों के फ़ोल्डरों से बाहर रखें।",
+  "This skill has a file with the same path as a shared file. Rename one of them first.":
+    "इस कौशल की एक फ़ाइल और एक साझा फ़ाइल का पाथ एक जैसा है। पहले उनमें से एक का नाम बदलें।",
+  "Shared files copied into this skill · {names}": "इस कौशल में कॉपी की गई साझा फ़ाइलें · {names}",
+  "Links to these files now point to the copies. Each skill keeps its own copies, so update every skill that uses a shared file when it changes.":
+    "इन फ़ाइलों के लिंक अब कॉपी पर ले जाते हैं। हर कौशल अपनी कॉपी रखता है, इसलिए साझा फ़ाइल बदलने पर उसे इस्तेमाल करने वाला हर कौशल अपडेट करें।",
+  "Shared files this skill does not link to · {count}": "साझा फ़ाइलें जिनका लिंक इस कौशल में नहीं है · {count}",
+  "These will not be installed with this skill · {names}": "ये इस कौशल के साथ इंस्टॉल नहीं होंगी · {names}",
   "This pack has over 512 files. Choose a smaller folder.": "इस पैक में 512 से ज़्यादा फ़ाइलें हैं। छोटा फ़ोल्डर चुनें।",
   "Review files": "फ़ाइलें जाँचें",
   "Choose one skill": "एक कौशल चुनें",
-  "Only the chosen folder will be read. Other skills and pack notes stay on this device.":
-    "सिर्फ़ चुना हुआ फ़ोल्डर पढ़ा जाएगा। बाकी कौशल और पैक के नोट इसी डिवाइस पर रहेंगे।",
+  "Only the chosen folder and shared files it links to will be read. Everything else stays on this device.":
+    "सिर्फ़ चुना हुआ फ़ोल्डर और उसमें लिंक की गई साझा फ़ाइलें पढ़ी जाएँगी। बाकी सब इसी डिवाइस पर रहेगा।",
   "Files · {count}": "फ़ाइलें · {count}",
   "This skill changed. Close and review its latest version first.":
     "यह कौशल बदल गया। पहले इसे बंद करें और नया संस्करण देखें।",
@@ -70,8 +79,8 @@ export const fileSkillHi = {
     "एजेंट अपने मौजूदा टूल से इन निर्देशों पर काम कर सकते हैं। कोई नया टूल या खाता नहीं जुड़ेगा।",
   "Import a SKILL.md, a skill folder or a local pack.": "SKILL.md, कौशल फ़ोल्डर या इसी डिवाइस का पैक आयात करें।",
   "Review all skills in this pack": "इस पैक के सभी कौशल जाँचें",
-  "Choose one folder or review all skill folders together. Pack notes stay on this device.":
-    "एक फ़ोल्डर चुनें या सभी कौशल फ़ोल्डर एक साथ जाँचें। पैक के नोट इसी डिवाइस पर रहेंगे।",
+  "Choose one folder or review all skill folders together. Shared files are only read when a skill links to them.":
+    "एक फ़ोल्डर चुनें या सभी कौशल फ़ोल्डर एक साथ जाँचें। साझा फ़ाइलें तभी पढ़ी जाती हैं जब किसी कौशल में उनका लिंक हो।",
   "This pack is over 16 MB. Review one folder at a time or choose a smaller pack.":
     "यह पैक 16 MB से बड़ा है। एक बार में एक फ़ोल्डर जाँचें या छोटा पैक चुनें।",
   "Review skill pack": "कौशल पैक जाँचें",

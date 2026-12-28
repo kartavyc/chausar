@@ -8,7 +8,7 @@ import { hasSkill } from "../agents/skill-access";
 import { SkillWindow } from "../agents/skills";
 import { useAgents } from "../agents/use-agents";
 import { safeName, type ImportPlan } from "./skill-file";
-import { compareFiles, Current, Plain, SupportingChanges } from "./skill-revision";
+import { compareFiles, Current, Plain, SharedFiles, SupportingChanges } from "./skill-revision";
 import {
   packSaveInput,
   packTarget,
@@ -301,6 +301,7 @@ function PackRow({
               <Plain text={plan.instructions(name || "skill")} />
             </div>
           </div>
+          <SharedFiles plan={plan} />
           <SupportingChanges rows={changes} version={current?.version} />
           {removes && (
             <Checkbox

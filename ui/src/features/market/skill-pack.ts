@@ -9,10 +9,8 @@ type VersionedSkill = Skill & { current: SkillVersion };
 export type PackEntry = { folder: string } & ({ plan: ImportPlan } | { error: string });
 
 export async function readPack(folders: SkillFolder[]): Promise<PackEntry[]> {
-  const bytes = folders.reduce(
-    (sum, folder) => sum + folder.files.reduce((size, file) => size + file.size, 0),
-    0,
-  );
+  const files = new Set(folders.flatMap((folder) => [...folder.files, ...(folder.shared?.values() ?? [])]));
+  const bytes = Array.from(files).reduce((sum, file) => sum + file.size, 0);
   if (bytes > 16_000_000)
     throw new Error(t("This pack is over 16 MB. Review one folder at a time or choose a smaller pack."));
   const entries: PackEntry[] = [];

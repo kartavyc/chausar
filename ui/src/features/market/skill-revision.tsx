@@ -155,6 +155,38 @@ export function SupportingChanges({
   );
 }
 
+/** What a pack's shared files mean for one skill, shown before it is saved. */
+export function SharedFiles({ plan }: { plan: ImportPlan }) {
+  if (!plan.shared) return null;
+  const { copied, unlinked } = plan.shared;
+  return (
+    <div className="space-y-1.5 text-sm">
+      {!!copied.length && (
+        <>
+          <p className="font-medium wrap-anywhere">
+            {t("Shared files copied into this skill · {names}", { names: copied.join(", ") })}
+          </p>
+          <p className="text-fg2">
+            {t(
+              "Links to these files now point to the copies. Each skill keeps its own copies, so update every skill that uses a shared file when it changes.",
+            )}
+          </p>
+        </>
+      )}
+      {!!unlinked.length && (
+        <details>
+          <summary className="cursor-pointer text-fg2">
+            {t("Shared files this skill does not link to · {count}", { count: unlinked.length })}
+          </summary>
+          <p className="mt-1 text-fg2 wrap-anywhere">
+            {t("These will not be installed with this skill · {names}", { names: unlinked.join(", ") })}
+          </p>
+        </details>
+      )}
+    </div>
+  );
+}
+
 export function Revision(
   props: Target & { plan: ImportPlan; reset: () => void; done: (id: string) => void },
 ) {
@@ -251,6 +283,7 @@ export function Revision(
             })}
           />
         )}
+        <SharedFiles plan={plan} />
         <SupportingChanges rows={rows} version={current.version} />
         {!!removed.length && (
           <Checkbox

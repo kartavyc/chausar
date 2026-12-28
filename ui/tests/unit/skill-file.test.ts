@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { readSkill, safeName, skillName, skillFolders } from "@/features/market/skill-file";
 
 const text =
@@ -96,11 +96,13 @@ it("shows folders only and reads no siblings or pack notes when choosing a skill
     ),
   ).toEqual(["Team"]);
 });
-it("rejects nested and shared packs and references that escape the selected skill", async () => {
+it("rejects nested packs, shared scripts and references that escape the selected skill", async () => {
   const other = local("Client/other/SKILL.md", text);
   const first = local("Client/first/SKILL.md", text + "\nSee ../other/SKILL.md");
   expect(() => skillFolders([skill(), other])).toThrow();
-  expect(() => skillFolders([first, other, local("Client/shared.json")])).toThrow();
+  for (const path of ["shared/run.sh", "scripts/notes.md", "shared/.env", "shared/credentials.json", "a.png"])
+    expect(() => skillFolders([first, other, local("Client/" + path)])).toThrow();
+  expect(() => skillFolders([first, other, local("Client/A.md"), local("Client/a.md")])).toThrow();
   const picked = skillFolders([first, other])[0]!;
   await expect(readSkill(picked.files, picked)).rejects.toThrow(/reference/);
   const group = skillFolders([
@@ -134,4 +136,91 @@ it("checks reference definitions, nested references and encoded paths against th
   ]) {
     await expect(readSkill([skill(text + "\n\n" + link)])).rejects.toThrow(/reference/);
   }
+});
+
+it("copies only linked shared files into each skill and keeps every link working", async () => {
+  const unused = local("Kit/shared/budget.csv", "Not for this skill");
+  const readUnused = vi.spyOn(unused, "arrayBuffer");
+  const tone = local("Kit/shared/tone guide.md", "See [words](./words.txt) and ../shared/words.txt.");
+  const readTone = vi.spyOn(tone, "arrayBuffer");
+  const folders = skillFolders([
+    local(
+      "Kit/skills/Reply/SKILL.md",
+      text +
+        '\nRead [tone](../../shared/tone%20guide.md#voice), <a href="../../terms.md">, `../../terms.md` and [plan][p].\n\n[p]: <../../shared/tone guide.md>',
+    ),
+    local("Kit/skills/Reply/references/steps.md", "Use ../../../terms.md, then ../notes.md."),
+    local("Kit/skills/Reply/notes.md", "Own notes"),
+    local("Kit/skills/Quote/SKILL.md", text + "\n[tone](<../../shared/tone guide.md>)"),
+    local("Kit/skills/Plain/SKILL.md", text),
+    local("Kit/README.md", "Pack notes"),
+    local("Kit/terms.md", "Agreed terms"),
+    local("Kit/shared/words.txt", "Plain words"),
+    tone,
+    unused,
+  ]);
+  const [plain, quote, reply] = await Promise.all(folders.map((f) => readSkill(f.files, f)));
+  expect(reply!.instructions("reply")).toContain(
+    'Read [tone](shared/tone%20guide.md#voice), <a href="terms.md">, `terms.md` and [plan][p].\n\n[p]: <shared/tone guide.md>',
+  );
+  const shared = [
+    { path: "shared/tone guide.md", text: "See [words](./words.txt) and ../shared/words.txt." },
+    { path: "shared/words.txt", text: "Plain words" },
+  ];
+  expect(Object.fromEntries(reply!.files.map((f) => [f.path, f.text]))).toEqual({
+    "references/steps.md": "Use ../terms.md, then ../notes.md.",
+    "notes.md": "Own notes",
+    "terms.md": "Agreed terms",
+    ...Object.fromEntries(shared.map((f) => [f.path, f.text])),
+  });
+  expect(quote!.instructions("quote")).toContain("[tone](<shared/tone guide.md>)");
+  expect(quote!.files).toEqual(shared);
+  expect(quote!.shared).toEqual({
+    copied: ["shared/tone guide.md", "shared/words.txt"],
+    unlinked: ["terms.md", "shared/budget.csv"],
+  });
+  expect(plain!.files).toEqual([]);
+  expect(readTone).toHaveBeenCalledTimes(1);
+  expect(readUnused).not.toHaveBeenCalled();
+
+  // The saved copy is a complete folder: it can be chosen again without the pack.
+  const copy = await readSkill([
+    local("Reply/SKILL.md", reply!.instructions("reply")),
+    ...reply!.files.map((f) => local("Reply/" + f.path, f.text)),
+  ]);
+  expect(copy.files).toEqual(reply!.files);
+  expect(copy.instructions("reply")).toBe(reply!.instructions("reply"));
+});
+
+it("declines a shared reference that is unsafe, missing, ambiguous or in another skill", async () => {
+  const read = async (body: string, ...files: File[]) => {
+    const folder = skillFolders([
+      local("Kit/A/SKILL.md", text + "\n" + body),
+      local("Kit/B/SKILL.md", text),
+      local("Kit/B/private.md", "Another skill"),
+      ...files,
+    ])[0]!;
+    return readSkill(folder.files, folder);
+  };
+  const guide = (content: BlobPart) => local("Kit/shared/guide.md", content);
+  for (const body of [
+    "../shared/lost.md",
+    "**../shared/lost.md**",
+    "[b](../B/private.md)",
+    "[up](../../Kit/shared/guide.md)",
+    "Look in ../shared/ first.",
+    "..\\shared\\guide.md",
+    "../shared/Guide.md",
+  ])
+    await expect(read(body, guide("Fine"))).rejects.toThrow(/reference/);
+  const link = "[guide](../shared/guide.md)";
+  for (const content of ["[b](../B/private.md)", "[a](../A/SKILL.md)", "[x](lost.md)"])
+    await expect(read(link, guide(content))).rejects.toThrow(/reference/);
+  for (const content of ["#!/bin/sh\necho no", "Run scripts/start.py", new Uint8Array([255])])
+    await expect(read(link, guide(content))).rejects.toThrow(/plain text/);
+  await expect(read(link, guide("Fine"), local("Kit/A/shared/Guide.md"))).rejects.toThrow(/same path/);
+  await expect(read(link, guide("x".repeat(1_000_001)))).rejects.toThrow(/200 KB/);
+  // Shared files that link to each other in a circle are copied once.
+  const circle = await read(link, guide("[b](b.md)"), local("Kit/shared/b.md", "[a](guide.md)"));
+  expect(circle.files.map((f) => f.path)).toEqual(["shared/guide.md", "shared/b.md"]);
 });

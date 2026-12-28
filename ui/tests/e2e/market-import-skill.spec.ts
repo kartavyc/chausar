@@ -462,3 +462,82 @@ test("a pack reports a stale update and keeps the other selected install", async
     current: { version: 2, body: "Check the agreed scope.\nConcurrent change." },
   });
 });
+
+test("a pack with shared files installs, repairs and restores a separate copy for each skill", async ({
+  app,
+  page,
+}, info) => {
+  const ws = await app.workspace("Shared pack");
+  await app.call("agents.create", { name: "Restricted desk", skills: ["@none"] }, ws);
+  const profiles = await app.call("agents.list", {}, ws);
+  const pack = info.outputPath("shared-pack");
+  const write = (terms: string) =>
+    writePack(pack, {
+      Handoff: { "SKILL.md": document + "\nRead [terms](../shared/terms.md)." },
+      Launch: {
+        "SKILL.md": document.replace("Project handoff", "Launch review") + "\nRead ../shared/terms.md.",
+      },
+      shared: {
+        "terms.md": terms + " See [dates](dates.txt).",
+        "dates.txt": "Friday",
+        "spare.csv": "Unused",
+      },
+    });
+  const saved = async (name: string) =>
+    ((await app.call("skills.list", {}, ws)) as Skill[]).find((s) => s.name === name)!;
+  const text = async (name: string) =>
+    ((await app.call("skills.read", { name, file: "shared/terms.md" }, ws)) as { text: string }).text;
+  const choose = async () => {
+    await app.open(page, "/market?kind=skill", ws);
+    await page.getByRole("button", { name: "Import skill" }).click();
+    await page.getByLabel("Skill folder", { exact: true }).setInputFiles(pack);
+    await page.getByRole("button", { name: "Review all skills in this pack" }).click();
+    return page.getByRole("dialog", { name: "Review skill pack" });
+  };
+  const row = (title: string) =>
+    page
+      .getByRole("dialog", { name: "Review skill pack" })
+      .getByRole("listitem")
+      .filter({ has: page.locator("summary").filter({ hasText: new RegExp("^" + title) }) });
+
+  await write("First terms.");
+  const review = await choose();
+  for (const [title, name] of [
+    ["Handoff", "project-handoff"],
+    ["Launch", "launch-review"],
+  ] as const) {
+    await row(title).locator("summary").first().press("Enter");
+    await expect(row(title).getByText(/Shared files copied into this skill/)).toContainText(
+      "shared/terms.md, shared/dates.txt",
+    );
+    await expect(row(title).getByText("Shared files this skill does not link to · 1")).toBeVisible();
+    await row(title)
+      .getByRole("checkbox", { name: "Install and enable " + name })
+      .check();
+  }
+  await expect(row("Handoff").locator("pre").first()).toContainText("[terms](shared/terms.md)");
+  await page.screenshot({ path: info.outputPath("shared-review.png") });
+  await review.getByRole("button", { name: "Apply selected skills" }).click();
+  await expect(page.getByText("Saved 2 of 2 selected skills.")).toBeVisible();
+  const original = await saved("project-handoff");
+  expect(original.current?.body).toContain("[terms](shared/terms.md)");
+  expect(original.current?.files.map((f) => f.path)).toEqual(["shared/terms.md", "shared/dates.txt"]);
+  expect(await text("launch-review")).toContain("First terms.");
+
+  await write("Revised terms.");
+  await choose();
+  await row("Handoff").locator("summary").first().press("Enter");
+  await expect(row("Handoff").getByText("Changed · shared/terms.md")).toBeVisible();
+  await expect(row("Handoff").getByText("Unchanged · shared/dates.txt")).toBeVisible();
+  await row("Handoff").getByRole("checkbox", { name: "Update project-handoff to a new version" }).check();
+  await page.getByRole("button", { name: "Apply selected skills" }).click();
+  await expect(page.getByText("Saved 1 of 1 selected skills.")).toBeVisible();
+  expect(await text("project-handoff")).toContain("Revised terms.");
+  expect(await text("launch-review")).toContain("First terms.");
+
+  await page.getByRole("button", { name: "Review version history" }).click();
+  await page.getByRole("button", { name: "Go back to this one" }).click();
+  await expect.poll(async () => (await saved("project-handoff")).current).toEqual(original.current);
+  expect(await text("project-handoff")).toContain("First terms.");
+  expect(await app.call("agents.list", {}, ws)).toEqual(profiles);
+});

@@ -64,7 +64,24 @@ it("bounds the bytes read from a pack before parsing", async () => {
   const large = local("Pack/B/SKILL.md");
   Object.defineProperty(large, "size", { value: 16_000_000 });
   await expect(readPack(skillFolders([small, large]))).rejects.toThrow(/16 MB/);
+  const shared = local("Pack/shared.csv", "Dates");
+  Object.defineProperty(shared, "size", { value: 16_000_000 });
+  await expect(readPack(skillFolders([small, shared]))).rejects.toThrow(/16 MB/);
   expect(read).not.toHaveBeenCalled();
+});
+
+it("keeps one skill's broken shared reference from stopping the others", async () => {
+  const entries = await readPack(
+    skillFolders([
+      local("Pack/Good/SKILL.md", source + "\nUse ../shared/dates.md"),
+      local("Pack/Lost/SKILL.md", source + "\nUse ../shared/lost.md"),
+      local("Pack/shared/dates.md", "Agreed dates"),
+    ]),
+  );
+  expect(entries).toMatchObject([
+    { folder: "Good", plan: { files: [{ path: "shared/dates.md", text: "Agreed dates" }] } },
+    { folder: "Lost", error: expect.stringMatching(/reference/) },
+  ]);
 });
 
 it("only prepares guarded writes for reviewed names and revisions", () => {
