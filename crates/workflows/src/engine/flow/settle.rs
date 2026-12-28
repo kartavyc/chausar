@@ -55,7 +55,13 @@ impl Flow<'_, '_> {
         s.wait = Some(w);
         s.resume = None;
         store::put_step(self.tx, &s)?;
-        self.advance_step(&mut s, StepEvent::Wait, None)?;
+        // An approved dispatch can change the question to receipt review. The
+        // step stays waiting, with a new key and turn, and has no new job.
+        if s.state == StepState::Waiting {
+            self.tx.emit(NewEvent::new(ws, "workflow_steps", "asks", &s.id, json!({"run_id": s.run_id})))?;
+        } else {
+            self.advance_step(&mut s, StepEvent::Wait, None)?;
+        }
         // It may have been answered while we were getting here.
         let id = key.split_once(':').map_or("", |k| k.1);
         let already = match kind {
