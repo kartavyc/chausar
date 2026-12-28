@@ -9,10 +9,14 @@ import {
 import { ReviewMeeting } from "@/features/chat/meeting-review";
 import { MeetingHost } from "@/features/chat/meeting-host";
 import { useMeetingNotes } from "@/features/chat/meetings";
+import { RecordingLibrary } from "@/features/settings/recording-library";
 import {
+  actOnDeviceRecording,
+  listDeviceRecordings,
   type Meeting,
   recording,
   recordingSlice,
+  savedMeeting,
   savedMeetings,
   saveMeeting,
 } from "@/features/chat/meeting-store";
@@ -110,9 +114,15 @@ vi.mock("@/kit", async (importOriginal) => {
     prefs: { get: () => ({ language: language.current }) },
     Button: (p: Props) => (on.set(String(p.children), p), null),
     Checkbox: (p: Props) => (on.set(String(p.label), p), null),
-    Dialog: (p: Props) => <div>{p.children}</div>,
+    Dialog: (p: Props) => (
+      <div>
+        {p.children}
+        {p.actions as ReactNode}
+      </div>
+    ),
     Field: (p: Props) => <div>{p.children}</div>,
     Input: (p: Props) => (on.set("input", p), null),
+    Row: (p: Props) => (on.set(String(p.title), p), (<li>{p.title as ReactNode}</li>)),
     Spinner: () => null,
     Textarea: (p: Props) => (on.set("textarea", p), null),
     bytes: (n: number) => `${n} B`,
@@ -277,7 +287,8 @@ function installFakeIndexedDb() {
     if (Array.isArray(a) && !Array.isArray(b)) return 1;
     if (!Array.isArray(a) && Array.isArray(b)) return -1;
     if (typeof a === "number" && typeof b === "number") return a - b;
-    return String(a).localeCompare(String(b));
+    // IndexedDB compares string keys by code unit, including a trailing NUL.
+    return String(a) < String(b) ? -1 : 1;
   }
 
   class FakeKeyRange {
@@ -445,6 +456,146 @@ function installFakeIndexedDb() {
   vi.stubGlobal("IDBKeyRange", FakeKeyRange);
   return { stores };
 }
+
+describe("local recording library (RZ-165)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["en", "Delete recording", "Delete permanently", "Cancel", "Recording deleted from this device."],
+    ["hi", "रिकॉर्डिंग मिटाएँ", "हमेशा के लिए मिटाएँ", "रद्द करें", "रिकॉर्डिंग इस डिवाइस से मिटा दी गई।"],
+  ] as const)(
+    "waits for confirmation before removing the reviewed recording (%s)",
+    async (lang, remove, confirm, cancel, deleted) => {
+      installFakeIndexedDb();
+      language.current = lang;
+      on.clear();
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+      const doc = makeFakeDocument();
+      vi.stubGlobal("document", doc);
+      vi.stubGlobal("window", Object.assign(new EventTarget(), { HTMLIFrameElement: class {} }));
+      doc.defaultView = window;
+      const root = createRoot(doc.body as never);
+      const item = blankMeeting({ revision: 1, bytes: 2 });
+      const hide = vi.fn();
+      const removed = vi.fn();
+      const press = async (name: string, action = "onClick") => {
+        await act(async () => {
+          (on.get(name)![action] as () => void)();
+          await flush();
+        });
+      };
+      try {
+        await saveMeeting(item, new Blob([new Uint8Array(2)]));
+        await act(async () => {
+          root.render(
+            <RecordingLibrary scope={item.scope} canAct={() => true} close={hide} removed={removed} />,
+          );
+          await flush();
+        });
+        await press(item.title, "onOpen");
+        expect(on.has(confirm)).toBe(false);
+        await press(remove);
+        await press(cancel);
+        expect(await savedMeeting(item.scope, item.id)).toEqual(item);
+        expect(removed).not.toHaveBeenCalled();
+        await press(remove);
+        await press(confirm);
+        expect(await savedMeeting(item.scope, item.id)).toBeUndefined();
+        expect(removed).toHaveBeenCalledOnce();
+        expect(doc.body.textContent).toContain(deleted);
+        expect(hide).not.toHaveBeenCalled();
+      } finally {
+        await act(async () => root.unmount());
+        language.current = "en";
+      }
+    },
+  );
+
+  it("exports ordered bytes and removes only the reviewed device's copy", async () => {
+    installFakeIndexedDb();
+    const mine = blankMeeting({ revision: 1, bytes: 2 });
+    const later = { ...mine, revision: 2, bytes: 4, notes: "Private transcript" };
+    const theirs = { ...mine, scope: '["desktop","ws-1","dev-2"]' };
+    await saveMeeting(mine, new Blob([new Uint8Array([1, 2])]));
+    await saveMeeting(later, new Blob([new Uint8Array([3, 4])]));
+    await saveMeeting(theirs, new Blob([new Uint8Array([5, 6])]));
+    await saveMeeting(blankMeeting({ id: "private-notes", revision: 1, online: true }));
+
+    const { items, unreadable } = await listDeviceRecordings(mine.scope);
+    expect(unreadable).toBe(false);
+    expect(items).toHaveLength(1);
+    expect(items[0]).not.toHaveProperty("notes");
+    const reviewed = items[0]!;
+    const signal = new AbortController().signal;
+    await expect(actOnDeviceRecording(theirs.scope, reviewed, "export", signal)).rejects.toMatchObject({
+      issue: "changed",
+    });
+    await expect(actOnDeviceRecording(theirs.scope, reviewed, "remove", signal)).rejects.toMatchObject({
+      issue: "changed",
+    });
+    const pcm = (await actOnDeviceRecording(mine.scope, reviewed, "export", signal))!;
+    expect([...new Uint8Array(await pcm.arrayBuffer())]).toEqual([1, 2, 3, 4]);
+    await actOnDeviceRecording(mine.scope, reviewed, "remove", signal);
+    expect(await savedMeeting(mine.scope, mine.id)).toBeUndefined();
+    expect((await recording(mine)).size).toBe(0);
+    expect(await savedMeeting(theirs.scope, theirs.id)).toEqual(theirs);
+    expect((await recording(theirs)).size).toBe(2);
+    expect(await savedMeeting(mine.scope, "private-notes")).toMatchObject({ online: true });
+    await expect(actOnDeviceRecording(mine.scope, reviewed, "remove", signal)).rejects.toMatchObject({
+      issue: "changed",
+    });
+    await expect(saveMeeting({ ...later, revision: 3 })).rejects.toThrow();
+  });
+
+  it("rejects a stale review and refuses corrupt audio even when its length matches", async () => {
+    const { stores } = installFakeIndexedDb();
+    const initial = blankMeeting({ revision: 1, bytes: 2 });
+    const next = { ...initial, revision: 2, bytes: 4 };
+    const signal = new AbortController().signal;
+    await saveMeeting(initial, new Blob([new Uint8Array(2)]));
+    const [stale] = (await listDeviceRecordings(initial.scope)).items;
+    await saveMeeting(next, new Blob([new Uint8Array(2)]));
+    for (const action of ["remove", "export"] as const) {
+      await expect(actOnDeviceRecording(initial.scope, stale!, action, signal)).rejects.toMatchObject({
+        issue: "changed",
+      });
+    }
+    const [current] = (await listDeviceRecordings(initial.scope)).items;
+    stores.audio.delete(JSON.stringify([initial.scope, initial.id, 2]));
+    const badKey = [initial.scope, initial.id, 3];
+    stores.audio.set(JSON.stringify(badKey), { key: badKey, value: new Blob([new Uint8Array(2)]) });
+    await expect(actOnDeviceRecording(initial.scope, current!, "export", signal)).rejects.toMatchObject({
+      issue: "audio",
+    });
+    await expect(
+      actOnDeviceRecording(initial.scope, current!, "remove", AbortSignal.abort()),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(await savedMeeting(initial.scope, initial.id)).toEqual(next);
+    await actOnDeviceRecording(initial.scope, current!, "remove", signal);
+    expect(stores.audio.size).toBe(0);
+  });
+
+  it("reports damaged metadata without discarding readable entries and propagates local storage errors", async () => {
+    const { stores } = installFakeIndexedDb();
+    const healthy = blankMeeting({ revision: 1, bytes: 2 });
+    await saveMeeting(healthy, new Blob([new Uint8Array(2)]));
+    const key = [healthy.scope, "bad"];
+    stores.meetings.set(JSON.stringify(key), {
+      key,
+      value: { scope: healthy.scope, id: "bad", revision: "bad" },
+    });
+    expect(await listDeviceRecordings(healthy.scope)).toMatchObject({
+      items: [{ id: healthy.id }],
+      unreadable: true,
+    });
+    vi.stubGlobal("indexedDB", {
+      open: () => {
+        throw new Error("Storage unavailable");
+      },
+    });
+    await expect(listDeviceRecordings(healthy.scope)).rejects.toThrow("Storage unavailable");
+  });
+});
 
 describe("meeting recording offline recovery (RZ-164)", () => {
   let root: ReturnType<typeof createRoot> | null = null;

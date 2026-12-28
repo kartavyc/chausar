@@ -68,7 +68,7 @@ test("preview choices follow a second window, keep chat navigation and open only
   await page.reload();
   await expect(excerpts).not.toBeChecked();
   await expect(pictures).not.toBeChecked();
-  await expect(page.getByRole("link", { name: "Saved meetings" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Saved meetings" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("privacy.png") });
   await page.getByRole("button", { name: "Reset previews" }).click();
   await expect(photo).toBeVisible();
@@ -164,7 +164,10 @@ test("local counts never list contents or include a different account or workspa
   await page.goto(app.url + "/settings/privacy");
   for (const title of ["My notes", "Saved chat drafts", "Saved meetings"])
     await expect(count(title)).toContainText("0");
-  await expect(page.getByRole("link", { name: "Saved meetings" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Saved meetings" }).click();
+  const recordings = page.getByRole("dialog", { name: "Meeting recordings" });
+  await expect(recordings.getByText("No recordings on this device.")).toBeVisible();
+  await recordings.getByRole("button", { name: "Close" }).click();
   await page.getByRole("link", { name: "Your access" }).press("Enter");
   await expect(page.getByRole("heading", { name: "Your access" })).toBeInViewport();
   await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();

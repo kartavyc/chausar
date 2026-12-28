@@ -323,7 +323,27 @@ export const hi = {
   "Saved chat drafts": "सेव किए चैट ड्राफ़्ट",
   "Includes Home and new conversations.": "होम और नई बातचीत भी शामिल हैं।",
   "Saved meetings": "सेव की गई मीटिंग",
-  "Use Meeting notes in Chat to review recordings.": "रिकॉर्डिंग देखने के लिए चैट में मीटिंग नोट्स खोलें।",
+  "Download or delete local recordings.": "इस डिवाइस की रिकॉर्डिंग डाउनलोड करें या मिटाएँ।",
+  "Meeting recordings": "मीटिंग की रिकॉर्डिंग",
+  "Recordings saved by this login in this workspace on this device.":
+    "इस लॉगिन से इस कार्यक्षेत्र में इसी डिवाइस पर सहेजी गई रिकॉर्डिंग।",
+  "No recordings on this device.": "इस डिवाइस पर कोई रिकॉर्डिंग नहीं है।",
+  "Some recording details are damaged and could not be read.":
+    "कुछ रिकॉर्डिंग की जानकारी खराब है और पढ़ी नहीं जा सकी।",
+  "Download a WAV copy of the saved audio.": "सहेजे गए ऑडियो की WAV फ़ाइल डाउनलोड करें।",
+  "Download WAV": "WAV डाउनलोड करें",
+  "Delete recording": "रिकॉर्डिंग मिटाएँ",
+  "Permanently delete this recording and its local notes?":
+    "इस रिकॉर्डिंग और इसके स्थानीय नोट्स को हमेशा के लिए मिटाएँ?",
+  "Recording deleted from this device.": "रिकॉर्डिंग इस डिवाइस से मिटा दी गई।",
+  "This recording changed or is missing. Check the list again.":
+    "यह रिकॉर्डिंग बदल गई है या मौजूद नहीं है। सूची फिर से देखें।",
+  "The saved audio is incomplete or damaged. You can still delete the recording.":
+    "सहेजा गया ऑडियो अधूरा या खराब है। आप फिर भी रिकॉर्डिंग मिटा सकते हैं।",
+  "Could not finish. Check this device’s storage and try again.":
+    "कार्रवाई पूरी नहीं हुई। इस डिवाइस की स्टोरेज जाँचें और फिर कोशिश करें।",
+  "Reconnect to confirm this login before opening its local recordings.":
+    "इस लॉगिन की रिकॉर्डिंग खोलने से पहले दोबारा जुड़ें और लॉगिन की पुष्टि करें।",
   "My notes": "मेरे नोट्स",
   "Review, export or delete local notes.": "इस डिवाइस के नोट्स देखें, निर्यात करें या मिटाएँ।",
   ...usageHi,

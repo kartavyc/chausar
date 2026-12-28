@@ -2,15 +2,17 @@ import { Diagnostics, UsageChoice } from "@/features/privacy/controls";
 import { SettingTarget } from "./target";
 import { ArrowRight, Files, Mic, NotebookPen, RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useCurrentServer, useHasAll, useOp, useWorkspace } from "@/engine";
+import { useCurrentServer, useEngine, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, List, Row, Section, Switch, Waiting, useStore } from "@/kit";
 import { previews, previewDefaults, savedPreviews } from "@/kit/privacy";
 import { draftCount, useDraftKeys } from "@/features/chat/drafts";
-import { meetingCount, meetingScope } from "@/features/chat/meeting-store";
+import { meetingCount } from "@/features/chat/meeting-store";
+import { useMeetingScope } from "@/features/chat/meeting-host";
 import { notebookKey, readBook } from "@/features/work/notebook";
 import { useCan } from "@/shell/role";
 import { LegacyErasure } from "./legacy-erasure";
+import { RecordingLibrary } from "./recording-library";
 import { TrustedChatSites } from "./trusted-chat-sites";
 
 export function Privacy() {
@@ -18,10 +20,19 @@ export function Privacy() {
   const saved = savedPreviews();
   const ws = useWorkspace();
   const server = useCurrentServer();
-  const me = useOp("people.me", {});
+  const engine = useEngine();
+  const status = useStatus();
+  const meeting = useMeetingScope();
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
   const id = me.data?.device_id ?? (me.data?.role === "owner" ? "owner" : null);
   const notes = notebookKey(server.url, ws.id, me.data);
   const [refresh, update] = useState(0);
+  const recordings =
+    meeting && (status.state === "online" || (meeting.host && status.state === "connecting"));
+  const canManageRecordings = () => {
+    const current = engine.getStatus();
+    return !!recordings && (meeting.host ? current.state !== "denied" : current === status);
+  };
   return (
     <>
       <TrustedChatSites />
@@ -110,15 +121,20 @@ export function Privacy() {
             { name: ws.name },
           )}
         </p>
-        {me.error ? (
+        {status.state === "connecting" && !recordings ? (
+          <p role="status" className="mt-2 text-sm text-fg2">
+            {t("Reconnect to confirm this login before opening its local recordings.")}
+          </p>
+        ) : me.error ? (
           <ErrorNote error={me.error} onRetry={() => void me.refetch()} />
         ) : me.isPending ? (
           <Waiting rows={2} />
-        ) : id && notes ? (
+        ) : id && notes && recordings ? (
           <Local
-            key={JSON.stringify([notes, server.id, id, refresh])}
+            key={JSON.stringify([notes, meeting.scope, refresh])}
             notes={notes}
-            meetings={meetingScope(server, ws.id, id).scope}
+            meetings={meeting.scope}
+            canManageRecordings={canManageRecordings}
           />
         ) : (
           <p>{t("Local counts are unavailable for this login.")}</p>
@@ -129,8 +145,18 @@ export function Privacy() {
 }
 
 type Counts = { drafts: number | null; notes: number | null; meetings: number | null };
-function Local({ notes, meetings }: { notes: string; meetings: string }) {
+function Local({
+  notes,
+  meetings,
+  canManageRecordings,
+}: {
+  notes: string;
+  meetings: string;
+  canManageRecordings: () => boolean;
+}) {
   const [counts, set] = useState<Counts>();
+  const [managing, manage] = useState(false);
+  const [changed, refreshMeetings] = useState(0);
   const keyFor = useDraftKeys();
   const [drafts] = useState(() => {
     try {
@@ -156,34 +182,44 @@ function Local({ notes, meetings }: { notes: string; meetings: string }) {
     return () => {
       done = true;
     };
-  }, [drafts, notes, meetings]);
+  }, [drafts, notes, meetings, changed]);
   if (!counts) return <Waiting rows={2} />;
   const count = (n: number | null) => (
     <span className="nums text-base font-medium">{n ?? t("Unavailable")}</span>
   );
   return (
-    <List>
-      <Row
-        lead={<Files size={17} aria-hidden />}
-        title={t("Saved chat drafts")}
-        sub={t("Includes Home and new conversations.")}
-        meta={count(counts.drafts)}
-        to={chat && can("conversations.list") ? "/chat" : undefined}
-      />
-      <Row
-        lead={<Mic size={17} aria-hidden />}
-        title={t("Saved meetings")}
-        sub={t("Use Meeting notes in Chat to review recordings.")}
-        meta={count(counts.meetings)}
-        to={chat && can("messages.send") ? "/chat/new" : undefined}
-      />
-      <Row
-        lead={<NotebookPen size={17} aria-hidden />}
-        title={t("My notes")}
-        sub={t("Review, export or delete local notes.")}
-        meta={count(counts.notes)}
-        to={work ? "/work/notes" : undefined}
-      />
-    </List>
+    <>
+      <List>
+        <Row
+          lead={<Files size={17} aria-hidden />}
+          title={t("Saved chat drafts")}
+          sub={t("Includes Home and new conversations.")}
+          meta={count(counts.drafts)}
+          to={chat && can("conversations.list") ? "/chat" : undefined}
+        />
+        <Row
+          lead={<Mic size={17} aria-hidden />}
+          title={t("Saved meetings")}
+          sub={t("Download or delete local recordings.")}
+          meta={count(counts.meetings)}
+          onOpen={() => canManageRecordings() && manage(true)}
+        />
+        <Row
+          lead={<NotebookPen size={17} aria-hidden />}
+          title={t("My notes")}
+          sub={t("Review, export or delete local notes.")}
+          meta={count(counts.notes)}
+          to={work ? "/work/notes" : undefined}
+        />
+      </List>
+      {managing && (
+        <RecordingLibrary
+          scope={meetings}
+          canAct={canManageRecordings}
+          close={() => manage(false)}
+          removed={() => refreshMeetings((n) => n + 1)}
+        />
+      )}
+    </>
   );
 }
