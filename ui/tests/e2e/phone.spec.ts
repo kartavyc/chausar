@@ -61,7 +61,7 @@ test("review a single call, change it, approve once and stop it from Inbox", asy
     connected_at: Date.now(),
   };
   const parties = { line_id: line.id, sid: "CA" + "1".repeat(32), from: number, to: peer };
-  const messages = ["Your parcel is ready.", "Your repair is ready."];
+  const messages = ["Your parcel is ready.", "Your repair is ready."] as const;
   let connected = false;
   let reviewed = 0;
   let approved = 0;
@@ -104,7 +104,7 @@ test("review a single call, change it, approve once and stop it from Inbox", asy
           line_id: line.id,
           peer,
           language: "english",
-          message: messages[reviewed],
+          message: messages[reviewed]!,
         };
         expect(input).toStrictEqual(request);
         expect(consentId).toBeTruthy();
@@ -196,7 +196,7 @@ test("a live reply stays on its incoming call and a stale review cannot dial bac
   const first = { line_id: line.id, sid: "CA" + "2".repeat(32), from: "+12025550104", to: line.number };
   const second = { ...first, sid: "CA" + "4".repeat(32) };
   const next = { ...first, sid: "CA" + "3".repeat(32), from: "+12025550105" };
-  const messages = ["We open at noon.", "Please check your booking."];
+  const messages = ["We open at noon.", "Please check your booking."] as const;
   let parties = first;
   let finished = false;
   let reviewed = 0;
@@ -245,7 +245,7 @@ test("a live reply stays on its incoming call and a stale review cannot dial bac
           incoming_sid: incoming.sid,
           peer: incoming.from,
           language: "english",
-          message: messages[reviewed],
+          message: messages[reviewed]!,
         };
         expect(input).toStrictEqual(request);
         quoted = {
