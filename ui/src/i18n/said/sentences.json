@@ -2905,6 +2905,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change instructions and style for every agent on this server",
+      "crate": "agents"
+    },
+    {
       "text": "Change it, then say yes. Nothing was posted.",
       "crate": "social"
     },
@@ -16202,6 +16206,10 @@
     },
     {
       "text": "See incoming agent call settings",
+      "crate": "agents"
+    },
+    {
+      "text": "See instructions and style for every agent on this server",
       "crate": "agents"
     },
     {

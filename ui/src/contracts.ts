@@ -490,6 +490,10 @@ export type AgentGuidance = {
   shared: WorkspaceGuidance;
   /** With an agent selected, whether its next turn uses the shared reply style. */
   inherits_style?: boolean | null;
+  /** The owner's text for every agent on this server, when there is any. */
+  server?: WorkspaceGuidance | null;
+  /** With an agent selected, whether its next turn uses the server's reply style. */
+  inherits_server_style?: boolean | null;
 };
 
 /** How far a person may go with one agent. Each level includes the ones before it. */
@@ -14977,6 +14981,21 @@ export type Resolution = {
   operation?: string | null;
 };
 
+export type ResourceDay = {
+  /** UTC midnight in Unix milliseconds, newest day first. */
+  day: number;
+  checks: number;
+  /** Highest observed percentage for each metric, absent if never measured. */
+  cpu_percent?: number | null;
+  memory_percent?: number | null;
+  disk_percent?: number | null;
+};
+
+export type ResourceQuery = {
+  /** Include seven days of sampled machine usage for the owner. */
+  include_daily?: boolean;
+};
+
 export type Resources = {
   version: string;
   os: string;
@@ -14994,6 +15013,8 @@ export type Resources = {
   data_bytes: number;
   uptime_secs: number;
   pid: number;
+  /** Present only for an explicit owner request when local history is available. */
+  daily?: ResourceDay[] | null;
 };
 
 export type Responsibility = {
@@ -16747,6 +16768,12 @@ export type ServerExperiments = {
   revision: string;
 };
 
+export type ServerGuidance = {
+  /** New on every change, so an edit begun before somebody changed the text and back is refused. Empty until the first save. */
+  revision: string;
+  shared: WorkspaceGuidance;
+};
+
 export type ServerLogs = {
   id: string;
   lines?: number | null;
@@ -16905,6 +16932,12 @@ export type SetServerExperiments = {
   previous: string;
   background_summaries: boolean;
   allow_ai_costs: boolean;
+};
+
+export type SetServerGuidance = {
+  /** The revision the owner reviewed. */
+  revision: string;
+  shared: WorkspaceGuidance;
 };
 
 export type SetSpendingLimit = {
@@ -21843,6 +21876,8 @@ export interface Ops {
   "agents.resume": { input: ById; output: Agent };
   /** Save workspace instructions (admin) */
   "agents.save_workspace_rules": { input: SaveRules; output: RulesFile };
+  /** See instructions and style for every agent on this server (read) */
+  "agents.server_guidance": { input: Empty; output: ServerGuidance };
   /** See the server’s agent limit (read) */
   "agents.server_limit": { input: Empty; output: ServerAgentLimit };
   /** Change background review settings (admin) */
@@ -21857,6 +21892,8 @@ export interface Ops {
   "agents.set_notification_preference": { input: AgentNotificationChange; output: AgentNotificationPreference };
   /** Change an agent’s picture (admin) */
   "agents.set_portrait": { input: SetPortrait; output: string | null };
+  /** Change instructions and style for every agent on this server (admin) */
+  "agents.set_server_guidance": { input: SetServerGuidance; output: ServerGuidance };
   /** Change the server’s agent limit (admin) */
   "agents.set_server_limit": { input: SetServerAgentLimit; output: ServerAgentLimit };
   /** Suggest specialists from reviewed examples (write) */
@@ -24402,7 +24439,7 @@ export interface Ops {
   /** List every operation (read) */
   "system.operations": { input: Empty; output: OperationInfo[] };
   /** Machine resources (read) */
-  "system.resources": { input: Empty; output: Resources };
+  "system.resources": { input: ResourceQuery; output: Resources };
   /** Archive a task (write) */
   "tasks.archive": { input: TaskArchive; output: Task };
   /** Change who is responsible for a task (write) */
