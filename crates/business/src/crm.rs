@@ -1,5 +1,6 @@
 //! Review customer and lead edits through the ordinary approval queue.
 
+mod convert;
 mod create;
 
 use crate::objects::{self, Fields, Managed, Object, Source};
@@ -33,6 +34,7 @@ struct CustomerEdit {
 
 pub fn register(s: &mut Setup) {
     create::register(s);
+    convert::register(s);
     s.ops.add(
         Op::write(EDIT, "Edit a customer or lead")
             .describe("Propose changes to a lead's source, a customer's tags, other fields or lifecycle. Read the record and its version with objects.get, and choices and events with objects.type_get. Built-in customers use churn to become former customers and win_back to become active again.")
@@ -103,6 +105,7 @@ pub fn check_deny(c: &Ctx, db: &Connection, ws: &str, tools: &[&str], id: Option
     let facts = Facts { object_id: id.map(str::to_owned), ..Default::default() };
     let authors = c.hands(db)?;
     for tool in tools {
+        let effect = c.k.ops().get(tool).map_or(Effect::Write, |op| op.spec.effect);
         let decision = policy::recheck(
             db,
             c.k.now(),
@@ -112,8 +115,8 @@ pub fn check_deny(c: &Ctx, db: &Connection, ws: &str, tools: &[&str], id: Option
                 workflow_id: c.actor.workflow_id(),
                 authors: &authors,
                 tool,
-                usual: Effect::Write,
-                effect: Effect::Write,
+                usual: effect,
+                effect,
                 facts: &facts,
                 autonomy: Autonomy::Suggest,
                 timezone: "UTC",

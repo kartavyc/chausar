@@ -4,6 +4,9 @@ use chausar_kernel::people::Theirs;
 use chausar_kernel::{Actor, Autonomy, Code, Ctx, Error, Kernel, Module, Role, Setup, testkit};
 use serde_json::{Value, json};
 
+#[path = "crm/convert.rs"]
+mod convert;
+
 const EDIT: &str = "objects.customer_edit";
 const SAVE: &str = "money.recurring_save";
 const STEP: &str = "money.recurring_step";

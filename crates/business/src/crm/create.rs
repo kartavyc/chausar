@@ -5,10 +5,10 @@ use crate::objects::{self, Fields, Managed, NewObject, Object, Source};
 use crate::ops_objects::crm_guard::ids;
 use crate::types::{self, FieldKind};
 use crate::writers;
-use chausar_kernel::approval::{self, ApprovalState};
+use chausar_kernel::approval::{self, Approval, ApprovalState};
 use chausar_kernel::op::parse;
 use chausar_kernel::shown::{Shown, input_in_words};
-use chausar_kernel::{Code, Ctx, Error, Op, RecordStage, Result, Setup};
+use chausar_kernel::{Code, Ctx, Error, Op, RecordStage, Result, Setup, Tx};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -33,10 +33,11 @@ struct CustomerCreate {
     state: Option<String>,
 }
 
-struct Proposal {
+pub(super) struct Proposal {
+    type_: String,
     fields: Fields,
     state: Option<String>,
-    shown: Vec<Shown>,
+    pub(super) shown: Vec<Shown>,
 }
 
 pub(super) fn register(s: &mut Setup) {
@@ -56,40 +57,8 @@ pub(super) fn register(s: &mut Setup) {
                 return Err(review_error());
             }
             c.write_with_approval_result(CREATE, |tx| {
-                // Two executions may both have read the approval before either took the writer.
-                let agreed = c.approval().map(|id| approval::get(tx, id)).transpose()?;
-                if let Some(approval) = &agreed
-                    && (approval.state != ApprovalState::Approved || approval.tool != CREATE
-                        || approval.workspace_id != ws || approval.actor != c.actor
-                        || !parse::<CustomerCreate>(approval.input.clone()).is_ok_and(|input| input == i))
-                {
-                    return Err(review_error());
-                }
-                let Proposal { fields, state, shown } = checked(&c, tx, ws, &i)?;
-                if let Some(approval) = agreed.as_ref()
-                    && !approval.facts.shown.iter().any(|line| line.label == KIND && line.digest == shown[0].digest)
-                {
-                    return Err(Error::conflict("The new record changed. Ask for approval again."));
-                }
-                let record = objects::create(
-                    tx, ws,
-                    NewObject {
-                        type_: i.type_,
-                        fields,
-                        links: vec![],
-                        origin: Some(c.actor.to_string()),
-                        state,
-                    },
-                    &Source::default(), Managed::No,
-                )?;
-                if let Some(to) = &record.state
-                    && !c.k.check_record_stage(tx, ws, &RecordStage {
-                        actor: &c.actor, type_: &record.type_, fields: &record.fields, event: None, reason: None, to,
-                    })?.is_empty()
-                {
-                    return Err(Error::conflict("The new record changed. Ask for approval again."));
-                }
-                Ok::<Object, Error>(record)
+                let approval = agreed(&c, tx, CREATE, &i)?;
+                checked(&c, tx, ws, &i)?.insert(&c, tx, approval.as_ref())
             })
         },
     );
@@ -122,5 +91,83 @@ fn checked(c: &Ctx, db: &Connection, ws: &str, i: &CustomerCreate) -> Result<Pro
     shown.extend(input_in_words(&json!(fields)));
     shown.extend(links);
     shown.extend(state.as_ref().map(|stage| Shown::new("Stage", stage)));
-    Ok(Proposal { fields, state, shown })
+    Ok(Proposal { type_: i.type_.clone(), fields, state, shown })
+}
+
+// Two executions may both have read the approval before either took the writer.
+pub(super) fn agreed<T: serde::de::DeserializeOwned + PartialEq>(
+    c: &Ctx,
+    tx: &Tx,
+    tool: &str,
+    input: &T,
+) -> Result<Option<Approval>> {
+    let Some(id) = c.approval() else { return Ok(None) };
+    let a = approval::get(tx, id)?;
+    if a.state != ApprovalState::Approved
+        || a.tool != tool
+        || a.workspace_id != c.workspace()?
+        || a.actor != c.actor
+        || !parse::<T>(a.input.clone()).is_ok_and(|saved| &saved == input)
+    {
+        return Err(review_error());
+    }
+    Ok(Some(a))
+}
+
+pub(super) fn from_lead(c: &Ctx, db: &Connection, ws: &str, fields: Fields) -> Result<Option<Proposal>> {
+    let input = CustomerCreate { type_: "customer".into(), fields, state: None };
+    let proposal = checked(c, db, ws, &input)?;
+    // The conversion button promises only the lead's details, never extra links from defaults.
+    if proposal.state.as_deref() != Some("active") || proposal.fields != input.fields {
+        return Ok(None);
+    }
+    Ok(Some(proposal))
+}
+
+impl Proposal {
+    pub(super) fn insert(self, c: &Ctx, tx: &Tx, agreed: Option<&Approval>) -> Result<Object> {
+        let ws = c.workspace()?;
+        if let Some(approval) = agreed
+            && !approval
+                .facts
+                .shown
+                .iter()
+                .any(|line| line.label == KIND && line.digest == self.shown[0].digest)
+        {
+            return Err(Error::conflict("The new record changed. Ask for approval again."));
+        }
+        let record = objects::create(
+            tx,
+            ws,
+            NewObject {
+                type_: self.type_,
+                fields: self.fields,
+                links: vec![],
+                origin: Some(c.actor.to_string()),
+                state: self.state,
+            },
+            &Source::default(),
+            Managed::No,
+        )?;
+        if let Some(to) = &record.state
+            && !c
+                .k
+                .check_record_stage(
+                    tx,
+                    ws,
+                    &RecordStage {
+                        actor: &c.actor,
+                        type_: &record.type_,
+                        fields: &record.fields,
+                        event: None,
+                        reason: None,
+                        to,
+                    },
+                )?
+                .is_empty()
+        {
+            return Err(Error::conflict("The new record changed. Ask for approval again."));
+        }
+        Ok(record)
+    }
 }

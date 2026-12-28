@@ -10,6 +10,7 @@ import { Panel } from "@/shell/panel";
 import { useMay } from "@/shell/role";
 import { RecordActions } from "../customers/record-actions";
 import { LEAD_STATES, leadSource } from "../customers/words";
+import { ConvertLead } from "../lead-conversion/convert-lead";
 import { RecordDialog } from "./form";
 import { stateName, stateWords, typed } from "./kinds";
 import { Related, Value, label } from "./value";
@@ -154,6 +155,15 @@ function Next({ o, kind }: { o: Obj; kind: TypeDef }) {
       <h3 className="font-semibold">{t("What may be done next")}</h3>
       <div className="flex flex-wrap gap-2">
         {steps.map((x) => {
+          if (
+            lead &&
+            x.from === "qualified" &&
+            x.event === "convert" &&
+            x.to === "converted" &&
+            terminal.has(x.to)
+          ) {
+            return <ConvertLead key={x.event} lead={o} />;
+          }
           const action =
             lead && x.event === "convert" && x.to === "converted"
               ? t("Mark as converted")
@@ -211,6 +221,8 @@ function Links({ id }: { id: string }) {
   );
 }
 
+const linkName = (rel: string) => (rel === "converted_to" ? t("Converted to") : label(rel));
+
 function LinkList({ links }: { links: RecordLink[] }) {
   return (
     <section aria-label={t("Linked to")}>
@@ -223,7 +235,7 @@ function LinkList({ links }: { links: RecordLink[] }) {
             <Row
               key={`${l.rel}-${l.direction}-${l.id}`}
               title={<Related id={l.id} />}
-              meta={<span className="text-mute">{label(l.rel)}</span>}
+              meta={<span className="text-mute">{linkName(l.rel)}</span>}
             />
           ))}
         </List>
@@ -273,14 +285,15 @@ function sayChange(c: Change, kind: TypeDef): string {
     case "state": {
       const name = (s: unknown) => {
         const x = kind.states?.states.find((y) => y.name === s);
+        if (kind.name === "lead" && x) return t(stateName(x));
         return x ? stateName(x) : String(s ?? "");
       };
       return t("Moved from {from} to {to}", { from: name(d.from), to: name(d.to) });
     }
     case "linked":
-      return t("Linked: {rel}", { rel: label(String(d.rel ?? "")) });
+      return t("Linked: {rel}", { rel: linkName(String(d.rel ?? "")) });
     case "unlinked":
-      return t("Unlinked: {rel}", { rel: label(String(d.rel ?? "")) });
+      return t("Unlinked: {rel}", { rel: linkName(String(d.rel ?? "")) });
     case "archived":
       return t("Put away");
     case "restored":
@@ -300,9 +313,9 @@ function History({ id, kind }: { id: string; kind: TypeDef }) {
       <Load query={q} isEmpty={(l) => l.length === 0} empty={<p className="text-mute">{t("Nothing yet")}</p>}>
         {(list) => (
           <List>
-            {[...list].reverse().map((c) => (
+            {[...list].reverse().map((c, index) => (
               <Row
-                key={c.version}
+                key={`${c.version}-${index}`}
                 title={<span className="text-pretty [overflow-wrap:anywhere]">{sayChange(c, kind)}</span>}
                 sub={`${whoIs(c.actor, c.source)} · ${full(c.at)}`}
               />
