@@ -1,15 +1,18 @@
 //! Real message storage, files, policy and scheduling. Only the model is scripted.
 use chausar_kernel::{
-    Actor, Clock, Ctx, Role,
+    Actor, Clock, Code, Ctx, Result, Role,
     rusqlite::params,
     testkit::{self, START, eventually},
 };
 use chausar_providers::{
-    runtime::{Capabilities, Input},
-    testkit::{Scripted, Step, answer},
+    ProviderHub,
+    runtime::{Capabilities, Ended, Input, ModelInfo, Runtime, TurnEvent, TurnRequest},
+    testkit::{PROVIDER, Scripted, Step, answer},
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{Notify, mpsc};
 
 const EXCLUDE: &str = "messages.exclude_image";
 
@@ -243,42 +246,96 @@ async fn a_turn_in_progress_cannot_restore_its_session_and_a_new_attachment_is_i
     c.k.shutdown().await;
 }
 
+const STALE_SUMMARY: &str = "Compare peach.png with indigo.png.";
+
+struct HeldSummary {
+    brain: Arc<Scripted>,
+    ready: Notify,
+    release: Notify,
+}
+
+#[async_trait::async_trait]
+impl Runtime for HeldSummary {
+    fn capabilities(&self) -> Capabilities {
+        self.brain.capabilities()
+    }
+
+    async fn models(&self) -> Result<Vec<ModelInfo>> {
+        self.brain.models().await
+    }
+
+    async fn turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        let result = self.brain.turn(req, events).await?;
+        if result.text == STALE_SUMMARY {
+            self.ready.notify_one();
+            self.release.notified().await;
+        }
+        Ok(result)
+    }
+
+    async fn forget(&self, session: &str) -> Result<bool> {
+        self.brain.forget(session).await
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_late_summary_is_discarded_and_the_next_one_omits_only_the_chosen_image() {
+    let fresh_summary = "Use indigo.png as the reference.";
+    let newest = "Keep this latest request verbatim.";
     let brain = Scripted::new([answer("Checked.")]);
     brain
-        .then([Step::Pause(std::time::Duration::from_millis(300)), answer("Old summary.")])
-        .then([answer("New summary.")]);
+        .then([answer("Noted.")])
+        .then([answer(STALE_SUMMARY)])
+        .then([answer(fresh_summary)])
+        .then([answer("Continued.")]);
     let c = desk(&brain).await;
+    let runtime =
+        Arc::new(HeldSummary { brain: brain.clone(), ready: Notify::new(), release: Notify::new() });
+    c.k.ext::<ProviderHub>().unwrap().add(PROVIDER, "Scripted", runtime.clone());
     let chat = c.call("conversations.create", json!({})).await.unwrap();
-    let id = chat["id"].as_str().unwrap();
+    let by_id = json!({"id":chat["id"]});
     let a = file(&c, "peach.png").await;
     let b = file(&c, "indigo.png").await;
     let original = sent(&c, &chat, json!([a, b])).await;
     idle(&c, &chat).await;
-    // Keep the newest question verbatim, pushing the swatches into the summary.
-    c.write(|tx| {
-        use chausar_agents::{
-            message::{self, NewMessage},
-            types::{Part, Sender},
-        };
-        message::insert(
-            tx,
-            NewMessage::new(c.workspace()?, id, &Sender::Owner, vec![Part::text("x".repeat(36_000))]),
-        )
-    })
-    .unwrap();
-    let choice = chausar_providers::Choice::default();
-    let summarise = || chausar_agents::compact::summarise(&c, id, &choice, None, "test_summary");
-    let (old, ()) = tokio::join!(summarise(), async {
-        eventually("summarising the original message", || brain.seen().len() == 2).await;
-        assert!(brain.last().unwrap().text().contains("peach.png"));
-        c.call(EXCLUDE, request(&original, 1)).await.unwrap();
-    });
-    assert!(!old.unwrap());
-    assert!(summarise().await.unwrap());
+    // The latest request and its reply stay verbatim, so the swatches are in the prefix to fold.
+    c.call("messages.send", json!({"conversation_id":chat["id"],"text":newest})).await.unwrap();
+    idle(&c, &chat).await;
+
+    let compact = c.call("conversations.compact_now", by_id.clone());
+    tokio::pin!(compact);
+    tokio::select! {
+        result = &mut compact => panic!("compaction finished before the scripted response was held: {result:?}"),
+        ready = tokio::time::timeout(Duration::from_secs(30), runtime.ready.notified()) => {
+            ready.expect("the scripted summary reached the response gate");
+        }
+    }
+    let prompt = brain.last().unwrap().text();
+    assert!(prompt.contains("peach.png") && prompt.contains("indigo.png"), "{prompt}");
+    c.call(EXCLUDE, request(&original, 1)).await.unwrap();
+    runtime.release.notify_one();
+    assert_eq!(compact.await.unwrap_err().code, Code::Conflict);
+    let view = c.call("conversations.context", by_id.clone()).await.unwrap();
+    assert!(view["summary"].is_null());
+    assert_eq!(view["messages_summarised"], 0);
+
+    c.call("conversations.compact_now", by_id.clone()).await.unwrap();
     let prompt = brain.last().unwrap().text();
     assert!(prompt.contains("indigo.png"));
     assert!(!prompt.contains("peach.png"));
+    assert!(!prompt.contains(newest));
+    let view = c.call("conversations.context", by_id).await.unwrap();
+    assert_eq!(view["summary"], fresh_summary);
+    assert_eq!(view["messages_summarised"], 2);
+
+    c.call("messages.send", json!({"conversation_id":chat["id"],"text":"Continue with the reference."}))
+        .await
+        .unwrap();
+    idle(&c, &chat).await;
+    let next = brain.last().unwrap();
+    assert!(next.session.is_none());
+    assert!(next.history.iter().any(|past| past.text.contains(fresh_summary)));
+    assert!(next.history.iter().any(|past| past.text.contains(newest)));
+    assert!(!format!("{next:?}").contains("peach.png"));
     c.k.shutdown().await;
 }
