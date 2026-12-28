@@ -154,6 +154,9 @@ pub struct Log {
     /// Dedicated conversation for this occurrence, when available in routine history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<String>,
+    /// This occurrence reached its own agent step. Reply access is checked in chat.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub agent_step: bool,
     pub note: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub handoffs: Vec<super::handoffs::RoutineHandoff>,
@@ -185,7 +188,10 @@ pub enum LogOutcome {
 
 // Old logs sometimes say "manual" for an agent. Recover only the actor
 // recorded by the engine for that routine and workspace, never today's settings.
-const SELECT: &str = "SELECT l.*, w.cause->>'$.by' AS caller
+const SELECT: &str = "SELECT l.*, w.cause->>'$.by' AS caller,
+    EXISTS(SELECT 1 FROM workflow_steps s WHERE s.run_id=w.id AND s.workspace_id=w.workspace_id
+       AND s.node_id='work' AND s.iter='' AND s.kind IN ('agent','model')
+       AND s.state NOT IN ('ready','skipped')) AS agent_step
     FROM routine_log l JOIN routines r ON r.id=l.routine_id
     LEFT JOIN workflow_runs w ON w.id=l.run_id AND w.routine_id=r.id AND w.workspace_id=r.workspace_id";
 
@@ -215,6 +221,7 @@ fn load(r: &Row) -> rusqlite::Result<Log> {
         source,
         run_id: r.get("run_id")?,
         thread_id: None,
+        agent_step: r.get("agent_step")?,
         handoffs: vec![],
         note: r.get("note")?,
         recovery: r.get("recovery")?,

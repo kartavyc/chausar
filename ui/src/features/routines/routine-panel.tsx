@@ -1,7 +1,7 @@
 import { Ellipsis, Pause, Pencil, Play, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import type { RoutineRow } from "@/contracts";
-import { useAction, useHas, useOp } from "@/engine";
+import { useAction, useHas, useHasAll, useOp } from "@/engine";
 import { handsLine, notOwners, sentences } from "@/features/workflows/hands";
 import { useNames } from "@/features/workflows/names";
 import { QuestionCard } from "@/features/workflows/question";
@@ -25,16 +25,25 @@ import {
 } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel, closePanel } from "@/shell/panel";
-import { useMay, useOwner } from "@/shell/role";
+import { useCan, useMay, useOwner } from "@/shell/role";
 import { fileWatchMissingNote, isFileWatch } from "./file-watch";
 import { Link } from "@/shell/router";
 import { CheckInSummary } from "./check-in-ai";
 import { EditRoutine } from "./edit";
+import { HistoryChat } from "./history-chat";
 import { eventWatch } from "./mcp-event";
 import { currentRun, handoffLine, occurrence, routineOrigin } from "./origin";
 import { canReviewReply, RoutineReply } from "./reply";
 import { CheckScriptReview } from "./script-review";
 import { TOPICS, doing, outcomes, states, waits, whenOf } from "./words";
+
+const replyReads = [
+  "conversations.get",
+  "messages.list",
+  "workflows.run_get",
+  "runs.list",
+  "messages.get",
+] as const;
 
 /** One routine: what it does and when, whether it works, and every time it was its turn. */
 export default function RoutinePanel({ id }: PanelProps) {
@@ -160,7 +169,10 @@ function Detail({
   const canRun = revisionReady && !r.run_id && !pause.isPending && !resume.isPending;
   // As it was when it was opened to be read: the yes is for that, and the engine checks it.
   const [reading, setReading] = useState<RoutineRow | null>(null);
-  const canOpen = useMay("conversations.get");
+  const can = useCan();
+  const canOpen = can("conversations.get");
+  const supportsReplyReads = useHasAll(replyReads);
+  const resolveReply = supportsReplyReads && replyReads.every(can);
   const history = useOp(
     "routines.history",
     { id: r.id, limit: 100 },
@@ -415,7 +427,7 @@ function Detail({
                     )
                   }
                   actions={
-                    <>
+                    <div className="flex flex-col items-end gap-1.5 sm:flex-row sm:items-center">
                       {canSeeRuns && x.outcome === "skipped" && x.provenance?.overlap_run_id && (
                         <Link
                           className="text-sm text-link hover:underline"
@@ -425,6 +437,11 @@ function Detail({
                         </Link>
                       )}
                       {owner && x.run_id && canReviewReply(r, x) && <RoutineReply r={r} runId={x.run_id} />}
+                      {resolveReply &&
+                        "agent_step" in x &&
+                        x.agent_step === true &&
+                        x.outcome !== "nothing_new" &&
+                        x.outcome !== "completed" && <HistoryChat log={x} />}
                       {canOpen && x.thread_id && (
                         <Link
                           className="text-sm text-link hover:underline"
@@ -433,7 +450,7 @@ function Detail({
                           {t("See the conversation")}
                         </Link>
                       )}
-                    </>
+                    </div>
                   }
                   showActions
                   to={x.run_id ? `/workflows/runs/${x.run_id}` : undefined}
