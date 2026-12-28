@@ -1,0 +1,60 @@
+metrics:
+  - id: delivered_sets
+    title: Photo sets with a delivery receipt
+    definition: Variant sets moved to delivered after a receipt for the exact approved package was recorded.
+    query: {type: pp_set, where: [{field: state, op: eq, value: delivered}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: review_queue
+    title: Sets waiting for seller review
+    definition: Desk-reviewed revisions without a recorded seller decision.
+    query: {type: pp_set, where: [{field: state, op: eq, value: reviewing}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: correction_queue
+    title: Sets waiting for a correction
+    definition: Variant sets held on a recorded photo slot issue and waiting for a fresh export and desk review.
+    query: {type: pp_set, where: [{field: state, op: eq, value: correction}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: approved_queue
+    title: Approved sets waiting for a receipt
+    definition: Variant sets with a recorded approval and no handoff receipt yet.
+    query: {type: pp_set, where: [{field: state, op: eq, value: approved}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: intake_queue
+    title: Sets awaiting their first review
+    definition: Variant sets where source, capture or export preparation may still be needed.
+    query: {type: pp_set, where: [{field: state, op: eq, value: intake}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+dashboards:
+  - id: variant-photo-desk
+    title: Variant photo desk
+    pages:
+      - id: production
+        title: Production and release
+        widgets:
+          - {id: done, title: Delivered, kind: stat, metric: delivered_sets, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: awaiting, title: Waiting for seller, kind: stat, metric: review_queue, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: correction, title: Corrections, kind: stat, metric: correction_queue, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: approved, title: Waiting for receipt, kind: stat, metric: approved_queue, layout: {x: 9, y: 0, w: 3, h: 2}}
+          - id: next-set
+            title: Open variants
+            kind: queue
+            query: {type: pp_set, where: [{field: state, op: in, value: [intake, reviewing, correction, approved]}], sort: [{field: updated_at, dir: desc}]}
+            layout: {x: 0, y: 2, w: 12, h: 4}
+improvement:
+  - id: rework-review
+    cadence: weekly
+    reads: [intake_queue, correction_queue, delivered_sets]
+    question: Which shot slots and materials repeatedly need rework and which intake references would prevent it?
+    who: owner
+    may_change: [Update instructions for the next pilot after measuring frame capture and correction minutes.]
+  - id: approval-lag
+    cadence: weekly
+    reads: [review_queue, approved_queue]
+    question: Are approved sets waiting because the seller did not receive the right preview or because the final handoff receipt is still outstanding?
+    who: owner
+    may_change: [Agree a private review contact and format with the seller before opening another set.]

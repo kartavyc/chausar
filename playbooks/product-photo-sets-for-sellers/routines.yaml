@@ -1,0 +1,6 @@
+routines:
+  - id: check-seller-enquiries
+    title: Review requested photo set introductions
+    schedule: {weekly: wednesday, at: "11:00"}
+    do: {workflow: find-photo-inquiries}
+    why: The owner can group recent opt-ins together and confirm the source of every proposed welcome note.

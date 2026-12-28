@@ -1,0 +1,19 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: delivered-set
+    title: Delivered variant photo set
+    every: once
+    for: {type: pp_set, bill_to: customer, if: "state == 'delivered' and not empty(fields.progress.delivery.reference)"}
+    components: [set]
+    message: invoice-note
+    approval: true
+terms: Draft one fee for a delivered variant set after the delivery month ends, then compare it with the accepted order. Use the price that order actually confirmed before issuing in Money.
+late:
+  - Check the actual due date on the issued invoice and any confirmed payment or open dispute before proposing a private follow-up.
+  - Keep a disputed set fee with its order, release and delivery references for the owner to resolve.
+disputes: Reconcile the authorized scope, included correction and delivery receipt before the owner amends or issues a bill. Quote new variants or additional capture separately.
+tax: The desk's accountant confirms invoice treatment and any taxes on separately ordered studio or courier work.

@@ -1,0 +1,94 @@
+channels:
+  - id: studio-referrals
+    title: Local studio referrals
+    why: Shooters often meet sellers who have good originals and still need help organizing the variant exports.
+    steps:
+      - Give studios a short description of the one-SKU pilot and ask them to forward it when invited.
+      - Record only referred sellers who explicitly requested a desk reply in the Photo enquiries queue.
+    limits: [Keep the original permission reference. Contact the nominated address once for the requested introduction.]
+    needs: [mail]
+    messages: [first-reply]
+  - id: seller-workshops
+    title: Seller catalogue workshops
+    why: Sellers with similar variants can bring one listing and its raw files to a permitted catalogue clinic.
+    steps:
+      - With the event host's permission, show a fully authorized example of matching a main image and detail to a product master.
+      - Ask interested sellers to send their own request privately, then put it in the same weekly queue.
+    limits: [Use only workshop opt-ins and do not copy attendee lists or public listing images.]
+    needs: [mail]
+    messages: [first-reply]
+research:
+  - id: contact-scope
+    step: Record the seller business, contact, address and what permission the contact actually gave.
+    source: Original inbound request or a consented introduction.
+    fills: [pp_inquiry.business_name, pp_inquiry.contact_name, pp_inquiry.email, pp_inquiry.permission_ref]
+    rule: A partner's guess that a seller might be interested is insufficient to write to the seller.
+  - id: catalogue-needs
+    step: Determine which SKU is affected and what event brought the seller here.
+    source: Seller's request and their own catalogue records.
+    fills: [pp_seller.need, pp_seller.sku_master_ref]
+    rule: Use the seller's current sellable child SKU and identify sibling variants likely to be confused.
+  - id: identify-reviewer
+    step: Ask who owns the publishing account and whose decision approves an image set.
+    source: Written seller mandate and reply from that person through the agreed channel.
+    fills: [pp_seller.authority_ref, pp_seller.prohibited]
+    rule: Record image-use uncertainty or a request for deceptive work before agreeing a quote.
+qualification:
+  type: pp_seller
+  rules:
+    - {id: master, when: "not empty(fields.sku_master_ref)", points: 3, reason: The desk can reconcile real SKUs and variants.}
+    - {id: reviewer, when: "not empty(fields.authority_ref)", points: 3, reason: A named seller can sign off each version.}
+    - {id: due-to-launch, when: "in(fields.need, ['launch', 'rejection'])", points: 1, reason: A launch or rejection gives a clear first pilot.}
+  disqualify:
+    - {id: deceptive, when: "fields.prohibited", reason: "Decline unavailable rights, counterfeit elements or false product representation."}
+  tiers:
+    - {id: pilot, min: 6, action: Confirm the source material and scope one variant pilot.}
+    - {id: clarify, min: 3, action: Ask for the SKU master or the authorized reviewer before quoting.}
+    - {id: hold, min: 0, action: Leave the enquiry open while identifying what the seller needs.}
+process:
+  - id: inquiry
+    state: pp_seller.inquiry
+    goal: Establish that the seller asked about a real variant and may be contacted privately.
+    owner: owner
+    actions: [Review the enquiry evidence and queue one welcome note.]
+    messages: [first-reply]
+    wait_days: 7
+    if_silent: decline
+    exit: Move to scoping when the seller gives a concrete need. Close silent enquiries without another first note.
+  - id: scope
+    state: pp_seller.scoped
+    goal: Agree source, photo rights, destination rules, shot count and fee for the pilot.
+    owner: owner
+    actions: [Share the intake checklist privately and record the seller's written agreement.]
+    messages: [intake]
+    wait_days: 7
+    exit: Start a variant set when the reviewer and catalogue master are confirmed and the seller accepts the written quote.
+  - id: production
+    state: pp_seller.engaged
+    goal: Clear one revision per SKU and record the seller's private receipt.
+    owner: owner
+    actions: [Give the seller an exact review packet, take a correction or approval and archive the delivery evidence.]
+    messages: [review-packet, correction-note, handoff-ledger]
+    wait_days: 14
+    exit: Retain the receipt or keep the set open with a named reason. Agree a separate order before a new variant starts.
+onboarding:
+  type: pp_seller
+  message: intake
+  form:
+    - {field: sku_master_ref, label: Current source catalogue revision, valid: "not empty(value)", sample: FINCH-CAT-6, missing: Supply the accepted master revision and sellable child SKU.}
+    - {field: authority_ref, label: Authorized reviewer and private channel reference, valid: "not empty(value)", sample: FINCH-REVIEWER-2, missing: Name the seller reviewer and how their approval will be verified.}
+    - {field: need, label: Reason the set is needed, valid: "in(value, ['launch', 'rejection', 'refresh'])", sample: rejection, missing: "State whether the images are for a launch, rejection or refresh."}
+    - {field: prohibited, label: Does the request involve protected material without permission or a misleading edit?, valid: "value == false", sample: false, missing: Resolve rights and representation concerns before accepting the set.}
+  required:
+    - {id: source-and-rights, what: Labelled sample or originals together with proof of authorization., why: "Comparable products can have distinct colour, dimensions, branding and bundle contents.", how: File the permission and capture references against the SKU privately., until: Leave the set at intake.}
+    - {id: current-profile, what: "Destination account, category, rules snapshot and signed shot list.", why: Mandatory shots and main-image rules can vary by category and destination., how: Ask the seller to identify the published rules in their portal and agree the ordered shots in writing., until: Hold capture and export until the owner has enough to brief the photographer.}
+retention:
+  - id: next-catalogue-cycle
+    when: "state == 'engaged'"
+    every: month
+    action: Ask at the agreed catalogue review if new SKUs or legitimate platform rejections need a fresh scoped set. Keep previous signoffs for their own versions.
+upsell:
+  - id: additional-profile
+    when: "state == 'engaged' and not empty(fields.authority_ref)"
+    every: once
+    action: Offer a separately scoped second destination profile after checking its rights and category rules. Quote any new crops or capture before starting.

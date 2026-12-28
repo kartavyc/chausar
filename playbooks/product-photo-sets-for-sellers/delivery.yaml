@@ -1,0 +1,128 @@
+steps:
+  - id: match
+    title: Match the sellable variant
+    owner: owner
+    consumes: [pp_seller.sku_master_ref, pp_seller.authority_ref]
+    produces: [pp_set.set_name, pp_set.set_key, pp_set.seller, pp_set.customer, pp_set.account_ref, pp_set.marketplace, pp_set.category, pp_set.sku, pp_set.variant, pp_set.master_ref, pp_set.order_ref, pp_set.agreed_fee]
+    checks: [sellable_scope]
+    how: Copy the seller account, sellable child SKU, exact colour, size, finish and pack contents from the signed catalogue revision. Record the accepted order and pre-tax set fee and enter a new lower-case Files key for the set. Label each sample before opening the next variant.
+    if_fails: Isolate the conflicting sample and ask the authorized seller to reconcile the catalogue and original labels. Retire competing records once the owner confirms which one represents the work.
+  - id: capture
+    title: Confirm permission and brief the exact shots
+    owner: owner
+    consumes: [match]
+    produces: [pp_set.source_mode, pp_set.source_ref, pp_set.rights_status, pp_set.rights_ref, pp_set.profile_ref, pp_set.profile, pp_set.shot_list]
+    checks: [source_authority, profile_recorded]
+    how: Record a dated rule reference (including limits and main background or overlay rules) and a signed slot list with main first. Use a physical sample checked at intake or seller originals. Associate rights documents, location or model releases where relevant, and each source frame with the SKU and permitted output use.
+    if_fails: Quarantine unlicensed frames and record the missing authorization. Ask for replacement originals or a manual recapture of the exact item. Never substitute a sibling variant.
+  - id: preflight
+    title: Verify the export package
+    owner: export-reader
+    consumes: [match, capture]
+    produces: [exact-package]
+    workflow: photo-set#preflight
+    checks: [sellable_scope, source_authority, profile_recorded]
+    how: Work in a new private revision folder. Record the source and export metadata for each slot in its manifest. Run the preflight against the complete folder, canonical filenames, approved profile, listed content hashes and ordered shots.
+    if_fails: Read the first failed condition, correct it in the export or metadata, and run again. Keep unrelated files and technical reports outside the release folder.
+  - id: screen
+    title: Review original and export side by side
+    owner: owner
+    consumes: [preflight]
+    produces: [pp_set.progress]
+    workflow: photo-set#review_gate
+    approval: true
+    checks: [visual_truth]
+    how: Inspect every output on a suitable display against the originals or colour-referenced sample. Check edges, shadows, material, measured scale, branding and included pieces. Approve the displayed revision in the desk to obtain a private packet for seller review.
+    if_fails: Hold the question and note the shot slot and why. Ask for a reshoot when editing cannot recover trustworthy detail or colour. Present a clean package before the seller reviews it.
+  - id: decide
+    title: Record the seller's decision
+    owner: owner
+    consumes: [screen]
+    produces: [pp_set.progress]
+    workflow: photo-set#approve_gate
+    approval: true
+    how: Share the exact review packet and frozen exports in the verified seller channel. Require a written decision quoting the manifest revision and fingerprint. Check the actual reply against the authorized seller before recording it.
+    if_fails: Keep the set reviewing without an exact written decision. A general yes, a reply for different files or a different approver is insufficient.
+  - id: correct
+    title: Reopen only the reviewed work that needs a change
+    owner: owner
+    consumes: [pp_set.progress]
+    produces: [pp_set.progress]
+    workflow: photo-set#correction_gate
+    how: Record the affected slot, issue and evidence against the previous revision. Use the Correction mode to withdraw the previous approval if necessary. Prepare the next revision with a changed export for the affected shot and a resolution note, then request a fresh seller review.
+    if_fails: If the issue changes product identity, rights scope or signed shot requirements, retire the set and agree a new scope. Decline unsupported visual claims.
+  - id: handoff
+    title: Hand off only the seller-approved revision
+    owner: owner
+    consumes: [decide]
+    produces: [pp_set.progress]
+    workflow: photo-set#delivery_gate
+    approval: true
+    how: Run Release to verify the active approval and obtain the current packet. Export only the listed image revisions. Check their fingerprints immediately before transfer by the agreed private channel. Confirm the exact receipt, then run Deliver with the attributable reference.
+    if_fails: If any version changed, stop and reopen the seller review. If transfer is uncertain, inspect the existing receipt or ask the seller if it arrived before considering a repeat.
+checks:
+  - id: sellable_scope
+    title: Signed variant and destination are identifiable
+    applies_to: pp_set
+    kind: rule
+    severity: block
+    rule: "not empty(fields.sku) and not empty(fields.variant) and not empty(fields.master_ref) and not empty(fields.account_ref) and not empty(fields.order_ref)"
+    fail: Record the exact sellable SKU, variant, seller account and accepted master and order.
+  - id: source_authority
+    title: Source and permission are on record
+    applies_to: pp_set
+    kind: rule
+    severity: block
+    rule: "fields.rights_status == 'documented' and not empty(fields.rights_ref) and not empty(fields.source_ref)"
+    fail: Hold the set until the owner can tie the original captures to current rights for this listing.
+  - id: profile_recorded
+    title: Category evidence and an approved shot list are on file
+    applies_to: pp_set
+    kind: rule
+    severity: block
+    rule: "not empty(fields.profile_ref) and not empty(fields.profile) and not empty(fields.shot_list)"
+    fail: Obtain current destination rules and agree the ordered shot list with the seller.
+  - id: visual_truth
+    title: Each image faithfully shows this variant
+    applies_to: pp_set
+    kind: judge
+    severity: block
+    rubric:
+      - Match colour, size, finish, labelling and pack contents against the real item and its source frame. Compare the hero and detail views at full size, with suitable colour and scale references.
+      - Check shadows, edges and reflections for evidence of missing pieces or hidden defects. Reject substituted designs, logos, features, endorsements and unsubstantiated overlay claims.
+    fail: Hold desk review and ask for a faithful re-edit, authorized original or recapture before presenting this revision to the seller.
+evidence:
+  - {id: source-map, kind: record, what: "Signed catalogue revision, labelled sample or originals, destination rules and scope-specific rights references.", proves: Which product and visible materials the desk is authorized to edit for this destination., required_for: [match, capture, preflight]}
+  - {id: exact-package, kind: file, what: "Revision manifest with ordered shot files, their fingerprints, source IDs and human QA, matched against Files revisions.", proves: Which exact exports the desk inspected and put forward for seller review., required_for: [preflight, screen]}
+  - {id: acceptance-chain, kind: record, what: "Seller's exact decision, any correction issue and revised signoff, and attributable delivery receipt.", proves: Which revision the named client approved and which the owner handed off., required_for: [decide, correct, handoff]}
+exceptions:
+  - id: sample-mismatch
+    when: The label, images and catalogue disagree on a sellable variant or a parcel arrives damaged.
+    handled_by: owner
+    action: Quarantine the sample or frames, document their condition, and ask the authorized seller to identify or replace them. Keep the job in intake.
+  - id: missing-or-withdrawn-rights
+    when: A source image or a visible element lacks scope-specific permission, or permission was withdrawn.
+    handled_by: owner
+    action: Stop work and handoff. Remove the affected image from the proposed release, preserve its private provenance and verify replacement rights before continuing.
+    detect: {type: pp_set, if: "in(state, ['intake', 'reviewing', 'correction', 'approved']) and fields.rights_status != 'documented'"}
+  - id: representation-fails
+    when: Review finds a shifted shade, cut-away edge, inaccurate scale, altered brand or different pack contents.
+    handled_by: owner
+    action: File a slot-specific correction or decline the set. Ask the shooter or seller for a better original when the existing frame cannot show the truth accurately.
+    detect: {type: pp_set, state: correction}
+    raise_after_hours: 24
+  - id: seller-silent
+    when: The seller has had time to check the package and an exact written decision is still missing.
+    handled_by: owner
+    action: Check the review channel and permitted follow-up first. Keep exports private and wait for signoff, or close the set with the seller.
+    detect: {type: pp_set, state: reviewing}
+    raise_after_hours: 72
+  - id: portal-rejection
+    when: The seller reports a later platform image rejection for the delivered SKU.
+    handled_by: owner
+    action: Ask for the exact listing, reason and portal evidence. Check the policy and delivered revision and agree a new named correction order if needed. Retain the original delivery history.
+first_delivery:
+  - Create the seller and verify their authorized reviewer and contact channel privately.
+  - Start with one sellable variant and agree the signed scope, shot list and current destination profile.
+  - Ask a human to check the actual photos and collect the seller's written approval for the exact revision fingerprint.
+  - Use the frozen export list for private transfer and record the receipt before opening the invoice draft.

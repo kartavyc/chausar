@@ -1,0 +1,54 @@
+format: 1
+id: product-photo-sets-for-sellers
+version: 1.0.0
+title: Product photo sets for sellers
+summary: Match photographs to sellable variants, check the exact export package and record the seller's approval and private handoff.
+category: e-commerce
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+icon: camera
+requires: {engine: ">=0.1", modules: [business, agents, workflows, outreach, files, dashboards]}
+parameters:
+  - {id: desk_name, kind: text, question: What name should appear on seller correspondence?, sample: Lantern Shelf Studio, shareable: false}
+  - {id: desk_mailbox, kind: connection, question: Which desk mailbox handles welcome notes for sellers who asked for one?, sample: con_desk, shareable: false}
+  - {id: set_fee, kind: money, question: What fixed fee do you agree for a standard raw-edit SKU set?, sample: "950"}
+  - {id: due_days, kind: integer, question: How many days does the issued invoice allow for payment?, default: 7}
+  - {id: tax_treatment, kind: select, question: Which invoice tax treatment did your accountant confirm?, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, kind: percent, question: What tax rate did your accountant confirm if tax applies?, required: false, sample: "18"}
+  - {id: service_code, kind: text, question: Which service code did your accountant confirm?, required: false}
+  - {id: reverse_charge, kind: boolean, question: Did your accountant confirm reverse charge for this invoice?, default: false}
+permissions:
+  - id: ask-for-inquiry-reply
+    title: Review first replies to seller inquiries
+    why: The owner checks who requested the reply and approves the exact outbound text.
+    rule: ask
+    tools: [outreach.start]
+sources:
+  - id: studio
+    title: Rajkot e-commerce photography service guide
+    publisher: Kenit Patel Photography
+    url: https://kenitpatelphotography.pages.dev/blog/product-photography-in-rajkot-guide-ecommerce
+    review_by: "2027-12-31"
+    supports: The supplied research records advertised INR 200 to 350 single white-background image or product work and describes the physical studio workflow.
+  - id: adobe
+    title: Amazon product image guide
+    publisher: Adobe
+    url: https://www.adobe.com/express/learn/blog/amazon-product-image-requirements
+    review_by: "2027-12-31"
+    supports: The supplied secondary research describes clear and faithful product images, composing main views and choosing adequate export dimensions. It gives context for a conservative source and edit policy.
+  - id: helium
+    title: Amazon image requirements overview
+    publisher: Helium 10
+    url: https://www.helium10.com/blog/amazon-image-requirements-101/
+    review_by: "2027-12-31"
+    supports: The secondary guide describes main versus alternate image requirements. It is a starting point for questions, while the seller verifies their own current portal instructions.
+  - id: amazon-help
+    title: Product image requirements help entry
+    publisher: Amazon Seller Central
+    url: https://sellercentral.amazon.com/gp/help/external/G9FUUH87RBNXGKB7
+    review_by: "2027-12-31"
+    supports: The research obtained only the help landing page. This is a starting point for the seller to locate applicable category rules and image-use terms in their account.
+changes:
+  - "1.0.0: Variant matching, shot coverage, image evidence, correction and versioned handoff."

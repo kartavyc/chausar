@@ -1,0 +1,1178 @@
+{
+  "id": "photo-set",
+  "title": "Review and hand off a variant photo set",
+  "summary": "Validate a private photo package, bind review decisions to the exact export revision and record a seller-approved handoff.",
+  "main": true,
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [
+      {
+        "id": "set_id",
+        "label": "Open variant set ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "action",
+        "label": "Action: review, correct, approve, release or deliver",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "revision",
+        "label": "Package revision number",
+        "kind": "number",
+        "required": true
+      },
+      {
+        "id": "manifest_sha",
+        "label": "Manifest fingerprint from the exact reviewed package",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "evidence",
+        "label": "Private reference to the seller decision, correction evidence or transfer receipt",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "slot",
+        "label": "Affected shot slot for a correction",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "reason",
+        "label": "What needs to be corrected in the exact shot",
+        "kind": "text",
+        "required": false
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Open a variant photo set",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "photo_set",
+        "kind": "tool",
+        "title": "Read the selected set",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.set_id }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "request",
+        "kind": "code",
+        "title": "Validate the action, package revision and evidence inputs",
+        "config": {
+          "code": "const { set, action, revision, manifestSha, evidence, slot, reason } = input;\nconst allowed = {\n  review: ['intake', 'correction'], correct: ['reviewing', 'approved'],\n  approve: ['reviewing'], release: ['approved'], deliver: ['approved']\n};\nconst hold = reason => ({ ok: false, reason });\nconst token = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(value);\nconst digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);\nif (set.type !== 'pp_set' || set.archived || !Object.hasOwn(allowed, action) || !allowed[action].includes(set.state)) {\n  return hold('This action is unavailable in the current set stage.');\n}\nconst fields = set.fields;\nif (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(fields.set_key) || !Number.isSafeInteger(revision) || revision < 1) {\n  return hold('Use the set’s lower-case folder key and a positive integer revision.');\n}\nconst progress = fields.progress;\nconst reviewed = progress?.basis;\nif (action === 'review') {\n  if ((set.state === 'intake' && revision !== 1) ||\n      (set.state === 'correction' && (!reviewed || revision !== reviewed.revision + 1))) {\n    return hold('Start with revision 1 or use the immediate next revision after correction.');\n  }\n} else if (progress?.phase !== set.state || reviewed?.revision !== revision ||\n           !digest(manifestSha) || reviewed.manifest.sha256 !== manifestSha) {\n  return hold('Supply the exact revision and quoted manifest fingerprint from the stored packet.');\n}\nif (['approve', 'deliver', 'release'].includes(action) && progress.at_version !== set.version) {\n  return hold('The set record changed after review. Open a correction before trying to release it.');\n}\nif (['release', 'deliver'].includes(action) && !token(progress.approval?.reference)) {\n  return hold('Keep the package private until the authorized seller decision is on record.');\n}\nif (['approve', 'correct', 'deliver'].includes(action) && !token(evidence)) {\n  return hold('Provide a private reference to the attributable decision or transfer receipt.');\n}\nif (action === 'correct' && (!reviewed.shots.some(shot => shot.slot === slot) ||\n    typeof reason !== 'string' || reason.trim().length < 10 || reason.length > 500)) {\n  return hold('Name an affected slot from the reviewed package and describe the issue in 10 to 500 characters.');\n}\nconst folder = `photo-sets/${fields.set_key}/v${revision}`;\nreturn { ok: true, action, revision, folder, manifestPath: folder + '/manifest.json' };\n",
+          "input": {
+            "set": "{{ nodes.photo_set.output }}",
+            "action": "{{ trigger.action }}",
+            "revision": "{{ trigger.revision }}",
+            "manifestSha": "{{ trigger.manifest_sha }}",
+            "evidence": "{{ trigger.evidence }}",
+            "slot": "{{ trigger.slot }}",
+            "reason": "{{ trigger.reason }}"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "can_start",
+        "kind": "condition",
+        "title": "Can this action start from the current stage?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.request.output.result.ok }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 930,
+          "y": 0
+        }
+      },
+      {
+        "id": "check_action",
+        "kind": "switch",
+        "title": "Does the seller or desk need a correction?",
+        "config": {
+          "value": "{{ nodes.request.output.result.action }}",
+          "cases": [
+            {
+              "id": "correct",
+              "label": "Correct",
+              "op": "eq",
+              "to": "correct"
+            }
+          ]
+        },
+        "position": {
+          "x": 1240,
+          "y": 0
+        }
+      },
+      {
+        "id": "correction_gate",
+        "kind": "human",
+        "title": "Open a correction for the reviewed shot",
+        "config": {
+          "question": "Check the original issue and its attribution. Open a correction for {{ nodes.photo_set.output.fields.sku }}, revision {{ trigger.revision }}, slot {{ trigger.slot }}?",
+          "details": "{{ trigger.reason }}\nEvidence {{ trigger.evidence }}\nManifest {{ trigger.manifest_sha }}",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Open this correction"
+            },
+            {
+              "id": "hold",
+              "label": "Hold this set"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "correction_evidence",
+        "kind": "code",
+        "title": "Preserve the reviewed basis and record the issue",
+        "config": {
+          "code": "const { set, slot, reason, reference, now } = input;\nconst previous = set.fields.progress;\nreturn {\n  phase: 'correction', at_version: set.version + 2, basis: previous.basis,\n  previous: previous.previous ?? [],\n  correction: { slot, reason: reason.trim(), reference, opened_at: now, superseded_approval: previous.approval ?? null }\n};\n",
+          "input": {
+            "set": "{{ nodes.photo_set.output }}",
+            "slot": "{{ trigger.slot }}",
+            "reason": "{{ trigger.reason }}",
+            "reference": "{{ trigger.evidence }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "save_correction",
+        "kind": "tool",
+        "title": "Save the slot issue if the record still has the observed version",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.photo_set.output.id }}",
+            "version": "{{ nodes.photo_set.output.version }}",
+            "fields": {
+              "progress": "{{ nodes.correction_evidence.output.result }}"
+            }
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "move_correction",
+        "kind": "tool",
+        "title": "Move the reviewed set into correction",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.photo_set.output.id }}",
+            "event": "correct"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "correction_note",
+        "kind": "tool",
+        "title": "Render the private correction note",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.photo_set.output.id }}",
+            "message": "correction-note"
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "seller",
+        "kind": "tool",
+        "title": "Read the authorized seller",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.photo_set.output.fields.seller }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "active_sets",
+        "kind": "tool",
+        "title": "Look up the seller’s active variant sets",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pp_set",
+            "where": [
+              {
+                "field": "seller",
+                "op": "eq",
+                "value": "{{ nodes.photo_set.output.fields.seller }}"
+              },
+              {
+                "field": "state",
+                "op": "in",
+                "value": [
+                  "intake",
+                  "reviewing",
+                  "correction",
+                  "approved"
+                ]
+              }
+            ],
+            "limit": 1000
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "same_key",
+        "kind": "tool",
+        "title": "Check the package folder belongs to one set",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pp_set",
+            "where": [
+              {
+                "field": "set_key",
+                "op": "eq",
+                "value": "{{ nodes.photo_set.output.fields.set_key }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "package",
+        "kind": "tool",
+        "title": "Read the immutable candidate manifest",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "path": "{{ nodes.request.output.result.manifestPath }}"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "exports",
+        "kind": "tool",
+        "title": "Read the workspace file versions and hashes",
+        "config": {
+          "tool": "files.list",
+          "input": {
+            "path": "{{ nodes.request.output.result.folder }}"
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "preflight",
+        "kind": "code",
+        "title": "Match the account, variant, rights, shot list and file fingerprints",
+        "config": {
+          "code": "const { set, seller, active, sameKey, packageFile, exports, request } = input;\nconst fields = set.fields;\nconst progress = fields.progress;\nconst profile = fields.profile;\nconst plan = fields.shot_list;\nconst hold = reason => ({ ok: false, reason });\nconst hasText = value => typeof value === 'string' && value.trim().length > 0;\nconst token = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(value);\nconst sku = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value);\nconst digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);\nconst positive = value => Number.isSafeInteger(value) && value > 0;\nconst normalized = value => String(value ?? '').trim().toLowerCase();\nconst formats = new Map([['jpg', 'image/jpeg'], ['png', 'image/png']]);\nconst signature = file => ({ id: file.id, version: file.version, sha256: file.sha256, size: file.size, path: file.path });\nconst ready = file => file?.state === 'live' && !file.draft && !file.withheld && !file.missing?.length &&\n  digest(file.sha256) && positive(file.version) && positive(file.size);\n\nif (seller.type !== 'pp_seller' || seller.state !== 'engaged' || seller.archived || seller.fields.prohibited ||\n    !token(seller.fields.authority_ref) || !token(fields.master_ref) || seller.fields.sku_master_ref !== fields.master_ref) {\n  return hold('Confirm an engaged seller, current catalogue master and authorized reviewer.');\n}\nif (sameKey !== 1 || !Array.isArray(active.rows) || active.total !== active.rows.length ||\n    active.rows.filter(row => ['marketplace', 'account_ref', 'sku'].every(key =>\n      normalized(row.fields[key]) === normalized(fields[key]))).length !== 1) {\n  return hold('Resolve competing sets or package keys for the target, or reduce the seller’s active queue to the readable limit.');\n}\nif (!sku(fields.sku) || !hasText(fields.variant) || !hasText(fields.account_ref) || !hasText(fields.marketplace) ||\n    !hasText(fields.category) || !token(fields.order_ref) || fields.agreed_fee?.currency !== 'INR' ||\n    !positive(fields.agreed_fee.minor)) {\n  return hold('Supply the exact storefront, category, sellable SKU, variant and accepted order and fee.');\n}\nif (fields.rights_status !== 'documented' || !token(fields.rights_ref) || !token(fields.source_ref)) {\n  return hold('Hold the affected frames until the owner documents the source and current listing rights.');\n}\nif (!token(fields.profile_ref) || !positive(profile?.min_width) || !positive(profile.min_height) ||\n    !positive(profile.max_bytes) || !Array.isArray(profile.formats) || !profile.formats.length ||\n    !profile.formats.every(format => formats.has(format)) || !['white', 'plain', 'any'].includes(profile.main_background) ||\n    typeof profile.main_overlay_allowed !== 'boolean') {\n  return hold('Record the seller-confirmed category dimensions, byte limit, formats, main background and overlay rule.');\n}\nif (!Array.isArray(plan) || plan.length < 2 || plan.length > 12 || plan[0]?.slot !== 'main' ||\n    plan.some(shot => !/^[a-z][a-z0-9-]{0,31}$/.test(shot?.slot ?? '') || !hasText(shot.brief)) ||\n    new Set(plan.map(shot => shot.slot)).size !== plan.length) {\n  return hold('Agree two to twelve distinct shot slots with instructions, starting with main.');\n}\nconst scope = {\n  seller_id: seller.id, reviewer_ref: seller.fields.authority_ref, sku: fields.sku, variant: fields.variant,\n  marketplace: fields.marketplace, account_ref: fields.account_ref, category: fields.category,\n  master_ref: fields.master_ref, order_ref: fields.order_ref, customer_id: fields.customer ?? null,\n  agreed_fee: fields.agreed_fee, source_mode: fields.source_mode,\n  source_ref: fields.source_ref, rights_ref: fields.rights_ref, profile_ref: fields.profile_ref\n};\nif (!ready(packageFile.file) || packageFile.file.path !== request.manifestPath || !Array.isArray(exports) ||\n    exports.length !== plan.length + 1 || exports.some(entry => entry.kind !== 'file' || !ready(entry.file))) {\n  return hold('The revision folder must contain only the live manifest and the exact listed exports.');\n}\nconst inFolder = exports.find(entry => entry.path === request.manifestPath);\nif (!inFolder || JSON.stringify(signature(inFolder.file)) !== JSON.stringify(signature(packageFile.file))) {\n  return hold('The manifest changed while being read. Reopen its current revision.');\n}\nlet manifest;\ntry { manifest = JSON.parse(packageFile.text); }\ncatch { return hold('The candidate manifest must be readable JSON.'); }\nconst identity = ['sku', 'variant', 'marketplace', 'account_ref', 'category', 'master_ref', 'order_ref', 'source_mode',\n  'source_ref', 'rights_ref', 'profile_ref'];\nif (manifest?.revision !== request.revision || identity.some(key => manifest?.[key] !== scope[key]) ||\n    !token(manifest.qa_ref) || !Array.isArray(manifest.shots) || manifest.shots.length !== plan.length) {\n  return hold('The manifest identity, evidence, or shot count does not match the signed set.');\n}\nconst seenHashes = new Set();\nconst shots = [];\nfor (const [index, frame] of manifest.shots.entries()) {\n  const shot = plan[index];\n  if (frame?.slot !== shot.slot || frame.source_sku !== fields.sku || frame.source_variant !== fields.variant ||\n      !token(frame.source_frame) || !token(frame.rights_evidence) ||\n      !['crop_exposure', 'background_cleanup', 'as_captured'].includes(frame.edit)) {\n    return hold('Confirm the actual source variant, shot order, allowed edit and rights evidence for ' + shot.slot + '.');\n  }\n  if (!profile.formats.includes(frame.format) || !positive(frame.width) || frame.width < profile.min_width ||\n      !positive(frame.height) || frame.height < profile.min_height || typeof frame.overlay !== 'boolean' ||\n      (frame.overlay && (!token(frame.claim_ref) || (index === 0 && !profile.main_overlay_allowed))) ||\n      (index === 0 && profile.main_background !== 'any' && frame.background !== profile.main_background)) {\n    return hold('Resolve the dimensions, format, background or text policy for ' + shot.slot + '.');\n  }\n  const name = `${fields.sku}_${shot.slot}.${frame.format}`;\n  const entry = exports.find(candidate => candidate.name === name);\n  if (frame.file !== name || !entry || entry.file.path !== request.folder + '/' + name ||\n      entry.file.mime !== formats.get(frame.format) || entry.file.size > profile.max_bytes ||\n      frame.sha256 !== entry.file.sha256 || seenHashes.has(frame.sha256)) {\n    return hold('Match the filename, format, bytes and unique fingerprint of ' + shot.slot + ' to its export.');\n  }\n  seenHashes.add(frame.sha256);\n  shots.push({ ...signature(entry.file), name, slot: shot.slot, brief: shot.brief, width: frame.width, height: frame.height });\n}\nconst basis = {\n  revision: request.revision, scope, seller_version: seller.version, profile, qa_ref: manifest.qa_ref,\n  manifest: signature(packageFile.file), shots\n};\nconst identical = (a, b) => {\n  const canonical = value => Array.isArray(value) ? value.map(canonical) :\n    value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;\n  return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));\n};\nif (request.action !== 'review' && !identical(basis, progress.basis)) {\n  return hold('The current scope or files have changed since review. Record a correction and seek fresh approval.');\n}\nif (request.action === 'review' && set.state === 'correction') {\n  const old = progress.basis;\n  const slot = progress.correction?.slot;\n  const oldShot = old.shots.find(shot => shot.slot === slot);\n  const newShot = shots.find(shot => shot.slot === slot);\n  if (!identical(scope, old.scope) || !identical(profile, old.profile) ||\n      !identical(plan, old.shots.map(({ slot, brief }) => ({ slot, brief })))) {\n    return hold('A change to the signed scope or shot requirements needs a new set.');\n  }\n  if (!slot || !oldShot || !newShot || oldShot.sha256 === newShot.sha256 || manifest.qa_ref === old.qa_ref ||\n      manifest.resolves?.reference !== progress.correction.reference || manifest.resolves?.slot !== slot ||\n      !hasText(manifest.resolves?.note)) {\n    return hold('Attach the correction reference, changed export for that slot, fresh QA and a resolution note.');\n  }\n  if (shots.some(shot => shot.slot !== slot && shot.sha256 !== old.shots.find(item => item.slot === shot.slot).sha256)) {\n    return hold('Keep the other slots unchanged in this correction. Agree a new set if the required work has expanded.');\n  }\n}\nreturn { ok: true, basis, resolution: manifest.resolves ?? null };\n",
+          "input": {
+            "set": "{{ nodes.photo_set.output }}",
+            "seller": "{{ nodes.seller.output }}",
+            "active": "{{ nodes.active_sets.output }}",
+            "sameKey": "{{ nodes.same_key.output.total }}",
+            "packageFile": "{{ nodes.package.output }}",
+            "exports": "{{ nodes.exports.output }}",
+            "request": "{{ nodes.request.output.result }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 510
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "valid_package",
+        "kind": "condition",
+        "title": "Did the exact set pass preflight?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.preflight.output.result.ok }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 310,
+          "y": 510
+        }
+      },
+      {
+        "id": "review_packet",
+        "kind": "tool",
+        "title": "Render the precise set of files for review",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.photo_set.output.id }}",
+            "message": "review-packet",
+            "with": {
+              "basis": "{{ nodes.preflight.output.result.basis }}"
+            }
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 510
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "photo_action",
+        "kind": "switch",
+        "title": "Choose which evidence the owner needs to confirm",
+        "config": {
+          "value": "{{ nodes.request.output.result.action }}",
+          "cases": [
+            {
+              "id": "review",
+              "label": "Review",
+              "op": "eq",
+              "to": "review"
+            },
+            {
+              "id": "approve",
+              "label": "Approve",
+              "op": "eq",
+              "to": "approve"
+            },
+            {
+              "id": "release",
+              "label": "Release",
+              "op": "eq",
+              "to": "release"
+            },
+            {
+              "id": "deliver",
+              "label": "Deliver",
+              "op": "eq",
+              "to": "deliver"
+            }
+          ]
+        },
+        "position": {
+          "x": 930,
+          "y": 510
+        }
+      },
+      {
+        "id": "review_gate",
+        "kind": "human",
+        "title": "Inspect the actual variant and rights before seller review",
+        "config": {
+          "question": "Did you inspect these exact exports against the labelled sample or originals and verified permissions? Check each image for true variant, contents, detail, edges, colour and scale.",
+          "details": "{{ nodes.review_packet.output.body }}",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Record desk review for this revision"
+            },
+            {
+              "id": "hold",
+              "label": "Hold this set"
+            }
+          ]
+        },
+        "position": {
+          "x": 1240,
+          "y": 510
+        }
+      },
+      {
+        "id": "approve_gate",
+        "kind": "human",
+        "title": "Check the seller’s exact written approval",
+        "config": {
+          "question": "Does {{ trigger.evidence }} come from the authorized reviewer and explicitly approve this SKU, package revision, fingerprint and files?",
+          "details": "{{ nodes.review_packet.output.body }}",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Record the seller’s approval"
+            },
+            {
+              "id": "hold",
+              "label": "Hold this set"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 680
+        }
+      },
+      {
+        "id": "delivery_gate",
+        "kind": "human",
+        "title": "Confirm private transfer of the seller-approved photo set",
+        "config": {
+          "question": "Does receipt {{ trigger.evidence }} identify the actual transfer of just these approved file revisions to the authorized seller? If delivery is uncertain, check the existing transfer first.",
+          "details": "{{ nodes.review_packet.output.body }}",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Record the exact private handoff"
+            },
+            {
+              "id": "hold",
+              "label": "Hold this set"
+            }
+          ]
+        },
+        "position": {
+          "x": 310,
+          "y": 680
+        }
+      },
+      {
+        "id": "latest_set",
+        "kind": "tool",
+        "title": "Reread the set after the owner’s decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.photo_set.output.id }}"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 680
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "latest_seller",
+        "kind": "tool",
+        "title": "Recheck the seller mandate after the decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.photo_set.output.fields.seller }}"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 680
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "latest_exports",
+        "kind": "tool",
+        "title": "Recheck the exact files after the decision",
+        "config": {
+          "tool": "files.list",
+          "input": {
+            "path": "{{ nodes.request.output.result.folder }}"
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 680
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "recheck",
+        "kind": "code",
+        "title": "Check that the reviewed target and exports stayed unchanged",
+        "config": {
+          "code": "const { set, original, seller, basis, exports } = input;\nif (set.archived || seller.archived || set.version !== original.version || seller.version !== basis.seller_version ||\n    seller.state !== 'engaged' || !Array.isArray(exports) || exports.length !== basis.shots.length + 1) return { ok: false };\nconst matches = expected => exports.some(({ file }) => file?.state === 'live' && !file.draft && !file.withheld &&\n  !file.missing?.length && ['id', 'version', 'sha256', 'size', 'path'].every(key => file[key] === expected[key]));\nreturn { ok: [basis.manifest, ...basis.shots].every(matches) };\n",
+          "input": {
+            "set": "{{ nodes.latest_set.output }}",
+            "original": "{{ nodes.photo_set.output }}",
+            "seller": "{{ nodes.latest_seller.output }}",
+            "basis": "{{ nodes.preflight.output.result.basis }}",
+            "exports": "{{ nodes.latest_exports.output }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 850
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "still_current",
+        "kind": "condition",
+        "title": "Are the same files and record versions current?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.recheck.output.result.ok }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 310,
+          "y": 850
+        }
+      },
+      {
+        "id": "confirm_action",
+        "kind": "switch",
+        "title": "Is this a read-only release check?",
+        "config": {
+          "value": "{{ nodes.request.output.result.action }}",
+          "cases": [
+            {
+              "id": "release",
+              "label": "Release",
+              "op": "eq",
+              "to": "release"
+            }
+          ]
+        },
+        "position": {
+          "x": 620,
+          "y": 850
+        }
+      },
+      {
+        "id": "decision_evidence",
+        "kind": "code",
+        "title": "Bind the decision to the exact package and record version",
+        "config": {
+          "code": "const { set, action, basis, resolution, reference, now } = input;\nconst previous = set.fields.progress;\nconst version = set.version + 2;\nif (action === 'review') {\n  const history = previous?.correction ? [\n    ...(previous.previous ?? []), { basis: previous.basis, correction: previous.correction, resolution }\n  ] : [];\n  return { event: 'show', progress: { phase: 'reviewing', at_version: version, basis, previous: history, desk_reviewed_at: now } };\n}\nif (action === 'approve') {\n  return { event: 'approve', progress: { ...previous, phase: 'approved', at_version: version,\n    approval: { reference, reviewed_at: now } } };\n}\nreturn { event: 'deliver', progress: { ...previous, phase: 'delivered', at_version: version,\n  delivery: { reference, observed_at: now } } };\n",
+          "input": {
+            "set": "{{ nodes.photo_set.output }}",
+            "action": "{{ nodes.request.output.result.action }}",
+            "basis": "{{ nodes.preflight.output.result.basis }}",
+            "resolution": "{{ nodes.preflight.output.result.resolution }}",
+            "reference": "{{ trigger.evidence }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 850
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "save_decision",
+        "kind": "tool",
+        "title": "Save this decision only if the set record has not changed",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.photo_set.output.id }}",
+            "version": "{{ nodes.photo_set.output.version }}",
+            "fields": {
+              "progress": "{{ nodes.decision_evidence.output.result.progress }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 850
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "outcome",
+        "kind": "switch",
+        "title": "Move to the stage recorded by the owner",
+        "config": {
+          "value": "{{ nodes.decision_evidence.output.result.event }}",
+          "cases": [
+            {
+              "id": "show",
+              "label": "Show",
+              "op": "eq",
+              "to": "show"
+            },
+            {
+              "id": "approve",
+              "label": "Approve",
+              "op": "eq",
+              "to": "approve"
+            },
+            {
+              "id": "deliver",
+              "label": "Deliver",
+              "op": "eq",
+              "to": "deliver"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 1020
+        }
+      },
+      {
+        "id": "move_review",
+        "kind": "tool",
+        "title": "Mark the exact revision ready for seller review",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.photo_set.output.id }}",
+            "event": "show"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 1020
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "move_approval",
+        "kind": "tool",
+        "title": "Record the seller-approved stage",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.photo_set.output.id }}",
+            "event": "approve"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 1020
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "move_delivery",
+        "kind": "tool",
+        "title": "Close the set with its exact delivery evidence",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.photo_set.output.id }}",
+            "event": "deliver"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 1020
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "handoff_ledger",
+        "kind": "tool",
+        "title": "Render the private ledger from the recorded handoff",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.photo_set.output.id }}",
+            "message": "handoff-ledger"
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 1020
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "unavailable",
+        "kind": "end",
+        "title": "Check the record or workspace file named in the failed step",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 1190
+        }
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "Leave the set in its current stage and read the recorded preflight reason",
+        "config": {},
+        "position": {
+          "x": 310,
+          "y": 1190
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Keep the set private while obtaining the missing visual or seller evidence",
+        "config": {},
+        "position": {
+          "x": 620,
+          "y": 1190
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "The observed package or record changed. Reconcile the set before any handoff",
+        "config": {},
+        "position": {
+          "x": 930,
+          "y": 1190
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Keep the private document with the confirmed photo set stage",
+        "config": {},
+        "position": {
+          "x": 1240,
+          "y": 1190
+        }
+      },
+      {
+        "id": "release_ready",
+        "kind": "end",
+        "title": "Use only the approved file list for private transfer. Record the actual receipt afterwards",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 1360
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "photo_set",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "request",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "can_start",
+        "to": "check_action",
+        "port": "yes"
+      },
+      {
+        "from": "can_start",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "check_action",
+        "to": "correction_gate",
+        "port": "correct"
+      },
+      {
+        "from": "check_action",
+        "to": "seller",
+        "port": "other"
+      },
+      {
+        "from": "correction_gate",
+        "to": "correction_evidence",
+        "port": "confirm"
+      },
+      {
+        "from": "correction_gate",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "correction_evidence",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "save_correction",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "move_correction",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "correction_note",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "seller",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "active_sets",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "same_key",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "package",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "exports",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "preflight",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "valid_package",
+        "to": "review_packet",
+        "port": "yes"
+      },
+      {
+        "from": "valid_package",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "review_packet",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "photo_action",
+        "to": "review_gate",
+        "port": "review"
+      },
+      {
+        "from": "photo_action",
+        "to": "approve_gate",
+        "port": "approve"
+      },
+      {
+        "from": "photo_action",
+        "to": "latest_set",
+        "port": "release"
+      },
+      {
+        "from": "photo_action",
+        "to": "delivery_gate",
+        "port": "deliver"
+      },
+      {
+        "from": "photo_action",
+        "to": "blocked",
+        "port": "other"
+      },
+      {
+        "from": "review_gate",
+        "to": "latest_set",
+        "port": "confirm"
+      },
+      {
+        "from": "review_gate",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "approve_gate",
+        "to": "latest_set",
+        "port": "confirm"
+      },
+      {
+        "from": "approve_gate",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "delivery_gate",
+        "to": "latest_set",
+        "port": "confirm"
+      },
+      {
+        "from": "delivery_gate",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "latest_set",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "latest_seller",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "latest_exports",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "recheck",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "still_current",
+        "to": "confirm_action",
+        "port": "yes"
+      },
+      {
+        "from": "still_current",
+        "to": "stale",
+        "port": "no"
+      },
+      {
+        "from": "confirm_action",
+        "to": "release_ready",
+        "port": "release"
+      },
+      {
+        "from": "confirm_action",
+        "to": "decision_evidence",
+        "port": "other"
+      },
+      {
+        "from": "decision_evidence",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "save_decision",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "outcome",
+        "to": "move_review",
+        "port": "show"
+      },
+      {
+        "from": "outcome",
+        "to": "move_approval",
+        "port": "approve"
+      },
+      {
+        "from": "outcome",
+        "to": "move_delivery",
+        "port": "deliver"
+      },
+      {
+        "from": "outcome",
+        "to": "stale",
+        "port": "other"
+      },
+      {
+        "from": "move_review",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "move_review",
+        "to": "done"
+      },
+      {
+        "from": "move_approval",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "move_approval",
+        "to": "done"
+      },
+      {
+        "from": "move_delivery",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "move_delivery",
+        "to": "handoff_ledger"
+      },
+      {
+        "from": "handoff_ledger",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "photo_set"
+      },
+      {
+        "from": "photo_set",
+        "to": "request"
+      },
+      {
+        "from": "request",
+        "to": "can_start"
+      },
+      {
+        "from": "correction_evidence",
+        "to": "save_correction"
+      },
+      {
+        "from": "save_correction",
+        "to": "move_correction"
+      },
+      {
+        "from": "move_correction",
+        "to": "correction_note"
+      },
+      {
+        "from": "correction_note",
+        "to": "done"
+      },
+      {
+        "from": "seller",
+        "to": "active_sets"
+      },
+      {
+        "from": "active_sets",
+        "to": "same_key"
+      },
+      {
+        "from": "same_key",
+        "to": "package"
+      },
+      {
+        "from": "package",
+        "to": "exports"
+      },
+      {
+        "from": "exports",
+        "to": "preflight"
+      },
+      {
+        "from": "preflight",
+        "to": "valid_package"
+      },
+      {
+        "from": "review_packet",
+        "to": "photo_action"
+      },
+      {
+        "from": "latest_set",
+        "to": "latest_seller"
+      },
+      {
+        "from": "latest_seller",
+        "to": "latest_exports"
+      },
+      {
+        "from": "latest_exports",
+        "to": "recheck"
+      },
+      {
+        "from": "recheck",
+        "to": "still_current"
+      },
+      {
+        "from": "decision_evidence",
+        "to": "save_decision"
+      },
+      {
+        "from": "save_decision",
+        "to": "outcome"
+      },
+      {
+        "from": "handoff_ledger",
+        "to": "done"
+      }
+    ]
+  }
+}

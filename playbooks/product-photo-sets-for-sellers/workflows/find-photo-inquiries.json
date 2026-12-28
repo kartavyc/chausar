@@ -1,0 +1,437 @@
+{
+  "id": "find-photo-inquiries",
+  "title": "Find requested photo set introductions",
+  "summary": "Read private seller opt-ins, reconcile them to seller records and queue one owner-reviewed welcome note.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Open the desk enquiry queue",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "requests",
+        "kind": "tool",
+        "title": "Read up to five seller requests awaiting an answer",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pp_inquiry",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "received"
+              }
+            ],
+            "limit": 5
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Read each submitted introduction",
+        "config": {
+          "items": "{{ nodes.requests.output.rows }}"
+        },
+        "position": {
+          "x": 600,
+          "y": 0
+        }
+      },
+      {
+        "id": "permission",
+        "kind": "condition",
+        "title": "Is this seller expecting a response?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ item.fields.permission_ref }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 900,
+          "y": 0
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Read the original seller opt-in",
+        "config": {
+          "question": "Did {{ item.fields.contact_name }} at {{ item.fields.business_name }} request a single photo set reply at {{ item.fields.email }}?",
+          "details": "{{ item.fields.permission_ref }}",
+          "choices": [
+            {
+              "id": "prepare",
+              "label": "Prepare a reply"
+            },
+            {
+              "id": "hold",
+              "label": "Keep the request in review"
+            }
+          ]
+        },
+        "position": {
+          "x": 1200,
+          "y": 0
+        }
+      },
+      {
+        "id": "same",
+        "kind": "tool",
+        "title": "Look up this exact seller contact",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pp_seller",
+            "where": [
+              {
+                "field": "email",
+                "op": "eq",
+                "value": "{{ item.fields.email | lower }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 180
+        }
+      },
+      {
+        "id": "exists",
+        "kind": "condition",
+        "title": "Does the seller address already have a record?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.same.output.total }}",
+              "op": "gt",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 300,
+          "y": 180
+        }
+      },
+      {
+        "id": "original",
+        "kind": "condition",
+        "title": "Is this the original enquiry awaiting its first note?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.same.output.total }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.same.output.rows.0.fields.introduction }}",
+              "op": "eq",
+              "to": "{{ item.id }}"
+            },
+            {
+              "value": "{{ nodes.same.output.rows.0.state }}",
+              "op": "eq",
+              "to": "inquiry"
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 180
+        }
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Create a seller enquiry record",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "pp_seller",
+            "fields": {
+              "email": "{{ item.fields.email | lower }}",
+              "introduction": "{{ item.id }}",
+              "business_name": "{{ item.fields.business_name }}",
+              "contact_name": "{{ item.fields.contact_name }}"
+            }
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 180
+        }
+      },
+      {
+        "id": "client",
+        "kind": "tool",
+        "title": "Read the seller record for this enquiry",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pp_seller",
+            "where": [
+              {
+                "field": "introduction",
+                "op": "eq",
+                "value": "{{ item.id }}"
+              },
+              {
+                "field": "email",
+                "op": "eq",
+                "value": "{{ item.fields.email | lower }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 180
+        }
+      },
+      {
+        "id": "unique",
+        "kind": "condition",
+        "title": "Is this enquiry linked to just one seller?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.client.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 360
+        }
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Prepare the seller welcome note",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.client.output.rows.0.id }}",
+            "message": "first-reply"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 360
+        }
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Place the welcome note in Outreach for approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "channel": "email",
+              "address": "{{ nodes.client.output.rows.0.fields.email }}"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "pp_seller",
+              "id": "{{ nodes.client.output.rows.0.id }}"
+            },
+            "purpose": "sales",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.render.output.subject }}",
+                "text": "{{ nodes.render.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "permission_ref",
+                    "is": "{{ item.fields.permission_ref }}",
+                    "words": "The seller still has a permission reference for this contact."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "email",
+                    "is": "{{ item.fields.email }}",
+                    "words": "The address still belongs to this seller enquiry."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 600,
+          "y": 360
+        }
+      },
+      {
+        "id": "handled",
+        "kind": "tool",
+        "title": "Mark the introduction as processed",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "process"
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 360
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Finish checking the seller queue",
+        "config": {},
+        "position": {
+          "x": 1200,
+          "y": 360
+        }
+      },
+      {
+        "id": "leave",
+        "kind": "end",
+        "title": "Leave the seller alone until there is a clear invitation",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 540
+        }
+      },
+      {
+        "id": "leave_duplicate",
+        "kind": "end",
+        "title": "Resolve duplicate seller records before queueing another note",
+        "config": {},
+        "position": {
+          "x": 300,
+          "y": 540
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "each",
+        "to": "permission",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "permission",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "permission",
+        "to": "leave",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "same",
+        "port": "prepare"
+      },
+      {
+        "from": "review",
+        "to": "leave",
+        "port": "hold"
+      },
+      {
+        "from": "exists",
+        "to": "original",
+        "port": "yes"
+      },
+      {
+        "from": "exists",
+        "to": "create",
+        "port": "no"
+      },
+      {
+        "from": "original",
+        "to": "client",
+        "port": "yes"
+      },
+      {
+        "from": "original",
+        "to": "handled",
+        "port": "no"
+      },
+      {
+        "from": "unique",
+        "to": "render",
+        "port": "yes"
+      },
+      {
+        "from": "unique",
+        "to": "leave_duplicate",
+        "port": "no"
+      },
+      {
+        "from": "start",
+        "to": "requests"
+      },
+      {
+        "from": "requests",
+        "to": "each"
+      },
+      {
+        "from": "same",
+        "to": "exists"
+      },
+      {
+        "from": "create",
+        "to": "client"
+      },
+      {
+        "from": "client",
+        "to": "unique"
+      },
+      {
+        "from": "render",
+        "to": "queue"
+      },
+      {
+        "from": "queue",
+        "to": "handled"
+      }
+    ]
+  }
+}

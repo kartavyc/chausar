@@ -1,0 +1,79 @@
+customer:
+  who: Independent marketplace sellers and small product brands with an authorized catalogue and real products to photograph.
+  size: Begin with a handful of sellable variants in one category and marketplace profile.
+  where: Indian sellers using a marketplace they operate or a storefront they control.
+  buyer: The catalogue owner who controls source image rights and can approve the exact files for each SKU.
+  signals:
+    - A new collection has colourways ready to list, but the folder of raw images is labelled only by parent product.
+    - An existing listing needs replacement images after a rejection or complaints about colour, scale or included pieces.
+    - A previous studio delivered an undifferentiated folder of exports, leaving the seller to match images to variants.
+  not_for:
+    - Sellers unable to document permission for the photographs, branding, props or recognizable people used in the images.
+    - Sellers requesting counterfeit branding, concealed defects, added features or competitor imagery.
+problem:
+  statement: A photograph can look polished and still show the wrong colourway, a different pack quantity or a product detail hidden by the edit.
+  cost: Matching loose exports to variants takes seller time. A wrong set can cause rejected listings, reshoots or customer returns.
+  alternatives:
+    - Build from phone captures in-house and match variants manually.
+    - Hire a local studio for flat white backgrounds, additional angles or separately quoted lifestyle work. See the studio source for advertised benchmarks.
+outcome:
+  statement: Each delivered set names one sellable SKU, one exact variant, an ordered set of listing images and the seller's approval of that package revision.
+  measured_by: [delivered_sets, review_queue, correction_queue, approved_queue]
+offer:
+  name: Seller product photo set
+  summary: One private, reviewed image set for one sellable SKU and marketplace category. Choose seller-supplied originals or a separately agreed physical shoot.
+  deliverables:
+    - {what: An ordered main image and the agreed product angles and details, with release filenames tied to the SKU and variant., by: [match, capture, preflight]}
+    - {what: A versioned review packet and a private handoff ledger listing the exact approved files and their hashes., by: [screen, decide, handoff]}
+  includes:
+    - {what: A correction pass for desk-caused defects in the agreed shots followed by a fresh seller review., by: [correct, screen, decide]}
+  excludes:
+    - Listing uploads, account access, marketplace acceptance promises, and invented products, claims or endorsements.
+    - New angles, additional variants, lifestyle work and studio or courier spend outside the accepted quote.
+  cycle: Confirm stock identity, rights, rules and fee in writing. Check the set, ask the seller to review its exact revision, and bill after private handoff is recorded.
+  pilot: Pick one variant that is easy to confuse with its sibling and agree on a main, reverse and detail view. Label the physical sample before any capture.
+pricing:
+  model: Fixed fee for each agreed SKU set and marketplace profile. Studio, transport and added scope need a separate owner-approved quote.
+  components:
+    - {id: set, kind: fixed, label: Reviewed product photo set, price: set_fee}
+  guidance:
+    - Quote the shot count, intake route, included corrections and rights scope before receiving samples. Freeze the set fee in the written order.
+    - Use the pilot's measured handling and re-export time in the next quote. Track a physical shoot and its transport separately from the raw-edit set.
+economics:
+  assumptions:
+    - {id: shots, label: Edited frames per pilot set, value: 3, unit: count, source: estimate, note: Count accepted slots in the first three signed shot lists.}
+    - {id: edit_minutes, label: Editing time per frame, value: 8, unit: minutes, source: estimate, note: Time crop and export work per slot across those pilots.}
+    - {id: proof_minutes, label: Set intake and visual review minutes, value: 24, unit: minutes, source: estimate, note: Time source reconciliation and review separately from seller waiting.}
+    - {id: rework_minutes, label: Included expected rework minutes per set, value: 12, unit: minutes, source: estimate, note: Average actual correction minutes over all delivered pilot sets.}
+    - {id: hourly_cost, label: Loaded editing and review labour per hour, value: 420, unit: INR, source: estimate, note: Replace with studio and owner labour records.}
+    - {id: storage, label: Direct storage cost per set, value: 25, unit: INR, source: estimate, note: Allocate actual storage cost across the sets retained that month.}
+  formulas:
+    - {id: work_minutes, label: Editing and review minutes, expr: "a.shots * a.edit_minutes + a.proof_minutes + a.rework_minutes", unit: minutes}
+    - {id: raw_edit_cost, label: Raw-edit direct cost, expr: "f.work_minutes * a.hourly_cost / 60 + a.storage", unit: INR}
+    - {id: raw_edit_contribution, label: Raw-edit contribution before overhead and tax, expr: "params.set_fee - f.raw_edit_cost", unit: INR}
+  sensitivity:
+    - Transparent and reflective materials can need new capture after a cutout fails. Record reshoots separately from minor cleanup.
+    - Cost a physical case using the actual photographer and return courier quotes as well as desk time before the owner accepts it.
+limits:
+  - id: image-use
+    kind: ethics
+    rule: The desk accepts only source images and visible third-party elements covered by the seller's documented permission for this listing use.
+    handling: Inspect written licences and releases privately, name their scope and reference per source, and quarantine disputed material.
+    sources: [adobe, amazon-help]
+    enforced_by: [source_authority]
+  - id: correct-variant
+    kind: professional
+    rule: Every output must show the actual sellable variant and its features, pack contents and finish, without fabricating or hiding material details.
+    handling: Compare the original or labelled sample and export side by side. Pause and reshoot if material facts cannot be recovered honestly.
+    sources: [adobe, studio]
+    enforced_by: [sellable_scope, visual_truth]
+  - id: profile-specific
+    kind: platform
+    rule: The owner needs current category-specific image instructions from the seller's destination portal before preparing a set for upload.
+    handling: Keep that policy reference with the signed shot list. Apply the supplied dimensions, size, formats and main-image rules to the exact revision.
+    sources: [amazon-help, helium]
+    enforced_by: [profile_recorded]
+check_before_relying:
+  - The supplied research retrieved only a Seller Central landing page. The secondary Amazon guides help frame checks, but the seller must confirm the current marketplace, category and account profile in their own portal.
+  - Flipkart and Meesho account-level rules, file size limits, overlays, image counts and category exceptions were not verified. No numerical marketplace defaults are built into the production workflow.
+  - The studio pricing is advertised and dated. It does not establish local quotes, and the internal raw-edit economics are estimates.

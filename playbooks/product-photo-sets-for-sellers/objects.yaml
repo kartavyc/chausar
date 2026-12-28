@@ -1,0 +1,91 @@
+types:
+  - name: pp_inquiry
+    title: Photo enquiry
+    plural: Photo enquiries
+    icon: mail
+    description: A seller request received directly or through a permissioned partner introduction.
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Seller business, kind: text, required: true}
+      - {name: contact_name, title: Person who asked, kind: text, required: true, sensitive: true}
+      - {name: email, title: Agreed reply address, kind: email, required: true, sensitive: true}
+      - {name: permission_ref, title: Evidence of permission for one reply, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: received, explain: The owner recorded an inbound request with its contact and permission reference.}
+        - {name: processed, explain: The first reply is queued or the seller is already on file., final: true}
+      transitions:
+        - {from: received, event: process, to: processed, by: [system, owner]}
+  - name: pp_seller
+    title: Photo set seller
+    plural: Photo set sellers
+    icon: store
+    description: A seller relationship and the named person who can approve image delivery.
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Seller business, kind: text, required: true}
+      - {name: contact_name, title: Seller contact, kind: text, required: true, sensitive: true}
+      - {name: email, title: Confirmed correspondence address, kind: email, required: true, sensitive: true}
+      - {name: introduction, title: Permissioned enquiry, kind: relation, to: pp_inquiry}
+      - {name: authority_ref, title: Authorized seller reviewer and channel reference, kind: text, sensitive: true}
+      - {name: sku_master_ref, title: Seller's current variant master reference, kind: text}
+      - {name: need, title: Reason for the enquiry, kind: select, options: [launch, rejection, refresh]}
+      - {name: prohibited, title: Requested deceptive edits or unauthorized imagery, kind: boolean}
+    states:
+      states:
+        - {name: inquiry, explain: Discuss the initial variant and the legitimate source of its images.}
+        - {name: scoped, explain: "Identify the scope, rights evidence and person who will approve."}
+        - {name: engaged, explain: The seller authorized the job and nominated the person who can approve the exact export.}
+        - {name: closed, explain: No further work is authorized., final: true}
+      transitions:
+        - {from: inquiry, event: assess, to: scoped, by: [owner]}
+        - {from: inquiry, event: decline, to: closed, by: [owner]}
+        - {from: scoped, event: engage, to: engaged, guard: "not fields.prohibited and not empty(fields.authority_ref) and not empty(fields.sku_master_ref)", by: [owner]}
+        - {from: scoped, event: decline, to: closed, by: [owner]}
+        - {from: engaged, event: end, to: closed, by: [owner]}
+  - name: pp_set
+    title: Variant photo set
+    plural: Variant photo sets
+    icon: camera
+    description: One sellable SKU under one seller account and category profile, with separate review and handoff evidence.
+    title_field: set_name
+    fields:
+      - {name: set_name, title: Set name, kind: text, required: true}
+      - {name: set_key, title: Unique private Files folder key, kind: text, required: true}
+      - {name: seller, title: Seller who reviews the photos, kind: relation, to: pp_seller, required: true}
+      - {name: customer, title: Customer record for billing, kind: relation, to: organisation}
+      - {name: account_ref, title: Seller account reference, kind: text, required: true}
+      - {name: marketplace, title: Marketplace or storefront, kind: text, required: true}
+      - {name: category, title: Listing category, kind: text, required: true}
+      - {name: sku, title: Exact sellable SKU, kind: text, required: true}
+      - {name: variant, title: Exact variant values and pack contents, kind: text, required: true}
+      - {name: master_ref, title: Signed catalogue master revision, kind: text, required: true}
+      - {name: order_ref, title: "Accepted order, scope and fee reference", kind: text, required: true}
+      - {name: agreed_fee, title: Accepted set fee before tax, kind: money, required: true, sensitive: true}
+      - {name: source_mode, title: Capture route, kind: select, options: [seller_originals, studio_sample], required: true}
+      - {name: source_ref, title: Original capture or labelled sample intake reference, kind: text}
+      - {name: rights_status, title: Source image and visible element permissions, kind: select, options: [pending, documented, withdrawn, prohibited], required: true}
+      - {name: rights_ref, title: Private permission and releases reference, kind: text, sensitive: true}
+      - {name: profile_ref, title: Current category rule evidence, kind: text}
+      - {name: profile, title: Agreed technical image profile, kind: json}
+      - {name: shot_list, title: Ordered required listing slots, kind: json}
+      - {name: progress, title: "Exact review, correction, approval and delivery evidence", kind: json, sensitive: true}
+    states:
+      states:
+        - {name: intake, explain: Confirm the source and rights and prepare the agreed shot slots.}
+        - {name: reviewing, explain: The desk checked this revision and is waiting for a seller decision.}
+        - {name: correction, explain: An issue on the reviewed revision names the affected slot and the change needed.}
+        - {name: approved, explain: The named seller approved the exact reviewed revision.}
+        - {name: delivered, explain: The owner recorded private handoff of that approved revision., final: true}
+        - {name: retired, explain: The owner closed an unresolved or superseded set without delivering it., final: true}
+      transitions:
+        - {from: intake, event: show, to: reviewing, guard: "fields.progress.phase == 'reviewing'", by: [system, owner]}
+        - {from: correction, event: show, to: reviewing, guard: "fields.progress.phase == 'reviewing'", by: [system, owner]}
+        - {from: reviewing, event: correct, to: correction, guard: "fields.progress.phase == 'correction'", by: [system, owner]}
+        - {from: approved, event: correct, to: correction, guard: "fields.progress.phase == 'correction'", by: [system, owner]}
+        - {from: reviewing, event: approve, to: approved, guard: "fields.progress.phase == 'approved'", by: [system, owner]}
+        - {from: approved, event: deliver, to: delivered, guard: "fields.progress.phase == 'delivered'", by: [system, owner]}
+        - {from: intake, event: retire, to: retired, by: [owner]}
+        - {from: reviewing, event: retire, to: retired, by: [owner]}
+        - {from: correction, event: retire, to: retired, by: [owner]}
+        - {from: approved, event: retire, to: retired, by: [owner]}

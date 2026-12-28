@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Desk mailbox for requested first replies
+    why: Prepare one welcome note from the desk mailbox for a seller who asked. Each note waits in Outreach for approval.
+    tools: []
+    optional: true
+    manual: Keep the enquiry routine paused if the desk mailbox is unavailable. Use the agreed inbound channel personally after checking permission and deduplication.

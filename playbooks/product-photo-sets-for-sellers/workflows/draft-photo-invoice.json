@@ -1,0 +1,310 @@
+{
+  "id": "draft-photo-invoice",
+  "title": "Draft the delivered photo set fee",
+  "summary": "Compare the accepted fee and payer with the billing preview before drafting one charge for the delivered set.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [
+      {
+        "id": "set_id",
+        "label": "Delivered set ID",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Open a delivered variant set",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "billing_set",
+        "kind": "tool",
+        "title": "Read the delivery receipt and signed order",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.set_id }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "billable",
+        "kind": "code",
+        "title": "Check the recorded delivery and reviewed payer",
+        "config": {
+          "code": "const { set } = input;\nconst { state, fields } = set;\nconst progress = fields.progress;\nconst approvedScope = progress?.basis?.scope;\nreturn { ok: set.type === 'pp_set' && !set.archived && state === 'delivered' &&\n  progress?.phase === 'delivered' && progress.at_version === set.version && Boolean(progress.delivery?.reference) &&\n  Boolean(fields.customer) && fields.customer === approvedScope?.customer_id && fields.order_ref === approvedScope?.order_ref };\n",
+          "input": {
+            "set": "{{ nodes.billing_set.output }}"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "has_receipt",
+        "kind": "condition",
+        "title": "Is the exact delivery eligible for billing?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.billable.output.result.ok }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 930,
+          "y": 0
+        }
+      },
+      {
+        "id": "plan",
+        "kind": "tool",
+        "title": "Review the computed draft without creating it",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "rule": "delivered-set",
+            "record": "{{ nodes.billing_set.output.id }}",
+            "dry_run": true
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "check_fee",
+        "kind": "code",
+        "title": "Compare the calculated charge with the signed set fee",
+        "config": {
+          "code": "const { plan, set } = input;\nconst proposed = plan.installations?.[0];\nconst agreed = set.fields.progress.basis.scope.agreed_fee;\nif (proposed?.problems?.length) return { ok: false, reason: 'Resolve the billing problem shown in the draft plan.' };\nconst draft = proposed?.drafts?.[0]?.would_draft;\nif (!draft) return { ok: false, reason: 'The handoff month must close before this billing rule can draft the fee.' };\nif (draft.lines?.length !== 1 || draft.lines[0].qty !== 1 || draft.lines[0].unit_minor !== agreed.minor ||\n    draft.currency !== agreed.currency || draft.customer !== set.fields.customer) {\n  return { ok: false, reason: 'Check the billing settings against the accepted payer and pre-tax set fee.' };\n}\nreturn { ok: true };\n",
+          "input": {
+            "plan": "{{ nodes.plan.output }}",
+            "set": "{{ nodes.billing_set.output }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "fee_matches",
+        "kind": "condition",
+        "title": "Does the draft match the quoted fee and payer?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.check_fee.output.result.ok }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 310,
+          "y": 170
+        }
+      },
+      {
+        "id": "draft",
+        "kind": "tool",
+        "title": "Draft or find the delivery fee in Money",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "rule": "delivered-set",
+            "record": "{{ nodes.billing_set.output.id }}"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "has_problem",
+        "kind": "condition",
+        "title": "Does Money report a drafting problem?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.draft.output.installations.0.problems }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 930,
+          "y": 170
+        }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Render the desk invoice-check note",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.billing_set.output.id }}",
+            "message": "invoice-note"
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Review the Money draft against the order and issue it only after the owner checks it",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 340
+        }
+      },
+      {
+        "id": "wait_for_billing",
+        "kind": "end",
+        "title": "Read the fee comparison or Money problem before billing the set",
+        "config": {},
+        "position": {
+          "x": 310,
+          "y": 340
+        }
+      },
+      {
+        "id": "unavailable",
+        "kind": "end",
+        "title": "Check the delivered set record, payer or failed billing step",
+        "config": {},
+        "position": {
+          "x": 620,
+          "y": 340
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "billing_set",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "billable",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "has_receipt",
+        "to": "plan",
+        "port": "yes"
+      },
+      {
+        "from": "has_receipt",
+        "to": "unavailable",
+        "port": "no"
+      },
+      {
+        "from": "plan",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "check_fee",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "fee_matches",
+        "to": "draft",
+        "port": "yes"
+      },
+      {
+        "from": "fee_matches",
+        "to": "wait_for_billing",
+        "port": "no"
+      },
+      {
+        "from": "draft",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "has_problem",
+        "to": "wait_for_billing",
+        "port": "yes"
+      },
+      {
+        "from": "has_problem",
+        "to": "note",
+        "port": "no"
+      },
+      {
+        "from": "note",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "billing_set"
+      },
+      {
+        "from": "billing_set",
+        "to": "billable"
+      },
+      {
+        "from": "billable",
+        "to": "has_receipt"
+      },
+      {
+        "from": "plan",
+        "to": "check_fee"
+      },
+      {
+        "from": "check_fee",
+        "to": "fee_matches"
+      },
+      {
+        "from": "draft",
+        "to": "has_problem"
+      },
+      {
+        "from": "note",
+        "to": "done"
+      }
+    ]
+  }
+}
