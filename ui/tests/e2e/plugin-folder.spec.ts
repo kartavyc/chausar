@@ -41,7 +41,12 @@ for (const width of [1280, 390])
       const host = socket.connectToServer();
       socket.onMessage((raw) => {
         const request = JSON.parse(String(raw));
-        if (request.op?.startsWith("mcp.") && request.op !== "mcp.list" && request.op !== "mcp.offered") {
+        if (
+          request.op?.startsWith("mcp.") &&
+          request.op !== "mcp.list" &&
+          request.op !== "mcp.offered" &&
+          request.op !== "mcp.team_tool_policies"
+        ) {
           calls.push(request.op);
           if (request.op !== "mcp.add") {
             return socket.send(

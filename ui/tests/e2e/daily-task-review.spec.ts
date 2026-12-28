@@ -60,6 +60,8 @@ for (const language of ["en", "hi"] as const) {
     const w = copy[language];
     const ws = await fresh.workspace(`Review studio ${language}`);
     await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
+    // Model listings are allowed. Scheduling a review must not start a model turn.
+    fresh.ai.asked = [];
     const agent = (await fresh.call("agents.create", { name: "Mira", provider_id: "openai" }, ws)) as Agent;
     const other = (await fresh.call("agents.create", { name: "Adi" }, ws)) as Agent;
     await fresh.call(
@@ -166,6 +168,6 @@ for (const language of ["en", "hi"] as const) {
       state: "active",
       do: { agent_id: other.id },
     });
-    expect(fresh.ai.seen).toHaveLength(0);
+    expect(fresh.ai.asked).toHaveLength(0);
   });
 }
