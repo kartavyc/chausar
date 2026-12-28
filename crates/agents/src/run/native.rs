@@ -26,7 +26,7 @@ fn record(tx: &Tx, run: &Run, provider: &str, kind: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn dispatched(tx: &Tx, run: &Run) -> Result<bool> {
+fn dispatched(tx: &Tx, run: &Run) -> Result<bool> {
     Ok(tx
         .prepare_cached(
             "SELECT 1 FROM events WHERE entity_id=? AND workspace_id=? AND topic='runs'
@@ -60,6 +60,10 @@ pub(super) fn uncertain() -> Error {
     )
 }
 
+pub(super) fn review_required(tx: &Tx, run: &Run) -> Result<bool> {
+    Ok(run.error.as_ref().is_some_and(|error| error.code == Code::Uncertain) && dispatched(tx, run)?)
+}
+
 /// Keep the original inputs marked as delivered. Only a reviewed continuation may proceed.
 pub(super) fn fail_if_dispatched(tx: &Tx, run: &Run, taken: Option<&str>) -> Result<Option<Run>> {
     if !run.turn_open || !dispatched(tx, run)? {
@@ -71,5 +75,7 @@ pub(super) fn fail_if_dispatched(tx: &Tx, run: &Run, taken: Option<&str>) -> Res
     if let Some(provider) = taken {
         removed::note(tx, run, provider, true)?;
     }
-    drive::fail(tx, run, &uncertain()).map(Some)
+    let failed = drive::fail(tx, run, &uncertain())?;
+    drive::turn_interrupted(tx, run)?;
+    Ok(Some(failed))
 }

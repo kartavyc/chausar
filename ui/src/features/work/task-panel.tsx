@@ -1,12 +1,13 @@
 import { useAction, useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
+import { said } from "@/i18n/said";
 import { Button, Facts, List, Load, Markdown, Row, Section, StateIcon, StateLabel, Time, date } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
 import { Link } from "@/shell/router";
 import { Responsible } from "./people";
 import { Finish, Prerequisites } from "./finish";
-import { isDependencyProblem, taskProblem, taskWords } from "./words";
+import { isDependencyProblem, needsActionReview, taskProblem, taskWords } from "./words";
 import { Helpers } from "@/features/chat/helpers";
 import { Handoff } from "./handoff";
 import { FollowUps } from "./follow-ups";
@@ -38,6 +39,7 @@ export default function TaskPanel({ id }: PanelProps) {
           const retry = x.agent_id ? delegate && eligible : may;
           const ready = !x.waiting_for?.length;
           const parked = setAsideAt(x) != null;
+          const review = needsActionReview(x);
           return (
             <>
               <h3 className="text-lg font-semibold text-balance">{x.title}</h3>
@@ -45,7 +47,16 @@ export default function TaskPanel({ id }: PanelProps) {
                 {parked ? t("Task set aside") : <StateLabel state={x.state} words={taskWords} />}
               </div>
               {x.problem && (!x.waiting_for?.length || !isDependencyProblem(x.problem)) && (
-                <p className="mb-5 rounded-md bg-inner px-3 py-2.5">{taskProblem(x.problem)}</p>
+                <div className="mb-5 rounded-md bg-inner px-3 py-2.5">
+                  <p>{taskProblem(x.problem)}</p>
+                  {review && viewProgress && (
+                    <p className="mt-1 text-sm text-fg2">
+                      {said(
+                        "Open the original run, check what happened, and add a note about what still needs to be done before continuing.",
+                      )}
+                    </p>
+                  )}
+                </div>
               )}
               <FollowUps key={`links-${x.id}`} id={x.id} />
               <Prerequisites key={`needs-${x.id}`} task={x} />
@@ -55,7 +66,7 @@ export default function TaskPanel({ id }: PanelProps) {
                     {t("Restore to board")}
                   </Button>
                 )}
-                {ready && ((retry && (over || x.state === "stuck")) || canStart) && (
+                {!review && ready && ((retry && (over || x.state === "stuck")) || canStart) && (
                   <Button
                     kind={x.state === "stuck" || x.state === "failed" ? "primary" : "plain"}
                     busy={update.isPending || again.isPending}
@@ -90,10 +101,12 @@ export default function TaskPanel({ id }: PanelProps) {
                   </Button>
                 )}
                 {x.run_id && viewProgress && (
-                  <Button onClick={() => openPanel("run", x.run_id!)}>{t("View progress")}</Button>
+                  <Button kind={review ? "primary" : "plain"} onClick={() => openPanel("run", x.run_id!)}>
+                    {t("View progress")}
+                  </Button>
                 )}
-                {may && <Finish key={`finish-${x.id}`} task={x} disabled={pending} />}
-                {may && (!over || x.state === "failed") && (
+                {may && !review && <Finish key={`finish-${x.id}`} task={x} disabled={pending} />}
+                {may && !review && (!over || x.state === "failed") && (
                   <Button
                     disabled={pending}
                     kind="ghost"
@@ -105,7 +118,7 @@ export default function TaskPanel({ id }: PanelProps) {
               </div>
               {x.run_id && <Helpers key={x.run_id} run={{ id: x.run_id }} />}
               <Responsible key={`person-${x.id}`} task={x} disabled={pending} />
-              <Handoff key={x.id} task={x} disabled={pending || !delegate} />
+              <Handoff key={x.id} task={x} disabled={pending || !delegate || review} />
               <Facts
                 rows={[
                   [t("Due"), x.due_at && date(x.due_at, { weekday: true })],

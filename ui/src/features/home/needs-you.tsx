@@ -6,7 +6,7 @@ import { ClipboardList } from "lucide-react";
 import { openPanel } from "@/shell/panel";
 import { taskReview, useTaskTeam } from "@/features/work/review";
 import { useResponsiblePeople } from "@/features/work/people";
-import { taskProblem } from "@/features/work/words";
+import { needsActionReview, taskProblem } from "@/features/work/words";
 import { Link, go } from "@/shell/router";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { ApprovalCard } from "@/features/approvals/card";
@@ -124,7 +124,7 @@ function Stuck({ need: { task } }: { need: Extract<Need, { kind: "stuck" }> }) {
   const { name } = useResponsiblePeople();
   const key = task.responsibility?.person_key;
   const again = useAction("tasks.handoff");
-  const retry = useMay("tasks.handoff") && eligible && !task.waiting_for?.length;
+  const retry = useMay("tasks.handoff") && eligible && !task.waiting_for?.length && !needsActionReview(task);
   const may = useMay("tasks.update");
   return (
     <article className={card}>

@@ -535,6 +535,7 @@ pub(crate) fn register(s: &mut Setup) {
                 // A failed ask released its place. Continuing a waiting or
                 // blocked one keeps the place it already holds.
                 let before = in_workspace(tx, &ws, &i.id)?;
+                crate::task::recovery::review_resume(tx, &before, &c.actor, i.note.as_deref())?;
                 if before.kind == RunKind::Ask
                     && matches!(before.state, RunState::Failed | RunState::OverBudget)
                 {

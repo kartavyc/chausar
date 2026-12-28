@@ -5,7 +5,7 @@
 use crate::agent::{self, Agent, AgentState};
 use crate::conversation::{self, ConversationKind};
 use crate::mark::{name, name_of, note, said, untrusted, word};
-use crate::message::{self, Message};
+use crate::message::{self, Message, MessageState};
 use crate::only::within;
 use crate::own::teammate;
 use crate::plan::PlanGate;
@@ -13,7 +13,7 @@ use crate::run::waits::kind;
 use crate::run::{Run, RunKind, flow};
 use crate::types::*;
 use chausar_kernel::base::{self, WorkspaceKind};
-use chausar_kernel::{Autonomy, Ctx, Ms, Result};
+use chausar_kernel::{Autonomy, Code, Ctx, Ms, Result};
 use chausar_providers::runtime::{Input, Past};
 use chrono::{TimeZone, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -357,6 +357,30 @@ fn own_history(c: &Connection, parts: &[Part]) -> String {
         .join("\n\n")
 }
 
+fn history_text(
+    c: &Connection,
+    m: &Message,
+    mine: bool,
+    teammate_thread: bool,
+    model_client: bool,
+) -> String {
+    let text = if mine { own_history(c, &m.parts) } else { for_model(c, m, teammate_thread, model_client) };
+    if m.sender == Sender::Chausar
+        && matches!(m.parts.as_slice(), [Part::Error { error }] if error.code == Code::Uncertain)
+    {
+        return format!(
+            "[From Chausar] The outcome of an earlier action is uncertain. Do not repeat it based on this history.\n{text}"
+        );
+    }
+    if !text.is_empty() && matches!(m.state, MessageState::Stopped | MessageState::Failed) {
+        let text = if mine { note("you", &text) } else { text };
+        return format!(
+            "[From Chausar] This reply was interrupted. It does not confirm any action completed.\n{text}"
+        );
+    }
+    text
+}
+
 /// Everything new for this turn, and the past for a runtime that does not remember it.
 pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Told]) -> Result<Assembled> {
     let w = base::workspace(c, &run.workspace_id)?;
@@ -395,8 +419,7 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
     let mut oldest = cut.saturating_add(1);
     for m in recent.iter().rev().take(400) {
         let mine = m.sender.agent_id() == Some(&a.id);
-        let text =
-            if mine { own_history(c, &m.parts) } else { for_model(c, m, teammate_thread, model_client) };
+        let text = history_text(c, m, mine, teammate_thread, model_client);
         if text.is_empty() {
             continue;
         }
@@ -465,6 +488,10 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
         text += &format!(" {l}");
     }
     let mut blocks = vec![text];
+    let task_recovery = crate::task::recovery::resumed(c, run)?;
+    if task_recovery {
+        blocks.push("[From Chausar] This task is in reviewed recovery. Follow the review note about what remains. Do not repeat any action that may already have happened.".into());
+    }
     if run.turn <= 1 || run.reopen.is_some() || s.id.is_none() {
         // A runtime that remembers writing the report may never need its history replayed.
         if run.kind == RunKind::Ask
@@ -473,10 +500,10 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
         {
             blocks.push(format!("[From Chausar] Routine run {}", word(id)));
         }
-        if let Some(g) = &run.goal {
+        if !task_recovery && let Some(g) = &run.goal {
             blocks.push(goal(c, run, g));
         }
-        if let Some(t) = &run.task_id {
+        if !task_recovery && let Some(t) = &run.task_id {
             blocks.extend(crate::task::for_agent(c, t)?);
         }
         if let Some(about) = &conv.about {

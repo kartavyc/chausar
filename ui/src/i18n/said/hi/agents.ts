@@ -5,6 +5,10 @@ export const hi: Words = {
   "An approved tool may have run.": "हो सकता है कि मंज़ूर किया गया टूल चल चुका हो।",
   "Check what the tool did, then add a note explaining what still needs to be done before continuing.":
     "जाँचें कि टूल ने क्या किया। आगे बढ़ने से पहले एक नोट में लिखें कि क्या करना बाकी है।",
+  "This task needs a review of an action that may have happened.":
+    "इस काम में एक कार्रवाई शायद हो चुकी है। उसकी समीक्षा करें।",
+  "Open the original run, check what happened, and add a note about what still needs to be done before continuing.":
+    "मूल कोशिश खोलकर जाँचें कि क्या हुआ। आगे बढ़ने से पहले एक नोट में लिखें कि क्या करना बाकी है।",
   "See your channel alert settings": "अपने चैनल की सूचना सेटिंग देखें",
   "Save your channel alert settings": "अपने चैनल की सूचना सेटिंग सहेजें",
   "Your channel alert settings changed. Review them and try again.":

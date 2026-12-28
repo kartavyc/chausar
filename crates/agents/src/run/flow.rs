@@ -367,7 +367,11 @@ fn halt(tx: &Tx, id: &str, reason: &str, hold_queue: bool) -> Result<Vec<Run>> {
     for child in many(tx, &format!("parent_run_id=?1 AND state IN {OPEN}"), [id])? {
         out.extend(halt(tx, &child.id, reason, false)?);
     }
-    if matches!(run.state, RunState::Done | RunState::Stopped) {
+    if matches!(run.state, RunState::Done | RunState::Stopped)
+        // A second Stop must not turn an action awaiting review into an
+        // ordinary stopped run, including when a provider reported the uncertainty.
+        || run.state == RunState::Failed && run.error.as_ref().is_some_and(|e| e.code == Code::Uncertain)
+    {
         return Ok(out);
     }
     // Freeze only the older messages. A manual pause stays a pause. Otherwise a new
@@ -375,9 +379,14 @@ fn halt(tx: &Tx, id: &str, reason: &str, hold_queue: bool) -> Result<Vec<Run>> {
     if hold_queue {
         crate::queue::after_stop(tx, &run.workspace_id, &run.conversation_id)?;
     }
-    // `drive` hears about it and cuts off the turn.
-    super::native::discard_session(tx, &run)?;
-    out.push(end(tx, id, RunEvent::Stop, Some(reason))?);
+    // Classify the open turn before ending it. After this transaction, the provider can no
+    // longer report a result for it, even if a native action already ran.
+    if let Some(failed) = super::native::fail_if_dispatched(tx, &run, None)? {
+        out.push(failed);
+    } else {
+        super::native::discard_session(tx, &run)?;
+        out.push(end(tx, id, RunEvent::Stop, Some(reason))?);
+    }
     Ok(out)
 }
 pub fn stop_conversation(tx: &Tx, conversation: &str, reason: &str) -> Result<()> {
@@ -427,11 +436,16 @@ pub fn resume(tx: &Tx, ws: &str, c: &Ctx, i: RunResume) -> Result<Run> {
         }
     };
     let note = i.note.filter(|n| !n.trim().is_empty());
-    if note.is_none()
-        && run.error.as_ref().is_some_and(|error| error.code == Code::Uncertain)
-        && super::native::dispatched(tx, &run)?
-    {
-        return Err(super::native::uncertain());
+    if super::native::review_required(tx, &run)? {
+        if note.is_none() {
+            return Err(super::native::uncertain());
+        }
+        tx.execute(
+            "INSERT INTO run_inputs(run_id,kind,text,at) VALUES(?,?,?,?)",
+            params![run.id, kind::RESUME,
+                "An approved action was interrupted and its outcome is uncertain. Follow the review note for what remains. Do not repeat the action while its outcome is uncertain.",
+                tx.now],
+        )?;
     }
     if let Some(b) = i.budget {
         set_json(tx, &run.id, "budget", &b.or(&run.budget))?;

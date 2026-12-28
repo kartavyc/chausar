@@ -36,6 +36,10 @@ pub fn update(tx: &Tx, ws: &str, actor: &Actor, i: TaskUpdate) -> Result<Task> {
     if let Some(expected) = &i.expected {
         expected.check(&t)?;
     }
+    let moves_attempt = i.agent_id.is_some() || i.event.is_some();
+    if moves_attempt {
+        super::recovery::before_retry(&t)?;
+    }
     super::set_aside::restore(tx, ws, &t.id)?;
     // The one doing it cannot declare itself done past its own check.
     let own = actor.run_id().is_some() && actor.run_id() == t.run_id.as_deref();
@@ -131,7 +135,12 @@ pub fn update(tx: &Tx, ws: &str, actor: &Actor, i: TaskUpdate) -> Result<Task> {
             }
         }
     }
-    get(tx, &t.id)
+    let updated = get(tx, &t.id)?;
+    // Stopping an attempt can uncover an uncertain action during this change.
+    if moves_attempt {
+        super::recovery::before_retry(&updated)?;
+    }
+    Ok(updated)
 }
 /// Delete a task for good, with the thread it was worked on in. Who waited for it is told.
 pub fn delete(tx: &Tx, ws: &str, id: &str, why: &str) -> Result<()> {
@@ -181,6 +190,7 @@ fn assign(tx: &Tx, ws: &str, t: &Task, who: &str) -> Result<()> {
         tx.advance::<TaskMachine>(&t.id, TaskEvent::Release, Some("Given to someone else"))?;
     }
     stop_run(tx, t, "The task was given to someone else")?;
+    super::recovery::before_retry(&get(tx, &t.id)?)?;
     tx.execute("UPDATE tasks SET agent_id=?, updated_at=? WHERE id=?", params![new, tx.now, t.id])?;
     Ok(())
 }
@@ -229,6 +239,7 @@ pub fn delegate(tx: &Tx, ws: &str, actor: &Actor, i: TaskDelegate) -> Result<Tas
     };
     let t = in_workspace(tx, ws, &id)?;
     may_change(tx, actor, &t)?;
+    super::recovery::before_retry(&t)?;
     super::set_aside::restore(tx, ws, &t.id)?;
     super::chat_follow_ups::discard(tx, &t.id)?;
     assign(tx, ws, &t, &who.id)?;

@@ -25,6 +25,7 @@ mod follow_ups;
 mod handoff;
 mod ops;
 mod people;
+pub(crate) mod recovery;
 mod routing;
 pub(crate) mod set_aside;
 pub use change::{delegate, delete, update};
@@ -89,6 +90,9 @@ pub struct Task {
     pub result: Option<String>,
     /// What is in the way, when it is stuck or failed.
     pub problem: Option<String>,
+    /// The current attempt must be reviewed and continued from its original run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub review_required: bool,
     pub state: TaskState,
     pub origin: String,
     pub created_at: Ms,
@@ -113,6 +117,9 @@ impl Task {
 fn load(c: &Connection, r: &Row) -> Result<Task> {
     let id: String = r.get("id")?;
     let workspace_id: String = r.get("workspace_id")?;
+    let run_id: Option<String> = r.get("run_id")?;
+    let state = enum_col(r, "state")?;
+    let review_required = recovery::required(c, &workspace_id, &id, run_id.as_deref())?;
     let mut q = c.prepare_cached(
         "SELECT l.needs_id, t.state FROM task_links l JOIN tasks t ON t.id=l.needs_id
          WHERE l.task_id=? AND t.workspace_id=? ORDER BY l.rowid",
@@ -139,7 +146,7 @@ fn load(c: &Connection, r: &Row) -> Result<Task> {
         outcome: r.get("outcome")?,
         criteria: json_col(r, "criteria")?,
         agent_id: r.get("agent_id")?,
-        run_id: r.get("run_id")?,
+        run_id,
         conversation_id: r.get("conversation_id")?,
         due_at: r.get("due_at")?,
         overdue: r.get("overdue")?,
@@ -150,14 +157,19 @@ fn load(c: &Connection, r: &Row) -> Result<Task> {
         attempts: r.get("attempts")?,
         evidence: json_col(r, "evidence")?,
         result: r.get("result")?,
-        problem: r.get("problem")?,
-        state: enum_col(r, "state")?,
+        problem: match (review_required, state) {
+            (true, TaskState::Working) => None,
+            (true, _) => Some(recovery::problem().message),
+            (false, _) => r.get("problem")?,
+        },
+        state,
         origin: r.get("origin")?,
         created_at: r.get("created_at")?,
         ended_at: r.get("ended_at")?,
         updated_at: r.get("updated_at")?,
         set_aside_at: set_aside::date(c, &id)?,
         hand: r.get::<_, Option<String>>("hand")?.map(|s| serde_json::from_str(&s)).transpose()?,
+        review_required,
         id,
     })
 }
@@ -305,6 +317,7 @@ fn remind(tx: &Tx, ws: &str, id: &str, due: Option<Ms>) -> Result<()> {
 /// Put an agent on a task, in a conversation of its own.
 pub fn start(tx: &Tx, id: &str) -> Result<()> {
     let t = get(tx, id)?;
+    recovery::before_retry(&t)?;
     let agent_id = t.agent_id.clone().ok_or_else(|| Error::invalid("Choose who should do it first."))?;
     routing::check(tx, &t.workspace_id, t.about.as_ref(), Some(&agent_id), None)?;
     set_aside::restore(tx, &t.workspace_id, id)?;
@@ -320,6 +333,7 @@ pub fn start(tx: &Tx, id: &str) -> Result<()> {
         && let Some(previous) = &t.run_id
     {
         flow::stop(tx, previous, "The task was put back", false)?;
+        recovery::before_retry(&get(tx, id)?)?;
     }
     if agent::get(tx, &agent_id)?.state == AgentState::Archived {
         return Err(Error::new(Code::NotAllowedNow, "That agent is archived.")
@@ -475,6 +489,9 @@ pub fn run_ended(tx: &Tx, run: &Run) -> Result<()> {
         return Ok(());
     }
     let why = flow::why(run);
+    if t.review_required && matches!(run.state, RunState::Failed | RunState::Blocked | RunState::OverBudget) {
+        return recovery::paused(tx, &t, run);
+    }
     let channel_root = run.kind == RunKind::Chat && t.origin == "channel-routing";
     match run.state {
         RunState::Done => {

@@ -5,7 +5,7 @@ mod acp_permission;
 mod common;
 
 use chausar_kernel::{Code, testkit};
-use chausar_providers::testkit::{PROVIDER, Scripted, Step, answer};
+use chausar_providers::testkit::{PROVIDER, Scripted, Seen, Step, answer};
 use chausar_providers::{PrivateDir, ProviderHub};
 use common::{Desk, text};
 use serde_json::{Value, json};
@@ -46,14 +46,85 @@ async fn answer_permission(d: &Desk, approval: &Value, approve: bool, place: &Pr
     .await;
 }
 
-fn receipts(d: &Desk, run: &str) -> Vec<Value> {
+fn run_events(d: &Desk, run: &str, kind: &str) -> Vec<Value> {
     d.k.db()
         .events_after(0, 10_000)
         .unwrap()
         .into_iter()
-        .filter(|e| e.entity_id == run && e.topic == "runs" && e.kind == "native_action_dispatching")
+        .filter(|e| e.entity_id == run && e.topic == "runs" && e.kind == kind)
         .map(|e| e.data.clone())
         .collect()
+}
+
+fn receipts(d: &Desk, run: &str) -> Vec<Value> {
+    run_events(d, run, "native_action_dispatching")
+}
+
+fn assert_reviewed_continuation(seen: &Seen, note: &str) {
+    assert_eq!(seen.session, None);
+    let input = seen.text();
+    assert!(input.contains(note));
+    assert!(input.contains("Do not repeat the action while its outcome is uncertain."));
+    assert!(!input.contains(REQUEST));
+
+    let request = seen.history.iter().position(|p| !p.from_agent && p.text.contains(REQUEST)).unwrap();
+    let partial =
+        seen.history.iter().position(|p| p.from_agent && p.text.contains(acp_permission::PARTIAL)).unwrap();
+    let warning = seen
+        .history
+        .iter()
+        .position(|p| !p.from_agent && p.text.contains("The outcome of an earlier action is uncertain."))
+        .unwrap();
+    assert!(request < partial && partial < warning);
+    assert!(seen.history[partial].text.contains("This reply was interrupted."));
+    assert!(seen.history[partial].text.contains("<note from=\"you\">"));
+    assert!(seen.history[warning].text.contains("Do not repeat it based on this history."));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_an_acp_turn_after_approval_cancels_it_and_keeps_review_required_after_restart() {
+    let place = PrivateDir::new().unwrap();
+    let (d, run, approval) = permission(&place).await;
+    answer_permission(&d, &approval, true, &place, "yes").await;
+    let chat = text(&d.run(&run).await, "conversation_id");
+    assert!(bound(&d, &chat).is_some());
+    let expected = vec![json!({"provider_id":PROVIDER,"turn":1})];
+    assert_eq!(receipts(&d, &run), expected);
+
+    let stopped = d.ok("runs.stop", json!({"id":run})).await;
+    assert_eq!(stopped["stopped"], 1);
+    let failed = d.run(&run).await;
+    assert_eq!(failed["state"], "failed");
+    assert_eq!(failed["error"]["code"], "uncertain");
+    assert_eq!(failed["turn"], 1);
+    assert_eq!(bound(&d, &chat), None);
+    assert_eq!(run_events(&d, &run, "interrupted"), vec![json!({"turn":1})]);
+    // The harness checks whether the turn was stopped every five seconds. Require the
+    // committed interruption event to reach the stalled child without that wait.
+    tokio::time::timeout(
+        Duration::from_secs(4),
+        testkit::eventually("ACP received session/cancel", || place.path().join("cancelled").is_file()),
+    )
+    .await
+    .expect("Stop cancels the active provider promptly");
+    assert_eq!(d.ok("runs.stop", json!({"id":run})).await["stopped"], 0);
+
+    let d = d.restart().await;
+    assert_eq!(d.run(&run).await["error"]["code"], "uncertain");
+    assert_eq!(receipts(&d, &run), expected);
+    for input in [json!({"id":run}), json!({"id":run,"note":"  "})] {
+        assert_eq!(d.call("runs.resume", input).await.unwrap_err().code, Code::Uncertain);
+    }
+    assert!(d.brain.seen().is_empty());
+
+    let note = "I verified the sample action ran. Summarize the result.";
+    d.ok("runs.resume", json!({"id":run,"note":note})).await;
+    d.until(&run, "done").await;
+    let seen = d.brain.seen();
+    assert_eq!(seen.len(), 1);
+    assert_reviewed_continuation(&seen[0], note);
+    assert_eq!(receipts(&d, &run), expected);
+    d.k.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -80,10 +151,7 @@ async fn crash_after_acp_permission_retries_only_the_denied_request() {
             let note = "I checked the result. Summarize what is done.";
             d.ok("runs.resume", json!({"id":run,"note":note})).await;
             d.until(&run, "done").await;
-            let seen = d.brain.last().unwrap();
-            assert_eq!(seen.session, None);
-            assert!(seen.text().contains(note));
-            assert!(!seen.text().contains(REQUEST));
+            assert_reviewed_continuation(&d.brain.last().unwrap(), note);
         } else {
             d.until(&run, "done").await;
             let seen = d.brain.last().unwrap();
@@ -111,6 +179,7 @@ async fn acp_withholds_the_grant_when_the_audit_transaction_fails() {
     answer_permission(&d, &approval, true, &place, "cancelled").await;
     assert!(receipts(&d, &run).is_empty());
     d.ok("runs.stop", json!({"id":run})).await;
+    assert_eq!(d.run(&run).await["state"], "stopped");
     d.k.shutdown().await;
 }
 

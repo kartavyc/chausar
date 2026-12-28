@@ -337,16 +337,18 @@ pub fn interrupted(tx: &Tx, run: &Run, why: &str) -> Result<()> {
 
 /// Cut off the old turn. Start a new one from the recorded inputs if it is safe to continue.
 pub fn cut(tx: &Tx, run: &Run, why: &str) -> Result<()> {
-    let failed = native::fail_if_dispatched(tx, run, None)?.is_some();
-    if !failed {
-        native::discard_session(tx, run)?;
-        interrupted(tx, run, why)?;
-        tx.execute("UPDATE runs SET turn=turn+1 WHERE id=?", [&run.id])?;
+    if native::fail_if_dispatched(tx, run, None)?.is_some() {
+        return Ok(());
     }
+    native::discard_session(tx, run)?;
+    interrupted(tx, run, why)?;
+    tx.execute("UPDATE runs SET turn=turn+1 WHERE id=?", [&run.id])?;
+    turn_interrupted(tx, run)?;
+    flow::kick(tx, &run.id)
+}
+
+pub(super) fn turn_interrupted(tx: &Tx, run: &Run) -> Result<()> {
     tx.emit(NewEvent::new(&run.workspace_id, "runs", "interrupted", &run.id, json!({ "turn": run.turn })))?;
-    if !failed {
-        flow::kick(tx, &run.id)?;
-    }
     Ok(())
 }
 
@@ -441,8 +443,10 @@ pub fn recover(k: &Kernel) -> Result<()> {
                 // Too many events at once to have seen them all: look at each run being driven.
                 Err(RecvError::Lagged(_)) => {
                     for id in live.driving() {
-                        if k.db().read(|c| get(c, &id)).map_or(true, |r| r.state == RunState::Stopped) {
-                            live.cancel(&id);
+                        match k.db().read(|c| get(c, &id)) {
+                            Ok(r) if r.state == RunState::Failed => live.cut(&id, r.turn.into()),
+                            Ok(r) if r.state != RunState::Stopped => {}
+                            _ => live.cancel(&id),
                         }
                     }
                 }
