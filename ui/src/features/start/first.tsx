@@ -3,6 +3,7 @@ import { SpecialistPicker } from "@/features/specialists/picker";
 import { Example } from "./example";
 import { WelcomeInvites } from "@/shell/join";
 import { Choices } from "./choices";
+import { LocalModelOffer } from "./local-model";
 import { useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Logo, Segmented, prefs, useStore } from "@/kit";
@@ -77,7 +78,8 @@ export function First() {
             )}
           </p>
         </section>
-        <Choices onReady={() => start()} />
+        <LocalModelOffer onReady={() => start()} onReview={() => start("/settings/ai?show=default-ai")} />
+        <Choices checkOnOpen={false} onReady={() => start()} />
         <div className="mt-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-t border-line pt-5">
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={() => start()}>{t("Look around first")}</Button>

@@ -50,6 +50,8 @@ test("on a phone, the owner is told it is the engine's computer, and how a sign-
     const url = fresh.url.replace("127.0.0.1", "192.168.1.20");
     await page.goto(`${url}/#token=${fresh.token}`);
     await expect(page.getByRole("heading", { name: "Which AI should do the work?" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Check local addresses" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Check other AI options" }).click();
     await expect(page.getByText("On this computer")).toHaveCount(0);
     await expect(
       page

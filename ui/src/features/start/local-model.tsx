@@ -1,0 +1,211 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useId, useRef, useState } from "react";
+import type { LocalServer } from "@/contracts";
+import { useAction, useCurrentServer, useHas, useWorkspace } from "@/engine";
+import { ScopeNote } from "@/features/ai/accounts";
+import { works } from "@/features/ai/ask";
+import { useLocalServerDiscovery } from "@/features/ai/local-server-discovery";
+import { t } from "@/i18n";
+import { Button, ErrorNote, Field, Input, toast } from "@/kit";
+import { useMay } from "@/shell/role";
+
+type Next = { onReady: () => void; onReview: () => void };
+
+export function LocalModelOffer(next: Next) {
+  const find = useHas("providers.find_local_servers");
+  const add = useHas("providers.add");
+  return find && add ? <HostOffer {...next} /> : null;
+}
+
+function HostOffer(next: Next) {
+  const discover = useLocalServerDiscovery();
+  const mayAdd = useMay("providers.add");
+  const server = useCurrentServer();
+  const workspace = useWorkspace();
+  return discover && mayAdd ? (
+    <LocalModelForm key={JSON.stringify([server.url, workspace.id])} {...next} />
+  ) : null;
+}
+
+function LocalModelForm({ onReady, onReview }: Next) {
+  const id = useId();
+  const client = useQueryClient();
+  const [selection, select] = useState("");
+  const [name, rename] = useState("");
+  const inFlight = useRef(false);
+  const scan = useAction("providers.find_local_servers", { quiet: true });
+  const add = useAction("providers.add", {
+    quiet: true,
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["providers.list"] }),
+  });
+  const busy = scan.isPending || add.isPending;
+  const servers = scan.data ?? [];
+  const available = servers.filter((server) => server.status === "available" && server.models.length);
+  const options = available.flatMap((server) =>
+    server.models.map((model) => ({ server, model, value: JSON.stringify([server.base_url, model.id]) })),
+  );
+  const chosen = options.find((option) => option.value === selection);
+  const stale = add.error?.code === "conflict" || add.error?.code === "auth_required";
+  const confirmed =
+    add.data && works(add.data) && add.data.models.some((m) => m.id === add.variables?.test_model);
+  const review = (add.isSuccess && !confirmed) || add.error?.code === "uncertain";
+  const locked = add.isSuccess || review;
+
+  const search = () => {
+    if (inFlight.current || locked) return;
+    inFlight.current = true;
+    select("");
+    rename("");
+    add.reset();
+    scan.mutate({}, { onSettled: () => (inFlight.current = false) });
+  };
+
+  return (
+    <section aria-labelledby={`${id}-title`} className="mb-5 space-y-3 rounded-lg border border-line p-4">
+      <h2 id={`${id}-title`} className="font-medium">
+        {t("Use a model you already have")}
+      </h2>
+      <p className="text-sm text-fg2">
+        {t(
+          "If Ollama or LM Studio is running on this computer with a model that works without a key, you can connect without signing in.",
+        )}
+      </p>
+      <p className="text-sm text-fg2">
+        {t(
+          "Checking only reads model lists at the default addresses. Chausar leaves starting the server and downloading models to you.",
+        )}
+      </p>
+      <Button kind="primary" busy={scan.isPending} disabled={add.isPending || locked} onClick={search}>
+        {scan.data || scan.error ? t("Check again") : t("Check local addresses")}
+      </Button>
+      <div role="status" className="text-sm text-fg2 empty:m-0!">
+        {scan.isPending && t("Checking local addresses…")}
+        {add.isPending && t("Asking it one short question")}
+        {!busy &&
+          scan.isSuccess &&
+          !chosen &&
+          (available.length
+            ? t("Choose a model to test.")
+            : t("No models available to test at the default addresses."))}
+      </div>
+      {scan.error && <ErrorNote error={scan.error} />}
+      {servers.length > 0 && (
+        <ul aria-label={t("Local model servers")} className="divide-y divide-line text-sm">
+          {servers.map((server) => (
+            <li key={server.base_url} className="py-2">
+              <span className="font-medium">{server.name}</span>
+              <span className="ml-2 text-mute wrap-anywhere">{server.base_url}</span>
+              <p className="text-fg2">{serverStatus(server)}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {available.length > 0 && (
+        <form
+          className="flex min-w-0 flex-col gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (inFlight.current || stale || locked || !chosen || !name.trim()) return;
+            inFlight.current = true;
+            const model = chosen.model.id;
+            add.mutate(
+              { name: name.trim(), base_url: chosen.server.base_url, test_model: model },
+              {
+                onSuccess: (saved) => {
+                  if (!works(saved) || !saved.models.some((entry) => entry.id === model)) return;
+                  toast(t("{name} answered", { name: model }));
+                  onReady();
+                },
+                onSettled: () => (inFlight.current = false),
+              },
+            );
+          }}
+        >
+          <label htmlFor={`${id}-model`} className="font-medium">
+            {t("Model to test")}
+          </label>
+          <select
+            id={`${id}-model`}
+            className="min-h-8 w-full rounded-md border border-field/70 bg-surface px-2 text-fg touch:min-h-11"
+            value={selection}
+            disabled={busy || stale || locked}
+            onChange={(event) => {
+              const value = event.target.value;
+              const server = options.find((option) => option.value === value)?.server;
+              if (server !== chosen?.server) rename(server ? t("{name} server", { name: server.name }) : "");
+              select(value);
+              add.reset();
+            }}
+          >
+            <option value="">{t("Choose a model")}</option>
+            {available.map((server) => (
+              <optgroup key={server.base_url} label={server.name}>
+                {options
+                  .filter((option) => option.server === server)
+                  .map(({ model, value }) => (
+                    <option key={value} value={value}>
+                      {model.name === model.id ? model.id : `${model.name} (${model.id})`}
+                    </option>
+                  ))}
+              </optgroup>
+            ))}
+          </select>
+          {chosen && (
+            <>
+              <Field label={t("Connection name")}>
+                <Input
+                  value={name}
+                  maxLength={60}
+                  disabled={busy || locked}
+                  onChange={(e) => rename(e.target.value)}
+                />
+              </Field>
+              <p className="text-sm text-fg2">
+                {t(
+                  "The test sends one short message without your chats or files. The server may load the model or send the test online. Check the model’s memory needs and whether it can use tools.",
+                )}
+              </p>
+              <ScopeNote />
+              <p className="text-sm text-fg2">{t("You can choose the usual model in AI settings.")}</p>
+              <Button
+                className="self-start"
+                type="submit"
+                busy={add.isPending}
+                disabled={stale || locked || !name.trim()}
+              >
+                {add.error && !stale && !review ? t("Test again") : t("Test and connect")}
+              </Button>
+            </>
+          )}
+        </form>
+      )}
+      {add.error && <ErrorNote error={add.error} />}
+      {stale && (
+        <p className="text-sm text-fg2">
+          {t("Check the addresses again and choose a model from the new list.")}
+        </p>
+      )}
+      {review && (
+        <div className="space-y-2 text-sm text-fg2" role="alert">
+          <p>{t("Chausar could not confirm the connection. Review AI settings before trying again.")}</p>
+          <Button onClick={onReview}>{t("Review AI settings")}</Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function serverStatus(server: LocalServer) {
+  switch (server.status) {
+    case "available":
+      return server.models.length
+        ? t("Models available")
+        : t("Download a model in the server app, then check again.");
+    case "key_required":
+      return t("This address requires a key. Use AI settings to connect with a key.");
+    case "unavailable":
+      return t("Start the server on its default address, then check again.");
+    case "invalid_list":
+      return t("The server did not return a model list. Check the server app and try again.");
+  }
+}

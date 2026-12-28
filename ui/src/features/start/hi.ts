@@ -26,6 +26,31 @@ export const hi = {
   "Find a business to start": "शुरू करने के लिए कोई कारोबार चुनें",
   Language: "भाषा",
   "Which AI should do the work?": "काम कौन सा AI करे?",
+  "Use a model you already have": "अपना मौजूदा मॉडल इस्तेमाल करें",
+  "If Ollama or LM Studio is running on this computer with a model that works without a key, you can connect without signing in.":
+    "अगर इस कंप्यूटर पर Ollama या LM Studio चल रहा है और उसमें कोई मॉडल बिना कुंजी के काम करता है, तो आप साइन इन किए बिना जुड़ सकते हैं।",
+  "Checking only reads model lists at the default addresses. Chausar leaves starting the server and downloading models to you.":
+    "जाँच में सिर्फ़ डिफ़ॉल्ट पतों से मॉडल की सूचियाँ पढ़ी जाती हैं। सर्वर चालू करने और मॉडल डाउनलोड करने का काम आप खुद करते हैं।",
+  "Checking local addresses…": "स्थानीय पते जाँच रहे हैं…",
+  "Choose a model to test.": "जाँचने के लिए एक मॉडल चुनें।",
+  "No models available to test at the default addresses.": "डिफ़ॉल्ट पतों पर परखने के लिए कोई मॉडल उपलब्ध नहीं है।",
+  "Connection name": "कनेक्शन का नाम",
+  "The test sends one short message without your chats or files. The server may load the model or send the test online. Check the model’s memory needs and whether it can use tools.":
+    "जाँच में एक छोटा संदेश जाता है। आपकी बातचीत या फ़ाइलें उसमें शामिल नहीं होतीं। सर्वर मॉडल को लोड कर सकता है या जाँच का संदेश इंटरनेट पर भेज सकता है। देखें कि मॉडल को कितनी मेमोरी चाहिए और क्या वह औज़ार इस्तेमाल कर सकता है।",
+  "You can choose the usual model in AI settings.":
+    "आम तौर पर इस्तेमाल होने वाला मॉडल आप AI की सेटिंग में चुन सकते हैं।",
+  "Test and connect": "परखें और जोड़ें",
+  "Test again": "फिर परखें",
+  "Check the addresses again and choose a model from the new list.": "पते फिर जाँचें और नई सूची से मॉडल चुनें।",
+  "Chausar could not confirm the connection. Review AI settings before trying again.":
+    "Chausar कनेक्शन की पुष्टि नहीं कर सका। दोबारा कोशिश करने से पहले AI की सेटिंग देखें।",
+  "Review AI settings": "AI की सेटिंग देखें",
+  "This address requires a key. Use AI settings to connect with a key.":
+    "इस पते के लिए कुंजी चाहिए। कुंजी से जुड़ने के लिए AI की सेटिंग खोलें।",
+  "Start the server on its default address, then check again.": "सर्वर को उसके डिफ़ॉल्ट पते पर चालू करें, फिर जाँचें।",
+  "The server did not return a model list. Check the server app and try again.":
+    "सर्वर ने मॉडल की सूची नहीं दी। सर्वर ऐप जाँचें और फिर कोशिश करें।",
+  "Check other AI options": "AI के दूसरे विकल्प जाँचें",
   "What Chausar asks you to approve": "Chausar किन कामों के लिए आपसे मंज़ूरी माँगता है",
   "By default, an agent can look things up and prepare work in Chausar. It asks before sending, publishing, spending money, deleting or changing permissions.":
     "शुरुआत में एजेंट जानकारी खोज सकता है और Chausar में काम तैयार कर सकता है। कुछ भेजने, प्रकाशित करने, पैसे खर्च करने, मिटाने या अनुमतियाँ बदलने से पहले वह आपसे पूछता है।",

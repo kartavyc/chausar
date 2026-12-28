@@ -5,7 +5,7 @@ test("nothing is called connected before an AI has answered", async ({ page, fre
   await fresh.open(page);
   const start = page.getByRole("heading", { name: "Which AI should do the work?" });
   await expect(start).toBeVisible();
-  await expect(page.getByText("None was found on this computer.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check other AI options" })).toBeVisible();
 
   // A wrong key is explained beside the field, and nothing is kept.
   await page.getByRole("button", { name: "Add key OpenAI" }).click();
@@ -51,7 +51,7 @@ test("exploring keeps requests as drafts through cancellation, a failed test and
   fresh.ai.asked = [];
   await page.setViewportSize({ width: 1440, height: 900 });
   await fresh.open(page, "/", ws);
-  await expect(page.getByText("None was found on this computer.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check other AI options" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("start.png") });
   const more = page.getByRole("button", { name: /Show .* more to install/ });
   await more.press("Enter");

@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useState } from "react";
-import type { Provider } from "@/engine";
+import { type Provider, useHas } from "@/engine";
 import { useAsking } from "@/features/ai/ask";
 import { nextFor } from "@/features/ai/next";
 import { ProviderRow } from "@/features/ai/provider-row";
@@ -8,11 +8,16 @@ import { useProviders } from "@/features/ai/use-providers";
 import { useComputer } from "@/features/ai/where";
 import { t } from "@/i18n";
 import { Button, ErrorNote, List, Section, Spinner } from "@/kit";
+import { useMay } from "@/shell/role";
 
 /** First launch and Home offer the same real connections, including a way to finish a failed attempt. */
-export function Choices({ onReady }: { onReady?: () => void }) {
-  const { error, list, looking, look } = useProviders(true);
+export function Choices({ onReady, checkOnOpen = true }: { onReady?: () => void; checkOnOpen?: boolean }) {
+  const { error, list, looking, look, query } = useProviders(checkOnOpen);
+  const hasDetect = useHas("providers.detect");
+  const mayDetect = useMay("providers.detect");
+  const canCheck = hasDetect && mayDetect;
   const [more, setMore] = useState(false);
+  const [checked, setChecked] = useState(false);
   const busy = Object.values(useAsking()).some(Boolean);
   const pc = useComputer();
   const here = list.filter((p) => p.kind !== "api" && p.state !== "not_installed");
@@ -41,19 +46,37 @@ export function Choices({ onReady }: { onReady?: () => void }) {
   return (
     <div className="flex flex-col gap-5">
       {error ? (
-        <ErrorNote error={error} onRetry={look} />
+        <ErrorNote
+          error={error}
+          onRetry={query?.error ? () => void query.refetch() : canCheck ? look : undefined}
+        />
       ) : (
-        <p className="flex items-center gap-2 text-fg2" role="status">
-          {looking ? (
-            <>
-              <Spinner /> {pc.looking}
-            </>
-          ) : !here.length ? (
-            pc.none
-          ) : (
-            t("Use one you already have, or add a key. You can change it at any time.")
-          )}
-        </p>
+        (checkOnOpen || checked || here.length > 0) && (
+          <p className="flex items-center gap-2 text-fg2" role="status">
+            {looking ? (
+              <>
+                <Spinner /> {pc.looking}
+              </>
+            ) : !here.length ? (
+              pc.none
+            ) : (
+              t("Use one you already have, or add a key. You can change it at any time.")
+            )}
+          </p>
+        )
+      )}
+      {!checkOnOpen && canCheck && (
+        <div>
+          <Button
+            onClick={() => {
+              setChecked(true);
+              look();
+            }}
+            busy={looking}
+          >
+            {t("Check other AI options")}
+          </Button>
+        </div>
       )}
       {here.length > 0 && (
         <Section className="mb-0!" title={pc.on}>

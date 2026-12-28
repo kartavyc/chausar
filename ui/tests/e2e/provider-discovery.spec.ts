@@ -27,6 +27,10 @@ test("setup stays usable while discovery runs, fails and retries", async ({ page
     host.onMessage((message) => socket.send(message));
   });
   await fresh.open(page);
+  const check = page.getByRole("button", { name: "Check other AI options" });
+  await expect(check).toBeEnabled();
+  expect(attempts).toBe(0);
+  await check.press("Enter");
   await expect.poll(() => attempts).toBe(1);
   const none = page.getByText("None was found on this computer.");
   const looking = page.getByText("Looking on this computer");
