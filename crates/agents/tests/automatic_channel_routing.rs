@@ -72,7 +72,7 @@ async fn metered_desk(previous: Option<Desk>) -> Desk {
         ),
     };
     let health = Health { models: brain.models().await.unwrap(), ..Health::new(Found::Proven) };
-    let account = Account::new(brain.clone(), health);
+    let account = Account::with_one_request(brain.clone(), health);
     let k = testkit::open(
         home.clone(),
         clock.clone(),

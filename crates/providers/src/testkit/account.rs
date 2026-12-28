@@ -13,6 +13,7 @@ use tokio::sync::{mpsc, watch};
 pub struct Account {
     brain: Arc<Scripted>,
     health: Mutex<Health>,
+    one_request: bool,
     checks: AtomicUsize,
     glances: AtomicUsize,
     news: watch::Sender<u64>,
@@ -30,7 +31,21 @@ impl Account {
         caution: Option<&str>,
         before: Option<&str>,
     ) -> Arc<Self> {
+        Self::configured(brain, health, caution, before, false)
+    }
+    /// An account whose provider can explicitly guarantee a single model request.
+    pub fn with_one_request(brain: Arc<Scripted>, health: Health) -> Arc<Self> {
+        Self::configured(brain, health, None, None, true)
+    }
+    fn configured(
+        brain: Arc<Scripted>,
+        health: Health,
+        caution: Option<&str>,
+        before: Option<&str>,
+        one_request: bool,
+    ) -> Arc<Self> {
         Arc::new(Self {
+            one_request,
             caution: caution.map(Into::into),
             before: before.map(Into::into),
             brain,
@@ -72,7 +87,7 @@ impl Account {
 #[async_trait]
 impl Runtime for Account {
     fn supports_one_request(&self) -> bool {
-        self.brain.supports_one_request()
+        self.one_request && self.brain.supports_one_request()
     }
     fn capabilities(&self) -> Capabilities {
         self.brain.capabilities()
@@ -84,6 +99,9 @@ impl Runtime for Account {
         self.brain.turn(req, events).await
     }
     async fn turn_once(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        if !self.supports_one_request() {
+            return Err(chausar_kernel::Error::internal("runtime does not support a one-request turn"));
+        }
         self.brain.turn_once(req, events).await
     }
     fn review_cost_bound(&self, model: &str, bytes: usize, now: chausar_kernel::Ms) -> Option<u64> {
