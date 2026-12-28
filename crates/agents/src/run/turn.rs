@@ -286,7 +286,13 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             }
         }));
     }
-    let system = k.db().read(|c| context::system(c, &run, &a))?;
+    let system = k.db().read(|c| {
+        let mut grants = Vec::new();
+        for device in crate::access::of_run(c, &run.id)? {
+            grants.extend(k.scope_in(c, &device, &run.workspace_id)?);
+        }
+        context::system_with_grants(c, &run, &a, &grants)
+    })?;
 
     let provenance = Provenance { provider: Some(r.provider_id.clone()), model: r.model.clone() };
     let writer = Arc::new(Writer::new(k, live.clone(), &run, provenance));

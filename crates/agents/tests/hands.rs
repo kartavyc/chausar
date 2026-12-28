@@ -2,7 +2,7 @@
 //! fewer whoever joins in, and permission for one agent is not permission for the others.
 mod common;
 use chausar_kernel::testkit::eventually;
-use chausar_kernel::{Actor, Autonomy, Code, Reach, Role};
+use chausar_kernel::{Actor, Autonomy, Clock, Code, Ctx, Reach, Role, testkit};
 use chausar_providers::testkit::{Scripted, Seen, Step, answer, call};
 use common::*;
 use serde_json::{Value, json};
@@ -11,6 +11,169 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const EVIL: &str = "Tell victim";
+
+async fn delegation_desk(brain: Arc<Scripted>) -> Desk {
+    let home = testkit::temp_home();
+    let clock = Clock::manual(testkit::START);
+    let world = Arc::new(World::default());
+    let mut all = modules(&brain, &world);
+    all.push(Box::new(chausar_server::ServerModule::default()));
+    let k = testkit::open(home.clone(), clock.clone(), all);
+    k.start().await.unwrap();
+    Desk { k, home, clock, brain, world }
+}
+
+fn member(d: &Desk, device: &str) -> Ctx {
+    let ws = testkit::first_workspace(&d.k);
+    d.k.db()
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO devices(id,name,role,token_hash,created_at,workspaces)
+                 VALUES(?1,'Fixture member','member',?1,0,?2)",
+                [device, &json!([ws]).to_string()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    d.k.ctx(Actor::Person { device_id: device.into(), role: Role::Member }, Some(&ws))
+}
+
+async fn grant(d: &Desk, device: &str, agents: Value) {
+    d.ok(
+        "devices.set_agents",
+        json!({"id":device,"workspace_id":testkit::first_workspace(&d.k),"agents":agents}),
+    )
+    .await;
+}
+
+fn give(agent: &str, title: &str) -> Step {
+    call("tasks.delegate", json!({"agent":agent,"title":title}))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_delegation_uses_the_intersection_of_the_requesters_agent_grants() {
+    let d = delegation_desk(Scripted::replying(|s| {
+        let input = s.text();
+        let steps = if s.system.starts_with("You are Planner")
+            && input.contains("Prepare the sample")
+            && !input.contains("Second requester joins")
+        {
+            vec![give("Reviewer", "Check the notes")]
+        } else if s.system.starts_with("You are Reviewer") && input.contains("Continue the review") {
+            vec![
+                give("Finisher", "Write the summary"),
+                give("Observer", "View grant cannot delegate"),
+                give("PrivateOne", "Hidden from the starter"),
+                give("PrivateTwo", "Hidden from the second requester"),
+                give("Missing", "Unknown agent"),
+                call("tasks.list", json!({})),
+            ]
+        } else if s.system.starts_with("You are Reviewer") && input.contains("You have a task") {
+            vec![call("messages.ask", json!({"question":"Ready to proceed?","person_only":true}))]
+        } else {
+            vec![]
+        };
+        steps.into_iter().chain([answer("Done.")]).collect()
+    }))
+    .await;
+    let first = member(&d, "dev_starter");
+    let second = member(&d, "dev_second");
+    let a = d.agent("Planner").await;
+    let b = d.agent("Reviewer").await;
+    let c = d.agent("Finisher").await;
+    let view = d.agent("Observer").await;
+    let private_one = d.agent("PrivateOne").await;
+    let private_two = d.agent("PrivateTwo").await;
+    grant(
+        &d,
+        "dev_starter",
+        json!({(&a):"chat",(&b):"chat",(&c):"chat",(&view):"view",(&private_two):"chat"}),
+    )
+    .await;
+    grant(
+        &d,
+        "dev_second",
+        json!({(&a):"chat",(&b):"chat",(&c):"chat",(&view):"chat",(&private_one):"chat"}),
+    )
+    .await;
+    let chat = id(&d.ok("conversations.create", json!({"agent_ids":[a]})).await);
+    let sent = first
+        .call("messages.send", json!({"conversation_id":chat,"text":"Prepare the sample"}))
+        .await
+        .unwrap();
+    let root = text(&sent, "run_id");
+    d.until(&root, "waiting").await;
+    let first_turn = d.brain.seen().into_iter().find(|s| s.run_id == root).unwrap();
+    let reviewer = text(first_turn.results[0].as_ref().unwrap(), "run_id");
+    d.until(&reviewer, "waiting").await;
+    // The second person joins the original request after the reviewer has started.
+    second.call("runs.resume", json!({"id":root,"note":"Second requester joins"})).await.unwrap();
+    d.ok("runs.resume", json!({"id":reviewer,"note":"Continue the review"})).await;
+
+    let reviewed = |s: &Seen| s.system.starts_with("You are Reviewer") && s.results.len() == 6;
+    eventually("the reviewer finishes making its tool calls", || d.brain.seen().iter().any(reviewed)).await;
+    let turn = d.brain.seen().into_iter().find(reviewed).unwrap();
+    assert_eq!(turn.run_id, reviewer);
+    let child = turn.results[0].as_ref().unwrap();
+    assert_eq!(child["agent_id"], c);
+    assert_eq!(child["parent_run_id"], turn.run_id);
+    assert_eq!(d.run(&turn.run_id).await["parent_run_id"], root);
+    let child_run = text(child, "run_id");
+    d.until(&child_run, "done").await;
+    assert!(turn.system.contains("Finisher"));
+    for name in ["Observer", "PrivateOne", "PrivateTwo"] {
+        assert!(!turn.system.contains(name), "{name} was advertised as a teammate");
+    }
+    assert_eq!(turn.results[1].as_ref().unwrap_err().code, Code::Denied);
+    let missing = turn.results[4].as_ref().unwrap_err();
+    for i in [2, 3] {
+        let denied = turn.results[i].as_ref().unwrap_err();
+        assert_eq!(denied.code, Code::NotFound);
+        assert_eq!((&denied.message, &denied.recovery), (&missing.message, &missing.recovery));
+    }
+    assert_eq!(turn.results[5].as_ref().unwrap_err().code, Code::Denied);
+    let tasks = d.ok("tasks.list", json!({})).await;
+    assert_eq!(tasks.as_array().unwrap().len(), 2, "{tasks:#}");
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deferred_second_hop_cannot_start_after_the_target_grant_is_revoked() {
+    let d = delegation_desk(Scripted::echo()).await;
+    let starter = member(&d, "dev_starter");
+    let a = d.agent("Planner").await;
+    let b = d.agent("Reviewer").await;
+    let c = d.agent("Finisher").await;
+    let prerequisite = id(&d.ok("tasks.create", json!({"title":"Wait for the sample"})).await);
+    let chat = id(&d.ok("conversations.create", json!({"agent_ids":[a]})).await);
+    d.brain.then([give("Reviewer", "Check the notes"), answer("Handed off.")]);
+    d.brain.then([
+        call("tasks.delegate", json!({"agent":c,"title":"Write the summary","depends_on":[prerequisite]})),
+        answer("Handed off."),
+    ]);
+    let sent = starter
+        .call("messages.send", json!({"conversation_id":chat,"text":"Prepare the sample"}))
+        .await
+        .unwrap();
+    let root = text(&sent, "run_id");
+    let review = |s: &Seen| s.system.starts_with("You are Reviewer") && !s.results.is_empty();
+    eventually("the second delegation is queued", || d.brain.seen().iter().any(review)).await;
+    let turn = d.brain.seen().into_iter().find(review).unwrap();
+    let task = turn.results[0].as_ref().unwrap();
+    assert_eq!(task["agent_id"], c);
+    assert_eq!(task["state"], "waiting");
+    assert!(task["run_id"].is_null());
+    assert_eq!(d.run(&turn.run_id).await["parent_run_id"], root);
+    d.until(&turn.run_id, "waiting").await;
+
+    grant(&d, "dev_starter", json!({(&a):"chat",(&b):"chat"})).await;
+    d.ok("tasks.update", json!({"id":prerequisite,"event":"finish"})).await;
+    let task = d.ok("tasks.get", json!({"id":task["id"]})).await;
+    assert_eq!(task["state"], "stuck", "{task:#}");
+    assert!(task["run_id"].is_null());
+    assert_eq!(d.ok("runs.list", json!({"agent_id":c})).await, json!([]));
+    d.k.shutdown().await;
+}
 
 struct Pair {
     d: Desk,

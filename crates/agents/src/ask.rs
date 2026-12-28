@@ -141,11 +141,18 @@ pub async fn ask(c: &Ctx, i: Ask) -> Result<Answer> {
             let check = c.k.ext::<desktop::Check>().ok_or_else(desktop::unavailable)?;
             check.0(&c.k, tx, &ws, key)?;
         }
-        let a = match i.agent_id.as_deref().filter(|a| !a.is_empty()) {
-            Some(a) => crate::access::find(tx, &ws, a)?,
-            None => agent::lead(tx, &ws)?,
+        let people = match &caller {
+            Some(run) => crate::access::of_run(tx, &run.id)?,
+            None => crate::access::caller(tx),
         };
-        crate::access::check_caller(tx, &ws, std::slice::from_ref(&a.id))?;
+        let a = match i.agent_id.as_deref().filter(|a| !a.is_empty()) {
+            Some(a) => crate::access::find(tx, &ws, a, &people)?,
+            None => {
+                let lead = agent::lead(tx, &ws)?;
+                crate::access::check(tx, &ws, &people, &lead.id)?;
+                lead
+            }
+        };
         let fingerprint = if let Some(k) = &i.key {
             let fingerprint = binding(c, &a.id, &i, &tools)?;
             let old: Option<(String, Option<String>)> = tx

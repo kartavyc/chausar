@@ -13,6 +13,7 @@ use crate::run::waits::kind;
 use crate::run::{Run, RunKind, flow};
 use crate::types::*;
 use chausar_kernel::base::{self, WorkspaceKind};
+use chausar_kernel::people::agents::{AgentLevel, AgentScope};
 use chausar_kernel::{Autonomy, Code, Ctx, Ms, Result};
 use chausar_providers::runtime::{Input, Past};
 use chrono::{TimeZone, Utc};
@@ -88,6 +89,15 @@ fn may(a: Autonomy) -> &'static str {
 }
 
 pub fn system(c: &Connection, run: &Run, a: &Agent) -> Result<String> {
+    system_with_grants(c, run, a, &[])
+}
+
+pub(crate) fn system_with_grants(
+    c: &Connection,
+    run: &Run,
+    a: &Agent,
+    grants: &[AgentScope],
+) -> Result<String> {
     if a.workspace_id != run.workspace_id || a.id != run.agent_id {
         return Err(chausar_kernel::people::nothing_here());
     }
@@ -171,6 +181,7 @@ pub fn system(c: &Connection, run: &Run, a: &Agent) -> Result<String> {
     let team: Vec<String> = agent::list(c, &run.workspace_id, false)?
         .into_iter()
         .filter(|x| x.id != a.id && x.state == AgentState::Active)
+        .filter(|x| grants.iter().all(|scope| scope.level(&x.id) >= AgentLevel::Chat))
         .map(|x| {
             format!(
                 "- {} ({}): {}",

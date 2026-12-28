@@ -109,6 +109,24 @@ impl Task {
     fn hand(&self) -> Hand {
         self.hand.clone().unwrap_or_else(|| Hand { computer_blocked: true, ..Hand::owner() })
     }
+    fn hand_with_requesters(&self, c: &Connection) -> Result<Hand> {
+        let mut hand = self.hand();
+        for run in [self.parent_run_id.as_deref(), self.run_id.as_deref()].into_iter().flatten() {
+            hand.people = crate::hand::both(hand.people, &crate::access::of_run(c, run)?);
+        }
+        Ok(hand)
+    }
+
+    fn requesters_can_start(&self, tx: &Tx, agent: &str, people: &[String]) -> Result<bool> {
+        if self.parent_run_id.is_some() {
+            for device in people {
+                if !tx.member_can_write(device, &self.workspace_id)? {
+                    return Ok(false);
+                }
+            }
+        }
+        crate::access::may_give(tx, &self.workspace_id, people, agent)
+    }
     /// Its title in a sentence of Chausar's.
     fn called(&self) -> String {
         inline("title of the task", &self.title)
@@ -242,8 +260,9 @@ fn create_inner(
     if i.expected_agent_update.is_some() {
         routing::check(tx, ws, i.about.as_ref(), i.agent_id.as_deref(), i.expected_agent_update)?;
     }
+    let hand = Hand::of(tx, actor)?;
     let agent_id = match i.agent_id.filter(|a| !a.trim().is_empty()) {
-        Some(a) => Some(crate::access::find(tx, ws, &a)?.id),
+        Some(a) => Some(crate::access::find(tx, ws, &a, &hand.people())?.id),
         None => None,
     };
     routing::check(tx, ws, i.about.as_ref(), agent_id.as_deref(), None)?;
@@ -260,7 +279,7 @@ fn create_inner(
             id, ws, i.parent_id, parent_run.map(|r| &r.id), title, i.brief.unwrap_or_default(), i.outcome.filter(|o| !o.trim().is_empty()),
             serde_json::to_string(&criteria(i.criteria))?, agent_id, i.due_at, i.priority.unwrap_or(0),
             i.about.map(|a| serde_json::to_string(&a)).transpose()?, serde_json::to_string(&budget)?,
-            i.origin.unwrap_or_else(|| tx.actor().to_string()), serde_json::to_string(&Hand::of(tx, actor)?)?, tx.now
+            i.origin.unwrap_or_else(|| tx.actor().to_string()), serde_json::to_string(&hand)?, tx.now
         ],
     )?;
     tx.emit(NewEvent::new(ws, "tasks", "created", &id, json!({ "agent_id": agent_id, "title": title })))?;
@@ -319,6 +338,10 @@ pub fn start(tx: &Tx, id: &str) -> Result<()> {
     let t = get(tx, id)?;
     recovery::before_retry(&t)?;
     let agent_id = t.agent_id.clone().ok_or_else(|| Error::invalid("Choose who should do it first."))?;
+    let hand = t.hand_with_requesters(tx)?;
+    if !t.requesters_can_start(tx, &agent_id, &hand.people())? {
+        return Err(chausar_kernel::people::nothing_here());
+    }
     routing::check(tx, &t.workspace_id, t.about.as_ref(), Some(&agent_id), None)?;
     set_aside::restore(tx, &t.workspace_id, id)?;
     // Changing who owns a stuck task does not waive its prerequisites.
@@ -368,7 +391,6 @@ pub fn start(tx: &Tx, id: &str) -> Result<()> {
         outcome: t.outcome.clone().unwrap_or_else(|| t.title.clone()),
         criteria: t.criteria.clone(),
     });
-    let hand = t.hand();
     let actor: Actor = match (&t.parent_run_id, &hand.by) {
         (Some(r), _) => Actor::Agent { agent_id: run::get(tx, r)?.agent_id, run_id: r.clone() },
         (None, Sender::Owner) => Actor::Owner,
@@ -613,7 +635,7 @@ fn finish(tx: &Tx, t: &Task, result: Option<String>, proof: Vec<Evidence>) -> Re
                 continue;
             }
             if let Some(a) = &d.agent_id
-                && !crate::access::may_give(tx, &d.workspace_id, &d.hand().people(), a)?
+                && !d.requesters_can_start(tx, a, &d.hand_with_requesters(tx)?.people())?
             {
                 if d.state == TaskState::Waiting {
                     tx.advance::<TaskMachine>(&d.id, TaskEvent::Stick, None)?;

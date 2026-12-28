@@ -4,6 +4,7 @@ use super::{
     Task, TaskCreate, TaskDelegate, TaskEvent, TaskMachine, TaskState, TaskUpdate, create, fail, finish, get,
     in_workspace, link, needs_met, remind, start, tell, unmeetable,
 };
+use crate::access;
 use crate::agent::{self, AgentState};
 use crate::hand::Hand;
 use crate::run;
@@ -68,7 +69,7 @@ pub fn update(tx: &Tx, ws: &str, actor: &Actor, i: TaskUpdate) -> Result<Task> {
     }
     let mut evidence = t.evidence.clone();
     evidence.extend(i.evidence);
-    let (mine, mut hand) = (Hand::of(tx, actor)?, t.hand());
+    let (mine, mut hand) = (Hand::of(tx, actor)?, t.hand_with_requesters(tx)?);
     if i.title.is_some() || i.brief.is_some() || new_goal {
         hand = hand.rewritten_by(&mine);
     }
@@ -102,7 +103,9 @@ pub fn update(tx: &Tx, ws: &str, actor: &Actor, i: TaskUpdate) -> Result<Task> {
         tx.execute("UPDATE tasks SET parent_run_id=? WHERE id=?", [run_id, &t.id])?;
     }
     if let Some(who) = i.agent_id {
-        assign(tx, ws, &t, &who)?;
+        let new =
+            if who.trim().is_empty() { None } else { Some(access::find(tx, ws, &who, &hand.people())?.id) };
+        assign(tx, ws, &t, new)?;
     }
     let t = get(tx, &t.id)?;
     match i.event {
@@ -177,8 +180,7 @@ fn stop_run(tx: &Tx, t: &Task, reason: &str) -> Result<()> {
     }
     Ok(())
 }
-fn assign(tx: &Tx, ws: &str, t: &Task, who: &str) -> Result<()> {
-    let new = if who.trim().is_empty() { None } else { Some(crate::access::find(tx, ws, who)?.id) };
+fn assign(tx: &Tx, ws: &str, t: &Task, new: Option<String>) -> Result<()> {
     if new.is_some() {
         super::routing::check(tx, ws, t.about.as_ref(), new.as_deref(), None)?;
     }
@@ -197,15 +199,35 @@ fn assign(tx: &Tx, ws: &str, t: &Task, who: &str) -> Result<()> {
 
 /// Give work to a teammate: a new task, or one that exists.
 pub fn delegate(tx: &Tx, ws: &str, actor: &Actor, i: TaskDelegate) -> Result<Task> {
-    let who = crate::access::find(tx, ws, &needed(&i.agent, "Say who should do it.")?)?;
+    let parent = match actor {
+        Actor::Agent { agent_id, run_id } => {
+            let run = run::in_workspace(tx, ws, run_id)?;
+            if run.agent_id != *agent_id || !run.state.is_open() || !access::run_is_allowed(tx, &run)? {
+                return Err(chausar_kernel::people::nothing_here());
+            }
+            if !crate::only::within(run.tools.as_deref(), "tasks.delegate") {
+                return Err(Error::new(Code::Denied, crate::toolbox::REVOKED));
+            }
+            Some(run)
+        }
+        _ => None,
+    };
+    let mine = Hand::of(tx, actor)?;
+    let people = mine.people();
+    // A scoped run can pass on new work without opening other task records or reading files.
+    if parent.is_some() && access::limited(tx, ws, &people)?
+        && (i.id.is_some() || !i.depends_on.is_empty()
+            || i.criteria.iter().any(|c| {
+                matches!(c, CriterionInput::Full(c) if matches!(&c.check, Some(Check::File { .. } | Check::Op { .. })))
+            }))
+    {
+        return Err(chausar_kernel::people::agents::unavailable());
+    }
+    let who = access::find(tx, ws, &needed(&i.agent, "Say who should do it.")?, &people)?;
     if who.state != AgentState::Active {
         return Err(Error::new(Code::NotAllowedNow, format!("{} is not taking work now.", who.name))
             .recovery("Ask someone else, or do it yourself."));
     }
-    let parent = match actor {
-        Actor::Agent { run_id, .. } => Some(run::get(tx, run_id)?),
-        _ => None,
-    };
     if let Some(p) = &parent {
         flow::may_spawn(tx, p)?;
         // Handing work to someone already above in the chain would go in circles.
@@ -239,13 +261,14 @@ pub fn delegate(tx: &Tx, ws: &str, actor: &Actor, i: TaskDelegate) -> Result<Tas
     };
     let t = in_workspace(tx, ws, &id)?;
     may_change(tx, actor, &t)?;
+    let more = i.brief.filter(|b| !b.trim().is_empty());
+    let hand = t.hand_with_requesters(tx)?;
+    let hand = if more.is_some() { hand.rewritten_by(&mine) } else { hand.set_going_by(&mine) };
+    access::check(tx, ws, &hand.people(), &who.id)?;
     super::recovery::before_retry(&t)?;
     super::set_aside::restore(tx, ws, &t.id)?;
     super::chat_follow_ups::discard(tx, &t.id)?;
-    assign(tx, ws, &t, &who.id)?;
-    let more = i.brief.filter(|b| !b.trim().is_empty());
-    let (mine, hand) = (Hand::of(tx, actor)?, t.hand());
-    let hand = if more.is_some() { hand.rewritten_by(&mine) } else { hand.set_going_by(&mine) };
+    assign(tx, ws, &t, Some(who.id))?;
     tx.execute(
         "UPDATE tasks SET hand=?,updated_at=? WHERE id=?",
         params![serde_json::to_string(&hand)?, tx.now, t.id],

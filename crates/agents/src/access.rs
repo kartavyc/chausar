@@ -19,8 +19,9 @@ use std::sync::Arc;
 pub(crate) const ACCESS_CHANGED: &str = "The owner changed which agents this person can use.";
 pub(crate) const MIGRATION: &str = include_str!("access.sql");
 
-/// Tools scoped to the current run. The model cannot use a visible agent as a proxy for other data.
-pub(crate) const TOOLS: &[&str] = &["messages.ask", "runs.goal", "runs.plan", "runs.report"];
+/// Run tools and new tasks for teammates the requesters can use.
+pub(crate) const TOOLS: &[&str] =
+    &["messages.ask", "runs.goal", "runs.plan", "runs.report", "tasks.delegate"];
 
 /// The least these people may do with `agent`. Without any choice it is everything.
 fn level(tx: &Tx, ws: &str, people: &[String], agents: &[String]) -> Result<AgentLevel> {
@@ -107,17 +108,32 @@ pub(crate) fn check_caller(tx: &Tx, ws: &str, agents: &[String]) -> Result<()> {
     agents.iter().try_for_each(|a| check(tx, ws, &who, a))
 }
 /// An agent by id or name, for work the caller gives it. The kernel only sees ids go by.
-pub(crate) fn find(tx: &Tx, ws: &str, who: &str) -> Result<Agent> {
+pub(crate) fn find(tx: &Tx, ws: &str, who: &str, people: &[String]) -> Result<Agent> {
     let a = agent::find(tx, ws, who)?;
-    check(tx, ws, &caller(tx), &a.id)?;
+    if let Err(e) = check(tx, ws, people, &a.id) {
+        // A name the member cannot use must have the same response as a missing one.
+        if e.code == chausar_kernel::Code::NotFound {
+            return Err(Error::not_found("agent", who).recovery("See who is here with agents.list."));
+        }
+        return Err(e);
+    }
     Ok(a)
 }
 
-/// Every device with a hand in a run.
+/// Include people who joined ancestors after this run started. The initiating actor
+/// also links a delayed task to its source when that source has already ended.
 pub(crate) fn of_run(c: &Connection, run_id: &str) -> Result<Vec<String>> {
-    let list: Option<String> =
-        c.query_row("SELECT people FROM runs WHERE id=?", [run_id], |r| r.get(0)).optional()?;
-    Ok(list.map(|s| serde_json::from_str(&s)).transpose()?.unwrap_or_default())
+    let mut q = c.prepare_cached(
+        "WITH RECURSIVE line(id, workspace, parent, actor, people) AS (
+            SELECT id, workspace_id, parent_run_id, actor, people FROM runs WHERE id=?1
+            UNION SELECT r.id, r.workspace_id, r.parent_run_id, r.actor, r.people
+              FROM line JOIN runs r ON r.workspace_id=line.workspace
+               AND (r.id=line.parent OR (line.actor->>'$.kind'='agent' AND r.id=line.actor->>'$.run_id'))
+        ) SELECT person.value FROM line, json_each(line.people) person
+          UNION SELECT actor->>'$.device_id' FROM line WHERE actor->>'$.kind'='person'
+          ORDER BY 1",
+    )?;
+    Ok(q.query_map([run_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
 pub(crate) struct RunContributor {
@@ -387,10 +403,11 @@ mod tests {
         assert_eq!(once.clone().for_chosen(), once);
     }
     #[test]
-    fn work_for_someone_limited_reaches_no_other_agent() {
+    fn work_for_someone_limited_can_only_delegate_via_a_task() {
         let hand = Hand::owner().for_chosen();
         for t in [
-            "tasks.delegate",
+            "tasks.create",
+            "tasks.update",
             "tasks.list",
             "agents.message",
             "agents.list",
@@ -405,6 +422,7 @@ mod tests {
         ] {
             assert!(!crate::only::within(hand.tools.as_deref(), t), "{t}");
         }
+        assert!(crate::only::within(hand.tools.as_deref(), "tasks.delegate"));
         assert!(crate::only::within(hand.tools.as_deref(), "runs.report"));
         assert!(!crate::only::within(hand.tools.as_deref(), "objects.query"));
     }
