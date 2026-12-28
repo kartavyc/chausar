@@ -15,8 +15,10 @@ const hindi = async (page: import("@playwright/test").Page) =>
   });
 
 async function propose(page: import("@playwright/test").Page, words: string) {
-  await page.getByRole("textbox").first().fill(words);
-  await page.keyboard.press("Enter");
+  const prompt = page.getByRole("textbox", { name: "Ask Chausar to do something" });
+  await prompt.fill(words);
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+  await prompt.press("Enter");
 }
 
 test("a newer version an agent proposes is read against the one in use, reworded and accepted", async ({

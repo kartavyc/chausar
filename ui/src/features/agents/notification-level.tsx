@@ -105,6 +105,7 @@ function NotificationEditor({ agent, allowed }: { agent: Agent; allowed: boolean
         </p>
         <div className="-mx-2">
           <Choices<Notify>
+            key={saved}
             label={t("When it may tell you")}
             value={query.error ? undefined : level}
             onChange={(level) => {
