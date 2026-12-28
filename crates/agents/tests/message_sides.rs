@@ -104,8 +104,12 @@ async fn two_message_links_survive_restart_and_parent_clear_removes_both_histori
 
 #[tokio::test(flavor = "multi_thread")]
 async fn only_the_creator_can_discover_read_or_send_in_a_private_side_chat() {
-    let (home, clock, brain, world) =
-        (testkit::temp_home(), Clock::manual(testkit::START), Scripted::echo(), Arc::new(World::default()));
+    let (home, clock, brain, world) = (
+        testkit::temp_home(),
+        Clock::manual(testkit::START),
+        Scripted::new([Step::Hang]),
+        Arc::new(World::default()),
+    );
     let mut all = modules(&brain, &world);
     all.push(Box::new(chausar_server::ServerModule::default()));
     let k = testkit::open(home.clone(), clock.clone(), all);
@@ -125,7 +129,8 @@ async fn only_the_creator_can_discover_read_or_send_in_a_private_side_chat() {
     };
     let (mina, ravi, devi) =
         (person("Mina", Role::Member), person("Ravi", Role::Member), person("Devi", Role::Viewer));
-    let parent = d.ok("conversations.create", json!({})).await;
+    let agent = d.agent("Archivist").await;
+    let parent = d.ok("conversations.create", json!({"agent_ids": [agent]})).await;
     let cid = id(&parent);
     let anchor = source(&d, &cid, "The shared opening message.").await;
     let input = request(&parent, &anchor, "Private Mina branch");
@@ -136,6 +141,15 @@ async fn only_the_creator_can_discover_read_or_send_in_a_private_side_chat() {
         .await
         .unwrap();
     let msg = text(&sent, "message_id");
+    d.turns(1).await;
+    let preview = d.ok("agents.remove_preview", json!({"id":agent})).await;
+    let shown = preview["shown"].as_array().unwrap();
+    for label in ["Private chats kept", "Private replies stopped"] {
+        assert!(shown.iter().any(|line| line["label"] == label && line["text"] == "1"), "{preview}");
+    }
+    for hidden in [&side[..], "Private Mina branch", "minaprivatefixture"] {
+        assert!(!preview.to_string().contains(hidden), "{preview}");
+    }
     for other in [d.owner(), ravi, devi] {
         assert_eq!(other.call(SIDES, json!({"id":cid})).await.unwrap(), json!([]));
         assert!(!other.call("conversations.list", json!({})).await.unwrap().to_string().contains(&side));

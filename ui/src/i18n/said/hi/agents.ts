@@ -47,6 +47,8 @@ export const hi: Words = {
     "Chausar अपने खाली अस्थायी फ़ोल्डर हटाने की फिर से कोशिश करता है। जिन फ़ोल्डरों में फ़ाइलें हैं, वे बने रहते हैं।",
   "Chausar checks this list again before deleting the agent.":
     "एजेंट हटाने से पहले Chausar इस सूची को फिर जाँचता है।",
+  "Private chats kept": "बनी रहने वाली निजी चैट",
+  "Private replies stopped": "रुकने वाले निजी जवाब",
   "Chat kept": "चैट बनी रहेगी",
   "Temporary folders": "अस्थायी फ़ोल्डर",
   Removed: "हटाया जाएगा",

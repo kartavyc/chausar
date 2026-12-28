@@ -241,8 +241,20 @@ pub(crate) fn agent_removal(db: &Connection, a: &Agent) -> Result<AgentRemoval> 
         Shown::new("Removed", "The agent’s profile and settings, including its instructions."),
     ];
     let runs = crate::access::contributor_work(db, &a.workspace_id, id, None)?;
-    for (_, title) in &runs {
-        out.push(Shown::new("Work stopped", title));
+    // An owner can stop a contributor without being a reader of the conversation.
+    // Keep binding the review to the run IDs, but never show a private prompt as a title.
+    let mut private_runs = 0;
+    let mut run_chat = db.prepare_cached("SELECT conversation_id FROM runs WHERE id=?")?;
+    for (run, title) in &runs {
+        let chat: String = run_chat.query_row([run], |row| row.get(0))?;
+        if crate::queue::openai::private_chat(db, &chat)? {
+            private_runs += 1;
+        } else {
+            out.push(Shown::new("Work stopped", title));
+        }
+    }
+    if private_runs > 0 {
+        out.push(Shown::new("Private replies stopped", private_runs.to_string()));
     }
     for r in routines(db, &a.workspace_id, id) {
         out.push(Shown::new(
@@ -266,9 +278,17 @@ pub(crate) fn agent_removal(db: &Connection, a: &Agent) -> Result<AgentRemoval> 
     ));
     // Bind the identities as well as the reviewed titles, which can be identical.
     let kept_ids: Vec<_> = kept.iter().map(|chat| &chat.id).collect();
+    let mut private_chats = 0;
     for chat in &kept {
+        if crate::queue::openai::private_chat(db, &chat.id)? {
+            private_chats += 1;
+            continue;
+        }
         let title = if chat.title.trim().is_empty() { "A conversation without a title" } else { &chat.title };
         out.push(Shown::new("Chat kept", title));
+    }
+    if private_chats > 0 {
+        out.push(Shown::new("Private chats kept", private_chats.to_string()));
     }
     #[cfg(unix)]
     out.push(Shown::new(
