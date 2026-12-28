@@ -20,6 +20,7 @@ import {
   confirm,
 } from "@/kit";
 import { useCan, useOwner } from "@/shell/role";
+import { AgentTemplateParts, useAgentTemplateParts, type TemplateSelection } from "./agent-template-parts";
 import { Rows } from "./rows";
 import { useOwnItems } from "./sources";
 import { kindName } from "./words";
@@ -273,13 +274,36 @@ export function SubmissionDialog({ close, agent }: { close: () => void; agent?: 
   const [item, setItem] = useState<string | null>(agent ?? null);
   const [version, setVersion] = useState("1.0.0");
   const [changes, setChanges] = useState("");
-  const { choices, query } = useOwnItems(kind);
+  const [selection, setSelection] = useState<TemplateSelection>({});
+  const { choices, query, agents } = useOwnItems(kind);
+  const shareable = agents?.filter((a) => a.state === "active" && !a.hidden && !a.lead) ?? [];
+  const agentChoices = shareable.map(({ id, name }) => ({ value: id, label: name }));
+  const selectedAgent = kind === "agent" ? shareable.find((a) => a.id === item) : undefined;
+  const options = useAgentTemplateParts(selectedAgent);
+  const items = kind === "agent" ? agentChoices : choices;
   const preview = useAction("market.share_preview");
   const submit = useAction("market.submit", {
     onSuccess: close,
   });
   const pending = preview.isPending || submit.isPending;
-  const valid = item && choices.some((c) => c.value === item) && changes.trim() && version.trim();
+  const valid = item && items.some((c) => c.value === item) && changes.trim() && version.trim();
+  function previewFiles() {
+    if (!item || !valid) return;
+    const skill_ids = options.skills.data
+      ?.filter(({ id }) => selection.skill_ids?.includes(id))
+      .map(({ id }) => id);
+    const routine_ids = options.routines.data
+      ?.filter(({ id }) => selection.routine_ids?.includes(id))
+      .map(({ id }) => id);
+    preview.mutate({
+      kind,
+      item,
+      version: version.trim(),
+      changes: changes.trim(),
+      ...(selectedAgent && skill_ids?.length ? { skill_ids } : {}),
+      ...(selectedAgent && routine_ids?.length ? { routine_ids } : {}),
+    });
+  }
   return (
     <Dialog
       open
@@ -305,14 +329,7 @@ export function SubmissionDialog({ close, agent }: { close: () => void; agent?: 
             </Button>
           </>
         ) : (
-          <Button
-            kind="primary"
-            busy={pending}
-            disabled={!valid}
-            onClick={() =>
-              item && preview.mutate({ kind, item, version: version.trim(), changes: changes.trim() })
-            }
-          >
+          <Button kind="primary" busy={pending} disabled={!valid} onClick={previewFiles}>
             {t("Preview files")}
           </Button>
         )
@@ -332,6 +349,7 @@ export function SubmissionDialog({ close, agent }: { close: () => void; agent?: 
               onChange={(v) => {
                 setKind(v);
                 setItem(null);
+                setSelection({});
               }}
               options={kinds.map((k) => ({ value: k, label: kindName(k) }))}
             />
@@ -342,16 +360,22 @@ export function SubmissionDialog({ close, agent }: { close: () => void; agent?: 
             <Field
               label={t("Which")}
               hint={
-                !query.isPending && !choices.length ? t("There are none of this kind here yet.") : undefined
+                !query.isPending && !items.length ? t("There are none of this kind here yet.") : undefined
               }
             >
               <Select<string>
                 value={item}
-                disabled={!choices.length || pending}
-                onChange={setItem}
-                options={choices}
+                disabled={!items.length || pending}
+                onChange={(id) => {
+                  setItem(id);
+                  setSelection({});
+                }}
+                options={items}
               />
             </Field>
+          )}
+          {selectedAgent && (
+            <AgentTemplateParts options={options} selection={selection} onChange={setSelection} />
           )}
           <Field label={t("Version")} hint={t("For an update, increase the number, for example to 1.0.1.")}>
             <Input maxLength={32} value={version} onChange={(e) => setVersion(e.target.value)} />

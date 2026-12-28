@@ -35,4 +35,12 @@ describe("the marketplace's own words", () => {
       ),
     ).toMatch(/साझा फ़ाइलों के लिए मान्य टेक्स्ट/);
   });
+  it("localises the agent template choices and what recipients get", () => {
+    prefs.set({ ...prefs.get(), language: "hi" });
+    expect(t("Skills to include")).toBe("शामिल करने के लिए हुनर");
+    expect(t("Routines to include")).toBe("शामिल करने के लिए नियमित काम");
+    expect(t("Recipients receive drafts to review and accept.")).toMatch(/मसौदे.*स्वीकार/);
+    expect(t("Recipients receive these routines paused.")).toMatch(/रुके रहेंगे/);
+    expect(t("Choose up to {count}.", { count: 32 })).toBe("ज़्यादा से ज़्यादा 32 चुनें।");
+  });
 });

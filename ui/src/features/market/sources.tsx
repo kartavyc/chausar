@@ -260,7 +260,7 @@ export function useOwnItems(kind: Own | "playbook") {
           : kind === "workflow"
             ? (flows.data?.workflows ?? []).map((w) => ({ value: w.id, label: w.title }))
             : (boards.data ?? []).map((d) => ({ value: d.id, label: d.title }));
-  return { choices, query };
+  return { choices, query, agents: agents.data };
 }
 
 /** Share one of your own as a file, signed with your key when you made one. */

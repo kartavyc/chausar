@@ -382,6 +382,7 @@ export function NextButton({ next, leave }: { next: Next; leave?: () => void }) 
 /** Where a part an install made is opened, by the kind its id says it is. */
 function where(id: string): (() => void) | null {
   if (id.startsWith("agt_")) return () => openPanel("agent", id);
+  if (id.startsWith("rtn_")) return () => openPanel("routine", id);
   if (id.startsWith("wfl_")) return () => go(`/workflows/${id}`);
   if (id.startsWith("dsh_")) return () => go(`/dashboards/${id}`);
   if (id.startsWith("mcp_")) return () => openPanel("mcp", id);

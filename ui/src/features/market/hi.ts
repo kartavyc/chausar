@@ -316,6 +316,11 @@ export const hi = {
   "I checked the files, permissions and rights to share this version.":
     "मैंने फ़ाइलें, अनुमतियाँ और यह संस्करण साझा करने के अधिकार जाँच लिए हैं।",
   "New submission": "समीक्षा के लिए भेजें",
+  "Skills to include": "शामिल करने के लिए हुनर",
+  "Recipients receive drafts to review and accept.": "पाने वालों को मसौदे मिलेंगे, जिन्हें वे जाँचकर स्वीकार कर सकते हैं।",
+  "Routines to include": "शामिल करने के लिए नियमित काम",
+  "Recipients receive these routines paused.": "पाने वालों के लिए ये नियमित काम रुके रहेंगे।",
+  "Choose up to {count}.": "ज़्यादा से ज़्यादा {count} चुनें।",
   "No new installs. Existing copies will keep working.": "अब इसे इंस्टॉल नहीं कर सकेंगे। मौजूदा प्रतियाँ चलती रहेंगी।",
   "No shared versions are available yet.": "अभी कोई साझा संस्करण उपलब्ध नहीं है।",
   "Preview files": "फ़ाइलें देखें",
