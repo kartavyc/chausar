@@ -4065,9 +4065,9 @@
         "id": "RZ-172",
         "area": "Models",
         "name": "Order fallback models and decide when to switch",
-        "status": "partial",
-        "file": "crates/agents/tests/backups.rs",
-        "note": "Scripted providers exercise rate limits, a pinned agent and interruption after a tool call. Selection across multiple accounts serving the same model still needs comparison.",
+        "status": "tested",
+        "file": "ui/tests/e2e/ai-backup-order.spec.ts",
+        "note": "With three local accounts offering the same model, a rate limit selects the first eligible backup in saved order and a second rate limit advances to the next. A pinned agent waits and a policy refusal does not switch accounts. Scripted providers only.",
         "upstream": [
           "packages/adapters/src/runs/assembly/run-model-fallbacks.ts",
           "docs/models.md"
