@@ -1,5 +1,5 @@
 //! Keep only the workspace and control state needed by the native tray.
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const LIMIT: usize = 10;
 
@@ -12,8 +12,32 @@ pub(super) struct Reading {
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Session {
     pub workspace: String,
-    name: String,
     person: bool,
+}
+
+pub(super) enum Action {
+    Refresh,
+    Stale,
+    Ask,
+    Session { id: String, starts: u64, session: Session },
+}
+
+impl Action {
+    // An old menu index must never address a replacement session.
+    pub fn launch(
+        &self,
+        current: &Reading,
+        can_pick: impl FnOnce() -> bool,
+        selected: impl FnOnce(&str) -> bool,
+    ) -> Option<Value> {
+        match self {
+            Self::Ask if can_pick() => Some(json!({"screen": true})),
+            Self::Session { id, starts, session } if selected(id) && current.contains(*starts, session) => {
+                Some(json!({"workspace": session.workspace}))
+            }
+            _ => None,
+        }
+    }
 }
 
 impl Reading {
@@ -37,14 +61,10 @@ impl Reading {
                     Some("agent") => false,
                     _ => continue,
                 };
-                let Some(name) = spaces
-                    .iter()
-                    .find(|space| space["id"] == id && space["state"] == "active")
-                    .and_then(|space| space["name"].as_str())
-                else {
+                if !spaces.iter().any(|space| space["id"] == id && space["state"] == "active") {
                     continue;
-                };
-                sessions.push(Session { workspace: id.into(), name: menu_name(name), person });
+                }
+                sessions.push(Session { workspace: id.into(), person });
                 if sessions.len() == LIMIT {
                     break;
                 }
@@ -59,19 +79,16 @@ impl Reading {
 }
 
 impl Session {
-    pub fn label(&self, hindi: bool) -> String {
+    pub fn label(&self, index: usize, hindi: bool) -> String {
         let state = match (self.person, hindi) {
             (true, false) => "Handed to you",
             (false, false) => "An agent is in control",
             (true, true) => "आपको सौंपा गया",
             (false, true) => "नियंत्रण एक एजेंट के पास है",
         };
-        let name = match (self.name.is_empty(), hindi) {
-            (true, false) => "Workspace",
-            (true, true) => "कार्यस्थान",
-            (false, _) => &self.name,
-        };
-        format!("{name} · {state}")
+        // Even a verified workspace name can identify a client on a shared display.
+        let title = if hindi { "सत्र" } else { "Session" };
+        format!("{title} {} · {state}", index + 1)
     }
 }
 
@@ -101,7 +118,6 @@ pub(super) fn menu_name(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn shows_only_active_workspaces_and_control_states_with_safe_labels() {
@@ -126,8 +142,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(reading.sessions.len(), 2);
-        assert_eq!(reading.sessions[0].label(false), "A && B Office · An agent is in control");
-        assert_eq!(reading.sessions[1].label(true), "दुकान · आपको सौंपा गया");
+        assert_eq!(reading.sessions[0].label(0, false), "Session 1 · An agent is in control");
+        assert_eq!(reading.sessions[1].label(1, true), "सत्र 2 · आपको सौंपा गया");
     }
 
     #[test]
@@ -154,7 +170,7 @@ mod tests {
                 "space_8", "space_9"
             ]
         );
-        assert_eq!(reading.sessions[0].label(true), "Room 0 · नियंत्रण एक एजेंट के पास है");
+        assert_eq!(reading.sessions[0].label(0, true), "सत्र 1 · नियंत्रण एक एजेंट के पास है");
     }
 
     #[test]
@@ -168,6 +184,34 @@ mod tests {
         status["view_role"] = json!("host");
         assert!(Reading::read(&status, || None).is_none());
         assert!(Reading::read(&status, || Some(json!([]))).unwrap().sessions.is_empty());
+    }
+
+    #[test]
+    fn refresh_and_stale_clicks_never_launch_and_only_fixed_destinations_can_open() {
+        let current = Reading::read(
+            &json!({"view_role":"host","starts":2,"active":[
+                {"workspace_id":"shop","state":"person","app":"private","path":"https://example.test"}
+            ]}),
+            || Some(json!([{"id":"shop","state":"active","name":"Private client"}])),
+        )
+        .unwrap();
+        for action in [Action::Refresh, Action::Stale] {
+            assert!(action.launch(&current, || true, |_| true).is_none());
+        }
+        assert!(Action::Ask.launch(&current, || false, |_| true).is_none());
+        assert_eq!(Action::Ask.launch(&current, || true, |_| false), Some(json!({"screen": true})));
+        let click = Action::Session {
+            id: "tray-session-1-0".into(),
+            starts: 2,
+            session: current.sessions[0].clone(),
+        };
+        assert!(click.launch(&current, || true, |_| false).is_none());
+        assert_eq!(
+            click.launch(&current, || false, |id| id == "tray-session-1-0"),
+            Some(json!({"workspace":"shop"}))
+        );
+        let replacement = Reading { starts: 3, ..current };
+        assert!(click.launch(&replacement, || true, |_| true).is_none());
     }
 
     #[test]

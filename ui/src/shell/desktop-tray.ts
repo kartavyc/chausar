@@ -1,5 +1,5 @@
 import { workspaceHere } from "@/engine";
-import { currentServer, isOwnComputer, servers } from "@/engine/servers";
+import { currentServer, isOwnComputer, servers, windowComputer } from "@/engine/servers";
 import { openWorkspaceResult } from "@/features/agents/open-computer";
 import { go } from "./router";
 import { canPickScreen } from "./screen-picker";
@@ -21,7 +21,8 @@ export function openDesktopTray() {
   if (
     !window.__CHAUSAR_TRAY_WINDOW__ ||
     !launch ||
-    !host ||
+    Object.keys(launch).length !== 1 ||
+    host?.platform !== "desktop" ||
     !server ||
     !isOwnComputer(server.url) ||
     host.url !== server.url ||
@@ -30,6 +31,17 @@ export function openDesktopTray() {
     return;
   if (launch.screen === true && canPickScreen()) {
     window.__CHAUSAR_TRAY_SCREEN__ = true;
+    // Revoking or changing this login ends the tray prompt. Returning to the
+    // same address must not re-arm it on a different connection.
+    const changed = () => {
+      const active = currentServer(servers.get());
+      if (active?.url === host.url && active.token === host.token) return;
+      delete window.__CHAUSAR_TRAY_SCREEN__;
+      stopSelection();
+      stopServers();
+    };
+    const stopSelection = windowComputer.subscribe(changed);
+    const stopServers = servers.subscribe(changed);
     go("/chat/new", { replace: true });
   } else if (typeof launch.workspace === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(launch.workspace)) {
     openWorkspaceResult(

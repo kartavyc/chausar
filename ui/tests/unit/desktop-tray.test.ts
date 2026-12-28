@@ -39,10 +39,11 @@ async function openWindow(
     removeItem: (key: string) => storage.delete(key),
   });
   vi.stubGlobal("window", view);
-  const { addServer, boot, currentServer, servers } = await import("@/engine/servers");
+  const { addServer, boot, currentServer, servers, openServer, removeServer } =
+    await import("@/engine/servers");
   addServer(remote);
   const { openDesktopTray } = await import("@/shell/desktop-tray");
-  return { view, boot, currentServer, servers, openDesktopTray };
+  return { view, boot, currentServer, servers, openDesktopTray, openServer, removeServer };
 }
 
 afterEach(() => {
@@ -87,4 +88,33 @@ it("ignores links, invalid workspace IDs and native requests on a different engi
   other.openDesktopTray();
   expect(other.view.location.pathname).toBe("/");
   expect(rememberHere).not.toHaveBeenCalled();
+});
+
+it.each(["switch", "revoke"])("ends the screen prompt on a login %s", async (change) => {
+  const tray = await openWindow({ screen: true });
+  tray.boot({ windowOnly: true });
+  tray.openDesktopTray();
+  expect(tray.view.__CHAUSAR_TRAY_SCREEN__).toBe(true);
+  if (change === "switch") tray.openServer("remote.example.test");
+  else tray.removeServer("127.0.0.1:4680");
+  expect(tray.view.__CHAUSAR_TRAY_SCREEN__).toBeUndefined();
+  tray.boot({ windowOnly: true });
+  tray.openDesktopTray();
+  expect(tray.view.__CHAUSAR_TRAY_SCREEN__).toBeUndefined();
+  expect(tray.view.__TAURI__.core.invoke).not.toHaveBeenCalled();
+});
+
+it("never falls back to another destination or replays a failed screen request", async () => {
+  for (const launch of [{ screen: true, workspace: "selected" }, { screen: true }]) {
+    const tray = await openWindow(launch);
+    tray.boot({ windowOnly: true });
+    tray.view.__CHAUSAR_SCREEN_PICKER__ = false;
+    tray.openDesktopTray();
+    tray.view.__CHAUSAR_SCREEN_PICKER__ = true;
+    tray.openDesktopTray();
+    expect(tray.view.location.pathname).toBe("/");
+    expect(tray.view.__CHAUSAR_TRAY_SCREEN__).toBe(false);
+    expect(tray.view.__TAURI__.core.invoke).not.toHaveBeenCalled();
+    expect(rememberHere).not.toHaveBeenCalled();
+  }
 });

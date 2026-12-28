@@ -8,7 +8,7 @@ mod sessions;
 
 use crate::engine::{Conn, Engine};
 use serde_json::{Value, json};
-use sessions::{Reading, Session};
+use sessions::{Action, Reading, Session};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -33,6 +33,7 @@ const STEPS: [&[u8]; 4] = [
 /// 320 ms move plus a rest: about two steps a second.
 const STEP: Duration = Duration::from_millis(500);
 const SESSION_ITEM: &str = "tray-session-";
+const REFRESH: &str = "tray-refresh-sessions";
 const MAX_AGE: Duration = Duration::from_secs(10);
 
 struct Snapshot {
@@ -60,6 +61,7 @@ struct MenuState {
 struct ComputerMenu {
     list: Submenu<Wry>,
     ask: MenuItem<Wry>,
+    refresh: MenuItem<Wry>,
     state: Mutex<MenuState>,
 }
 
@@ -68,8 +70,11 @@ fn text(hindi: bool, en: &'static str, hi: &'static str) -> &'static str {
 }
 
 pub fn install(app: &AppHandle, ask: MenuItem<Wry>) -> tauri::Result<Submenu<Wry>> {
-    let list = Submenu::with_id(app, "tray-computer", "Computer use sessions unavailable", false)?;
-    app.manage(ComputerMenu { list: list.clone(), ask, state: Mutex::default() });
+    let list = Submenu::with_id(app, "tray-computer", "Computer use sessions unavailable", true)?;
+    let refresh = MenuItem::with_id(app, REFRESH, "Refresh sessions", true, None::<&str>)?;
+    list.append(&refresh)?;
+    ask.set_enabled(false)?;
+    app.manage(ComputerMenu { list: list.clone(), ask, refresh, state: Mutex::default() });
     Ok(list)
 }
 
@@ -85,11 +90,11 @@ impl ComputerMenu {
         let _ = self.list.set_text(title);
     }
 
-    fn replace(&self, app: &AppHandle, next: Option<Snapshot>, checked: Instant) -> tauri::Result<()> {
+    fn replace(&self, app: &AppHandle, next: Option<Snapshot>, checked: Instant) -> tauri::Result<bool> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         // A poll already in flight cannot bring back rows after a newer check cleared them.
         if state.last_checked.is_some_and(|latest| checked < latest) {
-            return Ok(());
+            return Ok(false);
         }
         state.last_checked = Some(checked);
         let same = match (&state.snapshot, &next) {
@@ -101,11 +106,12 @@ impl ComputerMenu {
         };
         if same && !state.dirty {
             state.snapshot = next;
-            return Ok(());
+            return Ok(state.snapshot.is_some());
         }
         state.snapshot = None;
         state.dirty = true;
         state.generation = state.generation.wrapping_add(1);
+        self.ask.set_enabled(false)?;
         self.list.set_enabled(false)?;
         self.heading(&state);
         for item in self.list.items()? {
@@ -114,15 +120,17 @@ impl ComputerMenu {
         if let Some(snapshot) = &next {
             for (index, session) in snapshot.reading.sessions.iter().enumerate() {
                 let id = format!("{SESSION_ITEM}{}-{index}", state.generation);
-                let item = MenuItem::with_id(app, id, session.label(state.hindi), true, None::<&str>)?;
+                let item = MenuItem::with_id(app, id, session.label(index, state.hindi), true, None::<&str>)?;
                 self.list.append(&item)?;
             }
-            self.list.set_enabled(!snapshot.reading.sessions.is_empty())?;
         }
+        self.list.append(&self.refresh)?;
+        self.list.set_enabled(true)?;
+        self.ask.set_enabled(next.is_some() && crate::screen::available())?;
         state.snapshot = next;
         state.dirty = false;
         self.heading(&state);
-        Ok(())
+        Ok(state.snapshot.is_some())
     }
 
     fn selected(&self, app: &AppHandle, id: &str) -> Option<(Arc<Conn>, u64, Session)> {
@@ -155,27 +163,37 @@ fn set_language(app: &AppHandle, hindi: bool) {
     }
     state.hindi = hindi;
     let _ = menu.ask.set_text(text(hindi, "Ask about screen…", "स्क्रीन के बारे में पूछें…"));
+    let _ = menu.refresh.set_text(text(hindi, "Refresh sessions", "सत्र फिर से जाँचें"));
     menu.heading(&state);
     if let (Some(snapshot), Ok(items)) = (&state.snapshot, menu.list.items()) {
-        for (row, item) in snapshot.reading.sessions.iter().zip(items) {
+        for (index, (row, item)) in snapshot.reading.sessions.iter().zip(items).enumerate() {
             if let Some(item) = item.as_menuitem() {
-                let _ = item.set_text(row.label(hindi));
+                let _ = item.set_text(row.label(index, hindi));
             }
         }
     }
 }
 
-fn reading(engine: &Engine, connection: &Arc<Conn>, status: &Value) -> Option<Reading> {
-    engine.while_connected(connection, || ())?;
-    let reading = Reading::read(status, || engine.call("workspaces.list", json!({})))?;
-    engine.while_connected(connection, || reading)
+fn snapshot(
+    engine: &Engine,
+    connection: Option<Arc<Conn>>,
+    status: Option<&Value>,
+    checked: Instant,
+) -> Option<Snapshot> {
+    let connection = connection?;
+    engine.while_connected(&connection, || ())?;
+    let reading = Reading::read(status?, || engine.call("workspaces.list", json!({})))?;
+    // Recheck after both reads. A lock or disconnect while reading wins.
+    #[cfg(desktop)]
+    if !crate::screen_key::unlocked() {
+        return None;
+    }
+    engine.while_connected(&connection, || ())?;
+    Some(Snapshot { connection, reading, checked })
 }
 
 pub fn observe(app: &AppHandle, connection: Option<Arc<Conn>>, status: Option<&Value>, checked: Instant) {
-    let next = connection.zip(status).and_then(|(connection, status)| {
-        let rows = reading(&app.state::<Arc<Engine>>(), &connection, status)?;
-        Some(Snapshot { connection, reading: rows, checked })
-    });
+    let next = snapshot(&app.state::<Arc<Engine>>(), connection, status, checked);
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
         let next = next.filter(|s| s.current(&a));
@@ -200,69 +218,97 @@ fn expire(app: &AppHandle) {
 }
 
 pub fn open_session(app: &AppHandle, id: &str) -> bool {
-    if !id.starts_with(SESSION_ITEM) {
+    if id == REFRESH {
+        check(app, app.state::<Arc<Engine>>().connection(), Action::Refresh);
+    } else if id.starts_with(SESSION_ITEM) {
+        let menu = app.state::<ComputerMenu>();
+        let Some((connection, starts, session)) = menu.selected(app, id) else {
+            check(app, app.state::<Arc<Engine>>().connection(), Action::Stale);
+            return true;
+        };
+        check(app, Some(connection), Action::Session { id: id.into(), starts, session });
+    } else {
         return false;
     }
-    let Some((connection, starts, session)) = app.state::<ComputerMenu>().selected(app, id) else {
-        return true;
-    };
-    let id = id.to_owned();
-    let app = app.clone();
-    std::thread::spawn(move || {
-        let checked = Instant::now();
-        let engine = app.state::<Arc<Engine>>();
-        let valid = engine.while_connected(&connection, || ()).is_some()
-            && engine
-                .call("computer.sessions", json!({}))
-                .and_then(|status| reading(&engine, &connection, &status))
-                .is_some_and(|current| current.contains(starts, &session));
-        let finished = Instant::now();
-        let a = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            let menu = a.state::<ComputerMenu>();
-            if menu.selected(&a, &id).is_none() {
-                return;
-            }
-            if valid
-                && checked.elapsed() < MAX_AGE
-                && open(&a, &connection, json!({"workspace": session.workspace}))
-            {
-                return;
-            }
-            let _ = menu.replace(&a, None, finished);
-            let hindi = menu.state.lock().unwrap_or_else(|e| e.into_inner()).hindi;
-            a.dialog()
-                .message(text(
-                    hindi,
-                    "Could not open this session. Open the tray again to check current sessions.",
-                    "यह सत्र नहीं खुल सका। मौजूदा सत्र देखने के लिए ट्रे फिर से खोलें।",
-                ))
-                .title(text(hindi, "Computer use", "कंप्यूटर उपयोग"))
-                .kind(MessageDialogKind::Info)
-                .show(|_| {});
-        });
-    });
     true
 }
 
 #[cfg(desktop)]
 pub fn ask(app: &AppHandle) {
-    if !crate::screen::available() {
-        return;
+    if crate::screen::available() {
+        let menu = app.state::<ComputerMenu>();
+        let connection = menu.state.lock().ok().and_then(|state| {
+            let snapshot = state.snapshot.as_ref()?;
+            snapshot.current(app).then(|| snapshot.connection.clone())
+        });
+        check(app, connection, Action::Ask);
     }
-    if app.state::<Arc<Engine>>().connection().is_some_and(|conn| open(app, &conn, json!({"screen": true}))) {
-        return;
+}
+
+// A manual check refreshes the same menu as a poll. It never grants control,
+// takes a screenshot or follows a destination from the engine.
+fn check(app: &AppHandle, connection: Option<Arc<Conn>>, action: Action) {
+    let app = app.clone();
+    let checked = Instant::now();
+    if matches!(action, Action::Refresh) {
+        let _ = app.state::<ComputerMenu>().refresh.set_enabled(false);
     }
-    let hindi = app.state::<ComputerMenu>().state.lock().unwrap_or_else(|e| e.into_inner()).hindi;
-    app.dialog()
-        .message(text(
-            hindi,
-            "Open Chausar and wait for this computer to connect. Then try again.",
-            "Chausar खोलें और इस कंप्यूटर के जुड़ने का इंतज़ार करें। फिर कोशिश करें।",
-        ))
-        .title(text(hindi, "Ask about screen", "स्क्रीन के बारे में पूछें"))
-        .kind(MessageDialogKind::Info)
-        .show(|_| {});
+    std::thread::spawn(move || {
+        let engine = app.state::<Arc<Engine>>();
+        let status = connection
+            .as_ref()
+            .and_then(|conn| engine.while_connected(conn, || ()))
+            .and_then(|()| engine.call("computer.sessions", json!({})));
+        let next = snapshot(&engine, connection, status.as_ref(), checked);
+        let a = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let menu = a.state::<ComputerMenu>();
+            if matches!(action, Action::Refresh) {
+                let _ = menu.refresh.set_enabled(true);
+            }
+            let next = next.filter(|s| s.current(&a));
+            let destination = next.as_ref().and_then(|s| {
+                let launch = action.launch(&s.reading, crate::screen::available, |id| menu.selected(&a, id).is_some())?;
+                Some((s.connection.clone(), launch))
+            });
+            let current = menu.replace(&a, next, checked).unwrap_or(false);
+            if current {
+                if matches!(action, Action::Refresh) {
+                    return;
+                }
+                if let Some((conn, launch)) = destination
+                    && open(&a, &conn, launch)
+                {
+                    return;
+                }
+            }
+            let hindi = menu.state.lock().unwrap_or_else(|e| e.into_inner()).hindi;
+            let message = if !current {
+                text(
+                    hindi,
+                    "Unlock this computer and check that Chausar is connected. Then refresh sessions in the tray.",
+                    "इस कंप्यूटर का लॉक खोलें और जाँचें कि Chausar जुड़ा है। फिर ट्रे में सत्र फिर से जाँचें।",
+                )
+            } else if matches!(action, Action::Ask) {
+                text(
+                    hindi,
+                    "Could not open a screen question. Try again from the tray.",
+                    "स्क्रीन के बारे में सवाल नहीं खुल सका। ट्रे से फिर कोशिश करें।",
+                )
+            } else {
+                text(
+                    hindi,
+                    "This session changed or could not be opened. Check the tray again.",
+                    "यह सत्र बदल गया है या खुल नहीं सका। ट्रे फिर से जाँचें।",
+                )
+            };
+            a.dialog()
+                .message(message)
+                .title(text(hindi, "Computer use", "कंप्यूटर उपयोग"))
+                .kind(MessageDialogKind::Info)
+                .show(|_| {});
+        });
+    });
 }
 
 fn open(app: &AppHandle, connection: &Arc<Conn>, launch: Value) -> bool {

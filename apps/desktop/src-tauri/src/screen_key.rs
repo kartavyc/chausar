@@ -51,6 +51,16 @@ pub async fn screen_shortcut(
     }
 }
 
+// Probe on a worker, never the menu thread. This checks the login session
+// only, without registering a shortcut or asking for screen recording access.
+#[cfg(any(target_os = "linux", windows))]
+pub(crate) use crate::screen::unlocked;
+
+#[cfg(target_os = "macos")]
+mod console;
+#[cfg(target_os = "macos")]
+pub(crate) use console::unlocked;
+
 #[tauri::command]
 pub async fn take_screen_selection(window: WebviewWindow) -> Result<tauri::ipc::Response, ()> {
     if !local(&window) {
@@ -60,9 +70,8 @@ pub async fn take_screen_selection(window: WebviewWindow) -> Result<tauri::ipc::
     {
         use tauri::Manager;
         let app = window.app_handle();
-        #[cfg(any(target_os = "linux", windows))]
         if !crate::screen::active_local(&window)
-            || !tauri::async_runtime::spawn_blocking(crate::screen::unlocked).await.unwrap_or(false)
+            || !tauri::async_runtime::spawn_blocking(unlocked).await.unwrap_or(false)
             || !crate::screen::active_local(&window)
         {
             drop(app.state::<desktop::Switch>().take(window.label()));
