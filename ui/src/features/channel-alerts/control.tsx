@@ -1,25 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
 import { useState } from "react";
+import type { ChannelAlertMode as Mode, ChannelAlertPreference as Preference } from "@/contracts";
 import { opQuery, useAction, useEngine, useHasAll, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, IconButton, Waiting } from "@/kit";
 import { useCan } from "@/shell/role";
-
-type Mode = "default" | "finished" | "quiet";
-type Preference = { mode: Mode; default_quiet: boolean; revision: string };
-
-// Match the engine contract while older checked-in declarations are available.
-interface ChannelAlertOperations {
-  "conversations.channel_alerts": { input: { id: string }; output: Preference };
-  "conversations.set_channel_alerts": {
-    input: { id: string; mode: Mode; revision: string };
-    output: Preference;
-  };
-}
-declare module "@/contracts" {
-  interface Ops extends ChannelAlertOperations {}
-}
 
 const read = "conversations.channel_alerts";
 const write = "conversations.set_channel_alerts";
