@@ -1,4 +1,4 @@
-/** What an agent did, as one line a person can read, with every step and its data on demand. */
+/** What an agent did, as one line a person can read, with every step on demand. */
 import { ChevronRight, Circle, CircleDot } from "lucide-react";
 import { useId, useState } from "react";
 import { type Message, type Part, type PlanStep, type ToolPart, useOp, useOperations } from "@/engine";
@@ -193,25 +193,18 @@ function StepList({
         onClick={() => setOverride({ live, open: !open })}
         className="-ml-1.5 flex max-w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-fg2 hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
       >
-        <span className="grid size-4 shrink-0 place-items-center">
-          {busy ? (
-            <Spinner className="text-accent-text" />
-          ) : waiting ? (
-            <StateIcon tone="needs" />
-          ) : (
-            <ChevronRight
-              size={15}
-              aria-hidden
-              className={cx("text-mute transition-transform", open && "rotate-90")}
-            />
-          )}
-        </span>
+        <ChevronRight
+          size={15}
+          aria-hidden
+          className={cx("shrink-0 text-mute motion-safe:transition-transform", open && "rotate-90")}
+        />
+        {waiting ? <StateIcon tone="needs" /> : busy && <Spinner className="text-accent-text" />}
         <span className="min-w-0">
-          <span className="flex min-w-0 items-baseline gap-2">
-            <span className="min-w-0 truncate">{summary(live ? shown : steps)}</span>
+          <span className="flex flex-wrap items-baseline gap-x-2">
+            <span className="min-w-0 truncate">{summary(live && !waiting ? shown : steps)}</span>
             {activity && (
-              <span className="shrink-0 text-xs text-mute">
-                {live && <span className="sr-only">{t("Working")} · </span>}
+              <span className="text-xs text-mute">
+                {live && !waiting && `${t("Working")} · `}
                 {tn(tools.length, "1 tool call", "{n} tool calls")}
                 {elapsed !== undefined &&
                   ` · ${elapsed < 1000 ? t("{n} ms", { n: elapsed }) : duration(elapsed)}`}
@@ -237,12 +230,18 @@ function StepList({
             {earlier > 0 && (
               <p className="text-xs text-mute">{tn(earlier, "1 earlier step", "{n} earlier steps")}</p>
             )}
-            <ol start={earlier + 1} aria-label={activity ? t("Tool activity") : undefined}>
+            <ol
+              start={earlier + 1}
+              role={activity ? "list" : undefined}
+              aria-label={activity ? t("Tool activity") : undefined}
+            >
               {(live ? shown : steps).map((s, i) =>
                 s.type === "thinking" ? (
                   <li key={i} className="py-1 text-sm text-fg2">
                     <Markdown text={s.text} />
                   </li>
+                ) : activity ? (
+                  <ActivityStep key={s.call} step={s} named={named} />
                 ) : (
                   <ToolStep key={s.call} step={s} named={named} />
                 ),
@@ -252,6 +251,40 @@ function StepList({
         )}
       </div>
     </div>
+  );
+}
+
+/** The activity list uses labels and states so inspecting it cannot expose input or an echoed result. */
+function ActivityStep({ step, named }: { step: ToolPart; named: boolean }) {
+  return (
+    <li className="flex items-start gap-2 py-0.5">
+      <StateIcon tone={toneOf[step.state]} size={14} className="mt-1" />
+      <StepWords step={step} name={named ? toolName(step.name) : undefined} />
+      <span className={cx("text-xs text-mute", step.state === "done" && "sr-only")}>
+        {t(activityState[step.state])}
+      </span>
+    </li>
+  );
+}
+
+const activityState: Record<ToolPart["state"], string> = {
+  running: "Working",
+  done: "Done",
+  failed: "Did not work",
+  waiting: "Waiting for you",
+  interrupted: "Cut short",
+};
+
+function StepWords({ step, name }: { step: ToolPart; name?: string }) {
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="block wrap-anywhere">{told(step)}</span>
+      {name && (
+        <code dir="ltr" className="block text-xs text-fg2 wrap-anywhere">
+          {name}
+        </code>
+      )}
+    </span>
   );
 }
 
@@ -270,14 +303,7 @@ function ToolStep({ step: s, named }: { step: ToolPart; named: boolean }) {
         className="-ml-1.5 flex w-full items-center gap-2 rounded-sm px-1.5 py-0.5 text-left hover:enabled:bg-hover"
       >
         <StateIcon tone={toneOf[s.state]} size={14} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate">{told(s)}</span>
-          {named && exact && (
-            <code dir="ltr" className="block text-xs text-fg2 wrap-anywhere">
-              {exact}
-            </code>
-          )}
-        </span>
+        <StepWords step={s} name={named ? exact : undefined} />
         <span className="ml-auto shrink-0 pl-3 text-xs text-mute">
           {s.state === "failed" ? t("Did not work") : s.state === "interrupted" ? t("Cut short") : null}
         </span>
