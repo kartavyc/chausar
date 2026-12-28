@@ -164,7 +164,7 @@ test("A viewer sees an empty personal recap in Hindi even when the workspace has
   await page.setViewportSize({ width: 390, height: 844 });
   await openDesktop(page, app, workspace, "hi", token);
   await page.getByRole("radio", { name: "आपकी गतिविधि का सार", exact: true }).click();
-  await page.getByLabel("इस तारीख तक", { exact: true }).fill(end);
+  await page.getByLabel("आखिरी तारीख", { exact: true }).fill(end);
   await expect(page.getByText("इस अवधि में आपकी कोई गतिविधि नहीं है।")).toBeVisible();
   await expect(page.getByRole("region", { name: "हर एजेंट की गतिविधि" })).toHaveCount(0);
 });

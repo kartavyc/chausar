@@ -23,7 +23,6 @@ export const hi = {
   "Recap presets": "सारांश की तय अवधियाँ",
   "Days to include": "कितने दिन शामिल करें",
   "Enter 1 to 366 days.": "1 से 366 तक दिन लिखें।",
-  "Through date": "इस तारीख तक",
   "Leave blank to include today.": "आज का दिन शामिल करने के लिए खाली छोड़ें।",
   "Choose a date from {first} through {today}.": "{first} से {today} के बीच की तारीख चुनें।",
   "Could not load your recap.": "आपकी गतिविधि का सार लोड नहीं हो सका।",
