@@ -204,14 +204,16 @@ export function TranscriptView({
   // A kept first row does not mean the reader is near the top.
   const nearTop = (v.calculateRange()?.startIndex ?? 99) < 12;
   useEffect(() => {
-    if (!nearTop || !messages.length || store.complete || older.busy || older.error) return;
+    // A seek owns paging until the target settles or the reader takes over.
+    // A competing prepend can show the wrong page while the seek is still pending.
+    if (hold || !nearTop || !messages.length || store.complete || older.busy || older.error) return;
     // On first paint the virtual rows still start at zero while the log moves to its opening
     // position. Fetch an older page only if the reader actually stayed near the top.
     const frame = requestAnimationFrame(() => {
       if ((v.calculateRange()?.startIndex ?? 99) < 12 && box.current) void loadOlder();
     });
     return () => cancelAnimationFrame(frame);
-  }, [nearTop, messages.length, store, older, loadOlder, v]);
+  }, [hold, nearTop, messages.length, store, older, loadOlder, v]);
 
   if (!messages.length) {
     if (latest.error)

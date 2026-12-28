@@ -93,7 +93,9 @@ export function ConversationView({
   useShortcut("mod+.", stopAll, canStop && !beside);
 
   const last = data.messages.length > 0;
-  const jumpReady = last || Boolean(data.latest.data);
+  // A pending reader has a temporary transcript. A jump started there would
+  // request the same page again when the real reader's store is mounted.
+  const jumpReady = !!data.reader && (last || data.latest.data?.length === 0);
   const reader = data.reader;
   useEffect(() => {
     if (!goTo || !jumpReady) return;

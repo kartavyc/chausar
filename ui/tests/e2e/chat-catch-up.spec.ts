@@ -253,12 +253,18 @@ test("a short group opens without controls when everything fits", async ({ app, 
 
 test("opening a link to an older page keeps newer messages unread while it loads", async ({ app, page }) => {
   const { ws, id, read, messages } = await room(app, 52);
+  let pages = 0;
   let release: (() => void) | undefined;
   await page.routeWebSocket("**/rpc", (socket) => {
     const server = socket.connectToServer();
     socket.onMessage((raw) => {
       const req = JSON.parse(raw.toString());
-      if (req.op === "messages.list" && req.input?.before && !release) {
+      if (
+        req.op === "messages.list" &&
+        req.input?.conversation_id === id &&
+        req.input.before &&
+        ++pages === 1
+      ) {
         release = () => server.send(raw);
         return;
       }
@@ -270,6 +276,7 @@ test("opening a link to an older page keeps newer messages unread while it loads
   await expect(plan(page, 52)).toBeInViewport();
   await page.waitForTimeout(350);
   expect(await read()).toBe(52);
+  expect(pages).toBe(1);
   release?.();
   await expect(plan(page, 4)).toBeInViewport();
   await expect(scrub(page)).toHaveCount(0);
