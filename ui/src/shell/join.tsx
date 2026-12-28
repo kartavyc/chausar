@@ -33,7 +33,7 @@ export function WelcomeInvites({ current, onContinue }: { current: string; onCon
             openServer(s.id);
           }}
         >
-          {isOwnComputer(s.url) ? t("This computer") : t("Open {name}", { name: s.name })}
+          {isOwnComputer(s.url) ? t("This computer") : t("Open {name}", { name: new URL(s.url).host })}
         </Button>
       ))}
       {open && <Join onClose={() => set(false)} />}

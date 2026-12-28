@@ -24,7 +24,7 @@ export type Prefs = {
   pinned: string[];
   panelWidth: number;
   listWidth: number;
-  /** Workspaces opened to look around before any AI was connected. */
+  /** Server origins opened before connecting an AI. Earlier entries are workspace IDs. */
   lookedAround: string[];
   /** When Home was last looked at, per workspace: what "finished since you left" counts from. */
   seen: Record<string, number>;

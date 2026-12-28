@@ -1,4 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
+import { desktopComputers } from "./computers";
 import { KEYS, expect, test } from "./fixtures";
 
 test("nothing is called connected before an AI has answered", async ({ page, fresh }) => {
@@ -251,4 +252,34 @@ test("first launch offers the current computer, an invitation and guided setup b
   expect(await page.locator("main").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(fresh.ai.asked).toEqual([]);
   expect(await fresh.call("devices.list", {})).toEqual([]);
+});
+
+test("exploring a saved server leaves this computer's welcome in place", async ({ page, fresh, second }) => {
+  const local = await fresh.workspace("Print shop");
+  await second.workspace("Book shop");
+  const host = new URL(second.url).host;
+  await desktopComputers(page, fresh, local, [
+    { id: host, name: "This computer", url: second.url, token: second.token },
+  ]);
+  await page.goto("http://tauri.localhost/");
+  const there = page.getByRole("button", { name: "Open " + host });
+  const here = page.getByRole("button", { name: "This computer", exact: true });
+  const remote = page.getByRole("button", { name: "Continue on " + host });
+  await there.click();
+  await expect(remote).toBeVisible();
+  await here.click();
+  await expect(there).toBeVisible();
+  await there.click();
+  await expect(remote).toBeVisible();
+  await page.getByRole("button", { name: "Look around first" }).click();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav).toBeVisible();
+  await page.reload();
+  await expect(here).toBeVisible();
+  await there.click();
+  await expect(nav).toBeVisible();
+  await expect(remote).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("chausar.prefs")!).lookedAround)).toEqual([
+    second.url,
+  ]);
 });

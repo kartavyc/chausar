@@ -22,8 +22,11 @@ import { useRole, useMay } from "@/shell/role";
 export function useFirstStart(): boolean | undefined {
   const { has, query, list } = useProviders();
   const asking = useAsking();
-  // The provider choice is shared. Switching workspaces must leave the sidebar available.
-  const started = useStore(prefs, (p) => p.lookedAround.length > 0);
+  // Providers are shared by workspaces on one server. Older builds saved the
+  // workspace ID when someone chose to explore before connecting an AI.
+  const { url } = useCurrentServer();
+  const ws = useWorkspace().id;
+  const started = useStore(prefs, (p) => p.lookedAround.includes(url) || p.lookedAround.includes(ws));
   // Connecting an AI is the owner's. Somebody who may not is never held at this page.
   const role = useRole();
   const may = useMay("providers.connect");
@@ -45,7 +48,7 @@ export function First() {
   const choices = useRef<HTMLHeadingElement>(null);
   const language = useStore(prefs, (p) => p.language);
   const start = (to = "/") => {
-    prefs.set((p) => ({ ...p, lookedAround: [...new Set([...p.lookedAround, ws])] }));
+    prefs.set((p) => ({ ...p, lookedAround: [...new Set([...p.lookedAround, url])] }));
     go(to);
   };
   return (
