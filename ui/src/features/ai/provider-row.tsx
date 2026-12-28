@@ -36,6 +36,7 @@ import { useMayConnectAI, useComputer } from "./where";
 import { said } from "./said";
 import { defaultProtocol, protocolLine } from "./server-protocol";
 import { removeWords, stopWords } from "./stopping";
+import { isOpenCode, offersOpenCodeModels, offersZenFree, OpenCodeModels } from "@/features/start/opencode";
 
 const states: StateWords = {
   ready: ["done", "Ready"],
@@ -77,6 +78,11 @@ export function ProviderRow({
     }
   }, [highlighted]);
   const local = useHas("providers.choose_local") && isModelServer(p);
+  const hasTest = useHas("providers.test");
+  const hasDefault = useHas("providers.set_default");
+  const openCode = hasTest && hasDefault && isOpenCode(p);
+  const openCodeModels = openCode && offersOpenCodeModels(p);
+  const [selectingOpenCode, selectOpenCode] = useState(false);
   const [selecting, select] = useState(false);
   const restricted = p.custom && p.kind !== "program" && p.connected && p.works_here === false;
   const server = p.custom && p.kind === "local";
@@ -93,6 +99,11 @@ export function ProviderRow({
   const access = useProviderAccess(p, may);
   const settled = (now: Provider) => {
     const next = nextFor(now);
+    if (openCode && offersOpenCodeModels(now)) {
+      setOpen(null);
+      selectOpenCode(true);
+      return;
+    }
     if (local && (next === "test" || next === "model") && now.models.length) {
       setOpen(null);
       select(true);
@@ -135,9 +146,9 @@ export function ProviderRow({
     setOpen(null);
     if (!talk.asking(now.id)) void connect(now);
   };
-  const test = async () => {
+  const test = async (model?: string) => {
     try {
-      const r = await talk.ask(p.id);
+      const r = await talk.ask(p.id, model);
       // What went wrong stands in the row, unless the AI works and something else was the matter.
       if (!r.ok && works(r.provider)) return void toast(r.message ?? t("It did not answer"));
       settled(r.provider);
@@ -151,8 +162,10 @@ export function ProviderRow({
     if (local && p.models.length && (n === "test" || n === "model")) return select(true);
     if (n === "use") return connect(p);
     if (n === "check") return detect.mutate({ id: p.id });
-    if (n === "test") void test();
-    else setOpen(n);
+    if (n === "test") {
+      if (openCode) return openCodeModels ? selectOpenCode(true) : connect(p);
+      void test();
+    } else setOpen(n);
   };
   const menu: MenuItem[] = [
     p.connected && p.models.length > 0 && { label: t("Organise models"), onSelect: () => showModels(true) },
@@ -216,6 +229,7 @@ export function ProviderRow({
       : null;
   // The key section and the button already explain an empty key, but keep real errors.
   const needsKey = plain && next === "key" && why === t("{name} needs a key.", { name: p.name });
+  const checkOpenCode = openCode && !openCodeModels && p.state !== "not_installed" && next !== "set_up";
   const sub = asking
     ? t("Asking it one short question")
     : p.connected
@@ -263,11 +277,25 @@ export function ProviderRow({
         showActions
         actions={
           <>
-            {may &&
-            local &&
-            p.models.length > 0 &&
-            (!next || next === "use" || next === "test" || next === "model") &&
-            !asking ? (
+            {may && openCodeModels && !asking && !renewal ? (
+              <Button ref={opener} kind={main ? "primary" : "plain"} onClick={() => selectOpenCode(true)}>
+                {t("Choose a model")}
+                <span className="sr-only">{p.name}</span>
+              </Button>
+            ) : may && checkOpenCode && !asking && !renewal && (next !== "sign_in" || !p.connected) ? (
+              <Button
+                ref={opener}
+                busy={access.pending}
+                aria-haspopup="dialog"
+                onClick={() => void connect(p)}
+              >
+                {t("Check OpenCode models")}
+              </Button>
+            ) : may &&
+              local &&
+              p.models.length > 0 &&
+              (!next || next === "use" || next === "test" || next === "model") &&
+              !asking ? (
               <Button kind={main ? "primary" : "plain"} onClick={() => select(true)}>
                 {t("Choose a model")}
                 <span className="sr-only">{p.name}</span>
@@ -307,6 +335,28 @@ export function ProviderRow({
         }
       >
         {connectionError && <ErrorNote error={connectionError} />}
+        {openCode && p.state !== "not_installed" && !asking && (
+          <p className="pb-2 pl-11 text-sm text-mute narrow:pl-0">
+            {offersZenFree(p)
+              ? t("OpenCode Zen free models are available without an API key.")
+              : t(
+                  "Checking opens an empty OpenCode session. Look for models you can use without an API key.",
+                )}
+          </p>
+        )}
+        {may && checkOpenCode && p.connected && next === "sign_in" && !asking && (
+          <div className="pb-2 pl-11 narrow:pl-0">
+            <Button busy={access.pending} aria-haspopup="dialog" onClick={() => void connect(p)}>
+              {t("Check OpenCode models")}
+            </Button>
+          </div>
+        )}
+        {may && checkOpenCode && p.connected && next !== "sign_in" && !asking && (
+          <div className="flex flex-wrap items-center gap-2 pb-2 pl-11 narrow:pl-0">
+            <Button onClick={() => void test("default")}>{t("Test configured model")}</Button>
+            <span className="text-sm text-mute">{t("This test may use your OpenCode plan or key.")}</span>
+          </div>
+        )}
         {server && (
           <p className="pb-2 pl-11 text-sm text-mute narrow:pl-0">
             {protocolLine(p.protocol ?? defaultProtocol)}
@@ -350,6 +400,16 @@ export function ProviderRow({
         />
       )}
       {models && <ModelList key={p.id} p={p} close={() => showModels(false)} />}
+      {may && openCode && p.connected && selectingOpenCode && (
+        <OpenCodeModels
+          p={p}
+          close={() => selectOpenCode(false)}
+          ready={(now) => {
+            selectOpenCode(false);
+            onReady?.(now);
+          }}
+        />
+      )}
       {may && open && (
         <ConnectDialog
           key={p.id}

@@ -75,6 +75,27 @@ export const hi = {
   "To install": "इंस्टॉल करने के लिए",
   "With a key, paid for as it is used": "कुंजी के साथ, जितना इस्तेमाल उतना भुगतान",
   "Show {n} more to install": "इंस्टॉल करने के लिए {n} और दिखाएँ",
+  "Check OpenCode models": "OpenCode के मॉडल जाँचें",
+  "Checking opens an empty OpenCode session. Look for models you can use without an API key.":
+    "जाँच करने पर OpenCode में एक खाली सत्र खुलता है। ऐसे मॉडल खोजें जिन्हें API कुंजी के बिना इस्तेमाल कर सकते हैं।",
+  "Choose an OpenCode Zen model without an API key, or use another AI.":
+    "API कुंजी के बिना कोई OpenCode Zen मॉडल चुनें, या दूसरा AI इस्तेमाल करें।",
+  "OpenCode Zen free models are available without an API key.":
+    "OpenCode Zen के मुफ़्त मॉडल बिना API कुंजी के उपलब्ध हैं।",
+  "OpenCode Zen free models": "OpenCode Zen के मुफ़्त मॉडल",
+  "These models can run without an API key. OpenCode Zen availability and prices can change.":
+    "ये मॉडल API कुंजी के बिना चल सकते हैं। OpenCode Zen में उपलब्धता और कीमतें बदल सकती हैं।",
+  "Other OpenCode models": "OpenCode के दूसरे मॉडल",
+  "Other models may need a sign-in or incur charges.":
+    "दूसरे मॉडल के लिए साइन इन करना पड़ सकता है या शुल्क लग सकता है।",
+  "Check OpenCode again for available models.": "उपलब्ध मॉडल के लिए OpenCode फिर जाँचें।",
+  "The test sends OpenCode one short message. It may stay in OpenCode’s history.":
+    "जाँच में OpenCode को एक छोटा संदेश भेजा जाता है। वह OpenCode के इतिहास में रह सकता है।",
+  "Test configured model": "सेट किया गया मॉडल परखें",
+  "This test may use your OpenCode plan or key.": "इस जाँच में आपका OpenCode प्लान या कुंजी इस्तेमाल हो सकती है।",
+  "To let OpenCode work for this business, allow it in AI settings.":
+    "OpenCode को इस व्यवसाय के लिए काम करने देने के लिए AI की सेटिंग में अनुमति दें।",
+  "Save as usual model": "डिफ़ॉल्ट मॉडल के रूप में सहेजें",
   "Look around first": "पहले देख लें",
   "Choose an AI": "AI चुनें",
 };

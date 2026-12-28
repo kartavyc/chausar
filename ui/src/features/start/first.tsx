@@ -7,6 +7,7 @@ import { WelcomeInvites } from "@/shell/join";
 import { Choices } from "./choices";
 import { LocalModelOffer, useLocalSetupAvailable } from "./local-model";
 import { useLocalSetup } from "./local-review";
+import { useChoosingOpenCode } from "./opencode";
 import { useCurrentServer, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Logo, Segmented, prefs, useStore } from "@/kit";
@@ -32,11 +33,12 @@ export function useFirstStart(): boolean | undefined {
   const may = useMay("providers.connect");
   const localSetup = useLocalSetupAvailable();
   const { attempt } = useLocalSetup();
+  const choosingOpenCode = useChoosingOpenCode();
   if (role === undefined) return undefined;
   if (!may) return false;
   if (!has || started) return false;
   // The provider list can already show a reply while the usual model is being confirmed.
-  if (localSetup && attempt) return true;
+  if ((localSetup && attempt) || choosingOpenCode) return true;
   if (query.error) return false;
   if (!query.data) return undefined;
   return !list.some((p) => hasAnswered(p) && !asking[p.id]);

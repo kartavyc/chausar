@@ -1,0 +1,162 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { asError, EngineError, type Provider, useCall, useCurrentServer, useWorkspace } from "@/engine";
+import { t } from "@/i18n";
+import { Button, Dialog, ErrorNote, store, useStore } from "@/kit";
+
+// ACP does not send pricing. OpenBot's pinned OpenCode conformance and recommendations confirm these Zen IDs.
+// They are labels for entries from the installed program's list, never fallback models.
+const zenFree = new Set(["opencode/big-pickle", "opencode/beam-free", "opencode/glm-5.3-flash-free"]);
+
+export const isOpenCode = (p: Provider) => p.id === "opencode" && p.kind === "program" && !p.custom;
+
+function advertised(p: Provider) {
+  if (!isOpenCode(p) || !p.connected || p.state === "not_installed" || p.state === "needs_sign_in") {
+    return [];
+  }
+  return [
+    ...new Map(p.models.filter((m) => m.id.trim() && m.id !== "default").map((m) => [m.id, m])).values(),
+  ];
+}
+
+export const offersOpenCodeModels = (p: Provider) => advertised(p).length > 0;
+export const offersZenFree = (p: Provider) => advertised(p).some((m) => zenFree.has(m.id));
+
+const choosing = store<Record<string, string>>(null, {});
+
+function useScope() {
+  const { url } = useCurrentServer();
+  const { id } = useWorkspace();
+  return JSON.stringify([url, id]);
+}
+
+export function useChoosingOpenCode() {
+  const scope = useScope();
+  return useStore(choosing, (all) => Boolean(all[scope]));
+}
+
+export function OpenCodeModels({
+  p,
+  close,
+  ready,
+}: {
+  p: Provider;
+  close: () => void;
+  ready: (p: Provider) => void;
+}) {
+  const scope = useScope();
+  const name = useId();
+  const call = useCall();
+  const client = useQueryClient();
+  const active = useRef<AbortController>(null);
+  const [selected, select] = useState("");
+  const [tested, rememberTest] = useState<{ model: string; provider: Provider }>();
+  const models = advertised(p);
+  const found = models.some((m) => m.id === selected);
+  const free = models.filter((m) => zenFree.has(m.id));
+  const other = models.filter((m) => !zenFree.has(m.id));
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    active.current = controller;
+    // A reply can arrive in providers.list before the explicit default has been saved.
+    choosing.set((all) => ({ ...all, [scope]: name }));
+    return () => {
+      controller.abort();
+      choosing.set((all) => (all[scope] === name ? { ...all, [scope]: "" } : all));
+    };
+  }, [scope, name, call]);
+  const choose = useMutation({
+    mutationFn: async (model: string) => {
+      const signal = active.current?.signal;
+      if (!signal || signal.aborted) return;
+      try {
+        let verified = tested?.model === model ? tested : undefined;
+        if (!verified) {
+          const result = await call("providers.test", { id: p.id, model }, signal);
+          signal.throwIfAborted();
+          if (!result.ok || !result.provider.connected || result.provider.state !== "ready") {
+            throw new EngineError({ code: "unavailable", message: result.message ?? t("It did not answer") });
+          }
+          verified = { model, provider: result.provider };
+          rememberTest(verified);
+        }
+        await call("providers.set_default", { id: p.id, model }, signal);
+        if (!signal.aborted) ready(verified.provider);
+      } finally {
+        void client.invalidateQueries({ queryKey: ["providers.list"] });
+        void client.invalidateQueries({ queryKey: ["providers.choices"] });
+      }
+    },
+  });
+  const group = (label: string, entries: typeof models) =>
+    entries.length > 0 && (
+      <fieldset disabled={choose.isPending} className="flex flex-col gap-2">
+        <legend className="mb-2 font-medium">{label}</legend>
+        {entries.map((model) => (
+          <label key={model.id} className="flex cursor-pointer items-start gap-2 text-sm wrap-anywhere">
+            <input
+              className="mt-1 shrink-0 accent-accent"
+              type="radio"
+              name={name}
+              value={model.id}
+              checked={selected === model.id}
+              onChange={() => {
+                select(model.id);
+                rememberTest(undefined);
+                choose.reset();
+              }}
+            />
+            <span>
+              {model.name || model.id}
+              {model.name && model.name !== model.id && <span className="block text-mute">{model.id}</span>}
+            </span>
+          </label>
+        ))}
+      </fieldset>
+    );
+  return (
+    <Dialog
+      open
+      title={t("Choose a model from {name}", { name: p.name })}
+      onOpenChange={(open) => !open && !choose.isPending && close()}
+      actions={
+        <>
+          <Button onClick={close} disabled={choose.isPending}>
+            {t("Cancel")}
+          </Button>
+          <Button
+            kind="primary"
+            busy={choose.isPending}
+            disabled={!found}
+            onClick={() => choose.mutate(selected)}
+          >
+            {tested?.model === selected ? t("Save as usual model") : t("Test and use by default")}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {group(t("OpenCode Zen free models"), free)}
+        {free.length > 0 && (
+          <p className="text-sm text-mute">
+            {t("These models can run without an API key. OpenCode Zen availability and prices can change.")}
+          </p>
+        )}
+        {group(t("Other OpenCode models"), other)}
+        {other.length > 0 && (
+          <p className="text-sm text-mute">{t("Other models may need a sign-in or incur charges.")}</p>
+        )}
+        {!models.length && <p>{t("Check OpenCode again for available models.")}</p>}
+        <p className="text-sm text-mute">
+          {t("The test sends OpenCode one short message. It may stay in OpenCode’s history.")}
+        </p>
+        {p.works_here === false && (
+          <p className="text-sm text-mute">
+            {t("To let OpenCode work for this business, allow it in AI settings.")}
+          </p>
+        )}
+        {choose.error && <ErrorNote error={asError(choose.error)} />}
+      </div>
+    </Dialog>
+  );
+}

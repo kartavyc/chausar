@@ -9,6 +9,7 @@ import { useComputer } from "@/features/ai/where";
 import { t } from "@/i18n";
 import { Button, ErrorNote, List, Section, Spinner } from "@/kit";
 import { useMay } from "@/shell/role";
+import { offersZenFree } from "./opencode";
 
 /** First launch and Home offer the same real connections, including a way to finish a failed attempt. */
 export function Choices({ onReady, checkOnOpen = true }: { onReady?: () => void; checkOnOpen?: boolean }) {
@@ -20,7 +21,9 @@ export function Choices({ onReady, checkOnOpen = true }: { onReady?: () => void;
   const [checked, setChecked] = useState(false);
   const busy = Object.values(useAsking()).some(Boolean);
   const pc = useComputer();
-  const here = list.filter((p) => p.kind !== "api" && p.state !== "not_installed");
+  const here = list
+    .filter((p) => p.kind !== "api" && p.state !== "not_installed")
+    .sort((a, b) => Number(offersZenFree(b)) - Number(offersZenFree(a)));
   // New rows begin as not_installed with no action. Offer real setup steps as
   // they arrive, even if another provider has yet to answer.
   const keys = list.filter((p) => p.kind === "api" && p.state !== "not_installed");
@@ -59,6 +62,8 @@ export function Choices({ onReady, checkOnOpen = true }: { onReady?: () => void;
               </>
             ) : !here.length ? (
               pc.none
+            ) : here.some(offersZenFree) ? (
+              t("Choose an OpenCode Zen model without an API key, or use another AI.")
             ) : (
               t("Use one you already have, or add a key. You can change it at any time.")
             )}
