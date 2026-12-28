@@ -7,6 +7,7 @@ import { Empty, List, Load, Page, Row, Section, Segmented, StateLabel, Time, Wai
 import { openPanel } from "@/shell/panel";
 import { useCan, useRole } from "@/shell/role";
 import { useQueryValue } from "@/shell/router";
+import { PersonalRecap } from "./recap";
 import { AgentRuns } from "./runs";
 import { by, sentence, worthShowing } from "./words";
 
@@ -20,6 +21,7 @@ export default function ActivityScreen() {
   const options = [
     { value: "all", label: t("Everything"), op: "activity.list" },
     { value: "runs", label: t("Agent runs"), op: "runs.list" },
+    { value: "recap", label: t("Personal recap"), op: "conversations.recap" },
     { value: "outside", label: t("Sent or done outside"), op: "receipts.list" },
   ].filter(({ op }) => operations?.has(op) && can(op));
   const view = options.find(({ value }) => value === requested)?.value ?? options[0]?.value;
@@ -38,6 +40,7 @@ export default function ActivityScreen() {
       }
     >
       {view === "runs" && <AgentRuns key={ws} />}
+      {view === "recap" && <PersonalRecap key={ws} />}
       {view === "outside" && <Outside />}
       {view === "all" && <Everything />}
       {!view && (!role || !operations ? <Waiting /> : <Empty title={t("Activity is unavailable here")} />)}
