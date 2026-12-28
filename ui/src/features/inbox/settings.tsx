@@ -1,4 +1,5 @@
 import { GmailEntry } from "./gmail";
+import { VoiceNoteSettings } from "./voice-note-settings";
 import { useState } from "react";
 import type { Settings } from "@/contracts";
 import { useAction, useOp } from "@/engine";
@@ -21,6 +22,7 @@ export function InboxSettings({ onClose }: { onClose: () => void }) {
         <GmailEntry close={onClose} />
       </div>
       <Load query={now}>{(s) => <Form s={s} onClose={onClose} />}</Load>
+      <VoiceNoteSettings />
     </Dialog>
   );
 }

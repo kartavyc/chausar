@@ -53,6 +53,7 @@ import { InboxSettings } from "./settings";
 import { MailControls } from "./mail-controls";
 import { MailAttachments } from "./mail-attachments";
 import { AgentMailState, QueuedAgentMail, isAgentMail } from "./agent-mail";
+import { VoiceNote } from "./voice-note";
 
 export const TOPICS = [
   "inbox",
@@ -479,6 +480,7 @@ function Conversation({
                       <MailAttachments threadId={v.thread.id} message={m} />
                     ) : undefined
                   }
+                  voiceNote={<VoiceNote message={m} connectionId={v.thread.connection_id} />}
                   mailControls={
                     v.thread.channel === "mail" && m.direction === "in" ? (
                       <MailControls
@@ -553,6 +555,7 @@ function Conversation({
 function Bubble({
   m,
   attachments,
+  voiceNote,
   sentCheck,
   mailControls,
   refreshAgentMail,
@@ -561,6 +564,7 @@ function Bubble({
 }: {
   m: InboxMessage;
   attachments?: React.ReactNode;
+  voiceNote?: React.ReactNode;
   sentCheck?: React.ReactNode;
   mailControls?: React.ReactNode;
   refreshAgentMail?: () => Promise<unknown>;
@@ -591,6 +595,7 @@ function Bubble({
           </p>
         ))}
         {attachments}
+        {voiceNote}
         <Incomplete m={m} />
       </div>
       <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-mute wrap-anywhere">

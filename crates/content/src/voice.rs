@@ -2,12 +2,13 @@
 //! whisper.cpp, or with a connected OpenAI account only when the owner chose that and was told, each
 //! time they set it up, that the voice then leaves the computer and is paid per minute.
 //!
-//! The screen sends 16 kHz mono WAV, so nothing here needs FFmpeg. A recording is written to a private
-//! folder for the recogniser and deleted as soon as it is text, unless the person asked to keep it.
+//! The screen sends 16 kHz mono WAV. Only incoming Ogg voice notes need FFmpeg. A recording is written
+//! to a private folder and deleted as soon as it is text, unless the person asked to keep it.
 //! Kept recordings live in the engine's home, not in the database, so backups do not hold them; a row
 //! says where each is, and forgetting a person deletes those that name them or that they spoke.
 //!
 //! The screen speaks locally unless the owner chooses live OpenAI audio for this call.
+mod decode;
 mod live;
 
 use crate::generation as provider_gen;
@@ -270,7 +271,13 @@ fn private_dir(k: &Kernel) -> Result<tempfile::TempDir> {
         }
     }
     // Drop also runs when a pending transcription is cancelled or times out.
-    Ok(tempfile::Builder::new().prefix("rec-").tempdir_in(tmp)?)
+    let mut dir = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        dir.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    Ok(dir.prefix("rec-").tempdir_in(tmp)?)
 }
 
 fn language(l: Option<&str>) -> Result<Option<&'static str>> {
@@ -532,6 +539,7 @@ impl Module for VoiceModule {
         Ok(Some(vec![]))
     }
     fn register(&self, s: &mut Setup) {
+        decode::register(s);
         live::register(s);
         let o = &mut s.ops;
         o.add(
