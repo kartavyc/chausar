@@ -43,6 +43,14 @@ pub fn quiet(about: &Value) -> Option<(Option<String>, String)> {
     let modes = about["modes"]["availableModes"].as_array()?;
     best(modes.iter().collect(), "id").map(|id| (None, id))
 }
+/// How a session it kept is opened again, if it can be. `session/load` repeats the past first.
+pub fn reopening(hello: &Value) -> Option<&'static str> {
+    let can = &hello["agentCapabilities"];
+    if can["sessionCapabilities"]["resume"].is_object() {
+        return Some("session/resume");
+    }
+    (can["loadSession"] == true).then_some("session/load")
+}
 pub fn deletes(hello: &Value) -> bool {
     hello["agentCapabilities"]["sessionCapabilities"]["delete"].is_object()
 }

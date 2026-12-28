@@ -20,6 +20,7 @@ mod health;
 mod opencode;
 mod options;
 mod private_tools;
+mod shorten;
 mod story;
 mod turn;
 
@@ -67,6 +68,7 @@ pub struct Acp {
     read_opencode_models: AtomicBool,
     /// How long the program may wait for the owner to answer one of its requests.
     ask_for: Duration,
+    shortening: Mutex<shorten::Shortening>,
 }
 
 struct Live {
@@ -76,6 +78,7 @@ struct Live {
     /// Chausar's tools, at the address it can reach.
     tools: Option<McpAddress>,
     goal_review: bool,
+    watch: shorten::Watch,
     /// Goes with the program.
     cell: Option<Cell>,
 }
@@ -109,6 +112,7 @@ impl Acp {
             known: Mutex::default(),
             read_opencode_models: AtomicBool::new(false),
             ask_for: ASK_FOR,
+            shortening: Mutex::default(),
         }
     }
     /// Another wait for the owner's answer, for tests.
@@ -131,6 +135,7 @@ impl Acp {
     fn able(&self, hello: &Value) -> Capabilities {
         let mut c = can(hello);
         c.tools |= self.bridge.is_some();
+        c.compact = c.sessions && self.can_shorten();
         c
     }
     pub fn about(&self) -> &Program {
@@ -207,7 +212,7 @@ impl Acp {
             Code::Missing if !goal_review => self.missing(),
             _ => confinement_error(e),
         })?;
-        Ok(Live { peer, news, hello: Value::Null, tools, goal_review, cell })
+        Ok(Live { peer, news, hello: Value::Null, tools, goal_review, watch: Default::default(), cell })
     }
 
     /// Start it and introduce ourselves. No session, no account, no effects.
@@ -221,12 +226,16 @@ impl Acp {
     }
 
     async fn initialize(&self, live: &mut Live) -> Result<()> {
-        let hello = json!({
+        let mut hello = json!({
             "protocolVersion": 1,
             // It reads, writes and runs things itself, so we offer no files and no terminal.
             "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
             "clientInfo": { "name": "chausar", "title": "Chausar", "version": env!("CARGO_PKG_VERSION") },
         });
+        if self.is_opencode() {
+            // Version 1 sends these notices only to a client that asks for them.
+            hello["clientCapabilities"]["session"] = json!({ "compaction": {} });
+        }
         live.hello = self.ask(live, "initialize", hello, QUICK).await?;
         if live.hello["protocolVersion"] != 1 {
             let said = format!("protocol version {}", live.hello["protocolVersion"]);
@@ -243,17 +252,21 @@ impl Acp {
         params: Value,
         limit: Duration,
     ) -> std::result::Result<Value, CallError> {
-        let Live { peer, news, .. } = live;
+        let Live { peer, news, watch, .. } = live;
         let answer = {
             let mut call = std::pin::pin!(peer.call(method, params, limit));
             loop {
                 tokio::select! {
                     r = &mut call => break r,
-                    Some(m) = news.recv() => Self::decline(peer, m).await,
+                    Some(m) = news.recv() => {
+                        watch.hear(&m);
+                        Self::decline(peer, m).await;
+                    }
                 }
             }
         };
         while let Ok(m) = news.try_recv() {
+            watch.hear(&m);
             Self::decline(peer, m).await;
         }
         answer
@@ -391,6 +404,10 @@ impl Runtime for Acp {
         req.session = None;
         let seen = Seen::default();
         self.work(req, events, &seen, true, None).await.map_err(|e| self.or_shut_out(e, &seen))
+    }
+
+    async fn compact(&self, session: &str) -> Result<Option<String>> {
+        self.shorten(session).await
     }
 
     async fn forget(&self, session: &str) -> Result<bool> {

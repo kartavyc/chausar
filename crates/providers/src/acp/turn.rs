@@ -1,7 +1,7 @@
 //! What happens between the owner's message and the answer.
 
 use super::cell::Errand;
-use super::options::{deletes, level, models, option, quiet};
+use super::options::{deletes, level, models, option, quiet, reopening};
 use super::story::{Story, Verdict};
 use super::{Acp, HELD, Live, QUICK, RESTORE, TURN, mark, split};
 use crate::gate::Seen;
@@ -47,13 +47,7 @@ impl Acp {
         if can["sessionCapabilities"]["additionalDirectories"].is_object() && !req.extra_dirs.is_empty() {
             params["additionalDirectories"] = json!(req.extra_dirs);
         }
-        let method = if can["sessionCapabilities"]["resume"].is_object() {
-            Some("session/resume")
-        } else if can["loadSession"] == true {
-            Some("session/load")
-        } else {
-            None
-        };
+        let method = reopening(&live.hello);
         if let (Some(method), Some(old)) = (method, &req.session) {
             let id = split(old).0;
             let mut params = params.clone();
@@ -88,12 +82,13 @@ impl Acp {
     }
 
     /// Choose the model and how hard it thinks, where the program offers that.
-    async fn choose(
+    pub(super) async fn choose(
         &self,
         live: &mut Live,
         session: &str,
         about: &Value,
-        req: &TurnRequest,
+        chosen: Option<&str>,
+        effort: Option<Effort>,
     ) -> Result<Option<String>> {
         let found = models(about, &live.hello);
         if !found.is_empty() {
@@ -104,7 +99,7 @@ impl Acp {
         // Some programs acknowledge the change but return their previous (possibly paid)
         // model. Never send a prompt when the reply contradicts an explicit choice.
         let confirm = |reply: &Value| -> Result<()> {
-            if let Some(want) = req.model.as_deref().filter(|m| *m != "default") {
+            if let Some(want) = chosen.filter(|m| *m != "default") {
                 let mut reported = reply["configOptions"]
                     .as_array()
                     .into_iter()
@@ -118,8 +113,7 @@ impl Acp {
             }
             Ok(())
         };
-        if let Some(want) = req.model.as_deref().filter(|m| *m != "default" && current.as_deref() != Some(*m))
-        {
+        if let Some(want) = chosen.filter(|m| *m != "default" && current.as_deref() != Some(*m)) {
             if !found.iter().any(|m| m.id == want) {
                 return Err(fault::no_model(&self.about.id, &self.about.name, Some(want)));
             }
@@ -144,7 +138,7 @@ impl Acp {
             }
             current = Some(want.into());
         }
-        if let (Some(effort), Some(o)) = (req.effort, option(&options, "thought_level"))
+        if let (Some(effort), Some(o)) = (effort, option(&options, "thought_level"))
             && let Some(value) = level(o, effort)
             && o["currentValue"] != value
         {
@@ -187,7 +181,7 @@ impl Acp {
         events: &mpsc::Sender<TurnEvent>,
         story: &mut Story,
     ) -> Result<()> {
-        let Live { peer, news, .. } = live;
+        let Live { peer, news, watch, .. } = live;
         let params = json!({ "sessionId": session, "prompt": blocks });
         let mut stopping = None::<tokio::time::Instant>;
         let mut asks = Asks::default();
@@ -206,6 +200,7 @@ impl Acp {
                 tokio::select! {
                     biased;
                     Some(m) = news.recv() => {
+                        watch.hear(&m);
                         if let Some(ask) = Self::hear(peer, session, m, req, events, story).await {
                             asks.add(ask, req.tools.clone(), self.ask_for);
                         }
@@ -228,6 +223,7 @@ impl Acp {
         };
         asks.withdraw(peer, story).await;
         while let Ok(m) = news.try_recv() {
+            watch.hear(&m);
             if let Some(ask) = Self::hear(peer, session, m, req, events, story).await {
                 story.deny_tool(&ask.tool_call, &ask.act.request);
                 peer.reply(ask.id, cancelled()).await; // the turn is over
@@ -387,6 +383,7 @@ impl Acp {
             r = self.start(errand) => r?,
         };
         let result = self.run_turn(&mut live, &mut req, &events, seen, &attached, voice).await;
+        self.learn(&live);
         // The caller can release the native lease once we return, so wait for the child to exit.
         if result.is_ok() {
             // Let it save the conversation before anyone resumes it.
@@ -413,11 +410,12 @@ impl Acp {
         let start = async {
             self.initialize(live).await?;
             let (id, about, knows) = self.session(live, req, attached).await?;
+            live.watch.session = Some(id.clone());
             let mode = match req.own_tools {
                 true => None,
                 false => Some(self.hold(live, &id, &about).await?),
             };
-            let model = self.choose(live, &id, &about, req).await?;
+            let model = self.choose(live, &id, &about, req.model.as_deref(), req.effort).await?;
             if let Some(old) = given_up.filter(|_| deletes(&live.hello)) {
                 let old = json!({ "sessionId": split(&old).0 });
                 let _ = Self::call(live, "session/delete", old, QUICK).await;
@@ -434,6 +432,10 @@ impl Acp {
         // The review lives in this cell only, so nothing resumes it or opens it later to delete it.
         let keep = (able.sessions && !live.goal_review).then(|| format!("{id}#{told}"));
         let _ = events.send(TurnEvent::Started { session: keep.clone(), model: model.clone() }).await;
+        if keep.is_some() {
+            self.remember(&id, &req.cwd, req.model.as_deref());
+        }
+        live.watch.begin();
 
         let mut story = Story::default();
         story.grok = self.about.id == super::grok::ID;
@@ -514,6 +516,7 @@ impl Acp {
             let _ = events.send(TurnEvent::Notice { text }).await;
         }
         let late = leftover(&mut req.steer);
+        let keep = self.after_turn(live, keep);
         Ok(Ended { session: keep, model, text: answer, data, usage: story.usage, leftover: late })
     }
 }

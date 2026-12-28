@@ -124,6 +124,8 @@ impl Backend for Acp {
                 }
             }
         }
+        self.learn(&live);
+        h.capabilities = Some(self.able(&live.hello));
         h.models = self.known().models;
         let mut why = format!("{} starts, but has not answered anything yet.", self.about.name);
         if self.is_opencode() && !h.models.is_empty() {
@@ -245,6 +247,7 @@ impl Backend for Acp {
         if self.is_opencode() {
             self.read_opencode_models.store(false, Ordering::Relaxed);
             *self.known.lock().unwrap_or_else(|p| p.into_inner()) = super::Known::default();
+            *self.shortening() = Default::default();
         }
         let _ = std::fs::remove_dir_all(&self.place);
     }
