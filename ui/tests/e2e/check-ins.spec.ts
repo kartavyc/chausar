@@ -21,6 +21,23 @@ test("an agent check-in previews local time, preserves other tasks and pauses fr
     },
     ws,
   );
+  // Let the card receive the resumed routine before its panel can read the new revision.
+  let holdDetails = false;
+  const heldDetails: (() => void)[] = [];
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const host = socket.connectToServer();
+    const detailRequests = new Set<number>();
+    socket.onMessage((raw) => {
+      const request = JSON.parse(String(raw));
+      if (holdDetails && request.op === "routines.get") detailRequests.add(request.id);
+      host.send(raw);
+    });
+    host.onMessage((raw) => {
+      const response = JSON.parse(String(raw));
+      if (holdDetails && detailRequests.delete(response.id)) heldDetails.push(() => socket.send(raw));
+      else socket.send(raw);
+    });
+  });
   await app.open(page, "/agents/" + who.id, ws);
   const card = page.getByRole("region", { name: "Check-ins" });
   await expect(card.getByText("Other work")).toHaveCount(0);
@@ -48,14 +65,27 @@ test("an agent check-in previews local time, preserves other tasks and pauses fr
   await expect(card).toContainText("Paused");
   await expect(card).not.toContainText("Next run on");
   await card.getByRole("button", { name: "Details and history" }).click();
-  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Details" });
+  const run = panel.getByRole("button", { name: "Do it now", exact: true });
+  const resume = panel.getByRole("button", { name: "Resume", exact: true });
+  await expect(run).toBeEnabled();
+  holdDetails = true;
+  await resume.click();
   await expect(card.getByRole("button", { name: "Pause check-in" })).toBeVisible();
   expect((await read()).length).toBe(1);
-  await page.getByRole("button", { name: "Do it now", exact: true }).click();
+  await expect.poll(() => heldDetails.length).toBeGreaterThan(0);
+  await expect(resume).toBeVisible();
+  await expect(run).toBeDisabled();
+  holdDetails = false;
+  heldDetails.forEach((release) => release());
+  await expect(panel.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await run.click();
   await expect(card).toContainText("Here is a short answer.", { timeout: 12000 });
+  const [checkIn] = await read();
+  expect(checkIn?.last).toMatchObject({ source: "manual", outcome: "done", run_id: expect.any(String) });
   await page.keyboard.press("Escape");
   await card.getByRole("link", { name: "Open last run" }).click();
-  await expect(page).toHaveURL(/workflows\/runs\//);
+  await expect(page).toHaveURL(`${app.url}/workflows/runs/${checkIn?.last?.run_id}`);
   const runs = (await app.call("runs.list", { agent_id: who.id }, ws)) as { agent_id: string }[];
   expect(runs.map((r) => r.agent_id)).toEqual([who.id]);
 });

@@ -10,6 +10,7 @@ import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
 import {
   Button,
+  ErrorNote,
   Facts,
   IconButton,
   List,
@@ -65,7 +66,17 @@ export default function RoutinePanel({ id }: PanelProps) {
         )
       }
     >
-      <Load query={q}>{(r) => <Detail r={r} onEdit={() => setEdit(true)} />}</Load>
+      {q.isRefetchError && <ErrorNote error={q.error} onRetry={() => void q.refetch()} />}
+      <Load query={q}>
+        {(r) => (
+          <Detail
+            r={r}
+            onEdit={() => setEdit(true)}
+            refresh={q.refetch}
+            revisionReady={!q.isFetching && !q.isRefetchError}
+          />
+        )}
+      </Load>
       {edit && q.data && (
         <EditRoutine
           routine={q.data}
@@ -95,7 +106,17 @@ function Recovery({ text, className = "" }: { text: string; className?: string }
   );
 }
 
-function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
+function Detail({
+  r,
+  onEdit,
+  refresh,
+  revisionReady,
+}: {
+  r: RoutineRow;
+  onEdit: () => void;
+  refresh: () => Promise<unknown>;
+  revisionReady: boolean;
+}) {
   const names = useNames();
   const event = eventWatch(r.check);
   const request = useRef<{ id: string; revision: string; key: string } | null>(null);
@@ -112,8 +133,16 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
   const ended = r.ends_at != null && r.state === "finished";
   const trial = useAction("routines.test");
   const finish = useAction("routines.finish");
-  const pause = useAction("routines.pause");
-  const resume = useAction("routines.resume", { onSuccess: () => setReading(null) });
+  // Pause and resume change the revision. Keep the run buttons disabled until
+  // this panel has read it, even if the profile card has already refreshed.
+  const pause = useAction("routines.pause", { onSuccess: () => refresh() });
+  const resume = useAction("routines.resume", {
+    onSuccess: async () => {
+      await refresh();
+      setReading(null);
+    },
+  });
+  const canRun = revisionReady && !r.run_id && !pause.isPending && !resume.isPending;
   // As it was when it was opened to be read: the yes is for that, and the engine checks it.
   const [reading, setReading] = useState<RoutineRow | null>(null);
   const canOpen = useMay("conversations.get");
@@ -180,7 +209,7 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
           {!ended && !event && (
             <Button
               icon={Play}
-              disabled={Boolean(r.run_id)}
+              disabled={!canRun}
               busy={run.isPending}
               onClick={async () => {
                 if (
@@ -204,7 +233,7 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
           )}
           {!ended && !event && owner && canTest && "prompt" in r.do && (
             <Button
-              disabled={Boolean(r.run_id)}
+              disabled={!canRun}
               busy={trial.isPending}
               onClick={async () => {
                 if (
