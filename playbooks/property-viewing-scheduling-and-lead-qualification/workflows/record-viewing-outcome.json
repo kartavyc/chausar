@@ -1,0 +1,323 @@
+{
+  "id": "record-viewing-outcome",
+  "title": "Record a verified viewing outcome",
+  "summary": "Keep attended, missed, cancelled and requested changes distinct and require a source for each.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "slot",
+        "kind": "tool",
+        "title": "Read the approved viewing",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.slot_id }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 0
+        }
+      },
+      {
+        "id": "slot_booked",
+        "kind": "condition",
+        "title": "Is this an approved booking?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.slot.output.state }}",
+              "op": "eq",
+              "to": "booked"
+            }
+          ]
+        },
+        "position": {
+          "x": 620,
+          "y": 0
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review the host or prospect evidence",
+        "config": {
+          "question": "Confirm the outcome against the meeting record or the prospect’s actual reply. Use no-show only after the viewing window ends and the host checked attendance.",
+          "details": "Block {{ nodes.slot.output.title }}. Outcome {{ trigger.outcome }}. Evidence {{ trigger.evidence_ref }}.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Record the verified outcome"
+            },
+            {
+              "id": "defer",
+              "label": "Keep on hold"
+            }
+          ]
+        },
+        "position": {
+          "x": 930,
+          "y": 0
+        }
+      },
+      {
+        "id": "current",
+        "kind": "tool",
+        "title": "Check the viewing after the review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.slot_id }}"
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 0
+        }
+      },
+      {
+        "id": "gate",
+        "kind": "code",
+        "title": "Map verified evidence to a diary transition",
+        "config": {
+          "code": "const {slot, opened, evidence, outcome, now} = input;\nconst text = value => typeof value === 'string' && value.trim() !== '';\nconst key = value => text(value) ? value.trim().toLowerCase() : '';\nconst ms = value => typeof value === 'number' ? value : Date.parse(value);\nconst live = (row, kind, state) => row.type === kind && !row.archived && !row.merged_into && row.state === state;\nconst complete = result => Array.isArray(result.rows) && result.rows.length === result.total;\nconst hold = reason => ({reason});\n\nconst events = {attended: 'attend', no_show: 'miss', cancelled: 'cancel', reschedule: 'rebook'};\nif (!live(slot, 'pvs_slot', 'booked') || slot.version !== opened.version || slot.fields.outcome_ref || !text(evidence) ||\n    !Object.prototype.hasOwnProperty.call(events, outcome)) {\n  return hold('The current booking needs a recognised outcome and an attributable evidence reference. Reconcile any incomplete outcome write first.');\n}\nif (['attended','no_show'].includes(outcome) && !(ms(now) >= ms(slot.fields.starts_at) + 1800000)) {\n  return hold('Wait for the viewing window to end before recording attendance.');\n}\nreturn {event: events[outcome], recorded_at: now};",
+          "input": {
+            "slot": "{{ nodes.current.output }}",
+            "opened": "{{ nodes.slot.output }}",
+            "evidence": "{{ trigger.evidence_ref }}",
+            "outcome": "{{ trigger.outcome }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "ready",
+        "kind": "condition",
+        "title": "Can the evidence be recorded?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.gate.output.result.event | default(\"\", true) }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 310,
+          "y": 170
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Store the verified outcome evidence",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.current.output.id }}",
+            "version": "{{ nodes.current.output.version }}",
+            "fields": {
+              "outcome_ref": "{{ trigger.evidence_ref }}",
+              "outcome_at": "{{ nodes.gate.output.result.recorded_at }}"
+            }
+          }
+        },
+        "on_error": "branch",
+        "position": {
+          "x": 620,
+          "y": 170
+        }
+      },
+      {
+        "id": "advance",
+        "kind": "tool",
+        "title": "Move to the verified viewing outcome",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.current.output.id }}",
+            "event": "{{ nodes.gate.output.result.event }}"
+          }
+        },
+        "on_error": "branch",
+        "position": {
+          "x": 930,
+          "y": 170
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Return the verified viewing state",
+        "config": {
+          "result": {
+            "state": "{{ trigger.outcome }}"
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 170
+        }
+      },
+      {
+        "id": "wrong",
+        "kind": "end",
+        "title": "Choose a booked viewing",
+        "config": {
+          "result": {
+            "reason": "Choose a booked viewing."
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 340
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Keep the request on hold",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.gate.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 340
+        }
+      },
+      {
+        "id": "deferred",
+        "kind": "end",
+        "title": "Leave the request for the duty owner",
+        "config": {
+          "result": {
+            "reason": "The owner kept this action on hold."
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 340
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Reconcile the record and workflow history",
+        "config": {
+          "result": {
+            "reason": "A staged write was refused. Check the current records and workflow history before taking another action."
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 340
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "slot"
+      },
+      {
+        "from": "slot",
+        "to": "slot_booked"
+      },
+      {
+        "from": "slot_booked",
+        "to": "wrong",
+        "port": "no"
+      },
+      {
+        "from": "slot_booked",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "review",
+        "to": "current",
+        "port": "confirm"
+      },
+      {
+        "from": "current",
+        "to": "gate"
+      },
+      {
+        "from": "gate",
+        "to": "ready"
+      },
+      {
+        "from": "review",
+        "to": "deferred",
+        "port": "defer"
+      },
+      {
+        "from": "ready",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "ready",
+        "to": "save",
+        "port": "yes"
+      },
+      {
+        "from": "save",
+        "to": "advance"
+      },
+      {
+        "from": "advance",
+        "to": "done"
+      },
+      {
+        "from": "save",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "advance",
+        "to": "stale",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "slot_id",
+        "label": "Booked viewing slot record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "outcome",
+        "label": "attended, no_show, cancelled, or reschedule",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "evidence_ref",
+        "label": "Host record or prospect reply reference",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

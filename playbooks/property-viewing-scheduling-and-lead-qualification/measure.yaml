@@ -1,0 +1,73 @@
+metrics:
+  - id: enquiries
+    title: Canonical enquiries
+    definition: Count of retained enquiries across the agreed desk records.
+    query: {type: pvs_enquiry, measures: [{fn: count, as: count}]}
+    per: desk
+    unit: count
+    good: up
+  - id: suitable
+    title: Objective matches
+    definition: Enquiries matching the recorded criteria for the requested property.
+    query: {type: pvs_enquiry, where: [{field: fit, op: eq, value: match}], measures: [{fn: count, as: count}]}
+    per: desk
+    unit: count
+    good: up
+  - id: bookings
+    title: Approved viewing blocks
+    definition: Blocks carrying verified booking approval, including later cancellations.
+    query: {type: pvs_slot, where: [{field: approval_ref, op: not_empty}, {field: state, op: in, value: [booked, attended, no_show, cancelled, reschedule]}], measures: [{fn: count, as: count}]}
+    per: desk
+    unit: count
+    good: up
+  - id: attended
+    title: Verified attendance
+    definition: Approved blocks marked attended on evidence from the host.
+    query: {type: pvs_slot, where: [{field: state, op: eq, value: attended}], measures: [{fn: count, as: count}]}
+    per: desk
+    unit: count
+    good: up
+  - id: no_shows
+    title: Verified missed viewings
+    definition: Bookings whose host verified a no-show after the allotted time.
+    query: {type: pvs_slot, where: [{field: state, op: eq, value: no_show}], measures: [{fn: count, as: count}]}
+    per: desk
+    unit: count
+    good: down
+  - id: unresolved
+    title: Booked blocks awaiting outcome
+    definition: Blocks still in booked state, including future visits. The handover separates upcoming and elapsed blocks.
+    query: {type: pvs_slot, where: [{field: state, op: eq, value: booked}], measures: [{fn: count, as: count}]}
+    per: desk
+    unit: count
+    good: down
+  - id: attendance_rate
+    title: Attendance among verified outcomes
+    definition: Attended viewings divided by attended plus verified no-shows. The rate is unavailable without either outcome.
+    expr: "round(m.attended / (m.attended + m.no_shows) * 100, 1)"
+    per: desk
+    unit: percent
+    good: up
+dashboards:
+  - id: viewing-desk
+    title: Viewing outcomes
+    pages:
+      - id: pilot
+        title: Pilot register
+        widgets:
+          - {id: enquiries, kind: stat, title: Canonical enquiries, metric: enquiries, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: attended, kind: stat, title: Verified attendance, metric: attended, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: missed, kind: stat, title: Verified no-shows, metric: no_shows, layout: {x: 8, y: 0, w: 4, h: 2}}
+improvement:
+  - id: weekly-diary-review
+    cadence: weekly
+    reads: [bookings, attended, no_shows, unresolved]
+    question: Which blocks need a host outcome and which time bands consistently need more travel buffer?
+    who: owner
+    may_change: [Have the host adjust future block offerings after reviewing the source calendar and actual travel.]
+  - id: intake-review
+    cadence: monthly
+    reads: [enquiries, suitable, attendance_rate]
+    question: Which input is most often missing across eligible source routes and how much staff time do those holds require?
+    who: owner
+    may_change: [Improve neutral intake explanations and compare actual coordination time with the pilot estimate.]

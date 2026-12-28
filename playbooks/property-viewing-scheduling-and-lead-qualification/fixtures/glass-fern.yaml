@@ -1,0 +1,64 @@
+note: Glass Fern Realty, its diary and residents are fictional. Every contact uses an example address.
+records:
+  - ref: invite
+    type: pvs_invite
+    fields: {firm: Paper Kite Property Desk, email: office@paper-kite.example, permission_ref: PK-INTRO-1 written request, through: "2026-12-17T18:00:00+05:30", withdrawn: false}
+  - ref: desk
+    type: pvs_desk
+    state: active
+    fields: {label: Glass Fern Realty, host_ref: GF-HOST-01, scope_ref: GF-PILOT-1, permission_ref: GF-PERMISSION-1, staffing_ready: true, intake_ready: true, restricted_request: false}
+  - ref: listing
+    type: pvs_listing
+    fields: {listing_key: GF-L17, desk: desk, market_area: north-quay, transaction: rent, asking: "26000", first_available: "2027-01-02", facts_ref: GF listing L17 revision 3}
+  - ref: willow
+    type: pvs_enquiry
+    state: open
+    fields:
+      enquiry_key: GF-ENQ-01
+      desk: desk
+      listing: listing
+      source_ref: GF-IN-01
+      received_at: "2026-12-16T14:45:00+05:30"
+      first_reply_at: "2026-12-16T15:05:00+05:30"
+      email: willow@viewing.example
+      permission: viewing_and_followup
+      consent_ref: GF-IN-01 opted into viewing and one follow-up email
+      consent_until: "2026-12-20T18:00:00+05:30"
+      requested_area: north-quay
+      requested_transaction: rent
+      budget: "28000"
+      latest_needed: "2027-01-15"
+  - ref: rowan
+    type: pvs_enquiry
+    fields:
+      enquiry_key: GF-ENQ-02
+      desk: desk
+      listing: listing
+      source_ref: GF-IN-02
+      received_at: "2026-12-16T14:50:00+05:30"
+      first_reply_at: "2026-12-16T15:30:00+05:30"
+      email: rowan@viewing.example
+      permission: viewing
+      consent_ref: GF-IN-02 permitted viewing email
+      consent_until: "2026-12-20T18:00:00+05:30"
+      requested_area: north-quay
+      requested_transaction: rent
+      budget: "28000"
+      latest_needed: "2027-01-15"
+  - ref: reed
+    type: pvs_enquiry
+    fields:
+      enquiry_key: GF-ENQ-03
+      desk: desk
+      listing: listing
+      source_ref: GF-IN-03
+      requested_area: north-quay
+      requested_transaction: rent
+      budget: "22000"
+      latest_needed: "2027-01-15"
+  - ref: slot-one
+    type: pvs_slot
+    fields: {slot_key: GF-BLOCK-13, desk: desk, listing: listing, starts_at: 1797492600000, availability_ref: GF host diary keyed entry B13}
+  - ref: slot-two
+    type: pvs_slot
+    fields: {slot_key: GF-BLOCK-14, desk: desk, listing: listing, starts_at: 1797496200000, availability_ref: GF host diary keyed entry B14}

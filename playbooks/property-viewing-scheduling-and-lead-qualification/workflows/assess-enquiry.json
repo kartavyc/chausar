@@ -1,0 +1,235 @@
+{
+  "id": "assess-enquiry",
+  "title": "Assess objective property fit",
+  "summary": "Record a match, clarification or mismatch using the same listing criteria for every enquiry.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "enquiry",
+        "kind": "tool",
+        "title": "Read the canonical enquiry",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.enquiry_id }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 0
+        }
+      },
+      {
+        "id": "enquiry_open",
+        "kind": "condition",
+        "title": "Is this an open viewing enquiry?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.enquiry.output.type }}",
+              "op": "eq",
+              "to": "pvs_enquiry"
+            }
+          ]
+        },
+        "position": {
+          "x": 620,
+          "y": 0
+        }
+      },
+      {
+        "id": "listing",
+        "kind": "tool",
+        "title": "Read the current listing",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.enquiry.output.fields.listing }}"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 0
+        }
+      },
+      {
+        "id": "gate",
+        "kind": "code",
+        "title": "Compare volunteered answers with published listing facts",
+        "config": {
+          "code": "const {enquiry, listing} = input;\nconst text = value => typeof value === 'string' && value.trim() !== '';\nconst key = value => text(value) ? value.trim().toLowerCase() : '';\nconst ms = value => typeof value === 'number' ? value : Date.parse(value);\nconst live = (row, kind, state) => row.type === kind && !row.archived && !row.merged_into && row.state === state;\nconst complete = result => Array.isArray(result.rows) && result.rows.length === result.total;\nconst hold = reason => ({reason});\n\nfunction fit(enquiry, listing) {\n  const answers = enquiry.fields;\n  const facts = listing.fields;\n  if (!live(listing, 'pvs_listing', 'listed') || listing.id !== answers.listing || facts.desk !== answers.desk ||\n      !text(facts.facts_ref) || !text(facts.market_area) || !text(facts.transaction) ||\n      !/^\\d{4}-\\d{2}-\\d{2}$/.test(facts.first_available) || !Number.isFinite(ms(facts.first_available))) {\n    return {tier: 'clarify', codes: 'verify_listing_facts'};\n  }\n  function amount(value) {\n    if (typeof value === 'number') return value;\n    return value && value.currency === 'INR' ? value.minor / 100 : NaN;\n  }\n  const ceiling = amount(answers.budget);\n  const asking = amount(facts.asking);\n  if (!(asking > 0)) return {tier: 'clarify', codes: 'verify_listing_price'};\n  if (!text(answers.requested_area) || !text(answers.requested_transaction) || !(ceiling > 0) ||\n      !/^\\d{4}-\\d{2}-\\d{2}$/.test(answers.latest_needed) || !Number.isFinite(ms(answers.latest_needed))) {\n    return {tier: 'clarify', codes: 'clarify_area_transaction_budget_or_date'};\n  }\n  const reasons = [];\n  if (key(answers.requested_area) !== key(facts.market_area)) reasons.push('area');\n  if (answers.requested_transaction !== facts.transaction) reasons.push('transaction');\n  if (answers.requested_transaction === facts.transaction && ceiling < asking) reasons.push('budget');\n  if (answers.latest_needed < facts.first_available) reasons.push('timing');\n  return reasons.length ? {tier: 'mismatch', codes: reasons.join(', ')} : {tier: 'match', codes: 'published_criteria_match'};\n}\n\nif (!live(enquiry, 'pvs_enquiry', 'open') || !text(enquiry.fields.source_ref)) return hold('Verify the open enquiry and stable source reference.');\nreturn fit(enquiry, listing);",
+          "input": {
+            "enquiry": "{{ nodes.enquiry.output }}",
+            "listing": "{{ nodes.listing.output }}"
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 0
+        }
+      },
+      {
+        "id": "assessed",
+        "kind": "condition",
+        "title": "Is there a documented property fit decision?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.gate.output.result.tier | default(\"\", true) }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Write the fit decision and objective reason codes",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.enquiry.output.id }}",
+            "version": "{{ nodes.enquiry.output.version }}",
+            "fields": {
+              "fit": "{{ nodes.gate.output.result.tier }}",
+              "fit_reason": "{{ nodes.gate.output.result.codes }}"
+            }
+          }
+        },
+        "on_error": "branch",
+        "position": {
+          "x": 310,
+          "y": 170
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Return the property fit decision",
+        "config": {
+          "result": {
+            "fit": "{{ nodes.gate.output.result.tier }}",
+            "reasons": "{{ nodes.gate.output.result.codes }}"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 170
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Keep the request on hold",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.gate.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 170
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Reconcile the record and workflow history",
+        "config": {
+          "result": {
+            "reason": "A staged write was refused. Check the current records and workflow history before taking another action."
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 170
+        }
+      },
+      {
+        "id": "wrong",
+        "kind": "end",
+        "title": "Choose a viewing enquiry record",
+        "config": {
+          "result": {
+            "reason": "Choose a viewing enquiry record."
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 340
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "enquiry"
+      },
+      {
+        "from": "enquiry",
+        "to": "enquiry_open"
+      },
+      {
+        "from": "enquiry_open",
+        "to": "listing",
+        "port": "yes"
+      },
+      {
+        "from": "listing",
+        "to": "gate"
+      },
+      {
+        "from": "gate",
+        "to": "assessed"
+      },
+      {
+        "from": "enquiry_open",
+        "to": "wrong",
+        "port": "no"
+      },
+      {
+        "from": "assessed",
+        "to": "save",
+        "port": "yes"
+      },
+      {
+        "from": "save",
+        "to": "done"
+      },
+      {
+        "from": "assessed",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "save",
+        "to": "stale",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "enquiry_id",
+        "label": "Viewing enquiry record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

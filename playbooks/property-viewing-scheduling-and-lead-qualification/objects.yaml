@@ -1,0 +1,124 @@
+types:
+  - name: pvs_desk
+    title: Viewing desk
+    plural: Viewing desks
+    description: The broker pilot, its single host diary and its commercial handover.
+    title_field: label
+    fields:
+      - {name: label, title: Broker desk label, kind: text, required: true}
+      - {name: host_ref, title: Canonical host diary key, kind: text}
+      - {name: scope_ref, title: Pilot scope reference, kind: text}
+      - {name: permission_ref, title: Approved intake and suppression procedure, kind: text, sensitive: true}
+      - {name: staffing_ready, title: Staff and diary confirmed, kind: boolean}
+      - {name: intake_ready, title: Source evidence available, kind: boolean}
+      - {name: restricted_request, title: Purchased data or unfair screening requested, kind: boolean}
+      - {name: customer, title: Billed organisation, kind: relation, to: organisation}
+      - {name: report_ref, title: Private report revision, kind: text}
+      - {name: acceptance_ref, title: Written pilot acceptance, kind: text}
+    states:
+      states:
+        - {name: prospect, explain: The broker has invited a discussion.}
+        - {name: scoped, explain: The named diary and source routes are being verified.}
+        - {name: active, explain: The client approved the bounded pilot.}
+        - {name: accepted, explain: The client accepted the handover revision., final: true}
+        - {name: declined, explain: The desk cannot accept this scope., final: true}
+      transitions:
+        - {from: prospect, event: scope, to: scoped, by: [owner]}
+        - {from: prospect, event: decline, to: declined, by: [owner]}
+        - {from: scoped, event: start, to: active, by: [owner], guard: "not empty(fields.scope_ref) and not empty(fields.host_ref) and not empty(fields.permission_ref) and fields.staffing_ready == true and fields.intake_ready == true and fields.restricted_request == false"}
+        - {from: scoped, event: decline, to: declined, by: [owner]}
+        - {from: active, event: accept, to: accepted, by: [owner], guard: "not empty(fields.customer) and not empty(fields.report_ref) and not empty(fields.acceptance_ref)"}
+        - {from: active, event: suspend, to: declined, by: [owner]}
+  - name: pvs_listing
+    title: Viewing listing
+    plural: Viewing listings
+    description: Broker-verified listing criteria used for enquiry matching.
+    title_field: listing_key
+    fields:
+      - {name: listing_key, title: Public listing reference, kind: text, required: true}
+      - {name: desk, title: Broker desk, kind: relation, to: pvs_desk, required: true}
+      - {name: market_area, title: Published area code, kind: text, required: true}
+      - {name: transaction, title: Published transaction type, kind: select, options: [rent, buy], required: true}
+      - {name: asking, title: Monthly rent or sale asking price, kind: money}
+      - {name: first_available, title: Earliest move or purchase date, kind: date}
+      - {name: facts_ref, title: Published facts checked by the broker, kind: text}
+    states:
+      states:
+        - {name: listed, explain: Compare only current verified listing facts.}
+        - {name: withdrawn, explain: The listing is out of circulation., final: true}
+      transitions:
+        - {from: listed, event: withdraw, to: withdrawn, by: [owner]}
+  - name: pvs_enquiry
+    title: Viewing enquiry
+    plural: Viewing enquiries
+    description: One canonical prospect enquiry for one listing, with private contact and objective screening inputs.
+    title_field: enquiry_key
+    fields:
+      - {name: enquiry_key, title: Opaque enquiry key, kind: text, required: true}
+      - {name: desk, title: Broker desk, kind: relation, to: pvs_desk, required: true}
+      - {name: listing, title: Requested listing, kind: relation, to: pvs_listing, required: true}
+      - {name: source_ref, title: Stable inbound source reference, kind: text, sensitive: true}
+      - {name: received_at, title: Enquiry received at, kind: datetime}
+      - {name: first_reply_at, title: First verified reply receipt time, kind: datetime}
+      - {name: email, title: Requested email address, kind: email, sensitive: true}
+      - {name: permission, title: Email permission scope, kind: select, options: [unknown, viewing, viewing_and_followup, withdrawn]}
+      - {name: consent_ref, title: Original request for contact, kind: text, sensitive: true}
+      - {name: consent_until, title: Permission expiry, kind: datetime}
+      - {name: requested_area, title: Requested area code, kind: text}
+      - {name: requested_transaction, title: Requested transaction type, kind: select, options: [rent, buy]}
+      - {name: budget, title: Volunteered budget ceiling for this transaction, kind: money, sensitive: true}
+      - {name: latest_needed, title: Latest move or purchase date, kind: date}
+      - {name: fit, title: Documented property fit, kind: select, options: [match, clarify, mismatch]}
+      - {name: fit_reason, title: Objective reason codes, kind: text}
+      - {name: active_slot, title: Slot record ID reserved for this enquiry, kind: text}
+    states:
+      states:
+        - {name: open, explain: The canonical enquiry is still in scope for review.}
+        - {name: closed, explain: The broker closed this enquiry., final: true}
+      transitions:
+        - {from: open, event: close, to: closed, by: [owner]}
+  - name: pvs_slot
+    title: Viewing slot
+    plural: Viewing slots
+    description: One fixed hourly block for a broker host. The viewing uses the first half hour, with the remaining half hour reserved for travel and handover.
+    title_field: slot_key
+    fields:
+      - {name: slot_key, title: Opaque diary block label, kind: text, required: true}
+      - {name: desk, title: Broker desk, kind: relation, to: pvs_desk, required: true}
+      - {name: listing, title: Listing for this block, kind: relation, to: pvs_listing, required: true}
+      - {name: starts_at, title: Viewing start in Asia/Kolkata, kind: datetime, required: true}
+      - {name: availability_ref, title: Host and property access source, kind: text, sensitive: true}
+      - {name: enquiry, title: Assigned enquiry, kind: relation, to: pvs_enquiry}
+      - {name: request_ref, title: Enquirer accepted this exact block, kind: text, sensitive: true}
+      - {name: approval_ref, title: Owner and host approval evidence, kind: text, sensitive: true}
+      - {name: reminder_claim, title: Reminder preparation claim, kind: text}
+      - {name: followup_claim, title: Follow-up preparation claim, kind: text}
+      - {name: outcome_ref, title: Host or enquirer outcome evidence, kind: text, sensitive: true}
+      - {name: outcome_at, title: Outcome entered at, kind: datetime}
+    states:
+      states:
+        - {name: offered, explain: The host has offered this block for selection.}
+        - {name: booked, explain: The host and prospect agreed to this block and the owner approved it.}
+        - {name: attended, explain: The host verified attendance., final: true}
+        - {name: no_show, explain: The host verified the person did not attend., final: true}
+        - {name: cancelled, explain: The confirmed visit was cancelled or an offered slot was retired., final: true}
+        - {name: reschedule, explain: The booked slot was retired after a reschedule request., final: true}
+      transitions:
+        - {from: offered, event: book, to: booked, by: [owner], guard: "not empty(fields.enquiry) and not empty(fields.request_ref) and not empty(fields.approval_ref)"}
+        - {from: offered, event: cancel, to: cancelled, by: [owner], guard: "not empty(fields.outcome_ref)"}
+        - {from: booked, event: attend, to: attended, by: [owner], guard: "not empty(fields.outcome_ref) and not empty(fields.outcome_at)"}
+        - {from: booked, event: miss, to: no_show, by: [owner], guard: "not empty(fields.outcome_ref) and not empty(fields.outcome_at)"}
+        - {from: booked, event: cancel, to: cancelled, by: [owner], guard: "not empty(fields.outcome_ref) and not empty(fields.outcome_at)"}
+        - {from: booked, event: rebook, to: reschedule, by: [owner], guard: "not empty(fields.outcome_ref) and not empty(fields.outcome_at)"}
+  - name: pvs_invite
+    title: Broker invitation
+    plural: Broker invitations
+    description: Permission for one introduction to a broker who asked to discuss the desk.
+    title_field: firm
+    fields:
+      - {name: firm, title: Broker firm name, kind: text, required: true}
+      - {name: email, title: Requested business inbox, kind: email, sensitive: true}
+      - {name: permission_ref, title: Original written invitation, kind: text, sensitive: true}
+      - {name: through, title: Invitation expires, kind: datetime}
+      - {name: withdrawn, title: Invitation withdrawn, kind: boolean}
+      - {name: claimed_at, title: Intro preparation claim, kind: datetime}

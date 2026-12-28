@@ -1,0 +1,6 @@
+routines:
+  - id: invited-prospect-review
+    title: Review broker-requested introductions
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: review-pilot-candidates}
+    why: A bounded weekly queue prepares one introduction from approved invitation evidence and leaves its exact words for human review.

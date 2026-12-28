@@ -1,0 +1,169 @@
+{
+  "id": "draft-pilot-fee",
+  "title": "Draft the accepted pilot fee",
+  "summary": "Record the fixed fee once after written acceptance and leave issuing to the owner.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "desk",
+        "kind": "tool",
+        "title": "Read the pilot desk and handover acceptance",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.desk_id }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 0
+        }
+      },
+      {
+        "id": "accepted",
+        "kind": "condition",
+        "title": "Is the pilot handover accepted?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.desk.output.state }}",
+              "op": "eq",
+              "to": "accepted"
+            }
+          ]
+        },
+        "position": {
+          "x": 620,
+          "y": 0
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review handover acceptance and billing scope",
+        "config": {
+          "question": "Match the billed organisation and fixed fee to the scope and accepted handover revision.",
+          "details": "Desk {{ nodes.desk.output.title }}. Report {{ nodes.desk.output.fields.report_ref }}. Acceptance {{ nodes.desk.output.fields.acceptance_ref }}.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Draft the agreed fee"
+            },
+            {
+              "id": "defer",
+              "label": "Keep on hold"
+            }
+          ]
+        },
+        "position": {
+          "x": 930,
+          "y": 0
+        }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Prepare the single invoice draft",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.desk.output.id }}",
+            "period": "{{ trigger.period }}",
+            "rule": "pilot-invoice"
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 0
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Review the invoice draft in Money before issuing",
+        "config": {
+          "result": {}
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "deferred",
+        "kind": "end",
+        "title": "Leave the request for the duty owner",
+        "config": {
+          "result": {
+            "reason": "The owner kept this action on hold."
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 170
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "desk"
+      },
+      {
+        "from": "desk",
+        "to": "accepted"
+      },
+      {
+        "from": "accepted",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "accepted",
+        "to": "deferred",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "bill",
+        "port": "confirm"
+      },
+      {
+        "from": "bill",
+        "to": "done"
+      },
+      {
+        "from": "review",
+        "to": "deferred",
+        "port": "defer"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "desk_id",
+        "label": "Accepted viewing desk record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "period",
+        "label": "Closed month in YYYY-MM format",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

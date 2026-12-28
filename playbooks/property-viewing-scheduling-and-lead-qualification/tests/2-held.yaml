@@ -1,0 +1,24 @@
+id: clarification-and-permission-holds
+title: Missing answers, expired permission, withdrawal and an unsuitable broker scope
+kind: missing_information
+fixtures: [fixtures/held.yaml]
+steps:
+  - check: {id: contact_basis, record: unclear, expect: fail}
+  - check: {id: fit_record, record: unclear, expect: fail}
+  - workflow: {id: assess-enquiry, input: {enquiry_id: "$fixture:unclear"}, expect: {output: {output: {fit: clarify, reasons: clarify_area_transaction_budget_or_date}}}}
+  - workflow: {id: assess-enquiry, input: {enquiry_id: "$fixture:expired"}, expect: {output: {output: {fit: match}}}}
+  - workflow:
+      id: reserve-viewing
+      input: {enquiry_id: "$fixture:expired", slot_id: "$fixture:slot", request_ref: WAR-02 selected, approval_ref: WAR host approval}
+      choices: {review: confirm}
+      expect: {output: {output: {reason: "No current email permission covers this viewing action."}}}
+  - workflow: {id: assess-enquiry, input: {enquiry_id: "$fixture:matching-row"}, expect: {output: {output: {fit: match}}}}
+  - workflow:
+      id: reserve-viewing
+      input: {enquiry_id: "$fixture:matching-row", slot_id: "$fixture:slot", request_ref: WAR-03 selected, approval_ref: WAR host approval}
+      choices: {review: confirm}
+      expect: {output: {output: {reason: "This address has withdrawn permission on another enquiry for the desk."}}}
+  - transition: {record: unsafe-broker, event: scope, expect: scoped}
+  - transition: {record: unsafe-broker, event: start, expect: refused}
+  - workflow: {id: prepare-reminder, input: {slot_id: "$fixture:slot"}, expect: {output: {output: {reason: "This block has no assigned enquiry."}}}}
+  - sent: {expect: 0}

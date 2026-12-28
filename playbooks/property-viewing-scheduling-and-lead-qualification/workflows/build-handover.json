@@ -1,0 +1,212 @@
+{
+  "id": "build-handover",
+  "title": "Build the private pilot handover",
+  "summary": "Aggregate the reconciled register for one desk and expose unresolved visits without personal information.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "desk",
+        "kind": "tool",
+        "title": "Read the pilot desk",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.desk_id }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 0
+        }
+      },
+      {
+        "id": "enquiries",
+        "kind": "tool",
+        "title": "Read the scoped enquiry register",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pvs_enquiry",
+            "limit": 1000,
+            "include_archived": false,
+            "where": [
+              {
+                "field": "desk",
+                "op": "eq",
+                "value": "{{ nodes.desk.output.id }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 0
+        }
+      },
+      {
+        "id": "slots",
+        "kind": "tool",
+        "title": "Read the desk booking and outcome ledger",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pvs_slot",
+            "limit": 1000,
+            "include_archived": false,
+            "where": [
+              {
+                "field": "desk",
+                "op": "eq",
+                "value": "{{ nodes.desk.output.id }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 0
+        }
+      },
+      {
+        "id": "gate",
+        "kind": "code",
+        "title": "Reconcile fit, booking and attendance denominators",
+        "config": {
+          "code": "const {desk, enquiries, slots, now} = input;\nconst text = value => typeof value === 'string' && value.trim() !== '';\nconst key = value => text(value) ? value.trim().toLowerCase() : '';\nconst ms = value => typeof value === 'number' ? value : Date.parse(value);\nconst live = (row, kind, state) => row.type === kind && !row.archived && !row.merged_into && row.state === state;\nconst complete = result => Array.isArray(result.rows) && result.rows.length === result.total;\nconst hold = reason => ({reason});\n\nif (!live(desk,'pvs_desk','active') || !complete(enquiries) || !complete(slots)) {\n  return hold('Review the active desk and complete enquiry and viewing registers before reporting.');\n}\nconst leadRows = enquiries.rows;\nconst used = slots.rows.filter(row => row.fields.enquiry && row.fields.approval_ref &&\n  ['booked','attended','no_show','cancelled','reschedule'].includes(row.state));\nconst unresolved = used.filter(row => row.state === 'booked' && ms(row.fields.starts_at) + 1800000 <= ms(now));\nconst occupied = new Set(used.map(row => row.fields.enquiry));\nconst replies = leadRows.map(row => ({received: ms(row.fields.received_at), reply: ms(row.fields.first_reply_at)}))\n    .filter(row => Number.isFinite(row.received) && row.reply >= row.received && row.reply <= ms(now))\n    .map(row => (row.reply - row.received) / 60000).sort((a,b) => a-b);\nconst middle = Math.floor(replies.length / 2);\nreturn {\n  enquiries: leadRows.length,\n  suitable: leadRows.filter(row => row.fields.fit === 'match').length,\n  clarify: leadRows.filter(row => row.fields.fit === 'clarify').length,\n  mismatch: leadRows.filter(row => row.fields.fit === 'mismatch').length,\n  unassessed: leadRows.filter(row => !row.fields.fit).length,\n  first_replies: replies.length,\n  median_reply: replies.length ? ((replies[Math.floor((replies.length-1)/2)] + replies[middle]) / 2).toFixed(1) + ' min' : 'No verified reply pairs',\n  approved: used.length,\n  booked_enquiries: occupied.size,\n  attended: used.filter(row => row.state === 'attended').length,\n  no_show: used.filter(row => row.state === 'no_show').length,\n  cancelled: used.filter(row => row.state === 'cancelled').length,\n  reschedule: used.filter(row => row.state === 'reschedule').length,\n  future: used.filter(row => row.state === 'booked').length - unresolved.length,\n  unresolved: unresolved.length\n};",
+          "input": {
+            "desk": "{{ nodes.desk.output }}",
+            "enquiries": "{{ nodes.enquiries.output }}",
+            "slots": "{{ nodes.slots.output }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 0
+        }
+      },
+      {
+        "id": "ready",
+        "kind": "condition",
+        "title": "Is the scoped register complete?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.gate.output.result.reason | default(\"\", true) }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Render the private aggregate handover",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "handover",
+            "record": "{{ nodes.desk.output.id }}",
+            "with": {
+              "result": "{{ nodes.gate.output.result }}"
+            }
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 170
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Read the handover and get acceptance of the reviewed revision",
+        "config": {
+          "result": {
+            "summary": "{{ nodes.gate.output.result }}",
+            "report": "{{ nodes.render.output.body }}"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 170
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Keep the request on hold",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.gate.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 170
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "desk"
+      },
+      {
+        "from": "desk",
+        "to": "enquiries"
+      },
+      {
+        "from": "enquiries",
+        "to": "slots"
+      },
+      {
+        "from": "slots",
+        "to": "gate"
+      },
+      {
+        "from": "gate",
+        "to": "ready"
+      },
+      {
+        "from": "ready",
+        "to": "render",
+        "port": "yes"
+      },
+      {
+        "from": "render",
+        "to": "done"
+      },
+      {
+        "from": "ready",
+        "to": "held",
+        "port": "no"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "desk_id",
+        "label": "Active viewing desk record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

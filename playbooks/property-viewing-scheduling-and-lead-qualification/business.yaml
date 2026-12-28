@@ -1,0 +1,67 @@
+customer:
+  who: Independent residential brokers and small launch teams handling their own inbound viewing requests.
+  size: One branch, one authoritative host diary and a bounded set of active listings.
+  where: Indian residential markets operating the pilot in Asia/Kolkata.
+  buyer: The broker or branch manager who controls listing accuracy, the host diary and permission to contact enquirers.
+  signals:
+    - Staff can show inbound enquiries that waited while the broker was out on viewings.
+    - The branch sees overlapping appointments or visits with no reliable attendance record.
+  not_for:
+    - Purchased lists, unsolicited promotional campaigns, automatic tenant selection or a broker demanding discriminatory screening.
+problem:
+  statement: An enquiry, a visit request and a confirmed viewing often live in different inboxes and diaries.
+  cost: Staff time spent reconciling those records and host time lost to clashes or unattended viewings. Compare the pilot to a comparable week of actual logs.
+  alternatives:
+    - LeadSquared offers a real estate CRM. Ask for a current quote and compare the work needed to reconcile viewing permissions.
+    - A shared calendar with a staff coordinator can work if the broker keeps contact consent, listing facts and attendance separately.
+outcome:
+  statement: Inbound requests have traceable fit and permission decisions, booked visits have host and prospect evidence, and every due viewing has an outcome or an explicit hold.
+  measured_by: [enquiries, suitable, bookings, attended, no_shows, unresolved]
+offer:
+  name: One-diary viewing coordination pilot
+  summary: Triage agreed inbound requests, coordinate host-approved slots, and report what happened at the door.
+  deliverables:
+    - {what: A private register of property-fit decisions and the reasons for clarification or a hold., by: [register, assess]}
+    - {what: An approved viewing diary with minimal reminders and a documented outcome for each completed visit., by: [publish, reserve, notify, outcome]}
+    - {what: A private pilot handover with counts and unresolved cases., by: [handover]}
+  includes:
+    - {what: Named inbox and duty owner, documented stop procedure and an exception review at handover., by: [register, handover]}
+  excludes:
+    - Marketing blasts, background checks, tenancy or sale decisions, representation on price or financing, payments from enquirers, and live calendar writes.
+  cycle: Review fresh enquiries each staffed shift, reconcile visits at close of day and review pilot results with the broker.
+  pilot: Agree one diary, the exact source routes, listed properties and reporting window in writing before intake.
+pricing:
+  model: One fixed fee for the accepted pilot handover.
+  components:
+    - {id: pilot-fee, label: Accepted viewing coordination pilot, kind: fixed, price: pilot_fee}
+  guidance:
+    - Quote after measuring coordination time, branch capacity and per-message costs. Keep attendance figures separate from the fee.
+economics:
+  assumptions:
+    - {id: enquiries, label: Inbound records in the pilot, value: 40, unit: count, source: estimate, note: Count distinct source events for the agreed pilot period.}
+    - {id: staffed_minutes, label: Average coordination minutes per enquiry, value: 6, unit: minutes, source: estimate, note: Time the first ten requests including duplicate and consent review.}
+    - {id: hourly_cost, label: Loaded coordinator cost, value: 450, unit: INR, source: estimate, note: Use the actual loaded hourly rate for the named staff member.}
+    - {id: tool_cost, label: Incremental inbox and tools, value: 600, unit: INR, source: estimate, note: Replace with actual attributable costs for the scoped period.}
+  formulas:
+    - {id: staff_hours, label: Coordination hours, expr: "a.enquiries * a.staffed_minutes / 60", unit: hours}
+    - {id: delivery_cost, label: Pilot delivery cost, expr: "f.staff_hours * a.hourly_cost + a.tool_cost", unit: INR}
+    - {id: contribution, label: Pilot contribution before tax, expr: "params.pilot_fee - f.delivery_cost", unit: INR}
+  sensitivity:
+    - Report the time spent on conflicting requests and exceptions separately before quoting a second branch.
+limits:
+  - id: contact-scope
+    kind: privacy
+    rule: Contact only the supplied recipient for the recorded viewing purpose and channel. Apply withdrawals to the matching address across the broker desk.
+    handling: Keep source evidence private, send from the broker’s connected mailbox through Outreach, and suppress permission gaps and withdrawals.
+    sources: [privacy, meta]
+    enforced_by: [contact_basis, private_copy]
+  - id: consistent-fit
+    kind: ethics
+    rule: Use the same published budget, transaction type, location and timing criteria for each prospect. Exclude personal traits, proxies and discretionary seriousness scores.
+    handling: Compare only structured facts volunteered by the enquirer with active listing facts. Clarify conflicting or missing information and route access arrangements separately from screening.
+    sources: [florida]
+    enforced_by: [fit_record, fair_review]
+check_before_relying:
+  - The supplied privacy commentary is a starting point. The broker verifies applicable privacy and communication rules, current notices, retention, and provider terms with its adviser before collecting records.
+  - The Florida Realtors article concerns lead handling, not Indian housing law. Consistent property-fit criteria are this desk’s operating rule. The broker checks local obligations and verifies any listing or registration claims before publication.
+  - The research found no local attendance baseline. Compare booked, attended and unresolved counts from the same diary and date coverage.

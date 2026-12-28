@@ -1,0 +1,69 @@
+id: reconciled-duplicates
+title: Repeated requests and competing diary blocks stay on hold until reconciled
+kind: duplicate
+fixtures: [fixtures/duplicates.yaml]
+steps:
+  - workflow: {id: assess-enquiry, input: {enquiry_id: "$fixture:lead"}, expect: {output: {output: {fit: match}}}}
+  - workflow:
+      id: reserve-viewing
+      input: {enquiry_id: "$fixture:lead", slot_id: "$fixture:slot", request_ref: IGR initial choice, approval_ref: IGR tentative host approval}
+      choices: {review: confirm}
+      expect: {output: {output: {reason: "Reconcile repeated source events or address-and-listing enquiries first."}}}
+  - call: {op: objects.move, input: {id: "$fixture:copy", event: close}, expect: {output: {state: closed}}}
+  - workflow:
+      id: reserve-viewing
+      input: {enquiry_id: "$fixture:lead", slot_id: "$fixture:slot", request_ref: IGR initial choice, approval_ref: IGR tentative host approval}
+      choices: {review: confirm}
+      expect: {output: {output: {reason: "This block overlaps another offered or booked block, or the enquiry has a pending booking."}}}
+  - call: {op: objects.update, input: {id: "$fixture:slot-copy", fields: {outcome_ref: IGR duplicate block reconciled}}, expect: {output: {state: offered}}}
+  - call: {op: objects.move, input: {id: "$fixture:slot-copy", event: cancel}, expect: {output: {state: cancelled}}}
+  - workflow:
+      id: reserve-viewing
+      input: {enquiry_id: "$fixture:lead", slot_id: "$fixture:slot", request_ref: IGR verified selection, approval_ref: IGR verified approval}
+      choices: {review: confirm}
+      expect: {output: {output: {state: booked}}}
+  - workflow: {id: assess-enquiry, input: {enquiry_id: "$fixture:lead-two"}, expect: {output: {output: {fit: match}}}}
+  - workflow:
+      id: reserve-viewing
+      input: {enquiry_id: "$fixture:lead-two", slot_id: "$fixture:slot", request_ref: IGR second choice, approval_ref: IGR second review}
+      expect: {output: {output: {reason: "Choose an open enquiry, an unused offered block and both approval sources."}}}
+  - workflow:
+      id: record-viewing-outcome
+      input: {slot_id: "$fixture:slot", outcome: reschedule, evidence_ref: IGR prospect asked for the next block}
+      choices: {review: confirm}
+      expect: {output: {output: {state: reschedule}}}
+  - call: {op: objects.update, input: {id: "$fixture:lead", fields: {active_slot: null}}, expect: {output: {state: open}}}
+  - workflow:
+      id: reserve-viewing
+      input: {enquiry_id: "$fixture:lead", slot_id: "$fixture:replacement", request_ref: IGR new choice 14, approval_ref: IGR renewed host approval}
+      choices: {review: confirm}
+      expect: {output: {output: {state: booked, slot: IGR-BLOCK-14}}}
+  - call: {op: sandbox.connect, input: {ids: [con_ink_garden]}, expect: {}}
+  - call: {op: sandbox.belongs, input: {id: con_ink_garden, to: {type: pvs_desk, id: "$fixture:desk"}}, expect: {}}
+  # 5 January. The new appointment is at 14:00. Email permission is withdrawn after approval.
+  - next_day: {days: 3}
+  - workflow: {id: prepare-reminder, input: {slot_id: "$fixture:replacement"}, expect: {}}
+  - approve: {expect: 1}
+  - call: {op: objects.update, input: {id: "$fixture:lead", fields: {permission: withdrawn}}, expect: {output: {fields: {permission: withdrawn}}}}
+  - clock_to: {at: "12:05"}
+  - sent: {expect: 0}
+  - call: {op: sandbox.outbox, input: {to: mint@viewing.example}, expect: {output: {count: 0}}}
+  - clock_to: {at: "14:40"}
+  - workflow:
+      id: build-handover
+      input: {desk_id: "$fixture:desk"}
+      expect: {output: {output: {summary: {approved: 2, booked_enquiries: 1, no_show: 0, reschedule: 1, unresolved: 1}}}}
+  - workflow:
+      id: record-viewing-outcome
+      input: {slot_id: "$fixture:replacement", outcome: no_show, evidence_ref: IGR host confirmed the replacement block was missed}
+      choices: {review: confirm}
+      expect: {output: {output: {state: no_show}}}
+  - workflow:
+      id: build-handover
+      input: {desk_id: "$fixture:desk"}
+      expect: {output: {output: {summary: {approved: 2, booked_enquiries: 1, no_show: 1, reschedule: 1, unresolved: 0}}}}
+  - workflow:
+      id: prepare-follow-up
+      input: {slot_id: "$fixture:replacement"}
+      expect: {output: {output: {reason: "Confirm the mutually linked viewing booking and active broker desk before preparing a note."}}}
+  - sent: {expect: 0}

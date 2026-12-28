@@ -1,0 +1,579 @@
+{
+  "id": "reserve-viewing",
+  "title": "Reserve an approved property viewing",
+  "summary": "Verify the selected hourly block and record one prospect and one owner-approved host booking.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "enquiry",
+        "kind": "tool",
+        "title": "Read the canonical enquiry",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.enquiry_id }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 0
+        }
+      },
+      {
+        "id": "slot",
+        "kind": "tool",
+        "title": "Read the selected diary block",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.slot_id }}"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 0
+        }
+      },
+      {
+        "id": "initial",
+        "kind": "code",
+        "title": "Check the records and source references before review",
+        "config": {
+          "code": "const {enquiry, slot, request, approval} = input;\nconst text = value => typeof value === 'string' && value.trim() !== '';\nconst key = value => text(value) ? value.trim().toLowerCase() : '';\nconst ms = value => typeof value === 'number' ? value : Date.parse(value);\nconst live = (row, kind, state) => row.type === kind && !row.archived && !row.merged_into && row.state === state;\nconst complete = result => Array.isArray(result.rows) && result.rows.length === result.total;\nconst hold = reason => ({reason});\n\nif (!live(enquiry, 'pvs_enquiry', 'open') || !live(slot, 'pvs_slot', 'offered') ||\n    enquiry.fields.active_slot || slot.fields.enquiry || !text(request) || !text(approval)) {\n  return hold('Choose an open enquiry, an unused offered block and both approval sources.');\n}\nif (slot.fields.desk !== enquiry.fields.desk || slot.fields.listing !== enquiry.fields.listing) {\n  return hold('The selected block belongs to another listing or desk.');\n}\nreturn {ready: true};",
+          "input": {
+            "enquiry": "{{ nodes.enquiry.output }}",
+            "slot": "{{ nodes.slot.output }}",
+            "request": "{{ trigger.request_ref }}",
+            "approval": "{{ trigger.approval_ref }}"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 0
+        }
+      },
+      {
+        "id": "initial_ok",
+        "kind": "condition",
+        "title": "Are the proposed records ready for review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.initial.output.result.ready | default(false, true) }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1240,
+          "y": 0
+        }
+      },
+      {
+        "id": "listing_before",
+        "kind": "tool",
+        "title": "Read the published property facts for review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.enquiry.output.fields.listing }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "desk_before",
+        "kind": "tool",
+        "title": "Read the authorised host diary for review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.enquiry.output.fields.desk }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 170
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Approve this exact viewing with the host",
+        "config": {
+          "question": "Check the original prospect selection, host permission, property access and live diary including adjacent travel. Confirm only if the selected block is still clear.",
+          "details": "Block {{ nodes.slot.output.title }} at {{ nodes.slot.output.fields.starts_at | date(\"%d %b %Y %H:%M\", \"Asia/Kolkata\") }} India time. Host diary {{ nodes.desk_before.output.fields.host_ref }}. Listing {{ nodes.listing_before.output.title }}. Availability {{ nodes.slot.output.fields.availability_ref }}. Prospect selection {{ trigger.request_ref }}. Approval evidence {{ trigger.approval_ref }}.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Approve the exact viewing"
+            },
+            {
+              "id": "defer",
+              "label": "Keep on hold"
+            }
+          ]
+        },
+        "position": {
+          "x": 620,
+          "y": 170
+        }
+      },
+      {
+        "id": "current_lead",
+        "kind": "tool",
+        "title": "Read the enquiry after approval",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.enquiry_id }}"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 170
+        }
+      },
+      {
+        "id": "current_slot",
+        "kind": "tool",
+        "title": "Read the block after approval",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.slot_id }}"
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 170
+        }
+      },
+      {
+        "id": "listing",
+        "kind": "tool",
+        "title": "Recheck listing facts after approval",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.enquiry.output.fields.listing }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 340
+        }
+      },
+      {
+        "id": "desk",
+        "kind": "tool",
+        "title": "Recheck the broker desk after approval",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.enquiry.output.fields.desk }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 340
+        }
+      },
+      {
+        "id": "peers",
+        "kind": "tool",
+        "title": "Read all desk permission and duplicate evidence",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pvs_enquiry",
+            "limit": 1000,
+            "include_archived": true,
+            "where": [
+              {
+                "field": "desk",
+                "op": "eq",
+                "value": "{{ nodes.enquiry.output.fields.desk }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 340
+        }
+      },
+      {
+        "id": "slots",
+        "kind": "tool",
+        "title": "Read all blocks connected to this host diary",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pvs_slot",
+            "limit": 1000,
+            "include_archived": true,
+            "where": [
+              {
+                "field": "desk",
+                "op": "eq",
+                "value": "{{ nodes.desk.output.id }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 340
+        }
+      },
+      {
+        "id": "desks",
+        "kind": "tool",
+        "title": "Check that the host diary has one active owner",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pvs_desk",
+            "limit": 1000,
+            "include_archived": false
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 340
+        }
+      },
+      {
+        "id": "gate",
+        "kind": "code",
+        "title": "Check fresh fit, permission, source decisions and diary conflicts",
+        "config": {
+          "code": "const {enquiry, slot, listing, desk, oldLead, oldSlot, oldListing, oldDesk, peers, slots, desks, now} = input;\nconst text = value => typeof value === 'string' && value.trim() !== '';\nconst key = value => text(value) ? value.trim().toLowerCase() : '';\nconst ms = value => typeof value === 'number' ? value : Date.parse(value);\nconst live = (row, kind, state) => row.type === kind && !row.archived && !row.merged_into && row.state === state;\nconst complete = result => Array.isArray(result.rows) && result.rows.length === result.total;\nconst hold = reason => ({reason});\n\nfunction fit(enquiry, listing) {\n  const answers = enquiry.fields;\n  const facts = listing.fields;\n  if (!live(listing, 'pvs_listing', 'listed') || listing.id !== answers.listing || facts.desk !== answers.desk ||\n      !text(facts.facts_ref) || !text(facts.market_area) || !text(facts.transaction) ||\n      !/^\\d{4}-\\d{2}-\\d{2}$/.test(facts.first_available) || !Number.isFinite(ms(facts.first_available))) {\n    return {tier: 'clarify', codes: 'verify_listing_facts'};\n  }\n  function amount(value) {\n    if (typeof value === 'number') return value;\n    return value && value.currency === 'INR' ? value.minor / 100 : NaN;\n  }\n  const ceiling = amount(answers.budget);\n  const asking = amount(facts.asking);\n  if (!(asking > 0)) return {tier: 'clarify', codes: 'verify_listing_price'};\n  if (!text(answers.requested_area) || !text(answers.requested_transaction) || !(ceiling > 0) ||\n      !/^\\d{4}-\\d{2}-\\d{2}$/.test(answers.latest_needed) || !Number.isFinite(ms(answers.latest_needed))) {\n    return {tier: 'clarify', codes: 'clarify_area_transaction_budget_or_date'};\n  }\n  const reasons = [];\n  if (key(answers.requested_area) !== key(facts.market_area)) reasons.push('area');\n  if (answers.requested_transaction !== facts.transaction) reasons.push('transaction');\n  if (answers.requested_transaction === facts.transaction && ceiling < asking) reasons.push('budget');\n  if (answers.latest_needed < facts.first_available) reasons.push('timing');\n  return reasons.length ? {tier: 'mismatch', codes: reasons.join(', ')} : {tier: 'match', codes: 'published_criteria_match'};\n}\n\nfunction allowed(enquiry, peers, through) {\n  const e = enquiry.fields;\n  if (!complete(peers) || !peers.rows.some(peer => peer.id === enquiry.id)) {\n    return 'Read the complete enquiry register before using contact permission.';\n  }\n  if (!live(enquiry, 'pvs_enquiry', 'open') || !text(e.email) || !text(e.consent_ref) ||\n      !['viewing','viewing_and_followup'].includes(e.permission) || !(ms(e.consent_until) > through)) {\n    return 'No current email permission covers this viewing action.';\n  }\n  const others = peers.rows.filter(peer => peer.id !== enquiry.id);\n  if (others.some(peer => key(peer.fields.email) === key(e.email) && peer.fields.permission === 'withdrawn')) {\n    return 'This address has withdrawn permission on another enquiry for the desk.';\n  }\n  if (others.some(peer => peer.state === 'open' && !peer.archived &&\n      (key(peer.fields.source_ref) === key(e.source_ref) ||\n      (key(peer.fields.email) === key(e.email) && peer.fields.listing === e.listing)))) {\n    return 'Reconcile repeated source events or address-and-listing enquiries first.';\n  }\n  return '';\n}\n\nconst current = ms(now);\nconst start = ms(slot.fields.starts_at);\nif (enquiry.version !== oldLead.version || slot.version !== oldSlot.version ||\n    listing.version !== oldListing.version || desk.version !== oldDesk.version) {\n  return hold('The reviewed records changed. Reopen the viewing review.');\n}\nif (!live(desk, 'pvs_desk', 'active') || !text(desk.fields.host_ref) || desk.fields.restricted_request !== false ||\n    !complete(desks) || desks.rows.filter(row => row.state === 'active' &&\n      key(row.fields.host_ref) === key(desk.fields.host_ref)).length !== 1) {\n  return hold('Resolve ownership of the one active host diary before booking.');\n}\nconst local = new Date(start + 330 * 60000);\nif (!text(slot.fields.availability_ref) || !(start > current) || local.getUTCMinutes() !== 0 ||\n    local.getUTCSeconds() !== 0 || local.getUTCMilliseconds() !== 0 ||\n    local.getUTCHours() < 9 || local.getUTCHours() >= 18) {\n  return hold('Offer a future India-time block on the hour from 09:00 through 17:00 with host and access evidence.');\n}\nif (enquiry.fields.fit !== 'match' || fit(enquiry, listing).tier !== 'match') {\n  return hold('Resolve property fit using the published criteria before booking.');\n}\nconst contact = allowed(enquiry, peers, start + 3600000);\nif (contact) return hold(contact);\nif (!complete(slots) || !slots.rows.some(row => row.id === slot.id)) {\n  return hold('Read the complete host diary before booking.');\n}\nif (slots.rows.some(row => row.id !== slot.id &&\n    ((row.fields.enquiry === enquiry.id && (row.state === 'booked' || row.state === 'offered')) ||\n    (['booked','offered'].includes(row.state) && Math.abs(ms(row.fields.starts_at) - start) < 3600000)))) {\n  return hold('This block overlaps another offered or booked block, or the enquiry has a pending booking.');\n}\nreturn {ready: true};",
+          "input": {
+            "enquiry": "{{ nodes.current_lead.output }}",
+            "slot": "{{ nodes.current_slot.output }}",
+            "listing": "{{ nodes.listing.output }}",
+            "desk": "{{ nodes.desk.output }}",
+            "oldLead": "{{ nodes.enquiry.output }}",
+            "oldSlot": "{{ nodes.slot.output }}",
+            "oldListing": "{{ nodes.listing_before.output }}",
+            "oldDesk": "{{ nodes.desk_before.output }}",
+            "peers": "{{ nodes.peers.output }}",
+            "slots": "{{ nodes.slots.output }}",
+            "desks": "{{ nodes.desks.output }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 510
+        }
+      },
+      {
+        "id": "ready",
+        "kind": "condition",
+        "title": "Are all booking controls satisfied?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.gate.output.result.ready | default(false, true) }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 310,
+          "y": 510
+        }
+      },
+      {
+        "id": "claim_lead",
+        "kind": "tool",
+        "title": "Reserve the enquiry for exactly this block",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.current_lead.output.id }}",
+            "version": "{{ nodes.current_lead.output.version }}",
+            "fields": {
+              "active_slot": "{{ nodes.current_slot.output.id }}"
+            }
+          }
+        },
+        "on_error": "branch",
+        "position": {
+          "x": 620,
+          "y": 510
+        }
+      },
+      {
+        "id": "claim_slot",
+        "kind": "tool",
+        "title": "Assign the block and exact approval sources",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.current_slot.output.id }}",
+            "version": "{{ nodes.current_slot.output.version }}",
+            "fields": {
+              "enquiry": "{{ nodes.current_lead.output.id }}",
+              "request_ref": "{{ trigger.request_ref }}",
+              "approval_ref": "{{ trigger.approval_ref }}"
+            }
+          }
+        },
+        "on_error": "branch",
+        "position": {
+          "x": 930,
+          "y": 510
+        }
+      },
+      {
+        "id": "book",
+        "kind": "tool",
+        "title": "Advance the assigned block to booked",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.current_slot.output.id }}",
+            "event": "book"
+          }
+        },
+        "on_error": "branch",
+        "position": {
+          "x": 1240,
+          "y": 510
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The viewing is booked",
+        "config": {
+          "result": {
+            "state": "booked",
+            "slot": "{{ nodes.current_slot.output.title }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 680
+        }
+      },
+      {
+        "id": "not_ready",
+        "kind": "end",
+        "title": "Return the intake or slot problem",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.initial.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 680
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Keep the request on hold",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.gate.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 680
+        }
+      },
+      {
+        "id": "deferred",
+        "kind": "end",
+        "title": "Leave the request for the duty owner",
+        "config": {
+          "result": {
+            "reason": "The owner kept this action on hold."
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 680
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Reconcile the record and workflow history",
+        "config": {
+          "result": {
+            "reason": "A staged write was refused. Check the current records and workflow history before taking another action."
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 680
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "enquiry"
+      },
+      {
+        "from": "enquiry",
+        "to": "slot"
+      },
+      {
+        "from": "slot",
+        "to": "initial"
+      },
+      {
+        "from": "initial",
+        "to": "initial_ok"
+      },
+      {
+        "from": "initial_ok",
+        "to": "not_ready",
+        "port": "no"
+      },
+      {
+        "from": "initial_ok",
+        "to": "listing_before",
+        "port": "yes"
+      },
+      {
+        "from": "listing_before",
+        "to": "desk_before"
+      },
+      {
+        "from": "desk_before",
+        "to": "review"
+      },
+      {
+        "from": "review",
+        "to": "current_lead",
+        "port": "confirm"
+      },
+      {
+        "from": "current_lead",
+        "to": "current_slot"
+      },
+      {
+        "from": "current_slot",
+        "to": "listing"
+      },
+      {
+        "from": "listing",
+        "to": "desk"
+      },
+      {
+        "from": "desk",
+        "to": "peers"
+      },
+      {
+        "from": "peers",
+        "to": "slots"
+      },
+      {
+        "from": "slots",
+        "to": "desks"
+      },
+      {
+        "from": "desks",
+        "to": "gate"
+      },
+      {
+        "from": "gate",
+        "to": "ready"
+      },
+      {
+        "from": "review",
+        "to": "deferred",
+        "port": "defer"
+      },
+      {
+        "from": "ready",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "ready",
+        "to": "claim_lead",
+        "port": "yes"
+      },
+      {
+        "from": "claim_lead",
+        "to": "claim_slot"
+      },
+      {
+        "from": "claim_slot",
+        "to": "book"
+      },
+      {
+        "from": "book",
+        "to": "done"
+      },
+      {
+        "from": "claim_lead",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "claim_slot",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "book",
+        "to": "stale",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "enquiry_id",
+        "label": "Viewing enquiry record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "slot_id",
+        "label": "Selected slot record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "request_ref",
+        "label": "Reference to prospect agreement to this exact block",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "approval_ref",
+        "label": "Reference to owner and host approval",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

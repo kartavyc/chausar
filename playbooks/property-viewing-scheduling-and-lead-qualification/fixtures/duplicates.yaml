@@ -1,0 +1,27 @@
+note: Fictional requests with repeated source evidence and two proposed blocks claiming one opening.
+records:
+  - ref: desk
+    type: pvs_desk
+    state: active
+    fields: {label: Ink Garden Realty, host_ref: IGR-HOST, scope_ref: IGR-PILOT, permission_ref: IGR intake guide, staffing_ready: true, intake_ready: true, restricted_request: false}
+  - ref: listing
+    type: pvs_listing
+    fields: {listing_key: IGR-L08, desk: desk, market_area: orchard, transaction: rent, asking: "24000", first_available: "2027-01-10", facts_ref: IGR listing 8 revision A}
+  - ref: lead
+    type: pvs_enquiry
+    fields: {enquiry_key: IGR-01, desk: desk, listing: listing, source_ref: IGR-IN-01, email: mint@viewing.example, permission: viewing, consent_ref: IGR-IN-01 permission, consent_until: "2027-01-10T18:00:00+05:30", requested_area: orchard, requested_transaction: rent, budget: "26000", latest_needed: "2027-01-20"}
+  - ref: copy
+    type: pvs_enquiry
+    fields: {enquiry_key: IGR-01-COPY, desk: desk, listing: listing, source_ref: IGR-IN-01, email: mint@viewing.example, permission: viewing, consent_ref: IGR-IN-01 repeated permission, consent_until: "2027-01-10T18:00:00+05:30"}
+  - ref: lead-two
+    type: pvs_enquiry
+    fields: {enquiry_key: IGR-02, desk: desk, listing: listing, source_ref: IGR-IN-02, email: sage@viewing.example, permission: viewing, consent_ref: IGR-IN-02 permission, consent_until: "2027-01-10T18:00:00+05:30", requested_area: orchard, requested_transaction: rent, budget: "27000", latest_needed: "2027-01-20"}
+  - ref: slot
+    type: pvs_slot
+    fields: {slot_key: IGR-BLOCK-13, desk: desk, listing: listing, starts_at: "2027-01-05T13:00:00+05:30", availability_ref: IGR host diary 13}
+  - ref: slot-copy
+    type: pvs_slot
+    fields: {slot_key: IGR-BLOCK-13-COPY, desk: desk, listing: listing, starts_at: "2027-01-05T13:00:00+05:30", availability_ref: IGR repeated diary 13}
+  - ref: replacement
+    type: pvs_slot
+    fields: {slot_key: IGR-BLOCK-14, desk: desk, listing: listing, starts_at: "2027-01-05T14:00:00+05:30", availability_ref: IGR distinct diary opening 14}

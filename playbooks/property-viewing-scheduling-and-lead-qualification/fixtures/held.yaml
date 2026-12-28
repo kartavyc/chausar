@@ -1,0 +1,28 @@
+note: Fictional desk and contact, no qualifying contact permission.
+records:
+  - ref: desk
+    type: pvs_desk
+    state: active
+    fields: {label: Wren Arcade Realty, host_ref: WAR-01, scope_ref: WAR-PILOT, permission_ref: WAR intake guide, staffing_ready: true, intake_ready: true, restricted_request: false}
+  - ref: listing
+    type: pvs_listing
+    fields: {listing_key: WAR-L02, desk: desk, market_area: arcade, transaction: buy, asking: "4500000", first_available: "2027-02-01", facts_ref: WAR listing 2 revision A}
+  - ref: unclear
+    type: pvs_enquiry
+    fields: {enquiry_key: WAR-01, desk: desk, listing: listing, source_ref: WAR-REQ-01, email: unclear@viewing.example, permission: unknown, requested_area: arcade, requested_transaction: buy, latest_needed: "2027-03-01"}
+  - ref: expired
+    type: pvs_enquiry
+    fields: {enquiry_key: WAR-02, desk: desk, listing: listing, source_ref: WAR-REQ-02, email: expired@viewing.example, permission: viewing, consent_ref: WAR-REQ-02 asked for one email, consent_until: "2026-12-16T19:00:00+05:30", requested_area: arcade, requested_transaction: buy, budget: "4800000", latest_needed: "2027-03-01"}
+  - ref: withdrawn-row
+    type: pvs_enquiry
+    fields: {enquiry_key: WAR-STOP, desk: desk, listing: listing, source_ref: WAR-STOP-01, email: withdrawn@viewing.example, permission: withdrawn}
+    state: closed
+  - ref: matching-row
+    type: pvs_enquiry
+    fields: {enquiry_key: WAR-03, desk: desk, listing: listing, source_ref: WAR-REQ-03, email: withdrawn@viewing.example, permission: viewing_and_followup, consent_ref: WAR-REQ-03 old permission, consent_until: "2027-01-05T18:00:00+05:30", requested_area: arcade, requested_transaction: buy, budget: "4800000", latest_needed: "2027-03-01"}
+  - ref: slot
+    type: pvs_slot
+    fields: {slot_key: WAR-BLOCK-10, desk: desk, listing: listing, starts_at: "2027-01-04T10:00:00+05:30", availability_ref: WAR host diary 10}
+  - ref: unsafe-broker
+    type: pvs_desk
+    fields: {label: Paper Gate Realty, host_ref: PG-HOST, staffing_ready: true, intake_ready: true, permission_ref: PG intake note, restricted_request: true}

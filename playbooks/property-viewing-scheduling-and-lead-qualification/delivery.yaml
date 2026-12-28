@@ -1,0 +1,124 @@
+steps:
+  - id: register
+    title: Register permissioned source records
+    owner: owner
+    consumes: [broker’s agreed scope, authorised inbound records]
+    produces: [pvs_invite.firm, pvs_invite.email, pvs_invite.permission_ref, pvs_invite.through, pvs_invite.withdrawn, pvs_enquiry.enquiry_key, pvs_enquiry.desk, pvs_enquiry.listing, pvs_enquiry.source_ref, pvs_enquiry.received_at, pvs_enquiry.first_reply_at, pvs_enquiry.email, pvs_enquiry.permission, pvs_enquiry.consent_ref, pvs_enquiry.consent_until, pvs_enquiry.requested_area, pvs_enquiry.requested_transaction, pvs_enquiry.budget, pvs_enquiry.latest_needed]
+    checks: [contact_basis]
+    how: Record the exact source event and timestamp with an opaque title. Compare the original request, purpose, channel and expiry. Record the first reply only from the scoped inbox receipt. Set email permission to unknown until the source supports it. Reconcile source duplicates privately before opening a workflow, and document any withdrawal immediately on the canonical enquiry and in Outreach suppression.
+    if_fails: Put unclear identity, permission or source mapping on the owner’s exception list. Keep the stop in place if a second row turns up with contradictory evidence.
+  - id: assess
+    title: Decide objective property fit
+    owner: owner
+    consumes: [pvs_enquiry.requested_area, pvs_enquiry.requested_transaction, pvs_enquiry.budget, pvs_enquiry.latest_needed, verified listing facts]
+    produces: [pvs_enquiry.fit, pvs_enquiry.fit_reason]
+    workflow: assess-enquiry#gate
+    checks: [fit_record, fair_review]
+    how: Enter only the broker-verified asking terms and the enquirer’s volunteered area, rent or purchase type, corresponding budget and latest need date. Run Assess objective property fit. Compare the labelled reason against the original enquiry. Use the same criteria for all enquirers and handle access requests in the host’s separate arrangements.
+    if_fails: Record clarification for missing or contradictory values. If the request is out of scope, ask before checking another listing. Decline a broker’s request to weigh personal characteristics or proxies.
+  - id: publish
+    title: Publish one exclusive hourly block
+    owner: client
+    consumes: [host calendar, property access and verified listing]
+    produces: [pvs_listing.listing_key, pvs_listing.desk, pvs_listing.market_area, pvs_listing.transaction, pvs_listing.asking, pvs_listing.first_available, pvs_listing.facts_ref, pvs_slot.slot_key, pvs_slot.desk, pvs_slot.listing, pvs_slot.starts_at, pvs_slot.availability_ref]
+    how: Match the listing to the broker’s published terms. After checking the diary and property access, enter a unique future block starting on the hour in India time between 09:00 and 17:00. Reserve thirty minutes for the viewing and the next thirty minutes for transit and handover. Keep a single authorised person in charge of the block register and external calendar.
+    if_fails: Withhold the block if another host commitment, a duplicate slot, travel or property access prevents it. Extend the gap in the external diary when travel requires more than the included buffer.
+  - id: reserve
+    title: Reserve the selected block with owner approval
+    owner: owner
+    consumes: [objective fit, host availability, the enquirer’s agreed block]
+    produces: [pvs_enquiry.active_slot, pvs_slot.enquiry, pvs_slot.request_ref, pvs_slot.approval_ref]
+    workflow: reserve-viewing#review
+    approval: true
+    how: Bring the prospect’s selection and exact host approval to the review. Compare the latest live calendar and commitments, and verify the prospect is still authorised for this contact. Approve the exact time and record the resulting booked state. Mirror the booking in the host calendar and confirm meeting arrangements privately in the requested inbound thread.
+    if_fails: Hold if the diary is stale, the block is duplicated, the lead is repeated or the property facts changed. If a reservation stops between writes, compare the lead claim, assigned block and calendar before the owner repairs the partial booking.
+  - id: notify
+    title: Prepare a minimal reminder or post-visit note
+    owner: owner
+    consumes: [approved booking, pvs_enquiry.permission, broker-owned mailbox, verified visit result for follow-up]
+    produces: [pvs_slot.reminder_claim, pvs_slot.followup_claim, exact draft and send receipt]
+    workflow: prepare-reminder#queue
+    checks: [private_copy]
+    approval: true
+    how: Prepare the reminder when due in the next day and still at least two hours away. Review the exact email and all contact conditions in Outreach. For an attended visit only, prepare the optional follow-up if separately permitted before the day window ends. Read and handle replies in the broker’s inbox and stop Outreach immediately for withdrawals.
+    if_fails: No draft leaves an unavailable or incorrect mailbox. Confirm status, recipient permission and the existing claim or receipt. Leave uncertain sends alone. Clear an unsent claim only after the owner verifies that no live sequence exists and the scoped action is still timely.
+  - id: outcome
+    title: Record the visit or a requested change
+    owner: owner
+    consumes: [host attendance register or attributable enquirer reply]
+    produces: [pvs_slot.outcome_ref, pvs_slot.outcome_at]
+    workflow: record-viewing-outcome#review
+    approval: true
+    how: Compare the host source with the allocated block. Use attended or no-show only after the viewing time elapsed and the host verified the result. A cancellation or reschedule closes the old block and stops its reminder. For a reschedule, verify the old booking is retired, clear only its enquiry claim, secure a new exact choice and run the full approval again.
+    if_fails: Keep the booking unresolved until the host provides an attributable result. The owner checks the live calendar and any waiting note immediately after a change.
+  - id: handover
+    title: Review results and accept the pilot
+    owner: owner
+    consumes: [approved source coverage, fit register, outcome ledger, contact receipts]
+    produces: [pvs_desk.customer, pvs_desk.report_ref, pvs_desk.acceptance_ref, aggregate handover, draft fee]
+    workflow: build-handover#render
+    approval: true
+    how: Compare the handover to the complete source and diary records. Investigate missing reply receipts, unmatched outcomes and open claims. Share the aggregate report via the broker’s private route and enter written acceptance for that exact revision. Draft the agreed fee and review it before issuing separately in Money.
+    if_fails: Keep acceptance and billing on hold until the broker agrees the report and scope. Correct the underlying records if counts cannot be reconciled.
+checks:
+  - id: contact_basis
+    title: A current permission reference for this enquiry
+    applies_to: pvs_enquiry
+    kind: rule
+    rule: "state == 'open' and not empty(fields.email) and not empty(fields.source_ref) and not empty(fields.consent_ref) and not empty(fields.consent_until) and (fields.permission == 'viewing' or fields.permission == 'viewing_and_followup')"
+    severity: block
+    fail: Cite the original permission and check the exact recipient, expiry and suppression status.
+  - id: fit_record
+    title: Disposition cites the objective property comparison
+    applies_to: pvs_enquiry
+    kind: rule
+    rule: "not empty(fields.fit) and not empty(fields.fit_reason)"
+    severity: block
+    fail: Assess the enquiry against the listing or mark the missing objective fact.
+  - id: private_copy
+    title: Message has a stop route and no identifying diary details
+    applies_to: message
+    kind: rule
+    rule: "contains(lower(text), 'reply stop') and not contains(lower(text), lower(fields.slot_key)) and not contains(lower(text), 'access code') and not contains(lower(text), 'budget')"
+    severity: block
+    fail: Review the template and remove identifying details before proposing any contact.
+  - id: fair_review
+    title: Owner review of property-fit sources
+    applies_to: pvs_enquiry
+    kind: judge
+    rubric:
+      - Verify the same listing-specific comparisons were used as for other enquiries and the reasons trace to actual supplied answers.
+      - Treat access requests as arrangements. Leave personal traits, impressions and proxies out of the reasoning and the customer note.
+    severity: block
+    fail: Ask the owner to review the property facts and decision evidence again.
+evidence:
+  - {id: inbound, what: Original inbound request and exact email permission, proves: The person requested or allowed contact for this viewing., kind: reply, required_for: [register, reserve, notify]}
+  - {id: diary-review, what: Host diary check and exact prospect selection and owner approval, proves: The approved visit occupies an exclusive host block., kind: record, required_for: [reserve]}
+  - {id: attendance, what: Host register or attributable change reply, proves: The stated outcome belongs to the approved viewing., kind: record, required_for: [outcome, handover]}
+  - {id: outreach-receipt, what: Outreach approval and send or skip receipt, proves: The exact note was reviewed and its actual disposition can be checked., kind: receipt, required_for: [notify, handover]}
+exceptions:
+  - id: withdrawal
+    when: An enquirer retracts permission or the address is wrong.
+    handled_by: owner
+    action: Mark the canonical enquiry withdrawn and suppress the address through Outreach at once. Review the queue and contact history for related enquiries, and tell the broker without sharing the address outside the desk.
+  - id: uncertain-fit
+    when: Two replies have differing budgets or the listing terms are incomplete.
+    handled_by: owner
+    action: Ask one neutral clarification in the inbound conversation where permitted. Keep the enquiry out of the booking queue until the source supports a clear comparison.
+  - id: diary-clash
+    when: The host diary is incomplete or two blocks claim the same host time.
+    handled_by: owner
+    action: Hold both reservations and reconcile the broker’s live calendar. Retire the obsolete block before running another approval.
+  - id: unresolved-outcome
+    when: A recorded booking ends without a host outcome.
+    handled_by: owner
+    action: Ask the named host for attendance evidence. Record unresolved at handover until it is verified.
+  - id: uncertain-draft
+    when: The booking or reminder claim exists and its later write was refused, or an outreach receipt is uncertain.
+    handled_by: owner
+    action: Inspect the evidence, claims and receipts together. Preserve uncertain receipts and resolve incomplete internal writes before allowing a new action.
+first_delivery:
+  - Record the broker’s approved scope, exact data routes and duty owner. Connect the broker mailbox and mark it as belonging to the actual desk.
+  - Practise with fictional enquirers and a stand-in calendar. Try a duplicate block, uncertain consent and a withdrawal before introducing real work.
+  - Enter verified listings and a short staffed schedule. Reconcile overlaps and the host’s buffers in their live calendar.
+  - Review and approve one booking, inspect the exact draft, reconcile the visit with the host and get written acceptance for the pilot handover.

@@ -1,0 +1,485 @@
+{
+  "id": "prepare-follow-up",
+  "title": "Prepare private viewing follow-up",
+  "summary": "Check current permission and viewing evidence, render minimal copy and require approval of the exact note.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "slot",
+        "kind": "tool",
+        "title": "Read the diary block",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.slot_id }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 0
+        }
+      },
+      {
+        "id": "assigned",
+        "kind": "condition",
+        "title": "Does this block point to the approved enquiry?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.slot.output.fields.enquiry | default(\"\", true) }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 620,
+          "y": 0
+        }
+      },
+      {
+        "id": "enquiry",
+        "kind": "tool",
+        "title": "Read current contact permission",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.slot.output.fields.enquiry }}"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 0
+        }
+      },
+      {
+        "id": "desk",
+        "kind": "tool",
+        "title": "Read broker ownership and service status",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.slot.output.fields.desk }}"
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 0
+        }
+      },
+      {
+        "id": "listing",
+        "kind": "tool",
+        "title": "Check that the listing is still active",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.slot.output.fields.listing }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "peers",
+        "kind": "tool",
+        "title": "Read all desk permission and duplicate evidence",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pvs_enquiry",
+            "limit": 1000,
+            "include_archived": true,
+            "where": [
+              {
+                "field": "desk",
+                "op": "eq",
+                "value": "{{ nodes.enquiry.output.fields.desk }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 170
+        }
+      },
+      {
+        "id": "gate",
+        "kind": "code",
+        "title": "Check the appointment, permission and timing",
+        "config": {
+          "code": "const {slot, enquiry, desk, listing, peers, now} = input;\nconst text = value => typeof value === 'string' && value.trim() !== '';\nconst key = value => text(value) ? value.trim().toLowerCase() : '';\nconst ms = value => typeof value === 'number' ? value : Date.parse(value);\nconst live = (row, kind, state) => row.type === kind && !row.archived && !row.merged_into && row.state === state;\nconst complete = result => Array.isArray(result.rows) && result.rows.length === result.total;\nconst hold = reason => ({reason});\n\nfunction allowed(enquiry, peers, through) {\n  const e = enquiry.fields;\n  if (!complete(peers) || !peers.rows.some(peer => peer.id === enquiry.id)) {\n    return 'Read the complete enquiry register before using contact permission.';\n  }\n  if (!live(enquiry, 'pvs_enquiry', 'open') || !text(e.email) || !text(e.consent_ref) ||\n      !['viewing','viewing_and_followup'].includes(e.permission) || !(ms(e.consent_until) > through)) {\n    return 'No current email permission covers this viewing action.';\n  }\n  const others = peers.rows.filter(peer => peer.id !== enquiry.id);\n  if (others.some(peer => key(peer.fields.email) === key(e.email) && peer.fields.permission === 'withdrawn')) {\n    return 'This address has withdrawn permission on another enquiry for the desk.';\n  }\n  if (others.some(peer => peer.state === 'open' && !peer.archived &&\n      (key(peer.fields.source_ref) === key(e.source_ref) ||\n      (key(peer.fields.email) === key(e.email) && peer.fields.listing === e.listing)))) {\n    return 'Reconcile repeated source events or address-and-listing enquiries first.';\n  }\n  return '';\n}\n\nif (!live(slot, 'pvs_slot', 'attended') || !live(desk, 'pvs_desk', 'active') ||\n    !text(slot.fields.approval_ref) || !text(slot.fields.request_ref) ||\n    enquiry.fields.active_slot !== slot.id || enquiry.fields.desk !== desk.id ||\n    enquiry.fields.listing !== slot.fields.listing) {\n  return hold('Confirm the mutually linked viewing booking and active broker desk before preparing a note.');\n}\nif (!live(listing, 'pvs_listing', 'listed') || listing.fields.desk !== desk.id) {\n  return hold('Check current listing status with the broker before contacting this recipient.');\n}\nif (slot.fields.followup_claim) return hold('This viewing already has a preparation claim for this kind of note.');\nconst current = ms(now);\nconst start = ms(slot.fields.starts_at);\nconst at = current + 600000;\nif (!(ms(slot.fields.outcome_at) <= current && start + 1800000 <= current && current < start + 86400000)) return hold('This viewing is outside the agreed preparation window.');\nif (!text(slot.fields.outcome_ref) || enquiry.fields.permission !== 'viewing_and_followup') return hold('Follow-up requires attendance evidence and separate permission for a post-viewing email.');\nconst contact = allowed(enquiry, peers, at + 1800000);\nif (contact) return hold(contact);\nreturn {at, claim: now};",
+          "input": {
+            "slot": "{{ nodes.slot.output }}",
+            "enquiry": "{{ nodes.enquiry.output }}",
+            "desk": "{{ nodes.desk.output }}",
+            "listing": "{{ nodes.listing.output }}",
+            "peers": "{{ nodes.peers.output }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 170
+        }
+      },
+      {
+        "id": "ready",
+        "kind": "condition",
+        "title": "Can a private note be prepared?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.gate.output.result.at | default(\"\", true) }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 930,
+          "y": 170
+        }
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Render the exact client-facing note",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.slot.output.id }}",
+            "message": "follow-up"
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 170
+        }
+      },
+      {
+        "id": "privacy",
+        "kind": "tool",
+        "title": "Check the privacy of the rendered note",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.slot.output.id }}",
+            "check": "private_copy",
+            "text": "{{ nodes.render.output.body }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 340
+        }
+      },
+      {
+        "id": "private",
+        "kind": "condition",
+        "title": "Has the rendered text passed the privacy check?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.privacy.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 310,
+          "y": 340
+        }
+      },
+      {
+        "id": "claim",
+        "kind": "tool",
+        "title": "Claim a single draft for this viewing and purpose",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.slot.output.id }}",
+            "version": "{{ nodes.slot.output.version }}",
+            "fields": {
+              "followup_claim": "{{ nodes.gate.output.result.claim }}"
+            }
+          }
+        },
+        "on_error": "branch",
+        "position": {
+          "x": 620,
+          "y": 340
+        }
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Put the exact email in broker Outreach for approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "channel": "email",
+              "address": "{{ nodes.enquiry.output.fields.email }}"
+            },
+            "from": {
+              "whose": {
+                "type": "pvs_desk",
+                "id": "{{ nodes.slot.output.fields.desk }}"
+              }
+            },
+            "about": {
+              "type": "pvs_slot",
+              "id": "{{ nodes.slot.output.id }}"
+            },
+            "basis": {
+              "type": "pvs_slot",
+              "id": "{{ nodes.slot.output.id }}"
+            },
+            "purpose": "follow_up",
+            "approval": "each",
+            "timezone": "Asia/Kolkata",
+            "steps": [
+              {
+                "at": "{{ nodes.gate.output.result.at }}",
+                "timing": "After the host confirmed attendance",
+                "subject": "{{ nodes.render.output.subject }}",
+                "text": "{{ nodes.render.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ nodes.slot.output.id }}",
+                    "field": "state",
+                    "is": "attended",
+                    "words": "The recorded viewing state still supports this note"
+                  },
+                  {
+                    "id": "{{ nodes.slot.output.id }}",
+                    "field": "starts_at",
+                    "is": "{{ nodes.slot.output.fields.starts_at }}",
+                    "words": "The agreed viewing time is unchanged"
+                  },
+                  {
+                    "id": "{{ nodes.enquiry.output.id }}",
+                    "field": "permission",
+                    "is": "{{ nodes.enquiry.output.fields.permission }}",
+                    "words": "The recipient still permits this purpose by email"
+                  },
+                  {
+                    "id": "{{ nodes.enquiry.output.id }}",
+                    "field": "email",
+                    "is": "{{ nodes.enquiry.output.fields.email }}",
+                    "words": "The approved email recipient is unchanged"
+                  },
+                  {
+                    "id": "{{ nodes.enquiry.output.id }}",
+                    "field": "consent_until",
+                    "is": "{{ nodes.enquiry.output.fields.consent_until }}",
+                    "words": "The recorded permission deadline is unchanged"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "on_error": "branch",
+        "position": {
+          "x": 930,
+          "y": 340
+        }
+      },
+      {
+        "id": "queued",
+        "kind": "end",
+        "title": "Review the exact note and current permission in Outreach",
+        "config": {
+          "result": {
+            "sequence": "{{ nodes.queue.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 340
+        }
+      },
+      {
+        "id": "unassigned",
+        "kind": "end",
+        "title": "Keep unassigned blocks out of Outreach",
+        "config": {
+          "result": {
+            "reason": "This block has no assigned enquiry."
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 510
+        }
+      },
+      {
+        "id": "leak",
+        "kind": "end",
+        "title": "Hold the note for privacy review",
+        "config": {
+          "result": {
+            "reason": "The note did not pass the privacy check."
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 510
+        }
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "The draft was refused and its claim needs review",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.queue.output.error.message }}"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 510
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Keep the request on hold",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.gate.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 510
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Reconcile the record and workflow history",
+        "config": {
+          "result": {
+            "reason": "A staged write was refused. Check the current records and workflow history before taking another action."
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 510
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "slot"
+      },
+      {
+        "from": "slot",
+        "to": "assigned"
+      },
+      {
+        "from": "assigned",
+        "to": "unassigned",
+        "port": "no"
+      },
+      {
+        "from": "assigned",
+        "to": "enquiry",
+        "port": "yes"
+      },
+      {
+        "from": "enquiry",
+        "to": "desk"
+      },
+      {
+        "from": "desk",
+        "to": "listing"
+      },
+      {
+        "from": "listing",
+        "to": "peers"
+      },
+      {
+        "from": "peers",
+        "to": "gate"
+      },
+      {
+        "from": "gate",
+        "to": "ready"
+      },
+      {
+        "from": "ready",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "ready",
+        "to": "render",
+        "port": "yes"
+      },
+      {
+        "from": "render",
+        "to": "privacy"
+      },
+      {
+        "from": "privacy",
+        "to": "private"
+      },
+      {
+        "from": "private",
+        "to": "leak",
+        "port": "no"
+      },
+      {
+        "from": "private",
+        "to": "claim",
+        "port": "yes"
+      },
+      {
+        "from": "claim",
+        "to": "queue"
+      },
+      {
+        "from": "queue",
+        "to": "queued"
+      },
+      {
+        "from": "claim",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "queue",
+        "to": "blocked",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "slot_id",
+        "label": "Viewing slot record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

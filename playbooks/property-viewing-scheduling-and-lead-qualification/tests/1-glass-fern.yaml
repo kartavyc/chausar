@@ -1,0 +1,92 @@
+id: glass-fern
+title: A scoped broker pilot with an attended visit, a cancellation, and one fixed fee
+kind: normal
+today: "2026-12-16"
+fixtures: [fixtures/glass-fern.yaml]
+steps:
+  - economics: {expect: {staff_hours: 4, delivery_cost: 2400, contribution: 3000}}
+  - qualify: {record: desk, expect: {tier: pilot, points: 9}}
+  - call: {op: sandbox.connect, input: {ids: [con_pvs_sales, con_glass_fern]}, expect: {}}
+  - call: {op: sandbox.belongs, input: {id: con_glass_fern, to: {type: pvs_desk, id: "$fixture:desk"}}, expect: {}}
+  - render: {message: proposal, record: desk, expect: {contains: ["Glass Fern Realty", "5,400", "exact time"], absent: [guaranteed]}}
+  - render: {message: intake, record: desk, expect: {contains: ["redacted inbound example", "hourly block"]}}
+  - workflow: {id: review-pilot-candidates, expect: {output: {output: {state: prospect}}}}
+  - workflow: {id: review-pilot-candidates, expect: {output: {output: {reason: "No invitation is current and unclaimed."}}}}
+  - approve: {expect: 1}
+  - clock_to: {at: "16:00"}
+  - sent: {expect: 1}
+  - check: {id: contact_basis, record: willow, expect: pass}
+  - workflow: {id: assess-enquiry, input: {enquiry_id: "$fixture:willow"}, expect: {output: {output: {fit: match, reasons: published_criteria_match}}}}
+  - workflow: {id: assess-enquiry, input: {enquiry_id: "$fixture:rowan"}, expect: {output: {output: {fit: match}}}}
+  - workflow: {id: assess-enquiry, input: {enquiry_id: "$fixture:reed"}, expect: {output: {output: {fit: mismatch, reasons: budget}}}}
+  - call: {op: playbooks.run_check, input: {installation: "$installation", check: fit_record, record: "$fixture:willow"}, expect: {output: {pass: true}}}
+  - workflow:
+      id: reserve-viewing
+      input: {enquiry_id: "$fixture:willow", slot_id: "$fixture:slot-one", request_ref: GF choice 13, approval_ref: GF approval 13}
+      choices: {review: defer}
+      expect: {output: {output: {reason: "The owner kept this action on hold."}}}
+  - workflow:
+      id: reserve-viewing
+      input: {enquiry_id: "$fixture:willow", slot_id: "$fixture:slot-one", request_ref: GF choice 13, approval_ref: GF approval 13}
+      choices: {review: confirm}
+      expect: {output: {output: {state: booked, slot: GF-BLOCK-13}}}
+  - workflow:
+      id: reserve-viewing
+      input: {enquiry_id: "$fixture:rowan", slot_id: "$fixture:slot-two", request_ref: GF choice 14, approval_ref: GF approval 14}
+      choices: {review: confirm}
+      expect: {output: {output: {state: booked, slot: GF-BLOCK-14}}}
+  - check: {id: private_copy, record: slot-one, message: reminder, expect: pass}
+  - workflow: {id: prepare-reminder, input: {slot_id: "$fixture:slot-one"}, expect: {}}
+  - workflow: {id: prepare-reminder, input: {slot_id: "$fixture:slot-one"}, expect: {output: {output: {reason: "This viewing already has a preparation claim for this kind of note."}}}}
+  - workflow: {id: prepare-reminder, input: {slot_id: "$fixture:slot-two"}, expect: {}}
+  # 17 December. Approve the waiting notes before either is due.
+  - clock_to: {at: "10:15"}
+  - approve: {expect: 2}
+  - workflow:
+      id: record-viewing-outcome
+      input: {slot_id: "$fixture:slot-two", outcome: cancelled, evidence_ref: GF prospect cancellation reply}
+      choices: {review: confirm}
+      expect: {output: {output: {state: cancelled}}}
+  - workflow:
+      id: record-viewing-outcome
+      input: {slot_id: "$fixture:slot-one", outcome: attended, evidence_ref: GF unverified advance entry}
+      choices: {review: confirm}
+      expect: {output: {output: {reason: "Wait for the viewing window to end before recording attendance."}}}
+  # Reach each scheduled send while it is still timely.
+  - clock_to: {at: "11:05"}
+  - sent: {expect: 2}
+  - clock_to: {at: "12:05"}
+  - sent: {expect: 2}
+  - clock_to: {at: "13:45"}
+  - workflow: {id: prepare-reminder, input: {slot_id: "$fixture:slot-one"}, expect: {output: {output: {reason: "This viewing already has a preparation claim for this kind of note."}}}}
+  - sent: {expect: 2}
+  - call: {op: sandbox.outbox, input: {to: rowan@viewing.example}, expect: {output: {count: 0}}}
+  - workflow:
+      id: record-viewing-outcome
+      input: {slot_id: "$fixture:slot-one", outcome: attended, evidence_ref: GF host attendance register B13}
+      choices: {review: confirm}
+      expect: {output: {output: {state: attended}}}
+  - workflow: {id: prepare-follow-up, input: {slot_id: "$fixture:slot-one"}, expect: {}}
+  - approve: {expect: 1}
+  - clock_to: {at: "14:10"}
+  - sent: {expect: 3}
+  - call: {op: sandbox.outbox, input: {to: willow@viewing.example, contains: "Thank you for visiting"}, expect: {output: {count: 1}}}
+  - workflow:
+      id: build-handover
+      input: {desk_id: "$fixture:desk"}
+      expect: {output: {output: {summary: {enquiries: 3, suitable: 2, clarify: 0, mismatch: 1, unassessed: 0, first_replies: 2, median_reply: "30.0 min", approved: 2, booked_enquiries: 2, attended: 1, no_show: 0, cancelled: 1, reschedule: 0, future: 0, unresolved: 0}}}}
+  - workflow: {id: draft-pilot-fee, input: {desk_id: "$fixture:desk", period: "2026-12"}, expect: {output: {output: {reason: "The owner kept this action on hold."}}}}
+  - call: {op: objects.create, input: {type: organisation, fields: {name: Glass Fern Realty, address: 1 Fictional Fern Square}}, expect: {output: {title: Glass Fern Realty}}}
+  - call: {op: objects.update, input: {id: "$fixture:desk", fields: {customer: "$record:organisation:Glass Fern Realty", report_ref: GF private pilot handover 1, acceptance_ref: GF written acceptance of handover 1}}, expect: {output: {state: active}}}
+  - render: {message: invoice-note, with: {fields: {report_ref: GF private pilot handover 1, acceptance_ref: GF written acceptance of handover 1}}, expect: {contains: ["GF private pilot handover 1", "GF written acceptance of handover 1", "issue date"]}}
+  - call: {op: playbooks.render, input: {installation: "$installation", message: invoice-note, record: "$fixture:desk"}, expect: {output: {subject: Verify the viewing pilot invoice}}}
+  - call: {op: objects.move, input: {id: "$fixture:desk", event: accept}, expect: {output: {state: accepted}}}
+  # 2 January. The pilot billing month has closed.
+  - next_day: {days: 16}
+  - workflow:
+      id: draft-pilot-fee
+      input: {desk_id: "$fixture:desk", period: "2026-12"}
+      choices: {review: confirm}
+      expect: {output: {steps: [{node_id: bill, output: {installations: [{drafts: [{amount_minor: 540000, period: once}]}]}}]}}
+  - workflow: {id: draft-pilot-fee, input: {desk_id: "$fixture:desk", period: "2026-12"}, choices: {review: confirm}, expect: {}}
+  - call: {op: objects.query, input: {type: invoice}, expect: {output: {total: 1}}}

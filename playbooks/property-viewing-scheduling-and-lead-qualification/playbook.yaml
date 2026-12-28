@@ -1,0 +1,53 @@
+format: 1
+id: property-viewing-scheduling-and-lead-qualification
+version: 1.0.0
+title: Property viewing scheduling and lead qualification
+summary: Route permissioned property enquiries by objective fit, book reviewed diary blocks, and reconcile viewing outcomes.
+category: real-estate
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+parameters:
+  - {id: desk_name, question: What name should sign the broker proposal?, kind: text, sample: Paper Lantern Viewing Desk}
+  - {id: sales_mailbox, question: Which of your own mailboxes handles invited broker enquiries?, kind: connection, sample: con_pvs_sales, shareable: false}
+  - {id: pilot_fee, question: What fixed fee was agreed for the pilot?, kind: money, sample: "5400"}
+  - {id: due_days, question: What payment term in days did the broker agree?, kind: integer, sample: 14, default: 14}
+  - {id: tax_treatment, question: Which tax treatment did your accountant confirm?, kind: select, options: [none, igst, cgst_sgst], sample: none}
+  - {id: tax_rate, question: Which GST rate applies?, kind: percent, required: false, sample: "18"}
+permissions:
+  - id: person-releases-contact
+    title: Keep messaging out of the review agents’ tools
+    why: The client’s approved mailbox and exact message approval are checked through Outreach.
+    rule: deny
+    tools: [inbox.send]
+    agents: [intake-reviewer, diary-auditor]
+sources:
+  - id: leadsquared
+    title: Real estate lead management in India
+    publisher: LeadSquared
+    url: https://www.leadsquared.com/real-estate-leads-online-india
+    review_by: "2027-06-30"
+    supports: Describes a CRM alternative for capturing and routing real estate enquiries. Pricing was unverified in the research.
+  - id: florida
+    title: Speed alone does not convert real estate leads
+    publisher: Florida Realtors
+    url: https://www.floridarealtors.org/news-media/news-articles/2026/09/speed-alone-doesnt-convert-real-estate-leads
+    review_by: "2027-06-30"
+    supports: The research cites this article for qualifying enquiries in addition to measuring speed. The desk sets its own consistent property-fit criteria.
+  - id: privacy
+    title: Analysis of India’s DPDP Act and Rules
+    publisher: Taxmann
+    url: https://www.taxmann.com/post/blog/analysis-indias-dpdp-act-and-rules/
+    review_by: "2027-06-30"
+    supports: Secondary commentary flags privacy notices and consent for deployment review. Obtain advice on applicability and timing from current official text.
+  - id: meta
+    title: WhatsApp Business messaging pricing
+    publisher: Meta
+    url: https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing
+    review_by: "2027-06-30"
+    supports: A separately scoped WhatsApp path has provider-specific costs and setup. This pilot uses the email channel the enquirer permitted.
+changes: ["1.0.0: Introduce the one-diary broker pilot with consent-scoped, owner-reviewed viewing coordination."]

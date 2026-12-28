@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Your sales mailbox and each broker’s viewing inbox
+    why: A requested broker introduction uses your own mailbox. Enquirer email uses only the mailbox belonging to the broker’s desk.
+    tools: []
+    optional: true
+    manual: Without the broker connection keep viewing messages on hold and have the broker manage arrangements in their existing inbound process. Keep sales introductions on hold if the sales mailbox is unavailable.

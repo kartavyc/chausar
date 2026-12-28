@@ -1,0 +1,15 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+invoices:
+  - id: pilot-invoice
+    title: Accepted viewing coordination pilot
+    every: once
+    for: {type: pvs_desk, bill_to: customer, if: "state == 'accepted' and not empty(fields.report_ref) and not empty(fields.acceptance_ref)"}
+    components: [pilot-fee]
+    message: invoice-note
+terms: Bill the agreed fee once after the broker accepts the exact report revision. Review the draft before issuing in Money.
+late:
+  - Compare the agreed due date and reconciled bank receipts. The owner may follow up privately with the agreed billing contact.
+disputes: Compare the accepted handover and the written fee agreement to the issued invoice. The owner handles corrections and credits in Money.
+tax: Ask the accountant to confirm applicable treatment, rate and service code before issuing.

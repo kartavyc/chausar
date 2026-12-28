@@ -1,0 +1,320 @@
+{
+  "id": "review-pilot-candidates",
+  "title": "Prepare invited broker introductions",
+  "summary": "Turn the next verified broker invitation into a private prospect record and one Outreach draft.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "invites",
+        "kind": "tool",
+        "title": "Read written broker invitations",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pvs_invite",
+            "limit": 1000,
+            "include_archived": false
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 0
+        }
+      },
+      {
+        "id": "desks",
+        "kind": "tool",
+        "title": "Check the existing broker register",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pvs_desk",
+            "limit": 1000,
+            "include_archived": false
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 0
+        }
+      },
+      {
+        "id": "candidate",
+        "kind": "code",
+        "title": "Find the next eligible invitation",
+        "config": {
+          "code": "const {invites, desks, now} = input;\nconst text = value => typeof value === 'string' && value.trim() !== '';\nconst key = value => text(value) ? value.trim().toLowerCase() : '';\nconst ms = value => typeof value === 'number' ? value : Date.parse(value);\nconst live = (row, kind, state) => row.type === kind && !row.archived && !row.merged_into && row.state === state;\nconst complete = result => Array.isArray(result.rows) && result.rows.length === result.total;\nconst hold = reason => ({reason});\n\nif (!complete(invites) || !complete(desks)) return hold('Review the full invitation and broker registers before contacting anyone.');\nconst invite = invites.rows.find(row => {\n  const f = row.fields;\n  return text(f.email) && text(f.permission_ref) && f.withdrawn === false && !f.claimed_at &&\n    ms(f.through) > ms(now) + 3600000 && !desks.rows.some(desk => key(desk.fields.label) === key(f.firm)) &&\n    invites.rows.filter(other => key(other.fields.email) === key(f.email) ||\n      key(other.fields.firm) === key(f.firm)).length === 1;\n});\nreturn invite ? {id: invite.id, version: invite.version, email: invite.fields.email,\n                 firm: invite.fields.firm, through: ms(invite.fields.through), at: ms(now) + 600000} :\n                hold('No invitation is current and unclaimed.');",
+          "input": {
+            "invites": "{{ nodes.invites.output }}",
+            "desks": "{{ nodes.desks.output }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 0
+        }
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Is there a verified unused invitation?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.candidate.output.result.id | default(\"\", true) }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 1240,
+          "y": 0
+        }
+      },
+      {
+        "id": "claim",
+        "kind": "tool",
+        "title": "Claim the permitted invitation once",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.candidate.output.result.id }}",
+            "version": "{{ nodes.candidate.output.result.version }}",
+            "fields": {
+              "claimed_at": "{{ now }}"
+            }
+          }
+        },
+        "on_error": "branch",
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "register",
+        "kind": "tool",
+        "title": "Register the invited broker prospect",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "pvs_desk",
+            "fields": {
+              "label": "{{ nodes.candidate.output.result.firm }}"
+            }
+          }
+        },
+        "on_error": "branch",
+        "position": {
+          "x": 310,
+          "y": 170
+        }
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Render the broker’s requested introduction",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.candidate.output.result.id }}",
+            "message": "invited-introduction"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 170
+        }
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Prepare one requested introduction for exact text approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "channel": "email",
+              "address": "{{ nodes.candidate.output.result.email }}"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.sales_mailbox }}"
+            },
+            "about": {
+              "type": "pvs_invite",
+              "id": "{{ nodes.candidate.output.result.id }}"
+            },
+            "basis": {
+              "type": "pvs_invite",
+              "id": "{{ nodes.candidate.output.result.id }}"
+            },
+            "purpose": "reply",
+            "approval": "each",
+            "timezone": "Asia/Kolkata",
+            "steps": [
+              {
+                "subject": "{{ nodes.render.output.subject }}",
+                "text": "{{ nodes.render.output.body }}",
+                "at": "{{ nodes.candidate.output.result.at }}",
+                "only_while": [
+                  {
+                    "id": "{{ nodes.candidate.output.result.id }}",
+                    "field": "withdrawn",
+                    "is": false,
+                    "words": "The broker still permits the introduction"
+                  },
+                  {
+                    "id": "{{ nodes.candidate.output.result.id }}",
+                    "field": "through",
+                    "is": "{{ nodes.candidate.output.result.through }}",
+                    "words": "The invitation expiration is unchanged"
+                  },
+                  {
+                    "id": "{{ nodes.candidate.output.result.id }}",
+                    "field": "email",
+                    "is": "{{ nodes.candidate.output.result.email }}",
+                    "words": "The requested email is unchanged"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "on_error": "branch",
+        "position": {
+          "x": 930,
+          "y": 170
+        }
+      },
+      {
+        "id": "queued",
+        "kind": "end",
+        "title": "Review the broker’s draft in Outreach",
+        "config": {
+          "result": {
+            "state": "{{ nodes.register.output.state }}"
+          }
+        },
+        "position": {
+          "x": 1240,
+          "y": 170
+        }
+      },
+      {
+        "id": "none",
+        "kind": "end",
+        "title": "There are no verified invitations ready",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.candidate.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 340
+        }
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "Review the claimed invitation and the outreach history",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.queue.output.error.message }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 340
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Reconcile the record and workflow history",
+        "config": {
+          "result": {
+            "reason": "A staged write was refused. Check the current records and workflow history before taking another action."
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 340
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "invites"
+      },
+      {
+        "from": "invites",
+        "to": "desks"
+      },
+      {
+        "from": "desks",
+        "to": "candidate"
+      },
+      {
+        "from": "candidate",
+        "to": "eligible"
+      },
+      {
+        "from": "eligible",
+        "to": "none",
+        "port": "no"
+      },
+      {
+        "from": "eligible",
+        "to": "claim",
+        "port": "yes"
+      },
+      {
+        "from": "claim",
+        "to": "register"
+      },
+      {
+        "from": "register",
+        "to": "render"
+      },
+      {
+        "from": "render",
+        "to": "queue"
+      },
+      {
+        "from": "queue",
+        "to": "queued"
+      },
+      {
+        "from": "claim",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "register",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "queue",
+        "to": "blocked",
+        "port": "error"
+      }
+    ]
+  }
+}

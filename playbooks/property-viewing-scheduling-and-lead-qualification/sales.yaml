@@ -1,0 +1,70 @@
+channels:
+  - id: requested-intro
+    title: Broker-requested introduction
+    why: Local property service partners hear when local brokers are stretched after a listing launch.
+    steps:
+      - Show a fictional handover in a partner meeting and ask interested brokers to request an introduction at their business address.
+      - Record only explicit dated invitations with the exact recipient, one-note scope and expiry.
+    limits:
+      - One approved introduction per invitation, and no outreach to recipients who decline or withdraw.
+    messages: [invited-introduction]
+  - id: inbound-consultation
+    title: Inbound listing launch consultation
+    why: A broker responding to a launch or missed-enquiry backlog can estimate the problem directly.
+    steps:
+      - In the requested consultation, ask about the recent inbound volume and who approves the diary.
+      - Share the bounded pilot proposal using the route the broker requested.
+    limits:
+      - Skip lead-list scraping and unsolicited bulk DMs. Request only redacted evidence until the client agrees to the scope.
+    messages: [proposal]
+research:
+  - {id: intake, step: Check whether the broker has an attributable inbound enquiry route., source: Redacted sample supplied by the broker., fills: [pvs_desk.intake_ready], rule: Require a stable source reference and a source timestamp.}
+  - {id: host, step: Verify a named coordinator and an exclusive diary., source: Broker’s roster and calendar model., fills: [pvs_desk.host_ref, pvs_desk.staffing_ready], rule: Identify who can approve an exact block and reconcile changes.}
+  - {id: boundaries, step: Confirm email permission and fair screening scope., source: Redacted inbound permission and approved scope., fills: [pvs_desk.permission_ref, pvs_desk.restricted_request], rule: Decline bought lists and requests to profile enquirers.}
+qualification:
+  type: pvs_desk
+  rules:
+    - {id: intake, when: "fields.intake_ready == true", points: 3, reason: Inbound events can be evidenced.}
+    - {id: host, when: "fields.staffing_ready == true and not empty(fields.host_ref)", points: 3, reason: One host diary and a named reviewer are ready.}
+    - {id: permission, when: "not empty(fields.permission_ref)", points: 3, reason: The client has documented channel permission and withdrawal.}
+  disqualify:
+    - {id: unsafe, when: "fields.restricted_request == true", reason: The proposed pilot relies on prohibited data or screening.}
+  tiers:
+    - {id: pilot, min: 9, action: Scope one diary and collect written acceptance.}
+    - {id: clarify, min: 3, action: Ask the requesting broker for the missing source or duty owner.}
+    - {id: hold, min: 0, action: Keep the service on hold pending evidence.}
+process:
+  - id: request
+    state: pvs_desk.prospect
+    goal: Start a discussion the broker asked to have.
+    owner: owner
+    actions: [Verify the invitation and review the one proposed reply.]
+    exit: The broker agrees to discuss scope or the owner closes the case.
+  - id: scope
+    state: pvs_desk.scoped
+    goal: Verify permission, diary coverage and broker capacity.
+    owner: owner
+    messages: [proposal, intake]
+    actions: [Agree fixed scope and fee. Inspect the redacted permission and listing sources.]
+    exit: Activate only after the broker agrees the pilot scope and staffing.
+  - id: active
+    state: pvs_desk.active
+    goal: Deliver and reconcile the scoped viewing pilot.
+    owner: owner
+    actions: [Review the source coverage and agree which handover revision is acceptable.]
+    exit: Enter written acceptance of the report revision and correct any remaining exceptions.
+onboarding:
+  type: pvs_desk
+  message: intake
+  form:
+    - {field: label, label: What name identifies the broker desk?, sample: Glass Fern Realty, missing: Enter the broker desk name.}
+    - {field: host_ref, label: Which exact host diary is authorised?, sample: GF-HOST-01, missing: Cite the authoritative diary key.}
+    - {field: scope_ref, label: Where did the broker agree listings and dates?, sample: GF-PILOT-1, missing: Record the written scope reference.}
+    - {field: permission_ref, label: Where are email permission and suppression documented?, sample: GF-PERMISSION-1, missing: Cite the approved guide for intake and withdrawal., sensitive: true}
+  required:
+    - {id: host-access, what: Verified host calendar and property access., why: Staff need to see existing commitments before offering a block., how: The broker names a reviewer and demonstrates booking and change handling., until: The diary stays closed to bookings.}
+    - {id: broker-mailbox, what: The broker-owned email connection., why: Enquirers should receive email on the channel they authorised and recognise., how: The owner connects the client mailbox and marks it as belonging to this desk., until: Hold all viewing email.}
+retention:
+  - {id: outcomes-review, type: pvs_desk, when: "state == 'active'", every: month, action: Reconcile outstanding outcomes with the host and compare consented response times against the baseline.}
+upsell:
+  - {id: listing-pack, type: pvs_desk, when: "state == 'accepted'", action: Ask whether repeated questions about property facts warrant a separate listing media and copy engagement.}
