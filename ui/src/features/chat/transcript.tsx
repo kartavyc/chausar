@@ -29,6 +29,7 @@ import { useForwardMessage } from "./forward-message";
 import { useChatBackdrop } from "./backdrop";
 import { recordSection } from "./record-markdown";
 import { AgentMailPlacement } from "./agent-mail";
+import { useMcpReconnectCards } from "./mcp-reconnect";
 
 const sameSender = (a: Message, b: Message) =>
   a.sender.kind === b.sender.kind &&
@@ -93,6 +94,7 @@ export function TranscriptView({
   useFindHighlights(box, findQuery ?? "", find?.ids, activeMatch);
   const index = useMemo(() => new Map(messages.map((m, i) => [m.id, i])), [messages]);
   const again = useMemo(() => writtenAgain(messages), [messages]);
+  const reconnect = useMcpReconnectCards(messages, conversation.workspace_id, !readOnly);
   const position = usePlaceInChat(store, beside, jump);
   const end = useRef<HTMLDivElement>(null);
   const space = use(ReplySide);
@@ -316,6 +318,7 @@ export function TranscriptView({
                       from={actor(m.sender)}
                       first={first}
                       canChat={canChat}
+                      reconnect={reconnect?.get(m.id)}
                       canAnswerFirstTask={canAnswerFirstTask}
                       sideChats={messageSides.byMessage.get(m.id)}
                       onNewMessageSide={messageSides.open}

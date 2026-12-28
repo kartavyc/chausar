@@ -7,6 +7,7 @@ import { offersHi } from "./offers-hi";
 import { mailFoldersHi } from "./mail-folders-hi";
 
 export const hi = {
+  "Sign out, then sign in again to restore access.": "ऐक्सेस वापस पाने के लिए साइन आउट करें, फिर से साइन इन करें।",
   "Microsoft Teams has not been checked with a live account.":
     "Microsoft Teams को किसी असली खाते के साथ जाँचा नहीं गया है।",
   "Teams inbox sync": "Teams इनबॉक्स सिंक",

@@ -18,12 +18,14 @@ export function tokenAccount(s: McpServer) {
 export function ServerAccounts({
   s,
   initial,
+  reconnect,
   servers,
   refresh,
   disabled,
 }: {
   s: McpServer;
   initial: boolean;
+  reconnect: boolean;
   servers: McpServer[];
   refresh: () => Promise<unknown>;
   disabled: boolean;
@@ -32,8 +34,10 @@ export function ServerAccounts({
   const canAdd = useHas("mcp.add_account");
   const [adding, setAdding] = useState(initial);
   const group = s.account_of ?? s.id;
-  const related = servers.filter((x) => x.id !== s.id && (x.id === group || x.account_of === group));
-  const add = owner && canAdd && !s.account_of;
+  const related = reconnect
+    ? []
+    : servers.filter((x) => x.id !== s.id && (x.id === group || x.account_of === group));
+  const add = owner && canAdd && !s.account_of && !reconnect;
   if (!add && !related.length && !s.account_of) return null;
   return (
     <Section title={t("Accounts")}>

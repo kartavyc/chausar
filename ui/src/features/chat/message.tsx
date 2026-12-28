@@ -1,7 +1,8 @@
-import type { LessonHint } from "@/contracts";
+import type { LessonHint, McpServer } from "@/contracts";
 import { SuggestedSkill, Teach } from "./correction";
 import { ChatMeeting } from "./meetings";
 import { ChatConnections } from "./connect";
+import { McpReconnectCard, mcpReconnectFailure } from "./mcp-reconnect";
 import { useEditTool } from "./edit-tool";
 import {
   BookOpenCheck,
@@ -57,6 +58,7 @@ const MakePost = lazy(() => import("@/features/content/from-reply"));
 
 export type MessageProps = {
   canChat: boolean;
+  reconnect?: McpServer[];
   canAnswerFirstTask?: boolean;
   lesson?: LessonHint;
   mine: boolean;
@@ -181,8 +183,11 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
           activityMessage={m.sender.kind === "agent" && !imported && m.run_id ? m : undefined}
           authored={mine && human && m.state === "complete" ? m : undefined}
           visual={m.sender.kind === "agent" && m.state === "complete" && !imported}
-          parts={firstTry ? parts.slice(0, -1) : parts}
+          parts={(firstTry ? parts.slice(0, -1) : parts).filter((part) => !mcpReconnectFailure(part))}
         />
+        {p.reconnect?.map((server) => (
+          <McpReconnectCard key={server.id} server={server} />
+        ))}
       </PosterOrigin>
     );
   return (

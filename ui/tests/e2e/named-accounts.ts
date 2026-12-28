@@ -12,6 +12,7 @@ export async function namedAccounts(
   const received: unknown[] = [];
   const seen: string[] = [];
   const calls: string[] = [];
+  const revoked = new Set<string>();
   const server = createServer(async (req, res) => {
     if (req.method !== "POST") {
       res.writeHead(405).end();
@@ -21,6 +22,10 @@ export async function namedAccounts(
     seen.push(bearer);
     if (!["Bearer local-first", "Bearer local-second"].includes(bearer)) {
       res.writeHead(401).end();
+      return;
+    }
+    if (revoked.has(bearer)) {
+      res.writeHead(401, { "www-authenticate": 'Bearer error="invalid_token"' }).end();
       return;
     }
     let body = "";
@@ -58,5 +63,5 @@ export async function namedAccounts(
   if (!address || typeof address === "string") throw Error("Missing local test server");
   const url = "http://127.0.0.1:" + address.port + "/mcp";
 
-  return { server, seen, calls, received, url };
+  return { server, seen, calls, received, url, revoked };
 }

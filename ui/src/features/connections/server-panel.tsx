@@ -62,6 +62,7 @@ export default function ServerPanel({ id }: PanelProps) {
               key={JSON.stringify([s.workspace_id, s.id, s.name, s.enabled, s.signed_in])}
               s={s}
               addAccount={intent === "account"}
+              reconnect={intent === "reconnect"}
               servers={v}
               refresh={() => list.refetch()}
             />
@@ -77,11 +78,13 @@ export default function ServerPanel({ id }: PanelProps) {
 function Detail({
   s,
   addAccount,
+  reconnect,
   servers,
   refresh,
 }: {
   s: McpServer;
   addAccount: boolean;
+  reconnect: boolean;
   servers: McpServer[];
   refresh: () => Promise<unknown>;
 }) {
@@ -205,6 +208,16 @@ function Detail({
         {checkError && !failure && !s.asking && (
           <ErrorNote error={checkError} className="mt-2 wrap-anywhere" />
         )}
+        {reconnect &&
+          owner &&
+          browser &&
+          active &&
+          !s.asking &&
+          s.signed_in &&
+          "reconnect_epoch" in s &&
+          s.reconnect_epoch != null && (
+            <p className="mt-2 text-fg2">{t("Sign out, then sign in again to restore access.")}</p>
+          )}
       </div>
       {s.asking && (
         <div className="space-y-2 rounded-md border border-line p-3 wrap-anywhere">
@@ -341,6 +354,7 @@ function Detail({
       {http && (
         <ServerAccounts
           initial={addAccount}
+          reconnect={reconnect}
           s={s}
           servers={servers}
           refresh={refresh}

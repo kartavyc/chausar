@@ -35,6 +35,8 @@ import { messageQuotesHi } from "./message-quotes-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  "This tool server needs access again.": "इस टूल सर्वर को फिर से ऐक्सेस चाहिए।",
+  "Review connection for {name}": "{name} का कनेक्शन जाँचें",
   "Search the web": "वेब पर खोजें",
   "Search X": "X पर खोजें",
   "Generate an image": "तस्वीर बनाएँ",
