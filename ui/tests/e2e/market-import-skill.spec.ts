@@ -347,6 +347,8 @@ test("review a pack, choose an update and install, and recover each without chan
   await app.call("agents.create", { name: "Restricted desk", skills: ["@none"] }, ws);
   const profiles = await app.call("agents.list", {}, ws);
   const readSkills = async () => (await app.call("skills.list", {}, ws)) as Skill[];
+  const beforeReview = await readSkills();
+  expect(beforeReview).toContainEqual(original);
   const pack = info.outputPath("delivery-pack");
   await writePack(pack, {
     Handoff: { "SKILL.md": document + "\nRead [scope](scope.txt).", "scope.txt": "Updated scope." },
@@ -387,7 +389,7 @@ test("review a pack, choose an update and install, and recover each without chan
     .locator("li")
     .filter({ has: page.locator("summary").filter({ hasText: /^Similar/ }) });
   await similar.getByRole("checkbox").uncheck();
-  expect(await readSkills()).toEqual([original]);
+  expect(await readSkills()).toEqual(beforeReview);
   await apply.click();
   const results = page.getByRole("dialog", { name: "Skill pack results" });
   await expect(results.getByText("Saved 2 of 2 selected skills.")).toBeVisible();

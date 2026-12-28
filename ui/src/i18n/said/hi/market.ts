@@ -18,8 +18,7 @@ export const hi: Words = {
     "नौकरी खोज में तय शुल्क और प्लेबुक में दर्ज सेवा शुल्क एक ही होना चाहिए।",
   "The invoice must match the buyer, price and tax in the reviewed fee reply.":
     "बिल में वही ग्राहक, शुल्क और कर होने चाहिए जिनकी जाँच शुल्क के जवाब में हुई थी।",
-  "A billing customer already has this email address.":
-    "बिल के लिए दर्ज किसी ग्राहक का ईमेल पता पहले से यही है।",
+  "A billing customer already has this email address.": "बिल के लिए दर्ज किसी ग्राहक का ईमेल पता पहले से यही है।",
   "Review the existing customer in Money before recording the fee.":
     "शुल्क दर्ज करने से पहले Money में मौजूदा ग्राहक की जाँच करें।",
   "New billing customer": "बिल के लिए नया ग्राहक",
