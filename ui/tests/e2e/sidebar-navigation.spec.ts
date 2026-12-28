@@ -57,7 +57,12 @@ test("switching to a saved teammate login drops owner shortcuts and Back restore
   await expect(page.getByRole("main").getByText("Paper studio ·", { exact: false })).toBeVisible();
 
   const computers = page.getByRole("navigation", { name: "Computers", exact: true });
-  const teammate = computers.getByRole("button", { name: remote.id, exact: true });
+  // An inbox refresh can add the unread badge before or after switching.
+  const computer = (name: string) =>
+    computers
+      .getByRole("button", { name, exact: true })
+      .or(computers.getByRole("button", { name: name + ", unread messages", exact: true }));
+  const teammate = computer(remote.id);
   await teammate.click();
   await expect(teammate).toHaveAttribute("aria-pressed", "true");
   await expect(nav.getByRole("button", { name: "Workspace: Print studio" })).toBeVisible();
@@ -66,10 +71,7 @@ test("switching to a saved teammate login drops owner shortcuts and Back restore
   await expect(nav.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
 
   await page.goBack();
-  await expect(computers.getByRole("button", { name: "This computer", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(computer("This computer")).toHaveAttribute("aria-pressed", "true");
   await expect(usage).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("main").getByText("Paper studio ·", { exact: false })).toBeVisible();
 });
