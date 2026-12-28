@@ -141,7 +141,7 @@ pub async fn show_palettes(window: WebviewWindow) -> Result<(), &'static str> {
     let cmd = "explorer.exe";
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let cmd = "xdg-open";
-    let mut child = std::process::Command::new(cmd).arg(dir).spawn().map_err(|_| "missing")?;
+    let mut child = crate::rendering::external(cmd).arg(dir).spawn().map_err(|_| "missing")?;
     std::thread::spawn(move || {
         let _ = child.wait();
     });

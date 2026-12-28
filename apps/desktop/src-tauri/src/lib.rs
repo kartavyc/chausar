@@ -22,18 +22,21 @@ mod permissions;
 mod picture;
 #[cfg(target_os = "macos")]
 mod recovery;
+mod rendering;
 mod saved_signins;
 mod screen;
 mod screen_key;
 mod secure_key;
 #[cfg(target_os = "macos")]
 mod selection_reader;
+mod startup;
 mod tray;
 mod updates;
 mod voice_model;
 
 use engine::{Conn, Engine, Problem};
 use serde_json::{Value, json};
+use startup::{Milestone, Startup};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -77,17 +80,38 @@ fn init_script(app: &AppHandle) -> String {
         screen::available()
     ))
 }
+// Keep isolated page windows on the same rendering policy without giving
+// them the main window's initialization script or permission handlers.
+fn webview<'a>(
+    app: &'a AppHandle,
+    label: &str,
+    url: WebviewUrl,
+) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    let builder = WebviewWindowBuilder::new(app, label, url);
+    #[cfg(windows)]
+    if let Some(args) = rendering::webview2(std::env::args_os().skip(1)) {
+        return builder.additional_browser_args(args);
+    }
+    builder
+}
+
 fn window<'a>(
     app: &'a AppHandle,
     label: &str,
     url: WebviewUrl,
 ) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
-    WebviewWindowBuilder::new(app, label, url)
+    webview(app, label, url)
         .title("Chausar")
         .initialization_script(init_script(app))
         .on_page_load(|window, page| {
             if window.label() == "main" && page.event() == tauri::webview::PageLoadEvent::Started {
                 joined_notices::clear(window.app_handle());
+            }
+            if page.event() == tauri::webview::PageLoadEvent::Finished {
+                window.state::<Startup>().record(Milestone::Navigation {
+                    label: window.label(),
+                    local: permissions::local(window.label(), page.url()),
+                });
             }
         })
         .on_permission_request(permissions::microphone_only)
@@ -133,7 +157,7 @@ fn show_file(file: &std::path::Path) {
     hand_over(std::process::Command::new("explorer.exe").arg(format!("/select,{}", file.display())));
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     if let Some(folder) = file.parent() {
-        hand_over(std::process::Command::new("xdg-open").arg(folder));
+        hand_over(rendering::external("xdg-open").arg(folder));
     }
 }
 /// Where a link that asks for a window of its own goes. The webview does nothing with one by itself.
@@ -176,7 +200,7 @@ fn outside_command(url: &str) -> std::process::Command {
     #[cfg(target_os = "windows")]
     let mut c = std::process::Command::new("explorer.exe");
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let mut c = std::process::Command::new("xdg-open");
+    let mut c = rendering::external("xdg-open");
     c.arg(url);
     c
 }
@@ -431,6 +455,8 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Opti
                     // The first window opens once there is an engine to talk to.
                     let a = app.clone();
                     let page = launch_page.take();
+                    let target = page.as_deref().map(page_apps::label).unwrap_or_else(|| "main".into());
+                    app.state::<Startup>().record(Milestone::Connected(target));
                     let _ = app.run_on_main_thread(move || match page {
                         Some(id) => page_apps::open(&a, &id),
                         None => show_main(&a),
@@ -523,6 +549,9 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Opti
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    rendering::linux::prepare();
+    let startup = Startup::new();
     let context = tauri::generate_context!();
     let shared = Arc::new(Engine::new());
     let mut builder = tauri::Builder::default();
@@ -556,6 +585,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .register_uri_scheme_protocol("chausar-page", page_apps::protocol)
         .manage(shared)
+        .manage(startup)
         .manage(LaunchLink::default())
         .manage(page_apps::Windows::default())
         .manage(QuitPrompt::default())
@@ -597,6 +627,7 @@ pub fn run() {
             page_apps::desktop_page_window
         ])))
         .setup(|app| {
+            app.state::<Startup>().record(Milestone::Setup);
             joined_notices::listen(app.handle());
             let h = app.handle().clone();
             #[cfg(target_os = "macos")]

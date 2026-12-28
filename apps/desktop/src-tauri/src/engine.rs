@@ -86,7 +86,7 @@ impl Engine {
         }
     }
     fn cmd(&self) -> Command {
-        let mut c = Command::new(&self.bin);
+        let mut c = crate::rendering::external(&self.bin);
         c.arg("--home").arg(&self.home);
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
@@ -97,7 +97,7 @@ impl Engine {
             return Some(version.clone());
         }
         // A transient launch failure must not seal an unknown version into this process.
-        let out = Command::new(&self.bin).arg("--version").output().ok()?;
+        let out = crate::rendering::external(&self.bin).arg("--version").output().ok()?;
         if !out.status.success() {
             return None;
         }

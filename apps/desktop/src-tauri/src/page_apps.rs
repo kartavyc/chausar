@@ -5,13 +5,14 @@ mod questions;
 mod registry;
 
 use crate::engine::Engine;
+use crate::startup::{Milestone, Startup};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, http};
+use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, http};
 
 pub use launcher::launched;
 use launcher::{Platform, valid_id};
@@ -65,7 +66,7 @@ fn selector(label: &str) -> Option<&str> {
     label.strip_prefix("page-app-").filter(|id| valid_id(id))
 }
 
-fn label(id: &str) -> String {
+pub(crate) fn label(id: &str) -> String {
     format!("page-app-{id}")
 }
 
@@ -158,11 +159,18 @@ pub fn open(app: &AppHandle, id: &str) {
     sessions.insert(id.to_owned(), Arc::default());
     drop(sessions);
     let url = Url::parse(LOCATION).expect("fixed page window URL");
-    let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::CustomProtocol(url))
+    let window = crate::webview(app, &label, WebviewUrl::CustomProtocol(url))
         .title("Chausar")
         .inner_size(960.0, 700.0)
         .min_inner_size(360.0, 380.0)
         .incognito(true)
+        .on_page_load(|window, page| {
+            if page.event() == tauri::webview::PageLoadEvent::Finished {
+                window
+                    .state::<Startup>()
+                    .record(Milestone::Navigation { label: window.label(), local: shell_url(page.url()) });
+            }
+        })
         .on_navigation(|url| shell_url(url) || url.as_str() == "about:srcdoc")
         .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)

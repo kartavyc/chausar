@@ -1,7 +1,7 @@
 //! X11 only. XWayland does not confer permission to capture the compositor.
 //! Use fixed executables, never a shell, the clipboard or a general screenshot portal.
 use super::{MAX_BYTES, Region, run};
-use std::process::Command;
+use crate::rendering::external;
 
 const SESSION: &str = "/usr/bin/loginctl";
 const SELECT: &str = "/usr/bin/slop";
@@ -30,7 +30,7 @@ fn active(display: &str, report: &str) -> bool {
 pub fn unlocked() -> bool {
     let Ok(display) = std::env::var("DISPLAY") else { return false };
     let Ok((Some(0), data)) = run(
-        Command::new(SESSION).args([
+        external(SESSION).args([
             "show-session",
             "self",
             "--no-pager",
@@ -65,7 +65,7 @@ fn rectangle(data: &[u8]) -> Option<Region> {
 }
 
 pub fn pick(monitors: &[Region]) -> Result<Option<(Region, Vec<u8>)>, ()> {
-    let (status, data) = run(Command::new(SELECT).args(["-t", "0", "-f", "%x %y %w %h"]), 128, 60)?;
+    let (status, data) = run(external(SELECT).args(["-t", "0", "-f", "%x %y %w %h"]), 128, 60)?;
     if status == Some(1) && data.is_empty() {
         return Ok(None);
     }
@@ -74,7 +74,7 @@ pub fn pick(monitors: &[Region]) -> Result<Option<(Region, Vec<u8>)>, ()> {
         return Err(());
     }
     let geometry = format!("{}x{}+{}+{}", area.width, area.height, area.x, area.y);
-    let (status, png) = run(Command::new(CAPTURE).args(["-u", "-f", "png", "-g", &geometry]), MAX_BYTES, 8)?;
+    let (status, png) = run(external(CAPTURE).args(["-u", "-f", "png", "-g", &geometry]), MAX_BYTES, 8)?;
     (status == Some(0)).then_some(Some((area, png))).ok_or(())
 }
 
