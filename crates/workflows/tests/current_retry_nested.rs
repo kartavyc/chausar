@@ -9,7 +9,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering::SeqCst},
 };
-use tokio::sync::Semaphore;
+use tokio::sync::{Barrier, Semaphore};
 
 async fn publish(b: &Bench, wf: &str, definition: Value) {
     let saved = b.op("workflows.save", json!({"id": wf, "definition": definition})).await;
@@ -38,6 +38,24 @@ async fn approve(b: &Bench, step: &Value) -> String {
     let id = step["wait"]["key"].as_str().unwrap().strip_prefix("approval:").unwrap();
     b.op("approvals.answer", json!({"id": id, "seen": testkit::seen(id), "approve": true})).await;
     id.to_owned()
+}
+
+async fn race_retry(b: &Bench, request: &Value, stale: Value) -> Value {
+    let barrier = Arc::new(Barrier::new(3));
+    let submit = |input| {
+        let owner = b.owner();
+        let barrier = barrier.clone();
+        tokio::spawn(async move {
+            barrier.wait().await;
+            owner.call("workflows.run_retry_current", input).await
+        })
+    };
+    let (first, second, stale) =
+        tokio::join!(submit(request.clone()), submit(request.clone()), submit(stale));
+    let first = first.unwrap().unwrap();
+    assert_eq!(second.unwrap().unwrap()["id"], first["id"]);
+    assert_eq!(stale.unwrap().unwrap_err().code, Code::Conflict);
+    first
 }
 
 fn nested(value: &str) -> Value {
@@ -73,7 +91,8 @@ async fn concurrent_nested_passes_keep_their_results_and_review_new_work_after_r
         approve(&b, &send).await;
         step_reaches(&b, &old, "send", iter, "done").await;
     }
-    step_reaches(&b, &old, "wait", "outer:2/inner:0", "waiting").await;
+    let original_wait = step_reaches(&b, &old, "wait", "outer:2/inner:0", "waiting").await;
+    let deadline = original_wait["wait"]["until"].as_i64().unwrap();
     let send = step_reaches(&b, &old, "send", "outer:1/inner:0", "waiting").await;
     approve(&b, &send).await;
     let failed = b.until(&old, &["failed"]).await;
@@ -82,6 +101,8 @@ async fn concurrent_nested_passes_keep_their_results_and_review_new_work_after_r
     assert_eq!(failed["receipts"].as_array().unwrap().len(), 6);
     assert_eq!(b.w.done().len(), 6);
 
+    publish(&b, &wf, nested("first fix {{ item }}")).await;
+    let superseded = b.op("workflows.run_retry_review", json!({"id": old})).await;
     publish(&b, &wf, nested("review {{ loops.outer.item }} {{ item }}")).await;
     let review = b.op("workflows.run_retry_review", json!({"id": old})).await;
     assert_eq!(review["failed_step"], "shape@outer:1/inner:0");
@@ -90,12 +111,18 @@ async fn concurrent_nested_passes_keep_their_results_and_review_new_work_after_r
         assert!(kept.contains(&json!(tag)), "{review}");
     }
     let request = json!({"id": old, "fingerprint": review["fingerprint"]});
+    let stale = json!({"id": old, "fingerprint": superseded["fingerprint"]});
 
+    b.set_clock(deadline - MINUTE / 2);
     let b = Bench { k: crash(&b.k, &b.w).await, w: b.w.clone() };
-    let run = b.op("workflows.run_retry_current", request.clone()).await;
+    let run = race_retry(&b, &request, stale).await;
     let id = run["id"].as_str().unwrap();
+    assert_ne!(id, old);
+    assert_eq!(run["version"], review["version"]);
+    assert_eq!(b.sql("SELECT count(*) FROM workflow_runs"), ["2"]);
     let follow_up = step_reaches(&b, id, "follow_up", "outer:1/inner:0", "waiting").await;
     let wait = step_reaches(&b, id, "wait", "outer:2/inner:0", "waiting").await;
+    assert_eq!(wait["wait"]["until"], deadline);
     assert_eq!(b.w.done().len(), 6);
     let first = b.op("workflows.run_get", json!({"id": id, "iter": "outer:0/inner:0"})).await;
     let inner = step(&first, "inner@outer:0");
@@ -109,13 +136,23 @@ async fn concurrent_nested_passes_keep_their_results_and_review_new_work_after_r
     assert_eq!(rounds[1]["done"], true);
 
     let b = Bench { k: crash(&b.k, &b.w).await, w: b.w.clone() };
-    assert_eq!(b.op("workflows.run_retry_current", request).await["id"], id);
+    assert_eq!(b.op("workflows.run_retry_current", request.clone()).await["id"], id);
     let after_restart = step_reaches(&b, id, "follow_up", "outer:1/inner:0", "waiting").await;
     assert_eq!(after_restart["wait"]["key"], follow_up["wait"]["key"]);
     assert_eq!(b.view(&old).await, failed);
     assert_eq!(b.w.done().len(), 6);
     approve(&b, &after_restart).await;
-    b.set_clock(wait["wait"]["until"].as_i64().unwrap() + 1);
+    let sent = step_reaches(&b, id, "follow_up", "outer:1/inner:0", "done").await;
+    let receipts = b.view(id).await["receipts"].clone();
+    assert_eq!(receipts[0]["state"], "confirmed");
+    assert_eq!(b.w.done().len(), 7);
+
+    let b = Bench { k: crash(&b.k, &b.w).await, w: b.w.clone() };
+    assert_eq!(b.op("workflows.run_retry_current", request).await["id"], id);
+    assert_eq!(step_reaches(&b, id, "follow_up", "outer:1/inner:0", "done").await, sent);
+    assert_eq!(b.view(id).await["receipts"], receipts);
+    assert_eq!(b.w.done().len(), 7);
+    b.set_clock(deadline + 1);
     let done = b.until(id, &["done", "failed"]).await;
     assert_eq!(done["state"], "done", "{done}");
     assert_eq!(
@@ -141,6 +178,9 @@ async fn concurrent_nested_passes_keep_their_results_and_review_new_work_after_r
         ]
     );
     assert_eq!(b.sql("SELECT count(*) FROM workflow_runs"), ["2"]);
+    assert_eq!(b.sql("SELECT count(*) FROM receipts WHERE state='confirmed'"), ["7"]);
+    assert_eq!(b.sql("SELECT count(*) FROM approvals WHERE tool='shop.send'"), ["7"]);
+    assert_eq!(b.view(&old).await, failed);
     b.k.shutdown().await;
 }
 

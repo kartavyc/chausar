@@ -232,7 +232,7 @@ fn candidate(db: &Connection, old: &Run) -> Result<Candidate> {
     let loops: Vec<_> = checkpoint.iter().flat_map(|c| c.waiting()).collect();
     let waiting: HashSet<_> = loops.iter().map(|s| s.id.as_str()).collect();
     let mut kept = Vec::new();
-    let mut settled = Vec::new();
+    let mut retained = Vec::new();
     let mut downstream = HashMap::<&str, HashSet<usize>>::new();
     for s in &all {
         if waiting.contains(s.id.as_str()) {
@@ -241,9 +241,9 @@ fn candidate(db: &Connection, old: &Run) -> Result<Candidate> {
         match s.state {
             StepState::Done if s.kind != Kind::Trigger => {
                 kept.push(s);
-                settled.push(s);
+                retained.push(s);
             }
-            StepState::Skipped if checkpoint.is_some() && s.kind != Kind::Trigger => settled.push(s),
+            StepState::Skipped if checkpoint.is_some() && s.kind != Kind::Trigger => retained.push(s),
             StepState::Done | StepState::Skipped => {}
             StepState::Failed | StepState::Stopped if s.ports.is_empty() && can_restart(s) => {
                 mark_downstream(&plan, s, &mut downstream)?;
@@ -257,6 +257,16 @@ fn candidate(db: &Connection, old: &Run) -> Result<Candidate> {
         .any(|s| follows_unfinished(&plan, s, &downstream) || settings_changed(&changes, &s.node_id))
     {
         return Err(no_boundary());
+    }
+    if checkpoint.is_some() {
+        // An unchanged wait on an independent branch can continue with the time it had left.
+        retained.extend(all.iter().filter(|s| {
+            s.kind == Kind::Wait
+                && s.state == StepState::Stopped
+                && s.resume.as_ref().is_some_and(|r| r["until"].is_i64())
+                && !settings_changed(&changes, &s.node_id)
+                && !follows_unfinished(&plan, s, &downstream)
+        }));
     }
     let mut hands = library::hands_of(db, wf, version)?;
     hands::join(&mut hands, old.hands.clone());
@@ -298,7 +308,7 @@ fn candidate(db: &Connection, old: &Run) -> Result<Candidate> {
     };
     Ok(Candidate {
         review,
-        kept: settled.into_iter().cloned().collect(),
+        kept: retained.into_iter().cloned().collect(),
         loops: loops.into_iter().cloned().collect(),
         new,
     })

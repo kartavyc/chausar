@@ -116,12 +116,15 @@ impl<'a, 't> Flow<'a, 't> {
 
     // ---- starting -------------------------------------------------------------------------
 
-    /// Preserve completed results and the exact ports they took without scheduling those steps.
+    /// Restore completed results and the deadlines of verified unfinished waits.
     pub(super) fn keep_results(&self, kept: &[Step]) -> Result<()> {
         for old in kept {
             let mut step = self.place(self.node(&old.node_id)?, &old.iter)?;
             if old.state == StepState::Skipped {
                 self.close(&mut step, StepEvent::Skip, None)?;
+            } else if old.state == StepState::Stopped {
+                step.resume.clone_from(&old.resume);
+                store::put_step(self.tx, &step)?;
             } else {
                 if old.kind == Kind::Each {
                     self.keep_rounds(&mut step, old)?;
